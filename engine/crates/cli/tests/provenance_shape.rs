@@ -291,6 +291,78 @@ fn a_member_of_the_wrong_kind_is_reported() {
     );
 }
 
+/// A sequence is admitted at `drafted_by` only when each item is a scalar, so
+/// a mapping inside the list is reported and the finding names the member.
+#[test]
+fn a_sequence_that_holds_a_mapping_is_reported() {
+    let root = Root::new("item");
+    root.block(
+        "provenance:\n  warrant: asserted\n  drafted_by:\n    - a.person\n    - name: an.agent\n",
+    );
+    let ran = root.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(
+        ran.code,
+        Some(1),
+        "a mapping inside `drafted_by` passed\n{}{}",
+        ran.out,
+        ran.err
+    );
+    assert!(
+        root.findings(&ran)
+            .iter()
+            .any(|line| line.contains("`drafted_by`")),
+        "no `{RULE}` finding names `drafted_by`\n{}",
+        ran.out
+    );
+}
+
+/// A sequence at a member that takes one scalar is reported: only the two
+/// members that name people take a list.
+#[test]
+fn a_sequence_at_a_scalar_member_is_reported() {
+    let root = Root::new("list");
+    root.block("provenance:\n  warrant: asserted\n  activity:\n    - scaffold\n    - draft\n");
+    let ran = root.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(
+        ran.code,
+        Some(1),
+        "a sequence at `activity` passed\n{}{}",
+        ran.out,
+        ran.err
+    );
+    assert!(
+        root.findings(&ran)
+            .iter()
+            .any(|line| line.contains("`activity`")),
+        "no `{RULE}` finding names `activity`\n{}",
+        ran.out
+    );
+}
+
+/// A null is not a shape defect: a `provenance:` key with no value, and a
+/// member with no value, raise no finding of this rule. The absent warrant is
+/// another obligation's.
+#[test]
+fn a_null_block_and_a_null_member_are_not_reported() {
+    for (label, block) in [
+        ("null-block", "provenance:\n"),
+        (
+            "null-member",
+            "provenance:\n  warrant: asserted\n  agency:\n",
+        ),
+    ] {
+        let root = Root::new(label);
+        root.block(block);
+        let ran = root.run(&["check", "--no-cache"]);
+        assert_eq!(
+            root.findings(&ran),
+            Vec::<String>::new(),
+            "{label} was reported\n{}",
+            ran.out
+        );
+    }
+}
+
 /// A block that is not a mapping is reported.
 #[test]
 fn a_block_that_is_not_a_mapping_is_reported() {

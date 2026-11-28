@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.0.0
+version: 5.1.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1643,6 +1643,12 @@ obligations:
     class: cohesion
     prevents: content.inconsistent
     severity: medium
+  OB-WARRANT-6:
+    statement: "The provenance block of a document holds only the members that authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) states, each of the kind it states"
+    rationale: "Every rule that reads the block reads one member by its name. A misspelled member is read by none of them, so a block that names an acceptor under a misspelled warrant passes every check and serves as a document with no warrant"
+    class: cohesion
+    prevents: content.inconsistent
+    severity: medium
   OB-LIFE-8:
     statement: "A document that declares a relation which writes a state onto its target does not stay at its initial state while the target stands at another state"
     rationale: "A source at its initial state retires nothing yet, so its target stays live and the fix writes nothing. An author who reads the edge as done leaves a replaced document current, and every reader who meets it follows guidance the corpus means to replace, while nothing tells the author that the replacement is still pending"
@@ -2207,6 +2213,18 @@ controls:
     promotion:
       permanently_advisory:
         reasoning: "The remedy has two directions. Either the document is finished and its state should be the one it will hold once it merges, or nobody accepted it and the warrant should be asserted. The engine cannot tell which half is wrong, so a posture that stopped a merge would stop it on a question only an author can settle"
+  CT-WARRANT-6:
+    mechanism: "check:provenance.shape.invalid"
+    discharges:
+      - OB-WARRANT-6
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: "one release of the taxonomy over an adopting corpus"
+        threshold: "no false positive, because the rule compares the member names of one provenance block against the seven the engine carries, and the kind of each value against the kind the engine states for it"
+        sample: "every finding of one run over the adopting corpus, adjudicated once"
   CT-LIFE-7:
     mechanism: "check:lifecycle.state.set_twice"
     discharges:

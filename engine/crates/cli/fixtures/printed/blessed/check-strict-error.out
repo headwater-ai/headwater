@@ -25,9 +25,11 @@ graph
       name it
 
 checks
-  3 seen, 3 classified, 3 checked, 40 check instances
+  3 seen, 3 classified, 3 checked, 43 check instances
         6 skipped: this document declares no warrant, and an absent warrant is
           not a value outside the closed set
+        3 skipped: this document writes no provenance block, and an absent block
+          has no shape to read
         1 skipped: this document stands at `nosuch`, which `status` does not
           admit, and `facet.value.not_permitted` reports that
         2 skipped: this document declares no warrant, so there is no acceptance
@@ -57,6 +59,7 @@ checks
         3 instances of lifecycle.state.not_admitted
         3 instances of warrant.value.not_permitted
         3 instances of warrant.acceptance.unpaired
+        3 instances of provenance.shape.invalid
         3 instances of warrant.acceptance.at_initial
         1 instances of lifecycle.deletion.not_permitted
         1 instances of relation.scope.ungoverned
