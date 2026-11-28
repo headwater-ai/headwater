@@ -202,6 +202,18 @@ provenance:
   reconstructed_from: "commit 4a2f1c, ADO 1441575, design session 2026-07-15"
 ```
 
+The block has these seven members and no others. The set is closed, and no taxonomy extends it, because [the shape of the block belongs to the engine](#front-matter-is-the-contract). A block that is not a mapping, a member outside the set, and a member of another kind are each an error of `provenance.shape.invalid` ([the `headwater check` contract](../interfaces/headwater-check.md)).
+
+| Member | Value | What it states | The rule that reads its value |
+|---|---|---|---|
+| `warrant` | A scalar | What stands behind the document. The next section states the set. | `warrant.value.not_permitted`, `warrant.acceptance.unpaired`, `warrant.acceptance.at_initial` and `warrant.promoted` |
+| `agency` | A scalar | Who drafted the document: `human`, `agent` or `mixed`. | None |
+| `drafted_by` | A scalar or a sequence of scalars | Each person or agent that drafted the document. | None |
+| `activity` | A scalar | What the drafting did, for example `scaffold+draft`. | None |
+| `accepted_by` | A scalar or a sequence of scalars | Each person that accepted the document. | `warrant.acceptance.unpaired` |
+| `evidence_basis` | A scalar | The kind of evidence that the document rests on. | `warrant.evidence.unsupported` |
+| `reconstructed_from` | A scalar | The sources of a reconstructed document. | None |
+
 `accepted_by` is the field that enforces the boundary. An agent may draft. Acceptance is a human act, and the record says who did it. Generated projections are exempt. They are `wasGeneratedBy` a tool, and they are checked against regeneration, not accepted.
 
 This makes real questions answerable. Which parts of the corpus are agent-drafted? Do agent-drafted documents drift faster than hand-written ones? Does reconstruction correlate with agency? None of these questions can be asked of a corpus that does not record the answer.
@@ -216,6 +228,8 @@ This makes real questions answerable. Which parts of the corpus are agent-drafte
 | `regenerated` | The generated-file marker, and a source inside the repository | `accepted_by` |
 | `transcribed` | The generated-file marker, and the snapshot pin that it copies | `accepted_by` |
 | `asserted` | `drafted_by`, `activity`, and the sources that produced the content | `accepted_by` |
+
+**The engine reads the Forbids column, and it does not read the Requires column of the `asserted` row yet.** `warrant.acceptance.unpaired` reads `accepted_by` against the warrant. No rule reads `drafted_by` or `activity` against `asserted`, because `headwater new` writes every new `asserted` document and does not know who drafted it ([HW-OBL-0274](../obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-scaffolder-knows-neither.md)).
 
 **`asserted` forbids `accepted_by` for the reason that runs through this specification.** A document that names an acceptor is `accepted`. To let the two coexist gives one fact two authoring locations, and the reader then has to decide which one wins.
 

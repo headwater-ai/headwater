@@ -190,6 +190,7 @@ pub mod pin;
 pub mod placeholder;
 pub mod placement;
 pub mod promotion;
+pub mod provenance_shape;
 pub mod readset;
 pub mod reciprocity;
 pub mod register;
@@ -253,7 +254,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 60] = [
+pub const RULES: [&str; 61] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -298,6 +299,7 @@ pub const RULES: [&str; 60] = [
     lifecycle_state::RULE,
     warrant::VALUE,
     warrant::UNPAIRED,
+    provenance_shape::RULE,
     acceptance_state::RULE,
     retention::RULE,
     scope_ratchet::RULE,
@@ -776,6 +778,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::document_exports::<warrant::Pairing>(),
         ),
         (
+            provenance_shape::RULE,
+            scope::document_scope::<provenance_shape::ProvenanceShape>(),
+            scope::document_version::<provenance_shape::ProvenanceShape>(),
+            scope::document_exports::<provenance_shape::ProvenanceShape>(),
+        ),
+        (
             acceptance_state::RULE,
             scope::document_scope::<acceptance_state::AtInitial<'_>>(),
             scope::document_version::<acceptance_state::AtInitial<'_>>(),
@@ -930,6 +938,10 @@ pub fn run(
     // no declaration. See [`warrant`].
     let closed = warrant::Closed;
     let pairing = warrant::Pairing;
+    // The shape of the whole block against the seven members that authoring
+    // and lifecycle (docs/spec/authoring-and-lifecycle.md) lists. The set is
+    // the engine's too. See [`provenance_shape`].
+    let provenance = provenance_shape::ProvenanceShape;
     // The state beside the warrant: a document at the initial state of its
     // regime that says a person accepted it. See [`acceptance_state`].
     let at_initial = acceptance_state::AtInitial::over(declared.shape);
@@ -1086,6 +1098,13 @@ pub fn run(
     ));
     instances.extend(scope::over_documents(&closed, census, graph, ctx, cache));
     instances.extend(scope::over_documents(&pairing, census, graph, ctx, cache));
+    instances.extend(scope::over_documents(
+        &provenance,
+        census,
+        graph,
+        ctx,
+        cache,
+    ));
     instances.extend(scope::over_documents(
         &at_initial,
         census,

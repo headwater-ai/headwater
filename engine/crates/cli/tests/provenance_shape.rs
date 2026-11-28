@@ -152,14 +152,28 @@ impl Root {
         std::fs::write(&self.document, written).expect("the document writes");
     }
 
-    /// The report lines of this rule at the scratch document.
+    /// The findings of this rule at the scratch document, each as the lines of
+    /// the text report that carry it. A finding opens on a line indented by
+    /// two spaces that names the path, and its message and fix follow on lines
+    /// indented further.
     fn findings(&self, ran: &Ran) -> Vec<String> {
-        let named = self.named();
-        ran.out
-            .lines()
-            .filter(|line| line.contains(&named) && line.contains(RULE))
-            .map(str::to_string)
-            .collect()
+        let opens = format!("{}:", self.named());
+        let mut found = Vec::new();
+        let mut current: Option<String> = None;
+        for line in ran.out.lines() {
+            if !line.starts_with("   ") {
+                found.extend(current.take());
+                if line.trim_start().starts_with(&opens) {
+                    current = Some(line.to_string());
+                }
+            } else if let Some(block) = current.as_mut() {
+                block.push('\n');
+                block.push_str(line);
+            }
+        }
+        found.extend(current);
+        found.retain(|block| block.contains(RULE));
+        found
     }
 
     fn run(&self, arguments: &[&str]) -> Ran {

@@ -174,7 +174,6 @@ The second said that a control declares one posture and that [the assurance mode
 - [HW-OBL-0027](../obligations/0027-what-optional-holds-under-the-package-root.md) — What `optional` holds under the `package` root
 - [HW-OBL-0028](../obligations/0028-a-run-cannot-report-the-corpus-tree-because-nothing-computes.md) — A run cannot report the corpus tree, because nothing computes one
 - [HW-OBL-0029](../obligations/0029-what-headwater-query-takes.md) — What `headwater query` takes
-- [HW-OBL-0030](../obligations/0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) — The provenance block belongs to the engine, and nothing states its shape
 - [HW-OBL-0031](../obligations/0031-list-extension-in-an-add-only-overlay.md) — List extension in an add-only overlay
 - [HW-OBL-0033](../obligations/0033-a-required-declaration-that-an-overlay-may-supply.md) — A required declaration that an overlay may supply cannot be required of a source
 - [HW-OBL-0034](../obligations/0034-two-rules-of-taxonomy-validate-name-a-declaration.md) — Two rules of `taxonomy validate` name a declaration or an artifact that does not exist
@@ -304,6 +303,8 @@ This class dates from 2026-08-26. Before that date, such a finding was filed as 
 
 [HW-OBL-0171](../obligations/0171-no-rule-reads-a-document-facet-value-against-the-type-its-declaration-states.md) is discharged and it is not in the list below. No rule read a document facet value against the type its declaration states, so a mapping or an impossible date in a date field passed a strict run. [HW-DR-0116](../decisions/0116-a-document-facet-value-is-read-against-its-declared-type-by-one-rule-and-one-predicate.md) rules for one rule, `facet.value.not_of_type`, that reads the types `date`, `integer`, `boolean` and `duration` through the predicate of the meta-schema. That predicate now reads a date against the calendar. `headwater/standard` 4.31.0 binds the rule to `OB-FACET-4`.
 
+[HW-OBL-0030](../obligations/0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) is discharged and it is not in the list below. Nothing stated the shape of the provenance block. So a block with a misspelled `warrant` key passed a strict run, and it served as a document with no warrant. [Authoring and lifecycle](authoring-and-lifecycle.md#provenance-is-recorded-not-assumed) now lists the seven members and the kind of each, and `provenance.shape.invalid` reads that shape. `headwater/standard` 5.1.0 binds it to `OB-WARRANT-6`. The drafting members that the `asserted` row requires are not read, and HW-OBL-0274 holds why.
+
 [HW-OBL-0142](../obligations/0142-the-obligation-register-states-its-own-size-by-hand-and-it-went-stale-three-times-in-two-days.md) is discharged and it is not in the list below. `tools/repo/obligation-register-fixtures.sh` now holds this file's list membership to the shelf in both directions. Paragraph 2 and the reconciliation paragraph under [the last section](#a-human-maintains-this-list-by-hand) name the fixture rather than a hand-typed count. The sweep for other hand-typed corpus counts across the governed documents is a separate debt that this record only states.
 
 [HW-OBL-0175](../obligations/0175-two-documents-take-one-sequence-on-a-sequence-declaring-shelf-and-no-rule-reads-it.md) is discharged and it is not in the list below. The owner ruled on #2137 that the specification series carries no number, and [HW-DR-0117](../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md) records it. Every shelf that keeps a number lays out as `{seq:04d}-{slug}.md`, so its number is an identifier that the claim store holds distinct.
@@ -365,6 +366,7 @@ This class dates from 2026-08-26. Before that date, such a finding was filed as 
 - [HW-OBL-0270](../obligations/0270-four-governs-edges-that-the-engine-changes-of-run-20261122-0114-left-out.md) — Four governs edges that the engine changes of run 20261122-0114 left out
 - [HW-OBL-0271](../obligations/0271-four-invariants-mentions-and-copies-that-the-engine-changes-of-run-20261122-0114-left-out.md) — Four Invariants, mentions and copies that the engine changes of run 20261122-0114 left out
 - [HW-OBL-0272](../obligations/0272-a-governed-scope-pattern-whose-only-matches-git-ignores-passes-check-and-fails-taxonomy-validate.md) — A governed scope pattern whose only matches git ignores passes check and fails taxonomy validate
+- [HW-OBL-0274](../obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-scaffolder-knows-neither.md) — The asserted row requires drafted_by and activity, and the scaffolder knows neither
 
 ## What the first typing of this corpus found
 

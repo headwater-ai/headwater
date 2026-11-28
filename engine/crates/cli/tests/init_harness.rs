@@ -685,14 +685,16 @@ fn the_harness_check_fails_on_an_absent_path_and_on_a_copy_an_earlier_release_wr
     );
 }
 
-/// Every rule of the engine whose identifier opens `warrant.` is named, as a
-/// code span, in the paragraph of the shipped authoring skill that opens
-/// `**The provenance block.**` (#1852). That paragraph once said two checks
-/// read the block when five did, because nothing tied the list to the engine.
+/// Every rule of the engine whose identifier opens `warrant.` or
+/// `provenance.` is named, as a code span, in the paragraph of the shipped
+/// authoring skill that opens `**The provenance block.**` (#1852). That
+/// paragraph once said two checks read the block when five did, because
+/// nothing tied the list to the engine.
 ///
-/// The prefix is the contract: every rule that reads the provenance block today
-/// carries it. A future rule that reads the block under another prefix is one
-/// this case cannot see.
+/// The two prefixes are the contract: every rule that reads the provenance
+/// block today carries one of them, and `provenance.shape.invalid` is the
+/// one under the second (HW-OBL-0030). A future rule that reads the block
+/// under a third prefix is one this case cannot see.
 #[test]
 fn every_warrant_rule_the_engine_carries_is_named_in_the_provenance_paragraph_of_the_authoring_skill(
 ) {
@@ -706,7 +708,7 @@ fn every_warrant_rule_the_engine_carries_is_named_in_the_provenance_paragraph_of
     let warrant_rules: Vec<&str> = headwater_check::RULES
         .iter()
         .copied()
-        .filter(|rule| rule.starts_with("warrant."))
+        .filter(|rule| rule.starts_with("warrant.") || rule.starts_with("provenance."))
         .collect();
     assert!(
         warrant_rules.len() >= 5,
