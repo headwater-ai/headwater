@@ -256,7 +256,7 @@ The second said that a control declares one posture and that [the assurance mode
 
 [HW-OBL-0032](../obligations/0032-a-remove-that-orphans-a-name-is-refused-and-the-message-names.md) is discharged and it is not in the list above. A `remove` that orphaned a bare name was refused, and the finding named the declaration that read the name and not the `remove`. `taxonomy validate` now reports that refusal at the `remove`, in the file and at the line that wrote it. The message also names the declaration that reads the name.
 
-[HW-OBL-0028](../obligations/0028-a-run-cannot-report-the-corpus-tree-because-nothing-computes.md) is discharged and it is not in the list above. A run reported the lock hash and the read set, and no format wrote the corpus tree. Every format of `headwater check` now writes one tree over every row of the census, from one function of the census. A file that no check reads changes that tree, and it does not change the read set.
+[HW-OBL-0028](../obligations/0028-a-run-cannot-report-the-corpus-tree-because-nothing-computes.md) is discharged and it is not in the list above. A run reported the lock hash and the read set, and no format wrote the corpus tree. Every format of `headwater check` now writes one tree over every row of the census, from one function of the census. When a file that no check reads arrives or leaves, that tree changes and the read set does not.
 
 ## What else each decision left open
 
