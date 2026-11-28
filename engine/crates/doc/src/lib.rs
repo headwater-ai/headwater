@@ -107,6 +107,43 @@ pub const WARRANTS: [&str; 4] = [ACCEPTED, REGENERATED, "transcribed", ASSERTED]
 /// other three values forbid it.
 pub const ACCEPTED_BY: &str = "accepted_by";
 
+/// The member of the provenance block that states who drafted the document:
+/// `human`, `agent` or `mixed`.
+pub const AGENCY: &str = "agency";
+
+/// The member of the provenance block that names each person or agent that
+/// drafted the document.
+pub const DRAFTED_BY: &str = "drafted_by";
+
+/// The member of the provenance block that states what the drafting did.
+pub const ACTIVITY: &str = "activity";
+
+/// The member of the provenance block that names the sources of a
+/// reconstructed document.
+pub const RECONSTRUCTED_FROM: &str = "reconstructed_from";
+
+/// The closed member set of the provenance block, in the order that
+/// [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md#provenance-is-recorded-not-assumed)
+/// lists it.
+///
+/// One spelling for the engine. `headwater_check::provenance_shape` reports a
+/// member outside it. No taxonomy extends the set, because the provenance
+/// block is the engine's.
+pub const PROVENANCE_MEMBERS: [&str; 7] = [
+    WARRANT,
+    AGENCY,
+    DRAFTED_BY,
+    ACTIVITY,
+    ACCEPTED_BY,
+    EVIDENCE_BASIS,
+    RECONSTRUCTED_FROM,
+];
+
+/// The members of the provenance block that name people or agents, and so
+/// take a sequence of scalars as well as one scalar. Every other member takes
+/// a scalar.
+pub const PROVENANCE_LISTS: [&str; 2] = [DRAFTED_BY, ACCEPTED_BY];
+
 /// Whether a warrant is one of [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md)'s four values, exactly as written.
 ///
 /// Case counts. `Accepted` is not `accepted`, for the reason a misspelling is
