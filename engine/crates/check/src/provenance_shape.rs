@@ -77,7 +77,8 @@ fn scalar(value: &Value) -> bool {
     value.as_scalar().is_some()
 }
 
-/// Whether a value is a null scalar.
+/// Whether a value is a null scalar. A null member is a scalar too, so only
+/// the block itself asks this.
 fn null(value: &Value) -> bool {
     value.as_scalar().is_some_and(as_null)
 }
@@ -151,7 +152,7 @@ impl DocumentCheck for ProvenanceShape {
                 continue;
             }
             let value = &entry.value.value;
-            if null(value) || scalar(value) {
+            if scalar(value) {
                 continue;
             }
             let list = PROVENANCE_LISTS.contains(&member);
