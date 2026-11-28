@@ -1149,6 +1149,46 @@ mod tests {
         );
     }
 
+    /// A path cannot forge a row: two corpora that differ give two trees even
+    /// when one path holds the separators the other's rows would be joined by.
+    ///
+    /// The verifier of #1491's HW-OBL-0028 slice built this pair on disk. A
+    /// directory named `p.txt<TAB>not a document<TAB>-<NL>docs` holding
+    /// `answers/q.txt` gave one row whose path spells the two rows of a corpus
+    /// holding `p.txt` and `q.txt`, and an unescaped join stated one tree for
+    /// both.
+    #[test]
+    fn a_path_that_spells_two_rows_is_not_two_rows() {
+        let row = |path: &str| Row {
+            path: path.to_string(),
+            outcome: Outcome::NotADocument,
+            document: None,
+            digest: None,
+        };
+        let base = take(&corpus(), &taxonomy());
+        let class = Outcome::NotADocument.class();
+        let two = Census {
+            rows: vec![row("docs/answers/p.txt"), row("docs/answers/q.txt")],
+            outside: base.outside.clone(),
+        };
+        let forged = Census {
+            rows: vec![row(&format!(
+                "docs/answers/p.txt\t{class}\t-\ndocs/answers/q.txt"
+            ))],
+            outside: base.outside.clone(),
+        };
+        assert_ne!(
+            two.tree_digest(),
+            forged.tree_digest(),
+            "one row whose path holds a tab and a newline is not two rows"
+        );
+        let shifted = Census {
+            rows: vec![row("docs/answers/p.txt\t"), row("docs/answers/q.txt")],
+            outside: base.outside.clone(),
+        };
+        assert_ne!(two.tree_digest(), shifted.tree_digest(), "a tab at the end of a path");
+    }
+
     /// The outcome this module gained, on the file that motivated it.
     ///
     /// `walk/spec/generated-index.md` sits on a shelf whose kind is chosen by a
