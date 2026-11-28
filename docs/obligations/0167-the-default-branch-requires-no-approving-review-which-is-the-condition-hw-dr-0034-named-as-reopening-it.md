@@ -27,7 +27,7 @@ relations:
 
 The reading of 2026-09-06 recorded three required checks and named `Workers Builds: headwater` as the third. That context is absent from the ruleset this measurement read. Nothing in this record turns on which checks are required. The count is restated only because a reader who runs the command finds two.
 
-**A pull request is required and an approval is not.** So a document reaches `main` through a request that two machines checked and no person read. The two checks read what a rule reads, and [HW-OBL-0030](0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) records that no rule of this engine reads a field of a provenance block. So the stamp that HW-DR-0034 gives its meaning to is the one value nothing on that path examines.
+**A pull request is required and an approval is not.** So a document reaches `main` through a request that two machines checked and no person read. The two checks read what a rule reads. `provenance.shape.invalid` reads the shape of a provenance block, and `warrant.acceptance.unpaired` reads that an accepted document names somebody. No rule reads whether that person read the document. So the truth of the stamp that HW-DR-0034 gives its meaning to is the one thing nothing on that path examines.
 
 **The condition is met and the ruling is not wrong.** Zero required approvals is a defensible setting on a repository with one maintainer. A repository with one maintainer cannot ask a second person for an approval. This record states that the named condition fired. It does not state that the setting is a defect.
 
