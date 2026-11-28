@@ -635,8 +635,11 @@ impl Census {
     /// The corpus tree: one digest over every row of this census, in census
     /// order, which is path order.
     ///
-    /// Each row contributes one line, `path \t class \t digest`, where the class
-    /// is [`Outcome::class`] and the digest is `-` for a row that read no bytes.
+    /// Each row contributes three fields, its path, its class
+    /// ([`Outcome::class`]) and its digest, which is `-` for a row that read no
+    /// bytes. Each field is written as its length in bytes, a `:` and the field,
+    /// so no path can spell a separator: a path that holds a tab and a newline is
+    /// still one field, and two corpora that differ never state one tree.
     /// So the tree moves when a file arrives or leaves, when a file changes
     /// class, and when the bytes of a file the census read change. The
     /// [assurance model](../../../../docs/spec/assurance-model.md) asks a run to
@@ -652,6 +655,10 @@ impl Census {
     ///   did not read those bytes.
     /// - [`Census::outside`] is not rows, and it stays out, for the reason
     ///   [`crate::outside`] gives for keeping it out of the denominator.
+    /// - A file that the checks read and that is not a row, such as the
+    ///   taxonomy imports under `.headwater/`, moves the read set and not the
+    ///   tree. The tree names what the census walked, and the read set names
+    ///   what the checks read.
     ///
     /// It is not the probe plan's tree. `headwater_probe::plan::tree_digest`
     /// covers the typed rows only, and recorded probe results carry its values,
@@ -661,12 +668,15 @@ impl Census {
     pub fn tree_digest(&self) -> String {
         let mut tree = String::new();
         for row in &self.rows {
-            tree.push_str(&row.path);
-            tree.push('\t');
-            tree.push_str(row.outcome.class());
-            tree.push('\t');
-            tree.push_str(row.digest.as_deref().unwrap_or("-"));
-            tree.push('\n');
+            for field in [
+                row.path.as_str(),
+                row.outcome.class(),
+                row.digest.as_deref().unwrap_or("-"),
+            ] {
+                tree.push_str(&field.len().to_string());
+                tree.push(':');
+                tree.push_str(field);
+            }
         }
         headwater_hash::digest(tree.as_bytes())
     }
@@ -1186,7 +1196,24 @@ mod tests {
             rows: vec![row("docs/answers/p.txt\t"), row("docs/answers/q.txt")],
             outside: base.outside.clone(),
         };
-        assert_ne!(two.tree_digest(), shifted.tree_digest(), "a tab at the end of a path");
+        assert_ne!(
+            two.tree_digest(),
+            shifted.tree_digest(),
+            "a tab at the end of a path"
+        );
+        // A path that spells the fields with any one separator is held too, so
+        // the separator alone is not the defense: the length before each field is.
+        let colons = Census {
+            rows: vec![row(&format!(
+                "docs/answers/p.txt:{class}:-:docs/answers/q.txt"
+            ))],
+            outside: base.outside.clone(),
+        };
+        assert_ne!(
+            two.tree_digest(),
+            colons.tree_digest(),
+            "a path that holds `:`"
+        );
     }
 
     /// The outcome this module gained, on the file that motivated it.
