@@ -244,12 +244,13 @@ fn a_misspelled_warrant_key_stops_a_strict_run() {
 }
 
 /// The negative arm: the seven members of the specification's example, with
-/// `drafted_by` as a sequence, raise no finding of this rule.
+/// `drafted_by` and `accepted_by` each as a two-item sequence, raise no
+/// finding of this rule. Both members take a list, so each is held here.
 #[test]
 fn the_seven_members_of_the_specification_are_not_reported() {
     let root = Root::new("seven");
     root.block(
-        "provenance:\n  warrant: accepted\n  agency: mixed\n  drafted_by:\n    - claude-opus-5\n    - a.person\n  activity: scaffold+draft\n  accepted_by: a.person\n  evidence_basis: reconstructed\n  reconstructed_from: \"commit 4a2f1c, design session 2026-07-15\"\n",
+        "provenance:\n  warrant: accepted\n  agency: mixed\n  drafted_by:\n    - claude-opus-5\n    - a.person\n  activity: scaffold+draft\n  accepted_by:\n    - a.person\n    - b.person\n  evidence_basis: reconstructed\n  reconstructed_from: \"commit 4a2f1c, design session 2026-07-15\"\n",
     );
     let ran = root.run(&["check", "--strict", "--no-cache"]);
     assert_eq!(
@@ -312,6 +313,31 @@ fn a_sequence_that_holds_a_mapping_is_reported() {
             .iter()
             .any(|line| line.contains("`drafted_by`")),
         "no `{RULE}` finding names `drafted_by`\n{}",
+        ran.out
+    );
+}
+
+/// The same at `accepted_by`, the other member that takes a list: a mapping
+/// inside it is reported, and the finding names the member.
+#[test]
+fn a_sequence_at_accepted_by_that_holds_a_mapping_is_reported() {
+    let root = Root::new("acceptor-item");
+    root.block(
+        "provenance:\n  warrant: accepted\n  accepted_by:\n    - a.person\n    - name: b.person\n",
+    );
+    let ran = root.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(
+        ran.code,
+        Some(1),
+        "a mapping inside `accepted_by` passed\n{}{}",
+        ran.out,
+        ran.err
+    );
+    assert!(
+        root.findings(&ran)
+            .iter()
+            .any(|line| line.contains("`accepted_by`")),
+        "no `{RULE}` finding names `accepted_by`\n{}",
         ran.out
     );
 }
