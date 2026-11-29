@@ -848,6 +848,18 @@ pub trait CorpusCheck {
     /// the corpus told this run. See [`crate::state_set_twice`].
     const NEEDS_ORPHANED: bool = false;
 
+    /// Whether the view carries the marked files at a path no projection
+    /// declaration can write, as [`Context::unclaimed`] holds them.
+    ///
+    /// It joins the cache key on [`CorpusCheck::NEEDS_ORPHANED`]'s terms, as
+    /// a `resolution` line. The set is not a reading of the read set: a marked
+    /// file with no front matter carries no document, so its row is in no
+    /// read set, and a warm run would serve the verdict from before the file
+    /// arrived. A run whose context holds no set makes no instance of a rule
+    /// that declared this, so its instance count says whether the set was
+    /// computed. See [`crate::generated_unclaimed`].
+    const NEEDS_UNCLAIMED: bool = false;
+
     /// Whether the view carries every document whose kind resolution stopped,
     /// with the reason and the span the derivation recorded.
     ///
@@ -1558,6 +1570,7 @@ pub struct CorpusView<'a> {
     edges: Option<&'a [Edge]>,
     generated: Option<Vec<Generated<'a>>>,
     orphaned: Option<&'a std::collections::BTreeSet<String>>,
+    unclaimed: Option<&'a std::collections::BTreeMap<String, Option<String>>>,
     unresolved: Option<Vec<Unresolved<'a>>>,
     reads: Vec<Input>,
 }
@@ -1605,6 +1618,40 @@ impl<'a> CorpusView<'a> {
     /// a check that declared `NEEDS_ORPHANED`.
     pub fn orphaned(&self) -> Option<&'a std::collections::BTreeSet<String>> {
         self.orphaned
+    }
+
+    /// The marked files at a path no declaration can write, with the kind
+    /// each marker names, and only for a check that declared
+    /// `NEEDS_UNCLAIMED`.
+    pub fn unclaimed(&self) -> Option<&'a std::collections::BTreeMap<String, Option<String>>> {
+        self.unclaimed
+    }
+
+    /// A view carrying nothing but the unclaimed marked files, for the tests
+    /// of the rule that reads them. `cfg(test)` on [`CorpusView::only_links`]'s
+    /// terms.
+    #[cfg(test)]
+    pub(crate) fn only_unclaimed(
+        unclaimed: Option<&'a std::collections::BTreeMap<String, Option<String>>>,
+    ) -> Self {
+        CorpusView {
+            identity: None,
+            departed: &[],
+            unread: &[],
+            committed: &[],
+            added: &[],
+            scope: None,
+            claims: None,
+            links: None,
+            mentions: None,
+            anchors: None,
+            edges: None,
+            generated: None,
+            orphaned: None,
+            unclaimed,
+            unresolved: None,
+            reads: Vec::new(),
+        }
     }
 
     /// Every document whose kind resolution stopped, in census order, and only
@@ -1752,6 +1799,7 @@ impl<'a> CorpusView<'a> {
             edges: None,
             generated: None,
             orphaned: None,
+            unclaimed: None,
             unresolved: None,
             reads: Vec::new(),
         }
@@ -1775,6 +1823,7 @@ impl<'a> CorpusView<'a> {
             edges: None,
             generated: None,
             orphaned: None,
+            unclaimed: None,
             unresolved: None,
             reads: Vec::new(),
         }
@@ -1799,6 +1848,7 @@ impl<'a> CorpusView<'a> {
             edges: None,
             generated: None,
             orphaned: None,
+            unclaimed: None,
             unresolved,
             reads: Vec::new(),
         }
@@ -1825,6 +1875,7 @@ impl<'a> CorpusView<'a> {
             edges: None,
             generated: None,
             orphaned: None,
+            unclaimed: None,
             unresolved: None,
             reads: Vec::new(),
         }
@@ -2343,6 +2394,12 @@ pub fn over_corpus<C: CorpusCheck>(
     ctx: &Context,
     cache: &mut Cache,
 ) -> Vec<Instance> {
+    // A rule that reads the unclaimed set makes no instance where the caller
+    // computed none, so the count states what was tested. See
+    // `NEEDS_UNCLAIMED`.
+    if C::NEEDS_UNCLAIMED && ctx.unclaimed().is_none() {
+        return Vec::new();
+    }
     let scope = corpus_scope::<C>();
     let mut reads: Vec<Input> = census
         .rows
@@ -2508,6 +2565,10 @@ pub fn over_corpus<C: CorpusCheck>(
             true => Some(ctx.orphaned()),
             false => None,
         },
+        unclaimed: match C::NEEDS_UNCLAIMED {
+            true => ctx.unclaimed(),
+            false => None,
+        },
         // Only the rows that carry a document, which are the rows already in
         // `reads` above, so no input joins the read set with them. See
         // `NEEDS_UNRESOLVED`. A row with no front matter that no shelf claims
@@ -2570,11 +2631,27 @@ pub fn over_corpus<C: CorpusCheck>(
             .collect();
         format!("committed {}", headwater_hash::digest(listing.as_bytes()))
     });
-    let resolution = match (orphaned, committed_key) {
-        (None, None) => None,
-        (Some(one), None) | (None, Some(one)) => Some(one),
-        (Some(orphaned), Some(committed)) => Some(format!("{orphaned}\n{committed}")),
+    // The unclaimed set, in the key on the orphan set's terms. See
+    // `NEEDS_UNCLAIMED`. One line per file, with the kind its marker names,
+    // because the finding prints the kind.
+    let unclaimed = match (C::NEEDS_UNCLAIMED, ctx.unclaimed()) {
+        (true, Some(set)) => {
+            let listing: String = set
+                .iter()
+                .map(|(path, kind)| format!("{path}\t{}\n", kind.as_deref().unwrap_or("")))
+                .collect();
+            Some(format!(
+                "unclaimed {}",
+                headwater_hash::digest(listing.as_bytes())
+            ))
+        }
+        _ => None,
     };
+    let lines: Vec<String> = [orphaned, unclaimed, committed_key]
+        .into_iter()
+        .flatten()
+        .collect();
+    let resolution = (!lines.is_empty()).then(|| lines.join("\n"));
     let outcome = cache.outcome(
         C::RULE,
         C::VERSION,

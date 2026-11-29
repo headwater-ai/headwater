@@ -171,6 +171,8 @@ The second said that a control declares one posture and that [the assurance mode
 
 [HW-OBL-0056](../obligations/0056-a-lookup-document-has-no-kind-and-the-shelf-layout-cannot-hold.md) is discharged and it is not in the list below. [HW-DR-0117](../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md) lays out the specification shelf as `{slug}.md` in headwater/standard 5.0.0, which `glossary.md` already satisfies, and it deletes the `sequence` facet that nothing cited.
 
+[HW-OBL-0038](../obligations/0038-a-corpus-that-never-runs-generate-check-has-no-test.md) is discharged and it is not in the list below. One marker line on an authored document took it out of every check, and only `generate --check` reported it. Now `generated.marker.unclaimed` reports each marked file at a path that no projection declaration can write, from `headwater check` alone. `headwater/standard` 5.2.0 binds it to `OB-COV-2`. A marked file at a path that a declaration names and declined on one run is still reported by `generate --check` alone, and the record says why.
+
 - [HW-OBL-0027](../obligations/0027-what-optional-holds-under-the-package-root.md) — What `optional` holds under the `package` root
 - [HW-OBL-0029](../obligations/0029-what-headwater-query-takes.md) — What `headwater query` takes
 - [HW-OBL-0031](../obligations/0031-list-extension-in-an-add-only-overlay.md) — List extension in an add-only overlay
@@ -179,7 +181,6 @@ The second said that a control declares one posture and that [the assurance mode
 - [HW-OBL-0035](../obligations/0035-section-contracts-in-the-base.md) — Section contracts in the base
 - [HW-OBL-0036](../obligations/0036-identity-below-the-grain-of-a-document.md) — Identity below the grain of a document
 - [HW-OBL-0037](../obligations/0037-the-register-is-not-a-projection-of-the-lock-alone-so-generate.md) — The register is not a projection of the lock alone, so `generate --check` cannot hold it
-- [HW-OBL-0038](../obligations/0038-a-corpus-that-never-runs-generate-check-has-no-test.md) — A corpus that never runs `generate --check` has no test of a generated-file marker
 - [HW-OBL-0041](../obligations/0041-no-declaration-expresses-a-rule-about-content-or-state-over.md) — No declaration expresses a rule about content or state over time
 - [HW-OBL-0043](../obligations/0043-two-meta-schema-surfaces-have-a-required-declaration.md) — Two meta-schema surfaces have a required declaration and no stated form
 - [HW-OBL-0045](../obligations/0045-what-shelf-expands-to-in-a-projection-output.md) — What `{shelf}` expands to in a projection output

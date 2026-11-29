@@ -166,6 +166,7 @@ pub mod finding;
 pub mod fragment;
 pub mod frontmatter;
 pub mod gate;
+pub mod generated_unclaimed;
 pub mod harvest;
 pub mod identifier;
 pub mod identity;
@@ -254,7 +255,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 61] = [
+pub const RULES: [&str; 62] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -280,6 +281,7 @@ pub const RULES: [&str; 61] = [
     identity::RULE,
     duplicate::RULE,
     discriminator::RULE,
+    generated_unclaimed::RULE,
     claim::MISSING,
     claim::STALE,
     voice::RULE,
@@ -662,6 +664,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::corpus_scope::<discriminator::Discriminator>(),
             scope::corpus_version::<discriminator::Discriminator>(),
             scope::corpus_exports::<discriminator::Discriminator>(),
+        ),
+        (
+            generated_unclaimed::RULE,
+            scope::corpus_scope::<generated_unclaimed::GeneratedUnclaimed>(),
+            scope::corpus_version::<generated_unclaimed::GeneratedUnclaimed>(),
+            scope::corpus_exports::<generated_unclaimed::GeneratedUnclaimed>(),
         ),
         (
             claim::MISSING,
@@ -1282,6 +1290,17 @@ pub fn run(
     // kind reaches. See [`discriminator`].
     instances.extend(scope::over_corpus(
         &discriminator::Discriminator,
+        census,
+        graph,
+        claims,
+        ctx,
+        cache,
+    ));
+    // A marked file at a path no projection declaration can write, which every
+    // other rule leaves to `generate --check`. No instance where the caller
+    // computed no set. See [`generated_unclaimed`].
+    instances.extend(scope::over_corpus(
+        &generated_unclaimed::GeneratedUnclaimed,
         census,
         graph,
         claims,

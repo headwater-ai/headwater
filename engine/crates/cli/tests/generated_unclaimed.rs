@@ -347,8 +347,8 @@ fn a_generated_tree_raises_nothing() {
     // The generated files are there and censused as generated, so the
     // control reads claimed paths and not an empty set of marked files.
     assert!(
-        ran.census().contains("docs/spec/README.md generated: `shelf_index`")
-            || ran.out.contains("generated"),
+        ran.census()
+            .contains("docs/spec/README.md generated: `shelf_index`"),
         "{}",
         ran.out
     );

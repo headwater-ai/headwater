@@ -66,7 +66,8 @@ use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::{
-    adoption, agent_budget, basis, command, coverage, dependency, endpoint, harvest, import_pin,
+    adoption, agent_budget, basis, command, coverage, dependency, endpoint, generated_unclaimed,
+    harvest, import_pin,
     initial_dependency, lock_stale, outside_root, pin, reciprocity, register, scope_unmatched,
     surface, suspect, target, verification, Cache, Context, Date, Declared, Observation,
     Observations, Outcome, Register, Run, Shape, RULES,
@@ -96,6 +97,12 @@ const EDGE_RULES: [&str; 8] = [
 /// no ledger row, so a change to what it decides passes this test. The list is
 /// held honest from both sides: a rule that gains an instance must leave it.
 const UNCOVERED: &[(&str, &str)] = &[
+    (
+        generated_unclaimed::RULE,
+        "the caller that reads the projection declarations injects its set, and no run of this \
+         crate does, so it makes no instance here; its cases are unit tests in \
+         src/generated_unclaimed.rs and the CLI cases in cli/tests/generated_unclaimed.rs",
+    ),
     (
         surface::RULE,
         "its cases are unit tests in src/surface.rs, and no recorded corpus declares a \
