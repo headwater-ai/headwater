@@ -30,12 +30,29 @@ const RULE: &str = "language.controlled.not_met";
 
 /// Add `colour: color` to the house regime and resolve the lock again.
 fn declare(root: &Root) {
+    declare_under(root, "en-US");
+}
+
+/// Add `colour: color` to the house regime, set its tag to `tag`, and resolve
+/// the lock again.
+fn declare_under(root: &Root, tag: &str) {
     let overlay = root.at.join(".headwater/overlay.yml");
     let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
-    let from = "    source_form: one_line_per_block\n";
+    let regime = "  regimes.language.ste_house:\n    tag: en-US\n";
+    assert!(text.contains(regime), "the house regime declares `en-US`");
+    let text = text.replacen(regime, &format!("  regimes.language.ste_house:\n    tag: {tag}\n"), 1);
+    // This repository's overlay declares spellings of its own, so the word
+    // joins that map, and a copy that declares none gets a map of one.
+    let (from, to) = if text.contains("    spellings:\n") {
+        ("    spellings:\n", "    spellings:\n      colour: color\n")
+    } else {
+        (
+            "    source_form: one_line_per_block\n",
+            "    source_form: one_line_per_block\n    spellings:\n      colour: color\n",
+        )
+    };
     assert!(text.contains(from), "the overlay declares the house regime");
-    let to = format!("{from}    spellings:\n      colour: color\n");
-    std::fs::write(&overlay, text.replacen(from, &to, 1)).expect("the overlay writes");
+    std::fs::write(&overlay, text.replacen(from, to, 1)).expect("the overlay writes");
     let resolved = root.run(&["taxonomy", "resolve"]);
     assert_eq!(
         resolved.code,
@@ -113,5 +130,36 @@ fn an_overlay_spelling_raises_the_language_finding_and_fix_writes_it() {
     assert!(
         !after.contains("colour") && !after.contains("behaviour"),
         "nothing reports once both words are fixed:\n{after}"
+    );
+}
+
+/// A declared word applies under a tag that admits no built-in table, and the
+/// built-in table stays with `en-US`.
+///
+/// The house regime of the copied overlay declares `en-US`, so the case above
+/// cannot tell a rule that reads the declared table under any tag from one
+/// that reads it only where the built-in table applies. Here the tag is
+/// `en-GB`: `colour` reports because the regime declares it, and `behaviour`
+/// does not, because nothing in this regime refuses it.
+#[test]
+fn a_declared_spelling_reports_under_a_tag_the_built_in_table_does_not_read() {
+    let root = Root::new("spellings-en-gb");
+    let path = root.at.join(DOCUMENT);
+    let text = std::fs::read_to_string(&path).expect("the document reads");
+    std::fs::write(&path, format!("{text}\n{COLOUR}\n\n{BEHAVIOUR}\n"))
+        .expect("the document writes");
+    let line = text.lines().count() + 2;
+
+    declare_under(&root, "en-GB");
+
+    let report = flat(&root.run(&["check", "--no-cache"]).out);
+    let colour_at = format!("{DOCUMENT}:{line}:1 ✗ error {RULE} (OB-LANG-1): `ste_house` declares the tag `en-GB`, and this sentence writes `Colour` fix (mechanical): write `Color`");
+    assert!(
+        report.contains(&colour_at),
+        "a declared word reports under `en-GB`:\n{report}"
+    );
+    assert!(
+        !report.contains("writes `behaviour`"),
+        "the built-in table belongs to `en-US`, and `en-GB` reads none of it:\n{report}"
     );
 }
