@@ -1425,8 +1425,14 @@ pub fn run(
     ));
     // A path a language regime lists outside the corpus root that reads
     // nothing, as an error, for the reason adoption's enters here: it is about
-    // the taxonomy read against the tree, and it creates no instance.
-    findings.extend(outside_root::findings(census, declared.source));
+    // the taxonomy read against the tree, and it creates no instance. Where no
+    // tree stands beside the taxonomy, the governed-scope reading that
+    // `relation.scope.unmatched` takes silences the unmatched half (#2117).
+    findings.extend(outside_root::findings(
+        census,
+        declared.scope_coverage,
+        declared.source,
+    ));
     // A digest pin the vendored bytes no longer hash to, as an error, for the
     // same reason: it is about the taxonomy's pin read against the tree.
     findings.extend(pin::findings(declared.pin));
