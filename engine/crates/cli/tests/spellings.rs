@@ -40,7 +40,11 @@ fn declare_under(root: &Root, tag: &str) {
     let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
     let regime = "  regimes.language.ste_house:\n    tag: en-US\n";
     assert!(text.contains(regime), "the house regime declares `en-US`");
-    let text = text.replacen(regime, &format!("  regimes.language.ste_house:\n    tag: {tag}\n"), 1);
+    let text = text.replacen(
+        regime,
+        &format!("  regimes.language.ste_house:\n    tag: {tag}\n"),
+        1,
+    );
     // This repository's overlay declares spellings of its own, so the word
     // joins that map, and a copy that declares none gets a map of one.
     let (from, to) = if text.contains("    spellings:\n") {
