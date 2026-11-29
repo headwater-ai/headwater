@@ -387,9 +387,8 @@ fn a_warm_run_reports_a_marked_file_added_after_the_cache_was_written() {
 #[test]
 fn a_warm_run_names_the_kind_a_rewritten_marker_now_names() {
     let root = Root::new("rekind");
-    let marker = |kind: &str| {
-        format!("<!-- headwater:generated {kind}. Placed by hand. -->\n\n# A stray\n")
-    };
+    let marker =
+        |kind: &str| format!("<!-- headwater:generated {kind}. Placed by hand. -->\n\n# A stray\n");
     root.write("docs/spec/stray.md", &marker("shelf_index"));
     let first = root.run(&["check", "--strict"]);
     let found = first.of_rule();
