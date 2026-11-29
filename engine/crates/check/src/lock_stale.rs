@@ -421,7 +421,8 @@ mod tests {
             .join("../../..")
             .canonicalize()
             .expect("the repository root");
-        let consumer = headwater_resolve::package::consumer(&root).expect("this repository's consumer");
+        let consumer =
+            headwater_resolve::package::consumer(&root).expect("this repository's consumer");
         let text = std::fs::read_to_string(root.join(".headwater/taxonomy.lock"))
             .expect("this repository commits its lock");
         let lock = headwater_lock::read(&text).expect("the lock reads");
@@ -432,7 +433,10 @@ mod tests {
             .collect();
         let mut reversed = consumer.clone();
         reversed.bundles.reverse();
-        assert_ne!(reversed.bundles, consumer.bundles, "the selection has an order to reverse");
+        assert_ne!(
+            reversed.bundles, consumer.bundles,
+            "the selection has an order to reverse"
+        );
         for trial in [&consumer, &reversed] {
             let reading = Stale::read(&root, trial, &lock.package, &lock.version, &recorded)
                 .expect("the package is vendored");
