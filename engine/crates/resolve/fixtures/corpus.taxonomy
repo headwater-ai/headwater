@@ -409,6 +409,49 @@ regimes:
         - term: "spec 17"
           reason: "the specification series names a part by its title and carries no number, so cite the part by a title link (HW-DR-0117)"
       source_form: one_line_per_block
+      spellings:
+        analyse: analyze
+        analysed: analyzed
+        analysing: analyzing
+        categorise: categorize
+        centre: center
+        centred: centered
+        centres: centers
+        defence: defense
+        defences: defenses
+        emphasise: emphasize
+        favour: favor
+        favoured: favored
+        favourite: favorite
+        fibre: fiber
+        generalise: generalize
+        honour: honor
+        initialise: initialize
+        labour: labor
+        materialise: materialize
+        maximise: maximize
+        metre: meter
+        minimise: minimize
+        normalise: normalize
+        normalised: normalized
+        offence: offense
+        offences: offenses
+        optimisation: optimization
+        optimise: optimize
+        prioritise: prioritize
+        realise: realize
+        realised: realized
+        recognise: recognize
+        recognised: recognized
+        recognises: recognizes
+        recognising: recognizing
+        serialisation: serialization
+        serialise: serialize
+        serialised: serialized
+        standardise: standardize
+        summarise: summarize
+        summarised: summarized
+        summarises: summarizes
       tag: en-US
 anchors:
   code_path:

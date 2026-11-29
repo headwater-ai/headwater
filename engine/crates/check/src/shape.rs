@@ -257,7 +257,7 @@ pub struct LanguageRegime {
     pub retired_terms: Vec<RetiredTerm>,
     /// The British spellings this regime declares beside the built-in table of
     /// the language rule, each as the spelling it refuses, lowercased, and the
-    /// one it writes, in the order the regime lists them (#1471). Empty for a
+    /// one it writes, in the order the lock lists them (#1471). Empty for a
     /// regime that declares none.
     pub spellings: Vec<(String, String)>,
     /// Paths outside the corpus root that this regime holds, as patterns
