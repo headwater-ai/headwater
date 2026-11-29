@@ -16,7 +16,7 @@ relations:
 
 ## Synopsis
 
-    headwater new <kind> --title <text> [--summary <text>] [--relates <relation=identifier>] [--facet <facet=value>] [--directory <path>] [--now <date>] [--root <path>]
+    headwater new <kind> --title <text> [--summary <text>] [--relates <relation=identifier>] [--facet <facet=value>] [--directory <path>] [--drafted-by <who>] [--now <date>] [--root <path>]
 
 The command proposes and writes one document whose kind, shelf, facets, sections and identifier come from the resolved taxonomy.
 
@@ -26,7 +26,7 @@ The command decides the complete artifact before it writes any file. It derives 
 
 **`--title` is required, because the engine invents neither a file name nor a name.** The file name and the facet in the `name` role both come from the title. `--summary` fills the facet in the `scent` role in the same way. Without `--summary`, that facet carries a prompt for a person to answer. `--now` sets the clock that the two date facets take, on the terms that [the check layer](../spec/check-layer.md#determinism-concretely) fixes for a check. [Authoring and lifecycle](../spec/authoring-and-lifecycle.md#templates-and-scaffolding) states what the command derives and what it leaves to a person.
 
-The command writes `provenance: {warrant: asserted}` into each document, because nobody has accepted the document yet. It writes no other member of the provenance block. A person who accepts the document sets `warrant: accepted` and adds their name in `accepted_by`.
+The command writes `provenance: {warrant: asserted}` into each document, because nobody has accepted the document yet. It also writes `drafted_by` when it can name who drafted the document. The value is `--drafted-by` when the caller gives it. Otherwise, when the root is inside a git work tree, the value is the name that `git config user.name` prints. Outside a work tree, or with no name set, the command writes no `drafted_by` and still exits 0. The report prints `drafted_by —` and the origin of the value, beside the origin of each field. An agent passes its own identifier, because the git default names the person whose checkout the agent runs in. The command writes no other member of the provenance block ([HW-DR-0118](../decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md)). A person who accepts the document sets `warrant: accepted` and adds their name in `accepted_by`.
 
 A relation that declares `reciprocal: required` needs one half on each of its two documents. When the new document opens at a state whose role is `initial`, such as `draft`, the command writes nothing into the target document. The target document owes its half only when the new document leaves that state ([HW-DR-0086](../decisions/0086-a-reciprocal-half-is-owed-once-its-writer-leaves-its-initial-state.md)). For each owed half, the report prints one line in this form:
 
@@ -68,6 +68,7 @@ A shelf whose path puts a glob before a fixed file name, such as `docs/modules/*
 | `--summary <text>` | Supplies the value of the facet in the `scent` role. |
 | `--facet <facet=value>` | Supplies a repeatable hand-entered facet value. |
 | `--directory <path>` | Names the directory for a shelf that fixes the file name after a glob. |
+| `--drafted-by <who>` | Writes `<who>` as `drafted_by` under `provenance`, in place of the git identity. The command refuses an empty value and a value with a control character, and writes nothing. |
 | `--now <date>` | Sets the document date in `YYYY-MM-DD` form. |
 | `--root <path>` | Selects the repository to load. |
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
@@ -83,7 +84,7 @@ A shelf whose path puts a glob before a fixed file name, such as `docs/modules/*
 
 ## Environment
 
-The command reads the system date when `--now` is absent. It reads no other environment variable.
+The command reads the system date when `--now` is absent. When `--drafted-by` is absent, it runs `git rev-parse --show-prefix` and then `git config --get user.name` against the root, so the git configuration of the caller, and the variables that git reads, decide the value. It reads no other environment variable.
 
 ## Files
 

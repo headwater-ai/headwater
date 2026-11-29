@@ -1,9 +1,9 @@
 ---
 id: HW-OBL-0274
-status: current
-status_since: 2026-11-28
+status: discharged
+status_since: 2026-11-29
 summary: "An asserted document requires `drafted_by` and `activity`, and no rule reads that row, because `headwater new` does not know who drafted the document it writes."
-last_verified: 2026-11-28
+last_verified: 2026-11-29
 title: "The asserted row requires drafted_by and activity, and the scaffolder knows neither"
 waiting_on: ruling
 provenance:
@@ -35,3 +35,5 @@ The question for the owner: where does `drafted_by` come from for a scaffolded d
 ## Discharge
 
 This record is discharged when two things are true. The owner has ruled on the source of `drafted_by`. And either a rule reads the Requires column of the `asserted` row, or the row states only what the scaffolder can write. Until then, `provenance.shape.invalid` reads a misspelled or misshaped member, and it reads nothing about an absent one.
+
+**The owner ruled on 2026-11-29, and this record is discharged against [HW-DR-0118](../decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md).** `headwater new` writes `drafted_by` from `--drafted-by` when the caller gives one. Otherwise, when the root is inside a git work tree, it writes the name that `git config user.name` prints. Outside a work tree, or with no name set, it writes nothing. [Authoring and lifecycle](../spec/authoring-and-lifecycle.md#the-warrant-and-what-each-value-requires) now recommends `drafted_by` and `activity` for `asserted` and does not require them. So the row states only what the scaffolder can write, which is the second branch of the clause above. No rule reads the recommended members. The 172 documents that carry no `drafted_by` stay as they are.
