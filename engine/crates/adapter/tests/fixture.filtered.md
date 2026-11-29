@@ -1,6 +1,6 @@
 ## `headwater check`
 
-37 findings, 20 of them errors across 28 of 31 documents, against `headwater/fixture` 1.0.0 at `105e82f4b4435094f6bfd8ba5b3c3f3380341b35aeebc9aca2c3d508726d1601`, evaluated at 2026-08-12.
+37 findings, 20 of them errors across 28 of 31 documents, against `headwater/fixture` 1.0.0 at `105e82f4b4435094f6bfd8ba5b3c3f3380341b35aeebc9aca2c3d508726d1601`, over tree `sha256:8e37fd27ee7df79e96d2f0c1809217ca4dfc9726a462dbfba9cafebf404c1d30`, evaluated at 2026-08-12.
 
 **Narrowed by a path filter.** Every document was evaluated, and the findings below are only those on a path that one of these patterns matches: `check/spec/0*.md`, `check/nowhere/**`. 33 findings outside the filter were held back.
 
