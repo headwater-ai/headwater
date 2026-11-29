@@ -575,11 +575,7 @@ fn contraction(text: &str) -> Option<String> {
 /// `declared` is the regime's own table, keyed in lower case, and it is read
 /// first, so a declared entry for a built-in word wins. `built_in` says
 /// whether the tag admits the built-in table, which is `en-US` alone.
-fn spelling(
-    text: &str,
-    declared: &[(String, String)],
-    built_in: bool,
-) -> Option<(String, String)> {
+fn spelling(text: &str, declared: &[(String, String)], built_in: bool) -> Option<(String, String)> {
     for word in text.split(|c: char| !c.is_alphanumeric()) {
         let lower = word.to_lowercase();
         if let Some((_, american)) = declared.iter().find(|(british, _)| *british == lower) {
