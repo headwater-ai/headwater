@@ -407,6 +407,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             relates,
             facet,
             directory,
+            drafted_by,
             now,
         } => match kind {
             None => fail(
@@ -420,6 +421,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                 &relates,
                 &facet,
                 directory.as_deref(),
+                drafted_by.as_deref(),
                 now,
             ),
         },
@@ -4360,6 +4362,7 @@ fn new(
     relates: &[(String, String)],
     given: &[(String, String)],
     directory: Option<&str>,
+    drafted_by: Option<&str>,
     now: Option<Date>,
 ) -> ExitCode {
     let Some(title) = title else {
@@ -4367,6 +4370,10 @@ fn new(
             "`new` takes `--title <text>`. The file name and the document's own name both come \
              from it, and this engine invents neither",
         );
+    };
+    let drafter = match headwater_cli::scaffolding::Drafter::resolve(root, drafted_by) {
+        Ok(drafter) => drafter,
+        Err(why) => return fail(&why),
     };
     match scaffold(
         root,
@@ -4376,6 +4383,7 @@ fn new(
         relates,
         given,
         directory,
+        drafter.as_ref(),
         now,
         EntryPoint::Terminal,
     ) {
@@ -4411,6 +4419,7 @@ fn scaffold(
     relates: &[(String, String)],
     given: &[(String, String)],
     directory: Option<&str>,
+    drafter: Option<&headwater_cli::scaffolding::Drafter>,
     now: Option<Date>,
     surface: EntryPoint,
 ) -> Result<Written, String> {
@@ -4458,6 +4467,7 @@ fn scaffold(
         relates,
         given,
         directory,
+        drafted_by: drafter.map(|drafter| drafter.name.as_str()),
     };
 
     // Nothing below this line has written anything yet, which is why every
@@ -4473,7 +4483,14 @@ fn scaffold(
         headwater_scaffold::reading::Reading::of(&plan, &loaded.bound.digest, now, surface);
     let recorded = headwater_scaffold::reading::append(root, &reading);
     Ok(Written {
-        artifact: scaffold_report(&plan, &composed, claimed.as_deref(), recorded.is_ok(), mode),
+        artifact: headwater_cli::scaffolding::report(
+            &plan,
+            &composed,
+            claimed.as_deref(),
+            drafter.map(|drafter| drafter.origin),
+            recorded.is_ok(),
+            mode,
+        ),
         // The document landed and its reading did not, which is the one outcome
         // a store of this shape cannot report later: a run with no reading and a
         // corpus that never ran the verb are the same file. So the run says so
@@ -4493,262 +4510,6 @@ fn scaffold(
         landed: true,
         ok: recorded.is_ok(),
     })
-}
-
-/// What `headwater new` writes to standard output.
-///
-/// Held apart from the verb so that a test reads the report of a plan without
-/// a process and without a tree.
-fn scaffold_report(
-    plan: &headwater_scaffold::Plan,
-    composed: &[headwater_scaffold::write::Composed],
-    claimed: Option<&str>,
-    recorded: bool,
-    mode: headwater_cli::paint::ColorMode,
-) -> String {
-    use headwater_cli::paint::{paint, Role};
-    use std::fmt::Write;
-    let mut out = String::new();
-
-    for file in composed {
-        let verb = match file.created {
-            true => "wrote",
-            false => "edited",
-        };
-        let _ = writeln!(out, "{verb} {}", paint(Role::Path, &file.path, mode));
-    }
-    // The claim, named where the reader is already reading what this run
-    // wrote. It is not a document, so it is not in `composed`.
-    if let Some(claim) = claimed {
-        let _ = writeln!(out, "claimed {claim}");
-    }
-
-    let _ = writeln!(
-        out,
-        "\n{}",
-        paint(Role::Heading, "what the taxonomy decided", mode)
-    );
-    let _ = writeln!(out, "  kind {} on the shelf `{}`", plan.kind, plan.shelf);
-    if let Some(minting) = &plan.minting {
-        let _ = writeln!(
-            out,
-            "  identifier {} under `{}`, allocation {}",
-            minting.id,
-            minting.scheme,
-            minting.allocation.as_deref().unwrap_or("unstated")
-        );
-        if let Some(highest) = minting.reconciled_from {
-            let _ = writeln!(
-                out,
-                "    reconciled against {highest}, which is the highest value this tree and \
-                 the identifier claim store carry between them. A document that was deleted is \
-                 not on the tree, and the store outlives it, so the pair is a lower bound only \
-                 on a value that no claim recorded"
-            );
-        }
-    } else {
-        let _ = writeln!(
-            out,
-            "  no identifier: `{}` names no scheme, and no relation may name a document of it",
-            plan.kind
-        );
-    }
-    for field in &plan.fields {
-        let _ = writeln!(out, "  {} — {}", field.key, field.origin.reason());
-    }
-    for section in &plan.sections {
-        let _ = writeln!(
-            out,
-            "  section `{}` — the kind requires it",
-            section.heading
-        );
-    }
-
-    if !plan.edges.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n{}",
-            paint(Role::Heading, "the edges it proposed", mode)
-        );
-        for edge in &plan.edges {
-            let payer = match edge.created_by.as_str() {
-                "agent" => {
-                    "so an agent pays for it, and the review of the pull request that carries it \
-                     accepts it"
-                }
-                _ => "so a scaffold pays for it",
-            };
-            let _ = writeln!(
-                out,
-                "  {} {} — `created_by: {}`, {payer}",
-                edge.relation, edge.target, edge.created_by
-            );
-            if let Some(anchor) = &edge.anchor {
-                let reach = match anchor.matched {
-                    Some(1) => "1 entry".to_string(),
-                    Some(count) => format!("{count} entries"),
-                    None => "what its source withholds".to_string(),
-                };
-                let _ = writeln!(
-                    out,
-                    "    the target binds as the anchor `{}`, and it reaches {reach}",
-                    anchor.anchor_kind
-                );
-                if let Some(owes) = &anchor.owes {
-                    let _ = writeln!(out, "    {owes}");
-                }
-            }
-            match (&edge.reciprocal, &edge.owed) {
-                (Some(half), _) => {
-                    let _ = writeln!(
-                        out,
-                        "    the far half `{}` went into {}, because reciprocity is required",
-                        half.relation,
-                        paint(Role::Path, &half.path, mode)
-                    );
-                }
-                (None, Some(owed)) => {
-                    let _ = writeln!(
-                        out,
-                        "    the far half `{}` is owed by {} once this document leaves `{}`, \
-                         and `headwater check --fix` writes it then",
-                        owed.half.relation,
-                        paint(Role::Path, &owed.half.path, mode),
-                        owed.until
-                    );
-                }
-                (None, None) if edge.symmetric => {
-                    let _ = writeln!(
-                        out,
-                        "    the relation is symmetric, so this half states the edge from both \
-                         ends and {} is not edited",
-                        paint(Role::Path, &edge.target_path, mode)
-                    );
-                }
-                (None, None) => {
-                    let _ = writeln!(out, "    the relation asks for no far half");
-                }
-            }
-            if let Some(state) = &edge.sets_target_state {
-                let _ = writeln!(
-                    out,
-                    "    the relation sets `{state}` on {}, and this run does not: \
-                     `lifecycle.state.not_set_by_edge` reports it once this document has \
-                     left its initial state, and `headwater check --fix` writes it",
-                    paint(Role::Path, &edge.target_path, mode)
-                );
-            }
-        }
-        let _ = writeln!(out, "  no facet of another document moved");
-    }
-
-    if !plan.expected.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n{}",
-            paint(
-                Role::Heading,
-                "what this document may also declare, and nobody did",
-                mode
-            )
-        );
-        for expected in &plan.expected {
-            let _ = writeln!(
-                out,
-                "  {} to {} — `created_by: {}`",
-                expected.relation,
-                expected.to.join(", "),
-                expected.created_by
-            );
-        }
-    }
-
-    if let Some(language) = &plan.language {
-        let _ = writeln!(
-            out,
-            "\n{}",
-            paint(Role::Heading, "what this document's prose answers to", mode)
-        );
-        let _ = writeln!(
-            out,
-            "  the `{}` language regime — {}",
-            language.regime, language.declared
-        );
-        if language.mechanically_checked {
-            let _ = writeln!(
-                out,
-                "  `headwater check` reads sentence length, a semicolon in running prose, a \
-                 contraction and a British spelling mechanically, plus {} retired term{} this \
-                 taxonomy names",
-                language.retired_terms,
-                if language.retired_terms == 1 { "" } else { "s" }
-            );
-        } else {
-            let _ = writeln!(
-                out,
-                "  `headwater check` has no mechanical rule for this pair, and reads none of it"
-            );
-        }
-        if language.voice_forbids.is_empty() {
-            let _ = writeln!(out, "  no voice regime forbids a construction here");
-        } else {
-            let _ = writeln!(
-                out,
-                "  it also reads for {} forbidden construction{} a voice regime names: {}",
-                language.voice_forbids.len(),
-                if language.voice_forbids.len() == 1 {
-                    ""
-                } else {
-                    "s"
-                },
-                language.voice_forbids.join(", ")
-            );
-        }
-        let _ = writeln!(
-            out,
-            "  every other rule the regime states is a rewrite this engine cannot grade"
-        );
-    }
-
-    let assisted = plan.assisted();
-    let _ = writeln!(
-        out,
-        "\n{}",
-        paint(Role::Heading, "assisted fraction of this run", mode)
-    );
-    let _ = writeln!(
-        out,
-        "  {} of {} — front matter {}/{}, sections {}/{}, identifier {}/{}, edge halves {}/{}",
-        assisted.supplied(),
-        assisted.total(),
-        assisted.fields.0,
-        assisted.fields.1,
-        assisted.sections.0,
-        assisted.sections.1,
-        assisted.identifier.0,
-        assisted.identifier.1,
-        assisted.edge_halves.0,
-        assisted.edge_halves.1,
-    );
-    let _ = writeln!(
-        out,
-        "  It counts a section heading and never its prose, and it counts one run rather than \
-         this corpus. Q4 keeps `created_by` on the relation type, so no reader of a committed \
-         corpus can tell a scaffolded edge from a hand-typed one"
-    );
-    if recorded {
-        let _ = writeln!(
-            out,
-            "  recorded in `{}`, which is where it trends. It names no person and no agent, \
-             and `headwater capture` reads it back",
-            headwater_scaffold::reading::STORE
-        );
-    }
-    let _ = writeln!(
-        out,
-        "\nRun `headwater check` over the result. Nothing this verb wrote is exempt from a rule"
-    );
-    out
 }
 
 /// `headwater capture`: the capture-cost store, read back.
@@ -6104,6 +5865,11 @@ fn mcp(root: &Path, now: Option<Date>, writing: bool) -> ExitCode {
             None,
             relates,
             &[],
+            None,
+            // No `drafted_by`. The caller over the protocol is a client agent,
+            // and the root's git identity would record the person whose
+            // checkout it runs in. The tool declares no argument to state one,
+            // for the reason above (HW-DR-0118).
             None,
             Some(now),
             EntryPoint::Protocol,

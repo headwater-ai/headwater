@@ -181,7 +181,7 @@ PreToolUse)
 
     reason="\`$rel\` is a new document under this corpus, and a raw write invents what the taxonomy already decides.
 
-Run \`headwater new <kind> --title \"<title>\"\` instead. It reads .headwater/taxonomy.lock and derives the shelf that fixes the path, the front matter the kind requires, an identifier under the kind's scheme, and the sections the contract requires. It refuses rather than guessing, and it never overwrites a document.
+Run \`headwater new <kind> --title \"<title>\" --drafted-by <your model identifier>\` instead. It reads .headwater/taxonomy.lock and derives the shelf that fixes the path, the front matter the kind requires, an identifier under the kind's scheme, and the sections the contract requires. It refuses rather than guessing, and it never overwrites a document.
 
 Then edit the file it wrote. This refusal is for creation only, and every later edit passes.
 
@@ -202,4 +202,4 @@ PostToolUse)
     exit 0
     ;;
 esac
-# installed by headwater init --harness, digest sha256:a14d0e03a03cd827067b4454d3196e3d45360c01c7e2ba11832ad81e341a215f
+# installed by headwater init --harness, digest sha256:c756e9824ea5c445634163063020bbc6fa0c91e32d258b9567eaf6cb06a96236

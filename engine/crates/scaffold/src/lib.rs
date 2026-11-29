@@ -168,6 +168,13 @@ pub struct Request<'a> {
     /// refused rather than dropped, for the reason [`Refusal::FacetNotAsked`]
     /// gives.
     pub directory: Option<&'a str>,
+    /// Who drafted the document, written as `drafted_by` under `provenance`.
+    ///
+    /// The caller resolves it: the CLI reads `--drafted-by` or the git
+    /// identity of the root, and the protocol surface passes `None`. The
+    /// library runs no process for it, so the same request still writes the
+    /// same bytes. `None` writes no member.
+    pub drafted_by: Option<&'a str>,
 }
 
 /// Everything the resolved taxonomy and the corpus hand a scaffolder.
@@ -423,6 +430,10 @@ pub struct Plan {
     /// what happens after the file is written, which the report otherwise
     /// never states.
     pub language: Option<LanguageHint>,
+    /// The `drafted_by` member of the provenance block, as
+    /// [`Request::drafted_by`] stated it. It is not a [`Field`], so the
+    /// assisted fraction does not count it.
+    pub drafted_by: Option<String>,
 }
 
 /// What a document's prose answers to, read off the language and voice
@@ -1177,6 +1188,7 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         expected,
         title: title.to_string(),
         language,
+        drafted_by: request.drafted_by.map(str::to_string),
     })
 }
 

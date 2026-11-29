@@ -65,13 +65,18 @@ pub fn render(plan: &Plan) -> String {
         }
     }
     // Nobody has accepted a document this run writes, so it is `asserted`, and
-    // an edge onto it is decided rather than skipped (#1409). Nothing else of
-    // the block: `accepted_by` is forbidden at `asserted` by authoring and lifecycle (docs/spec/authoring-and-lifecycle.md), the engine
-    // does not know who ran the verb, and HW-OBL-0274 records that the
-    // `asserted` row of the warrant table requires `drafted_by` and `activity`
-    // and that the source of `drafted_by` waits on a ruling. The block is not a `Field`, so
-    // `Plan::assisted` does not count it.
+    // an edge onto it is decided rather than skipped (#1409). `accepted_by` is
+    // forbidden at `asserted` by authoring and lifecycle
+    // (docs/spec/authoring-and-lifecycle.md). `drafted_by` is recommended
+    // there, and it is written when the caller resolved one: the CLI from
+    // `--drafted-by` or the root's git identity, the protocol surface never
+    // (#2153). No `activity` and no `agency`, because the engine knows
+    // neither. The block is not a `Field`, so `Plan::assisted` does not count
+    // it.
     out.push_str("provenance:\n  warrant: asserted\n");
+    if let Some(drafted_by) = &plan.drafted_by {
+        out.push_str(&format!("  drafted_by: {}\n", scalar(drafted_by)));
+    }
     if !plan.edges.is_empty() {
         // One key per relation, in the order the caller first named it. Two
         // `--relates` of one relation are two items under one key, because a

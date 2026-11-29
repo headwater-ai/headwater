@@ -235,6 +235,7 @@ fn scaffold_into(root: &Path) -> Vec<String> {
             relates,
             given: &[],
             directory: None,
+            drafted_by: None,
         };
         let plan = propose(&sources, &request)
             .unwrap_or_else(|refusal| panic!("{kind} `{title}`: {refusal}"));

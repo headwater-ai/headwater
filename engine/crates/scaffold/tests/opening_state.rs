@@ -84,6 +84,7 @@ fn scaffold(kind: &str, relation: &str) -> (Plan, Vec<(String, String)>) {
         relates: &relates,
         given: &[],
         directory: None,
+        drafted_by: None,
     };
     let plan = propose(&sources, &request).unwrap_or_else(|refusal| panic!("{kind}: {refusal}"));
     let composed =

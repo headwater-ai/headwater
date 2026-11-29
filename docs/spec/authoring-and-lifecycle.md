@@ -129,7 +129,7 @@ Each kind declares a template. The template is not a suggestion file for humans 
 headwater new decision --title "Adopt overlay-based taxonomy customization"
 ```
 
-resolves the kind, allocates an identifier, seeds front matter, and emits required sections with prompts. It places the file where the shelf layout dictates. It also prints the relations that the new document is expected to declare.
+resolves the kind, allocates an identifier, seeds front matter, and emits required sections with prompts. It places the file where the shelf layout dictates. It also prints the relations that the new document is expected to declare. It writes `warrant: asserted` in the provenance block. It also writes `drafted_by`, from `--drafted-by` or, inside a git work tree, from `git config user.name` ([the warrant table](#the-warrant-and-what-each-value-requires)).
 
 **A template is derived, and no file holds one.** The rule above says so, and one consequence follows for a package. [Distribution and federation](distribution-and-federation.md#publishing) puts a `templates/` directory in the anatomy of a package, and a file there teaches an author rather than feeding the scaffolder. A source that the scaffolder read would be a second authoring surface. [#130](https://github.com/headwater-ai/headwater/issues/130) refused one on a projection declaration, and the reason reaches a scaffolder unchanged. A taxonomy sits outside the corpus root. No census row covers it, no language regime binds it, and no rule reads its links. Prose that the corpus governs would move to the one place that the corpus cannot see.
 
@@ -222,14 +222,14 @@ This makes real questions answerable. Which parts of the corpus are agent-drafte
 
 `warrant` states what stands behind the document ([the conceptual model](conceptual-model.md#warrant)). It is required, its value set is closed, and an absent value is a finding rather than a default. Each value requires a different part of the block, and the engine checks the pairing.
 
-| `warrant` | Requires | Forbids |
-|---|---|---|
-| `accepted` | `accepted_by`, naming a human | — |
-| `regenerated` | The generated-file marker, and a source inside the repository | `accepted_by` |
-| `transcribed` | The generated-file marker, and the snapshot pin that it copies | `accepted_by` |
-| `asserted` | `drafted_by`, `activity`, and the sources that produced the content | `accepted_by` |
+| `warrant` | Requires | Recommends | Forbids |
+|---|---|---|---|
+| `accepted` | `accepted_by`, naming a human | — | — |
+| `regenerated` | The generated-file marker, and a source inside the repository | — | `accepted_by` |
+| `transcribed` | The generated-file marker, and the snapshot pin that it copies | — | `accepted_by` |
+| `asserted` | The sources that produced the content | `drafted_by`, `activity` | `accepted_by` |
 
-**The engine reads the Forbids column, and it does not read the Requires column of the `asserted` row yet.** `warrant.acceptance.unpaired` reads `accepted_by` against the warrant. No rule reads `drafted_by` or `activity` against `asserted`, because `headwater new` writes every new `asserted` document and does not know who drafted it ([HW-OBL-0274](../obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-scaffolder-knows-neither.md)).
+**The engine reads the Forbids column, and no rule reads the `asserted` row's Requires or Recommends column.** `warrant.acceptance.unpaired` reads `accepted_by` against the warrant. `drafted_by` and `activity` are recommended for `asserted` and not required, because the scaffolder can write the first and cannot know the second ([the decision record](../decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md)). `headwater new` writes `drafted_by` from `--drafted-by` when the caller gives one. Otherwise, when the root is inside a git work tree, it writes the name that `git config user.name` prints. Outside a work tree, or with no name set, it writes no `drafted_by`. It writes no `activity`.
 
 **`asserted` forbids `accepted_by` for the reason that runs through this specification.** A document that names an acceptor is `accepted`. To let the two coexist gives one fact two authoring locations, and the reader then has to decide which one wins.
 

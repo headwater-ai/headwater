@@ -317,6 +317,7 @@ fn request<'a>(case: &'a Case) -> Request<'a> {
         relates: &case.relates,
         given: &case.given,
         directory: case.directory,
+        drafted_by: None,
     }
 }
 
@@ -988,6 +989,7 @@ fn a_value_the_store_holds_is_taken_and_the_allocator_mints_past_it() {
             relates: &[],
             given: &[],
             directory: None,
+            drafted_by: None,
         }
     }
 
