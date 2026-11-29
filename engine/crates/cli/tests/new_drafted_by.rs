@@ -125,6 +125,32 @@ impl Root {
         }
     }
 
+    /// The MCP server under `--write`, fed `input` on standard input.
+    fn serve(&self, input: &str) -> Ran {
+        use std::io::Write;
+        let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+        command
+            .args(["mcp", "--write", "--now", "2026-11-29", "--root"])
+            .arg(&self.at)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        self.isolate(&mut command);
+        let mut child = command.spawn().expect("the server runs");
+        child
+            .stdin
+            .take()
+            .expect("the standard input is piped")
+            .write_all(input.as_bytes())
+            .expect("the input writes");
+        let output = child.wait_with_output().expect("the server finishes");
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
     /// Every document under `docs/` other than the taxonomy bundles.
     fn documents(&self) -> Vec<PathBuf> {
         let mut found = Vec::new();
@@ -301,6 +327,21 @@ fn a_blank_git_name_writes_nothing() {
     );
 }
 
+/// A git name with a control character in it would break the block, and the
+/// caller did not type it here, so the verb writes nothing rather than
+/// refusing a run the caller never asked to name anybody in.
+#[test]
+fn a_git_name_with_a_control_character_writes_nothing() {
+    let root = Root::new("control-name", Git::Init(Some("A\tPerson")));
+    let made = root.run(&["new", "decision", "--title", "Pick a name"]);
+    assert_eq!(made.code, Some(0), "{made:?}");
+    let document = root.only_document();
+    assert!(
+        !document.contains("drafted_by"),
+        "a name with a control character is not written\n{document}"
+    );
+}
+
 #[test]
 fn an_empty_or_multiline_override_is_refused_and_the_tree_is_unchanged() {
     let root = Root::new("refused", Git::Init(Some("A Person")));
@@ -324,6 +365,27 @@ fn an_empty_or_multiline_override_is_refused_and_the_tree_is_unchanged() {
             root.documents()
         );
     }
+}
+
+/// The protocol caller is always a client agent, so the `new` tool records
+/// no person from the root's git identity (HW-DR-0118).
+#[test]
+fn the_mcp_new_tool_writes_no_drafted_by_in_a_named_repository() {
+    let root = Root::new("mcp", Git::Init(Some("A Person")));
+    let served = root.serve(concat!(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":",
+        "{\"name\":\"new\",\"arguments\":{\"kind\":\"decision\",\"title\":\"Pick a name\"}}}\n",
+    ));
+    let document = root.only_document();
+    assert!(
+        document.contains("provenance:\n  warrant: asserted\n"),
+        "the tool wrote the document\n{document}\n{served:?}"
+    );
+    assert!(
+        !document.contains("drafted_by"),
+        "the protocol surface names nobody\n{document}"
+    );
 }
 
 #[test]

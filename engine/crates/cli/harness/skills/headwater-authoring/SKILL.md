@@ -19,7 +19,7 @@ Run the verb:
 
     headwater new <kind> --title "<the title>" --drafted-by <your model identifier>
 
-**An agent passes its own identifier, and a person passes nothing.** Without the option, the verb writes `drafted_by` from `git config user.name`, which names the person whose checkout you run in. Copy the model identifier exactly as your harness states it, in lower case, such as `claude-opus-5-5`. Do not make one up. A session whose harness states no model passes the name of the tool, such as `codex`.
+**An agent passes its own identifier, and a person passes nothing.** Without the option, the verb writes `drafted_by` from the git identity, which names the person whose checkout you run in. Copy the model identifier exactly as your harness states it, in lower case, such as `claude-opus-5-5`. Do not make one up. A session whose harness states no model passes the name of the tool, such as `codex`.
 
 It writes the file, prints the origin of every value, and prints the relations the document may declare and this run did not. The kinds are the ones the lock declares. `headwater new` refuses a kind the lock does not declare, and its refusal names every kind the lock does declare.
 

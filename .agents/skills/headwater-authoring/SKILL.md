@@ -19,7 +19,7 @@ Run the verb:
 
     headwater new <kind> --title "<the title>" --drafted-by <your model identifier>
 
-**An agent passes its own identifier, and a person passes nothing.** Without the option, the verb writes `drafted_by` from `git config user.name`, which names the person whose checkout you run in. Copy the model identifier exactly as your harness states it, in lower case, such as `claude-opus-5-5`. Do not make one up. A session whose harness states no model passes the name of the tool, such as `codex`.
+**An agent passes its own identifier, and a person passes nothing.** Without the option, the verb writes `drafted_by` from the git identity, which names the person whose checkout you run in. Copy the model identifier exactly as your harness states it, in lower case, such as `claude-opus-5-5`. Do not make one up. A session whose harness states no model passes the name of the tool, such as `codex`.
 
 It writes the file, prints the origin of every value, and prints the relations the document may declare and this run did not. The kinds are the ones the lock declares. `headwater new` refuses a kind the lock does not declare, and its refusal names every kind the lock does declare.
 
@@ -84,4 +84,4 @@ Neither is worked around. Hand both to the `headwater-taxonomy` skill, which own
 Errors must reach zero before a commit. `headwater check --fix` writes the corrections the engine derives without judgment — a British spelling, a contraction whose expansion is one word, a retired term that names a replacement, and a missing reciprocal half — and it leaves every finding whose remedy is a rewrite. Read the diff.
 
 **An edit to a document that a probe reads moves no committed result.** A result pins only what its transcript read, so it keeps its bytes and every verdict. The next `headwater generate` names each result whose read set moved, and `headwater probe stale` names the results the edit reached. Neither one fails for it.
-<!-- installed by headwater init --harness, digest sha256:3bd97ae466c37620ea30360320864d16cbc5098ba460a555ada1c2efa755aff0 -->
+<!-- installed by headwater init --harness, digest sha256:4aefb8dd3c50482536d397b76e1e4496db99881db40fa8f2c460ce63221c926b -->
