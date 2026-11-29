@@ -153,7 +153,8 @@ pub fn order(overlays: &[Source]) -> Result<Ordered, Vec<ResolveError>> {
         .collect();
 
     // Kahn's algorithm, taking the lowest input index that is ready: the first
-    // bundle in `bundles:` order whose named bundles have all applied.
+    // overlay in input order (name order for the bundles, `package::selected`)
+    // whose named bundles have all applied.
     let mut placed = vec![false; overlays.len()];
     let mut order = Vec::with_capacity(overlays.len());
     while order.len() < overlays.len() {
