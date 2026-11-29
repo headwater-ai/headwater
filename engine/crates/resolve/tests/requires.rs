@@ -33,9 +33,10 @@ fn a_source_selected_as_a_bundle_names_what_it_requires() {
     assert_eq!(ordered.missing, vec![vec!["provider".to_string()]]);
 }
 
-/// Bundles apply in `bundles:` order, except that a bundle waits until every
-/// bundle its `requires` names has applied, and bundles later in the list that
-/// are ready apply ahead of it. `c` names two bundles and is listed first, so
+/// `order` keeps its input order, except that a bundle waits until every
+/// bundle its `requires` names has applied, and bundles later in the input that
+/// are ready apply ahead of it. The consumer path sorts the bundles by name
+/// before they reach `order` (#1432). `c` names two bundles and is listed first, so
 /// it waits for both: one of them applied is not enough.
 #[test]
 fn a_bundle_that_names_two_waits_for_both() {

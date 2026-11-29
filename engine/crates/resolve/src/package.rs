@@ -625,6 +625,14 @@ fn absent(
 
 /// The bundles the consumer selected and the overlay it declares, on top of the
 /// package's own source.
+///
+/// The bundles go in name order, whatever order the declaration lists them in.
+/// The order of `bundles:` is not part of a lock's identity (owner ruling of
+/// 2026-09-30 on [#1432](https://github.com/headwater-ai/headwater/issues/1432)):
+/// two orders of one selection write one lock, byte for byte. The dependency
+/// order then moves a bundle after every bundle its `requires` names, and it
+/// keeps this order among bundles that are ready together. `consumer.bundles`
+/// stays as written, so every refusal still quotes the declaration.
 fn selected(
     root: &Path,
     directory: &Path,
@@ -645,7 +653,9 @@ fn selected(
                 ),
             )
         })?;
-        for name in &consumer.bundles {
+        let mut names: Vec<&String> = consumer.bundles.iter().collect();
+        names.sort();
+        for name in names {
             let path = directory.join(&bundles).join(name).join("bundle.yml");
             out.push(Source::read(&path, &display(root, &path), Role::Overlay)?.selected_as(name));
         }

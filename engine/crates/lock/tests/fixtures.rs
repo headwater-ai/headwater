@@ -101,28 +101,20 @@ fn selected_as(file: &str) -> Option<String> {
 }
 
 /// This repository's own selection: `design-spec`, `decision-record` and
-/// `requirement-verification` each require `evidence-and-obligation`. The
-/// order among those three is held fixed, in the order the declaration names
-/// them. The four orders that place `evidence-and-obligation` first, second,
-/// third and last are written out (#2017).
+/// `requirement-verification` each require `evidence-and-obligation`. Every
+/// one of the 24 orders of the four is written out (#2017 wrote four of them).
+/// The order of `bundles:` is not part of a lock's identity (owner ruling of
+/// 2026-09-30 on #1432): a bundle applies after every bundle its `requires`
+/// names, and bundles that are ready together apply in name order. So all 24
+/// orders write one lock, byte for byte, and that lock is the committed
+/// `.headwater/taxonomy.lock`, which `resolve --check` compares.
 #[test]
-fn every_order_of_a_selection_writes_one_lock_and_lists_each_dependency_first() {
+fn every_order_of_a_selection_writes_one_lock_with_dependencies_first_and_the_rest_in_name_order() {
     let root = repository_root();
     let consumer = headwater_resolve::package::consumer(&root).expect("this repository's consumer");
     let adoption = headwater_lock::authored_at(&root);
-    let position = |order: &[usize], bundle: &str| {
-        order
-            .iter()
-            .position(|index| consumer.bundles[*index] == bundle)
-            .unwrap_or_else(|| panic!("this repository selects {bundle}"))
-    };
     let mut locks: Vec<String> = Vec::new();
     for order in permutations(consumer.bundles.len()) {
-        if position(&order, "design-spec") > position(&order, "decision-record")
-            || position(&order, "decision-record") > position(&order, "requirement-verification")
-        {
-            continue;
-        }
         let mut trial = consumer.clone();
         trial.bundles = order
             .iter()
@@ -141,11 +133,20 @@ fn every_order_of_a_selection_writes_one_lock_and_lists_each_dependency_first() 
             .expect("it validates"),
         );
     }
-    assert_eq!(locks.len(), 4, "four places for the dependency");
-    assert!(
-        locks.iter().all(|lock| *lock == locks[0]),
-        "two orders wrote two locks"
-    );
+    assert_eq!(locks.len(), 24, "every order of four bundles");
+    let distinct: std::collections::BTreeSet<&String> = locks.iter().collect();
+    assert_eq!(distinct.len(), 1, "two orders wrote two locks");
+    let committed = std::fs::read_to_string(root.join(".headwater/taxonomy.lock"))
+        .expect("this repository commits its lock");
+    for lock in &locks {
+        assert!(
+            matches!(
+                headwater_lock::diverged(&committed, lock),
+                headwater_lock::Divergence::Same
+            ),
+            "a reordered selection reads as a stale lock"
+        );
+    }
     let at = |bundle: &str| {
         locks[0]
             .find(&format!("bundles/{bundle}/bundle.yml"))
@@ -153,6 +154,9 @@ fn every_order_of_a_selection_writes_one_lock_and_lists_each_dependency_first() 
     };
     assert!(at("evidence-and-obligation") < at("design-spec"));
     assert!(at("evidence-and-obligation") < at("decision-record"));
+    assert!(at("evidence-and-obligation") < at("requirement-verification"));
+    assert!(at("decision-record") < at("design-spec"));
+    assert!(at("design-spec") < at("requirement-verification"));
 }
 
 /// One digest per case, over every legal order of its overlays.
