@@ -99,7 +99,10 @@ impl Root {
             .env("GIT_CONFIG_GLOBAL", self.home.join("gitconfig"))
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
-            .env("GIT_CEILING_DIRECTORIES", self.at.parent().expect("a parent"));
+            .env(
+                "GIT_CEILING_DIRECTORIES",
+                self.at.parent().expect("a parent"),
+            );
     }
 
     fn git(&self, arguments: &[&str]) {
