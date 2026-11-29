@@ -17,7 +17,9 @@ Nothing here restates a rule the engine holds. If a sentence below disagrees wit
 
 Run the verb:
 
-    headwater new <kind> --title "<the title>"
+    headwater new <kind> --title "<the title>" --drafted-by <your model identifier>
+
+**An agent passes its own identifier, and a person passes nothing.** Without the option, the verb writes `drafted_by` from `git config user.name`, which names the person whose checkout you run in. Copy the model identifier exactly as your harness states it, in lower case, such as `claude-opus-5-5`. Do not make one up. A session whose harness states no model passes the name of the tool, such as `codex`.
 
 It writes the file, prints the origin of every value, and prints the relations the document may declare and this run did not. The kinds are the ones the lock declares. `headwater new` refuses a kind the lock does not declare, and its refusal names every kind the lock does declare.
 
@@ -33,7 +35,7 @@ The verb marks a field `hand entry` when no declaration determines it. Read its 
 
 **The body under each required heading.** The headings come from the kind's section contract and the prose does not. Open a sibling of the same kind to see what one says under each heading, and write what this document adds.
 
-**The provenance block.** The verb writes `warrant: asserted` and nothing else in it, because nobody has accepted the new document. Add any other member by hand, in the shape a sibling on the same shelf uses. An `accepted_by` that you add pairs only with `warrant: accepted`. These checks read the block:
+**The provenance block.** The verb writes `warrant: asserted`, because nobody has accepted the new document, and `drafted_by` when it has one. Add any other member by hand, in the shape a sibling on the same shelf uses. An `accepted_by` that you add pairs only with `warrant: accepted`. These checks read the block:
 - `provenance.shape.invalid` refuses a block that is not a mapping, a member outside the seven that the engine permits, and a member of the wrong kind. So a misspelled `warant:` key stops a strict run.
 - `warrant.value.not_permitted` refuses a warrant outside the four values the engine permits.
 - `warrant.acceptance.unpaired` refuses an `accepted_by` that the warrant does not pair with.

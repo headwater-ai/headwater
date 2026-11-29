@@ -268,6 +268,27 @@ pub fn show_prefix(root: &Path) -> Option<String> {
     )
 }
 
+/// The `user.name` that git reports for the work tree at `root`, trimmed.
+///
+/// It is `None` when `root` is in no work tree, when no name is set, when the
+/// name is empty, and when git does not run. The work-tree test comes first,
+/// because outside a repository `git config user.name` still reads the
+/// global configuration, and `headwater new` records nobody there (#2153).
+pub fn user_name(root: &Path) -> Option<String> {
+    show_prefix(root)?;
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["config", "--get", "user.name"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
 fn commit_exists(root: &Path, base: &str) -> bool {
     Command::new("git")
         .arg("-C")

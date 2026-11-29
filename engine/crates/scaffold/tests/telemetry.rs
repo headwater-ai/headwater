@@ -120,6 +120,7 @@ fn scaffold(root: &Path, kind: &str, title: &str) -> headwater_scaffold::Plan {
             relates: &[],
             given: &[],
             directory: None,
+            drafted_by: None,
         },
     )
     .unwrap_or_else(|refusal| panic!("{kind} `{title}`: {refusal}"));

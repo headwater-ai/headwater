@@ -498,6 +498,12 @@ def main():
     env = dict(os.environ)
     env['PATH'] = os.path.dirname(binary) + os.pathsep + env['PATH']
     env['HOME'] = scratch
+    # No system git config either: `headwater new` writes `drafted_by` from
+    # `git config user.name` (#2153), and a runner whose `/etc/gitconfig`
+    # names a person would add a line that the page does not print. The
+    # identity of a commit comes from the four variables below.
+    env['GIT_CONFIG_NOSYSTEM'] = '1'
+    env.pop('GIT_CONFIG_GLOBAL', None)
     env['GIT_AUTHOR_NAME'] = env['GIT_COMMITTER_NAME'] = 'You'
     env['GIT_AUTHOR_EMAIL'] = env['GIT_COMMITTER_EMAIL'] = 'you@example.com'
     cwd = {'at': scratch}

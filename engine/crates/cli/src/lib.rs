@@ -827,6 +827,16 @@ pub enum Verb {
         directory: Option<String>,
         #[arg(
             long,
+            value_name = "who",
+            help = "who drafted the document, written as `drafted_by` under `provenance`. \
+                    Defaults to `git config user.name` when the root is inside a git work tree, \
+                    and to nothing outside one. An agent passes its own identifier, because the \
+                    default names the person whose checkout it runs in. An empty value or one \
+                    with a control character is refused"
+        )]
+        drafted_by: Option<String>,
+        #[arg(
+            long,
             value_name = "date",
             value_parser = a_date,
             help = "the date the document is stamped with, as `YYYY-MM-DD`. Defaults to today's date in UTC, \

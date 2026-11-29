@@ -237,11 +237,21 @@ fn a_name_yaml_would_misread_is_quoted() {
         document.contains("  drafted_by: \"@agent: one\"\n"),
         "the value is quoted\n{document}"
     );
-    let checked = root.run(&["check", "--strict"]);
-    assert!(
-        !checked.out.contains("provenance.shape.invalid"),
-        "the quoted value is a valid provenance member\n{checked:?}"
-    );
+    // The finding blocks of the check report each open with the path of the
+    // document at two spaces; no block on this document names a provenance
+    // rule.
+    let checked = root.run(&["check"]);
+    let mut on_this = false;
+    let mut header = false;
+    for line in checked.out.lines() {
+        if line.starts_with("  docs/") {
+            on_this = line.contains("pick-a-name.md:");
+            header |= on_this;
+        } else if on_this && line.contains("provenance.") {
+            panic!("the quoted value is a valid provenance member\n{line}\n{checked:?}");
+        }
+    }
+    assert!(header, "the report reaches the document\n{checked:?}");
 }
 
 /// Outside a repository the global config still names a person, and the
@@ -272,6 +282,19 @@ fn a_repository_with_no_name_writes_nothing_and_the_verb_succeeds() {
     assert!(
         !document.contains("drafted_by"),
         "no identity is written when git has none\n{document}"
+    );
+}
+
+/// `user.name` set to blanks is no name, and writes no empty member.
+#[test]
+fn a_blank_git_name_writes_nothing() {
+    let root = Root::new("blank-name", Git::Init(Some("  ")));
+    let made = root.run(&["new", "decision", "--title", "Pick a name"]);
+    assert_eq!(made.code, Some(0), "{made:?}");
+    let document = root.only_document();
+    assert!(
+        !document.contains("drafted_by"),
+        "a blank name is not written\n{document}"
     );
 }
 

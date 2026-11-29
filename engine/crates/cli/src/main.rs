@@ -407,6 +407,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             relates,
             facet,
             directory,
+            drafted_by,
             now,
         } => match kind {
             None => fail(
@@ -420,6 +421,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                 &relates,
                 &facet,
                 directory.as_deref(),
+                drafted_by.as_deref(),
                 now,
             ),
         },
@@ -4360,6 +4362,7 @@ fn new(
     relates: &[(String, String)],
     given: &[(String, String)],
     directory: Option<&str>,
+    drafted_by: Option<&str>,
     now: Option<Date>,
 ) -> ExitCode {
     let Some(title) = title else {
@@ -4367,6 +4370,10 @@ fn new(
             "`new` takes `--title <text>`. The file name and the document's own name both come \
              from it, and this engine invents neither",
         );
+    };
+    let drafter = match Drafter::resolve(root, drafted_by) {
+        Ok(drafter) => drafter,
+        Err(why) => return fail(&why),
     };
     match scaffold(
         root,
@@ -4376,6 +4383,7 @@ fn new(
         relates,
         given,
         directory,
+        drafter.as_ref(),
         now,
         EntryPoint::Terminal,
     ) {
@@ -4387,6 +4395,45 @@ fn new(
                 true => ExitCode::SUCCESS,
                 false => ExitCode::FAILURE,
             }
+        }
+    }
+}
+
+/// Who drafted a document `headwater new` writes, and where the name came
+/// from, so that the report names the origin as it does for every field.
+///
+/// The terminal resolves it: `--drafted-by` when given, else the root's git
+/// `user.name` inside a work tree, else nobody. The protocol surface passes
+/// none, because its caller is always a client agent and the git identity
+/// would name the person whose checkout it runs in
+/// ([HW-DR-0118](../../../../docs/decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md)).
+struct Drafter {
+    name: String,
+    origin: &'static str,
+}
+
+impl Drafter {
+    fn resolve(root: &Path, stated: Option<&str>) -> Result<Option<Drafter>, String> {
+        match stated {
+            Some(stated) => {
+                let name = stated.trim();
+                if name.is_empty() || name.chars().any(char::is_control) {
+                    return Err(format!(
+                        "`--drafted-by` takes a name on one line, and {stated:?} is empty or \
+                         holds a control character. Nothing was written"
+                    ));
+                }
+                Ok(Some(Drafter {
+                    name: name.to_string(),
+                    origin: "--drafted-by",
+                }))
+            }
+            None => Ok(headwater_vcs::user_name(root)
+                .filter(|name| !name.chars().any(char::is_control))
+                .map(|name| Drafter {
+                    name,
+                    origin: "git config user.name",
+                })),
         }
     }
 }
@@ -4411,6 +4458,7 @@ fn scaffold(
     relates: &[(String, String)],
     given: &[(String, String)],
     directory: Option<&str>,
+    drafter: Option<&Drafter>,
     now: Option<Date>,
     surface: EntryPoint,
 ) -> Result<Written, String> {
@@ -4458,6 +4506,7 @@ fn scaffold(
         relates,
         given,
         directory,
+        drafted_by: drafter.map(|drafter| drafter.name.as_str()),
     };
 
     // Nothing below this line has written anything yet, which is why every
@@ -4473,7 +4522,14 @@ fn scaffold(
         headwater_scaffold::reading::Reading::of(&plan, &loaded.bound.digest, now, surface);
     let recorded = headwater_scaffold::reading::append(root, &reading);
     Ok(Written {
-        artifact: scaffold_report(&plan, &composed, claimed.as_deref(), recorded.is_ok(), mode),
+        artifact: scaffold_report(
+            &plan,
+            &composed,
+            claimed.as_deref(),
+            drafter.map(|drafter| drafter.origin),
+            recorded.is_ok(),
+            mode,
+        ),
         // The document landed and its reading did not, which is the one outcome
         // a store of this shape cannot report later: a run with no reading and a
         // corpus that never ran the verb are the same file. So the run says so
@@ -4503,6 +4559,7 @@ fn scaffold_report(
     plan: &headwater_scaffold::Plan,
     composed: &[headwater_scaffold::write::Composed],
     claimed: Option<&str>,
+    drafted_by: Option<&str>,
     recorded: bool,
     mode: headwater_cli::paint::ColorMode,
 ) -> String {
@@ -4555,6 +4612,11 @@ fn scaffold_report(
     }
     for field in &plan.fields {
         let _ = writeln!(out, "  {} — {}", field.key, field.origin.reason());
+    }
+    // One line when a name was written, and none when nobody was resolved, so
+    // the report of a run outside a git work tree is what it was (#2153).
+    if let Some(origin) = drafted_by {
+        let _ = writeln!(out, "  drafted_by — {origin}");
     }
     for section in &plan.sections {
         let _ = writeln!(
@@ -6104,6 +6166,11 @@ fn mcp(root: &Path, now: Option<Date>, writing: bool) -> ExitCode {
             None,
             relates,
             &[],
+            None,
+            // No `drafted_by`. The caller over the protocol is a client agent,
+            // and the root's git identity would record the person whose
+            // checkout it runs in. The tool declares no argument to state one,
+            // for the reason above (HW-DR-0118).
             None,
             Some(now),
             EntryPoint::Protocol,
