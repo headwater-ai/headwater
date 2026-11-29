@@ -42,19 +42,19 @@ Install the engine once. The block below downloads the release archive for Linux
 
 ```sh
 mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.8.3/headwater-v0.8.3-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.8.3-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.8.4/headwater-v0.8.4-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.8.4-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
 ```
 
-On macOS on Apple silicon, the archive is `headwater-v0.8.3-aarch64-apple-darwin.tar.gz`. Use that name in the `curl` line and in the `tar` line.
+On macOS on Apple silicon, the archive is `headwater-v0.8.4-aarch64-apple-darwin.tar.gz`. Use that name in the `curl` line and in the `tar` line.
 
-Each archive has a checksum file beside it on [the release page](https://github.com/headwater-ai/headwater/releases/tag/v0.8.3). The name of the checksum file is the name of the archive with `.sha256` added. To verify the archive, download that file too and give it to `sha256sum -c`, or to `shasum -a 256 -c` on macOS.
+Each archive has a checksum file beside it on [the release page](https://github.com/headwater-ai/headwater/releases/tag/v0.8.4). The name of the checksum file is the name of the archive with `.sha256` added. To verify the archive, download that file too and give it to `sha256sum -c`, or to `shasum -a 256 -c` on macOS.
 
 **Check.** `headwater --version` prints a number.
 
 Many Linux distributions put `~/.local/bin` on your `PATH` when the directory exists at login. macOS does not. If your shell cannot find `headwater`, add `~/.local/bin` to your `PATH` in the startup file of your shell. Then open a new shell. You can also run the binary as `~/.local/bin/headwater`.
 
-This installs version 0.8.3 of the engine. It does not install `taxonomy-source`, and step 3 fetches that. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Obtaining a named version* section describes it.
+This installs version 0.8.4 of the engine. It does not install `taxonomy-source`, and step 3 fetches that. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Obtaining a named version* section describes it.
 
 ## Steps
 
@@ -103,19 +103,19 @@ The first heading names what a tree states about itself: the **corpus** is `docs
 
 ### Step 3 — Fetch the package into your tree
 
-`headwater taxonomy vendor` is the vendor route that step 2 named. Give it the `https://` location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.1.0 of `headwater/standard` from its release page.
+`headwater taxonomy vendor` is the vendor route that step 2 named. Give it the `https://` location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.2.0 of `headwater/standard` from its release page.
 
 ```sh
-headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.1.0/headwater-standard-5.1.0.zip --expect sha256:7bcb6cb74c9de08653a9348f032a9d5805adbc2c601fc4b0e790aa29bbd0e9be
+headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.2.0/headwater-standard-5.2.0.zip --expect sha256:9e236d076580fba06b0d8b4127271a898e68040c4ffa1f99e6191376513fa075
 ```
 
 Trimmed to the account of what `vendor` fetched and installed.
 
 ```
-vendored headwater/standard 5.1.0
-  from https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.1.0/headwater-standard-5.1.0.zip
+vendored headwater/standard 5.2.0
+  from https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.2.0/headwater-standard-5.2.0.zip
   43 files, all of them the pinned bytes
-  digest sha256:7bcb6cb74c9de08653a9348f032a9d5805adbc2c601fc4b0e790aa29bbd0e9be
+  digest sha256:9e236d076580fba06b0d8b4127271a898e68040c4ffa1f99e6191376513fa075
   doctrine at .headwater/packages/headwater-standard/doctrine/
   pinned taxonomy.digest in .headwater/taxonomy.yml
 ```
@@ -143,7 +143,7 @@ Step 2 named two routes, and this step took the second. `headwater taxonomy vend
 
 `taxonomy/headwater-standard/v<version>` is the taxonomy-only route. It publishes `headwater/standard` alone, with no engine release. A release workflow of this repository cuts a tag of this form whenever the package authors choose to. It needs no new engine version.
 
-A second route pins a fixed version of the engine and of this package. The README's *Obtaining a named version* section names both. This step already pinned the digest, and step 5 pins the version this pulled, `5.1.0`. Step 16 reads back what the second pin buys.
+A second route pins a fixed version of the engine and of this package. The README's *Obtaining a named version* section names both. This step already pinned the digest, and step 5 pins the version this pulled, `5.2.0`. Step 16 reads back what the second pin buys.
 
 ### Step 4 — Meet the first refusal
 
@@ -153,7 +153,7 @@ headwater taxonomy resolve
 
 ```
 headwater: the taxonomy did not resolve, so no lock is possible
-  .headwater/taxonomy.yml: this takes headwater/standard 0.0.0, and the package here is 5.1.0
+  .headwater/taxonomy.yml: this takes headwater/standard 0.0.0, and the package here is 5.2.0
 ```
 
 **Check.** `echo $?` prints `1`.
@@ -162,13 +162,13 @@ A refusal here is the design and not a fault. A **lock** is a validated taxonomy
 
 ### Step 5 — Pin the version, and meet the second refusal
 
-Open `.headwater/taxonomy.yml`. Change `  version: 0.0.0` to `  version: 5.1.0`. The `digest` line above it is the one step 3 wrote.
+Open `.headwater/taxonomy.yml`. Change `  version: 0.0.0` to `  version: 5.2.0`. The `digest` line above it is the one step 3 wrote.
 
 **Check.** `grep -E 'digest:|version:' .headwater/taxonomy.yml` prints two lines:
 
 ```
-  digest: sha256:7bcb6cb74c9de08653a9348f032a9d5805adbc2c601fc4b0e790aa29bbd0e9be
-  version: 5.1.0
+  digest: sha256:9e236d076580fba06b0d8b4127271a898e68040c4ffa1f99e6191376513fa075
+  version: 5.2.0
 ```
 
 Now resolve again.
@@ -234,17 +234,14 @@ census
 ```
 
 ```
-  1 seen, 0 classified, 0 checked, 10 check instances
+  1 seen, 0 classified, 0 checked, 11 check instances
 ```
 
 ```
-  2 findings
-        2 ▲ warn
+  0 findings
 ```
 
 **Check.** `headwater check --strict > /dev/null 2>&1; echo $?` prints `0`.
-
-The two warnings name the package and not your file. This release's engine predates one check the package names, and the next engine release carries it. They are `control.mechanism.unimplemented` and `obligation.disposition.not_one`, both on `CT-WARRANT-6`, and they appear on every run until you install that release.
 
 **The most important state in the tutorial.** The run is green, and it is green because it checked nothing: one file seen, none classified, none checked. A green run over an untyped corpus measures your taxonomy rather than your documents. Read the census before the verdict, on every run, forever.
 
@@ -254,7 +251,7 @@ Delete the note, and let the engine write the document in its place.
 
 ```sh
 rm docs/decisions/postgres-note.md
-headwater new decision --title "Store attempts in Postgres" --summary "The queue keeps every delivery attempt in Postgres."
+headwater new decision --title "Store attempts in Postgres" --summary "The queue keeps every delivery attempt in Postgres." --drafted-by "Sam Rivera"
 ```
 
 Trimmed to the first block. The run also prints the relations this document may declare, and a capture-cost reading:
@@ -269,6 +266,7 @@ what the taxonomy decided
   status_since — the facet is in the `state_entered` role, and the run's clock is the date
   summary — the facet is in the `scent` role, and `--summary` is the sentence
   last_verified — the facet is in the `freshness` role, and the run's clock is the date
+  drafted_by — --drafted-by
   section `Context` — the kind requires it
   section `Decision` — the kind requires it
   section `Consequences` — the kind requires it
@@ -285,6 +283,7 @@ summary: "The queue keeps every delivery attempt in Postgres."
 last_verified: 2026-09-09
 provenance:
   warrant: asserted
+  drafted_by: Sam Rivera
 ---
 
 # Store attempts in Postgres
@@ -310,7 +309,7 @@ A **kind** is what a document permanently is. The `decisions` shelf holds one ki
 
 A **facet** is a property of one document, declared in the front matter. `status`, `status_since`, `summary` and `last_verified` are the four that `decision` requires. Three of them were filled by a role rather than by a guess. `status` came from the lifecycle regime, and two dates came from the run's clock. `summary` carries no role of its own. `--summary <text>` states it directly, exactly as `--title` states the name. Left unstated, the field carries a prompt for a person to answer.
 
-The `provenance` block states what stands behind the document. The verb writes `warrant: asserted` in it, because nobody has accepted the decision yet.
+The `provenance` block states what stands behind the document. The verb writes `warrant: asserted` in it, because nobody has accepted the decision yet. It also writes `drafted_by`, the name you gave `--drafted-by`. Without the option, `headwater new` takes your git `user.name`.
 
 ### Step 9 — Check again, and read the difference
 
@@ -328,12 +327,12 @@ census
 ```
 
 ```
-  1 seen, 1 classified, 1 checked, 28 check instances
+  1 seen, 1 classified, 1 checked, 30 check instances
 ```
 
 **Check.** `headwater check 2>/dev/null | grep 'check instances'` prints the second block above.
 
-The corpus did not grow. The count of checks that ran went from 10 to 28, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and eighteen more questions become answerable about it.
+The corpus did not grow. The count of checks that ran went from 11 to 30, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and nineteen more questions become answerable about it.
 
 ### Step 10 — Commit the first governed corpus
 
@@ -392,9 +391,9 @@ headwater check
 Trimmed to the head of the findings block and to the error:
 
 ```
-  9 findings
+  7 findings
         1 ✗ error
-        8 ▲ warn
+        6 ▲ warn
 
   docs/decisions/0002-deliver-at-least-once.md:11:7 ✗ error
     relation.reciprocity.missing (OB-REL-1): `ACME-DR-0002` declares
@@ -408,7 +407,7 @@ Trimmed to the head of the findings block and to the error:
 
 The new decision is live now, so the far half is owed. One edge has one end.
 
-Two of the eight warnings are the ones step 7 explained. The other six are `scaffold.placeholder.unwritten`. `headwater new` wrote the prompt `TODO write this section.` into the three sections of each decision, and each warning asks you to replace one prompt with your text. A warning does not fail a strict run, so this tutorial leaves the prompts in place. Write those sections before you commit a real decision.
+The six warnings are `scaffold.placeholder.unwritten`. `headwater new` wrote the prompt `TODO write this section.` into the three sections of each decision, and each warning asks you to replace one prompt with your text. A warning does not fail a strict run, so this tutorial leaves the prompts in place. Write those sections before you commit a real decision.
 
 Read the identifier in parentheses. An **obligation** is a claim this system makes about itself, with the rule that verifies it named beside it. `OB-REL-1` is the obligation that this rule discharges, and every finding names the one it serves.
 
@@ -416,9 +415,9 @@ Trimmed to the head of the register and to the last line of it. The same run pri
 
 ```
   register
-    60 obligations: 59 verified, 0 gap, 0 unverifiable, 1 with no disposition
+    60 obligations: 60 verified, 0 gap, 0 unverifiable, 0 with no disposition
        18 high, 18 verified
-       36 medium, 35 verified
+       36 medium, 36 verified
         6 low, 6 verified
 ```
 
@@ -429,8 +428,6 @@ Trimmed to the head of the register and to the last line of it. The same run pri
 **Check.** `headwater check 2>/dev/null | grep 'obligations:'` prints the `60 obligations:` line of the register block above, and nothing else.
 
 **One of those readings is about the package and one is about your run.** The obligations and their severities come from `headwater/standard`. They read the same on your first day and on your thousandth. The last line comes from the rules of the run in front of you. It says that each rule this engine carries serves an obligation, which is what makes the identifier in your finding worth reading.
-
-The obligation with no disposition is `OB-WARRANT-6`, which step 7's warnings named. Its control names the check that this release's engine does not carry, so nothing verifies it yet.
 
 **Your corpus will not show you a gap, and the reason is worth knowing.** A `gap` is a disposition that a package author writes, with an owner, for an obligation that no mechanism verifies. The base package declares none, so this row reads `0 gap` on every run of yours and no step here moves it. Headwater's own corpus takes a bundle that declares obligations that no mechanism verifies. The same block there shows `gap` and `unverifiable` counts above zero, and it names the owner of each gap. To read the current counts, run `headwater check 2>/dev/null | grep 'obligations:'` in a clone of Headwater. The number worth watching is the one that is not `verified`.
 
@@ -530,13 +527,13 @@ levels
   L2 Regenerated — not reached, 3 of 4 rules met
     1 gap, 0 of them waived
 
-L1 reached, against headwater/standard 5.1.0
+L1 reached, against headwater/standard 5.2.0
   a level states what this repository wired up. It measures nothing about the
   corpus, no key declares one, and a waiver moves the exit status and never the
   level.
 ```
 
-**Check.** The last line of the levels block reads `L1 reached, against headwater/standard 5.1.0`.
+**Check.** The last line of the levels block reads `L1 reached, against headwater/standard 5.2.0`.
 
 Your corpus already stands on the first two rungs, which a package copied by hand never reaches. `pin.current` is what carried you there. It reads the digest step 3 pinned against the record `.headwater/packages/headwater-standard/release.yml` carries, and step 3 already gave you both. A package you copy from a source directory has no digest to pin, because nobody has published it. That route never reaches this rung: it stays off the ladder for the whole life of a corpus built that way. One gap is left, and it closes with a command:
 
@@ -545,7 +542,7 @@ headwater generate
 headwater conformance
 ```
 
-**Check.** `headwater conformance 2>/dev/null | grep 'L2'` prints `  L2 Regenerated — reached, 4 of 4 rules met` and, further down, `L2 reached, against headwater/standard 5.1.0`.
+**Check.** `headwater conformance 2>/dev/null | grep 'L2'` prints `  L2 Regenerated — reached, 4 of 4 rules met` and, further down, `L2 reached, against headwater/standard 5.2.0`.
 
 `headwater generate` wrote the two projections that were missing, `docs/decisions/README.md` and `.headwater/corpus.json`, and that closed `projections.current`, the last rule L2 asks for. Every rung this ladder has is reached. A level still measures what you wired up rather than what your documents say. Climbing it here took one pin and two commands, not a better decision record.
 
