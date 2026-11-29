@@ -138,7 +138,9 @@ impl Outside {
 /// second reading here would give one file two answers. A symlink is refused
 /// too, in either direction. `headwater check` reports each refusal and each
 /// unmatched pattern as an error of `language.outside_root.refused`, and
-/// `taxonomy validate` fails on both.
+/// `taxonomy validate` fails on both. Where no tree stands beside the
+/// taxonomy, both verbs are silent on an unmatched pattern and still report
+/// a refusal (#2117), and this reading still names the pattern.
 pub fn take(corpus: &Corpus, listed: &[Listed]) -> Outside {
     let mut outside = Outside::default();
     for regime in listed {
