@@ -398,6 +398,26 @@ fn check_strict_passes_at_a_taxonomy_only_root_whose_outside_root_paths_do_not_e
     assert!(!json.out.contains(OUTSIDE_UNMATCHED), "{json:?}");
 }
 
+/// The control for the skip: where a tree stands beside the taxonomy, a listed
+/// path outside the corpus root that does not exist still fails
+/// `check --strict`, by name. A check that took any governed-scope reading as
+/// the skip would pass it.
+#[test]
+fn check_strict_still_names_a_missing_outside_root_path_where_a_tree_stands() {
+    let root = Root::new("outside-root-tree");
+    std::fs::remove_file(root.at.join("README.md")).expect("the stub goes");
+    root.resolve();
+
+    let ran = root.run(&["check", "--strict"]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    let report = flat(&ran.out);
+    assert_eq!(report.matches(OUTSIDE_UNMATCHED).count(), 1, "{ran:?}");
+    assert!(
+        report.contains("lists `README.md`, and it matches no file"),
+        "{ran:?}"
+    );
+}
+
 /// The other half at the same root: a refused pattern is still an error where
 /// no tree stands. `*.md` opens on a wildcard, and HW-DR-0084 refuses it.
 #[test]
