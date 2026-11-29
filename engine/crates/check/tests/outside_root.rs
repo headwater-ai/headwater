@@ -22,6 +22,7 @@ use headwater_census::walk::Corpus;
 use headwater_check::{Cache, Context, Date, Declared, Finding, Register, Run, Shape};
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
+use headwater_graph::scope::Coverage;
 use headwater_graph::{Config, Graph};
 use std::path::{Path, PathBuf};
 
@@ -50,6 +51,16 @@ fn checked(listed: Option<&[&str]>) -> (Census, Run) {
 
 /// [`checked`] over a tree at `at`, which a case may have built in scratch.
 fn checked_at(at: &Path, listed: Option<&[&str]>) -> (Census, Run) {
+    checked_with(at, listed, None)
+}
+
+/// [`checked_at`] with the governed-scope reading a lock would carry, which is
+/// `None` where no lock was read.
+fn checked_with(
+    at: &Path,
+    listed: Option<&[&str]>,
+    scope_coverage: Option<&Coverage>,
+) -> (Census, Run) {
     let corpus = Corpus::new(at.to_path_buf(), "docs");
     let path = base().with_file_name(format!("{TREE}.taxonomy.yml"));
     let source = std::fs::read_to_string(&path).expect("the fixture taxonomy");
@@ -93,7 +104,7 @@ fn checked_at(at: &Path, listed: Option<&[&str]>) -> (Census, Run) {
             pin: None,
             lock_stale: None,
             agent_budgets: &[],
-            scope_coverage: None,
+            scope_coverage,
             harvests: &[],
             imports: &[],
             adoption: None,
@@ -280,6 +291,33 @@ fn a_refused_or_unmatched_pattern_is_an_error_that_fails_a_strict_run() {
     assert!(found[1].message.contains("`docs/notes/plain.md`"));
     let (_, clean) = checked(None);
     assert_eq!(refusals(&clean), Vec::<&Finding>::new());
+}
+
+/// Where no tree stands beside the taxonomy, the unmatched half is silent on
+/// the test `taxonomy validate` takes, and the refused half is not (#2117).
+/// A tree beside the taxonomy, even one with no governed scope pattern
+/// unmatched, changes nothing.
+#[test]
+fn an_unmatched_pattern_is_silent_where_no_tree_stands_and_a_refused_one_is_not() {
+    let listed: &[&str] = &["MISSING.md", "docs/notes/plain.md"];
+    let (_, run) = checked_with(
+        &base(),
+        Some(listed),
+        Some(&Coverage::NoTree { patterns: 1 }),
+    );
+    let found = refusals(&run);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(found[0].message.contains("`docs/notes/plain.md`"));
+    assert!(found[0].message.contains("HW-DR-0084 refuses it"));
+    assert!(found
+        .iter()
+        .all(|finding| !finding.message.contains("MISSING.md")));
+
+    let (_, tree) = checked_with(&base(), Some(listed), Some(&Coverage::Unmatched(vec![])));
+    let found = refusals(&tree);
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(found[0].message.contains("`MISSING.md`"));
+    assert!(found[1].message.contains("`docs/notes/plain.md`"));
 }
 
 /// `./docs/…` names a path under the root as `docs/…` does, so it is refused
