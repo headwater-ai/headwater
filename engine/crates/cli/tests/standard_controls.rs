@@ -414,6 +414,17 @@ const BOUND_IN_5_1: [(&str, &str, &str, &str); 1] = [(
     "criteria",
 )];
 
+/// The rule that 5.2.0 bound, in the same shape (#1491, HW-OBL-0038). It is
+/// advisory with promotion criteria, as `shelf.discriminator.unresolved` is:
+/// its severity is already an error, and its remedy is a choice between
+/// deleting the file and restoring the declaration that the author makes.
+const BOUND_IN_5_2: [(&str, &str, &str, &str); 1] = [(
+    "generated.marker.unclaimed",
+    "OB-COV-2",
+    "advisory",
+    "criteria",
+)];
+
 /// The declaration of the one control of the maintained package whose
 /// mechanism is `check:<rule>`. Controls sit one to a block, a blank line
 /// separates two blocks, and each block opens with its identifier.
@@ -452,6 +463,7 @@ fn each_lifecycle_control_declares_its_obligation_posture_and_promotion() {
         .chain(BOUND_IN_4_30)
         .chain(BOUND_IN_4_31)
         .chain(BOUND_IN_5_1)
+        .chain(BOUND_IN_5_2)
     {
         let control = control_of(&taxonomy, rule);
         for line in [

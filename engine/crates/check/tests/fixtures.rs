@@ -1944,6 +1944,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // so no document-scoped template reaches it, and the corpus is
             // the grain that does (#1491, HW-OBL-0191).
             Grain::Corpus,
+            // A marked file at a path no projection declaration can write. A
+            // generated file has no kind template either, so the corpus is
+            // the grain that reaches it (#1491, HW-OBL-0038).
+            Grain::Corpus,
             // The two rules over the identifier claim store. Each one decides
             // from the whole set of identifiers the corpus declares against
             // the whole store, and the store is one input outside the corpus
