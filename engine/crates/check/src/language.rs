@@ -87,7 +87,8 @@ const HOUSE: [(&str, Option<&str>); 2] = [("ASD-STE100", Some("house")), ("ste-h
 
 /// The words whose American spelling this corpus writes, by their British one.
 ///
-/// The list is the one `CLAUDE.md` states, moved to where a check reads it.
+/// The built-in table, read under an `en-US` tag alone. A regime adds words
+/// through its `spellings` member, which [`spelling`] reads first (#1471).
 /// A closed table of exact words rather than a suffix rule, because a suffix
 /// rule reports `enterprise` and `precise`, and
 /// [Q5](../../../../docs/spec/decisions.md#q5--voice-checking-depth) measured
@@ -193,8 +194,13 @@ struct Bound {
     profile: Option<Profile>,
     /// How the regime spelled the language it declares, for the skip reason.
     declared: String,
-    /// The BCP 47 tag, which decides whether the spelling rule applies.
+    /// The BCP 47 tag, which decides whether the built-in spelling table
+    /// applies.
     tag: String,
+    /// The spellings the regime declares, each key lowercased. The rule reads
+    /// them under any tag, because the author stated each one and nothing has
+    /// to be inferred from the tag (#1471).
+    spellings: Vec<(String, String)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,6 +267,7 @@ fn bind(kind: &str, regime: &LanguageRegime) -> Option<Bound> {
             None => controlled.to_string(),
         },
         tag: regime.tag.clone(),
+        spellings: regime.spellings.clone(),
     })
 }
 
@@ -455,11 +462,13 @@ impl DocumentCheck for Language {
                 finding.patch = expanded.and_then(|expanded| substitute(&word, &expanded));
                 findings.push(finding);
             }
-            if american {
-                if let Some((british, american)) = spelling(&sentence.authored) {
+            if american || !bound.spellings.is_empty() {
+                if let Some((british, american)) =
+                    spelling(&sentence.authored, &bound.spellings, american)
+                {
                     // The table holds `behavior` and an author may have written
                     // `Behaviour` at the head of a sentence.
-                    let american = crate::patch::matching_case(&british, american);
+                    let american = crate::patch::matching_case(&british, &american);
                     let mut finding = at(
                         Severity::Error,
                         format!(
@@ -562,14 +571,28 @@ fn contraction(text: &str) -> Option<String> {
 }
 
 /// The first British spelling of a sentence, with the American one beside it.
-fn spelling(text: &str) -> Option<(String, &'static str)> {
+///
+/// `declared` is the regime's own table, keyed in lower case, and it is read
+/// first, so a declared entry for a built-in word wins. `built_in` says
+/// whether the tag admits the built-in table, which is `en-US` alone.
+fn spelling(
+    text: &str,
+    declared: &[(String, String)],
+    built_in: bool,
+) -> Option<(String, String)> {
     for word in text.split(|c: char| !c.is_alphanumeric()) {
         let lower = word.to_lowercase();
+        if let Some((_, american)) = declared.iter().find(|(british, _)| *british == lower) {
+            return Some((word.to_string(), american.clone()));
+        }
+        if !built_in {
+            continue;
+        }
         if let Some((_, american)) = SPELLINGS
             .iter()
             .find(|(british, _)| *british == lower.as_str())
         {
-            return Some((word.to_string(), american));
+            return Some((word.to_string(), (*american).to_string()));
         }
     }
     None
@@ -622,11 +645,41 @@ mod tests {
     #[test]
     fn a_british_spelling_is_found_with_its_american_form() {
         assert_eq!(
-            spelling("the behaviour of a check"),
-            Some(("behaviour".to_string(), "behavior"))
+            spelling("the behaviour of a check", &[], true),
+            Some(("behaviour".to_string(), "behavior".to_string()))
         );
-        assert_eq!(spelling("the behavior of a check"), None);
+        assert_eq!(spelling("the behavior of a check", &[], true), None);
         // A suffix rule would report both of these, and the table does not.
-        assert_eq!(spelling("an enterprise that is precise"), None);
+        assert_eq!(spelling("an enterprise that is precise", &[], true), None);
+        // The built-in table belongs to `en-US`, and another tag reads none.
+        assert_eq!(spelling("the behaviour of a check", &[], false), None);
+    }
+
+    #[test]
+    fn a_declared_spelling_is_read_first_and_under_any_tag() {
+        let declared = [
+            ("colour".to_string(), "color".to_string()),
+            ("behaviour".to_string(), "conduct".to_string()),
+        ];
+        // A declared word reports under a tag that admits no built-in table.
+        assert_eq!(
+            spelling("the Colour of a page", &declared, false),
+            Some(("Colour".to_string(), "color".to_string()))
+        );
+        // A declared entry for a built-in word wins over the built-in one.
+        assert_eq!(
+            spelling("the behaviour of a check", &declared, true),
+            Some(("behaviour".to_string(), "conduct".to_string()))
+        );
+        // The first British word of the sentence reports, from either table.
+        assert_eq!(
+            spelling("a catalogue in colour", &declared, true),
+            Some(("catalogue".to_string(), "catalog".to_string()))
+        );
+        // The declaration adds to the built-in table and replaces none of it.
+        assert_eq!(
+            spelling("a catalogue", &declared, true),
+            Some(("catalogue".to_string(), "catalog".to_string()))
+        );
     }
 }

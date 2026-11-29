@@ -44,12 +44,10 @@ fn declare(root: &Root) {
     );
 }
 
-/// The lines of a report that name `word`, case-insensitively.
-fn naming<'a>(report: &'a str, word: &str) -> Vec<&'a str> {
-    report
-        .lines()
-        .filter(|line| line.to_lowercase().contains(word))
-        .collect()
+/// A report with every run of white space collapsed to one space, because the
+/// human format wraps a finding over several lines.
+fn flat(report: &str) -> String {
+    report.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[test]
@@ -60,42 +58,37 @@ fn an_overlay_spelling_raises_the_language_finding_and_fix_writes_it() {
     std::fs::write(&path, format!("{text}\n{COLOUR}\n\n{BEHAVIOUR}\n"))
         .expect("the document writes");
 
-    let before = root.run(&["check"]);
+    // The added sentence is the second line after the old text, and the
+    // built-in one the fourth.
+    let line = text.lines().count() + 2;
+    let colour_at = format!("{DOCUMENT}:{line}:1 ✗ error {RULE} (OB-LANG-1): `ste_house` declares the tag `en-US`, and this sentence writes `Colour` fix (mechanical): write `Color`");
+    let behaviour_at = format!("{DOCUMENT}:{}:1 ✗ error {RULE} (OB-LANG-1): `ste_house` declares the tag `en-US`, and this sentence writes `behaviour` fix (mechanical): write `behavior`", line + 2);
+
+    let before = flat(&root.run(&["check"]).out);
     assert!(
-        naming(&before.out, "colour").is_empty(),
-        "`colour` is in neither the built-in table nor the copied overlay, so nothing reports it:\n{}",
-        before.out
+        !before.to_lowercase().contains("colour"),
+        "`colour` is in neither the built-in table nor the copied overlay, so nothing reports it:\n{before}"
     );
     assert!(
-        before.out.contains("writes `behaviour`"),
-        "the built-in table reports `behaviour` before the change:\n{}",
-        before.out
+        before.contains(&behaviour_at),
+        "the built-in table reports `behaviour` before the change:\n{before}"
     );
 
     declare(&root);
 
-    let declared = root.run(&["check", "--no-cache"]);
-    let colour = naming(&declared.out, "colour");
+    let declared = flat(&root.run(&["check", "--no-cache"]).out);
+    assert!(
+        declared.contains(&colour_at),
+        "the declared word raises `{RULE}` at error on its sentence, with its American form:\n{declared}"
+    );
     assert_eq!(
-        colour.len(),
+        declared.matches("writes `Colour`").count() + declared.matches("writes `colour`").count(),
         1,
-        "one finding names the sentence that writes `colour`:\n{}",
-        declared.out
+        "one finding for the sentence, which names its first British word:\n{declared}"
     );
     assert!(
-        colour[0].contains(RULE) && colour[0].contains("error"),
-        "the declared word raises `{RULE}` at error:\n{}",
-        declared.out
-    );
-    assert!(
-        declared.out.contains("writes `Colour`") && declared.out.contains("write `Color`"),
-        "the finding names the word as written and its American form:\n{}",
-        declared.out
-    );
-    assert!(
-        declared.out.contains("writes `behaviour`"),
-        "a declared table adds to the built-in one and does not replace it:\n{}",
-        declared.out
+        declared.contains(&behaviour_at),
+        "a declared table adds to the built-in one and does not replace it:\n{declared}"
     );
 
     let fixed = root.run(&["check", "--fix"]);
@@ -116,10 +109,9 @@ fn an_overlay_spelling_raises_the_language_finding_and_fix_writes_it() {
         twice.contains("Color is a property of the page, and the color of this one is blue."),
         "the second fix writes the second British word:\n{twice}"
     );
-    let after = root.run(&["check"]);
+    let after = flat(&root.run(&["check"]).out).to_lowercase();
     assert!(
-        naming(&after.out, "colour").is_empty() && naming(&after.out, "behaviour").is_empty(),
-        "nothing reports once both words are fixed:\n{}",
-        after.out
+        !after.contains("colour") && !after.contains("behaviour"),
+        "nothing reports once both words are fixed:\n{after}"
     );
 }

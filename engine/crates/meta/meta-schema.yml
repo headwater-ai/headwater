@@ -109,12 +109,17 @@ meta_schema: headwater/taxonomy
 # none declares none, and every shelf then keeps the path order it had.
 # HW-DR-0117 records why.
 #
+# 0.13.0 adds `language_regime.spellings`, the British spellings a regime
+# refuses beside the built-in table of the language rule, each mapped to the
+# form it writes (#1471). It is a minor, because a source that wrote none
+# declares none, and the rule reads the 24 built-in words it read before.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.12.0
+version: 0.13.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -307,6 +312,11 @@ definitions:
       # closes.
       source_form: {enum: [unconstrained, one_line_per_block]}
       retired_terms: {seq: {block: retired_term}}
+      # #1471: British spellings this regime refuses, each key the spelling
+      # it refuses and each value the one it writes. The rule reads these
+      # under any tag and before its built-in table, which it reads under
+      # `en-US` alone. A key is one word.
+      spellings: {map: {scalar: string}}
       # HW-DR-0084: paths outside the corpus root that this regime holds to
       # its controlled language, as patterns relative to the repository root.
       # Three rules read such a path and no other rule does, and the path is
