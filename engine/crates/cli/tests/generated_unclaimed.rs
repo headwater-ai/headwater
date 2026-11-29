@@ -379,3 +379,60 @@ fn a_warm_run_reports_a_marked_file_added_after_the_cache_was_written() {
     assert!(found[0].starts_with("docs/spec/stray.md:1:1 "), "{found:?}");
     assert_eq!(second.code, Some(1), "{second:?}");
 }
+
+/// A warm run where the one unclaimed file keeps its path and its marker
+/// names another kind. The path set is the same, and the finding prints the
+/// kind, so the key carries the kind too. A key over the paths alone serves the
+/// finding that names the old kind.
+#[test]
+fn a_warm_run_names_the_kind_a_rewritten_marker_now_names() {
+    let root = Root::new("rekind");
+    let marker = |kind: &str| {
+        format!("<!-- headwater:generated {kind}. Placed by hand. -->\n\n# A stray\n")
+    };
+    root.write("docs/spec/stray.md", &marker("shelf_index"));
+    let first = root.run(&["check", "--strict"]);
+    let found = first.of_rule();
+    assert_eq!(found.len(), 1, "one finding of {RULE}\n{}", first.out);
+    assert!(found[0].contains("`shelf_index`"), "{found:?}");
+    root.write("docs/spec/stray.md", &marker("relation_view"));
+    let second = root.run(&["check", "--strict"]);
+    let found = second.of_rule();
+    assert_eq!(found.len(), 1, "one finding of {RULE}\n{}", second.out);
+    assert!(
+        found[0].contains("`relation_view`"),
+        "the warm run names the new kind\n{found:?}"
+    );
+    assert!(!found[0].contains("`shelf_index`"), "{found:?}");
+}
+
+/// An `agent_rules` declaration claims one path for each document on its
+/// shelves, with `{name}` as the file stem of the document. The rule file of
+/// the one decision is claimed, and a marked file whose stem names no document
+/// is not. The output is under `docs/`, because the census reads only the
+/// corpus root, and a rule file outside it is no row this rule can see.
+#[test]
+fn an_agent_rules_file_is_claimed_for_each_document_its_shelves_hold() {
+    let root = Root::with_overlay("agent-rules", |overlay| {
+        let list = "  projections:\n";
+        assert!(overlay.contains(list), "the overlay moved");
+        overlay.replacen(
+            list,
+            "  projections:\n    - kind: agent_rules\n      for: [decisions]\n      output: \
+             \"docs/instructions/{name}.instructions.md\"\n      budget: {per_file: 600, \
+             aggregate: 8192}\n",
+            1,
+        )
+    });
+    let rule_file = |stem: &str| format!("docs/instructions/{stem}.instructions.md");
+    let marked = "<!-- headwater:generated agent_rules. Placed by hand. -->\n\nA pointer.\n";
+    root.write(&rule_file("0001-a-ruling-that-stands"), marked);
+    root.write(&rule_file("no-such-decision"), marked);
+    let ran = root.strict();
+    let found = ran.of_rule();
+    assert_eq!(found.len(), 1, "one finding of {RULE}\n{}", ran.out);
+    assert!(
+        found[0].starts_with(&format!("{}:1:1 ", rule_file("no-such-decision"))),
+        "{found:?}"
+    );
+}
