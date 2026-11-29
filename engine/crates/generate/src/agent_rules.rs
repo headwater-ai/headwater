@@ -55,7 +55,7 @@ use headwater_query::Surface;
 use std::collections::BTreeMap;
 
 /// The placeholder for the source's file stem in `output`.
-const NAME: &str = "{name}";
+pub(crate) const NAME: &str = "{name}";
 
 /// The relation a source governs code by.
 const GOVERNS: &str = "governs";

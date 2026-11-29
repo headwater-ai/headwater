@@ -31,7 +31,7 @@ use headwater_census::census::Census;
 use headwater_query::{Document, Pointer, Surface};
 
 /// The placeholder a shelf index's output path may carry.
-const SHELF: &str = "{shelf}";
+pub(crate) const SHELF: &str = "{shelf}";
 
 /// The documents of a shelf that this declaration's filter admits.
 ///

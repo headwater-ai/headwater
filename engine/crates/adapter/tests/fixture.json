@@ -1121,6 +1121,12 @@
       "obligations": []
     },
     {
+      "rule": "generated.marker.unclaimed",
+      "scope": "corpus",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "identifier.claim.missing",
       "scope": "corpus",
       "version": 3,

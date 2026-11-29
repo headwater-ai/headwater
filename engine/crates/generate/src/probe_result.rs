@@ -83,10 +83,10 @@ use crate::{MovedSinceRecording, RefusedTranscript};
 use headwater_probe::grade::Planned;
 
 /// The placeholder an output path and a declared identity may carry.
-const RUN: &str = "{run}";
+pub(crate) const RUN: &str = "{run}";
 
 /// The kind of document a transcript is, which is the input this emitter reads.
-const TRANSCRIPT: &str = headwater_probe::intake::KIND;
+pub(crate) const TRANSCRIPT: &str = headwater_probe::intake::KIND;
 
 pub(crate) fn emit(
     surface: &Surface<'_>,
@@ -1184,7 +1184,7 @@ fn provenance(recorded: &str, recovered: bool) -> String {
 }
 
 /// The file stem of a path, which is what `{run}` stands for.
-fn stem(path: &str) -> String {
+pub(crate) fn stem(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.strip_suffix(".md").unwrap_or(name).to_string()
 }

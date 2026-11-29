@@ -116,6 +116,7 @@ mod shelf_index;
 mod shelf_sections;
 pub mod site;
 mod site_nav;
+pub mod unclaimed;
 mod verb_index;
 
 pub use profile::{Admission, Clause, Emitter, Filter, Grain, Profile};

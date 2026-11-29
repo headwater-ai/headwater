@@ -679,17 +679,42 @@ impl Session {
     }
 
     /// The context a check run over this corpus takes, told which marked files
-    /// the projection plan claims no output for (#1137).
+    /// no projection declaration can write (HW-OBL-0038), and which marked
+    /// files the projection plan claims no output for (#1137).
     ///
     /// Every call of `headwater_check::run` in this binary goes through here,
-    /// because the check crate cannot build the plan itself: the generate crate
-    /// depends on it. The plan costs about as much as the cached check it
-    /// feeds, so it is built only where the one rule that reads the set can
-    /// fire, which is a taxonomy with two setter relations that name two
-    /// states. A taxonomy whose projections do not read hands the context back
-    /// unchanged, because `headwater generate` reports that failure itself and
-    /// a check that refused over it would report it a second time.
+    /// because the check crate cannot read the projections itself: the
+    /// generate crate depends on it.
+    ///
+    /// The first set is computed on every run. It reads the declarations, the
+    /// census and the shelves and renders nothing, so it costs a check run
+    /// almost nothing: `headwater_generate::unclaimed` says what it decides.
+    ///
+    /// The second set needs the plan, which renders every output and costs
+    /// several times the cached check it feeds. So it is built only where the
+    /// one rule that reads it can fire, which is a taxonomy with two setter
+    /// relations that name two states.
+    ///
+    /// A taxonomy whose projections do not read gets an empty first set and
+    /// no second set, because `headwater generate` reports that failure itself
+    /// and a check that refused over it would report it a second time. The set
+    /// is empty and not absent so that the rule keeps its instance: `taxonomy
+    /// diff` compares two sides of one corpus, and a release whose projections
+    /// stopped reading would otherwise also break `consequence` for the one
+    /// cause that `projection` already reports as not measured
+    /// (`a_projection_declaration_the_generator_refuses_does_not_measure_projection`).
+    /// A lock whose projections do not read reaches no other verb, because
+    /// `taxonomy resolve` refuses to write one.
     pub fn check_context(&self, ctx: Context, root: &Path) -> Context {
+        let Ok(projections) = headwater_generate::Projections::read(&self.bound.taxonomy) else {
+            return ctx.with_unclaimed(std::collections::BTreeMap::new());
+        };
+        let ctx = ctx.with_unclaimed(
+            headwater_generate::unclaimed::unclaimed(&self.surface(), &self.census, &projections)
+                .into_iter()
+                .map(|unclaimed| (unclaimed.path, unclaimed.kind))
+                .collect(),
+        );
         if !headwater_check::state_set_twice::StateSetTwice::over(&self.relations, &self.shape)
             .can_clash()
         {

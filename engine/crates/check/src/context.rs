@@ -55,6 +55,8 @@ pub struct Context {
     now: Date,
     change: Option<Change>,
     orphaned: std::collections::BTreeSet<String>,
+    /// See [`Context::with_unclaimed`].
+    unclaimed: Option<std::collections::BTreeMap<String, Option<String>>>,
     baseline: bool,
     /// The directory the paths of a `source-tree` anchor are read from, which
     /// is the corpus root on disk, and `None` where the caller named none.
@@ -71,6 +73,7 @@ impl Context {
             now,
             change: None,
             orphaned: std::collections::BTreeSet::new(),
+            unclaimed: None,
             baseline: false,
             base: None,
         }
@@ -86,6 +89,7 @@ impl Context {
             now,
             change: Some(change),
             orphaned: std::collections::BTreeSet::new(),
+            unclaimed: None,
             baseline: false,
             base: None,
         }
@@ -114,6 +118,7 @@ impl Context {
             now: Date::from_days(i64::try_from(elapsed.as_secs() / 86_400).ok()?),
             change: None,
             orphaned: std::collections::BTreeSet::new(),
+            unclaimed: None,
             baseline: false,
             base: None,
         })
@@ -188,6 +193,38 @@ impl Context {
     /// The marked files no output of the projection plan claims, by path.
     pub fn orphaned(&self) -> &std::collections::BTreeSet<String> {
         &self.orphaned
+    }
+
+    /// The same run, told which marked files sit at a path that no projection
+    /// declaration of the taxonomy can write, each with the projection kind
+    /// its marker names (HW-OBL-0038).
+    ///
+    /// Not [`Context::orphaned`]. That set is the exact one `headwater
+    /// generate` lists, which needs the rendered plan. This one is the subset
+    /// the declarations decide alone, which a caller computes on every run
+    /// without rendering anything: `headwater_generate::unclaimed` says why
+    /// the two differ. One name for both would change what
+    /// `lifecycle.state.set_twice` reads on every run that builds the plan.
+    ///
+    /// `None` unless a caller sets it, which is every test of this crate. A
+    /// run that holds `None` makes no instance of the rule that reads it, so
+    /// an instance count states whether the set was computed. A rule reads it
+    /// only through [`crate::scope::CorpusCheck::NEEDS_UNCLAIMED`], which also
+    /// puts it in that rule's cache key.
+    pub fn with_unclaimed(
+        self,
+        unclaimed: std::collections::BTreeMap<String, Option<String>>,
+    ) -> Self {
+        Context {
+            unclaimed: Some(unclaimed),
+            ..self
+        }
+    }
+
+    /// The marked files no declaration can write, by path, with the kind the
+    /// marker names. See [`Context::with_unclaimed`].
+    pub fn unclaimed(&self) -> Option<&std::collections::BTreeMap<String, Option<String>>> {
+        self.unclaimed.as_ref()
     }
 
     pub fn now(&self) -> Date {

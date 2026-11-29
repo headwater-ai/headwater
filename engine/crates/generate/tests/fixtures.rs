@@ -180,6 +180,40 @@ fn empty_tree(name: &str) -> PathBuf {
     path
 }
 
+/// The soundness of `headwater_generate::unclaimed` over one plan
+/// (HW-OBL-0038): every path the plan writes is claimed, and so is every path
+/// at which the plan declines that the census holds. If either failed,
+/// `generated.marker.unclaimed` would report a file that `generate` writes.
+/// And the unclaimed set is a subset of the orphaned one.
+fn assert_sound(surface: &Surface<'_>, census: &Census, projections: &Projections, plan: &Plan) {
+    let claimed = headwater_generate::unclaimed::claimed(surface, census, projections);
+    for output in &plan.outputs {
+        assert!(
+            claimed.contains(&output.path),
+            "{} is written and not claimed",
+            output.path
+        );
+    }
+    for unwritten in &plan.unwritten {
+        if census.rows.iter().any(|row| row.path == unwritten.at) {
+            assert!(
+                claimed.contains(&unwritten.at),
+                "{} is declined and not claimed",
+                unwritten.at
+            );
+        }
+    }
+    for unclaimed in headwater_generate::unclaimed::unclaimed(surface, census, projections) {
+        assert!(
+            plan.orphaned
+                .iter()
+                .any(|orphaned| orphaned.path == unclaimed.path),
+            "{} is unclaimed and not orphaned",
+            unclaimed.path
+        );
+    }
+}
+
 fn section(out: &mut String, title: &str, report: &Report) {
     out.push_str(&format!("\n--- {title} ---\n"));
     out.push_str(&report.render(ColorMode::Plain));
@@ -199,6 +233,7 @@ fn the_fixture_tree_generates_the_recorded_projections() {
         &Runs::default(),
         headwater_verbs::VERBS,
     );
+    assert_sound(&surface, &built.census, &projections, &plan);
 
     let mut out = String::new();
     out.push_str("the plan\n");
@@ -364,6 +399,7 @@ fn a_generated_file_is_censused_as_generated_and_orphaned_when_nothing_writes_it
         "the fixture tree holds no marked file that nothing writes: {:?}",
         first.orphaned
     );
+    assert_sound(&surface, &built.census, &projections, &first);
 
     let tree = empty_tree("censused");
     let report = write(&tree, &first);
@@ -420,6 +456,14 @@ fn a_generated_file_is_censused_as_generated_and_orphaned_when_nothing_writes_it
     let mut expected: Vec<&str> = inside.iter().map(String::as_str).collect();
     expected.sort_unstable();
     assert_eq!(orphaned, expected);
+    assert_sound(&surface, &again.census, &projections, &stale);
+    // The residual that `generate --check` holds and `check` does not: each
+    // of these paths is one a declaration still names, for a shelf that holds
+    // no document on this run, so no file of the four is unclaimed.
+    assert!(
+        headwater_generate::unclaimed::unclaimed(&surface, &again.census, &projections).is_empty(),
+        "an index a declaration names and declined is not unclaimed"
+    );
     // The report names what each file claims to be, read back out of whichever
     // of the two places its shape put the marker: the first line of a list, and
     // a member of the front-matter block of a document.
@@ -723,6 +767,11 @@ fn this_repository_generates_its_one_hundred_and_forty_six_artifacts_and_account
         &identity,
         &runs,
         headwater_verbs::VERBS,
+    );
+    assert_sound(&surface, &built.census, &projections, &plan);
+    assert!(
+        headwater_generate::unclaimed::unclaimed(&surface, &built.census, &projections).is_empty(),
+        "this repository holds no marked file at a path no declaration can write"
     );
 
     let paths: Vec<&str> = plan.outputs.iter().map(|o| o.path.as_str()).collect();
@@ -2076,6 +2125,19 @@ projections:
             claimed,
             vec![(AT, Some("graph_export"))],
             "{arm}: the export left behind is not the one orphan, or the unmarked {DATA} is one"
+        );
+        // No declaration can write the old path, so the claim test reaches
+        // the same file without the plan (HW-OBL-0038).
+        assert_sound(&after.surface(), &after.census, projections, &stale);
+        let unclaimed =
+            headwater_generate::unclaimed::unclaimed(&after.surface(), &after.census, projections);
+        assert_eq!(
+            unclaimed,
+            vec![headwater_generate::unclaimed::Unclaimed {
+                path: AT.to_string(),
+                kind: Some("graph_export".to_string()),
+            }],
+            "{arm}: the export left behind is not the one unclaimed file"
         );
         assert!(
             check(&tree, &stale).has_errors(),
