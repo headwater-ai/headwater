@@ -48,7 +48,7 @@
 //!
 //! - `{shelf}` over the shelves of the declaration, exactly as the shelf index,
 //!   the shelf sections and the relation view expand it, through
-//!   [`crate::shelf_index::directory_of`]. A wildcard would let a second
+//!   `shelf_index::directory_of`. A wildcard would let a second
 //!   declaration with the same pattern claim the index of a shelf whose own
 //!   declaration was removed.
 //! - `{run}` over the file stem of every committed transcript the census
