@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:b06ac9d635f58d08cf8ae7f564df32be264962cb2f5a334a7a786ee796f4ce82
+  digest: sha256:e4d0428a169d445cad3ae11646b1d20686eddc1e2e32f60169643f0b20d5e282
   rules: 4
   package: headwater/standard
   version: 5.2.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:e9a771b039af09be6910419a6c4fc66d1cb406ef72a4c04b8b06dd7176a3715d
+      digest: sha256:cd26049df2e71fa825215160524488e5b91f0e06b3f54a111dcbeee25dc7a6bf
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -501,6 +501,49 @@ resolved:
           - term: "spec 17"
             reason: "the specification series names a part by its title and carries no number, so cite the part by a title link (HW-DR-0117)"
         source_form: one_line_per_block
+        spellings:
+          analyse: analyze
+          analysed: analyzed
+          analysing: analyzing
+          categorise: categorize
+          centre: center
+          centred: centered
+          centres: centers
+          defence: defense
+          defences: defenses
+          emphasise: emphasize
+          favour: favor
+          favoured: favored
+          favourite: favorite
+          fibre: fiber
+          generalise: generalize
+          honour: honor
+          initialise: initialize
+          labour: labor
+          materialise: materialize
+          maximise: maximize
+          metre: meter
+          minimise: minimize
+          normalise: normalize
+          normalised: normalized
+          offence: offense
+          offences: offenses
+          optimisation: optimization
+          optimise: optimize
+          prioritise: prioritize
+          realise: realize
+          realised: realized
+          recognise: recognize
+          recognised: recognized
+          recognises: recognizes
+          recognising: recognizing
+          serialisation: serialization
+          serialise: serialize
+          serialised: serialized
+          standardise: standardize
+          summarise: summarize
+          summarised: summarized
+          summarises: summarizes
         tag: en-US
   anchors:
     code_path:
