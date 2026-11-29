@@ -6,10 +6,14 @@
 //! names in `requires`. That write reaches a node the dependency wrote, so the
 //! pair does not commute, and the ruling orders it instead: "The declared
 //! dependency orders the pair, and the dependency applies first." This module
-//! is where that order is made. Bundles apply in `bundles:` order, except that
-//! a bundle waits until every bundle its `requires` names has applied; bundles
-//! later in the list that are ready apply ahead of it. A source that was not
-//! selected as a bundle names nothing, so it is ready at once.
+//! is where that order is made. Overlays apply in input order, except that a
+//! bundle waits until every bundle its `requires` names has applied; overlays
+//! later in the input that are ready apply ahead of it. A source that was not
+//! selected as a bundle names nothing, so it is ready at once. The consumer
+//! path gives this function its bundles in name order
+//! (`package::selected`), so the order of `bundles:` never reaches it: the
+//! owner ruled on 2026-09-30 (#1432) that two orders of one selection write
+//! one lock.
 //!
 //! The adopter's overlay ([`Source::adopter`]) waits on every other overlay in
 //! the set, so it applies last whatever its position in the input. The owner
@@ -19,9 +23,9 @@
 //! does not test a pair it orders.
 //!
 //! So `bundles: [a, b]` and `bundles: [b, a]` where `b` requires `a` both apply
-//! `a` first and write one lock. The rule says nothing stronger than that about
-//! the lock: with a third bundle in the list, where the dependency sits can
-//! still move what applies ahead of the dependent.
+//! `a` first. Because the bundles arrive in name order, every order of a
+//! selection, with any number of bundles, applies them in one order and writes
+//! one lock.
 //!
 //! `requires` is read for this and for nothing else. [HW-DR-0040] rules that it
 //! never adds a bundle to a selection, and nothing here does. A bundle is known

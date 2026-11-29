@@ -134,7 +134,8 @@ pub fn read(
 ///
 /// The recipe reader has already held the package pin and bundle names. This
 /// function turns that typed declaration into the same source order a consumer
-/// receives: the base taxonomy, each selected bundle in recipe order, then the
+/// receives: the base taxonomy, each selected bundle in name order with each
+/// after every bundle its `requires` names, then the
 /// assembly overlay. An assembly overlay is deliberately narrower than an
 /// adopter overlay. It may add relations between kinds that distinct selected
 /// bundles declare, but it cannot redefine package content.
