@@ -5,6 +5,9 @@ taxonomy
 clock
   2026-01-15
 
+tree
+  sha256:8301e067a6fc6049c3029ac43cb292743266c32f72e9ed038919c7495f4c3bb6
+
 census
   2 files under the corpus root
         2 typed
