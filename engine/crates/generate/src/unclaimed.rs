@@ -77,7 +77,11 @@ pub struct Unclaimed {
 }
 
 /// Every path a declaration of `projections`, or the engine itself, can write.
-pub fn claimed(surface: &Surface<'_>, census: &Census, projections: &Projections) -> BTreeSet<String> {
+pub fn claimed(
+    surface: &Surface<'_>,
+    census: &Census,
+    projections: &Projections,
+) -> BTreeSet<String> {
     let mut claimed = BTreeSet::from([crate::descriptor::PATH.to_string()]);
     let shelves = &surface.taxonomy().shelves;
     let directory = |name: &str| {
@@ -150,7 +154,11 @@ pub fn claimed(surface: &Surface<'_>, census: &Census, projections: &Projections
 /// A subset of [`crate::Plan::orphaned`] on every tree, and equal to it where
 /// no declaration that names a path declined it. See the module documentation
 /// for the half this leaves to `generate --check`.
-pub fn unclaimed(surface: &Surface<'_>, census: &Census, projections: &Projections) -> Vec<Unclaimed> {
+pub fn unclaimed(
+    surface: &Surface<'_>,
+    census: &Census,
+    projections: &Projections,
+) -> Vec<Unclaimed> {
     let claimed = claimed(surface, census, projections);
     census
         .rows

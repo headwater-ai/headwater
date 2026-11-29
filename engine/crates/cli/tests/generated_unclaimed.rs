@@ -262,7 +262,11 @@ fn a_marker_on_an_authored_document_is_an_error_from_check_alone() {
         control.err
     );
     assert!(control.of_rule().is_empty(), "{}", control.out);
-    assert!(control.instanced(), "the control runs the rule\n{}", control.out);
+    assert!(
+        control.instanced(),
+        "the control runs the rule\n{}",
+        control.out
+    );
 
     root.mark(&root.decision);
     let ran = root.strict();
