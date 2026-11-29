@@ -8,8 +8,11 @@ title: "headwater new"
 relations:
   governs:
     - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
+    - engine/crates/cli/src/scaffolding.rs
     - engine/crates/scaffold/src/lib.rs
     - .headwater/capture-cost.jsonl
+  traces_to:
+    - HW-DR-0118
 ---
 
 # headwater new
@@ -84,7 +87,7 @@ A shelf whose path puts a glob before a fixed file name, such as `docs/modules/*
 
 ## Environment
 
-The command reads the system date when `--now` is absent. When `--drafted-by` is absent, it runs `git rev-parse --show-prefix` and then `git config --get user.name` against the root, so the git configuration of the caller, and the variables that git reads, decide the value. It reads no other environment variable.
+The command reads the system date when `--now` is absent. When `--drafted-by` is absent, it runs `git rev-parse --show-prefix` and then `git config --get user.name` against the root. So the git configuration of the caller, and the variables that git reads, decide the value. It reads no other environment variable.
 
 ## Files
 

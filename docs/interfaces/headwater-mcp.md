@@ -12,6 +12,8 @@ relations:
     - engine/crates/query/src/lib.rs
     - engine/crates/query/src/kinds.rs
     - engine/crates/census/src/walk.rs
+  traces_to:
+    - HW-DR-0118
 ---
 
 # headwater mcp
