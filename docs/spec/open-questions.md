@@ -483,3 +483,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 116 — A document facet value is read against its declared type by one rule and one predicate
 
 [HW-DR-0116](../decisions/0116-a-document-facet-value-is-read-against-its-declared-type-by-one-rule-and-one-predicate.md) — One rule, facet.value.not_of_type, reads a document facet declared date, integer, boolean or duration against its type. It uses the meta-schema's own predicate, which now reads a date against the calendar, so 2026-02-30 fails both gates (asserted, and no human has accepted it)
+
+## 118 — headwater new records drafted_by from an override or the git identity, and the asserted row recommends it
+
+[HW-DR-0118](../decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md) — headwater new writes drafted_by from --drafted-by or, inside a git work tree, from git config user.name, and writes nothing otherwise. The asserted row of the warrant table recommends drafted_by and activity, and it requires only the sources of the content. The MCP new tool writes no drafted_by. (asserted, and no human has accepted it)

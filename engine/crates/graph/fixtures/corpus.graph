@@ -642,6 +642,8 @@ anchors
   code_path `engine/crates/scaffold/src/reading.rs` via source-tree
     cited by HW-OBL-0112
   code_path `engine/crates/scaffold/src/write.rs` via source-tree
+    cited by HW-DR-0118
+  code_path `engine/crates/scaffold/src/write.rs` via source-tree
     cited by HW-OBL-0274
   code_path `engine/crates/sweep/src/**` via source-tree
     cited by HW-SPEC-measurement

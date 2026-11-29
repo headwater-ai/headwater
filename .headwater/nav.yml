@@ -229,6 +229,7 @@ nav:
               - "115 — An agent rules file is a budgeted pointer at the Copilot instructions path": "decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md"
               - "116 — A document facet value is read against its declared type by one rule and one predicate": "decisions/0116-a-document-facet-value-is-read-against-its-declared-type-by-one-rule-and-one-predicate.md"
               - "117 — The specification series names a part by its slug and carries no sequence": "decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md"
+              - "118 — headwater new records drafted_by from an override or the git identity, and the asserted row recommends it": "decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"

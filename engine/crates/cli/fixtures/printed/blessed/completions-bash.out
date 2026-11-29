@@ -661,7 +661,7 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__new)
-            opts="-V -h --title --summary --relates --facet --directory --now --root --version --wide --no-color --no-banner --help"
+            opts="-V -h --title --summary --relates --facet --directory --drafted-by --now --root --version --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -684,6 +684,10 @@ _headwater() {
                     return 0
                     ;;
                 --directory)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --drafted-by)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
