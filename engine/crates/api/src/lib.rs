@@ -695,13 +695,19 @@ impl Session {
     /// one rule that reads it can fire, which is a taxonomy with two setter
     /// relations that name two states.
     ///
-    /// A taxonomy whose projections do not read sets neither, because
-    /// `headwater generate` reports that failure itself and a check that
-    /// refused over it would report it a second time. With no unclaimed set
-    /// the rule that reads it makes no instance.
+    /// A taxonomy whose projections do not read gets an empty first set and
+    /// no second set, because `headwater generate` reports that failure itself
+    /// and a check that refused over it would report it a second time. The set
+    /// is empty and not absent so that the rule keeps its instance: `taxonomy
+    /// diff` compares two sides of one corpus, and a release whose projections
+    /// stopped reading would otherwise also break `consequence` for the one
+    /// cause that `projection` already reports as not measured
+    /// (`a_projection_declaration_the_generator_refuses_does_not_measure_projection`).
+    /// A lock whose projections do not read reaches no other verb, because
+    /// `taxonomy resolve` refuses to write one.
     pub fn check_context(&self, ctx: Context, root: &Path) -> Context {
         let Ok(projections) = headwater_generate::Projections::read(&self.bound.taxonomy) else {
-            return ctx;
+            return ctx.with_unclaimed(std::collections::BTreeMap::new());
         };
         let ctx = ctx.with_unclaimed(
             headwater_generate::unclaimed::unclaimed(&self.surface(), &self.census, &projections)

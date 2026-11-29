@@ -1,6 +1,7 @@
 gate the verdicts this run reached do not carry to this tree
   identifier.claimed_twice is a barrier: its verdict is a predicate over the extent of the census, and a list of members states no extent
   shelf.discriminator.unresolved is a barrier: its verdict is a predicate over the extent of the census, and a list of members states no extent
+  generated.marker.unclaimed is a barrier: its verdict is a predicate over the extent of the census, and a list of members states no extent
   identifier.claim.missing is a barrier: its verdict is a predicate over the extent of the census, and a list of members states no extent
   identifier.claim.stale is a barrier: its verdict is a predicate over the extent of the census, and a list of members states no extent
   link.fragment.unresolved is a barrier: its verdict is a predicate over the extent of the census, and a list of members states no extent

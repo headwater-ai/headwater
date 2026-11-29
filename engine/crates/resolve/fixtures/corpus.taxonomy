@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.1.0
+version: 5.2.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1807,6 +1807,18 @@ controls:
       criteria:
         window: "one release of the taxonomy over an adopting corpus"
         threshold: "no false positive, because the rule reports only the three stops of kind resolution on a heterogeneous shelf that the taxonomy model (docs/spec/taxonomy-model.md) names as a finding, a missing discriminator, a value the shelf does not admit and a value that is not a scalar, and derives nothing else"
+        sample: "every finding of one run over the adopting corpus, adjudicated once"
+  CT-COV-5:
+    mechanism: "check:generated.marker.unclaimed"
+    discharges:
+      - OB-COV-2
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: "one release of the taxonomy over an adopting corpus"
+        threshold: "no false positive, because the rule reports a marked file only where no projection declaration of the taxonomy can write its path, which the declarations decide without rendering anything, and it reports nothing at a path a declaration names and declined on one run"
         sample: "every finding of one run over the adopting corpus, adjudicated once"
   CT-REG-1:
     mechanism: "check:obligation.disposition.not_one"

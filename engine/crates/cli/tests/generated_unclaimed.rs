@@ -27,9 +27,11 @@
 //!
 //! A `projections` block that the generate crate refuses never reaches a
 //! check run through the binary: `taxonomy resolve` refuses to write such a
-//! lock, and `check` refuses a lock edited by hand on its digest. So the
-//! answer for that block, no set and so no instance, is held by the reading
-//! of `headwater_api::Session::check_context` and not by a case here. A
+//! lock, and `check` refuses a lock edited by hand on its digest. `taxonomy
+//! diff` reaches one through an artifact an older engine published, and the
+//! answer there, an empty set and so a passing instance, is held by
+//! `a_projection_declaration_the_generator_refuses_does_not_measure_projection`
+//! in `diff.rs`. A
 //! `graph_export` declared `committed: false`, with a local copy at its path,
 //! is a case in `export.rs`, because that fixture declares one.
 

@@ -99,6 +99,8 @@ rules, and for each the scope that binds it
     corpus scope, every row of the census, and what phase A could not make of each document's identity, and it is a barrier
   shelf.discriminator.unresolved
     corpus scope, every row of the census, and it is a barrier
+  generated.marker.unclaimed
+    corpus scope, every row of the census, and it is a barrier
   identifier.claim.missing
     corpus scope, every row of the census, and what phase A could not make of each document's identity, and the identifier claim store, and it is a barrier
   identifier.claim.stale
@@ -206,6 +208,7 @@ register
   relation.declaration.unusable reaches no obligation, so it names none
   identifier.claimed_twice reaches no obligation, so it names none
   shelf.discriminator.unresolved reaches no obligation, so it names none
+  generated.marker.unclaimed reaches no obligation, so it names none
   identifier.claim.missing reaches no obligation, so it names none
   identifier.claim.stale reaches no obligation, so it names none
   voice.forbidden_construction reaches no obligation, so it names none
