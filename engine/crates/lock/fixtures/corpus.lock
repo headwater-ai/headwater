@@ -4,8 +4,8 @@ sha256:b06ac9d635f58d08cf8ae7f564df32be264962cb2f5a334a7a786ee796f4ce82
 sources
   sha256:f526936c6dd62ef95e4557647cc5d2248481301e9c2b507e0d4a7cfed3d72e88 .headwater/packages/headwater-standard/taxonomy.yml
   sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7 .headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml
-  sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0 .headwater/packages/headwater-standard/bundles/design-spec/bundle.yml
   sha256:871883519c64a2c5c605035ea9e50d1308b482351180df420ba2e12bea839961 .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
+  sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0 .headwater/packages/headwater-standard/bundles/design-spec/bundle.yml
   sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9 .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
   sha256:e9a771b039af09be6910419a6c4fc66d1cb406ef72a4c04b8b06dd7176a3715d .headwater/overlay.yml
 

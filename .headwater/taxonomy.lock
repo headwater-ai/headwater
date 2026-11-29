@@ -31,10 +31,10 @@ lock:
       digest: sha256:f526936c6dd62ef95e4557647cc5d2248481301e9c2b507e0d4a7cfed3d72e88
     - path: .headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml
       digest: sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7
-    - path: .headwater/packages/headwater-standard/bundles/design-spec/bundle.yml
-      digest: sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0
     - path: .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
       digest: sha256:871883519c64a2c5c605035ea9e50d1308b482351180df420ba2e12bea839961
+    - path: .headwater/packages/headwater-standard/bundles/design-spec/bundle.yml
+      digest: sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml

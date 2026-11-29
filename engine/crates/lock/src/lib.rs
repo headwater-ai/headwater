@@ -351,11 +351,11 @@ pub fn write(
     }
     let canonical = resolution.render();
     // The sources in the order the resolver applied them, which is not always
-    // the order the caller holds them in: bundles apply in `bundles:` order,
-    // except that a bundle waits until every bundle its `requires` names has
-    // applied, and bundles later in the list that are ready apply ahead of it.
-    // Listing them in application order is what makes `bundles: [a, b]` and
-    // `bundles: [b, a]` write one lock where `b` requires `a`.
+    // the order the caller holds them in: bundles apply in name order, except
+    // that a bundle waits until every bundle its `requires` names has applied,
+    // and the adopter overlay applies last. Listing them in application order,
+    // with the consumer path's name sort (#1432), is what makes every order of
+    // one selection write one lock.
     let mut ordered: Vec<&Source> = sources.iter().collect();
     ordered.sort_by_key(|source| {
         resolution

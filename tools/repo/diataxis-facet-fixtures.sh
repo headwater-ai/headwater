@@ -645,25 +645,22 @@ judge "the fixture bundle loses no finding" "" \
 
 # (b) Bundle order. The `sources` list of a lock records the order the
 # resolver applied the bundles in, and bundles that do not depend on each other
-# apply in the order the selection names them. So the list moves with the
-# selection and is not asserted. What is asserted is that the resolved taxonomy
-# and its digest do not move.
+# apply in name order, whatever order the selection names them in (owner
+# ruling of 2026-09-30 on #1432). So the two orders write one lock, byte for
+# byte, the sources list included.
 lock_req="$scratch/r8-req/.headwater/taxonomy.lock"
 lock_rev="$scratch/r8-rev/.headwater/taxonomy.lock"
 judge "both bundle orders resolve to one lock digest" \
     "$(sed -n 's/^  digest: //p' "$lock_req" | head -n 1)" \
     "$(sed -n 's/^  digest: //p' "$lock_rev" | head -n 1)"
-sed '/^    - path: /,/^      digest: /d' "$lock_req" > "$scratch/lock-req.body"
-sed '/^    - path: /,/^      digest: /d' "$lock_rev" > "$scratch/lock-rev.body"
-# Two empty bodies compare equal, so each body must still hold the resolved
-# taxonomy after the strip.
-judge "each lock keeps its resolved taxonomy after the sources list is removed" "1 1" \
-    "$(grep -c '^resolved:' "$scratch/lock-req.body") $(grep -c '^resolved:' "$scratch/lock-rev.body")"
-if cmp -s "$scratch/lock-req.body" "$scratch/lock-rev.body"; then
-    pass "both bundle orders write the same lock outside its sources list"
+# Two empty files compare equal, so each lock must hold a resolved taxonomy.
+judge "each lock holds its resolved taxonomy" "1 1" \
+    "$(grep -c '^resolved:' "$lock_req") $(grep -c '^resolved:' "$lock_rev")"
+if cmp -s "$lock_req" "$lock_rev"; then
+    pass "both bundle orders write the same lock, sources list included"
 else
-    fail "both bundle orders write the same lock outside its sources list" \
-        "$(diff "$scratch/lock-req.body" "$scratch/lock-rev.body" | head -n 4 | tr '\n' ' ')"
+    fail "both bundle orders write the same lock, sources list included" \
+        "$(diff "$lock_req" "$lock_rev" | head -n 4 | tr '\n' ' ')"
 fi
 judge "both bundle orders report the same findings" "" \
     "$(LC_ALL=C comm -3 "$scratch/r8-req.pairs" "$scratch/r8-rev.pairs" |

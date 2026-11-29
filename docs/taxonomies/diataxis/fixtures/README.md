@@ -122,7 +122,7 @@ To make every page of another entry's corpus carry a mode, a bundle must write `
 
 The suite asserts that every such finding is against a `design_spec` page, that the fixture bundle adds exactly those findings, and that it removes none.
 
-**The two bundle orders write one resolved taxonomy.** The lock digest is the same, and the lock is byte-identical outside its `sources` list. That list records the order in which the resolver applied the bundles, and bundles that do not depend on each other apply in the order the selection names them. So the list follows the selection, and the suite does not assert it.
+**The two bundle orders write one lock.** The two locks are byte-identical, and the `sources` list too. That list records the order in which the resolver applied the bundles, and bundles that do not depend on each other apply in name order, whatever order the selection names them in ([#1432](https://github.com/headwater-ai/headwater/issues/1432)). The suite compares the two whole locks.
 
 **The refusal names the dependency.** Without `design-spec`, `headwater taxonomy resolve` exits 1 with this message, and the suite asserts the bundle, the dependency and the address in it:
 

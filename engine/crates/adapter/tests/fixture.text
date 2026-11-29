@@ -852,7 +852,7 @@ read set
   version adoption.task.expired 1
   version language.outside_root.refused 1
   version taxonomy.pin.diverged 1
-  version taxonomy.lock.stale 1
+  version taxonomy.lock.stale 2
   version harvest.pin.unread 1
   version import.pin.unread 1
   version relation.target.verification.suspect 2

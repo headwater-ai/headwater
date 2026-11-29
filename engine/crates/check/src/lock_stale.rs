@@ -15,8 +15,9 @@
 //! and takes no declaration from the sources. It hashes each source the lock
 //! records against the digest recorded for it, and it compares the package,
 //! the version and the source list that `.headwater/taxonomy.yml` selects now,
-//! in the order a resolve applies it (`headwater_resolve::order`), with the
-//! ones the lock records. The resolved text is a function
+//! in the order a resolve applies it (bundles in name order, each after every
+//! bundle its `requires` names, `headwater_resolve::order`), with the ones the
+//! lock records. So a reordered `bundles:` list is not a stale lock (#1432). The resolved text is a function
 //! of the sources and of the resolver rules, and `lock.rules` already refuses a
 //! lock written under other rules, so these comparisons reach the verdict that
 //! `--check` reaches on the generated half without resolving anything. An edit
@@ -69,7 +70,10 @@ pub const SCOPE: Scope = Scope::taxonomy();
 /// Which edition of [`findings`] reached a verdict.
 ///
 /// Raise the rule version when a rule's behavior changes.
-pub const VERSION: u32 = 1;
+///
+/// 2: a reordered `bundles:` list is no longer a stale lock, because the
+/// bundles apply in name order (#1432).
+pub const VERSION: u32 = 2;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -209,8 +213,8 @@ fn hashed(path: &Path) -> Option<String> {
 }
 
 /// The selected sources in the order a resolve applies them, which is the
-/// order the lock records: the base, then each overlay once every bundle it
-/// requires has applied, with the adopter overlay last. This reads each
+/// order the lock records: the base, then the bundles in name order, each once
+/// every bundle it requires has applied, with the adopter overlay last. This reads each
 /// overlay's `requires` and applies no operation.
 fn applied(
     selected: Vec<headwater_resolve::Source>,
@@ -406,6 +410,38 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].path, CONSUMER);
         assert!(found[0].message.contains("it selects one source now"));
+    }
+
+    /// This repository's own selection, reversed, read against its committed
+    /// lock: the order of `bundles:` is not part of a lock's identity (owner
+    /// ruling of 2026-09-30 on #1432), so no order of the list is a stale lock.
+    #[test]
+    fn a_reordered_selection_is_not_a_stale_lock() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .expect("the repository root");
+        let consumer =
+            headwater_resolve::package::consumer(&root).expect("this repository's consumer");
+        let text = std::fs::read_to_string(root.join(".headwater/taxonomy.lock"))
+            .expect("this repository commits its lock");
+        let lock = headwater_lock::read(&text).expect("the lock reads");
+        let recorded: Vec<(String, String)> = lock
+            .sources
+            .iter()
+            .map(|source| (source.path.clone(), source.digest.clone()))
+            .collect();
+        let mut reversed = consumer.clone();
+        reversed.bundles.reverse();
+        assert_ne!(
+            reversed.bundles, consumer.bundles,
+            "the selection has an order to reverse"
+        );
+        for trial in [&consumer, &reversed] {
+            let reading = Stale::read(&root, trial, &lock.package, &lock.version, &recorded)
+                .expect("the package is vendored");
+            assert_eq!(reading.selection, None, "bundles {:?}", trial.bundles);
+        }
     }
 
     #[test]

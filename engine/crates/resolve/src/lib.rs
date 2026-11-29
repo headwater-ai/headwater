@@ -437,7 +437,8 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         return Err(errors);
     }
 
-    // The application order: `bundles:` order, except that a bundle waits until
+    // The application order: input order, which the consumer path makes name
+    // order (`package::selected`, #1432), except that a bundle waits until
     // every bundle it names in `requires` has applied (HW-DR-0095), and the
     // adopter's overlay waits on every other overlay (#2022, `order`).
     let ordered = order::order(overlays)?;
