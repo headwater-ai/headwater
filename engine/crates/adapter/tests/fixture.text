@@ -850,7 +850,7 @@ read set
   version control.mechanism.unimplemented 1
   version control.observation.invalid 1
   version adoption.task.expired 1
-  version language.outside_root.refused 1
+  version language.outside_root.refused 2
   version taxonomy.pin.diverged 1
   version taxonomy.lock.stale 1
   version harvest.pin.unread 1
