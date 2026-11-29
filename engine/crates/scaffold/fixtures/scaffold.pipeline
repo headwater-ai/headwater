@@ -2,8 +2,9 @@ touched corpus/spec/04-a-scaffolded-fourth-part.md
 touched corpus/decisions/a-scaffolded-successor.md
 touched corpus/decisions/a-second-successor.md
 
-14 seen, 9 classified, 9 checked, 189 check instances
+14 seen, 9 classified, 9 checked, 198 check instances
      12 skipped: this document declares no warrant, and an absent warrant is not a value outside the closed set
+      6 skipped: this document writes no provenance block, and an absent block has no shape to read
       6 skipped: this document declares no warrant, so there is no acceptance to read beside the state
       4 skipped: the shelf is heterogeneous, so the discriminator is the gap metadata fills, and kind resolution already read it
      20 skipped: change-scoped-only: the prior version is available only in change-scoped evaluation, and this run carries no change
@@ -41,6 +42,7 @@ adoption
       9 instances of lifecycle.state.not_admitted
       9 instances of warrant.value.not_permitted
       9 instances of warrant.acceptance.unpaired
+      9 instances of provenance.shape.invalid
       9 instances of warrant.acceptance.at_initial
       1 instances of lifecycle.deletion.not_permitted
       1 instances of relation.scope.ungoverned
@@ -137,6 +139,8 @@ rules, and for each the scope that binds it
     document scope, one document and its front matter
   warrant.acceptance.unpaired
     document scope, one document and its front matter
+  provenance.shape.invalid
+    document scope, one document and its front matter
   warrant.acceptance.at_initial
     document scope, one document and its front matter
   lifecycle.deletion.not_permitted
@@ -221,6 +225,7 @@ register
   lifecycle.state.not_admitted reaches no obligation, so it names none
   warrant.value.not_permitted reaches no obligation, so it names none
   warrant.acceptance.unpaired reaches no obligation, so it names none
+  provenance.shape.invalid reaches no obligation, so it names none
   warrant.acceptance.at_initial reaches no obligation, so it names none
   lifecycle.deletion.not_permitted reaches no obligation, so it names none
   relation.scope.ungoverned reaches no obligation, so it names none
@@ -353,6 +358,24 @@ instances
     passed
   warrant.acceptance.unpaired corpus/standards/a-standard.md
     skipped: this document declares no warrant, and an absent warrant is not a value outside the closed set
+  provenance.shape.invalid corpus/decisions/a-scaffolded-successor.md
+    passed
+  provenance.shape.invalid corpus/decisions/a-second-successor.md
+    passed
+  provenance.shape.invalid corpus/decisions/an-earlier-decision.md
+    skipped: this document writes no provenance block, and an absent block has no shape to read
+  provenance.shape.invalid corpus/exhausted/the-last-one.md
+    skipped: this document writes no provenance block, and an absent block has no shape to read
+  provenance.shape.invalid corpus/spec/01-the-first-part.md
+    skipped: this document writes no provenance block, and an absent block has no shape to read
+  provenance.shape.invalid corpus/spec/02-the-second-part.md
+    skipped: this document writes no provenance block, and an absent block has no shape to read
+  provenance.shape.invalid corpus/spec/03-the-third-part.md
+    skipped: this document writes no provenance block, and an absent block has no shape to read
+  provenance.shape.invalid corpus/spec/04-a-scaffolded-fourth-part.md
+    passed
+  provenance.shape.invalid corpus/standards/a-standard.md
+    skipped: this document writes no provenance block, and an absent block has no shape to read
   warrant.acceptance.at_initial corpus/decisions/a-scaffolded-successor.md
     passed
   warrant.acceptance.at_initial corpus/decisions/a-second-successor.md

@@ -403,6 +403,17 @@ const BOUND_IN_4_31: [(&str, &str, &str, &str); 3] = [
     ),
 ];
 
+/// The rule that 5.1.0 bound, in the same shape (#1492, HW-OBL-0030). The
+/// shape rule is advisory with promotion criteria, as the two warrant rules
+/// beside it are: its severity is already an error, and its remedy is a
+/// choice between a misspelling and an intent that the author makes.
+const BOUND_IN_5_1: [(&str, &str, &str, &str); 1] = [(
+    "provenance.shape.invalid",
+    "OB-WARRANT-6",
+    "advisory",
+    "criteria",
+)];
+
 /// The declaration of the one control of the maintained package whose
 /// mechanism is `check:<rule>`. Controls sit one to a block, a blank line
 /// separates two blocks, and each block opens with its identifier.
@@ -440,6 +451,7 @@ fn each_lifecycle_control_declares_its_obligation_posture_and_promotion() {
         .chain(BOUND_IN_4_29)
         .chain(BOUND_IN_4_30)
         .chain(BOUND_IN_4_31)
+        .chain(BOUND_IN_5_1)
     {
         let control = control_of(&taxonomy, rule);
         for line in [

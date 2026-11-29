@@ -55,7 +55,9 @@
 //! records that an agent writes every acceptance stamp in this corpus, and a
 //! rule that reads a name cannot tell who wrote it. The marker and snapshot
 //! requirements of the `regenerated` and `transcribed` rows are not read here
-//! either.
+//! either. A misspelled `warrant` key reads as an absent warrant here, and
+//! [`crate::provenance_shape`] reports it, with every other member outside the
+//! set and every member of the wrong kind.
 
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;

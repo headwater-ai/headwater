@@ -8,9 +8,10 @@
 
 - `check/nowhere/**`
 
-**Coverage.** This run saw 31 files and classified 29 of them, and left 1 to `headwater generate --check`, which holds a generated file to the bytes its emitter writes. It created 483 check instances, and 119 of them reached no verdict.
+**Coverage.** This run saw 31 files and classified 29 of them, and left 1 to `headwater generate --check`, which holds a generated file to the bytes its emitter writes. It created 512 check instances, and 148 of them reached no verdict.
 
 - 58 — this document declares no warrant, and an absent warrant is not a value outside the closed set
+- 29 — this document writes no provenance block, and an absent block has no shape to read
 - 1 — no `id` facet, which is the key this engine reads an identifier from and which no declaration states
 - 1 — the `id` facet is a sequence, and an identifier is a word
 - 22 — the shelf is heterogeneous, so the discriminator is the gap metadata fills, and kind resolution already read it
@@ -25,7 +26,7 @@
 | info | `check/spec/00-both-halves.md:30` | `relation.mention.undeclared` | the prose names `SPEC-FIX-fragment-target` and the front matter declares no relation to it; the taxonomy offers the relation `assesses` from `design_spec` to `design_spec` |
 | error | `check/spec/01-one-half.md:9` | `relation.reciprocity.missing` | `SPEC-FIX-one-half` declares `cites_evidence: EVAL-FIX-beta`, and `cites_evidence` requires both ends, so check/evaluations/beta.md owes `cited_by` |
 | warn | `check/spec/01-one-half.md:18` | `language.controlled.not_met` | `ste_house` holds prose to 25 words a sentence, and this one has 34 |
-| warn | `check/spec/03-no-instance.md` | `coverage.document_unchecked` | this document is classified and all 4 of its check instances were skipped |
+| warn | `check/spec/03-no-instance.md` | `coverage.document_unchecked` | this document is classified and all 5 of its check instances were skipped |
 | error | `check/spec/04-untyped.md:1` | `shelf.discriminator.unresolved` | the shelf is heterogeneous and the document declares no `doc_type`, so no kind resolves and no check of a kind reaches this document |
 | error | `check/spec/05-no-summary.md` | `facet.required.missing` | `design_spec` requires the facet `summary`, and it is not declared |
 | warn | `check/spec/05-no-summary.md:12` | `language.controlled.not_met` | `ste_house` holds prose to 25 words a sentence, and this one has 31 |

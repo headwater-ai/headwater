@@ -862,6 +862,8 @@ docs/obligations/0271-four-invariants-mentions-and-copies-that-the-engine-change
   typed: obligation_record
 docs/obligations/0272-a-governed-scope-pattern-whose-only-matches-git-ignores-passes-check-and-fails-taxonomy-validate.md
   typed: obligation_record
+docs/obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-scaffolder-knows-neither.md
+  typed: obligation_record
 docs/obligations/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/probe-results/README.md

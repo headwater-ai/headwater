@@ -34,6 +34,7 @@ The verb marks a field `hand entry` when no declaration determines it. Read its 
 **The body under each required heading.** The headings come from the kind's section contract and the prose does not. Open a sibling of the same kind to see what one says under each heading, and write what this document adds.
 
 **The provenance block.** The verb writes `warrant: asserted` and nothing else in it, because nobody has accepted the new document. Add any other member by hand, in the shape a sibling on the same shelf uses. An `accepted_by` that you add pairs only with `warrant: accepted`. These checks read the block:
+- `provenance.shape.invalid` refuses a block that is not a mapping, a member outside the seven that the engine permits, and a member of the wrong kind. So a misspelled `warant:` key stops a strict run.
 - `warrant.value.not_permitted` refuses a warrant outside the four values the engine permits.
 - `warrant.acceptance.unpaired` refuses an `accepted_by` that the warrant does not pair with.
 - `warrant.acceptance.at_initial` warns when a document says `warrant: accepted` and stands at the initial state of its regime. It writes no patch. A hand edit to `accepted` on such a document gets this warning, and the remedy is to set the state that the document will hold once it merges.
@@ -81,4 +82,4 @@ Neither is worked around. Hand both to the `headwater-taxonomy` skill, which own
 Errors must reach zero before a commit. `headwater check --fix` writes the corrections the engine derives without judgment — a British spelling, a contraction whose expansion is one word, a retired term that names a replacement, and a missing reciprocal half — and it leaves every finding whose remedy is a rewrite. Read the diff.
 
 **An edit to a document that a probe reads moves no committed result.** A result pins only what its transcript read, so it keeps its bytes and every verdict. The next `headwater generate` names each result whose read set moved, and `headwater probe stale` names the results the edit reached. Neither one fails for it.
-<!-- installed by headwater init --harness, digest sha256:5617b247729934a9410c824987e544539bc86bf06772bb4f88bc81e3fadb6a94 -->
+<!-- installed by headwater init --harness, digest sha256:5eccf4b5ae78901543c0225a963214dd439c5499ecf98caffff17cd043457a4b -->

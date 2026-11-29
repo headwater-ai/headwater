@@ -25,9 +25,11 @@ graph
       name it
 
 checks
-  2 seen, 2 classified, 2 checked, 30 check instances
+  2 seen, 2 classified, 2 checked, 32 check instances
         4 skipped: this document declares no warrant, and an absent warrant is
           not a value outside the closed set
+        2 skipped: this document writes no provenance block, and an absent block
+          has no shape to read
         2 skipped: this document declares no warrant, so there is no acceptance
           to read beside the state
         6 skipped: change-scoped-only: the prior version is available only in
@@ -53,6 +55,7 @@ checks
         2 instances of lifecycle.state.not_admitted
         2 instances of warrant.value.not_permitted
         2 instances of warrant.acceptance.unpaired
+        2 instances of provenance.shape.invalid
         2 instances of warrant.acceptance.at_initial
         1 instances of lifecycle.deletion.not_permitted
         1 instances of relation.scope.ungoverned

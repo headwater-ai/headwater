@@ -71,10 +71,12 @@ graph
     identifier: the identifier is not a scalar, and an identifier is a word
 
 checks
-  31 seen, 29 classified, 28 checked, 483 check instances
+  31 seen, 29 classified, 28 checked, 512 check instances
         1 generated, held to regeneration by `headwater generate --check`
        58 skipped: this document declares no warrant, and an absent warrant is
          not a value outside the closed set
+       29 skipped: this document writes no provenance block, and an absent block
+         has no shape to read
         1 skipped: no `id` facet, which is the key this engine reads an
           identifier from and which no declaration states
         1 skipped: the `id` facet is a sequence, and an identifier is a word
@@ -131,6 +133,7 @@ checks
        29 instances of warrant.promoted
        29 instances of warrant.value.not_permitted
        29 instances of warrant.acceptance.unpaired
+       29 instances of provenance.shape.invalid
         1 instances of lifecycle.deletion.not_permitted
         1 instances of relation.scope.ungoverned
   suppressions
@@ -246,6 +249,8 @@ checks
       document scope, one document and its front matter
     warrant.acceptance.unpaired
       document scope, one document and its front matter
+    provenance.shape.invalid
+      document scope, one document and its front matter
     warrant.acceptance.at_initial
       document scope, one document and its front matter
     lifecycle.deletion.not_permitted
@@ -343,6 +348,7 @@ checks
     lifecycle.state.not_admitted reaches no obligation, so it names none
     warrant.value.not_permitted reaches no obligation, so it names none
     warrant.acceptance.unpaired reaches no obligation, so it names none
+    provenance.shape.invalid reaches no obligation, so it names none
     warrant.acceptance.at_initial reaches no obligation, so it names none
     lifecycle.deletion.not_permitted reaches no obligation, so it names none
     relation.scope.ungoverned reaches no obligation, so it names none
@@ -414,7 +420,7 @@ checks
       a sentence, and this one has 34
     fix: split the sentence, or move a clause into its own sentence
   check/spec/03-no-instance.md ▲ warn
-    coverage.document_unchecked: this document is classified and all 4 of its
+    coverage.document_unchecked: this document is classified and all 5 of its
       check instances were skipped
     fix: check that the shelf pattern claims the right files, and that the kind
       declares something a check reads
@@ -831,6 +837,7 @@ read set
   version lifecycle.state.not_admitted 1
   version warrant.value.not_permitted 1
   version warrant.acceptance.unpaired 1
+  version provenance.shape.invalid 1
   version warrant.acceptance.at_initial 1
   version lifecycle.deletion.not_permitted 2
   version relation.scope.ungoverned 2

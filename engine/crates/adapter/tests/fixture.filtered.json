@@ -23,8 +23,8 @@
     "classified": 29,
     "checked": 28,
     "generated": 1,
-    "instances": 483,
-    "skipped": 119,
+    "instances": 512,
+    "skipped": 148,
     "skips": [
       {
         "reason": "this document declares no warrant, and an absent warrant is not a value outside the closed set",
@@ -261,6 +261,216 @@
               "warrant.acceptance.unpaired"
             ],
             "routings": 2
+          }
+        ],
+        "unrouted": 0
+      },
+      {
+        "reason": "this document writes no provenance block, and an absent block has no shape to read",
+        "instances": 29,
+        "documents": [
+          {
+            "path": "check/evaluations/alpha.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/evaluations/beta.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/evaluations/delta.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/evaluations/epsilon.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/evaluations/eta.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/evaluations/gamma.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/evaluations/zeta.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/00-both-halves.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/01-one-half.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/02-cited-only.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/03-no-instance.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/05-no-summary.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/06-retired.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/07-prose-defects.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/08-contract-met.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/09-contract-missing.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/10-suppressed.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/11-identifier-mismatch.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/13-dangling.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/14-relations-not-a-mapping.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/15-unusable-entries.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/16-no-identifier.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/17-identifier-not-a-word.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/18-blank-facets.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/20-fragment-target.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/21-summary-facet-prose.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/22-voice-facet-prose.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/23-voice-empty-population.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/24-voice-context-section.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
           }
         ],
         "unrouted": 0
@@ -1051,6 +1261,12 @@
       "obligations": []
     },
     {
+      "rule": "provenance.shape.invalid",
+      "scope": "document",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "warrant.acceptance.at_initial",
       "scope": "document",
       "version": 1,
@@ -1210,7 +1426,7 @@
       "path": "check/spec/03-no-instance.md",
       "line": 0,
       "column": 0,
-      "message": "this document is classified and all 4 of its check instances were skipped",
+      "message": "this document is classified and all 5 of its check instances were skipped",
       "remediation": "check that the shelf pattern claims the right files, and that the kind declares something a check reads",
       "fixable": false,
       "escape": "none"
