@@ -302,6 +302,7 @@ pub struct Scope {
     needs_claims: bool,
     needs_observations: bool,
     needs_declarer_prior: bool,
+    needs_end_neighbours: bool,
 }
 
 impl Scope {
@@ -320,6 +321,7 @@ impl Scope {
             needs_claims: false,
             needs_observations: false,
             needs_declarer_prior: false,
+            needs_end_neighbours: false,
         }
     }
 
@@ -327,6 +329,7 @@ impl Scope {
         needs_clock: bool,
         needs_observations: bool,
         needs_declarer_prior: bool,
+        needs_end_neighbours: bool,
     ) -> Self {
         Scope {
             grain: Grain::Edge,
@@ -337,6 +340,7 @@ impl Scope {
             needs_claims: false,
             needs_observations,
             needs_declarer_prior,
+            needs_end_neighbours,
         }
     }
 
@@ -350,6 +354,7 @@ impl Scope {
             needs_claims: false,
             needs_observations: false,
             needs_declarer_prior: false,
+            needs_end_neighbours: false,
         }
     }
 
@@ -363,6 +368,7 @@ impl Scope {
             needs_claims,
             needs_observations: false,
             needs_declarer_prior: false,
+            needs_end_neighbours: false,
         }
     }
 
@@ -376,13 +382,14 @@ impl Scope {
             needs_claims: false,
             needs_observations: false,
             needs_declarer_prior: false,
+            needs_end_neighbours: false,
         }
     }
 
     /// Every input flag this scope declares, by the name [the check layer](../../../../docs/spec/check-layer.md)'s `Scope`
     /// block gives it, with its value.
     ///
-    /// The body destructures `Scope` with no `..`, so an eighth field does not
+    /// The body destructures `Scope` with no `..`, so a ninth field does not
     /// compile (E0027) until its author names it here. The list is then held
     /// against [the check layer](../../../../docs/spec/check-layer.md) by `tests/check_layer_scope.rs`, which fails until the
     /// specification names the new flag. The compiler's help offers
@@ -391,7 +398,7 @@ impl Scope {
     /// chain is what keeps the block in
     /// [the check layer](../../../../docs/spec/check-layer.md) from falling behind this type, which it did by two flags before
     /// #1407.
-    pub const fn flags(&self) -> [(&'static str, bool); 7] {
+    pub const fn flags(&self) -> [(&'static str, bool); 8] {
         let Scope {
             grain: _,
             needs_body,
@@ -401,6 +408,7 @@ impl Scope {
             needs_claims,
             needs_observations,
             needs_declarer_prior,
+            needs_end_neighbours,
         } = *self;
         [
             ("needs_body", needs_body),
@@ -410,6 +418,7 @@ impl Scope {
             ("needs_claims", needs_claims),
             ("needs_observations", needs_observations),
             ("needs_declarer_prior", needs_declarer_prior),
+            ("needs_end_neighbours", needs_end_neighbours),
         ]
     }
 
@@ -457,6 +466,22 @@ impl Scope {
     /// what it may offer, never whether it may decide at all (#1259).
     pub fn needs_declarer_prior(&self) -> bool {
         self.needs_declarer_prior
+    }
+
+    /// Whether an instance of this edge scope receives the documents one
+    /// relation away from either end that its rule selects, with their front
+    /// matter and their own neighbours, and so whether its read set carries
+    /// each such document's digest and its cache key the flag.
+    ///
+    /// A neighbour is not an endpoint, so neither endpoint's digest moves when
+    /// a neighbour arrives, leaves or changes. The read set is what moves: an
+    /// arrival or a departure changes its members, and an edit changes a
+    /// digest in it. A rule that read a neighbour without this flag would be
+    /// cached against a key that cannot see the document it read, which is
+    /// the correctness bug [the check layer](../../../../docs/spec/check-layer.md#determinism-concretely)
+    /// names (#1541).
+    pub fn needs_end_neighbours(&self) -> bool {
+        self.needs_end_neighbours
     }
 
     /// Whether an instance of this scope receives the identifier claim store,
@@ -559,6 +584,13 @@ impl Scope {
             true => ", and the version of the declaring document that stood before the change, where the run carries one",
             false => "",
         };
+        // The one input of the edge grain that is a third document. A reader
+        // who asks why an edge verdict moved when neither endpoint changed
+        // reads the answer here.
+        let end_neighbours = match self.needs_end_neighbours {
+            true => ", and the documents one relation away from either end that the rule selects",
+            false => "",
+        };
         // The check layer (docs/spec/check-layer.md) calls the corpus-scoped checks the barriers, and the word is
         // last so that it reads as a statement about the scope rather than
         // about the inputs listed before it.
@@ -567,7 +599,7 @@ impl Scope {
             _ => "",
         };
         format!(
-            "{} scope, {carries}{phase_a}{clock}{prior}{claims}{observations}{declarer_prior}{barrier}",
+            "{} scope, {carries}{phase_a}{clock}{prior}{claims}{observations}{declarer_prior}{end_neighbours}{barrier}",
             self.grain.name()
         )
     }
@@ -703,6 +735,10 @@ pub trait EdgeCheck {
     /// its entry as it stood before the change. See
     /// [`Scope::needs_declarer_prior`] and [`EdgeView::declarer_prior`].
     const NEEDS_DECLARER_PRIOR: bool = false;
+    /// Whether an instance receives the documents one relation away from
+    /// either end that [`EdgeCheck::reads_neighbour`] selects. See
+    /// [`Scope::needs_end_neighbours`] and [`EdgeView::end_neighbours`].
+    const NEEDS_END_NEIGHBOURS: bool = false;
     /// What one instance of this check covers. See [`EdgeUnit`].
     ///
     /// The trait declares it, and the runner does not pass it. The reason is
@@ -719,6 +755,17 @@ pub trait EdgeCheck {
     fn instantiates(&self, relation: &str) -> bool {
         let _ = relation;
         true
+    }
+
+    /// Which neighbours of an end this check reads, for a check that sets
+    /// [`EdgeCheck::NEEDS_END_NEIGHBOURS`]. `neighbour` is one document one
+    /// relation away from an end, as that end sees it. Every neighbour this
+    /// selects joins the instance's read set, so a check selects the
+    /// neighbours its verdict can depend on and no others: each one it selects
+    /// and never reads is a cache entry that moves for nothing.
+    fn reads_neighbour(&self, neighbour: &Neighbour<'_>) -> bool {
+        let _ = neighbour;
+        false
     }
 
     fn evaluate(&self, view: &EdgeView<'_>) -> Outcome;
@@ -911,6 +958,7 @@ pub fn edge_scope<C: EdgeCheck>() -> Scope {
         C::NEEDS_CLOCK,
         C::NEEDS_OBSERVATIONS,
         C::NEEDS_DECLARER_PRIOR,
+        C::NEEDS_END_NEIGHBOURS,
     )
 }
 
@@ -1137,6 +1185,30 @@ pub struct EdgeView<'a> {
     clock: Option<Date>,
     reads: Vec<Input>,
     resolution: String,
+    /// See [`EdgeView::end_neighbours`]. Empty for a check that does not set
+    /// [`EdgeCheck::NEEDS_END_NEIGHBOURS`].
+    end_neighbours: Vec<EndNeighbour<'a>>,
+}
+
+/// One document one relation away from an end of an edge, which the edge's
+/// check selected with [`EdgeCheck::reads_neighbour`].
+///
+/// It carries more than a [`Neighbour`] does: the document's front matter and
+/// its own neighbours, because the one rule that reads it asks what state the
+/// document stands at and what else it links. Its digest is in the instance's
+/// read set, which is what lets it carry front matter at all.
+#[derive(Clone, Debug)]
+pub struct EndNeighbour<'a> {
+    /// Which end of the edge this document is a neighbour of.
+    pub at: End,
+    /// The document, as that end sees it.
+    pub neighbour: Neighbour<'a>,
+    /// Its front matter, and nothing where the census parsed no document there.
+    pub facets: Option<&'a Mapping>,
+    /// The documents one relation away from it, in the order the edges
+    /// arrived. An edge between it and an end of the instance is declared in
+    /// one of the two, and both are in the read set.
+    pub neighbours: Vec<Neighbour<'a>>,
 }
 
 /// What `change` states about `edge`, which the document at its source path
@@ -1341,7 +1413,19 @@ impl<'a> EdgeView<'a> {
             clock,
             reads,
             resolution: anchor.target.resolution(),
+            end_neighbours: Vec::new(),
         })
+    }
+
+    /// The documents one relation away from either end that this check
+    /// selected, and only for a check that declared `NEEDS_END_NEIGHBOURS`.
+    ///
+    /// Each one appears once for each end it neighbours, in source-end order
+    /// and then in the order the edges arrived. An end of this instance can be
+    /// a neighbour of the other end, and it appears here when the check
+    /// selects it.
+    pub fn end_neighbours(&self) -> &[EndNeighbour<'a>] {
+        &self.end_neighbours
     }
 
     /// What the target of this edge bound to, for the cache key and for
@@ -2218,6 +2302,10 @@ pub fn over_edges<C: EdgeCheck>(
         }
     }
 
+    // Built once for the rule, and only for a rule that reads the neighbours
+    // of its ends: no other edge rule pays for it.
+    let adjacency = C::NEEDS_END_NEIGHBOURS.then(|| Adjacency::of(graph));
+
     let mut instances = Vec::with_capacity(pairs.len());
     for (triple, halves) in &pairs {
         // One call per instance, and its result goes to the view and to the
@@ -2237,7 +2325,8 @@ pub fn over_edges<C: EdgeCheck>(
             },
             _ => Stated::NONE,
         };
-        let Some(view) = EdgeView::over(halves, census, digests, clock, declarer_prior, stated)
+        let Some(mut view) =
+            EdgeView::over(halves, census, digests, clock, declarer_prior, stated)
         else {
             continue;
         };
@@ -2245,6 +2334,34 @@ pub fn over_edges<C: EdgeCheck>(
         // two instances apart that read the same two documents. One pair of
         // documents can carry two relations, and their read sets are equal.
         let mut reads = view.reads().to_vec();
+        // The neighbours of each end that the rule selects, on
+        // [`Scope::needs_end_neighbours`]'s terms. Each one's digest joins the
+        // read set once, after the two endpoints and in the order the
+        // neighbours are listed, so one pair reads the same documents in the
+        // same order whatever the verdict is. An arrival or a departure
+        // changes the members of the read set, and an edit changes a digest
+        // in it, so either one moves the key.
+        if let (Some(adjacency), Some((source, target))) = (&adjacency, view.ends()) {
+            let mut selected = Vec::new();
+            for (at, end) in [(End::Source, source), (End::Target, target)] {
+                for neighbour in adjacency.of_path(end.path) {
+                    // An anchor is not a document and has no digest to read.
+                    if neighbour.path.is_empty() || !check.reads_neighbour(&neighbour) {
+                        continue;
+                    }
+                    if !reads.iter().any(|input| input.path == neighbour.path) {
+                        reads.push(digests.input(neighbour.path));
+                    }
+                    selected.push(EndNeighbour {
+                        at,
+                        neighbour,
+                        facets: read_at(census, neighbour.path).0,
+                        neighbours: adjacency.of_path(neighbour.path),
+                    });
+                }
+            }
+            view.end_neighbours = selected;
+        }
         // The one input outside the two endpoints, added only where the check
         // declared it, on [`Scope::needs_claims`]'s own terms: an absent
         // snapshot adds nothing (it is not an input this run read), an

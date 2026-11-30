@@ -288,6 +288,22 @@ fn recorded() -> Vec<Recorded> {
             full: false,
             inputs: "conflicting-pair",
         },
+        // The corpus of `relation.pair.invalid` where a third document settles
+        // a held pair: a live winner that overrides one end and links the
+        // other, through either half, and the winners that settle nothing (a
+        // superseded one, a draft, and one that never links the other end)
+        // (#1541).
+        Recorded {
+            label: "adjudicated-pair",
+            base: "",
+            name: "adjudicated-pair",
+            taxonomy: "adjudicated-pair.taxonomy.yml",
+            lock: Some("sha256:adjudicated-pair-fixture"),
+            clock: "2026-08-12",
+            observations: Observations::empty(),
+            full: false,
+            inputs: "adjudicated-pair",
+        },
         // The corpus of `relation.target.is_source`: an entry that names its
         // own document through either half, a control that names another
         // document, and a self-path that binds to nothing (#1232). Five
