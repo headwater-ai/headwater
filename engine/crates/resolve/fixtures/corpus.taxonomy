@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.3.0
+version: 5.4.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -941,6 +941,21 @@ relations:
       set_state: superseded
     lifecycle_sensitive: true
     created_by: scaffold
+  overrides:
+    family: succession
+    from:
+      - decision
+    to:
+      - decision
+    inverse: overridden_by
+    reciprocal: required
+    cardinality: many
+    nuclearity: multinuclear
+    created_by: agent
+    attributes:
+      scope:
+        type: string
+        owner: source
   governs:
     family: governance
     from:
@@ -1744,6 +1759,12 @@ obligations:
     class: cohesion
     prevents: process.traceability
     severity: medium
+  OB-REL-14:
+    statement: "The back-link of a relation that declares an inverse carries each source-owned attribute with the value its source end writes, or a finding names the back-link"
+    rationale: "A source-owned attribute belongs to the document that writes the relation. The back-link exists so that a reader who arrives at the far end learns the edge, and a back-link that drops or changes the value tells that reader something its source does not say. On `overrides` the value is the scope of the ruling, and a loser that carries the wrong scope reads as overridden on a part that nobody ruled on"
+    class: cohesion
+    prevents: process.traceability
+    severity: medium
   OB-PIN-1:
     statement: "A pin that the corpus commits reads as the bytes it pins, or a finding names the pin"
     rationale: "A digest pin, an imports snapshot and a harvested export each tell a reader what the corpus rests on. A pin that no longer reads as what it names, and that no anchor happens to cite, reaches nobody, so a corpus that rests on a moved or edited artifact reads the same as one that rests on the artifact it pinned"
@@ -2369,6 +2390,18 @@ controls:
       criteria:
         window: "one release of the taxonomy over an adopting corpus"
         threshold: "no false positive, because the rule reports the refusal `taxonomy validate` makes, through the one function both verbs call, so a finding is a pattern the validator refuses too"
+        sample: "every finding of one run over the adopting corpus, adjudicated once"
+  CT-REL-14:
+    mechanism: "check:relation.attribute.diverged"
+    discharges:
+      - OB-REL-14
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: "one release of the taxonomy over an adopting corpus"
+        threshold: "no false positive, because the rule compares the value on the back-link with the value its source end writes for an attribute the relation declares source-owned, so a finding is a back-link that states a value its source does not"
         sample: "every finding of one run over the adopting corpus, adjudicated once"
   CT-PIN-1:
     mechanism: "check:taxonomy.pin.diverged"

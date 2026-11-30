@@ -250,6 +250,8 @@ docs/decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git
   typed: decision
 docs/decisions/0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md
   typed: decision
+docs/decisions/0120-an-overrides-edge-carries-its-scope-and-the-base-enables-it.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
