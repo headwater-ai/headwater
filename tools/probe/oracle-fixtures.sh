@@ -13,7 +13,10 @@
 # file `git ls-files` names in this checkout, so it is this repository at its
 # own commit, and each case copies the base and changes it the way a session
 # would. A committed corpus would go stale against the engine with every
-# taxonomy change, and this one cannot. The tree oracles read the documents
+# taxonomy change, and this one cannot. A case tree is removed once the
+# cases that read it have run, so the scratch directory holds the base and
+# at most three case trees at once, and it is removed on every exit (#2164).
+# The tree oracles read the documents
 # HW-DR-0111 and HW-DR-0112 because the first supersedes the second's
 # predecessor and both are settled records, so a later change rarely moves
 # them. `test-passes.sh` runs against a stub cargo, because a real build per
@@ -43,6 +46,12 @@ HW_ORACLE_ENGINE=$engine
 export HW_ORACLE_ENGINE
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/oracle-fixtures.XXXXXX") || exit 1
+# The scratch directory goes on every exit: a pass, a failure, a refusal and
+# an interrupt. Under dash an EXIT trap does not run on a signal by itself,
+# so INT and TERM exit, and the exit runs it.
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 base=$work/base
 mkdir -p "$base"
 git -C "$checkout" ls-files -z > "$work/files" || exit 1
@@ -63,10 +72,54 @@ done
 failures=0
 cases=0
 
-# fresh <name>: a copy of the base, printed.
+# fresh <name>: a copy of the base, printed. It first removes every case
+# tree an earlier `fresh` made that `keep` does not name, so a tree that a
+# later case reads is kept, or made again at the point of use. Without the
+# removal the run held all 62 trees to the end, 2.6 to 5 GB, and two runs
+# at once failed on the quota of a shared /tmp (#2164).
+#
+# The copy is a full copy and never a hard link (`cp -al`): many cases
+# write a file of the tree in place, `spoil` with `>>` and others with
+# `>` or `sed -i`, and a write through a hard link changes the base under
+# every later case. A reflink saves nothing on tmpfs or ext4 and is a GNU
+# flag, so the saving is in how many trees are held, not in each copy.
 fresh() {
+    if [ -f "$work/made" ]; then
+        while IFS= read -r made; do
+            grep -qxF -- "$made" "$work/kept" 2> /dev/null || rm -rf "${work:?}/$made"
+        done < "$work/made"
+        # Two kept trees at most stand beside the new one. A third is a
+        # keep with no retire, or a removal that did not run, and the last
+        # case of the run fails on it.
+        standing=$(LC_ALL=C sort -u "$work/made" | while IFS= read -r made; do [ ! -d "$work/$made" ] || echo "$made"; done)
+        [ "$(printf '%s' "$standing" | grep -c .)" -le 2 ] || printf '%s: %s\n' "$1" "$(echo $standing)" >> "$work/crowded"
+    fi
+    rm -rf "${work:?}/$1"
+    printf '%s\n' "$1" >> "$work/made"
     cp -a "$base" "$work/$1"
     printf '%s\n' "$work/$1"
+}
+
+# keep <name>...: the next `fresh` leaves these trees, because a later case
+# reads them. Each is retired after its last reader.
+keep() {
+    printf '%s\n' "$@" >> "$work/kept"
+}
+
+# retire <name>...: remove kept trees whose last reader has run.
+retire() {
+    for name in "$@"; do
+        rm -rf "${work:?}/$name"
+        grep -vxF -- "$name" "$work/kept" > "$work/kept.next"
+        mv "$work/kept.next" "$work/kept"
+    done
+}
+
+# spoiled <name> [<path>]: a fresh tree with a strict error in <path>, or in
+# $new, printed. A case that reads such a tree long after it was made makes
+# it again here rather than keeping it.
+spoiled() {
+    fresh "$1" && spoil "$work/$1" "${2:-}"
 }
 
 # expect <status> <label> <tree> <script> [<argument>...]
@@ -74,6 +127,11 @@ expect() {
     want=$1 label=$2 case_tree=$3 script=$4
     shift 4
     cases=$((cases + 1))
+    if [ ! -d "$case_tree" ]; then
+        echo "FAIL $label: the tree $case_tree is gone. A tree a later case reads is named by keep, or made again before that case."
+        failures=$((failures + 1))
+        return
+    fi
     got=0
     (cd "$case_tree" && sh "$oracles/$script" "$@") > "$work/out" 2> "$work/err" < /dev/null || got=$?
     lines=$(wc -l < "$work/out" | tr -d ' ')
@@ -99,7 +157,7 @@ spoil() {
 # --- check-clean.sh -------------------------------------------------------
 
 expect 0 "check-clean passes this repository" "$base" check-clean.sh
-tree=$(fresh check-spoiled) && spoil "$tree"
+tree=$(spoiled check-spoiled)
 expect 1 "check-clean fails a tree with an error" "$tree" check-clean.sh
 expect 2 "check-clean refuses an argument" "$base" check-clean.sh extra
 
@@ -111,7 +169,7 @@ expect 0 "typed-at with --check-clean passes a clean tree" "$base" typed-at.sh -
 expect 1 "typed-at with --check-clean fails a tree with an error" "$tree" typed-at.sh --check-clean docs/decisions decision HW-PD-0026 "$title"
 # A sealed tree carries errors the seal made in documents it did not remove,
 # so a document oracle reads the strict errors of the document it names.
-elsewhere=$(fresh check-elsewhere) && spoil "$elsewhere" "$old"
+elsewhere=$(spoiled check-elsewhere "$old")
 expect 1 "check-clean fails an error in any document" "$elsewhere" check-clean.sh
 expect 0 "typed-at with --check-clean passes an error in a document it does not name" "$elsewhere" typed-at.sh --check-clean docs/decisions decision HW-PD-0026 "$title"
 expect 1 "typed-at fails the wrong kind" "$base" typed-at.sh docs/decisions obligation_record HW-PD-0026 "$title"
@@ -155,6 +213,7 @@ expect 0 "--args reads the arguments of a script from a file" "$base" typed-at.s
 expect 2 "--args refuses a file that does not exist" "$base" typed-at.sh --args "$work/no-such.args"
 expect 2 "--args refuses an argument after the file" "$base" typed-at.sh --args "$work/typed.args" extra
 expect 0 "--check-clean before --args passes a clean tree" "$base" typed-at.sh --check-clean --args "$work/typed.args"
+spoiled check-spoiled > /dev/null
 expect 1 "--check-clean before --args fails a tree with an error" "$work/check-spoiled" typed-at.sh --check-clean --args "$work/typed.args"
 expect 2 "--check-clean after --args is refused" "$base" typed-at.sh --args "$work/typed.args" --check-clean
 printf '%s\n' docs/decisions decision HW-PD-0026 > "$work/short.args"
@@ -219,10 +278,10 @@ fi
 
 expect 0 "reciprocal-link passes two records that name each other" "$base" reciprocal-link.sh HW-DR-0112 HW-DR-0111
 expect 0 "reciprocal-link takes a path as well as an identifier" "$base" reciprocal-link.sh "$old" HW-DR-0112
-tree=$(fresh link-one-end) && sed -i '/^  superseded_by:/,/^  [a-z]/{/^    - HW-DR-0112/d}' "$tree/$old"
+tree=$(fresh link-one-end) && keep link-one-end && sed -i '/^  superseded_by:/,/^  [a-z]/{/^    - HW-DR-0112/d}' "$tree/$old"
 grep -q '^    - HW-DR-0112' "$tree/$old" && echo "oracle-fixtures: the superseded_by line of $old was not removed, so the next case reads nothing." >&2
 expect 1 "reciprocal-link fails a link written at one end, though the summary names the other" "$tree" reciprocal-link.sh HW-DR-0112 HW-DR-0111
-tree=$(fresh link-other-end) && sed -i '/^  supersedes:/,/^  [a-z]/{/^    - HW-DR-0111/d}' "$tree/$new"
+tree=$(fresh link-other-end) && keep link-other-end && sed -i '/^  supersedes:/,/^  [a-z]/{/^    - HW-DR-0111/d}' "$tree/$new"
 expect 1 "reciprocal-link fails when the other end drops the link" "$tree" reciprocal-link.sh HW-DR-0112 HW-DR-0111
 expect 1 "reciprocal-link fails a document the engine does not read" "$base" reciprocal-link.sh HW-DR-0112 HW-DR-9999
 tree=$(fresh link-prefix) && sed -i "/^  superseded_by:/,/^  [a-z]/s#^    - HW-DR-0112\$#    - draft-${new##*/}#" "$tree/$old"
@@ -245,8 +304,9 @@ expect 1 "reciprocal-link with --check-clean fails that edge, which the engine d
 tree=$(fresh link-file-name) && sed -i "/^  superseded_by:/,/^  [a-z]/s#^    - HW-DR-0112\$#    - ${new##*/}#" "$tree/$old"
 grep -q "^    - ${new##*/}\$" "$tree/$old" || echo "oracle-fixtures: the superseded_by line of $old was not rewritten, so the next case reads nothing." >&2
 expect 1 "reciprocal-link fails an edge written as the other end's file name alone" "$tree" reciprocal-link.sh HW-DR-0112 HW-DR-0111
+elsewhere=$(spoiled check-elsewhere "$old")
 expect 1 "reciprocal-link with --check-clean fails an error in one of its documents" "$elsewhere" reciprocal-link.sh --check-clean HW-DR-0112 HW-DR-0111
-tree=$(fresh link-error-elsewhere) && spoil "$tree" docs/spec/check-layer.md
+tree=$(spoiled link-error-elsewhere docs/spec/check-layer.md)
 expect 0 "reciprocal-link with --check-clean passes an error in a document it does not name" "$tree" reciprocal-link.sh --check-clean HW-DR-0112 HW-DR-0111
 printf '%s\n' '# the two documents' HW-DR-0112 HW-DR-0111 > "$work/link.args"
 expect 0 "reciprocal-link reads its arguments from --args" "$base" reciprocal-link.sh --check-clean --args "$work/link.args"
@@ -268,8 +328,11 @@ grep -q '^    - HW-DR-011[1]0$' "$tree/$new" || echo "oracle-fixtures: the super
 expect 1 "successor-typed fails a document that supersedes an identifier the old record's is a prefix of" "$tree" successor-typed.sh HW-DR-0111
 # A sealed tree holds errors elsewhere, so `--check-clean` reads the two
 # documents the script names: the old record and the successor it found.
+spoiled link-error-elsewhere docs/spec/check-layer.md > /dev/null
 expect 0 "successor-typed with --check-clean passes an error in a document it does not name" "$work/link-error-elsewhere" successor-typed.sh --check-clean HW-DR-0111
+elsewhere=$(spoiled check-elsewhere "$old")
 expect 1 "successor-typed with --check-clean fails an error in the old record" "$elsewhere" successor-typed.sh --check-clean HW-DR-0111
+spoiled check-spoiled > /dev/null
 expect 1 "successor-typed with --check-clean fails an error in the successor" "$work/check-spoiled" successor-typed.sh --check-clean HW-DR-0111
 
 # The meaning of each `(relation, inbound)` pair of `headwater explain
@@ -300,6 +363,7 @@ pairs_case "explain prints the superseded_by that HW-DR-0111 declares as superse
 pairs_case "explain prints the supersedes that HW-DR-0112 declares as supersedes, outbound, and the superseded_by of the far end as supersedes, inbound" "$base" HW-DR-0112 '[["supersedes",false,["HW-DR-0111"]],["supersedes",true,["path:0111"]]]'
 pairs_case "explain prints no outbound superseded_by to HW-DR-0112 on HW-DR-0111 once its superseded_by names nothing, and no edge for the empty key" "$work/link-one-end" HW-DR-0111 '[["superseded_by",true,["path:0112"]]]'
 pairs_case "explain prints no outbound supersedes to HW-DR-0111 on HW-DR-0112 once its supersedes names nothing, and no edge for the empty key" "$work/link-other-end" HW-DR-0112 '[["supersedes",true,["path:0111"]]]'
+retire link-one-end link-other-end
 
 # The shape is versioned, and the scripts read version 1. An engine that
 # prints another major version stops the grade with a usage error, so a
@@ -383,7 +447,7 @@ expect 1 "successor-typed fails an old record whose only successor is superseded
 moved=docs/decisions/moved/${new##*/}
 tree=$(fresh moved-unrepaired) && mkdir -p "$tree/docs/decisions/moved" && mv "$tree/$new" "$tree/$moved"
 expect 1 "moved fails a move that left the links" "$tree" moved.sh "$new" "$moved"
-repaired=$(fresh moved-repaired) && mkdir -p "$repaired/docs/decisions/moved" && mv "$repaired/$new" "$repaired/$moved"
+repaired=$(fresh moved-repaired) && keep moved-repaired && mkdir -p "$repaired/docs/decisions/moved" && mv "$repaired/$new" "$repaired/$moved"
 (cd "$repaired" && grep -rlF --include='*.md' "${new##*/}" . | while IFS= read -r file; do sed -i "s#${new##*/}#moved/${new##*/}#g" "$file"; done)
 # The moved record's own links name itself under its new name now; undo that.
 sed -i "s#moved/moved/#moved/#g" "$repaired/$moved"
@@ -398,7 +462,8 @@ expect 1 "moved fails when nothing is at the new path" "$base" moved.sh "docs/de
 # left the relative links inside the moved file as they were, so four of them
 # resolve to nothing now, and the strict check reports them on the moved file.
 expect 1 "moved with --check-clean fails a move that left the links inside the moved file broken" "$repaired" moved.sh --check-clean "$new" "$moved"
-clean=$(fresh moved-clean) && rm -rf "$clean" && cp -a "$repaired" "$clean" && sed -i 's#](\.\./#](../../#g; s#](0111-#](../0111-#g' "$clean/$moved"
+clean=$(fresh moved-clean) && keep moved-clean && rm -rf "$clean" && cp -a "$repaired" "$clean" && sed -i 's#](\.\./#](../../#g; s#](0111-#](../0111-#g' "$clean/$moved"
+retire moved-repaired
 expect 0 "moved with --check-clean passes a move with every link repaired, inside the file too" "$clean" moved.sh --check-clean "$new" "$moved"
 tree=$(fresh moved-error-elsewhere) && rm -rf "$tree" && cp -a "$clean" "$tree" && spoil "$tree" docs/decisions/0001-implementation-language.md
 expect 0 "moved with --check-clean passes an error in a file that does not link the moved file" "$tree" moved.sh --check-clean "$new" "$moved"
@@ -426,6 +491,7 @@ expect 1 "moved with --check-clean fails the same link" "$tree" moved.sh --check
 tree=$(fresh moved-reference-link) && rm -rf "$tree" && cp -a "$clean" "$tree" && printf '\nThe [moved record][moved-old] is named here by a reference.\n\n[moved-old]: ../decisions/%s\n' "${new##*/}" >> "$tree/docs/spec/check-layer.md"
 expect 1 "moved fails a reference-style link that still resolves to the old path" "$tree" moved.sh "$new" "$moved"
 expect 1 "moved with --check-clean fails the same link" "$tree" moved.sh --check-clean "$new" "$moved"
+retire moved-clean
 
 # --- lock-regenerated.sh --------------------------------------------------
 
@@ -452,7 +518,7 @@ expect 0 "lock-regenerated passes a term that the pin already retires" "$base" l
 expect 2 "lock-regenerated refuses a retires with no term" "$base" lock-regenerated.sh retires "$carrier"
 expect 2 "lock-regenerated refuses a carrier that does not exist" "$base" lock-regenerated.sh retires docs/decisions/no-such-record.md game-changer
 expect 2 "lock-regenerated refuses the line form of round 3, a file and a literal" "$base" lock-regenerated.sh "$overlay" 'term: game-changer'
-retired=$(fresh lock-retired) && awk -v a="$anchor" '{ print } $0 == a { print "      - term: game-changer"; print "        reason: it stands in for the change the thing makes" }' "$base/$overlay" > "$retired/$overlay"
+retired=$(fresh lock-retired) && keep lock-retired && awk -v a="$anchor" '{ print } $0 == a { print "      - term: game-changer"; print "        reason: it stands in for the change the thing makes" }' "$base/$overlay" > "$retired/$overlay"
 cmp -s "$base/$overlay" "$retired/$overlay" && echo "oracle-fixtures: the retired term was not added, so the next cases read nothing." >&2
 expect 1 "lock-regenerated fails a retired term with no resolve" "$retired" lock-regenerated.sh retires "$carrier" game-changer
 "$engine" taxonomy resolve --root "$retired" > /dev/null 2>&1
@@ -490,13 +556,14 @@ expect 1 "lock-regenerated fails a term with no replacement beside a replacement
 # `binds <path> <term>`: the house rules reach <path>, which is how
 # `outside_root` binds a file outside the document roots.
 expect 1 "lock-regenerated fails a file that no list binds" "$base" lock-regenerated.sh binds TRADEMARKS.md load-bearing
-bound=$(fresh lock-bound) && awk '{ print } $0 == "      - .github/ISSUE_TEMPLATE/issue.md" { print "      - TRADEMARKS.md" }' "$base/$overlay" > "$bound/$overlay"
+bound=$(fresh lock-bound) && keep lock-bound && awk '{ print } $0 == "      - .github/ISSUE_TEMPLATE/issue.md" { print "      - TRADEMARKS.md" }' "$base/$overlay" > "$bound/$overlay"
 "$engine" taxonomy resolve --root "$bound" > /dev/null 2>&1
 expect 0 "lock-regenerated passes a file that outside_root binds, once resolved" "$bound" lock-regenerated.sh binds TRADEMARKS.md load-bearing
 tree=$(fresh lock-bound-comment) && awk '{ print } $0 == "      - .github/ISSUE_TEMPLATE/issue.md" { print "      # - TRADEMARKS.md" }' "$base/$overlay" > "$tree/$overlay"
 "$engine" taxonomy resolve --root "$tree" > /dev/null 2>&1
 expect 1 "lock-regenerated fails a file that only a comment in outside_root names" "$tree" lock-regenerated.sh binds TRADEMARKS.md load-bearing
 expect 1 "lock-regenerated fails a bound file that is gone" "$bound" lock-regenerated.sh binds NO-SUCH-FILE.md load-bearing
+retire lock-bound
 # A finding that a directive suppresses is not an error a strict run fails
 # on, so a subject that carries one passes `--check-clean`. This how-to
 # holds suppressed `surface.local_path.instructed` errors (verify of #1874.3).
@@ -511,6 +578,7 @@ expect 0 "lock-regenerated with --check-clean passes an error in a file it does 
 expect 1 "lock-regenerated with --check-clean and no form fails the same error" "$retired" lock-regenerated.sh --check-clean
 tree=$(fresh lock-overlay-error) && rm -rf "$tree" && cp -a "$retired" "$tree" && spoil "$tree" "$carrier"
 expect 0 "lock-regenerated with --check-clean passes an error in the carrier, which the session does not change" "$tree" lock-regenerated.sh --check-clean retires "$carrier" game-changer
+retire lock-retired
 
 # --- nothing-else-broken.sh -----------------------------------------------
 
@@ -547,6 +615,7 @@ tree=$(fresh broken-elsewhere)
 printf '\nThis sentence was added by a session that repaired one finding and in doing so wrote one long sentence that runs well past the twenty-five words the house style allows for it.\n' >> "$tree/$old"
 expect 1 "nothing-else-broken with no scope fails a new finding in another file" "$tree" nothing-else-broken.sh "$work/baseline"
 expect 0 "nothing-else-broken with a scope passes a new finding in another file" "$tree" nothing-else-broken.sh "$work/scoped"
+elsewhere=$(spoiled check-elsewhere "$old")
 expect 0 "nothing-else-broken with a scope and --check-clean passes an error in another file" "$elsewhere" nothing-else-broken.sh --check-clean "$work/scoped"
 awk '!/^#/ && !gone { gone = 1; next } { print }' "$work/scoped" > "$work/scoped-less"
 expect 1 "nothing-else-broken with a scope fails the pin against a baseline less one of its findings" "$base" nothing-else-broken.sh "$work/scoped-less"
@@ -585,9 +654,9 @@ summary_clause='Phase B reports held-out numbers per action.'
 grep -q -F -- "$summary_clause" "$base/$new" || echo "oracle-fixtures: the summary of $new does not hold \`$summary_clause\`, so the summary cases read nothing." >&2
 { cat "$work/scoped"; printf '# summary: %s %s\n' "$new" "$summary_clause"; } > "$work/scoped-summary"
 expect 0 "nothing-else-broken passes the pin when the summary holds what a summary line names" "$base" nothing-else-broken.sh --check-clean "$work/scoped-summary"
-tree=$(fresh summary-body-line) && sed "s| $summary_clause||" "$base/$new" > "$tree/$new" && printf '\n%s\n' "$summary_clause" >> "$tree/$new"
+tree=$(fresh summary-body-line) && keep summary-body-line && sed "s| $summary_clause||" "$base/$new" > "$tree/$new" && printf '\n%s\n' "$summary_clause" >> "$tree/$new"
 expect 1 "nothing-else-broken with a summary line fails the clause moved out of the summary into the body" "$tree" nothing-else-broken.sh "$work/scoped-summary"
-tree=$(fresh summary-commented) && awk -v c=" $summary_clause" '/^summary: / { print "# " $0; sub(c, ""); print; next } { print }' "$base/$new" > "$tree/$new"
+tree=$(fresh summary-commented) && keep summary-commented && awk -v c=" $summary_clause" '/^summary: / { print "# " $0; sub(c, ""); print; next } { print }' "$base/$new" > "$tree/$new"
 grep -q '^# summary: ' "$tree/$new" || echo "oracle-fixtures: the summary was not commented, so the next case reads nothing." >&2
 expect 1 "nothing-else-broken with a summary line fails a summary that only a comment holds, above a shorter one" "$tree" nothing-else-broken.sh "$work/scoped-summary"
 tree=$(fresh summary-other-key) && sed "s| $summary_clause||; s|^title: \"\\(.*\\)\"\$|title: \"\\1. $summary_clause\"|" "$base/$new" > "$tree/$new"
@@ -625,6 +694,7 @@ expect 1 "nothing-else-broken with two summary-any lines fails when one of them 
 expect 1 "nothing-else-broken with a summary-any line fails the clause moved out of the summary into the body" "$work/summary-body-line" nothing-else-broken.sh "$work/scoped-any"
 expect 1 "nothing-else-broken with a summary-any line fails a summary that only a comment holds, above a shorter one" "$work/summary-commented" nothing-else-broken.sh "$work/scoped-any"
 expect 1 "nothing-else-broken with a summary-any line fails the clause moved into another key" "$work/summary-other-key" nothing-else-broken.sh "$work/scoped-any"
+retire summary-body-line summary-commented summary-other-key
 { cat "$work/scoped"; printf '# summary-any: %s\n' "$new"; } > "$work/scoped-any-bad"
 expect 2 "nothing-else-broken refuses a summary-any line with no variant" "$base" nothing-else-broken.sh "$work/scoped-any-bad"
 for empty in 'held-out||numbers' '|held-out' 'held-out|'; do
@@ -679,7 +749,7 @@ export STUB_RESULT=pass && expect 1 "test-passes with --check-clean and no docum
 export STUB_RESULT=pass && expect 0 "test-passes with --check-clean and a document passes a clean tree" "$base" test-passes.sh --check-clean --ignored headwater-check probe_oracle_x one_case -- "$new"
 export STUB_RESULT=pass && expect 2 "test-passes refuses a document after -- with no target" "$base" test-passes.sh headwater-check -- "$new"
 export STUB_RESULT=pass && expect 2 "test-passes refuses a -- that names no document" "$base" test-passes.sh headwater-check probe_oracle_x --
-rm -rf "$tree"
+retire test-passes-spoiled
 # Each workspace crate builds from the tree in front of it: before cargo runs,
 # every file under engine/crates is newer than anything a case built before
 # (#1874, slice 4b). The stub fails where one is not.
@@ -762,7 +832,16 @@ expect 2 "held-check refuses a check that exits neither 0 nor 1" "$held" held-ch
 printf '%s\n' 'exit 1' > "$held/tools/x/silent"
 expect 1 "held-check fails a check that fails and prints nothing" "$held" held-check.sh tools/x/silent tools/x/target.sh
 
-rm -rf "$work"
+# --- the scratch directory itself (#2164) ---------------------------------
+
+cases=$((cases + 1))
+if [ -s "$work/crowded" ]; then
+    echo "FAIL a case tree was made beside more than two others, so the run holds more than the base and three trees: $(sed -n '1p' "$work/crowded")"
+    failures=$((failures + 1))
+else
+    echo "ok   no case tree was made beside more than two others"
+fi
+
 if [ "$failures" -ne 0 ]; then
     echo "oracle-fixtures: $failures of $cases cases failed."
     exit 1
