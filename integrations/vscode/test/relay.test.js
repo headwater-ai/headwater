@@ -24,11 +24,21 @@ const RELAY = path.join(__dirname, '..', 'relay.js');
 const FAKE = path.join(__dirname, 'fake-server.js');
 const FIXTURES = path.join(__dirname, 'fixtures');
 
+// Every scratch directory a case makes, under the temporary directory, which
+// `TMPDIR` moves. The `after` hook removes them all once the last case has
+// run, and it runs when a case fails too, so a run leaves none behind (#2164).
+const scratch = [];
+test.after(() => {
+  for (const dir of scratch) fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // A relay over the fake server replaying `fixture`. `send` writes one message
 // and resolves to the next response line; `sessions` reads what the fake
 // recorded, one entry for each server the relay started.
 function start(fixture, extra = []) {
-  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hw-relay-')), 'record.jsonl');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-relay-'));
+  scratch.push(dir);
+  const record = path.join(dir, 'record.jsonl');
   const child = spawn(
     process.execPath,
     [RELAY, '--bin', process.execPath, '--bin-arg', FAKE, '--root', REPO, ...extra],

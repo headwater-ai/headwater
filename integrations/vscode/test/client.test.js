@@ -30,9 +30,22 @@ const FIXTURES = path.join(__dirname, 'fixtures');
 // What `route` answers on every failure: no pointers, nothing withheld, no silence.
 const EMPTY = { pointers: [], withheld: 0, silence: null };
 
+// Every scratch directory a case makes, under the temporary directory, which
+// `TMPDIR` moves. The `after` hook removes them all once the last case has
+// run, and it runs when a case fails too, so a run leaves none behind (#2164).
+const scratch = [];
+function scratchDir(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  scratch.push(dir);
+  return dir;
+}
+test.after(() => {
+  for (const dir of scratch) fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // A client aimed at the fake server: `node fake-server.js mcp --root <root>`.
 function fake(fixture, extra = {}) {
-  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hw-vscode-')), 'record.jsonl');
+  const record = path.join(scratchDir('hw-vscode-'), 'record.jsonl');
   const options = {
     root: REPO,
     bin: process.execPath,
@@ -268,7 +281,7 @@ test('a route over a server that never answers is the empty answer within the ti
 });
 
 test('a workspace with no .headwater/ spawns nothing and answers nothing', async () => {
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-vscode-empty-'));
+  const empty = scratchDir('hw-vscode-empty-');
   const { options, asked } = fake('route-pointers.jsonl', { root: empty });
   assert.deepEqual(await client.route('x', options), EMPTY);
   assert.deepEqual(asked(), []);
@@ -459,7 +472,7 @@ test('present takes the pointers of governing as an answer with nothing withheld
 });
 
 test('resolveBin finds a binary on PATH or at a path, and nothing otherwise', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-vscode-bin-'));
+  const dir = scratchDir('hw-vscode-bin-');
   const bin = path.join(dir, 'headwater');
   fs.writeFileSync(bin, '');
   assert.equal(client.resolveBin('headwater', { PATH: `/nonexistent:${dir}` }, 'linux'), bin);

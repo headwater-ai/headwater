@@ -2026,10 +2026,12 @@ jobs:
         # sessions. `relay.test.js` holds `relay.js`, the MCP server the
         # extension registers for Copilot Chat (#1583), over the same recorded
         # sessions, and counts one server for each request. It writes only
-        # under a temporary directory.
+        # under a temporary directory, and removes it when a case fails too:
+        # `scratch.test.js` runs both suites with `TMPDIR` on an empty
+        # directory, passing and failing, and counts what is left (#2164).
         env:
           HEADWATER_BIN: ${{ github.workspace }}/engine/target/release/headwater
-        run: node --test integrations/vscode/test/client.test.js integrations/vscode/test/relay.test.js
+        run: node --test integrations/vscode/test/client.test.js integrations/vscode/test/relay.test.js integrations/vscode/test/scratch.test.js
       - name: The JDK the JetBrains client's suite runs on
         # `integrations/jetbrains/test/RunTests.java` runs under the source
         # launcher and compiles the client with the `jdk.compiler` module, so

@@ -111,6 +111,6 @@
     ]
   },
   "scripts": {
-    "test": "node --test test/client.test.js test/relay.test.js"
+    "test": "node --test test/client.test.js test/relay.test.js test/scratch.test.js"
   }
 }
