@@ -51,6 +51,12 @@ confines() { bwrap --unshare-user --ro-bind / / true 2>"$1"; }
 may_sudo() { [ "${GITHUB_ACTIONS:-}" = true ] && has sudo; }
 
 said=$(mktemp) || exit 1
+# The file goes on every exit, a failure or an interrupt included. Under dash
+# an EXIT trap does not run on a signal, so INT and TERM exit, and the exit
+# runs it.
+trap 'rm -f "$said"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 install=
 if ! has bwrap && may_sudo; then
     # `apt-get update` exits nonzero when any one source fails, even one this

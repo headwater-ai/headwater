@@ -358,6 +358,9 @@ same '  and the major part of a version outranks the minor part' 'v1.0.0' \
 # stub `curl` on PATH serves shape 5 as the release list, and a scratch
 # corpus states the range in the line an adopter writes.
 rv=$(mktemp -d) || exit 1
+trap 'rm -rf "$rv"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$rv/stub" "$rv/corpus/.headwater" "$rv/bare"
 printf '%s' "$json5" >"$rv/releases.json"
 printf '#!/bin/sh\necho "$*" >>"%s/curl.log"\ncat "%s/releases.json"\n' "$rv" "$rv" >"$rv/stub/curl"

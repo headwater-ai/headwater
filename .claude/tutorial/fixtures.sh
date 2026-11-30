@@ -49,6 +49,13 @@ root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 . "$root/tools/repo/resolve-engine.sh"
 python3 "$root/.claude/tutorial/adopter_interface.py" "$root"
 
+# The two directories release mode makes below go on every exit, a failure or
+# an interrupt included. Under dash an EXIT trap does not run on a signal, so
+# INT and TERM exit, and the exit runs it.
+trap 'rm -rf "${wrong:-}" "${fetched:-}"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # Release mode holds its own version claim first: a binary that prints a
 # version the page does not install must stop the walk with the claim named.
 # The stand-in answers every command with `0.0.0`, and the walk runs no

@@ -8,6 +8,9 @@ title: "No one TMPDIR holds both probe suites on a busy host, and the oracle sui
 waiting_on: build
 provenance:
   warrant: asserted
+relations:
+  governs:
+    - tools/repo/scratch-cleanup-fixtures.sh
 ---
 
 # No one TMPDIR holds both probe suites on a busy host, and the oracle suite leaves a copy of the tree in /tmp
@@ -28,6 +31,6 @@ provenance:
 
 Each item discharges alone. The first discharges when `oracle-fixtures.sh` removes its directory on every exit, or a sweep removes stale ones. The second discharges when one `TMPDIR` lets both suites pass, or `pre-pr.sh` names a full disk as a full disk. The third discharges when the runner has a `/tmp` that the jobs cannot fill, or a change records why it stays. The record discharges when every item has.
 
-**Items 1 and 2 are discharged (#2164, 2026-11-30).** `oracle-fixtures.sh` now sets an `EXIT` trap, and `INT` and `TERM` exit so that `dash` runs it. It also removes each case tree after the last case that reads it. `probe-oracle-fixtures.sh` sets the same trap. The measurements used an empty `TMPDIR` under `/mnt/build`, sampled once a second, against a base tree of 106,482,690 bytes. Before the change, a run peaked at 6,604,719,038 bytes, which is 62 times the base. A `kill -TERM` after 60 seconds left 2,768,783,713 bytes. After the change, a run peaked at 430,988,438 bytes, which is 4.05 times the base. The directory was empty after a pass and after a `kill -TERM`. Two runs at once on `/tmp`, at commit `09aed0fbb`, both held 198 of 198 cases and left no `oracle-fixtures.*` directory. `probe-record-fixtures.sh` held 756 of 756 cases on `/tmp` on the same day. So `/tmp` holds both suites, which is the first condition of item 2. A host with less free quota than two runs need, about 0.9 GB, still fails, and `pre-pr.sh` still reports that as a fixture failure.
+**Items 1 and 2 are discharged (#2164, 2026-11-30).** `oracle-fixtures.sh` now sets an `EXIT` trap, and `INT` and `TERM` exit so that `dash` runs it. It also removes each case tree after the last case that reads it. `probe-oracle-fixtures.sh` sets the same trap. `tools/repo/scratch-cleanup-fixtures.sh` holds these traps. It fails when a script that `pre-pr.sh` or a CI workflow runs keeps a `mktemp` result that no `EXIT` trap removes. The measurements used an empty `TMPDIR` under `/mnt/build`, sampled once a second, against a base tree of 106,482,690 bytes. Before the change, a run peaked at 6,604,719,038 bytes, which is 62 times the base. A `kill -TERM` after 60 seconds left 2,768,783,713 bytes. After the change, a run peaked at 430,988,438 bytes, which is 4.05 times the base. The directory was empty after a pass and after a `kill -TERM`. Two runs at once on `/tmp`, at commit `09aed0fbb`, both held 198 of 198 cases and left no `oracle-fixtures.*` directory. `probe-record-fixtures.sh` held 756 of 756 cases on `/tmp` on the same day. So `/tmp` holds both suites, which is the first condition of item 2. A host with less free quota than two runs need, about 0.9 GB, still fails, and `pre-pr.sh` still reports that as a fixture failure.
 
 **Item 3 stays open.** The change lowers the share of the runner's `/tmp` that the oracle suite takes, and it does not change the runner.

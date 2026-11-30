@@ -213,6 +213,10 @@ fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+# Under dash an EXIT trap does not run on a signal, so INT and TERM exit, and
+# the exit runs it.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 "$HW" check --root . --json > "$WORK/check.json" 2>/dev/null || true
 "$HW" check --root . > "$WORK/check.txt" 2>/dev/null || true

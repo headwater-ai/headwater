@@ -60,6 +60,12 @@ if [ -z "$failed" ]; then
 fi
 
 work=$(mktemp -d) || exit 1
+# The directory goes on every exit, a failure or an interrupt included. Under
+# dash an EXIT trap does not run on a signal, so INT and TERM exit, and the
+# exit runs it.
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 body="$work/body.md"
 
 number=$(gh issue list --repo "$repo" --state open --label bug --limit 200 \

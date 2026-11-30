@@ -21,6 +21,19 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 hooks="$root/.claude/hooks"
 export HEADWATER_HOOK_ROOT="$root"
 
+# Every directory a case makes is under this one, and it goes on every exit, a
+# failure or an interrupt included. A case that sets a trap of its own names
+# `$cases` in it, and `hold_cases` puts this trap back when the case clears its
+# own. Under dash an EXIT trap does not run on a signal, so INT and TERM exit,
+# and the exit runs the EXIT trap that stands at the time.
+cases=$(mktemp -d "${TMPDIR:-/tmp}/headwater-hooks-fixtures.XXXXXX") || exit 1
+hold_cases() {
+    trap 'rm -rf "$cases"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+}
+hold_cases
+
 # The engine this suite runs and stages into its scratch roots, resolved the way
 # `hw_engine` resolves it: either profile counts and the newer answers. The rule
 # lives in `tools/repo/resolve-engine.sh`, `hw_engine` in `lib.sh` delegates to
@@ -178,7 +191,7 @@ printf '\n# lib.sh hw_engine: two profiles build an engine, and the newer one an
 # The binaries are empty and executable. `hw_engine` runs none of them, it tests
 # for a file anyone may execute, and a case that copied a real engine in would
 # spend a second of I/O to assert a path.
-engine_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-hwengine-XXXXXX")
+engine_root=$(mktemp -d "$cases/hwengine-XXXXXX")
 mkdir -p "$engine_root/engine/target/release" "$engine_root/engine/target/dev-release"
 
 # The function's answer for the tree as it now stands, or `(none)`. It runs in a
@@ -266,7 +279,7 @@ rm -rf "$engine_root"
 # the hook that sourced it runs on. An unguarded `.` of the missing file would
 # end that hook's shell before its next line, and a built engine beside the
 # copy does not change the answer.
-lone=$(mktemp -d "${TMPDIR:-/tmp}/headwater-hwengine-lone-XXXXXX")
+lone=$(mktemp -d "$cases/hwengine-lone-XXXXXX")
 mkdir -p "$lone/.claude/hooks" "$lone/engine/target/release"
 cp "$hooks/lib.sh" "$lone/.claude/hooks/lib.sh"
 : > "$lone/engine/target/release/headwater"
@@ -329,7 +342,7 @@ printf '\n# write.sh, on PreToolUse: one matcher decides an exclusion\n'
 # reintroduced anywhere on the path from this hook to the walk answers the
 # first case below wrong.
 if [ -x "$engine" ]; then
-    classify_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-classify-XXXXXX")
+    classify_root=$(mktemp -d "$cases/classify-XXXXXX")
     mkdir -p "$classify_root/.headwater/packages" "$classify_root/docs" "$classify_root/.headwater" \
         "$classify_root/engine/target/release"
     cp -r "$root/taxonomy-source/headwater-standard" "$classify_root/.headwater/packages/headwater-standard"
@@ -526,7 +539,7 @@ if [ -x "$engine" ]; then
     # A scratch corpus, so the inbound half, both halves at once, and the
     # silent document are each provoked on purpose. Alpha governs a path, Beta
     # traces to Alpha, Gamma governs Alpha's own path, and Delta has no edge.
-    reverse_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-reverse-XXXXXX")
+    reverse_root=$(mktemp -d "$cases/reverse-XXXXXX")
     mkdir -p "$reverse_root/.headwater/packages" "$reverse_root/docs/process/decisions" \
         "$reverse_root/engine/target/release" "$reverse_root/tools"
     cp -r "$root/taxonomy-source/headwater-standard" "$reverse_root/.headwater/packages/headwater-standard"
@@ -766,7 +779,7 @@ if [ -x "$engine" ]; then
     # `engine/crates` is shared too because a `code_path` anchor binds on the
     # file existing. What is not shared is `engine/target/release`, which is the
     # one directory a sabotage has to own.
-    open_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-failopen-XXXXXX")
+    open_root=$(mktemp -d "$cases/failopen-XXXXXX")
     for shared in docs packages .headwater .githooks .claude; do
         [ -e "$root/$shared" ] && ln -s "$root/$shared" "$open_root/$shared"
     done
@@ -976,7 +989,7 @@ if [ -x "$engine" ]; then
         *) common="$root/$common" ;;
     esac
     real_shadow_dir="$common/headwater-shadow-log"
-    shadow_dir=$(mktemp -d "${TMPDIR:-/tmp}/headwater-shadow-fixtures.XXXXXX")
+    shadow_dir=$(mktemp -d "$cases/shadow-fixtures.XXXXXX")
     HEADWATER_SHADOW_LOG_DIR=$shadow_dir
     export HEADWATER_SHADOW_LOG_DIR
     # Every case runs without a model unless it names one, so none of them runs
@@ -990,7 +1003,7 @@ if [ -x "$engine" ]; then
     mkdir -p "$real_shadow_dir"
     sentinel="$real_shadow_dir/fixtures-sentinel-$$.keep"
     : > "$sentinel"
-    trap 'chmod u+w "$shadow_dir" 2>/dev/null; rm -rf "$shadow_dir" "$no_model_dir"; rm -f "$sentinel"' EXIT INT TERM
+    trap 'chmod u+w "$shadow_dir" 2>/dev/null; rm -rf "$shadow_dir" "$no_model_dir"; rm -f "$sentinel"; rm -rf "$cases"' EXIT
 
     # The cheaper regression: the same payload the very first case in this
     # file already answers with `docs/spec/`, run twice with a session id and
@@ -1155,7 +1168,7 @@ if [ -x "$engine" ]; then
     # hook in silence after `route` had already answered. The tree here is a
     # copy of the lock and nothing else, so a route over it succeeds and finds
     # no pointers.
-    bare_tree=$(mktemp -d "${TMPDIR:-/tmp}/headwater-shadow-bare.XXXXXX")
+    bare_tree=$(mktemp -d "$cases/shadow-bare.XXXXXX")
     git -C "$bare_tree" init -q 2>/dev/null
     mkdir -p "$bare_tree/.headwater"
     cp "$root/.headwater/taxonomy.lock" "$bare_tree/.headwater/taxonomy.lock"
@@ -1199,7 +1212,7 @@ if [ -x "$engine" ]; then
     # A work tree with no taxonomy lock names no corpus, so the hook routes
     # over the project root instead. Before #917 it routed over the lockless
     # tree, `route` failed, and the prompt got nothing.
-    nolock_tree=$(mktemp -d "${TMPDIR:-/tmp}/headwater-shadow-nolock.XXXXXX")
+    nolock_tree=$(mktemp -d "$cases/shadow-nolock.XXXXXX")
     git -C "$nolock_tree" init -q 2>/dev/null
     nolock_session="fixture-session-shadow-nolock-$$"
     nolock_file="$shadow_dir/$nolock_session.jsonl"
@@ -1229,7 +1242,7 @@ if [ -x "$engine" ]; then
     # written without a lock digest, and nothing reaches standard error. The
     # lock read in `hw_shadow_log` once opened the missing file before its
     # `2>/dev/null` took effect.
-    lockless_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-shadow-lockless.XXXXXX")
+    lockless_root=$(mktemp -d "$cases/shadow-lockless.XXXXXX")
     mkdir -p "$lockless_root/engine/target/dev-release"
     ln -s "$engine" "$lockless_root/engine/target/dev-release/headwater"
     lockless_session="fixture-session-shadow-lockless-$$"
@@ -1257,7 +1270,7 @@ if [ -x "$engine" ]; then
     # A route document with no `pointers` member. No real engine writes one,
     # so a stub stands in for `route` alone and hands every other verb to the
     # real engine. The prompt proceeds in silence and the line names the skip.
-    stub_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-shadow-stub.XXXXXX")
+    stub_root=$(mktemp -d "$cases/shadow-stub.XXXXXX")
     mkdir -p "$stub_root/engine/target/dev-release" "$stub_root/.headwater"
     cp "$root/.headwater/taxonomy.lock" "$stub_root/.headwater/taxonomy.lock"
     printf '#!/bin/sh\nif [ "$1" = route ]; then printf %s; exit 0; fi\nexec "%s" "$@"\n' "'{\"text\":\"\"}'" "$engine" > "$stub_root/engine/target/dev-release/headwater"
@@ -1335,7 +1348,7 @@ if [ -x "$engine" ]; then
             fi
         done < "$1"
     }
-    race_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-shadow-race.XXXXXX")
+    race_root=$(mktemp -d "$cases/shadow-race.XXXXXX")
     printf 'noise\n{"session":"fixture-classify","task":"one"}\n\nnoise\n{"session":"fixture-classify","task":"two"}\n' > "$race_root/classify-empty"
     race_classify "$race_root/classify-empty" fixture-classify
     if [ "$race_whole" -eq 2 ] && [ "$race_other" -eq 0 ]; then
@@ -1527,7 +1540,7 @@ if [ -x "$engine" ]; then
     rm -f "$sentinel"
     rmdir "$real_shadow_dir" 2>/dev/null
     unset HEADWATER_SHADOW_LOG_DIR HEADWATER_MODEL_DIR
-    trap - EXIT INT TERM
+    hold_cases
 else
     skip 'intent.sh shadow-log cases' 'no built engine'
 fi
@@ -1541,7 +1554,7 @@ if [ -x "$engine" ]; then
     esac
     fixture_session="fixture-session-touch-$$"
     marker="$common/headwater-session/$fixture_session/touched"
-    trap 'rm -rf "$common/headwater-session/$fixture_session"' EXIT INT TERM
+    trap 'rm -rf "$common/headwater-session/$fixture_session"; rm -rf "$cases"' EXIT
 
     expect 'a Write call is silent' \
         touch.sh 0 '' \
@@ -1563,7 +1576,7 @@ if [ -x "$engine" ]; then
         '{"hook_event_name":"PreToolUse","tool_name":"Write"}'
 
     rm -rf "$common/headwater-session/$fixture_session"
-    trap - EXIT INT TERM
+    hold_cases
 else
     skip 'touch.sh cases' 'no built engine'
 fi
@@ -1580,7 +1593,7 @@ if [ -x "$engine" ]; then
     blocked_session="fixture-session-blocked-$$"
     unknown_session="fixture-session-unknown-$$"
     multi_session="fixture-session-multi-$$"
-    fixture_jobs=$(mktemp -d)
+    fixture_jobs=$(mktemp -d "$cases/jobs.XXXXXX")
     cleanup_collect() {
         rm -rf "$common/headwater-session/$ended_session" \
             "$common/headwater-session/$live_session" \
@@ -1589,7 +1602,7 @@ if [ -x "$engine" ]; then
             "$common/headwater-session/$multi_session" \
             "$fixture_jobs"
     }
-    trap cleanup_collect EXIT INT TERM
+    trap 'cleanup_collect; rm -rf "$cases"' EXIT
 
     for s in "$ended_session" "$live_session" "$blocked_session" "$unknown_session" "$multi_session"; do
         mkdir -p "$common/headwater-session/$s" && : > "$common/headwater-session/$s/touched"
@@ -1647,7 +1660,7 @@ if [ -x "$engine" ]; then
     esac
 
     cleanup_collect
-    trap - EXIT INT TERM
+    hold_cases
 else
     skip 'touch.sh collect cases' 'no built engine'
 fi
@@ -1663,7 +1676,7 @@ if [ -x "$engine" ]; then
     # commit gate refuses it. The hook has to refuse the turn for the same
     # reason and name the same file.
     planted="$root/docs/obligations/9999-a-fixture-that-this-runner-removes.md"
-    trap 'rm -f "$planted"' EXIT INT TERM
+    trap 'rm -f "$planted"; rm -rf "$cases"' EXIT
     {
         echo '---'
         echo 'id: HW-OBL-9999'
@@ -1713,7 +1726,7 @@ if [ -x "$engine" ]; then
     esac
     fixture_session="fixture-session-review-$$"
     session_dir="$common/headwater-session/$fixture_session"
-    trap 'rm -f "$planted"; rm -rf "$session_dir"' EXIT INT TERM
+    trap 'rm -f "$planted"; rm -rf "$session_dir"; rm -rf "$cases"' EXIT
 
     expect 'a session with no touched marker is let through the same failing tree' \
         review.sh 0 '' \
@@ -1730,7 +1743,7 @@ if [ -x "$engine" ]; then
     # and every one of them ends its turn without the gate. Until #1275 the hook
     # read the first line alone, and a resumed parent was gated on every Stop.
     parent_run="$common/headwater-run/fixture-review-$$"
-    trap 'rm -f "$planted"; rm -rf "$session_dir" "$parent_run"' EXIT INT TERM
+    trap 'rm -f "$planted"; rm -rf "$session_dir" "$parent_run"; rm -rf "$cases"' EXIT
     mkdir -p "$parent_run"
     printf '%s\n' "fixture-session-first-$$" > "$parent_run/parent.session"
     expect 'a session the run does not name as a parent is still gated' \
@@ -1743,7 +1756,7 @@ if [ -x "$engine" ]; then
     rm -rf "$parent_run"
 
     rm -rf "$session_dir"
-    trap 'rm -f "$planted"' EXIT INT TERM
+    trap 'rm -f "$planted"; rm -rf "$cases"' EXIT
 
     # Confirmed live: Copilot's `Stop` does not honor exit 2 the way Claude
     # Code and Codex do. An exit-2 hook there is logged and the turn ends
@@ -1768,7 +1781,7 @@ if [ -x "$engine" ]; then
     # the guard is the only way out of the loop it would otherwise start. A
     # `python3` that answers non-zero stands first on `PATH` and records every
     # call, so the pair states the outcome and the file states the cause.
-    guard_bin=$(mktemp -d "${TMPDIR:-/tmp}/headwater-guard-XXXXXX")
+    guard_bin=$(mktemp -d "$cases/guard-XXXXXX")
     printf '#!/bin/sh\nprintf "%%s\\n" "$@" >> "%s/called"\nexit 1\n' \
         "$guard_bin" > "$guard_bin/python3"
     chmod u+x "$guard_bin/python3"
@@ -1808,7 +1821,7 @@ if [ -x "$engine" ]; then
     moved="$root/engine/target/release/headwater.moved-by-fixtures"
     dev_engine="$root/engine/target/dev-release/headwater"
     dev_moved="$root/engine/target/dev-release/headwater.moved-by-fixtures"
-    trap 'rm -f "$planted"; [ -e "$moved" ] && mv "$moved" "$engine"; [ -e "$dev_moved" ] && mv "$dev_moved" "$dev_engine"' EXIT INT TERM
+    trap 'rm -f "$planted"; [ -e "$moved" ] && mv "$moved" "$engine"; [ -e "$dev_moved" ] && mv "$dev_moved" "$dev_engine"; rm -rf "$cases"' EXIT
     mv "$engine" "$moved"
     [ -e "$dev_engine" ] && mv "$dev_engine" "$dev_moved"
     expect 'a stop with no engine of either profile to read the guard ends the turn' \
@@ -1818,7 +1831,7 @@ if [ -x "$engine" ]; then
     [ -e "$dev_moved" ] && mv "$dev_moved" "$dev_engine"
 
     rm -f "$planted"
-    trap - EXIT INT TERM
+    hold_cases
 
     expect 'the tree is clean again once the fixture is gone' \
         review.sh 0 '' \
@@ -2070,7 +2083,7 @@ hw_settings_command() {
 expect_streams() {
     name=$1 status=$2 err_substring=$3
     shift 3
-    _out=$(mktemp) _err=$(mktemp)
+    _out=$(mktemp "$cases/out.XXXXXX") _err=$(mktemp "$cases/err.XXXXXX")
     "$@" >"$_out" 2>"$_err" </dev/null
     got=$?
     _stdout=$(cat "$_out") _stderr=$(cat "$_err")
@@ -2137,13 +2150,13 @@ hw_settings_case() {
     # (`intent.sh`), `Bash` runs (`wait.sh`), `Write`/`Edit` run (`write.sh`,
     # `touch.sh`), and the session can `Stop` (`review.sh`).
     moved="$real.moved-by-fixtures-971"
-    trap 'mv -f "$moved" "$real" 2>/dev/null' EXIT INT TERM
+    trap 'mv -f "$moved" "$real" 2>/dev/null; rm -rf "$cases"' EXIT
     mv "$real" "$moved"
     expect_streams "$script (declaration $ordinal): script absent exits 1 (fails open, visibly) with one stderr line naming the path" \
         1 "hook script not found: $real" \
         sh -c "$command"
     mv "$moved" "$real"
-    trap - EXIT INT TERM
+    hold_cases
 
     # Direction two: the script is present and refuses on purpose. A guard
     # written as `[ -f "$P" ] && sh "$P" || exit 0` would swallow this,
@@ -2153,7 +2166,7 @@ hw_settings_case() {
     # exactly.
     stub="$real.stub-by-fixtures-971"
     cp "$real" "$stub"
-    trap 'mv -f "$stub" "$real" 2>/dev/null' EXIT INT TERM
+    trap 'mv -f "$stub" "$real" 2>/dev/null; rm -rf "$cases"' EXIT
     printf '#!/bin/sh\nexit 2\n' >"$real"
     out=$(sh -c "$command" 2>&1 </dev/null)
     got=$?
@@ -2166,7 +2179,7 @@ hw_settings_case() {
         failed=$((failed + 1))
     fi
     mv -f "$stub" "$real"
-    trap - EXIT INT TERM
+    hold_cases
 }
 
 printf '\n# write.sh and derived.sh: the derived-artifact advisory (#1053)\n'
@@ -2222,7 +2235,7 @@ if [ -x "$engine" ]; then
     # because the `taxonomy resolve` producer is held by every tree. The engine
     # is copied in, because a hook finds it under the root it answers for, and
     # it stays untracked.
-    merge_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-derived-XXXXXX")
+    merge_root=$(mktemp -d "$cases/derived-XXXXXX")
     mg() { git -C "$merge_root" -c user.name=fixture -c user.email=fixture@example.invalid "$@" >/dev/null 2>&1; }
     mg init -b main .
     mkdir -p "$merge_root/.headwater" "$merge_root/engine/target/release"
@@ -2307,7 +2320,7 @@ if [ -x "$engine" ]; then
     # position finds its tree. The third case unsets it and names the main tree
     # the way the harness does, so only the payload's `cwd` reaches the linked
     # tree.
-    linked_root=$(mktemp -d "${TMPDIR:-/tmp}/headwater-derived-linked-XXXXXX")
+    linked_root=$(mktemp -d "$cases/derived-linked-XXXXXX")
     rmdir "$linked_root"
     mg worktree add -b linked "$linked_root" main
     lg() { git -C "$linked_root" -c user.name=fixture -c user.email=fixture@example.invalid "$@" >/dev/null 2>&1; }
