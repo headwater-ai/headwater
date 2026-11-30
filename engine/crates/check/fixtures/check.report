@@ -95,7 +95,7 @@ rules, and for each the scope that binds it
   lifecycle.state.set_after_initial
     edge scope, one relation instance and both endpoints
   relation.pair.invalid
-    edge scope, one relation instance and both endpoints
+    edge scope, one relation instance and both endpoints, and the documents one relation away from either end that the rule selects
   warrant.evidence.unsupported
     edge scope, one relation instance and both endpoints
   relation.participation.overdue

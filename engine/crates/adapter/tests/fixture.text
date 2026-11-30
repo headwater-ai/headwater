@@ -187,7 +187,8 @@ checks
     lifecycle.state.set_after_initial
       edge scope, one relation instance and both endpoints
     relation.pair.invalid
-      edge scope, one relation instance and both endpoints
+      edge scope, one relation instance and both endpoints, and the documents
+        one relation away from either end that the rule selects
     warrant.evidence.unsupported
       edge scope, one relation instance and both endpoints
     relation.participation.overdue
@@ -817,7 +818,7 @@ read set
   version lifecycle.dependency.on_initial 1
   version lifecycle.state.not_set_by_edge 2
   version lifecycle.state.set_after_initial 1
-  version relation.pair.invalid 2
+  version relation.pair.invalid 3
   version warrant.evidence.unsupported 4
   version relation.participation.overdue 1
   version lifecycle.state.set_twice 2
