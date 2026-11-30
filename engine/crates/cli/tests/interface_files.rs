@@ -254,13 +254,36 @@ fn files(page: &str) -> Vec<String> {
     out
 }
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn every_verb_that_builds_a_graph_names_the_import_and_harvest_files() {
     let repository = repository();
-    let scratch = std::env::temp_dir().join(format!(
+    let scratch = Scratch(std::env::temp_dir().join(format!(
         "headwater-cli-interface-files-{}",
         std::process::id()
-    ));
+    )));
     let base = scratch.join("template");
     template(&base);
 

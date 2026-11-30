@@ -214,16 +214,39 @@ fn an_orphan_elsewhere_leaves_a_written_page_reported() {
     );
 }
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// The orphan set is in the cache key. Without it, a cached "fired" verdict
 /// survives the change that turns the page into an orphan, because the read
 /// set does not move: the same files are read, and generate's answer about
 /// them is what changed.
 #[test]
 fn a_cached_verdict_does_not_survive_the_page_turning_orphan() {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = Scratch(std::env::temp_dir().join(format!(
         "headwater-state-set-twice-cache-{}",
         std::process::id()
-    ));
+    )));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the cache directory is made");
     let taxonomy = "state-set-twice.taxonomy.yml";

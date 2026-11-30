@@ -529,6 +529,57 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
 mod tests {
     use super::*;
 
+    /// A scratch path that is removed when this value is dropped, so a test that
+    /// panics leaves no tree in the temporary directory (#2164).
+    struct Scratch(std::path::PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::path::Path> for Scratch {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The base of a scratch tree that binds a socket. A socket path holds at
+    /// most 103 bytes on macOS and 107 on Linux, and a runner's `TMPDIR` can be
+    /// longer than that by itself. So the base is `TMPDIR` when `room` more
+    /// bytes still fit under it, and `/tmp` only when they do not (#2164).
+    #[cfg(unix)]
+    fn socket_base(room: usize) -> std::path::PathBuf {
+        let tmp = std::env::temp_dir();
+        if tmp.as_os_str().len() + room <= 103 {
+            tmp
+        } else {
+            std::path::PathBuf::from("/tmp")
+        }
+    }
+
+    /// `socket_base` takes `TMPDIR` where the socket still fits under it, and
+    /// `/tmp` where it does not (#2164).
+    #[cfg(unix)]
+    #[test]
+    fn socket_base_takes_tmpdir_where_the_socket_fits_and_tmp_where_it_does_not() {
+        // `TMPDIR` as `std::env::temp_dir` reads it on Unix. Unset, both answers
+        // are `/tmp`, so run this with `TMPDIR` set to tell them apart.
+        let set = std::env::var_os("TMPDIR").filter(|tmp| !tmp.is_empty() && tmp.len() <= 103);
+        if let Some(tmp) = set {
+            assert_eq!(socket_base(0), std::path::Path::new(&tmp));
+        }
+        assert_eq!(socket_base(104), std::path::Path::new("/tmp"));
+    }
+
     fn fixture_corpus() -> Corpus {
         Corpus::new(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
@@ -572,19 +623,20 @@ mod tests {
     /// A named pipe and a socket are each an entry of their own kind and not
     /// a file, so no reader of the walk opens one by mistake (#1333). Opening
     /// a named pipe that has no writer blocks forever. A socket path must fit
-    /// in 108 bytes, and a temporary directory on a CI runner does not, so
-    /// the root is a short directory under `/tmp`.
+    /// in 108 bytes, and a temporary directory on a CI runner can be longer
+    /// than that, so the root is under `socket_base`.
     #[cfg(unix)]
     #[test]
     fn a_named_pipe_and_a_socket_are_special_entries_and_not_files() {
-        let at = std::path::PathBuf::from("/tmp").join(format!(
+        let name = format!(
             "hw-walk-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .expect("a clock later than the epoch")
                 .subsec_nanos()
-        ));
+        );
+        let at = Scratch(socket_base(1 + name.len() + "/docs/s.md".len()).join(name));
         std::fs::create_dir_all(at.join("docs")).expect("the root is made");
         std::fs::write(at.join("docs/a.md"), "# A\n").expect("the file writes");
         let fifo = std::process::Command::new("mkfifo")
@@ -595,7 +647,7 @@ mod tests {
         let socket = std::os::unix::net::UnixListener::bind(at.join("docs/s.md"))
             .expect("the socket is bound");
 
-        let entries = walk(&Corpus::new(at.clone(), "docs"));
+        let entries = walk(&Corpus::new(at.to_path_buf(), "docs"));
         drop(socket);
         std::fs::remove_dir_all(&at).ok();
         let kind = |path: &str| {
@@ -682,8 +734,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn within_refuses_a_path_through_a_symlink_that_leads_out_of_the_root() {
-        let base =
-            std::env::temp_dir().join(format!("headwater-census-within-{}", std::process::id()));
+        let base = Scratch(
+            std::env::temp_dir().join(format!("headwater-census-within-{}", std::process::id())),
+        );
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("root");
         let elsewhere = base.join("elsewhere");

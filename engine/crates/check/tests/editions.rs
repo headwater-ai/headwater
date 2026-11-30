@@ -789,19 +789,42 @@ fn ledger_commit() -> Option<String> {
     (!commit.is_empty()).then_some(commit)
 }
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A directory of its own under the system temp directory. Keyed on the pid,
 /// a counter and the clock, because cargo runs the cases as threads of one
 /// process.
-fn scratch() -> PathBuf {
+fn scratch() -> Scratch {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    std::env::temp_dir().join(format!(
+    Scratch(std::env::temp_dir().join(format!(
         "headwater-editions-{}-{}-{nanos}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ))
+    )))
 }
 
 /// Write the files under `fixtures/<path>` at `commit` into `into`, keeping

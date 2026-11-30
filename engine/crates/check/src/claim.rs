@@ -721,6 +721,57 @@ mod tests {
     use super::*;
     use headwater_graph::index::PathEntry;
 
+    /// A scratch path that is removed when this value is dropped, so a test that
+    /// panics leaves no tree in the temporary directory (#2164).
+    struct Scratch(std::path::PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::path::Path> for Scratch {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The base of a scratch tree that binds a socket. A socket path holds at
+    /// most 103 bytes on macOS and 107 on Linux, and a runner's `TMPDIR` can be
+    /// longer than that by itself. So the base is `TMPDIR` when `room` more
+    /// bytes still fit under it, and `/tmp` only when they do not (#2164).
+    #[cfg(unix)]
+    fn socket_base(room: usize) -> std::path::PathBuf {
+        let tmp = std::env::temp_dir();
+        if tmp.as_os_str().len() + room <= 103 {
+            tmp
+        } else {
+            std::path::PathBuf::from("/tmp")
+        }
+    }
+
+    /// `socket_base` takes `TMPDIR` where the socket still fits under it, and
+    /// `/tmp` where it does not (#2164).
+    #[cfg(unix)]
+    #[test]
+    fn socket_base_takes_tmpdir_where_the_socket_fits_and_tmp_where_it_does_not() {
+        // `TMPDIR` as `std::env::temp_dir` reads it on Unix. Unset, both answers
+        // are `/tmp`, so run this with `TMPDIR` set to tell them apart.
+        let set = std::env::var_os("TMPDIR").filter(|tmp| !tmp.is_empty() && tmp.len() <= 103);
+        if let Some(tmp) = set {
+            assert_eq!(socket_base(0), std::path::Path::new(&tmp));
+        }
+        assert_eq!(socket_base(104), std::path::Path::new("/tmp"));
+    }
+
     fn entry(path: &str, id: &str) -> PathEntry {
         of_kind(path, id, Some("decision"))
     }
@@ -884,10 +935,10 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("a clock later than the epoch")
             .as_nanos();
-        let root = std::env::temp_dir().join(format!(
+        let root = Scratch(std::env::temp_dir().join(format!(
             "headwater-claim-link-{}-{nanos}",
             std::process::id()
-        ));
+        )));
         let scheme = root.join(STORE).join("decision_id");
         std::fs::create_dir_all(&scheme).expect("the scheme directory is made");
         std::fs::write(root.join("held"), contents_for("docs/decisions/0001-a.md"))
@@ -900,7 +951,7 @@ mod tests {
             .expect("mkfifo runs");
         assert!(made.success(), "the named pipe is made");
 
-        let at = root.clone();
+        let at = root.to_path_buf();
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let claims = Claims::at(&at);
@@ -933,8 +984,8 @@ mod tests {
     fn the_store_opens_a_regular_file_and_no_pipe_socket_or_device() {
         // A socket path must be shorter than 108 bytes, and a runner's
         // temporary directory can be longer than that by itself, so the
-        // directory is in `/tmp` whatever `TMPDIR` says. Cargo runs a target's
-        // cases as threads of one process, so the pid alone is not a key.
+        // directory is under `socket_base`. Cargo runs a target's cases as
+        // threads of one process, so the pid alone is not a key.
         let thread: String = format!("{:?}", std::thread::current().id())
             .chars()
             .filter(char::is_ascii_digit)
@@ -943,10 +994,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("a clock later than the epoch")
             .subsec_nanos();
-        let dir = std::path::PathBuf::from(format!(
-            "/tmp/hw-claim-{}-{thread}-{nanos}",
-            std::process::id()
-        ));
+        let name = format!("hw-claim-{}-{thread}-{nanos}", std::process::id());
+        let dir = Scratch(socket_base(1 + name.len() + "/socket".len()).join(name));
         std::fs::create_dir_all(&dir).expect("the directory is made");
         std::fs::write(dir.join("file"), "docs/a.md\n").expect("the file writes");
         std::os::unix::fs::symlink(dir.join("file"), dir.join("link")).expect("the link is made");
@@ -1003,11 +1052,10 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("a clock later than the epoch")
             .subsec_nanos();
-        // Under `/tmp` for the socket's 108-byte path limit, as above.
-        let root = std::path::PathBuf::from(format!(
-            "/tmp/hw-stale-{}-{thread}-{nanos}",
-            std::process::id()
-        ));
+        // Under `socket_base` for the socket's path limit, as above.
+        let name = format!("hw-stale-{}-{thread}-{nanos}", std::process::id());
+        let room = 1 + name.len() + 1 + STORE.len() + "/decision_id/DR-0003".len();
+        let root = Scratch(socket_base(room).join(name));
         let scheme = root.join(STORE).join("decision_id");
         std::fs::create_dir_all(&scheme).expect("the directory is made");
         std::os::unix::fs::symlink("/dev/null", scheme.join("DR-0001")).expect("the link is made");

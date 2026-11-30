@@ -201,17 +201,40 @@ fn rebuilt(base: &Path, union: &[String], reached: &[(&str, Touched<'_>)]) -> Op
 mod tests {
     use super::*;
 
+    /// A scratch path that is removed when this value is dropped, so a test that
+    /// panics leaves no tree in the temporary directory (#2164).
+    struct Scratch(std::path::PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::path::Path> for Scratch {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// A directory nothing else in this process writes into: cargo runs a
     /// target's cases as threads of one process, so the pid alone is no key.
-    fn scratch(name: &str) -> std::path::PathBuf {
+    fn scratch(name: &str) -> Scratch {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("a clock later than the epoch")
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
+        let dir = Scratch(std::env::temp_dir().join(format!(
             "headwater-spare-{name}-{}-{nanos}",
             std::process::id()
-        ));
+        )));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         dir
     }

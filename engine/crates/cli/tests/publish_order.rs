@@ -320,22 +320,45 @@ fn the_publish_loop_has_no_fixed_sleep() {
     );
 }
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A sparse index on disk that lists every workspace member at `version`,
 /// except the members `behind` names, which it lists at 0.0.1 only.
-fn sparse_index(case: &str, version: &str, behind: &[&str]) -> PathBuf {
+fn sparse_index(case: &str, version: &str, behind: &[&str]) -> Scratch {
     sparse_index_with(case, version, behind, "")
 }
 
 /// As [`sparse_index`], and each member `behind` names also gets the line
 /// `behind_line`, where `{n}` stands for the name and `{v}` for `version`.
-fn sparse_index_with(case: &str, version: &str, behind: &[&str], behind_line: &str) -> PathBuf {
+fn sparse_index_with(case: &str, version: &str, behind: &[&str], behind_line: &str) -> Scratch {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = Scratch(std::env::temp_dir().join(format!(
         "hw-index-{case}-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)
-    ));
+    )));
     let _ = std::fs::remove_dir_all(&dir);
     for (name, _) in workspace_members() {
         let path = dir.join(&name[0..2]).join(&name[2..4]).join(&name);

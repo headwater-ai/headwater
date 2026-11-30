@@ -547,6 +547,14 @@ fn the_shape_refuses_each_way_a_probe_can_miss_it() {
     let outside =
         std::env::temp_dir().join(format!("headwater-probe-shape-{}.md", std::process::id()));
     std::fs::write(&outside, "---\nid: HW-DR-0049\n---\n").expect("a temp file");
+    // Removed when this test ends, a failed one included (#2164).
+    struct Removed(PathBuf);
+    impl Drop for Removed {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let _removed = Removed(outside.clone());
     let outside_link = format!("The [ruling]({}).", outside.display());
 
     for expectation in ["opened", "cited", "answered", "patched", "not_opened"] {
@@ -704,7 +712,6 @@ fn the_shape_refuses_each_way_a_probe_can_miss_it() {
         .iter()
         .map(|(case, source, wanted)| (case, wanted, shape_finding(&path, source)))
         .collect();
-    let _ = std::fs::remove_file(&outside);
     for (case, wanted, finding) in findings {
         assert!(
             finding.as_deref().is_some_and(|it| it.contains(*wanted)),
