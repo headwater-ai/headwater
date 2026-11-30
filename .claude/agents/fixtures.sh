@@ -787,10 +787,12 @@ esac
 # shape when `hw-build.md` loses one or another file states one too. The figure
 # is stated once, in the header of `pre-pr.sh`, so the case reports a header
 # with no dated measurement, and a `pre-pr.sh` line in `hw-build.md` that states
-# a duration of its own.
+# a duration of its own. The wait ends on three markers, so the case reports a
+# script whose `finish` prints no `LOGS:` line, and an `exit 2` that neither
+# prints a `pre-pr:` refusal nor follows the usage line on the line before it.
 printf '\n# pre-pr.sh starts in the background, and its duration is stated once, in its header\n'
 prepr_start='Start `sh tools/run/pre-pr.sh <N> > <scratch>/pre-pr.out 2>&1` with `run_in_background: true`'
-prepr_wait='-e "^sh tools/run/pre-pr.sh" <scratch>/pre-pr.out'"'"'` in the foreground'
+prepr_wait='`sh tools/run/wait-for.sh '"'"'grep -q -e "^LOGS:" -e "^pre-pr:" -e "^sh tools/run/pre-pr.sh" <scratch>/pre-pr.out'"'"'` in the foreground'
 # Prints why the tree under the given .claude directory, with the given
 # pre-pr.sh, fails, or nothing.
 prepr_shape() {
@@ -814,6 +816,9 @@ prepr_shape() {
     header=$(sed -n '1,/^[^#]/p' "$script" | sed 's/^# *//' | tr '\n' ' ')
     printf '%s\n' "$header" | grep -qE 'took [0-9,]+ to [0-9,]+ s \(median [0-9,]+ s\) over [0-9]+ complete runs on this host from [0-9]{4}-[0-9]{2}-[0-9]{2} to [0-9]{4}-[0-9]{2}-[0-9]{2}' ||
         why="$why; the header of pre-pr.sh states no dated measurement of a full run"
+    grep -qF "printf 'LOGS: %s\\n'" "$script" || why="$why; pre-pr.sh prints no LOGS: line"
+    bare=$(awk '!/^[[:space:]]*#/ && /exit 2/ && $0 !~ /pre-pr: / && prev !~ /pre-pr: / && prev !~ /sh tools\\\/run\\\/pre-pr\.sh/ { print FNR } { prev = $0 }' "$script" | tr '\n' ' ')
+    [ -n "$bare" ] && why="$why; pre-pr.sh exits 2 with no marker on line ${bare% }"
     printf '%s' "${why#; }"
 }
 why=$(prepr_shape "$root/.claude" "$root/tools/run/pre-pr.sh")
@@ -861,6 +866,19 @@ why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
 case "$why" in
     *'the header of pre-pr.sh states no dated measurement'*) pass 'and the measurement removed from the header of pre-pr.sh is reported' ;;
     *) fail 'the measurement removed from the header of pre-pr.sh is reported' "reported: \`$why\`" ;;
+esac
+
+sed "s/printf 'LOGS: %s\\\\n'/printf 'DIR: %s\\\\n'/" "$root/tools/run/pre-pr.sh" > "$scratch/prepr-pre-pr.sh"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'pre-pr.sh prints no LOGS: line'*) pass 'and a finish that prints no LOGS: line is reported' ;;
+    *) fail 'a finish that prints no LOGS: line is reported' "reported: \`$why\`" ;;
+esac
+sed 's/echo "pre-pr: not inside a git worktree."/echo "not inside a git worktree."/' "$root/tools/run/pre-pr.sh" > "$scratch/prepr-pre-pr.sh"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'pre-pr.sh exits 2 with no marker on line'*) pass 'and an exit 2 that prints no pre-pr: refusal is reported' ;;
+    *) fail 'an exit 2 that prints no pre-pr: refusal is reported' "reported: \`$why\`" ;;
 esac
 
 # --- 14. every file under .claude is shipped or named as internal --------------
