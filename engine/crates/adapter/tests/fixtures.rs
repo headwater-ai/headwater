@@ -2729,8 +2729,13 @@ fn the_fixture_tree_renders_the_recorded_text() {
 ///
 /// A report shortened by dropping a finding, or the register, is shorter too,
 /// so length is not the test. The test is that the short report is the
-/// recorded verbose one with exactly those two blocks taken out, and that the
+/// verbose render with exactly those two blocks taken out, and that the
 /// census audit still accounts for every finding in it.
+///
+/// The case renders the verbose report in its own thread and does not read
+/// `fixture.text`. Under `HEADWATER_BLESS` the case above rewrites that file
+/// in the same process, so a read can see it torn or stale (#2159, HW-OBL-0176).
+/// The case above holds `fixture.text` to the same render byte for byte.
 #[test]
 fn the_default_text_report_carries_no_rule_scopes_and_no_read_set_and_loses_no_finding() {
     let ran = fixture_run();
@@ -2768,7 +2773,7 @@ fn the_default_text_report_carries_no_rule_scopes_and_no_read_set_and_loses_no_f
     );
     // (d) The short report is the verbose one less the two blocks, byte for
     // byte, so nothing else moved.
-    let verbose = std::fs::read_to_string(tests_dir().join("fixture.text")).unwrap();
+    let verbose = render_at(&ran, Format::Text, headwater_check::fill::WIDTH);
     let (before_rules, rules_on) = verbose
         .split_once("  rules, and for each the scope that binds it\n")
         .expect("the verbose report carries the scope of each rule");
