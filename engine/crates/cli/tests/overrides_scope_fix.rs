@@ -9,6 +9,11 @@
 //! the wrong one from its winner. The loser then holds two `overridden_by`
 //! entries of different scope, and a second run reports neither rule.
 //!
+//! A third winner writes nothing, and the loser carries a back-link to it with
+//! a scope, so the fix writes `overrides` on that winner with the scope. Each
+//! scope holds a colon or ` #`, as free prose does, so the writer quotes it or
+//! the front matter it writes does not parse.
+//!
 //! The case runs the shipped package, so it also holds that the base declares
 //! the relation and that `check` resolves it with no overlay line.
 
@@ -177,30 +182,31 @@ fn check_fix_writes_each_back_link_with_the_scope_of_its_winner() {
     let (loser, loser_id) = root.decision("The loser of two adjudications");
     let (one, one_id) = root.decision("The first winner over the loser");
     let (two, two_id) = root.decision("The second winner over the loser");
+    let (three, three_id) = root.decision("The third winner over the loser");
     into_front_matter(
         &one,
         &format!(
-            "relations:\n  overrides:\n    - {{to: {loser_id}, scope: \"the storage choice\"}}\n"
+            "relations:\n  overrides:\n    - {{to: {loser_id}, scope: \"Only part 3: the audit\"}}\n"
         ),
     );
     into_front_matter(
         &two,
         &format!(
-            "relations:\n  overrides:\n    - {{to: {loser_id}, scope: \"the retention period\"}}\n"
+            "relations:\n  overrides:\n    - {{to: {loser_id}, scope: \"the retention period # not backups\"}}\n"
         ),
     );
     into_front_matter(
         &loser,
         &format!(
-            "relations:\n  overridden_by:\n    - {{to: {two_id}, scope: \"something else\"}}\n"
+            "relations:\n  overridden_by:\n    - {{to: {two_id}, scope: \"something else\"}}\n    - {{to: {three_id}, scope: \"a: b\"}}\n"
         ),
     );
     let winners_before = (front_matter(&one), front_matter(&two));
 
     let (missing, before) = root.count(RECIPROCITY);
     assert_eq!(
-        missing, 1,
-        "winner one's back-link is missing\n{}{}",
+        missing, 2,
+        "winner one's back-link and winner three's edge are missing\n{}{}",
         before.out, before.err
     );
     let (diverged, before) = root.count(DIVERGED);
@@ -217,10 +223,16 @@ fn check_fix_writes_each_back_link_with_the_scope_of_its_winner() {
     );
 
     let fixed = root.run(&["check", "--fix", "--no-cache", "--now", NOW]);
+    assert!(
+        !fixed.err.contains("refused"),
+        "no file refuses the patch it was offered\n{}",
+        fixed.err
+    );
     let block = front_matter(&loser);
     for (id, scope) in [
-        (&one_id, "the storage choice"),
-        (&two_id, "the retention period"),
+        (&one_id, "Only part 3: the audit"),
+        (&two_id, "the retention period # not backups"),
+        (&three_id, "a: b"),
     ] {
         let entries: Vec<&str> = block
             .lines()
@@ -250,7 +262,13 @@ fn check_fix_writes_each_back_link_with_the_scope_of_its_winner() {
     assert_eq!(
         (front_matter(&one), front_matter(&two)),
         winners_before,
-        "the fix writes no winner, because each owns its scope"
+        "the fix writes no winner that has its edge, because each owns its scope"
+    );
+    let third = front_matter(&three);
+    assert!(
+        third.contains(&format!("to: {loser_id}")) && third.contains("scope: \"a: b\""),
+        "winner three gets its edge with the scope, quoted\n{third}\n{}",
+        fixed.err
     );
 
     let (missing, after) = root.count(RECIPROCITY);
