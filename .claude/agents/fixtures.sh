@@ -784,7 +784,8 @@ esac
 # .claude/commands or .claude/skills that names `pre-pr.sh` and gives a Bash
 # `timeout` of a number, unless the same sentence names `wait-for.sh`, which is
 # the wait and not the script. It reports the two operative phrases of the
-# shape when `hw-build.md` loses one or another file states one too. The figure
+# shape, and the later run that points to it, when `hw-build.md` loses one or
+# another file states one too. The figure
 # is stated once, in the header of `pre-pr.sh`, so the case reports a header
 # with no dated measurement, and a `pre-pr.sh` line in `hw-build.md` that states
 # a duration of its own. The wait ends on three markers, so the case reports a
@@ -793,6 +794,7 @@ esac
 printf '\n# pre-pr.sh starts in the background, and its duration is stated once, in its header\n'
 prepr_start='Start `sh tools/run/pre-pr.sh <N> > <scratch>/pre-pr.out 2>&1` with `run_in_background: true`'
 prepr_wait='`sh tools/run/wait-for.sh '"'"'grep -q -e "^LOGS:" -e "^pre-pr:" -e "^sh tools/run/pre-pr.sh" <scratch>/pre-pr.out'"'"'` in the foreground'
+prepr_again='**Before each later push, run `pre-pr.sh` again, in the background with the same wait**'
 # Prints why the tree under the given .claude directory, with the given
 # pre-pr.sh, fails, or nothing.
 prepr_shape() {
@@ -804,7 +806,7 @@ prepr_shape() {
         hits=$(awk '{ n = split($0, s, /\. /); for (i = 1; i <= n; i++) if (s[i] ~ /pre-pr\.sh/ && s[i] ~ /`timeout` of `?[0-9]/ && s[i] !~ /wait-for\.sh/) print FNR }' "$f" | tr '\n' ' ')
         [ -n "$hits" ] && why="$why; ${f#"$dot"/} gives pre-pr.sh a Bash timeout on line ${hits% }"
     done
-    for phrase in "$prepr_start" "$prepr_wait"; do
+    for phrase in "$prepr_start" "$prepr_wait" "$prepr_again"; do
         grep -qF -- "$phrase" "$dot/agents/hw-build.md" 2>/dev/null || why="$why; agents/hw-build.md no longer states: $phrase"
         for f in $list; do
             [ "$f" = "$dot/agents/hw-build.md" ] && continue
