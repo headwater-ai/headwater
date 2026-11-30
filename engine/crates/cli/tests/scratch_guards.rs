@@ -232,6 +232,35 @@ fn the_readers_tell_a_guard_and_a_fixed_path_from_their_neighbors() {
         fixed_to_tmp(&one(format!("let a = {bare}.join(\"x\");\n"))),
         vec!["a.rs:1".to_string()]
     );
+    let new_bare = concat!("Path::new(\"/", "tmp\")");
+    let built = [
+        concat!("PathBuf::from(\"/", "tmp/hw-x\")"),
+        concat!("Path::new(\"/", "tmp/hw-x\")"),
+    ];
+    assert_eq!(
+        fixed_to_tmp(&one(format!("let a = {new_bare}.join(\"x\");\n"))),
+        vec!["a.rs:1".to_string()],
+        "a path joined under Path::new of /tmp is scratch"
+    );
+    for path in built {
+        assert_eq!(
+            fixed_to_tmp(&one(format!("let a = {path};\n"))),
+            vec!["a.rs:1".to_string()],
+            "a path built under /tmp is scratch, placeholder or not: {path}"
+        );
+    }
+    assert_eq!(
+        fixed_to_tmp(&one(format!("assert_eq!(base, {new_bare});\n"))),
+        Vec::<String>::new(),
+        "the bare Path::new of /tmp, compared and not joined, is data"
+    );
+    assert_eq!(
+        fixed_to_tmp(&one(format!(
+            "    fn socket_base(room: usize) -> PathBuf {{\n        {new_bare}.join(\"s\")\n    }}\n"
+        ))),
+        Vec::<String>::new(),
+        "socket_base may join under /tmp"
+    );
     assert_eq!(
         fixed_to_tmp(&one(format!(
             "    fn socket_base(room: usize) -> PathBuf {{\n        {bare}\n    }}\n"

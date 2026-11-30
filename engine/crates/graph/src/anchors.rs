@@ -1424,6 +1424,11 @@ mod tests {
         let set = std::env::var_os("TMPDIR").filter(|tmp| !tmp.is_empty() && tmp.len() <= 103);
         if let Some(tmp) = set {
             assert_eq!(socket_base(0), std::path::Path::new(&tmp));
+            // The boundary: a socket path of exactly 103 bytes stays under
+            // `TMPDIR`, and one of 104 goes to `/tmp`.
+            let fits = 103 - tmp.len();
+            assert_eq!(socket_base(fits), std::path::Path::new(&tmp));
+            assert_eq!(socket_base(fits + 1), std::path::Path::new("/tmp"));
         }
         assert_eq!(socket_base(104), std::path::Path::new("/tmp"));
     }
