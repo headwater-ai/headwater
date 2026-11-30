@@ -3533,7 +3533,7 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>) -> Exi
             &package,
             &to,
             &resolution,
-            taking.bound.adoption.as_ref(),
+            &taking.bound,
             &fetched.display().to_string(),
         ),
     ) {

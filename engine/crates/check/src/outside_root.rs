@@ -19,9 +19,9 @@
 //! one `taxonomy validate` takes, the [`Coverage`] of the governed scope that
 //! [`crate::scope_unmatched`] also reads, so the two verbs agree. A refused
 //! pattern is still reported there: one that matches under the root, one a
-//! second regime lists, and a symlink. Where no lock was read, which is the
-//! candidate taxonomy of `taxonomy diff` and `gate`, no reading is taken and
-//! every unmatched pattern is reported.
+//! second regime lists, and a symlink. The candidate taxonomy of
+//! `taxonomy diff` takes the same reading against the same tree, so it takes
+//! the same skip (#2118).
 //!
 //! The rule is about the declaration and not about the prose of a file, so it
 //! is not a fourth rule over an outside path in the sense of clause 5: it
