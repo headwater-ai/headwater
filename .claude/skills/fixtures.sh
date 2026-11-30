@@ -390,6 +390,21 @@ else
     pass 'a rule name is a whole code span, and a span with a space in it names no rule'
 fi
 
+# With an engine, hold the planted names against the rules it runs, as the
+# rule-name case above holds the tree's: no_such.rule fails, and the span
+# `git config user.name` adds nothing to the failure.
+if [ -x "$engine" ]; then
+    unknown=''
+    for span in $planted; do
+        printf '%s\n' "$rules" | grep -qx "$span" || unknown="$unknown $span"
+    done
+    if [ "$unknown" = ' no_such.rule' ]; then
+        pass 'the rule-name case fails a planted unknown name, and only that name'
+    else
+        fail 'the rule-name case fails a planted unknown name, and only that name' "it would report:${unknown:- nothing}"
+    fi
+fi
+
 # --- claimed: a sentence in a skill, and the engine behaving as it says ------
 
 # Assert that a file holds a sentence, then run a command and hold its exit
