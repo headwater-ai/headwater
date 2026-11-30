@@ -579,6 +579,11 @@ impl<'a> View<'a> {
             for key in ["require", "optional"] {
                 out.extend(strings(contract, key));
             }
+            out.extend(
+                conditional_requirements(contract)
+                    .into_iter()
+                    .map(|(facet, _)| facet),
+            );
         }
         out
     }
@@ -883,6 +888,17 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
             }
             for (facet, _) in narrowings(contract) {
                 reads(at("facets.values"), "facet", &facet, &facets);
+            }
+            for (facet, condition) in conditional_requirements(contract) {
+                reads(at("facets.require_when"), "facet", &facet, &facets);
+                for (named, _) in condition {
+                    reads(
+                        at(&format!("facets.require_when.{facet}")),
+                        "facet",
+                        &named,
+                        &facets,
+                    );
+                }
             }
         }
     }
@@ -1232,12 +1248,23 @@ fn kind_inheritance(view: &View, out: &mut Vec<ResolveError>) {
             ));
             continue;
         }
+        // A conditional requirement is a requirement for this purpose: a child
+        // that forbids it voids the parent's contract on every document the
+        // condition holds for.
         let required_above: BTreeSet<String> = chain[1..]
             .iter()
             .flat_map(|step| {
                 view.kind(step)
                     .and_then(|body| block(body, "facets"))
-                    .map(|contract| strings(contract, "require"))
+                    .map(|contract| {
+                        let mut owed = strings(contract, "require");
+                        owed.extend(
+                            conditional_requirements(contract)
+                                .into_iter()
+                                .map(|(facet, _)| facet),
+                        );
+                        owed
+                    })
                     .unwrap_or_default()
             })
             .collect();
@@ -1258,6 +1285,130 @@ fn kind_inheritance(view: &View, out: &mut Vec<ResolveError>) {
         }
     }
     narrowed_value_sets(view, out);
+    conditional_requirements_hold(view, out);
+}
+
+/// A conditional requirement names a facet the chain does not already require
+/// or forbid, and a condition every facet of which is declared at a value it
+/// holds, and only one kind in a chain names a given facet under it.
+///
+/// [The taxonomy model](../../../../docs/spec/taxonomy-model.md) forbids a
+/// child to un-require what a parent requires, and a condition on a facet the
+/// chain requires outright is an un-require on every document the condition
+/// misses. A child may require outright what a parent requires under a
+/// condition, because that strengthens the contract, so that direction is not
+/// refused. [HW-DR-0119](../../../../docs/decisions/0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md)
+/// records the member.
+fn conditional_requirements_hold(view: &View, out: &mut Vec<ResolveError>) {
+    const RULE: &str = "kind inheritance";
+    let declared: BTreeMap<&str, &Mapping> = view.members("facets").into_iter().collect();
+
+    for (kind, body) in view.members("kinds") {
+        let Some(contract) = block(body, "facets") else {
+            continue;
+        };
+        let chain = view.ancestry(kind);
+        let contract_of = |step: &str| view.kind(step).and_then(|body| block(body, "facets"));
+        let required: BTreeSet<String> = chain
+            .iter()
+            .flat_map(|step| {
+                contract_of(step)
+                    .map(|contract| strings(contract, "require"))
+                    .unwrap_or_default()
+            })
+            .collect();
+        let forbidden: BTreeSet<String> = chain
+            .iter()
+            .flat_map(|step| {
+                contract_of(step)
+                    .map(|contract| strings(contract, "forbid"))
+                    .unwrap_or_default()
+            })
+            .collect();
+
+        for (facet, condition) in conditional_requirements(contract) {
+            let at = format!("kinds.{kind}.facets.require_when.{facet}");
+            if condition.is_empty() {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "requires `{facet}` under no condition at all. `facets.require` is \
+                         how a kind requires a facet on every document"
+                    ),
+                ));
+            }
+            let outright = declared
+                .get(facet.as_str())
+                .is_some_and(|body| text(body, "required") == Some("true"));
+            if outright || required.contains(&facet) {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "requires `{facet}` under a condition, and this kind, a kind above \
+                         it or the facet itself already requires it on every document. A \
+                         condition there takes the requirement away wherever it misses"
+                    ),
+                ));
+            }
+            if forbidden.contains(&facet) {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "requires `{facet}` under a condition, and this kind or one above \
+                         it forbids the same facet"
+                    ),
+                ));
+            }
+            for step in chain.iter().skip(1) {
+                let names_it = contract_of(step).is_some_and(|above| {
+                    conditional_requirements(above)
+                        .iter()
+                        .any(|(name, _)| *name == facet)
+                });
+                if names_it {
+                    out.push(refusal(
+                        RULE,
+                        &at,
+                        format!(
+                            "requires `{facet}` under a condition, and `{step}` above it \
+                             names the same facet under one. One kind in a chain states \
+                             when a facet is owed"
+                        ),
+                    ));
+                }
+            }
+            for (named, value) in &condition {
+                if *named == facet {
+                    out.push(refusal(
+                        RULE,
+                        &at,
+                        format!(
+                            "requires `{facet}` while `{facet}` itself is `{value}`, a \
+                             condition no document that lacks the facet can meet"
+                        ),
+                    ));
+                    continue;
+                }
+                let Some(body) = declared.get(named.as_str()) else {
+                    continue; // referential integrity reported it
+                };
+                let values = value_set(body);
+                if !values.is_empty() && !values.contains(value) {
+                    out.push(refusal(
+                        RULE,
+                        &at,
+                        format!(
+                            "is owed while `{named}` is `{value}`, which is not one of its \
+                             values"
+                        ),
+                    ));
+                }
+            }
+        }
+    }
 }
 
 /// A narrowing names an enumerated facet the kind carries, names only values
@@ -2486,9 +2637,30 @@ fn id_of(expectation: &Mapping) -> String {
 
 /// The `when` condition of an expectation, as facet and value pairs.
 fn conditions(expectation: &Mapping) -> Vec<(String, String)> {
-    let Some(when) = block(expectation, "when") else {
+    block(expectation, "when")
+        .map(condition_pairs)
+        .unwrap_or_default()
+}
+
+/// `facets.require_when` on one kind, as declared: each facet the kind owes
+/// under a condition, and the condition as facet and value pairs. A member
+/// whose value is not a mapping is dropped, because structural conformance
+/// refuses it at the source.
+fn conditional_requirements(contract: &Mapping) -> Vec<(String, Vec<(String, String)>)> {
+    let Some(owed) = block(contract, "require_when") else {
         return Vec::new();
     };
+    owed.iter()
+        .filter_map(|entry| {
+            let condition = entry.value.value.as_map()?;
+            Some((entry.key.value.clone(), condition_pairs(condition)))
+        })
+        .collect()
+}
+
+/// A `{facet: value}` condition, the shape an expectation's `when` and a
+/// kind's `facets.require_when` share, as facet and value pairs.
+fn condition_pairs(when: &Mapping) -> Vec<(String, String)> {
     when.iter()
         .filter_map(|entry| {
             entry

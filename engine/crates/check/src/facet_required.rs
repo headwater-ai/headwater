@@ -40,6 +40,16 @@
 //! matter without the body. The required set is computed once per kind when the
 //! check is built, which is the generation step reading the taxonomy, and the
 //! evaluation step then reads one document.
+//!
+//! # A facet owed while another facet holds a value
+//!
+//! A kind's `facets.require_when` names a facet a document owes only while
+//! every pair of a condition holds on its own front matter (#2161). The
+//! condition reads as an expectation's `when` reads: each named facet must
+//! carry the named value, and an absent facet does not hold. So the one
+//! document input this rule reads is still the front matter it already read,
+//! and the set is still computed once per kind, with each facet's condition
+//! beside it ([`crate::shape::Shape::requirement_condition`]).
 
 use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
@@ -48,12 +58,16 @@ use crate::shape::Shape;
 
 pub const RULE: &str = "facet.required.missing";
 
+/// One facet a kind owes, and the condition it is owed under. An empty
+/// condition is owed by every document of the kind.
+type Owed = (String, Vec<(String, String)>);
+
 /// The check, generated from the facet and kind declarations.
 pub struct Required {
     /// Each kind, and every facet a document of it owes. Computed once, because
     /// the generation step reads the taxonomy and the evaluation step reads one
     /// document.
-    owed: Vec<(String, Vec<String>)>,
+    owed: Vec<(String, Vec<Owed>)>,
 }
 
 impl Required {
@@ -63,13 +77,26 @@ impl Required {
             owed: shape
                 .kinds
                 .iter()
-                .map(|kind| (kind.name.clone(), shape.required_facets(&kind.name)))
+                .map(|kind| {
+                    let facets = shape
+                        .required_facets(&kind.name)
+                        .into_iter()
+                        .map(|facet| {
+                            let condition = shape
+                                .requirement_condition(&kind.name, &facet)
+                                .map(<[_]>::to_vec)
+                                .unwrap_or_default();
+                            (facet, condition)
+                        })
+                        .collect::<Vec<_>>();
+                    (kind.name.clone(), facets)
+                })
                 .filter(|(_, facets)| !facets.is_empty())
                 .collect(),
         }
     }
 
-    fn owed_by(&self, kind: &str) -> &[String] {
+    fn owed_by(&self, kind: &str) -> &[Owed] {
         self.owed
             .iter()
             .find(|(known, _)| known == kind)
@@ -80,12 +107,15 @@ impl Required {
 
 impl DocumentCheck for Required {
     const RULE: &'static str = self::RULE;
-    /// The first edition of this rule. Raise it when what the rule decides
+    /// The edition of this rule. Raise it when what the rule decides
     /// changes, because that is what invalidates the cached verdicts of the
     /// edition before it ([`crate::cache`]).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    ///
+    /// Edition 2 reads `facets.require_when`: a facet owed under a condition
+    /// is reported only where the condition holds (#2161).
+    const VERSION: u32 = 2;
     /// A required facet becomes a member of the `required` array of the kind
     /// that owes it, and a validator reports one error for each member that a
     /// document does not state. That is the same document and the same facet,
@@ -105,6 +135,15 @@ impl DocumentCheck for Required {
         let findings = self
             .owed_by(kind)
             .iter()
+            .filter(|(_, condition)| {
+                condition.iter().all(|(facet, value)| {
+                    view.facets()
+                        .get(facet)
+                        .and_then(|node| node.value.as_scalar())
+                        .is_some_and(|scalar| &scalar.text == value)
+                })
+            })
+            .map(|(facet, _)| facet)
             .filter(|facet| view.facets().entry(facet).is_none())
             .map(|facet| Finding {
                 rule: self::RULE,

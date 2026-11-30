@@ -13,16 +13,22 @@
 #
 # `ledger` stands outside the chain and requires `waiting_on` outright, so a
 # reading that drops the facet from every requirement once any kind conditions
-# it misses `ledgers/open-missing.md`.
+# it misses `ledgers/paid-missing.md`.
 
 facets:
   status:
     required: true
     values: [current, discharged]
     volatility: mutable
+    guidance:
+      current: the debt is still owed
+      discharged: the debt is paid
   waiting_on:
     values: [build, ruling]
     volatility: mutable
+    guidance:
+      build: a change to the tree pays it
+      ruling: a person's decision pays it
   summary:
     role: scent
     required: true

@@ -114,12 +114,17 @@ meta_schema: headwater/taxonomy
 # form it writes (#1471). It is a minor, because a source that wrote none
 # declares none, and the rule reads the 24 built-in words it read before.
 #
+# 0.14.0 adds `facet_contract.require_when`, the facets a kind owes only while
+# another facet holds a named value (#2161). It is a minor, because a source
+# that wrote none declares none, and every requirement it wrote stays
+# unconditional. HW-DR-0119 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.13.0
+version: 0.14.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -489,6 +494,12 @@ definitions:
       # it in the chain (HW-DR-0066). `forbid` takes the facet away and this
       # takes values away, so a facet may not appear under both.
       values: {map: {seq: {scalar: string}}}
+      # Optional. One key per facet this kind owes only while a condition
+      # holds, and the condition: a map from a facet to the one value it must
+      # carry, read as an expectation's `when` is read (HW-DR-0119). A facet
+      # named here may not also stand under `require` or `forbid` in the
+      # chain, and only one kind in a chain may name it.
+      require_when: {map: {map: {scalar: string}}}
 
   section_contract:
     members:
