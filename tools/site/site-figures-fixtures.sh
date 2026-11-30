@@ -46,6 +46,43 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 pages="site/index.html site/install/index.html site/proof/index.html"
 
+# apt_floor PAGE — the oldest Debian and the oldest Ubuntu the install page
+# names for the APT lines, one per line, as `debian:N` and `ubuntu:X.Y`.
+# Nothing when the sentence is gone. The grammar is `readme_apt_floor` of
+# `tools/repo/readme-fixtures.sh`, with the page's wording.
+apt_floor() {
+    sed -n 's/.*These lines run on Debian \([0-9][0-9]*\) or later and Ubuntu \([0-9][0-9]*\.[0-9][0-9]*\) or later.*/debian:\1\
+ubuntu:\2/p' "$1" 2>/dev/null | head -n 2
+}
+
+# matrix_images WORKFLOW — every image of a flow-style `image: [...]` matrix
+# line, one per line, without quotes. The grammar is `readme_apt_images` of
+# `tools/repo/readme-fixtures.sh`.
+matrix_images() {
+    sed -n 's/^[ \t]*image:[ \t]*\[\(.*\)\][ \t]*$/\1/p' "$1" 2>/dev/null |
+        tr ',' '\n' | tr -d "\"' \t" | sed '/^$/d'
+}
+
+# debian_codename N — the codename of Debian release N, or nothing.
+debian_codename() {
+    case "$1" in
+    10) echo buster ;;
+    11) echo bullseye ;;
+    12) echo bookworm ;;
+    13) echo trixie ;;
+    esac
+}
+
+# runner_glibc RUNNER — the glibc of a GitHub-hosted runner image, or nothing
+# for one this table does not know. Ubuntu 22.04 ships glibc 2.35 and Ubuntu
+# 24.04 ships glibc 2.39.
+runner_glibc() {
+    case "$1" in
+    ubuntu-22.04) echo 2.35 ;;
+    ubuntu-24.04) echo 2.39 ;;
+    esac
+}
+
 # audit ROOT — prints one finding per figure that disagrees with its source,
 # and one when a source or the population is missing. Prints nothing when
 # every figure agrees.
@@ -93,6 +130,56 @@ audit() {
             echo "the pages name \"$words\", and .github/workflows/release.yml builds no $target"
         fi
     done
+
+    install="$1/site/install/index.html"
+    release="$1/.github/workflows/release.yml"
+
+    # The APT floor, against the matrix that runs the APT lines.
+    floor=$(apt_floor "$install")
+    if [ -z "$floor" ]; then
+        echo "site/install/index.html names no Debian and Ubuntu floor for the APT lines, so nothing was held"
+    fi
+    images=$(matrix_images "$1/.github/workflows/readme-apt.yml")
+    if [ -z "$images" ]; then
+        echo ".github/workflows/readme-apt.yml names no image in a matrix"
+    fi
+    for img in $floor; do
+        if ! printf '%s\n' "$images" | grep -qxF "$img"; then
+            case "$img" in
+            debian:*) echo "site/install/index.html states Debian ${img#debian:} or later, and $img is not an image of .github/workflows/readme-apt.yml" ;;
+            *) echo "$img is the floor site/install/index.html states, and not an image of .github/workflows/readme-apt.yml" ;;
+            esac
+        fi
+    done
+
+    # Debian N for the .deb file route, against the smoke-apt matrix.
+    deb=$(sed -n 's/.*On Debian \([0-9][0-9]*\) the lines above.*/\1/p' "$install" 2>/dev/null | head -n 1)
+    if [ -z "$deb" ]; then
+        echo "site/install/index.html names no Debian release for the .deb file route, so nothing was held"
+    else
+        smoke=$(matrix_images "$release")
+        code=$(debian_codename "$deb")
+        if ! printf '%s\n' "$smoke" | grep -qxF "debian:$deb" &&
+            { [ -z "$code" ] || ! printf '%s\n' "$smoke" | grep -qxF "debian:$code"; }; then
+            echo "site/install/index.html names Debian $deb, and the smoke-apt matrix of .github/workflows/release.yml runs neither debian:$deb nor debian:${code:-<codename>}"
+        fi
+    fi
+
+    # The glibc floor of the gnu archive, against the runner that builds it.
+    glibc=$(grep -oE 'needs glibc [0-9]+\.[0-9]+ or later' "$install" 2>/dev/null | head -n 1 | sed 's/needs glibc \([0-9.]*\) or later/\1/')
+    runner=$(sed -n '/target: x86_64-unknown-linux-gnu$/{n;s/^[ \t]*runner:[ \t]*\([^ \t]*\).*/\1/p;}' "$release" 2>/dev/null | head -n 1)
+    if [ -z "$glibc" ]; then
+        echo "site/install/index.html states no glibc floor for the gnu archive, so nothing was held"
+    elif [ -z "$runner" ]; then
+        echo ".github/workflows/release.yml has no runner for x86_64-unknown-linux-gnu, so glibc $glibc is held by nothing"
+    else
+        has=$(runner_glibc "$runner")
+        if [ -z "$has" ]; then
+            echo "site/install/index.html states glibc $glibc, and the gnu archive is built on $runner, whose glibc this file does not know"
+        elif [ "$has" != "$glibc" ]; then
+            echo "site/install/index.html states glibc $glibc, and the gnu archive is built on $runner, which has glibc $has"
+        fi
+    fi
 }
 
 scratch=$(mktemp -d) || exit 1
