@@ -197,6 +197,8 @@ anchors
     cited by HW-DR-0028
   code_path `.headwater/overlay.yml` via source-tree
     cited by HW-DR-0104
+  code_path `.headwater/overlay.yml` via source-tree
+    cited by HW-DR-0119
   code_path `.headwater/packages/headwater-standard, taxonomy-source/headwater-standard` via source-tree
     cited by HW-SPEC-distribution-and-federation
   code_path `.headwater/packages/headwater-standard/taxonomy.yml` via source-tree
@@ -230,6 +232,9 @@ anchors
     inside `docs/taxonomies/*/bundle.yml`, which this corpus declares is not corpus content
   code_path `docs/taxonomies/decision-record/bundle.yml` via source-tree
     cited by HW-DR-0030
+    inside `docs/taxonomies/*/bundle.yml`, which this corpus declares is not corpus content
+  code_path `docs/taxonomies/decision-record/bundle.yml` via source-tree
+    cited by HW-DR-0119
     inside `docs/taxonomies/*/bundle.yml`, which this corpus declares is not corpus content
   code_path `engine/Cargo.lock` via source-tree
     cited by HW-REQ-0001
@@ -279,6 +284,8 @@ anchors
     cited by HW-OBL-0170
   code_path `engine/crates/check/src/facet_blank.rs` via source-tree
     cited by HW-OBL-0171
+  code_path `engine/crates/check/src/facet_required.rs` via source-tree
+    cited by HW-DR-0119
   code_path `engine/crates/check/src/facet_type.rs` via source-tree
     cited by HW-DR-0116
   code_path `engine/crates/check/src/facet_value.rs` via source-tree

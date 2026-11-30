@@ -21,8 +21,8 @@
       ],
       "taxonomy": {
         "package": "headwater/standard",
-        "version": "5.2.0",
-        "lock": "sha256:e4d0428a169d445cad3ae11646b1d20686eddc1e2e32f60169643f0b20d5e282"
+        "version": "5.3.0",
+        "lock": "sha256:f9af448972931698abff0d8f212bea39aa29e642bfe086e1377e4725e71c689d"
       },
       "entry_points": [
         {

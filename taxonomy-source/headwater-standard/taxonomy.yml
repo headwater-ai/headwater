@@ -149,6 +149,15 @@ taxonomy: headwater/standard
 # on load where they differ, and it names both files and both numbers. A bump
 # moves both or neither. `package.yml` states why the value is declared twice.
 #
+# 5.3.0 changes one bundle and nothing in this file but the version. The
+# decision-record bundle moves `waiting_on` on `obligation_record` from
+# `facets.require` to `facets.require_when: {waiting_on: {status: current}}`,
+# so a discharged record may omit the facet and an open one still owes it
+# (HW-DR-0119, #2161). `facets.require_when` is a member that engines before
+# 0.8.5 do not read, so `requires_engine` in `package.yml` rises to `>=0.8.5`.
+# The requirement only narrows, so it is a minor. Migration: none. Every
+# record that passed under 5.2.0 passes under this one.
+#
 # 5.2.0 adds one control, `CT-COV-5`, and no obligation. It names the rule
 # `generated.marker.unclaimed`: a file that carries the generated-file marker
 # at a path that no projection declaration of the taxonomy can write is an
@@ -481,7 +490,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.2.0
+version: 5.3.0
 
 purposes:
   rationale:

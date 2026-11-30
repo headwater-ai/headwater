@@ -1169,8 +1169,12 @@ add:
     lifecycle: obligation
     language: ste_house
     identifier: {scheme: obligation_record_id}
+    # `waiting_on` is owed while the record is open, as on
+    # `obligation_record` (HW-DR-0119).
     facets:
-      require: [title, waiting_on]
+      require: [title]
+      require_when:
+        waiting_on: {status: current}
     sections: {require: [Context, Obligation, Discharge]}
 
   shelves.process_specs:

@@ -188,6 +188,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0029](../decisions/0029-q29-whether-a-corpus-root-may-contain-code-and-what-an-interface-contract-may-reach.md) — The corpus root stays `docs`, because a path is corpus content only where a file with no front matter is a defect, and 185 of the 186 Markdown files under `engine/` exist to be defective. An interface contract lives inside the root and reaches a crate by a `governs` edge that binds on existence alone.
 
+## 119 — A kind requires a facet while another facet holds a named value
+
+[HW-DR-0119](../decisions/0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md) — A kind names a facet it owes only while another facet holds one value, under `facets.require_when`. An obligation record owes `waiting_on` while it is `current` and not after it is `discharged`. (asserted, and no human has accepted it)
+
 ## 30 — Whether what an obligation waits on is a state or a property, and how many values it takes
 
 [HW-DR-0030](../decisions/0030-q30-whether-what-an-obligation-waits-on-is-a-state-or-a-property-and-how-many-values-it-takes.md) — What an obligation waits on is a state and not a property, and the closed set holds four values. A required `waiting_on` facet on `obligation_record` takes `ruling`, `build`, `measurement` or `adopter`, and the decision-record bundle declares it.

@@ -375,6 +375,12 @@ pub struct Kind {
     /// `facets.require`, as this kind declares it and without its ancestors.
     /// [`Shape::required_facets`] is the inherited set.
     pub require: Vec<String>,
+    /// `facets.require_when`, as this kind declares it and without its
+    /// ancestors: one entry per facet this kind owes only while a condition
+    /// holds, in declaration order, with the condition as `(facet, value)`
+    /// pairs. [`Shape::requirement_condition`] is the inherited answer, and
+    /// [`Shape::required_facets`] still lists the facet.
+    pub require_when: Vec<(String, Vec<(String, String)>)>,
     pub forbid: Vec<String>,
     /// `facets.values`, as this kind declares it: one entry per enumerated
     /// facet this kind narrows, in declaration order, and the values of that
@@ -874,8 +880,44 @@ impl Shape {
             for name in &step.require {
                 owe(name, &mut required);
             }
+            for (name, _) in &step.require_when {
+                owe(name, &mut required);
+            }
         }
         required
+    }
+
+    /// The condition under which a document of this kind owes `facet`, or
+    /// `None` when it owes the facet unconditionally or not at all.
+    ///
+    /// [`Shape::required_facets`] lists a conditionally owed facet, so that
+    /// `headwater new`, `explain` and every other reader of the contract still
+    /// name it. This is the one answer that says when the facet is owed, and
+    /// `facet.required.missing` is the rule that reads it. A facet that
+    /// declares `required: true`, or that any kind in the chain names under
+    /// `facets.require`, is owed whatever the condition says, because a child
+    /// that requires outright what a parent requires conditionally only
+    /// strengthens the contract. Otherwise the nearest kind in the chain that
+    /// names the facet under `facets.require_when` gives the condition, and
+    /// `taxonomy validate` refuses a chain in which two kinds name it.
+    pub fn requirement_condition(&self, kind: &str, facet: &str) -> Option<&[(String, String)]> {
+        let ancestry = self.ancestry(kind);
+        let outright = self
+            .facets
+            .iter()
+            .any(|declared| declared.required && declared.name == facet)
+            || ancestry
+                .iter()
+                .any(|step| step.require.iter().any(|name| name == facet));
+        if outright {
+            return None;
+        }
+        ancestry.into_iter().find_map(|step| {
+            step.require_when
+                .iter()
+                .find(|(name, _)| name == facet)
+                .map(|(_, condition)| condition.as_slice())
+        })
     }
 }
 
@@ -947,6 +989,7 @@ fn read_kind(name: &str, value: &Value, span: Span) -> Result<Kind, DeclarationE
         require: facets
             .map(|map| sequence(map, "require"))
             .unwrap_or_default(),
+        require_when: facets.map(conditional_requirements).unwrap_or_default(),
         forbid: facets
             .map(|map| sequence(map, "forbid"))
             .unwrap_or_default(),
@@ -1110,6 +1153,33 @@ fn sequence(map: &Mapping, key: &str) -> Vec<String> {
 /// guessed at, on the same terms as every other reader in this file: the
 /// meta-schema owns the shape of a declaration, and a narrowing this engine
 /// cannot read is a shape defect that `taxonomy validate` reports once.
+/// `facets.require_when` of one kind, as declared. A member whose value is
+/// not a mapping of scalars is dropped rather than guessed at, because the
+/// meta-schema owns the shape and `taxonomy validate` reports it.
+fn conditional_requirements(facets: &Mapping) -> Vec<(String, Vec<(String, String)>)> {
+    let Some(owed) = facets
+        .get("require_when")
+        .and_then(|node| node.value.as_map())
+    else {
+        return Vec::new();
+    };
+    owed.iter()
+        .filter_map(|entry| {
+            let condition = entry.value.value.as_map()?;
+            Some((
+                entry.key.value.clone(),
+                condition
+                    .iter()
+                    .filter_map(|pair| {
+                        let value = pair.value.value.as_scalar()?;
+                        Some((pair.key.value.clone(), value.text.clone()))
+                    })
+                    .collect(),
+            ))
+        })
+        .collect()
+}
+
 fn narrowings(facets: &Mapping) -> Vec<(String, Vec<String>)> {
     let Some(values) = facets.get("values").and_then(|node| node.value.as_map()) else {
         return Vec::new();
