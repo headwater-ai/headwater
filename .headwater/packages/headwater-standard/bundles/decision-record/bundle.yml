@@ -66,11 +66,14 @@ add:
   # appear in an identifier pattern, a shelf path or a shelf layout. The
   # `obligations` layout `{seq:04d}-{slug}.md` reads neither.
   #
-  # On a record at `status: discharged` the value reads as what discharged it.
-  # A record leaves the queue by `status` and never by this facet, so there is
-  # no fifth value. That a facet applies to one value of another facet is
-  # HW-OBL-0123, and this is a third instance of it rather than a reason to
-  # invent a value.
+  # A record owes this facet only while it stands at `status: current`
+  # (HW-DR-0119). `kinds.obligation_record` below states that condition under
+  # `facets.require_when`. A record at `status: discharged` may omit the
+  # facet, because it waits on nothing. A value that a discharged record keeps
+  # reads as the wait it closed on. A record leaves the queue by `status` and
+  # never by this facet, so there is no fifth value. That a facet applies to
+  # one value of another facet is HW-OBL-0123, and this is an instance of it
+  # rather than a reason to invent a value.
   facets.waiting_on:
     type: string
     values: [ruling, build, measurement, adopter]
@@ -104,7 +107,12 @@ add:
     voice: declarative
     lifecycle: obligation
     facets:
-      require: [title, waiting_on]
+      require: [title]
+      # Owed while the record is open, and not after it is discharged
+      # (HW-DR-0119). `headwater new` still asks for it, because a new record
+      # is open.
+      require_when:
+        waiting_on: {status: current}
     sections: {require: [Context, Obligation, Discharge]}
 
   # --- relations ------------------------------------------------------------

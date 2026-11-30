@@ -796,7 +796,7 @@ read set
   barrier lifecycle.deletion.not_permitted
   barrier relation.scope.ungoverned
   windowed relation.participation.overdue
-  version facet.required.missing 1
+  version facet.required.missing 2
   version facet.value.not_permitted 3
   version facet.value.blank 1
   version facet.value.not_of_type 1

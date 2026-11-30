@@ -1,12 +1,12 @@
-headwater/standard 5.2.0
-sha256:e4d0428a169d445cad3ae11646b1d20686eddc1e2e32f60169643f0b20d5e282
+headwater/standard 5.3.0
+sha256:f9af448972931698abff0d8f212bea39aa29e642bfe086e1377e4725e71c689d
 
 sources
-  sha256:f526936c6dd62ef95e4557647cc5d2248481301e9c2b507e0d4a7cfed3d72e88 .headwater/packages/headwater-standard/taxonomy.yml
+  sha256:f888b284f425f38cb81a2413e13bf9fd2bc7f8d02f17a15945cd85b5e4f12dc7 .headwater/packages/headwater-standard/taxonomy.yml
   sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7 .headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml
-  sha256:871883519c64a2c5c605035ea9e50d1308b482351180df420ba2e12bea839961 .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
+  sha256:693a9e30b9052db928c4dfd46220827b8925da7b4dfbccd4a2cb5a9ad5eec997 .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
   sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0 .headwater/packages/headwater-standard/bundles/design-spec/bundle.yml
   sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9 .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
-  sha256:cd26049df2e71fa825215160524488e5b91f0e06b3f54a111dcbeee25dc7a6bf .headwater/overlay.yml
+  sha256:4765554004cc9b0e9fe08650071491479da25f92d5636ec076b57797cd0f4a46 .headwater/overlay.yml
 
-2532 lines of canonical taxonomy
+2536 lines of canonical taxonomy

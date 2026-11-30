@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.2.0
+version: 5.3.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -642,7 +642,9 @@ kinds:
     facets:
       require:
         - title
-        - waiting_on
+      require_when:
+        waiting_on:
+          status: current
     identifier:
       scheme: obligation_record_id
     is_a: governed_document
@@ -785,7 +787,9 @@ kinds:
     facets:
       require:
         - title
-        - waiting_on
+      require_when:
+        waiting_on:
+          status: current
     identifier:
       scheme: obligation_record_id
     is_a: governed_document
