@@ -2530,14 +2530,10 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             pending.push((report.wrote.len(), path, &output.bytes));
         }
         // The digest of the plan's bytes, which `put` writes verbatim, so it
-        // is the digest of the file once the write lands. A write that is
-        // withheld or fails takes it away below.
-        let digest = (mode == Mode::Publish
-            && matches!(
-                verdict,
-                Verdict::Written | Verdict::Rewritten | Verdict::Unchanged
-            ))
-        .then(|| headwater_hash::digest(output.bytes.as_bytes()));
+        // is the digest of the file once the write lands. A verdict that
+        // leaves no such file takes it away below, once every write settled.
+        let digest =
+            (mode == Mode::Publish).then(|| headwater_hash::digest(output.bytes.as_bytes()));
         report.wrote.push(Wrote {
             path: output.path.clone(),
             kind: output.kind,
@@ -2583,8 +2579,9 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             false => put(&path, bytes, verdict.clone()),
         };
     }
-    // A digest names a file that holds the plan's bytes, and a write that was
-    // withheld or failed left no such file.
+    // A digest names a file that holds the plan's bytes. An occupied path
+    // holds authored bytes, and a write that was withheld or failed left no
+    // such file.
     for wrote in &mut report.wrote {
         if !matches!(
             wrote.verdict,
