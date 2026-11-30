@@ -18,7 +18,7 @@ provenance:
 
 ## Obligation
 
-**The oracle suite leaves its scratch directory behind.** `tools/probe/oracle-fixtures.sh` makes one directory with `mktemp -d "${TMPDIR:-/tmp}/oracle-fixtures.XXXXXX"` and sets no `trap`. Each case copies the base tree into it. When its caller dies, a directory of 3 to 5 GB stays in `/tmp`. On 2026-11-22 such directories filled the user quota of the 16G `/tmp` tmpfs, and `rustc` and every Bash result of a builder failed with `EDQUOT`. On 2026-11-24 the suite failed 48 of 198 cases on the same quota while other builds ran, and all 198 held with `TMPDIR` on `/home/james/projects`.
+**The oracle suite leaves its scratch directory behind.** Until #2164, `tools/probe/oracle-fixtures.sh` made one directory with `mktemp -d "${TMPDIR:-/tmp}/oracle-fixtures.XXXXXX"` and set no `trap`. Each case copied the base tree into it. When its caller died, a directory of 3 to 5 GB stayed in `/tmp`. On 2026-11-22 such directories filled the user quota of the 16G `/tmp` tmpfs, and `rustc` and every Bash result of a builder failed with `EDQUOT`. On 2026-11-24 the suite failed 48 of 198 cases on the same quota while other builds ran, and all 198 held with `TMPDIR` on `/home/james/projects`.
 
 **No one TMPDIR holds both probe suites.** With `TMPDIR` on `/mnt/build`, three confinement cases of `tools/probe/probe-record-fixtures.sh` fail, because they expect the workspace under `/tmp`. With `TMPDIR` on `/tmp`, the oracle suite fails on the quota when builds run in parallel. So a builder on a busy host has no `TMPDIR` on which `tools/run/pre-pr.sh` passes, and can only run it again when `/tmp` has room. `pre-pr.sh` reports the quota failure as a fixture failure and not as a full disk.
 
