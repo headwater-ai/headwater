@@ -88,6 +88,11 @@ fresh() {
         while IFS= read -r made; do
             grep -qxF -- "$made" "$work/kept" 2> /dev/null || rm -rf "${work:?}/$made"
         done < "$work/made"
+        # Two kept trees at most stand beside the new one. A third is a
+        # keep with no retire, or a removal that did not run, and the last
+        # case of the run fails on it.
+        standing=$(sort -u "$work/made" | while IFS= read -r made; do [ ! -d "$work/$made" ] || echo "$made"; done)
+        [ "$(printf '%s' "$standing" | grep -c .)" -le 2 ] || printf '%s: %s\n' "$1" "$(echo $standing)" >> "$work/crowded"
     fi
     rm -rf "${work:?}/$1"
     printf '%s\n' "$1" >> "$work/made"
@@ -826,6 +831,16 @@ printf '%s\n' 'echo "the check broke"' 'exit 3' > "$held/tools/x/broken"
 expect 2 "held-check refuses a check that exits neither 0 nor 1" "$held" held-check.sh tools/x/broken tools/x/target.sh
 printf '%s\n' 'exit 1' > "$held/tools/x/silent"
 expect 1 "held-check fails a check that fails and prints nothing" "$held" held-check.sh tools/x/silent tools/x/target.sh
+
+# --- the scratch directory itself (#2164) ---------------------------------
+
+cases=$((cases + 1))
+if [ -s "$work/crowded" ]; then
+    echo "FAIL a case tree was made beside more than two others, so the run holds more than the base and three trees: $(sed -n '1p' "$work/crowded")"
+    failures=$((failures + 1))
+else
+    echo "ok   no case tree was made beside more than two others"
+fi
 
 if [ "$failures" -ne 0 ]; then
     echo "oracle-fixtures: $failures of $cases cases failed."
