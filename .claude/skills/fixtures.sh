@@ -74,8 +74,13 @@ spans() {
 # Every rule name a file cites, one per line. A rule name is a whole code span
 # that is a dotted lower-case token, with no slash, no space and no file
 # extension. Everything else in a code span is something else.
+#
+# It reads the spans a line at a time, so a span reaches the filter whole. An
+# unquoted $(spans ...) splits `git config user.name` into three words, and the
+# last of them passes as a rule (#2160). The loop runs in a subshell at the end
+# of the pipe, so it only prints: a caller that counts reads what it prints.
 rule_names_in() {
-    for span in $(spans "$1"); do
+    spans "$1" | while IFS= read -r span; do
         case $span in
             */*|*' '*|*:*) continue ;;
             *.md|*.yml|*.json|*.lock|*.sh|*.rs|*.toml|*.txt|*.py) continue ;;
