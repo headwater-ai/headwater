@@ -4,7 +4,7 @@ status: current
 status_since: 2026-08-14
 waiting_on: ruling
 summary: "Two rules of the language meet on a facet whose value is the author's judgment, and a sentinel is what the corpus wrote instead."
-last_verified: 2026-09-16
+last_verified: 2026-11-30
 title: "A facet that applies to one value of another facet has nowhere to say so"
 provenance:
   warrant: asserted
@@ -15,6 +15,7 @@ provenance:
 relations:
   traces_to:
     - HW-SPEC-taxonomy-model
+    - HW-DR-0030
 ---
 
 # A facet that applies to one value of another facet has nowhere to say so
@@ -64,3 +65,11 @@ It is not free, and the price is what keeps this record open. A facet is what a 
 **What #809 did instead was to compute the fact rather than declare it.** `headwater derived` reads the shape from the structure of the artifact and from the rule of the producer that writes it. That works here because a shape is observable. It answers nothing for a fact that only an author knows, which is the gap the rest of this record holds open.
 
 **This does not discharge the record. It raises the count.** Three conditional or path-scoped declarations now exist in one repository, and each one was answered by a different mechanism outside the facet layer.
+
+## A fourth instance, and the first the language now carries
+
+**`waiting_on` on a discharged obligation record is the fourth instance.** [HW-DR-0030](../decisions/0030-q30-whether-what-an-obligation-waits-on-is-a-state-or-a-property-and-how-many-values-it-takes.md) required the facet on every record, so 86 of 273 records at `status: discharged` carried a value that only a YAML comment explained ([#2161](https://github.com/headwater-ai/headwater/issues/2161)). The facet applies to one value of `status`, which is this record's shape exactly.
+
+**This instance closed through the first candidate above.** [HW-DR-0119](../decisions/0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md) adds `facets.require_when` to a kind's facet contract, and `facet.required.missing` reads it. `obligation_record` and `process_obligation` now owe `waiting_on` while `status` is `current`. The member sits on the kind and not on the facet, so two kinds can state different conditions for one facet.
+
+**This does not discharge the record.** The `oracle` sentinel on a probe and the `round` sentinel on a probe transcript still stand. The path-scoped fact of #809 has no facet to hold at all. Moving either sentinel to `require_when` is separate work. It costs a requirement that the probe harness enforces today, and it would let a check read the pairing.
