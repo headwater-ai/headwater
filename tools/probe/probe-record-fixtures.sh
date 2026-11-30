@@ -4762,5 +4762,17 @@ else
     pass "the driver does not read the log from disk"
 fi
 
+# The driver keeps the stream of each session under `TMPDIR`, so a run whose
+# driver wrote nothing under `$outer/tmp` wrote it under the caller's
+# `TMPDIR`, where no trap of this suite removes it (#2164).
+if [ -x "$engine" ] && [ -f "$root/.headwater/taxonomy.lock" ]; then
+    if [ -n "$(ls -A "$outer/tmp" 2>/dev/null)" ]; then
+        pass "the driver's scratch went under the suite's own directory, which the trap removes"
+    else
+        fail "the driver's scratch went under the suite's own directory, which the trap removes" \
+            "\`$outer/tmp\` is empty, so the driver wrote under the caller's TMPDIR"
+    fi
+fi
+
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" = 0 ]
