@@ -90,6 +90,12 @@ HW_ORACLE_ENGINE=$engine
 export HW_ORACLE_ENGINE
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/probe-oracle-fixtures.XXXXXX") || exit 1
+# The scratch tree goes on every exit: a pass, a failure, a refusal and an
+# interrupt. Under dash an EXIT trap does not run on a signal by itself, so
+# INT and TERM exit, and the exit runs it (#2164).
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 source_tree=$work/source
 sealed=$work/sealed
 grading=$work/grading
@@ -124,13 +130,11 @@ cp -a "$source_tree" "$sealed"
 sh "$checkout/tools/probe/seal.sh" "$sealed" $(cat "$work/current") > "$work/seal.out" 2> "$work/seal.err" || {
     echo "probe-oracle-fixtures: the seal refused, exit $?:" >&2
     sed -n '1,10p' "$work/seal.err" >&2
-    rm -rf "$work"
     exit 1
 }
 sh "$checkout/tools/probe/grading-tree.sh" "$sealed" "$source_tree" "$grading" > "$work/grading.out" 2> "$work/grading.err" || {
     echo "probe-oracle-fixtures: the grading tree could not be built:" >&2
     sed -n '1,10p' "$work/grading.err" >&2
-    rm -rf "$work"
     exit 1
 }
 
@@ -148,7 +152,6 @@ echo "the grading tree: \`headwater check --strict\` exits $strict"
 
 "$engine" probe plan --root "$grading" --oracles > "$work/oracles" 2> "$work/oracles.err" || {
     echo "probe-oracle-fixtures: the engine refused the sealed tree's oracles." >&2
-    rm -rf "$work"
     exit 1
 }
 
@@ -284,7 +287,6 @@ while IFS="$(printf '\t')" read -r id oracle; do
     unset -f reference wrong 2> /dev/null
 done < "$work/graded"
 
-rm -rf "$work"
 if [ "$failures" -ne 0 ]; then
     echo "probe-oracle-fixtures: $failures failed, of the $cases cases run and the probes refused before a case."
     exit 1
