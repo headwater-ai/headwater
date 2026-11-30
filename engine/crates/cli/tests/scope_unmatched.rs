@@ -17,6 +17,10 @@
 //! binary, because the claim is about an exit status and a report, and both
 //! are the caller's.
 //!
+//! The target also holds the outside-root half of the same skip (#2117):
+//! where no tree stands beside the taxonomy, `language.outside_root.refused`
+//! reports no listed path that matches no file, on the test this rule takes.
+//!
 //! # The root each case runs over
 //!
 //! This repository's vendored package, its overlay and its consumer
@@ -93,8 +97,10 @@ impl Root {
     }
 
     /// The four files `ste_house` lists outside the corpus root
-    /// (HW-DR-0084). `check` names a pattern there that matches no file, on
-    /// its own rule, so each gets a stub that obeys the regime. Each is a file
+    /// (HW-DR-0084). Where a tree stands beside the taxonomy, `check` names a
+    /// pattern there that matches no file, on its own rule, so each gets a
+    /// stub that obeys the regime. Where no tree stands, the rule is silent on
+    /// such a pattern (#2117), so the no-tree cases need no stub. Each is a file
     /// at the top or under a dot-directory, so none of them is a tree.
     fn with_outside_root_stubs(self) -> Root {
         for entry in [
@@ -251,13 +257,12 @@ fn check_strict_refuses_a_governed_scope_pattern_whose_literal_root_is_missing()
 /// prints the notice `taxonomy validate` prints. The text report folds a line
 /// at its width, so the case reads the report with whitespace folded.
 ///
-/// The root keeps the four files the house regime lists outside the corpus
-/// root. Each is a file at the top or under `.github/`, so none of them is a
-/// tree, and without them `language.outside_root.refused` fails the run for a
-/// reason this case is not about.
+/// The root has none of the four files the house regime lists outside the
+/// corpus root, and `language.outside_root.refused` is silent on them where no
+/// tree stands (#2117), so no stub is written.
 #[test]
 fn check_skips_the_governed_scope_with_a_notice_where_no_tree_is_beside_the_taxonomy() {
-    let root = Root::copy_only("no-tree").with_outside_root_stubs();
+    let root = Root::copy_only("no-tree");
     std::fs::remove_dir_all(root.at.join("docs")).expect("the copied docs go");
     root.resolve();
     let ran = root.run(&["check", "--strict"]);
@@ -295,7 +300,7 @@ fn check_skips_the_governed_scope_with_a_notice_where_no_tree_is_beside_the_taxo
 /// pattern.
 #[test]
 fn check_skips_the_governed_scope_at_an_authored_package_source_with_no_tree() {
-    let root = Root::copy_only("authored-source").with_outside_root_stubs();
+    let root = Root::copy_only("authored-source");
     std::fs::remove_dir_all(root.at.join("docs")).expect("the copied docs go");
     common::copy(
         &common::repository().join("taxonomy-source/headwater-standard"),
@@ -321,7 +326,7 @@ fn check_skips_the_governed_scope_at_an_authored_package_source_with_no_tree() {
 /// `taxonomy/` as a tree and refuse each pattern.
 #[test]
 fn check_counts_no_directory_that_holds_a_taxonomy_source_as_a_tree() {
-    let root = Root::copy_only("source-directory").with_outside_root_stubs();
+    let root = Root::copy_only("source-directory");
     std::fs::remove_dir_all(root.at.join("docs")).expect("the copied docs go");
     std::fs::create_dir_all(root.at.join("taxonomy")).expect("the directory is made");
     std::fs::rename(
@@ -353,6 +358,91 @@ fn check_counts_no_directory_that_holds_a_taxonomy_source_as_a_tree() {
         flat(&ran.out).contains("governed scope: no tree beside this taxonomy"),
         "{ran:?}"
     );
+}
+
+/// The message `language.outside_root.refused` gives a listed path that
+/// matches no file. The rule name alone is no test, because the register
+/// lists every rule by name in the text report.
+const OUTSIDE_UNMATCHED: &str = ", and it matches no file";
+
+/// A taxonomy-only root whose house regime lists paths outside the corpus
+/// root that do not exist passes `check --strict` with no stub file (#2117).
+/// No tree stands beside the taxonomy, so `language.outside_root.refused`
+/// takes the skip that `relation.scope.unmatched` and `taxonomy validate`
+/// take, and both verbs exit 0. The census line can still name the path,
+/// because it is a reading and not a verdict, so the case reads the message
+/// of the finding and not the path.
+#[test]
+fn check_strict_passes_at_a_taxonomy_only_root_whose_outside_root_paths_do_not_exist() {
+    let root = Root::copy_only("outside-root-no-tree");
+    std::fs::remove_dir_all(root.at.join("docs")).expect("the copied docs go");
+    for absent in [
+        "README.md",
+        ".github/CONTRIBUTING.md",
+        ".github/SECURITY.md",
+        ".github/ISSUE_TEMPLATE/issue.md",
+    ] {
+        assert!(!root.at.join(absent).exists(), "{absent} is not there");
+    }
+    root.resolve();
+
+    let ran = root.run(&["check", "--strict"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(!flat(&ran.out).contains(OUTSIDE_UNMATCHED), "{ran:?}");
+
+    let validated = root.run(&["taxonomy", "validate"]);
+    assert_eq!(validated.code, Some(0), "{validated:?}");
+
+    let json = root.run(&["check", "--strict", "--format", "json"]);
+    assert_eq!(json.code, Some(0), "{json:?}");
+    assert!(!json.out.contains(OUTSIDE_UNMATCHED), "{json:?}");
+}
+
+/// The control for the skip: where a tree stands beside the taxonomy, a listed
+/// path outside the corpus root that does not exist still fails
+/// `check --strict`, by name. A check that took any governed-scope reading as
+/// the skip would pass it.
+#[test]
+fn check_strict_still_names_a_missing_outside_root_path_where_a_tree_stands() {
+    let root = Root::new("outside-root-tree");
+    std::fs::remove_file(root.at.join("README.md")).expect("the stub goes");
+    root.resolve();
+
+    let ran = root.run(&["check", "--strict"]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    let report = flat(&ran.out);
+    assert_eq!(report.matches(OUTSIDE_UNMATCHED).count(), 1, "{ran:?}");
+    assert!(
+        report.contains("lists `README.md`, and it matches no file"),
+        "{ran:?}"
+    );
+}
+
+/// The other half at the same root: a refused pattern is still an error where
+/// no tree stands. `*.md` opens on a wildcard, and HW-DR-0084 refuses it.
+#[test]
+fn check_strict_still_refuses_a_refused_outside_root_pattern_where_no_tree_stands() {
+    let root = Root::copy_only("outside-root-refused-no-tree");
+    std::fs::remove_dir_all(root.at.join("docs")).expect("the copied docs go");
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    let from = "    outside_root:\n      - README.md\n";
+    assert!(text.contains(from), "the overlay lists README.md");
+    std::fs::write(
+        &overlay,
+        text.replacen(
+            from,
+            "    outside_root:\n      - \"*.md\"\n      - README.md\n",
+            1,
+        ),
+    )
+    .expect("the overlay writes");
+    root.resolve();
+
+    let ran = root.run(&["check", "--strict"]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(flat(&ran.out).contains("HW-DR-0084 refuses it"), "{ran:?}");
+    assert!(!flat(&ran.out).contains(OUTSIDE_UNMATCHED), "{ran:?}");
 }
 
 /// The one way the two verbs differ, held in both directions (HW-OBL-0272).
