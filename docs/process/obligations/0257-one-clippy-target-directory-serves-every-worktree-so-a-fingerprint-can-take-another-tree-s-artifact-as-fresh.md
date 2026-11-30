@@ -8,6 +8,10 @@ title: "One clippy target directory serves every worktree, so a fingerprint can 
 waiting_on: build
 provenance:
   warrant: asserted
+relations:
+  governs:
+    - tools/engine/clippy.sh
+    - tools/engine/clippy-fixtures.sh
 ---
 
 # One clippy target directory serves every worktree, so a fingerprint can take another tree's artifact as fresh
