@@ -478,6 +478,13 @@ impl Cache {
                     scope.needs_claims(),
                     scope.needs_observations()
                 );
+                // A line of its own rather than a member of the scope line,
+                // and only where the scope declares it, so that adding it
+                // moved the key of no rule that does not read a neighbour.
+                // The neighbours themselves are in the read set below.
+                if scope.needs_end_neighbours() {
+                    let _ = writeln!(text, "end-neighbours true");
+                }
                 text
             })
             .clone();
@@ -1272,7 +1279,7 @@ mod tests {
             cache().plain_key(
                 "r",
                 1,
-                Scope::edge(false, false, false),
+                Scope::edge(false, false, false, false),
                 "a.md",
                 &inputs(Some("sha256:one")),
                 None,
@@ -1325,6 +1332,22 @@ mod tests {
                 "component {index} is not keyed"
             );
         }
+    }
+
+    /// The end-neighbour flag moves the key of an edge scope that declares
+    /// it, and it moves no key of a scope that does not: the two edge scopes
+    /// below differ in that flag alone (#1541).
+    #[test]
+    fn the_end_neighbour_flag_moves_the_key() {
+        let key = |scope| {
+            cache()
+                .plain_key("r", 1, scope, "a.md", &inputs(Some("sha256:one")), None)
+                .expect("a key")
+        };
+        assert_ne!(
+            key(Scope::edge(false, false, false, false)),
+            key(Scope::edge(false, false, false, true))
+        );
     }
 
     /// A field escaped as `escape` wrote it before it became one pass over
@@ -1391,6 +1414,9 @@ mod tests {
             scope.needs_claims(),
             scope.needs_observations()
         ));
+        if scope.needs_end_neighbours() {
+            text.push_str("end-neighbours true\n");
+        }
         if scope.needs_clock() {
             text.push_str(&format!("clock {}\n", clock?.render()));
         }
@@ -1449,7 +1475,7 @@ mod tests {
     #[test]
     fn a_memoized_prefix_gives_the_key_of_the_full_text_for_every_component() {
         let document = Scope::document(false, false, false, false);
-        let edge = Scope::edge(false, false, true);
+        let edge = Scope::edge(false, false, true, false);
         let facets = Mapping::default();
         let one = |path: &str, digest: &str| Input::new(path, Some(digest));
         let row = |rule, version, scope| Row {
@@ -1794,7 +1820,7 @@ mod tests {
     /// decided under one change to a run under another.
     #[test]
     fn five_states_of_the_declarer_prior_are_five_keys_at_edge_grain() {
-        let scope = Scope::edge(false, false, true);
+        let scope = Scope::edge(false, false, true, false);
         let key = |prior: Option<Prior<'_>>| {
             cache().key(
                 "relation.target.suspect",
@@ -1873,7 +1899,7 @@ mod tests {
                 ..Stated::NONE
             },
         ];
-        let reads = Scope::edge(false, false, true);
+        let reads = Scope::edge(false, false, true, false);
         for (index, state) in states.iter().enumerate() {
             assert!(key(reads, *state).is_some(), "state {index} lost its key");
             for other in &states[index + 1..] {
@@ -1884,7 +1910,7 @@ mod tests {
                 );
             }
         }
-        let ignores = Scope::edge(false, false, false);
+        let ignores = Scope::edge(false, false, false, false);
         for state in states {
             assert_eq!(key(ignores, Stated::NONE), key(ignores, state), "{state:?}");
         }
@@ -1984,7 +2010,7 @@ mod tests {
     /// [HW-OBL-0117]: ../../../../docs/obligations/0117-a-cached-verdict-about-an-anchor-survives-the-change-that-falsifies-it.md
     #[test]
     fn two_bindings_of_one_anchor_are_two_keys_and_neither_is_unkeyed() {
-        let scope = Scope::edge(false, false, false);
+        let scope = Scope::edge(false, false, false, false);
         let target = "HW-SPEC-ai-integration\u{1f}governs\u{1f}.claude/hooks/lib.sh";
         let key = |resolution: Option<&str>| {
             cache().key(

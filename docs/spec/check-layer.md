@@ -121,11 +121,12 @@ Scope =
   + needs_declarer_prior: bool  // edge grain: the declarer's prior version; runs, unhanded, with no change
   + needs_claims:  bool      // corpus grain: the identifier claim store beside the corpus
   + needs_observations: bool  // edge grain: the committed observation snapshot
+  + needs_end_neighbours: bool  // edge grain: the documents one relation away from either end that the rule selects
 ```
 
 Scope gives four things. The fourth makes the other three trustworthy.
 
-**1. Change-scoped evaluation.** From a diff, the engine computes exactly which check instances are invalidated. `Document` checks re-run for changed files. `Edge` checks re-run for every edge *incident to* a changed file — in both directions.
+**1. Change-scoped evaluation.** From a diff, the engine computes exactly which check instances are invalidated. `Document` checks re-run for changed files. `Edge` checks re-run for every edge *incident to* a changed file — in both directions. An `Edge` check that declares `needs_end_neighbours` also re-runs when a document that it selects one relation away from either end changes, arrives or goes away. `relation.pair.invalid` declares it, because a current document that overrides one end of a held pair and links the other end settles the pair (#1541).
 
 That last clause is the subgraph problem that the SHACL evaluation surfaced. The scope declaration is what solves it. An edit to document A that adds `supersedes B` invalidates the reciprocity instance on that edge. This holds whichever endpoint the check reports against, because the edge is the unit, not the file. No guesswork from the diff is necessary.
 

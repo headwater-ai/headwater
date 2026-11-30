@@ -218,11 +218,10 @@ fn the_count_is_one_per_declared_entry() {
 }
 
 /// The remedy names only edits that clear the finding. Superseding one end
-/// moves its `status` off `current`, and the condition no longer holds. An
-/// `overrides` edge leaves the loser `current` (Q18), so the rule still fires.
-/// The base declares `overrides` since headwater/standard 5.4.0 (#1721), and
-/// whether the rule goes quiet on an overridden pair waits on the ruling #1541
-/// asks for, so the remedy does not name it yet.
+/// moves its `status` off `current`, and the condition no longer holds. This
+/// taxonomy declares no `succession` relation, so no document can settle a
+/// pair here and the remedy names no override. `tests/adjudicated_pair.rs`
+/// holds the remedy where the taxonomy declares one (#1541).
 #[test]
 fn the_remedy_names_only_edits_that_clear_the_finding() {
     let run = run();
