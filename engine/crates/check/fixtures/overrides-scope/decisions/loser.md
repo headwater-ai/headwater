@@ -1,0 +1,17 @@
+---
+id: DEC-FIX-loser
+status: current
+relations:
+  overridden_by:
+    - {to: DEC-FIX-winner-two, scope: "something else"}
+    - {to: DEC-FIX-winner-three, scope: "the audit trail"}
+  paired_with:
+    - {to: DEC-FIX-partner, note: "the loser's own reading"}
+  cited_by:
+    - {to: DEC-FIX-citer, note: "a second reading"}
+summary: a decision that three winners override, each for a different part
+---
+
+# a decision that three winners override, each for a different part
+
+It stays current. It carries no back-link to winner one, a back-link to winner two whose scope differs from what winner two writes, and a back-link to winner three that agrees.

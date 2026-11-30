@@ -425,6 +425,17 @@ const BOUND_IN_5_2: [(&str, &str, &str, &str); 1] = [(
     "criteria",
 )];
 
+/// The rule that 5.4.0 bound, in the same shape (#1721). It is advisory with
+/// promotion criteria, as `relation.scope.unmatched` is: its severity is
+/// already an error, and its remedy is mechanical, because the back-link takes
+/// the value its source end owns.
+const BOUND_IN_5_4: [(&str, &str, &str, &str); 1] = [(
+    "relation.attribute.diverged",
+    "OB-REL-14",
+    "advisory",
+    "criteria",
+)];
+
 /// The declaration of the one control of the maintained package whose
 /// mechanism is `check:<rule>`. Controls sit one to a block, a blank line
 /// separates two blocks, and each block opens with its identifier.
@@ -464,6 +475,7 @@ fn each_lifecycle_control_declares_its_obligation_posture_and_promotion() {
         .chain(BOUND_IN_4_31)
         .chain(BOUND_IN_5_1)
         .chain(BOUND_IN_5_2)
+        .chain(BOUND_IN_5_4)
     {
         let control = control_of(&taxonomy, rule);
         for line in [

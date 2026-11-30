@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the overrides-scope tree is checked against (#1721). It
+# declares `overrides` as headwater/standard 5.4.0 does: an inverse, required
+# reciprocity, and a source-owned `scope`. One loser carries three winners,
+# each for a different part.
+#
+# `pairs_with` is symmetric, declares an inverse, and owns a `note` at the
+# source end too. The taxonomy model gives such an attribute one value per
+# direction, so its two halves may differ and `relation.attribute.diverged`
+# never reads them.
+#
+# `cites` declares an inverse and an edge-owned `note`, and no source-owned
+# attribute, so the rule generates no instance for it either.
+
+facets:
+  status:
+    role: state
+    values:
+      - {value: draft,      role: initial}
+      - {value: current,    role: live}
+      - {value: superseded, role: terminal-retained}
+  summary:
+    role: scent
+
+regimes:
+  lifecycle:
+    decisions:
+      initial: draft
+      transitions: {draft: [current], current: [superseded]}
+      retain_terminal: true
+
+identifier_schemes:
+  decision_id: {pattern: "DEC-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+relations:
+  overrides:
+    family: succession
+    from: [decision]
+    to:   [decision]
+    inverse: overridden_by
+    reciprocal: required
+    cardinality: many
+    nuclearity: multinuclear
+    created_by: agent
+    attributes:
+      scope: {type: string, owner: source}
+  pairs_with:
+    family: association
+    from: [decision]
+    to:   [decision]
+    inverse: paired_with
+    reciprocal: symmetric
+    created_by: agent
+    attributes:
+      note: {type: string, owner: source}
+  cites:
+    family: evidence
+    from: [decision]
+    to:   [decision]
+    inverse: cited_by
+    reciprocal: required
+    created_by: agent
+    attributes:
+      note: {type: string, owner: edge}
+
+core:
+  requires:
+    - facet_role: state
+    - relation_family: succession
+
+kinds:
+  decision:
+    identifier: {scheme: decision_id}
+    lifecycle: decisions
+    facets: {require: [status]}
+
+shelves:
+  decisions:
+    path: overrides-scope/decisions/**
+    homogeneous: true
+    kind: decision

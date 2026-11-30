@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A back-link of `overrides` names the part of the loser that its winner
+//! displaces, because the `scope` attribute is owned by the winner and the
+//! inverse half mirrors it (#1721).
+//!
+//! One loser carries three winners, each for a different part.
+//!
+//! **A reciprocity fix that wrote the bare back-link** patches winner one's
+//! loser with `overridden_by: DEC-FIX-winner-one` and no scope. The reader of
+//! the loser learns that it is overridden, and not which part. That is the
+//! behavior before #1721, and the first case fails on it.
+//!
+//! **A world with no mirror rule** passes the loser's back-link to winner two,
+//! whose scope is `something else` while winner two writes
+//! `the retention period`.
+//!
+//! **A mirror rule that reported the source** reports winner two's own entry
+//! rather than the back-link, which is the half that is wrong.
+//!
+//! **A mirror rule that read every attribute** reports the symmetric pair
+//! with the partner, whose two `note` values differ by design, or the `cites`
+//! pair, whose `note` is edge-owned.
+//!
+//! What applying both patches writes, and that a second run then reports
+//! neither rule, is held end to end through `headwater check --fix` in
+//! `engine/crates/cli/tests/overrides_scope_fix.rs`, because this crate cannot
+//! reach the splice without a dependency cycle.
+
+use headwater_census::census;
+use headwater_census::shelves::Taxonomy;
+use headwater_census::walk::Corpus;
+use headwater_check::{Cache, Context, Date, Declared, Finding, Patch, Register, Run, Shape};
+use headwater_graph::anchors::Resolvers;
+use headwater_graph::declarations::Declarations;
+use headwater_graph::{Config, Graph};
+use std::path::{Path, PathBuf};
+
+const PINNED: &str = "2026-11-30";
+
+/// Named as literals, as the sibling tables do.
+const RECIPROCITY: &str = "relation.reciprocity.missing";
+const DIVERGED: &str = "relation.attribute.diverged";
+
+const TREE: &str = "overrides-scope";
+
+fn fixtures_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
+}
+
+fn run() -> Run {
+    let corpus = Corpus::new(fixtures_dir(), TREE);
+    let source = std::fs::read_to_string(fixtures_dir().join(format!("{TREE}.taxonomy.yml")))
+        .expect("the fixture taxonomy");
+    let root = headwater_yaml::load(&source)
+        .expect("the fixture taxonomy loads")
+        .value
+        .as_map()
+        .expect("a mapping")
+        .clone();
+
+    let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
+    let declarations = Declarations::read(&root).expect("the declarations read");
+    let register = Register::read(&root).expect("the register reads");
+    let shape = Shape::read(&root).expect("the shape reads");
+    let taken = census::take(&corpus, &taxonomy);
+    let config = Config::default();
+    let graph = Graph::build(
+        &taken,
+        &declarations,
+        &Resolvers::over(&corpus),
+        &corpus,
+        &config,
+    );
+    let lock = format!("sha256:{TREE}-fixture");
+    let source = format!("engine/crates/check/fixtures/{TREE}.taxonomy.yml");
+    headwater_check::run(
+        &taken,
+        &graph,
+        &Declared {
+            lock: &lock,
+            taxonomy: &taxonomy,
+            shape: &shape,
+            relations: &declarations,
+            config: &config,
+            register: &register,
+            observations: &headwater_check::Observations::empty(),
+            pin: None,
+            lock_stale: None,
+            agent_budgets: &[],
+            scope_coverage: None,
+            harvests: &[],
+            imports: &[],
+            adoption: None,
+            source: &source,
+        },
+        &headwater_check::claim::Claims::empty(),
+        &Context::at(Date::parse(PINNED).expect("the pinned date")),
+        &mut Cache::disabled(),
+    )
+}
+
+fn path(file: &str) -> String {
+    format!("{TREE}/decisions/{file}")
+}
+
+/// The findings of `rule`, wherever they anchor.
+fn findings<'a>(run: &'a Run, rule: &str) -> Vec<&'a Finding> {
+    run.findings
+        .iter()
+        .filter(|finding| finding.rule == rule)
+        .collect()
+}
+
+fn half(relation: &str, id: &str, scope: &str) -> Patch {
+    Patch::Half {
+        path: path("loser.md"),
+        relation: relation.to_string(),
+        id: id.to_string(),
+        members: None,
+        attributes: vec![("scope".to_string(), scope.to_string())],
+    }
+}
+
+/// The reciprocity fix writes the back-link with the scope its winner wrote.
+#[test]
+fn the_missing_back_link_is_patched_with_the_scope_of_its_winner() {
+    let run = run();
+    let found = findings(&run, RECIPROCITY);
+    assert_eq!(
+        found.len(),
+        1,
+        "only winner one lacks its back-link: {found:#?}"
+    );
+    let finding = found[0];
+    assert_eq!(finding.path, path("winner-one.md"));
+    assert_eq!(
+        finding.patch,
+        Some(half("overridden_by", "DEC-FIX-winner-one", "the storage choice")),
+        "the back-link names which part winner one displaces"
+    );
+}
+
+/// The back-link to winner two carries another scope, so the mirror rule
+/// reports it, on the loser, with a patch that writes winner two's scope.
+#[test]
+fn a_back_link_whose_scope_differs_from_its_winner_is_reported_on_the_loser() {
+    let run = run();
+    let found = findings(&run, DIVERGED);
+    assert_eq!(found.len(), 1, "one back-link diverges: {found:#?}");
+    let finding = found[0];
+    assert_eq!(finding.path, path("loser.md"), "the back-link is the wrong half");
+    assert_eq!(
+        finding.line,
+        6,
+        "the finding anchors at the entry naming winner two"
+    );
+    assert_eq!(
+        finding.patch,
+        Some(half(
+            "overridden_by",
+            "DEC-FIX-winner-two",
+            "the retention period"
+        )),
+    );
+    assert!(
+        finding.message.contains("something else")
+            && finding.message.contains("the retention period"),
+        "the message names both values: {}",
+        finding.message
+    );
+}
+
+/// No winner is reported by the mirror rule, and neither the symmetric pair
+/// nor the edge-owned pair is read by it.
+#[test]
+fn no_source_and_no_other_pair_is_reported() {
+    let run = run();
+    for file in [
+        "winner-one.md",
+        "winner-two.md",
+        "winner-three.md",
+        "partner.md",
+        "citer.md",
+    ] {
+        let on: Vec<&Finding> = findings(&run, DIVERGED)
+            .into_iter()
+            .filter(|finding| finding.path == path(file))
+            .collect();
+        assert_eq!(on, Vec::<&Finding>::new(), "{file} is not a wrong back-link");
+    }
+    let read: Vec<&str> = run
+        .instances
+        .iter()
+        .filter(|instance| instance.rule == DIVERGED)
+        .flat_map(|instance| instance.reads.iter().map(|input| input.path.as_str()))
+        .collect();
+    for file in ["partner.md", "citer.md"] {
+        assert!(
+            !read.contains(&path(file).as_str()),
+            "the rule generates no instance over {file}'s pair: {read:?}"
+        );
+    }
+}
