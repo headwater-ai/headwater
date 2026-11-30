@@ -135,7 +135,11 @@ fn the_missing_back_link_is_patched_with_the_scope_of_its_winner() {
     assert_eq!(finding.path, path("winner-one.md"));
     assert_eq!(
         finding.patch,
-        Some(half("overridden_by", "DEC-FIX-winner-one", "the storage choice")),
+        Some(half(
+            "overridden_by",
+            "DEC-FIX-winner-one",
+            "the storage choice"
+        )),
         "the back-link names which part winner one displaces"
     );
 }
@@ -148,10 +152,13 @@ fn a_back_link_whose_scope_differs_from_its_winner_is_reported_on_the_loser() {
     let found = findings(&run, DIVERGED);
     assert_eq!(found.len(), 1, "one back-link diverges: {found:#?}");
     let finding = found[0];
-    assert_eq!(finding.path, path("loser.md"), "the back-link is the wrong half");
     assert_eq!(
-        finding.line,
-        6,
+        finding.path,
+        path("loser.md"),
+        "the back-link is the wrong half"
+    );
+    assert_eq!(
+        finding.line, 6,
         "the finding anchors at the entry naming winner two"
     );
     assert_eq!(
@@ -186,7 +193,11 @@ fn no_source_and_no_other_pair_is_reported() {
             .into_iter()
             .filter(|finding| finding.path == path(file))
             .collect();
-        assert_eq!(on, Vec::<&Finding>::new(), "{file} is not a wrong back-link");
+        assert_eq!(
+            on,
+            Vec::<&Finding>::new(),
+            "{file} is not a wrong back-link"
+        );
     }
     let read: Vec<&str> = run
         .instances
