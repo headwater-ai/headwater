@@ -2,7 +2,7 @@
 id: HW-OBL-0143
 status: current
 status_since: 2026-09-06
-last_verified: 2026-10-01
+last_verified: 2026-12-01
 title: "A specification sentence closes a set with a count the source exceeds, and 115 of 127 candidates are unchecked"
 summary: "Three sentences that closed a set with a wrong count were found by accident, and 115 more candidates were never checked."
 provenance:
@@ -38,7 +38,9 @@ Twelve of the 127 candidates are checked, and nine passed while three failed. Th
 2. That word follows `the`, `these`, `those`, `its`, `their`, `all`, `they` or `it`. 343 sentences match.
 3. The sentence also names a noun that a source can enumerate, in the singular or the plural. The nouns are exit, exit status, verb, crate, rule, kind, facet, relation, shelf, format, stream, severity, scope, emitter, arm, barrier, tier and key. 90 sentences match.
 
-None of the 90 is checked against its source yet. The filter misses a table row and a list with no number word, as the two instances above show. So a sweep of the 90 does not close the class.
+**The filter is committed, and a ledger records a verdict for each candidate.** `tools/measure/spec-count-sentences.py` applies the filter above, and it also skips front matter. `tools/measure/spec-count-sentences.tsv` holds one row for each candidate, keyed on the sentence text and never on a line number. Each row names a verdict and the source that the verdict rests on. `--compare` names each candidate with no row, each row with no candidate, and each row that is still `unchecked`. On 2026-12-01, at commit `7776c6f29`, the three filters matched 1211, 335 and 88 sentences. A reconstruction that also read front matter matched 1215, 338 and 88. Four `summary` lines hold a number word, three of them follow a determiner, and none of them names an enumerable noun. The filter of 2026-10-01 was not committed, so 88 and 90 do not compare exactly.
+
+**38 of the 88 candidates are checked, and 2 of the 38 were wrong.** The 38 are the candidates in seven parts of the specification. The parts are the check layer, distribution and federation, the taxonomy model, authoring and lifecycle, the assurance model, the engine architecture and the glossary. 14 hold against their source, and 22 refer back to items that the same sentence or the one before it names. The 2 wrong sentences are rewritten with no count. A rewrite takes a sentence out of the population, so the instrument now lists 86 candidates. The 2 `fixed` rows stay in the ledger as the receipt. [#1521](https://github.com/headwater-ai/headwater/issues/1521) checks the other 50 candidates in two more changes. The filter misses a table row and a list with no number word, as the two instances above show. So a sweep of the 88 does not close the class.
 
 ## Discharge
 
