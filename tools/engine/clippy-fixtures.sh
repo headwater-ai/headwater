@@ -56,7 +56,10 @@ make_tree() {
     cp "$root/tools/ci/rust-version" "$1/tools/ci/rust-version"
     printf '[workspace]\nmembers = ["crates/x"]\nresolver = "2"\n' > "$1/engine/Cargo.toml"
     printf 'version = 4\n\n[[package]]\nname = "fixture-x"\nversion = "0.1.0"\n' > "$1/engine/Cargo.lock"
-    printf '[package]\nname = "fixture-x"\nversion = "0.1.0"\nedition = "2021"\n' > "$1/engine/crates/x/Cargo.toml"
+    # A `[lib]` table with its own `name` opens the manifest, so a script that
+    # reads the first `name =` line, and not the one under `[package]`, removes
+    # the wrong fingerprints and case 1 goes red.
+    printf '[lib]\nname = "fixture_lib"\npath = "src/lib.rs"\n\n[package]\nname = "fixture-x"\nversion = "0.1.0"\nedition = "2021"\n' > "$1/engine/crates/x/Cargo.toml"
     printf '%s\n' "$2" > "$1/engine/crates/x/src/lib.rs"
 }
 
