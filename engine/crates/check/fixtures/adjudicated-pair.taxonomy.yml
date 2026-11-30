@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the adjudicated-pair tree is checked against. It is the smallest
+# shape that lets `relation.pair.invalid` see a declared conflict that a later
+# decision has settled (#1541).
+#
+# `conflicts_with` is the standard package's declaration as written: symmetric,
+# with `invalid_when: {both: {status: current}}`.
+#
+# `prevails_over` is a succession relation that is deliberately not named
+# `overrides`, so a rule that keyed on the name of the standard package's
+# relation misses every settled pair here. It declares an inverse,
+# `prevailed_by`, so a settlement can be written from the loser's end alone.
+# It writes no state onto its target, as `overrides` does not: an overridden
+# decision stays `current`.
+#
+# `traces_to` is a plain link, which is how a winner links the other end of the
+# pair it settles.
+
+facets:
+  status:
+    role: state
+    values:
+      - {value: draft,      role: initial}
+      - {value: current,    role: live}
+      - {value: superseded, role: terminal-retained}
+  summary:
+    role: scent
+
+identifier_schemes:
+  decision_id: {pattern: "DEC-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+relations:
+  conflicts_with:
+    family: association
+    from: [decision]
+    to:   [decision]
+    reciprocal: symmetric
+    invalid_when: {both: {status: current}}
+    created_by: author
+  prevails_over:
+    family: succession
+    from: [decision]
+    to:   [decision]
+    inverse: prevailed_by
+    reciprocal: required
+    created_by: author
+  traces_to:
+    family: association
+    from: [decision]
+    to:   [decision]
+    created_by: author
+
+kinds:
+  decision:
+    identifier: {scheme: decision_id}
+    facets: {require: [status]}
+
+shelves:
+  decisions:
+    path: adjudicated-pair/decisions/**
+    homogeneous: true
+    kind: decision

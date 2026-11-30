@@ -286,12 +286,12 @@
             {
               "id": "relation.pair.invalid",
               "shortDescription": {
-                "text": "edge scope, one relation instance and both endpoints"
+                "text": "edge scope, one relation instance and both endpoints, and the documents one relation away from either end that the rule selects"
               },
               "properties": {
                 "headwater": {
                   "scope": "edge",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [],
                   "exportable_as": []
                 }
