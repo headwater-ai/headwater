@@ -42,13 +42,16 @@
 #    signal ends the script. `trap 'exit 130' INT` and `trap 'exit 143' TERM`
 #    beside the `EXIT` trap, or one trap that names all three, make the
 #    signal an exit that runs the `EXIT` trap.
+# 4. A later `EXIT` trap, or `trap - EXIT`, replaces the one before it. A
+#    name the earlier trap removes and the later one does not is left
+#    behind, unless a line between the two removes it (`rm`, `rmdir`,
+#    `git worktree remove`, or a call to a function that runs `rm` on it).
+#    `.githooks/fixtures.sh` left its `$hold` directory this way until #2164.
 #
-# WHAT IT DOES NOT SEE. It reads each `trap` line by its text, not in the
-# order the script runs it, so a later `trap ... EXIT` that replaces an
-# earlier one and drops a name still passes. `.githooks/fixtures.sh` shows the
-# form that keeps every name: each new trap names all of the directories
-# before it. It reads one line at a time, so a `trap` whose body spans lines
-# is read as its first line.
+# WHAT IT DOES NOT SEE. It reads the `trap` lines in the order of the file,
+# not in the order the script runs them, so a trap set inside a function
+# counts at the line of the function. It reads one line at a time, so a
+# `trap` whose body spans lines is read as its first line.
 #
 # # WHAT IT NEEDS, AND WHAT IT WRITES
 #
@@ -141,7 +144,13 @@ uncovered() {
             if ($0 ~ /(^[ \t]*|[;&|][ \t]*|(then|do|else)[ \t]+)trap[ \t]/) {
                 t = $0
                 sub(/^.*(^[ \t]*|[;&|][ \t]*|(then|do|else)[ \t]+)trap[ \t]+/, "", t)
-                if (t !~ /^-([ \t]|$)/) {
+                if (t ~ /^-([ \t]|$)/) {
+                    # A reset of EXIT is a trap that removes nothing.
+                    if (t ~ /[ \t](EXIT|0)([ \t]|$)/) {
+                        exits[++nexit] = ""
+                        exitline[nexit] = NR
+                    }
+                } else {
                     ntraps++
                     # The signals are the trailing words; the body is what
                     # is left in front of them.
@@ -153,7 +162,10 @@ uncovered() {
                     }
                     tbody = ""
                     for (i = 1; i <= n; i++) tbody = tbody (i > 1 ? " " : "") w[i]
-                    if (sig ~ / (EXIT|0)( |$)/) exits[++nexit] = tbody
+                    if (sig ~ / (EXIT|0)( |$)/) {
+                        exits[++nexit] = tbody
+                        exitline[nexit] = NR
+                    }
                     if (sig ~ / (INT|2|SIGINT)( |$)/) sawint = 1
                     if (sig ~ / (TERM|15|SIGTERM)( |$)/) sawterm = 1
                 }
@@ -181,14 +193,33 @@ uncovered() {
                 }
             }
         }
-        # covered(v): does an EXIT trap remove v, directly or by a function?
-        function covered(v,   i, b, f) {
-            for (i = 1; i <= nexit; i++) {
-                b = exits[i]
-                if (names(b, v)) return 1
-                f = b
-                gsub(/["\047]/, "", f)
-                if (f ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && (f in body) && names(body[f], v)) return 1
+        # trapnames(k, v): does EXIT trap k name v, directly or in the body of
+        # the one function it calls?
+        function trapnames(k, v,   b, f) {
+            b = exits[k]
+            if (names(b, v)) return 1
+            f = b
+            gsub(/["\047]/, "", f)
+            return f ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && (f in body) && names(body[f], v)
+        }
+        # covered(v): does an EXIT trap remove v?
+        function covered(v,   i) {
+            for (i = 1; i <= nexit; i++)
+                if (trapnames(i, v)) return 1
+            return 0
+        }
+        # removes(a, b, v): does a line between a and b remove v, with `rm`,
+        # `rmdir` or `git worktree remove`, or by calling a function that
+        # does?
+        function removes(a, b, v,   j, s, f) {
+            for (j = a + 1; j < b; j++) {
+                s = line[j]
+                if (is_comment(s)) continue
+                if ((s ~ /(^|[^A-Za-z0-9_-])(rm|rmdir)[ \t]/ || s ~ /worktree[ \t]+remove/) && names(s, v)) return 1
+                f = s
+                sub(/^[ \t]*/, "", f)
+                sub(/[^A-Za-z0-9_].*$/, "", f)
+                if (f != "" && (f in body) && body[f] ~ /(^|[^A-Za-z0-9_-])rm[ \t]/ && names(body[f], v)) return 1
             }
             return 0
         }
@@ -208,6 +239,17 @@ uncovered() {
                     printf "%s:%d: $%s is named by no EXIT trap, and is under no directory such a trap removes\n", label, mkline[i], mkname[i]
                 }
             }
+            # A later EXIT trap replaces an earlier one. A name the earlier
+            # trap removed and the later one does not is left behind, unless
+            # a line between them removes it first.
+            for (i = 1; i <= nmk; i++) {
+                if (mkname[i] != "") check[mkname[i]] = mkline[i]
+                if (mkparent[i] != "" && !(mkparent[i] in check)) check[mkparent[i]] = mkline[i]
+            }
+            for (v in check)
+                for (k = 1; k < nexit; k++)
+                    if (trapnames(k, v) && !trapnames(k + 1, v) && !removes(exitline[k], exitline[k + 1], v))
+                        printf "%s:%d: $%s is removed by the EXIT trap on line %d, which line %d replaces with one that leaves it, and nothing between removes it\n", label, exitline[k + 1], v, exitline[k], exitline[k + 1]
             if (!sawint || !sawterm)
                 printf "%s:%d: no trap on INT and TERM, so under dash an interrupt skips the EXIT trap\n", label, mkline[1]
         }
@@ -218,9 +260,27 @@ printf '\n# the tree: every script pre-pr.sh or a workflow runs\n'
 
 population >"$scratch/population"
 more_than "the population reads the scripts CI and pre-pr.sh run" 40 "$(wc -l <"$scratch/population" | tr -d ' ')"
+missing=
+for path in $(sed -n 's/^fixtures=\${HW_PRE_PR_FIXTURES:-"\(.*\)"}$/\1/p' "$root/tools/run/pre-pr.sh"); do
+    grep -qxF "$path" "$scratch/population" || missing="$missing $path"
+done
+same "every suite in the fixture list of pre-pr.sh is read" "" "$missing"
+# Two that only one workflow names: the beside suite of ci.yml and the issue
+# script of install-routes.yml, so a reader of ci.yml alone fails here.
+same "a suite CI runs in the background, and a script another workflow runs, are read" \
+    "tools/probe/try-fixtures.sh|tools/repo/install-route-issue.sh|" \
+    "$(grep -xE 'tools/probe/try-fixtures\.sh|tools/repo/install-route-issue\.sh' "$scratch/population" | tr '\n' '|')"
 : >"$scratch/findings"
 while read -r path; do
-    uncovered "$root/$path" "$path" >>"$scratch/findings"
+    if [ "$path" = tools/repo/scratch-cleanup-fixtures.sh ]; then
+        # This file quotes the word in its scanner and its planted scripts,
+        # so only the part before the scanner, which makes its one real
+        # scratch directory and sets its traps, is read.
+        sed '/^uncovered() {/,$d' "$root/$path" >"$scratch/self.sh"
+        uncovered "$scratch/self.sh" "$path" >>"$scratch/findings"
+    else
+        uncovered "$root/$path" "$path" >>"$scratch/findings"
+    fi
 done <"$scratch/population"
 same "every mktemp in those scripts goes on exit, failure and interrupt" "" "$(cat "$scratch/findings")"
 
@@ -279,6 +339,25 @@ printf '#!/bin/sh\nwork=$(mktemp -d)\ntrap '"'"'rm -rf "$work"'"'"' INT TERM\n' 
 same "a trap on INT and TERM with none on EXIT reddens" \
     't:2: $work is named by no EXIT trap, and is under no directory such a trap removes' \
     "$(uncovered "$scratch/arms/no-exit.sh" t)"
+
+# The shape that left `$hold` behind in `.githooks/fixtures.sh` until #2164: a
+# second EXIT trap replaces the first and no longer names a directory the
+# first one removed.
+printf '#!/bin/sh\nwork=$(mktemp -d)\ntrap '"'"'rm -rf "$work"'"'"' EXIT\ntrap '"'"'exit 130'"'"' INT\ntrap '"'"'exit 143'"'"' TERM\nother=$(mktemp -d)\ntrap '"'"'rm -rf "$other"'"'"' EXIT\n' \
+    >"$scratch/arms/replaced.sh"
+same "a later EXIT trap that drops a name the earlier one removed reddens" \
+    't:7: $work is removed by the EXIT trap on line 3, which line 7 replaces with one that leaves it, and nothing between removes it' \
+    "$(uncovered "$scratch/arms/replaced.sh" t)"
+
+printf '#!/bin/sh\nwork=$(mktemp -d)\ntrap '"'"'rm -rf "$work"'"'"' EXIT\ntrap '"'"'exit 130'"'"' INT\ntrap '"'"'exit 143'"'"' TERM\nrm -rf "$work"\nother=$(mktemp -d)\ntrap '"'"'rm -rf "$other"'"'"' EXIT\n' \
+    >"$scratch/arms/replaced-after-rm.sh"
+same "a later EXIT trap after the directory was removed keeps every rule" "" \
+    "$(uncovered "$scratch/arms/replaced-after-rm.sh" t)"
+
+printf '#!/bin/sh\nwork=$(mktemp -d)\ntrap '"'"'rm -rf "$work"'"'"' EXIT INT TERM\n: a case\ntrap - EXIT INT TERM\n' >"$scratch/arms/reset.sh"
+same "a reset of the EXIT trap before the directory is removed reddens" \
+    't:5: $work is removed by the EXIT trap on line 3, which line 5 replaces with one that leaves it, and nothing between removes it' \
+    "$(uncovered "$scratch/arms/reset.sh" t)"
 
 printf '#!/bin/sh\n# mktemp is not called here\necho "no scratch"\n' >"$scratch/arms/none.sh"
 same "a script that calls no mktemp has nothing to keep" "" "$(uncovered "$scratch/arms/none.sh" t)"

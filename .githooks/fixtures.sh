@@ -608,7 +608,7 @@ reset
 # that a merge had touched.
 
 merges=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch" "$merges"' EXIT HUP INT TERM
+trap 'rm -rf "$scratch" "$hold" "$merges" "${worktree:-}"' EXIT HUP INT TERM
 
 # One repository, two branches, and an edit on each. `same` decides whether the
 # two branches write the same value or different ones.
@@ -796,7 +796,7 @@ mv "$hold/moved-engine" "$scratch/engine/target/release/headwater"
 # the instrument that proves it is a true negative.
 
 pushes=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch" "$merges" "$pushes"' EXIT HUP INT TERM
+trap 'rm -rf "$scratch" "$hold" "$merges" "${worktree:-}" "$pushes" "${worktree_push:-}"' EXIT HUP INT TERM
 
 mkdir -p "$pushes/bin" "$pushes/repo/.githooks"
 cp "$root/.githooks/pre-push" "$pushes/repo/.githooks/"
@@ -1103,7 +1103,7 @@ judge 'and standard input still reaches it, which the unclaimed-issue warning pr
 # refusal that never ran is not one that held.
 
 gate=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch" "$merges" "$pushes" "$gate"' EXIT HUP INT TERM
+trap 'rm -rf "$scratch" "$hold" "$merges" "${worktree:-}" "$pushes" "${worktree_push:-}" "$gate"' EXIT HUP INT TERM
 
 mkdir -p "$gate/repo/.githooks" "$gate/repo/engine/crates/a/src" "$gate/repo/engine/target/dev-release"
 cp "$root/.githooks/pre-push" "$gate/repo/.githooks/"

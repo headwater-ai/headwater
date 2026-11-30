@@ -247,6 +247,12 @@ senses_its_terminal 'derived' "$engine derived --root ."
 senses_its_terminal 'taxonomy validate' "$engine taxonomy validate --root ."
 senses_its_terminal 'taxonomy resolve --check' "$engine taxonomy resolve --check --root ."
 gate_read_set="${TMPDIR:-/tmp}/headwater-color-gate.$$.readset"
+# The read set and both scratch directories below go on every exit, a failure
+# or an interrupt included. Under dash an EXIT trap does not run on a signal,
+# so INT and TERM exit, and the exit runs it.
+trap 'rm -f "$gate_read_set"; rm -rf "${diff_artifact_dir:-}" "${scratch:-}"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if "$engine" check --read-set "$gate_read_set" --root . >/dev/null 2>&1; then
     senses_its_terminal 'gate' "$engine gate --read-set $gate_read_set --root ."
 else

@@ -41,6 +41,12 @@ done
 here=$(cd "$(dirname "$0")" && pwd)
 driver=${HEADWATER_DRIVE_UNDER_TEST:-$here/campaign-drive.sh}
 fix=$(mktemp -d "${TMPDIR:-/tmp}/campaign-drive-fixtures.XXXXXX")
+# The cases go on every exit, a failure or an interrupt included, unless
+# HEADWATER_DRIVE_FIXTURES_KEEP keeps them. Under dash an EXIT trap does not
+# run on a signal, so INT and TERM exit, and the exit runs it.
+trap '[ -n "${HEADWATER_DRIVE_FIXTURES_KEEP:-}" ] || rm -rf "$fix"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 passed=0
 failed=0
 
@@ -1668,6 +1674,5 @@ check "cells: no engine exits 3" [ $? = 3 ]
 
 check "no case called claude with anything but --version" sh -c "[ ! -s '$fix/paid.log' ]"
 
-[ -n "${HEADWATER_DRIVE_FIXTURES_KEEP:-}" ] || rm -rf "$fix"
 echo "campaign-drive-fixtures: $passed passed, $failed failed"
 [ "$failed" = 0 ]

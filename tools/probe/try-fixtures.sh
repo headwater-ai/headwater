@@ -44,6 +44,12 @@ python3 -c 'import yaml' 2>/dev/null || { echo "try-fixtures: python3 has no PyY
 here=$(cd "$(dirname "$0")" && pwd)
 try=${HEADWATER_TRY_UNDER_TEST:-$here/try.sh}
 fix=$(mktemp -d "${TMPDIR:-/tmp}/try-fixtures.XXXXXX")
+# The cases' directories go on every exit, a failure or an interrupt included,
+# unless TRY_FIXTURES_KEEP keeps them to read a failure. Under dash an EXIT
+# trap does not run on a signal, so INT and TERM exit, and the exit runs it.
+trap 'if [ -n "${TRY_FIXTURES_KEEP:-}" ]; then echo "try-fixtures: the cases are in $fix" >&2; else rm -rf "$fix"; fi' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # The python3 of CI's self-hosted runner. It installs PyYAML with
 # `pip install --user`, and `python3 -I` drops the user site, so under `-I`
@@ -2547,7 +2553,5 @@ check "args: void with no ruling URL exits 2" code_is 2
 run adopt "$CASE/root" "$CASE/root" base-1
 check "args: adopt with no ruling URL exits 2" code_is 2
 
-# TRY_FIXTURES_KEEP keeps the cases' directories, to read a failure.
-if [ -n "${TRY_FIXTURES_KEEP:-}" ]; then echo "try-fixtures: the cases are in $fix" >&2; else rm -rf "$fix"; fi
 echo "try-fixtures: $passed passed, $failed failed"
 [ "$failed" = 0 ]

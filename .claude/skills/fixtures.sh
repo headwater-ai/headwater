@@ -31,6 +31,14 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 skills="$root/.claude/skills"
 agents="$root/.claude/agents"
 
+# Every directory a case makes is under this one, and it goes on every exit, a
+# failure or an interrupt included. Under dash an EXIT trap does not run on a
+# signal, so INT and TERM exit, and the exit runs it.
+cases=$(mktemp -d "${TMPDIR:-/tmp}/headwater-skills-XXXXXX") || exit 1
+trap 'rm -rf "$cases"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # Either profile builds the engine whose behavior the skills are checked
 # against, and the newer answers. A worktree with only the cheap binary skipped
 # every case that calls one, and said so in a line nothing reads. The rule
@@ -257,7 +265,7 @@ git_claim() {
 # A throwaway repository with one commit on main, and the identity set locally
 # so the suite never reads the ambient git config.
 new_repo() {
-    d=$(mktemp -d "${TMPDIR:-/tmp}/headwater-cleanup-XXXXXX")
+    d=$(mktemp -d "$cases/cleanup-XXXXXX")
     git -C "$d" init -q -b main
     git -C "$d" config user.email fixture@example.invalid
     git -C "$d" config user.name Fixture
@@ -376,12 +384,10 @@ fi
 # a rule. The planted file holds one such span and one real candidate, and the
 # case holds both halves, so a reader that reads nothing fails too.
 printf '\n# a rule name is a whole code span, never one word of a span\n'
-plant=$(mktemp -d "${TMPDIR:-/tmp}/headwater-skills-XXXXXX")
-trap 'rm -rf "$plant"' EXIT INT TERM
+plant=$(mktemp -d "$cases/plant-XXXXXX")
 printf 'Run `git config user.name` and `no_such.rule`.\n' >"$plant/SKILL.md"
 planted=$(rule_names_in "$plant/SKILL.md")
 rm -rf "$plant"
-trap - EXIT INT TERM
 if ! printf '%s\n' "$planted" | grep -qx 'no_such.rule'; then
     fail 'a rule name is a whole code span' "the scan did not name no_such.rule; it named: $planted"
 elif printf '%s\n' "$planted" | grep -qx 'user.name'; then
@@ -475,8 +481,7 @@ if [ -x "$engine" ]; then
 
     # A scratch copy, because three of the cases below write a document. The
     # committed corpus is never the tree a fixture writes into.
-    scratch=$(mktemp -d "${TMPDIR:-/tmp}/headwater-skills-XXXXXX")
-    trap 'rm -rf "$scratch"' EXIT INT TERM
+    scratch=$(mktemp -d "$cases/scratch-XXXXXX")
     cp -r "$root/docs" "$scratch/docs"
     cp -r "$root/.headwater" "$scratch/.headwater"
 
@@ -592,7 +597,7 @@ $names"
     if ! grep -qF "$sentence" "$skills/headwater-authoring/SKILL.md"; then
         fail "$name" "the skill no longer says: $sentence"
     else
-        clean=$(mktemp -d "${TMPDIR:-/tmp}/headwater-capture-XXXXXX")
+        clean=$(mktemp -d "$cases/capture-XXXXXX")
         cp -r "$root/docs" "$clean/docs"
         cp -r "$root/.headwater" "$clean/.headwater"
         rm -f "$clean/.headwater/capture-cost.jsonl"
@@ -636,7 +641,7 @@ it read $now_reached of $now_total. The numerator must hold at 1 and the denomin
     if ! grep -qF "$sentence" "$skills/headwater-engine/SKILL.md"; then
         fail "$name" "the skill no longer says: $sentence"
     else
-        elsewhere=$(mktemp -d "${TMPDIR:-/tmp}/headwater-elsewhere-XXXXXX")
+        elsewhere=$(mktemp -d "$cases/elsewhere-XXXXXX")
         (cd "$elsewhere" && "$engine" explain docs/spec/ai-integration.md \
             --root "$root" >/dev/null 2>&1)
         rooted=$?
@@ -1039,7 +1044,6 @@ $out" ;;
     fi
 
     rm -rf "$scratch"
-    trap - EXIT INT TERM
 else
     skip 'every claimed case' 'no built engine'
 fi

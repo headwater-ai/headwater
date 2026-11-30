@@ -1064,6 +1064,23 @@ jobs:
         # It runs `awk`, `sed` and `cmp`, builds no engine, opens no socket,
         # and writes only under a temporary directory.
         run: sh tools/repo/library-index-fixtures.sh
+      - name: Every mktemp of a script CI or pre-pr.sh runs goes on exit, failure and interrupt
+        # A suite that removes its scratch on its last line leaves it behind
+        # when it fails early or is interrupted. Before #2164 one `kill -TERM`
+        # of `tools/probe/oracle-fixtures.sh` left 2.77 GB in the temporary
+        # directory, and two overlapping `pre-pr.sh` runs filled the per-user
+        # tmpfs quota of the build host.
+        #
+        # This step does not hold a list of scripts. It reads every `*.sh`
+        # that a workflow names on a line that is not a comment, and every
+        # suite in the fixture list of `tools/run/pre-pr.sh`, and holds that
+        # each `mktemp` result is removed by an `EXIT` trap, directly or as a
+        # directory under one, and that the script traps `INT` and `TERM`
+        # so that dash runs the `EXIT` trap on a signal.
+        #
+        # It runs `grep`, `awk` and `sed`, builds no engine, opens no socket,
+        # and writes only under a temporary directory.
+        run: sh tools/repo/scratch-cleanup-fixtures.sh
       - name: Every sort that feeds a comm, and every comm, collates under LC_ALL=C
         # `comm` requires both of its inputs already ordered in `comm`'s own
         # notion of sorted order, and that notion does not always agree with a

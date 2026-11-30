@@ -38,6 +38,10 @@ contains() {
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/beside-fixtures.XXXXXX") || exit 1
 trap 'rm -rf "$scratch"' EXIT
+# Under dash an EXIT trap does not run on a signal, so INT and TERM exit, and
+# the exit runs it.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Each case gets its own state directory, so no case reads the names of
 # another.
