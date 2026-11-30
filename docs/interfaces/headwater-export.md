@@ -31,6 +31,8 @@ The command refuses an ambiguous profile selection or an uncovered emitter loss.
 
 **`--format` serves a reader who holds no clone.** That reader wants one vocabulary and reads bytes on a pipe. No declared output path is involved, so a target that no taxonomy declared is still reachable. Without the flag, the command writes what the taxonomy declared, to the paths that the taxonomy names, and `--check` has those files to compare against.
 
+**The command prints the digest that a `harvests` pin takes.** The line is `digest sha256:<hex>`, with 64 lowercase hexadecimal digits after the prefix. The text after `digest ` is the exact value of `harvests.<name>.digest` in the taxonomy of a consumer that pins the export. Without `--format`, the report prints the line under the verdict of each declared export that holds the bytes this run derives. Those are the written, the rewritten and the unchanged exports. A second run writes nothing and prints the same digest. With `--format`, the line is the last line on standard error, after the census, and it is the digest of the bytes on standard output. So a publisher who redirects standard output to a file pins that file with this line and computes nothing. [`headwater generate`](headwater-generate.md) prints no digest.
+
 **A run that refuses writes nothing.** Without `--check`, the command finds the verdict of every declared export before its first write. It follows the rule that [`headwater generate`](headwater-generate.md) states, and two of the refusals that rule names can apply to an export:
 
 - an unmarked file at an output path
@@ -88,8 +90,8 @@ The command reads no environment variable.
 | the path each `harvests.<name>.at` names | Read where `.headwater/taxonomy.yml` declares a pinned corpus export, for the anchors that export supplies. A `harvests` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. A pin with no digest binds no anchor. An absent file binds no anchor, and neither does a file that fails the pinned digest or is not an export. |
 | `.headwater/corpus.json` | Read under `--check` for the emitter set it records, before any declared export is compared. This verb never writes it. |
 | Declared export paths | Written without `--format` and `--check`, and an export that declares `committed: false` too. Under `--at`, only an export that declares `committed: false` is written, and it states the date. Under `--check`, an export that declares `committed: false` is not read. |
-| Standard output | Receives a stream artifact with `--format`. |
-| Standard error | Receives the stream projection census. |
+| Standard output | Receives a stream artifact with `--format`. Without `--format`, receives the report, which prints `digest sha256:<hex>` under the verdict of each declared export that the run wrote, rewrote or found unchanged. |
+| Standard error | Receives the stream projection census with `--format`, and then the line `digest sha256:<hex>` of the bytes on standard output. That value is the form `harvests.<name>.digest` takes. |
 
 ### The graph export, member by member
 
