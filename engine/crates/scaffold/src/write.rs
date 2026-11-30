@@ -137,15 +137,37 @@ fn scalar(target: &str) -> String {
             || as_float(&as_plain).is_some()
             || YAML_1_1_BOOLEANS.contains(&target)
     };
-    let plain = !target.is_empty()
-        && !typed
-        && !target.starts_with(|c: char| "*&!|>%@`'\"#[]{},?:- ".contains(c))
-        && !target.ends_with([' ', ':'])
-        && !target.contains(": ")
-        && !target.contains(" #");
-    match plain {
+    match !typed && reads_back_plain(target) {
         true => target.to_string(),
         false => quoted(target),
+    }
+}
+
+/// Whether `text`, written as a plain scalar, parses and reads back as the
+/// same text: not empty, no indicator at its start, no `: ` or ` #` inside,
+/// no space or colon at its end, and no line break or tab.
+fn reads_back_plain(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with(|c: char| "*&!|>%@`'\"#[]{},?:- ".contains(c))
+        && !text.ends_with([' ', ':'])
+        && !text.contains(": ")
+        && !text.contains(" #")
+        && !text.contains(['\n', '\r', '\t'])
+}
+
+/// An attribute value as a YAML scalar: plain where it reads back as the same
+/// text, and quoted where a plain write would not parse or would read back
+/// as other text.
+///
+/// A scope is free prose, so `Only part 3: the audit` is an ordinary value,
+/// and a plain write of it is a front-matter block the next command refuses
+/// (#1721). A value the core schema types, such as `8`, stays plain, unlike a
+/// target in [`scalar`]: an attribute may declare an integer type, and this
+/// engine reads the plain value back as the same text.
+fn attribute_value(value: &str) -> String {
+    match reads_back_plain(value) {
+        true => value.to_string(),
+        false => quoted(value),
     }
 }
 
@@ -169,6 +191,9 @@ fn quoted(text: &str) -> String {
         match character {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
             other => out.push(other),
         }
     }
@@ -348,7 +373,7 @@ pub fn splice(source: &str, half: &Half) -> Result<String, Refusal> {
         false => {
             let mut lines = vec![format!("    - to: {target}")];
             for (name, value) in &half.attributes {
-                lines.push(format!("      {name}: {value}"));
+                lines.push(format!("      {name}: {}", attribute_value(value)));
             }
             lines
         }
@@ -581,6 +606,59 @@ mod tests {
         ] {
             assert!(!read(wrong), "`{wrong}` is not the half");
         }
+    }
+
+    /// An attribute value that a plain write would not read back is quoted,
+    /// and the spliced block parses with the value the half carries: a scope
+    /// is free prose, and a colon or ` #` in it is ordinary (#1721). A typed
+    /// value such as `8` stays plain.
+    #[test]
+    fn an_attribute_value_is_written_so_that_it_reads_back_as_the_same_text() {
+        let source = "---\nid: DR-FIX-0011\n---\n\n# A document\n";
+        for value in [
+            "Only part 3: the audit",
+            "x # y",
+            "a: b",
+            "[draft] scope",
+            "*star",
+            "- a list?",
+            "@scope",
+            " leading space",
+            "trailing colon:",
+            "two\nlines",
+            "a \"quoted\" word and a \\ slash",
+            "the storage choice",
+            "8",
+        ] {
+            let spliced = splice(source, &half("12345", &[("scope", value)]))
+                .unwrap_or_else(|refusal| panic!("`{value}` splices: {refusal:?}"));
+            let parsed = headwater_doc::parse(&spliced)
+                .unwrap_or_else(|error| panic!("`{value}` parses:\n{spliced}\n{error:?}"));
+            let entry = parsed
+                .facets
+                .get("relations")
+                .and_then(|block| block.value.as_map())
+                .and_then(|block| block.get("audited_by"))
+                .and_then(|targets| targets.value.as_seq())
+                .and_then(|entries| entries.first())
+                .and_then(|entry| entry.value.as_map())
+                .expect("one mapping entry");
+            let read = entry
+                .get("scope")
+                .and_then(|scope| scope.value.as_scalar())
+                .map(|scalar| scalar.text.clone());
+            assert_eq!(
+                read.as_deref(),
+                Some(value),
+                "`{value}` reads back\n{spliced}"
+            );
+        }
+        assert_eq!(attribute_value("8"), "8", "a typed value stays plain");
+        assert_eq!(
+            attribute_value("the storage choice"),
+            "the storage choice",
+            "plain prose stays plain"
+        );
     }
 
     /// A target the YAML 1.2 core schema would type is quoted, and every other

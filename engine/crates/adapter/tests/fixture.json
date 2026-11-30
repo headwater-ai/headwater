@@ -1028,10 +1028,16 @@
     {
       "rule": "relation.reciprocity.missing",
       "scope": "edge",
-      "version": 3,
+      "version": 4,
       "obligations": [
         "OB-FIX-1"
       ]
+    },
+    {
+      "rule": "relation.attribute.diverged",
+      "scope": "edge",
+      "version": 1,
+      "obligations": []
     },
     {
       "rule": "relation.endpoint.not_permitted",

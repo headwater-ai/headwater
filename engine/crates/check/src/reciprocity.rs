@@ -53,6 +53,12 @@
 //! [the check layer](../../../../docs/spec/check-layer.md#fixability) sets: the
 //! missing half is derivable from the half that exists, with no judgment.
 //!
+//! The patch carries each attribute the relation declares `owner: source`
+//! with the value the half that exists writes, so a back-link that `--fix`
+//! writes names what its source names, such as the `scope` of an `overrides`
+//! edge (#1721). An attribute that another end owns stays behind, because the
+//! half that exists does not own it.
+//!
 //! A half that names its own document gets no fix. The far end is then the
 //! same file, and writing the other half there makes a second entry that names
 //! the document itself, which is a second defect and not a remedy. The finding
@@ -72,7 +78,7 @@ use crate::lifecycle_state::{Standing, StateFacet, Stood};
 use crate::scope::{EdgeCheck, EdgeView};
 use crate::shape::Shape;
 use headwater_graph::declarations::Relation;
-use headwater_graph::{Declarations, Reciprocal, Target};
+use headwater_graph::{Declarations, Edge, Reciprocal, Target};
 
 pub const RULE: &str = "relation.reciprocity.missing";
 
@@ -113,9 +119,11 @@ impl EdgeCheck for Reciprocity<'_> {
     /// See [`crate::scope::EdgeCheck::VERSION`].
     /// 2: a lone half written by a document at an initial state passes.
     /// 3: a half that names its own document carries no patch.
+    /// 4: the patch carries each source-owned attribute of the half that
+    /// exists (#1721).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
 
     fn instantiates(&self, relation: &str) -> bool {
         self.required.iter().any(|known| known.name == relation)
@@ -192,7 +200,7 @@ impl EdgeCheck for Reciprocity<'_> {
             relation: name.clone(),
             id: target.clone(),
             members: None,
-            attributes: Vec::new(),
+            attributes: mirrored(relation, written),
         });
 
         let (line, column) = at(Some(written.span));
@@ -215,6 +223,28 @@ impl EdgeCheck for Reciprocity<'_> {
             patch,
         })
     }
+}
+
+/// The source-owned attributes the half that exists carries, in the order the
+/// relation declares them, for the half the patch writes. See the module
+/// comment.
+///
+/// The value belongs to the source end, so where the source wrote its half
+/// the back-link takes the source's value. Where only the back-link exists,
+/// its value is the one statement of the edge's attribute on the tree, and
+/// the patch carries it to the source rather than writing a bare source half
+/// that `relation.attribute.diverged` would then read as the authority and
+/// use to erase the value on the back-link.
+pub(crate) fn mirrored(relation: &Relation, written: &Edge) -> Vec<(String, String)> {
+    relation
+        .source_owned
+        .iter()
+        .filter_map(|name| {
+            written
+                .attribute(name)
+                .map(|value| (name.clone(), value.to_string()))
+        })
+        .collect()
 }
 
 /// Which half nobody wrote.

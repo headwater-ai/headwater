@@ -135,6 +135,16 @@ pub struct Relation {
     /// `verified_revision` onto an edge only where the relation declares it,
     /// so that a fix never writes the attribute a later rule refuses.
     pub attributes: Vec<String>,
+    /// The names of the declared attributes whose `owner` is `source`, in
+    /// declaration order: a subset of [`Relation::attributes`].
+    ///
+    /// [The taxonomy model](../../../../docs/spec/taxonomy-model.md#instance-attributes-and-which-end-owns-each-one)
+    /// gives the value of such an attribute on a relation that declares an
+    /// inverse to the source end, and the inverse half mirrors it. Two rules
+    /// read this list: `headwater_check::reciprocity` copies each value into
+    /// the half it writes, and `headwater_check::attribute_diverged` reports a
+    /// back-link whose value differs from its source (#1721).
+    pub source_owned: Vec<String>,
     /// The span of the relation's name, which a finding about the
     /// *declaration* points at.
     pub span: Span,
@@ -424,6 +434,26 @@ fn read_relation(name: &str, value: &Value, span: Span) -> Result<Relation, Decl
                 block
                     .entries()
                     .iter()
+                    .map(|entry| entry.key.value.clone())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        source_owned: map
+            .get("attributes")
+            .and_then(|value| value.value.as_map())
+            .map(|block| {
+                block
+                    .entries()
+                    .iter()
+                    .filter(|entry| {
+                        entry
+                            .value
+                            .value
+                            .as_map()
+                            .and_then(|declaration| declaration.get("owner"))
+                            .and_then(|owner| owner.value.as_scalar())
+                            .is_some_and(|owner| owner.text == "source")
+                    })
                     .map(|entry| entry.key.value.clone())
                     .collect()
             })

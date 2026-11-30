@@ -149,6 +149,32 @@ taxonomy: headwater/standard
 # on load where they differ, and it names both files and both numbers. A bump
 # moves both or neither. `package.yml` states why the value is declared twice.
 #
+# 5.4.0 adds one relation, `overrides`, with the inverse `overridden_by`, and
+# one obligation, `OB-REL-14`, with one control, `CT-REL-14`, which names the
+# rule `relation.attribute.diverged` (#1721). `overrides` is the adjudication
+# edge that Q18 closed on: a decision that settles a live disagreement
+# overrides the decision whose effect it displaces, and the loser stays
+# `current`. Its source-owned `scope` attribute names the part of the loser
+# that the winner displaces, so one loser can carry several winners, each for
+# a different part. Before this release the edge resolved nowhere, and
+# `$package.optional.overrides` named nothing. The rule reports a back-link
+# whose source-owned attribute differs from the value its source end writes,
+# on the back-link, and `--fix` copies the value from the source. The control
+# is advisory with promotion criteria, because the remedy is mechanical and
+# the severity is already an error. Nothing is removed, so it is a minor by
+# the question the taxonomy model asks of `consequence`: every check that
+# passed still passes, and every check that failed still fails. `headwater
+# taxonomy diff` over this repository reports `consequence` BROKEN, 1 failed,
+# and so asks for a major. The one break is `relation.mention.undeclared`
+# over the corpus, which fails before and after at the same 1179 locations.
+# 57 of its messages, each about a decision that names another decision, now
+# list `overrides` among the relations the taxonomy offers. The diff compares
+# the text of each finding, so a longer list of offers reads as a change. The
+# owner rules between this minor and a major before the tag.
+# Migration: none for a corpus that declares no `overrides` of its own. An
+# overlay that adds `relations.overrides` adds a key the base now declares,
+# so drop the line, or write it as an `override` of the base declaration.
+#
 # 5.3.0 changes one bundle and nothing in this file but the version. The
 # decision-record bundle moves `waiting_on` on `obligation_record` from
 # `facets.require` to `facets.require_when: {waiting_on: {status: current}}`,
@@ -490,7 +516,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.3.0
+version: 5.4.0
 
 purposes:
   rationale:
@@ -668,6 +694,27 @@ relations:
     on_target: {set_state: superseded}
     lifecycle_sensitive: true
     created_by: scaffold
+  # Q18 closed on this edge: a decision that settles a live disagreement
+  # overrides the decision whose effect it displaces. The loser stays
+  # `current`, so the relation sets no state on its target, and only its
+  # effect goes for the part that `scope` names. One loser can carry several
+  # winners, one for each part, so the back-link is a list. `owner: source`
+  # puts the value on the winner, which is the document that states the
+  # ruling. The inverse half on the loser mirrors it, and
+  # `relation.attribute.diverged` reports a back-link whose value differs from
+  # its source. `core.requires` marks the succession family lifecycle
+  # sensitive, so the relation inherits that reading (#1721).
+  overrides:
+    family: succession
+    from: [decision]
+    to:   [decision]
+    inverse: overridden_by
+    reciprocal: required
+    cardinality: many
+    nuclearity: multinuclear
+    created_by: agent
+    attributes:
+      scope: {type: string, owner: source}
   governs:
     family: governance
     from: [governed_document]
@@ -1146,6 +1193,13 @@ obligations:
   OB-REL-13:
     statement: A governed scope pattern matches at least one entry of the tree, or a finding names the pattern
     rationale: A scope pattern that matches nothing is a claim about no file. Every count over the governed scope reads it as covered ground while it admits nothing, and `headwater taxonomy validate` already refuses it, so a strict check that passed it would let one taxonomy be refused and passed at once
+    class: cohesion
+    prevents: process.traceability
+    severity: medium
+
+  OB-REL-14:
+    statement: The back-link of a relation that declares an inverse carries each source-owned attribute with the value its source end writes, or a finding names the back-link
+    rationale: A source-owned attribute belongs to the document that writes the relation. The back-link exists so that a reader who arrives at the far end learns the edge, and a back-link that drops or changes the value tells that reader something its source does not say. On `overrides` the value is the scope of the ruling, and a loser that carries the wrong scope reads as overridden on a part that nobody ruled on
     class: cohesion
     prevents: process.traceability
     severity: medium
@@ -1792,6 +1846,18 @@ controls:
       criteria:
         window: one release of the taxonomy over an adopting corpus
         threshold: no false positive, because the rule reports the refusal `taxonomy validate` makes, through the one function both verbs call, so a finding is a pattern the validator refuses too
+        sample: every finding of one run over the adopting corpus, adjudicated once
+
+  CT-REL-14:
+    mechanism: check:relation.attribute.diverged
+    discharges: [OB-REL-14]
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: one release of the taxonomy over an adopting corpus
+        threshold: no false positive, because the rule compares the value on the back-link with the value its source end writes for an attribute the relation declares source-owned, so a finding is a back-link that states a value its source does not
         sample: every finding of one run over the adopting corpus, adjudicated once
 
   CT-PIN-1:

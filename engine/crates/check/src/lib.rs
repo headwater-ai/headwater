@@ -30,7 +30,7 @@
 //! a rule reads a declaration from, and the grain is what one instance covers.
 //!
 //! The Graph-origin rules span all four grains. [`target`],
-//! [`reciprocity`], [`endpoint`], [`dependency`], [`initial_dependency`],
+//! [`reciprocity`], [`attribute_diverged`], [`endpoint`], [`dependency`], [`initial_dependency`],
 //! [`invalid_pair`] and [`basis`] are among the edge-grained ones,
 //! [`participation`] is neighbourhood-grained, [`duplicate`] is corpus-grained,
 //! and [`declaration`] and [`identity`] are **document-grained**. The last two
@@ -142,6 +142,7 @@ pub mod acceptance_state;
 pub mod adoption;
 pub mod agent_budget;
 pub mod anchors;
+pub mod attribute_diverged;
 pub mod basis;
 pub mod bound_facet;
 pub mod cache;
@@ -255,7 +256,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 62] = [
+pub const RULES: [&str; 63] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -268,6 +269,7 @@ pub const RULES: [&str; 62] = [
     self_target::RULE,
     suspect::RULE,
     reciprocity::RULE,
+    attribute_diverged::RULE,
     endpoint::RULE,
     dependency::RULE,
     initial_dependency::RULE,
@@ -586,6 +588,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::edge_scope::<reciprocity::Reciprocity>(),
             scope::edge_version::<reciprocity::Reciprocity>(),
             scope::edge_exports::<reciprocity::Reciprocity>(),
+        ),
+        (
+            attribute_diverged::RULE,
+            scope::edge_scope::<attribute_diverged::AttributeDiverged<'_>>(),
+            scope::edge_version::<attribute_diverged::AttributeDiverged<'_>>(),
+            scope::edge_exports::<attribute_diverged::AttributeDiverged<'_>>(),
         ),
         (
             endpoint::RULE,
@@ -976,6 +984,9 @@ pub fn run(
     // A lone half written by a document at an initial state is owed nothing
     // yet. See [`reciprocity`].
     let reciprocity = reciprocity::Reciprocity::over(declared.relations, declared.shape);
+    // A back-link whose source-owned attribute differs from its source. See
+    // [`attribute_diverged`].
+    let attribute_diverged = attribute_diverged::AttributeDiverged::over(declared.relations);
     let endpoints = endpoint::Endpoints::over(declared.relations, declared.shape);
     // A live document resting on a terminal one, over the relations whose
     // family a core requirement declares `lifecycle_sensitive`. Edge-scoped
@@ -1168,6 +1179,15 @@ pub fn run(
     ));
     instances.extend(scope::over_edges(
         &reciprocity,
+        census,
+        graph,
+        &digests,
+        declared.observations,
+        ctx,
+        cache,
+    ));
+    instances.extend(scope::over_edges(
+        &attribute_diverged,
         census,
         graph,
         &digests,

@@ -73,6 +73,8 @@ rules, and for each the scope that binds it
     edge scope, one relation instance and both endpoints, and the version of the declaring document that stood before the change, where the run carries one
   relation.reciprocity.missing
     edge scope, one relation instance and both endpoints
+  relation.attribute.diverged
+    edge scope, one relation instance and both endpoints
   relation.endpoint.not_permitted
     edge scope, one relation instance and both endpoints
   lifecycle.dependency.on_terminal
@@ -196,6 +198,7 @@ register
   relation.target.is_source reaches no obligation, so it names none
   relation.target.suspect reaches no obligation, so it names none
   relation.reciprocity.missing reaches no obligation, so it names none
+  relation.attribute.diverged reaches no obligation, so it names none
   relation.endpoint.not_permitted reaches no obligation, so it names none
   lifecycle.dependency.on_terminal reaches no obligation, so it names none
   lifecycle.dependency.on_initial reaches no obligation, so it names none

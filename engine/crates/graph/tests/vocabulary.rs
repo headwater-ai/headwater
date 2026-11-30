@@ -95,6 +95,7 @@ fn admitted(declarations: &Declarations) -> Vec<String> {
             evidence_at: _,
             created_by: _,
             attributes: _,
+            source_owned: _,
             span: _,
         } = relation;
         push(name);

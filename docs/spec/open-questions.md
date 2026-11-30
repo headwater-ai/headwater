@@ -491,3 +491,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 118 — headwater new records drafted_by from an override or the git identity, and the asserted row recommends it
 
 [HW-DR-0118](../decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md) — headwater new writes drafted_by from --drafted-by or, inside a git work tree, from git config user.name, and writes nothing otherwise. The asserted row of the warrant table recommends drafted_by and activity, and it requires only the sources of the content. The MCP new tool writes no drafted_by. (asserted, and no human has accepted it)
+
+## 120 — An overrides edge carries its scope, and the base enables it
+
+[HW-DR-0120](../decisions/0120-an-overrides-edge-carries-its-scope-and-the-base-enables-it.md) — The base package declares `overrides`, and each edge carries a `scope` that the winner owns and the back-link on the loser repeats. The scope of an adjudication is that attribute and the prose. (asserted, and no human has accepted it)
