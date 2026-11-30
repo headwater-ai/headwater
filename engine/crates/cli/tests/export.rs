@@ -301,7 +301,10 @@ fn export_prints_the_digest_of_each_declared_export_it_leaves_on_disk() {
             );
         }
         assert_eq!(
-            lines.iter().filter(|line| line.starts_with("digest ")).count(),
+            lines
+                .iter()
+                .filter(|line| line.starts_with("digest "))
+                .count(),
             2,
             "one digest for each declared export\n{said}"
         );
@@ -310,7 +313,10 @@ fn export_prints_the_digest_of_each_declared_export_it_leaves_on_disk() {
     let ran = run(&root, &["generate"]);
     let (code, said) = status(&ran);
     assert_eq!(code, Some(0), "`generate` failed\n{said}");
-    assert!(!said.contains("digest "), "`generate` printed a digest\n{said}");
+    assert!(
+        !said.contains("digest "),
+        "`generate` printed a digest\n{said}"
+    );
 }
 
 /// A declared export that refuses before its first write writes no file
