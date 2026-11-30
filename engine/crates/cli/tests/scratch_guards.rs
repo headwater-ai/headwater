@@ -23,8 +23,10 @@
 //!    guard of that shape, and a file whose directory is removed some other
 //!    way can hold the guard as well.
 //! 2. No string literal is a format string rooted at `/tmp/`, and a file that
-//!    builds the bare `/tmp` path does so only inside a function named
-//!    `socket_base`. A socket path has a limit of 104 bytes on macOS and 108
+//!    builds a path at or under `/tmp` (`PathBuf::from` of `/tmp` or of a
+//!    path under it, `Path::new` of a path under it, or `Path::new("/tmp")`
+//!    joined) does so only inside a function named `socket_base`. A bare
+//!    `Path::new("/tmp")` that is compared and not joined is data. A socket path has a limit of 104 bytes on macOS and 108
 //!    on Linux, so a tree that binds a socket can need `/tmp` when `TMPDIR`
 //!    is long. `socket_base` takes `TMPDIR` when the socket fits under it,
 //!    and `/tmp` only when it does not.
@@ -141,6 +143,11 @@ fn unguarded(sources: &[(String, String)]) -> Vec<String> {
 fn fixed_to_tmp(sources: &[(String, String)]) -> Vec<String> {
     let rooted = concat!("\"/", "tmp/");
     let bare = concat!("PathBuf::from(\"/", "tmp\")");
+    let joined = concat!("Path::new(\"/", "tmp\").join(");
+    let built = [
+        concat!("PathBuf::from(\"/", "tmp/"),
+        concat!("Path::new(\"/", "tmp/"),
+    ];
     let mut found = Vec::new();
     for (rel, text) in sources {
         let in_base = socket_base_lines(text);
@@ -150,7 +157,10 @@ fn fixed_to_tmp(sources: &[(String, String)]) -> Vec<String> {
                 let end = rest.find('"').unwrap_or(rest.len());
                 rest[..end].contains('{')
             });
-            if formatted || (line.contains(bare) && !in_base[n]) {
+            let made = line.contains(bare)
+                || line.contains(joined)
+                || built.iter().any(|shape| line.contains(shape));
+            if formatted || (made && !in_base[n]) {
                 found.push(format!("{rel}:{}", n + 1));
             }
         }
