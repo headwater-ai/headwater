@@ -3,12 +3,17 @@
 //! displaces, because the `scope` attribute is owned by the winner and the
 //! inverse half mirrors it (#1721).
 //!
-//! One loser carries three winners, each for a different part.
+//! One loser carries four winners, each for a different part.
 //!
 //! **A reciprocity fix that wrote the bare back-link** patches winner one's
 //! loser with `overridden_by: DEC-FIX-winner-one` and no scope. The reader of
 //! the loser learns that it is overridden, and not which part. That is the
 //! behavior before #1721, and the first case fails on it.
+//!
+//! **A reciprocity fix that copied only from the source** writes a bare
+//! `overrides` onto winner four, which wrote no half while the loser wrote the
+//! back-link with a scope. The mirror rule would then read the bare source as
+//! the authority, and its fix would erase the one statement of the scope.
 //!
 //! **A world with no mirror rule** passes the loser's back-link to winner two,
 //! whose scope is `something else` while winner two writes
@@ -111,9 +116,9 @@ fn findings<'a>(run: &'a Run, rule: &str) -> Vec<&'a Finding> {
         .collect()
 }
 
-fn half(relation: &str, id: &str, scope: &str) -> Patch {
+fn half(file: &str, relation: &str, id: &str, scope: &str) -> Patch {
     Patch::Half {
-        path: path("loser.md"),
+        path: path(file),
         relation: relation.to_string(),
         id: id.to_string(),
         members: None,
@@ -121,26 +126,46 @@ fn half(relation: &str, id: &str, scope: &str) -> Patch {
     }
 }
 
-/// The reciprocity fix writes the back-link with the scope its winner wrote.
+/// The reciprocity fix writes the back-link with the scope its winner wrote,
+/// and writes a missing source half with the scope its back-link wrote.
 #[test]
-fn the_missing_back_link_is_patched_with_the_scope_of_its_winner() {
+fn the_missing_half_is_patched_with_the_scope_of_the_half_that_exists() {
     let run = run();
     let found = findings(&run, RECIPROCITY);
     assert_eq!(
         found.len(),
-        1,
-        "only winner one lacks its back-link: {found:#?}"
+        2,
+        "winner one lacks its back-link, and winner four its own half: {found:#?}"
     );
-    let finding = found[0];
-    assert_eq!(finding.path, path("winner-one.md"));
+    let on_one: Vec<&&Finding> = found
+        .iter()
+        .filter(|finding| finding.path == path("winner-one.md"))
+        .collect();
+    assert_eq!(on_one.len(), 1, "{found:#?}");
     assert_eq!(
-        finding.patch,
+        on_one[0].patch,
         Some(half(
+            "loser.md",
             "overridden_by",
             "DEC-FIX-winner-one",
             "the storage choice"
         )),
         "the back-link names which part winner one displaces"
+    );
+    let on_loser: Vec<&&Finding> = found
+        .iter()
+        .filter(|finding| finding.path == path("loser.md"))
+        .collect();
+    assert_eq!(on_loser.len(), 1, "{found:#?}");
+    assert_eq!(
+        on_loser[0].patch,
+        Some(half(
+            "winner-four.md",
+            "overrides",
+            "DEC-FIX-loser",
+            "the naming scheme"
+        )),
+        "the source half keeps the one statement of the scope"
     );
 }
 
@@ -164,6 +189,7 @@ fn a_back_link_whose_scope_differs_from_its_winner_is_reported_on_the_loser() {
     assert_eq!(
         finding.patch,
         Some(half(
+            "loser.md",
             "overridden_by",
             "DEC-FIX-winner-two",
             "the retention period"
@@ -186,6 +212,7 @@ fn no_source_and_no_other_pair_is_reported() {
         "winner-one.md",
         "winner-two.md",
         "winner-three.md",
+        "winner-four.md",
         "partner.md",
         "citer.md",
     ] {
