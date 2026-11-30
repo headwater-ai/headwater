@@ -388,6 +388,16 @@ impl Edge {
         !matches!(self.target, Target::Unbound(_))
     }
 
+    /// The scalar value of the instance attribute `name`, where the entry
+    /// carries one. A key that holds no scalar reads as absent.
+    pub fn attribute(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|entry| entry.key.value == name)
+            .and_then(|entry| entry.value.value.as_scalar())
+            .map(|scalar| scalar.text.as_str())
+    }
+
     /// The revision this edge records as the one a person verified it
     /// against: the scalar value of its [`VERIFIED_REVISION`] attribute.
     pub fn verified_revision(&self) -> Option<&str> {

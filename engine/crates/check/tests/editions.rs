@@ -66,7 +66,7 @@ use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::{
-    adoption, agent_budget, basis, command, coverage, dependency, endpoint, generated_unclaimed,
+    adoption, agent_budget, attribute_diverged, basis, command, coverage, dependency, endpoint, generated_unclaimed,
     harvest, import_pin, initial_dependency, lock_stale, outside_root, pin, reciprocity, register,
     scope_unmatched, surface, suspect, target, verification, Cache, Context, Date, Declared,
     Observation, Observations, Outcome, Register, Run, Shape, RULES,
@@ -81,10 +81,11 @@ use std::sync::OnceLock;
 
 /// The rules whose instance is an edge. The issue this ledger exists for is
 /// one of them, and each must pin at least one verdict.
-const EDGE_RULES: [&str; 8] = [
+const EDGE_RULES: [&str; 9] = [
     target::RULE,
     suspect::RULE,
     reciprocity::RULE,
+    attribute_diverged::RULE,
     endpoint::RULE,
     dependency::RULE,
     initial_dependency::RULE,
@@ -294,6 +295,19 @@ fn recorded() -> Vec<Recorded> {
         // them spelled in a non-canonical form, which are reported, and a
         // literal onto another file, a wildcard over the own file and a list
         // that holds it, which pass (#1350).
+        // The corpus of `relation.attribute.diverged`, and of the scope that
+        // `relation.reciprocity.missing` copies into a back-link (#1721).
+        Recorded {
+            label: "overrides-scope",
+            base: "",
+            name: "overrides-scope",
+            taxonomy: "overrides-scope.taxonomy.yml",
+            lock: Some("sha256:overrides-scope-fixture"),
+            clock: "2026-11-30",
+            observations: Observations::empty(),
+            full: false,
+            inputs: "overrides-scope",
+        },
         Recorded {
             label: "self-target",
             base: "",
