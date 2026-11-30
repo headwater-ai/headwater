@@ -3,7 +3,7 @@
 //! displaces, because the `scope` attribute is owned by the winner and the
 //! inverse half mirrors it (#1721).
 //!
-//! One loser carries four winners, each for a different part.
+//! One loser carries five winners, each for a different part.
 //!
 //! **A reciprocity fix that wrote the bare back-link** patches winner one's
 //! loser with `overridden_by: DEC-FIX-winner-one` and no scope. The reader of
@@ -180,9 +180,22 @@ fn a_back_link_whose_scope_differs_from_its_winner_is_reported_on_the_loser() {
         .collect();
     assert_eq!(
         found.len(),
-        1,
-        "one back-link of `overrides` diverges: {found:#?}"
+        2,
+        "two back-links of `overrides` diverge: {found:#?}"
     );
+    // A bare back-link to a winner that writes a scope is a difference too.
+    let bare: Vec<&&Finding> = found.iter().filter(|finding| finding.line == 9).collect();
+    assert_eq!(bare.len(), 1, "{found:#?}");
+    assert_eq!(
+        bare[0].patch,
+        Some(half(
+            "loser.md",
+            "overridden_by",
+            "DEC-FIX-winner-five",
+            "the backup window"
+        )),
+    );
+    let found: Vec<&&Finding> = found.iter().filter(|finding| finding.line != 9).collect();
     let finding = found[0];
     assert_eq!(
         finding.path,
@@ -250,6 +263,7 @@ fn no_source_and_no_other_pair_is_reported() {
         "winner-two.md",
         "winner-three.md",
         "winner-four.md",
+        "winner-five.md",
         "partner.md",
         "citer.md",
     ] {
@@ -268,9 +282,9 @@ fn no_source_and_no_other_pair_is_reported() {
         .iter()
         .filter(|instance| instance.rule == DIVERGED)
         .collect();
-    // Four pairs of `overrides` and one of `answers`. The symmetric pair, the
+    // Five pairs of `overrides` and one of `answers`. The symmetric pair, the
     // `cites` pair and the `remarks` edge make none.
-    assert_eq!(instances.len(), 5, "{instances:#?}");
+    assert_eq!(instances.len(), 6, "{instances:#?}");
     let read: Vec<&str> = instances
         .iter()
         .flat_map(|instance| instance.reads.iter().map(|input| input.path.as_str()))
