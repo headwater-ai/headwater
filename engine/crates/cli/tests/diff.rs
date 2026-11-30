@@ -856,6 +856,167 @@ fn a_finding_about_the_taxonomy_alone_is_consequence_and_not_instance_validity()
     );
 }
 
+/// A scope pattern that matches nothing on both sides is not a movement
+/// (#2118).
+///
+/// The governed scope is read against the tree beside the taxonomy, and
+/// `relation.scope.unmatched` reports each pattern that matches no entry of
+/// it. Until #2118 the baseline took that reading from its lock and the
+/// candidate, which carries no lock, took none. So a pattern that matched
+/// nothing on both sides was reported by the baseline alone, and
+/// `consequence` read it as a finding the candidate no longer reports. The
+/// candidate now takes the same reading from the sources its own resolution
+/// read.
+///
+/// `site/**` gets no stub here, and the control asserts that `check` reports
+/// it. Without the control, this case would pass on a reading that never
+/// fired.
+#[test]
+fn a_scope_pattern_both_sides_leave_unmatched_is_not_a_movement() {
+    let root = Root::shaped("scope-unmatched-both", |at| {
+        std::fs::remove_dir_all(at.join("site")).expect("the site stub goes");
+    });
+    let control = root.run(&["check"]);
+    let report = control.out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        report.contains("governed scope pattern `site/**` matches no entry"),
+        "the baseline reports the pattern, or this case proves nothing: {control:?}"
+    );
+
+    root.publish("1.0.0");
+    root.edit(
+        "version: 1.1.0",
+        &[(
+            "# The base package of headwater/standard, as a file.",
+            "# The base package of headwater/standard, as a file. Reworded.",
+        )],
+    );
+    let second = root.publish("1.1.0");
+
+    let ran = root.run(&[
+        "taxonomy",
+        "diff",
+        second.to_str().expect("utf-8"),
+        "--to",
+        "1.1.0",
+        "--now",
+        "2026-08-01",
+    ]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    ran.states_no_contradiction();
+    assert_eq!(
+        ran.dimension("consequence"),
+        "preserved",
+        "both sides leave `site/**` unmatched, so nothing moved: {ran:?}"
+    );
+    assert!(
+        !ran.out.contains("no longer reported"),
+        "the baseline's finding is the candidate's too: {ran:?}"
+    );
+}
+
+/// The case that tells the chosen outcome apart from leaving the rule out of
+/// both sides (#2118).
+///
+/// The candidate taxonomy adds a governed scope pattern that matches no entry
+/// of this tree. That is a real consequence of the candidate, so `consequence`
+/// names `relation.scope.unmatched`. A comparison that left the rule out of
+/// both sides would report `preserved` here.
+///
+/// The overlay states the scope and replaces what the package says about it,
+/// so the edit is to the overlay. The lock is not re-resolved after it, so the
+/// baseline is the taxonomy the lock carries, and the candidate is the
+/// artifact resolved under the overlay as it now stands.
+#[test]
+fn a_scope_pattern_the_candidate_adds_and_nothing_matches_is_a_consequence() {
+    let root = Root::new("scope-unmatched-added");
+    let candidate = root.publish("1.0.0");
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    let from = "    - site/**\n";
+    assert!(text.contains(from), "the overlay scopes `site/**`");
+    std::fs::write(
+        &overlay,
+        text.replacen(from, "    - site/**\n    - vendor/**\n", 1),
+    )
+    .expect("the overlay writes");
+
+    let ran = root.run(&[
+        "taxonomy",
+        "diff",
+        candidate.to_str().expect("utf-8"),
+        "--now",
+        "2026-08-01",
+    ]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    ran.states_no_contradiction();
+    assert!(
+        ran.dimension("consequence").starts_with("BROKEN"),
+        "the candidate's own pattern matches nothing: {ran:?}"
+    );
+    assert!(
+        ran.out.contains("relation.scope.unmatched"),
+        "and the report names the rule: {ran:?}"
+    );
+    assert!(ran.out.contains("`vendor/**`"), "and the pattern: {ran:?}");
+}
+
+/// The same reading reaches `language.outside_root.refused` (#2117, #2118).
+///
+/// Where no tree stands beside the taxonomy, that rule does not report a
+/// listed path outside the corpus root that matches no file. The baseline
+/// took the skip and the candidate, which took no reading, reported every
+/// such path, so the candidate had four findings the baseline did not. Here
+/// no tree stands and no listed outside path exists, and nothing moves.
+#[test]
+fn an_outside_root_path_where_no_tree_stands_is_not_a_movement() {
+    let root = Root::shaped("outside-root-no-tree", |at| {
+        for directory in ["engine", ".githooks", ".claude", "tools", "site", ".github"] {
+            std::fs::remove_dir_all(at.join(directory)).expect("the stub directory goes");
+        }
+        std::fs::remove_file(at.join("README.md")).expect("the readme stub goes");
+    });
+    let control = root.run(&["check"]);
+    assert!(
+        !control.out.contains(", and it matches no file"),
+        "no tree stands, so the baseline takes the skip: {control:?}"
+    );
+
+    // Into a directory whose name opens on a dot, because `released/` would be
+    // a top directory beside the taxonomy, and so a tree.
+    let candidate = root.at.join(".released").join("1.0.0");
+    let published = root.run(&[
+        "taxonomy",
+        "publish",
+        "--out",
+        candidate.to_str().expect("utf-8"),
+    ]);
+    assert_eq!(
+        published.code,
+        Some(0),
+        "the artifact publishes: {published:?}"
+    );
+
+    let ran = root.run(&[
+        "taxonomy",
+        "diff",
+        candidate.to_str().expect("utf-8"),
+        "--now",
+        "2026-08-01",
+    ]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    ran.states_no_contradiction();
+    assert_eq!(
+        ran.dimension("consequence"),
+        "preserved",
+        "both sides take the skip: {ran:?}"
+    );
+    assert!(
+        !ran.out.contains("language.outside_root.refused"),
+        "{ran:?}"
+    );
+}
+
 /// `classification`, `identifier` and `projection` go red, and nothing else
 /// proves that they can.
 ///
