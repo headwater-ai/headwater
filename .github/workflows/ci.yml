@@ -635,9 +635,7 @@ jobs:
         # It needs `jq`, which is a developer dependency and nothing an
         # adopter runs. A runner without it skips with a warning rather than
         # failing, the way the browser console step does. It writes only
-        # under a temporary directory, and removes it when a case fails too:
-        # `scratch.test.js` runs both suites with `TMPDIR` on an empty
-        # directory, passing and failing, and counts what is left (#2164).
+        # under a temporary directory.
         run: |
           status=0
           sh tools/run/run-dir-fixtures.sh || status=$?
@@ -1762,9 +1760,7 @@ jobs:
         # to 6 are the four ways the 44 URLs were lost: a link out of
         # `docs/`, a root-absolute link to a repository file, a directory link
         # one level too deep, and a link to a renamed page. It writes only
-        # under a temporary directory, and removes it when a case fails too:
-        # `scratch.test.js` runs both suites with `TMPDIR` on an empty
-        # directory, passing and failing, and counts what is left (#2164).
+        # under a temporary directory.
         run: sh tools/site/site-links-fixtures.sh
       - name: Every renamed document leaves its old URL answered
         # A document that moves to a process shelf, or whose slug changes,
