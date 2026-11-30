@@ -75,6 +75,12 @@ pub struct Bound {
     /// finding, because two rules of the register are about the taxonomy rather
     /// than about the corpus and a finding carries a path.
     pub source: String,
+    /// The taxonomy sources this repository's lock records, as root-relative
+    /// names where they sit under the root. The governed scope reading leaves
+    /// their top directories out of the tree. A candidate carries the lock's
+    /// sources and not its own, so both sides of `taxonomy diff` read the
+    /// scope against one tree (#2118).
+    pub sources: Vec<String>,
     /// The lock this was read from, and `None` for a candidate.
     ///
     /// One rule of `headwater conformance` asks whether the lock is current
@@ -94,23 +100,37 @@ impl Bound {
             taxonomy: lock.taxonomy.clone(),
             adoption: lock.adoption.clone(),
             source: headwater_lock::LOCK.to_string(),
+            sources: lock
+                .sources
+                .iter()
+                .map(|source| source.path.clone())
+                .collect(),
             lock: Some(lock),
         }
     }
 
     /// A taxonomy out of a published artifact, carrying this repository's own
-    /// adoption payload.
+    /// adoption payload and its own taxonomy sources, both from `consumer`,
+    /// the side the lock carries.
     ///
     /// The payload rides along so that the two loads of a comparison differ in
     /// the taxonomy and in nothing else. It reclassifies a finding and never an
     /// instance, and the comparison reads instances, so it changes no dimension
     /// either way. Passing it anyway means that no future reader of it has to
     /// discover which of the two sides carried one.
+    ///
+    /// The sources ride along for the same reason (#2118). They decide which
+    /// top directories of the root are the taxonomy and which are the tree the
+    /// governed scope is read against, and that is a fact of this repository
+    /// and not of the candidate. The candidate's own sources name the place
+    /// the artifact was fetched to, so a candidate fetched under the root would
+    /// turn that directory into taxonomy and this repository's taxonomy
+    /// directory into a tree.
     pub fn candidate(
         package: &str,
         version: &str,
         resolution: &headwater_resolve::Resolution,
-        adoption: Option<&headwater_yaml::Mapping>,
+        consumer: &Bound,
         source: &str,
     ) -> Bound {
         Bound {
@@ -118,8 +138,9 @@ impl Bound {
             version: version.to_string(),
             digest: headwater_lock::digest(&resolution.render()),
             taxonomy: resolution.taxonomy.clone(),
-            adoption: adoption.cloned(),
+            adoption: consumer.adoption.clone(),
             source: source.to_string(),
+            sources: consumer.sources.clone(),
             lock: None,
         }
     }
@@ -160,9 +181,11 @@ pub struct Session {
     pub agent_budgets: Vec<headwater_check::agent_budget::Reading>,
     /// The governed scope read against the tree beside the taxonomy, through
     /// the one decision `taxonomy validate` takes, with nothing ignored.
-    /// Taken once per load and never cached, for the reason `pin` is. `None`
-    /// for a candidate, which carries no lock. See
-    /// [`headwater_check::scope_unmatched`].
+    /// Taken once per load and never cached, for the reason `pin` is, and
+    /// taken for a candidate as for a lock, from [`Bound::sources`], so that
+    /// both sides of `taxonomy diff` read the scope under one test (#2118).
+    /// `None` only where a caller builds a session with no reading, as the
+    /// check crate's own tests do. See [`headwater_check::scope_unmatched`].
     pub scope_coverage: Option<headwater_graph::scope::Coverage>,
     /// Each pinned corpus export, as the resolver built for it read it: whether
     /// it binds, and why not. Read once per load beside the resolver set and
@@ -441,28 +464,26 @@ impl Session {
         let graph = Graph::build(&census, &relations, &resolvers, &corpus, &config);
         // The governed scope against the tree, through the session's own
         // resolvers so the walks the graph build took are reused (#2099). The
-        // sources are the paths the lock records, which are the paths the
-        // resolution read. A package manifest at the root that does not read
-        // names no directory here, because `taxonomy validate` refuses it.
-        // Nothing is ignored, because the check layer (docs/spec/check-layer.md) keeps every version control
-        // command off the check loop.
-        let scope_coverage = bound.lock.as_ref().map(|lock| {
-            let sources: Vec<String> = lock
-                .sources
-                .iter()
-                .map(|source| source.path.clone())
-                .collect();
+        // sources are the paths the lock records, which a candidate carries
+        // too, so it takes the reading against the same tree (#2118). A
+        // package manifest at the root that does not read names no directory
+        // here, because `taxonomy validate` refuses it. Nothing is ignored,
+        // because the check layer (docs/spec/check-layer.md) keeps every
+        // version control command off the check loop.
+        let scope_coverage = {
             let own = headwater_resolve::package::manifest_at(&corpus.base)
                 .map(|manifest| headwater_resolve::package::content_roots(&manifest))
                 .unwrap_or_default();
-            headwater_graph::scope::Scope::declared(&relations).coverage(
-                &resolvers,
-                &corpus.base,
-                &sources,
-                &own,
-                headwater_graph::scope::Ignored::default(),
+            Some(
+                headwater_graph::scope::Scope::declared(&relations).coverage(
+                    &resolvers,
+                    &corpus.base,
+                    &bound.sources,
+                    &own,
+                    headwater_graph::scope::Ignored::default(),
+                ),
             )
-        });
+        };
         let pin = headwater_check::pin::Pin::read(root, &consumer);
         let lock_stale = bound.lock.as_ref().and_then(|lock| {
             let recorded: Vec<(String, String)> = lock

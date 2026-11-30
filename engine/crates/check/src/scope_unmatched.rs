@@ -20,8 +20,10 @@
 //! **Where it is silent.** Where no tree stands beside the taxonomy, as for a
 //! taxonomy published as its own repository, the count is skipped (owner
 //! ruling 2026-09-25, #951 and #1103), and the text report prints the notice
-//! `validate` prints. Where no lock was read, which is the candidate taxonomy
-//! of `taxonomy diff` and `gate`, the caller takes no reading.
+//! `validate` prints. The candidate taxonomy of `taxonomy diff` carries no
+//! lock, and the caller still takes its reading, against the tree the lock's
+//! sources leave, so both sides of the comparison read the scope under one
+//! test (#2118).
 //!
 //! **Where it differs from `validate`.** The check counts with nothing
 //! ignored, because [the check layer](../../../../docs/spec/check-layer.md) keeps every version control command off the check
