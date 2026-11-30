@@ -116,7 +116,8 @@ fn a_child_that_requires_the_facet_outright_is_accepted() {
 
 #[test]
 fn an_undeclared_owed_facet_is_refused() {
-    let message = only_besides_relevance(&BASELINE.replace("        waiting_on: {", "        blocked_on: {"));
+    let message =
+        only_besides_relevance(&BASELINE.replace("        waiting_on: {", "        blocked_on: {"));
     assert!(
         message.contains("kinds.record.facets.require_when"),
         "{message}"
@@ -151,7 +152,10 @@ fn a_condition_value_outside_the_value_set_is_refused() {
 /// every document the condition misses.
 #[test]
 fn a_condition_on_a_facet_a_parent_requires_outright_is_refused() {
-    let kinds = BASELINE.replace("      require: [status]\n", "      require: [status, waiting_on]\n");
+    let kinds = BASELINE.replace(
+        "      require: [status]\n",
+        "      require: [status, waiting_on]\n",
+    );
     let message = only(&kinds);
     assert!(
         message.contains("kinds.record.facets.require_when.waiting_on"),
@@ -189,7 +193,8 @@ fn a_condition_on_a_facet_a_parent_requires_outright_is_refused() {
 /// A facet that declares `required: true` is owed on every document already.
 #[test]
 fn a_condition_on_a_facet_that_is_required_everywhere_is_refused() {
-    let message = only_besides_relevance(&BASELINE.replace("        waiting_on: {", "        summary: {"));
+    let message =
+        only_besides_relevance(&BASELINE.replace("        waiting_on: {", "        summary: {"));
     assert!(
         message.contains("kinds.record.facets.require_when.summary"),
         "{message}"
@@ -202,7 +207,10 @@ fn a_condition_on_a_facet_that_is_required_everywhere_is_refused() {
 
 #[test]
 fn a_condition_on_a_forbidden_facet_is_refused() {
-    let kinds = BASELINE.replace("      require: [status]\n", "      require: [status]\n      forbid: [waiting_on]\n");
+    let kinds = BASELINE.replace(
+        "      require: [status]\n",
+        "      require: [status]\n      forbid: [waiting_on]\n",
+    );
     let message = only(&kinds);
     assert!(
         message.contains("this kind or one above it forbids the same facet"),
@@ -268,7 +276,8 @@ fn a_facet_named_only_under_the_condition_is_read() {
     let kinds = BASELINE;
     let all = refusals(kinds);
     assert!(
-        !all.iter().any(|message| message.contains("waiting_on") && message.contains("facet canons")),
+        !all.iter()
+            .any(|message| message.contains("waiting_on") && message.contains("facet canons")),
         "{all:#?}"
     );
 }

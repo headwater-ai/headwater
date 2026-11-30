@@ -168,12 +168,10 @@ fn a_kind_that_requires_the_facet_outright_is_not_excused_by_the_status() {
 #[test]
 fn the_contract_lists_the_facet_and_the_condition_is_inherited() {
     let shape = Shape::read(&source()).expect("the shape reads");
-    assert!(
-        shape
-            .required_facets("debt")
-            .iter()
-            .any(|facet| facet == "waiting_on")
-    );
+    assert!(shape
+        .required_facets("debt")
+        .iter()
+        .any(|facet| facet == "waiting_on"));
     assert_eq!(
         shape.requirement_condition("debt", "waiting_on"),
         Some(&[("status".to_string(), "current".to_string())][..])
