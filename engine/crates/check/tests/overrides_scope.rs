@@ -174,8 +174,15 @@ fn the_missing_half_is_patched_with_the_scope_of_the_half_that_exists() {
 #[test]
 fn a_back_link_whose_scope_differs_from_its_winner_is_reported_on_the_loser() {
     let run = run();
-    let found = findings(&run, DIVERGED);
-    assert_eq!(found.len(), 1, "one back-link diverges: {found:#?}");
+    let found: Vec<&Finding> = findings(&run, DIVERGED)
+        .into_iter()
+        .filter(|finding| finding.path != path("question.md"))
+        .collect();
+    assert_eq!(
+        found.len(),
+        1,
+        "one back-link of `overrides` diverges: {found:#?}"
+    );
     let finding = found[0];
     assert_eq!(
         finding.path,
@@ -203,8 +210,38 @@ fn a_back_link_whose_scope_differs_from_its_winner_is_reported_on_the_loser() {
     );
 }
 
-/// No winner is reported by the mirror rule, and neither the symmetric pair
-/// nor the edge-owned pair is read by it.
+/// The fix replaces the whole entry, so it keeps the attribute that another
+/// end owns beside the corrected one.
+#[test]
+fn the_fix_of_a_diverged_back_link_keeps_its_other_attributes() {
+    let run = run();
+    let found: Vec<&Finding> = findings(&run, DIVERGED)
+        .into_iter()
+        .filter(|finding| finding.path == path("question.md"))
+        .collect();
+    assert_eq!(
+        found.len(),
+        1,
+        "the back-link to the answer diverges: {found:#?}"
+    );
+    assert_eq!(
+        found[0].patch,
+        Some(Patch::Half {
+            path: path("question.md"),
+            relation: "answered_by".to_string(),
+            id: "DEC-FIX-answer".to_string(),
+            members: None,
+            attributes: vec![
+                ("scope".to_string(), "the first part".to_string()),
+                ("note".to_string(), "agreed in review".to_string()),
+            ],
+        }),
+    );
+}
+
+/// No winner is reported by the mirror rule, and it reads no pair of a
+/// symmetric relation, of a relation whose attribute another end owns, or of a
+/// relation with no inverse.
 #[test]
 fn no_source_and_no_other_pair_is_reported() {
     let run = run();
@@ -226,10 +263,16 @@ fn no_source_and_no_other_pair_is_reported() {
             "{file} is not a wrong back-link"
         );
     }
-    let read: Vec<&str> = run
+    let instances: Vec<_> = run
         .instances
         .iter()
         .filter(|instance| instance.rule == DIVERGED)
+        .collect();
+    // Four pairs of `overrides` and one of `answers`. The symmetric pair, the
+    // `cites` pair and the `remarks` edge make none.
+    assert_eq!(instances.len(), 5, "{instances:#?}");
+    let read: Vec<&str> = instances
+        .iter()
         .flat_map(|instance| instance.reads.iter().map(|input| input.path.as_str()))
         .collect();
     for file in ["partner.md", "citer.md"] {

@@ -12,6 +12,13 @@
 #
 # `cites` declares an inverse and an edge-owned `note`, and no source-owned
 # attribute, so the rule generates no instance for it either.
+#
+# `answers` declares an inverse, a source-owned `scope` and an edge-owned
+# `note`. The fix of a diverged back-link replaces the whole entry, so it
+# keeps the `note` the back-link carries.
+#
+# `remarks` owns a `cue` at the source end and declares no inverse, so no
+# back-link exists to diverge and the rule generates no instance for it.
 
 facets:
   status:
@@ -63,6 +70,23 @@ relations:
     created_by: agent
     attributes:
       note: {type: string, owner: edge}
+  answers:
+    family: association
+    from: [decision]
+    to:   [decision]
+    inverse: answered_by
+    reciprocal: required
+    created_by: agent
+    attributes:
+      scope: {type: string, owner: source}
+      note: {type: string, owner: edge}
+  remarks:
+    family: evidence
+    from: [decision]
+    to:   [decision]
+    created_by: agent
+    attributes:
+      cue: {type: string, owner: source}
 
 core:
   requires:
