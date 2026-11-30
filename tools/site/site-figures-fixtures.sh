@@ -217,7 +217,7 @@ copy() {
 echo "the real tree"
 
 # 1. Every figure agrees with its source, over a population that is not empty.
-expect "every release, the Rust floor and both platforms agree with their source" "" \
+expect "every release, the Rust floor, both platforms and the system versions agree with their source" "" \
     "$(audit "$root")"
 
 echo "a page that lags the release"
@@ -304,6 +304,27 @@ copy "$scratch/glibcgone"
 sed -i 's/needs glibc [0-9.]* or later/needs a recent glibc/' "$scratch/glibcgone/site/install/index.html"
 expect "an install page with no glibc floor is refused, not passed" \
     "states no glibc floor" "$(audit "$scratch/glibcgone")"
+
+# 15. The page drops the Debian 11 route. A release that is not named holds
+#     nothing.
+copy "$scratch/debgone"
+sed -i 's/On Debian [0-9]* the lines above/On older releases the lines above/' "$scratch/debgone/site/install/index.html"
+expect "an install page with no Debian release for the .deb route is refused, not passed" \
+    "names no Debian release for the .deb file route" "$(audit "$scratch/debgone")"
+
+# 16. The job that holds the APT floor is gone. A source that is missing is
+#     not agreement.
+copy "$scratch/aptjob"
+rm "$scratch/aptjob/.github/workflows/readme-apt.yml"
+expect "a missing readme-apt.yml is refused, not passed" \
+    "readme-apt.yml names no image in a matrix" "$(audit "$scratch/aptjob")"
+
+# 17. The release stops building the gnu archive, and the page still states
+#     its glibc floor.
+copy "$scratch/nognu"
+sed -i '/target: x86_64-unknown-linux-gnu$/,+1d' "$scratch/nognu/.github/workflows/release.yml"
+expect "a glibc floor with no gnu row behind it is refused, not passed" \
+    "has no runner for x86_64-unknown-linux-gnu" "$(audit "$scratch/nognu")"
 
 echo "the assumptions this states rather than reporting zero over"
 
