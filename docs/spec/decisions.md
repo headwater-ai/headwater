@@ -130,7 +130,7 @@ The serving boundary is the export step of each publishing corpus. A profile fil
 
 ## Q18 — Recording adjudicated disagreements
 
-The edge does not become a node. An adjudication is a decision document that carries `overrides`. The record is [HW-DR-0018](../decisions/0018-recording-adjudicated-disagreements.md).
+The edge does not become a node. An adjudication is a decision document that carries `overrides`. The record is [HW-DR-0018](../decisions/0018-recording-adjudicated-disagreements.md). The base declares `overrides`, and each edge carries a `scope` that names the part of the loser it displaces. The record is [HW-DR-0120](../decisions/0120-an-overrides-edge-carries-its-scope-and-the-base-enables-it.md).
 
 ## Q19 — Inbound integration: an external system of record
 
