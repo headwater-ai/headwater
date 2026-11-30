@@ -33,6 +33,10 @@ mkdir -p "$corpus/docs/spec"
 # candidate that holds, a table row and a fence that must be skipped, and two
 # sentences that each fail one filter.
 cat > "$corpus/docs/spec/a.md" <<'EOF'
+---
+summary: Matter: the four formats of the front matter.
+---
+
 # Part A
 
 The adapter ships the four formats that the renderer names. Its three rules read the lock. Four formats exist anyway.
@@ -45,6 +49,10 @@ They agree on the two of them, and nothing else is said. The two verbs that writ
 ```
 Fence: the four formats of the fence.
 ```
+
+~~~
+Tilde: the four formats of the tilde fence.
+~~~
 EOF
 
 # b.md: one candidate that holds.
@@ -52,6 +60,8 @@ cat > "$corpus/docs/spec/b.md" <<'EOF'
 # Part B
 
 Both streams carry the account, and the two streams never mix.
+
+They both name a kind.
 EOF
 
 tab=$(printf '\t')
@@ -64,6 +74,7 @@ $header
 a.md${tab}Its three rules read the lock.${tab}unchecked${tab}
 a.md${tab}The two verbs that write the lock are \`new\` and \`resolve\`.${tab}holds${tab}the verbs list
 b.md${tab}Both streams carry the account, and the two streams never mix.${tab}anaphora${tab}the same sentence
+b.md${tab}They both name a kind.${tab}holds${tab}the kinds list
 b.md${tab}The two verbs are gone.${tab}holds${tab}nothing now
 EOF
 
@@ -74,6 +85,7 @@ a.md${tab}The adapter ships the four formats that the renderer names.${tab}holds
 a.md${tab}Its three rules read the lock.${tab}fixed${tab}check/src rule table
 a.md${tab}The two verbs that write the lock are \`new\` and \`resolve\`.${tab}holds${tab}the verbs list
 b.md${tab}Both streams carry the account, and the two streams never mix.${tab}anaphora${tab}the same sentence
+b.md${tab}They both name a kind.${tab}holds${tab}the kinds list
 EOF
 
 # A `fixed` row whose rewrite removed the count: the sentence is no candidate,
@@ -81,12 +93,15 @@ EOF
 cat > "$corpus/docs/spec/c.md" <<'EOF'
 # Part C
 
-The rule above holds for `check` and `gate`.
+The rule above holds for `check` and `gate`. Nothing else is counted here.
 EOF
 cp "$scratch/full.tsv" "$scratch/fixed.tsv"
 printf 'c.md\tThe rule above holds for `check` and `gate`.\tfixed\tthe paragraph that names them\n' >> "$scratch/fixed.tsv"
 cp "$scratch/fixed.tsv" "$scratch/fixed-gone.tsv"
 printf 'c.md\tThe rule above holds for `check`, `gate` and `stale`.\tfixed\tthe paragraph that names them\n' >> "$scratch/fixed-gone.tsv"
+# Only a `fixed` row may stand on prose: a `holds` row on a sentence that is no
+# candidate is gone, whether or not the sentence stands.
+printf 'c.md\tNothing else is counted here.\tholds\tnothing\n' >> "$scratch/fixed-gone.tsv"
 
 cat > "$scratch/bad-verdict.tsv" <<EOF
 $header
@@ -153,6 +168,8 @@ if run partial 1 --compare "$scratch/partial.tsv"; then
     lines partial 3
     lacks partial "Table:"
     lacks partial "Fence:"
+    lacks partial "Tilde:"
+    lacks partial "Matter:"
 fi
 ok partial
 
@@ -184,29 +201,34 @@ if run fixed 0 --compare "$scratch/fixed.tsv"; then
 fi
 if run fixed-gone 1 --compare "$scratch/fixed-gone.tsv"; then
     has fixed-gone "gone${tab}c.md${tab}The rule above holds for \`check\`, \`gate\` and \`stale\`."
-    lines fixed-gone 1
+    has fixed-gone "gone${tab}c.md${tab}Nothing else is counted here."
+    lines fixed-gone 2
 fi
 [ "$failed" -ne "$before" ] || printf 'ok    fixed\n'
 
 # 5. The listing: three nested counts, then every candidate and nothing else.
 # Sentences with a number word: the adapter, three-rules, "Four formats exist",
 # "They agree on the two of them", the two verbs, and the b.md sentence = 6.
-# Following a determiner: all but "Four formats exist" = 5.
-# Naming an enumerable noun: all but "They agree on the two of them" = 4.
+# "They both name a kind" makes 7, and it holds `both` as the only number word.
+# Following a determiner: all but "Four formats exist" = 6.
+# Naming an enumerable noun: all but "They agree on the two of them" = 5.
 before=$failed
 if run list 0; then
-    has list "sentences with a number word: 6"
-    has list "following a determiner: 5"
-    has list "naming an enumerable noun: 4"
+    has list "sentences with a number word: 7"
+    has list "following a determiner: 6"
+    has list "naming an enumerable noun: 5"
     has list "a.md${tab}The adapter ships the four formats that the renderer names."
     has list "a.md${tab}Its three rules read the lock."
     has list "a.md${tab}The two verbs that write the lock are \`new\` and \`resolve\`."
     has list "b.md${tab}Both streams carry the account, and the two streams never mix."
-    lines list 7
+    has list "b.md${tab}They both name a kind."
+    lines list 8
     lacks list "Four formats exist"
     lacks list "They agree"
     lacks list "Table:"
     lacks list "Fence:"
+    lacks list "Tilde:"
+    lacks list "Matter:"
 fi
 [ "$failed" -ne "$before" ] || printf 'ok    list\n'
 
