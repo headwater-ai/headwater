@@ -4,8 +4,8 @@ title: "A profile names its rules and never states them"
 status: current
 status_since: 2026-08-13
 waiting_on: ruling
-last_verified: 2026-08-15
-summary: "`ste_house` names a controlled language and a profile, and four of its rules are constants in a Rust file."
+last_verified: 2026-11-30
+summary: "`ste_house` names a controlled language and a profile, and three of its four rules are still constants in a Rust file."
 provenance:
   warrant: accepted
   agency: mixed
@@ -28,8 +28,8 @@ relations:
 
 So an adopter who wants 20 words has no declaration to write. One who wants the semicolon rule without the spelling rule waits for a build.
 
-**The spelling rule is also smaller than the sentence it prints.** The finding says that the regime declares the tag `en-US`. The rule is a table of 24 words, built from the seven stems that `CLAUDE.md` names. So `colour`, `centre`, `analyse`, `recognise`, `defence` and `whilst` all pass a governed document. This corpus writes none of them outside a fenced code block, measured over the three governed shelves. The gap costs this repository nothing today, and it costs an adopter the difference between a tag and a list.
+**The spelling rule was also smaller than the sentence it prints, and that half is now a declaration.** The finding says that the regime declares the tag `en-US`. The rule reads a built-in table of 24 words, built from the seven stems that `CLAUDE.md` names. Since #1471 a regime adds words through its `spellings` member. So an adopter declares `colour`, `centre` or `defence` and does not wait for a build. The word limit, the contraction table and the semicolon rule are still constants.
 
 ## Discharge
 
-`source_form` and `retired_terms` went the other way in this milestone, and both are data. What is open is whether the remaining four rules of the profile should follow them. The cost is a value set per rule of a controlled language, and no specification states one. [The taxonomy model](../spec/taxonomy-model.md#language-is-declared-not-assumed) is where the statement belongs.
+`source_form` and `retired_terms` went the other way in this milestone, and both are data. The spelling table followed them in part, because a regime now adds words through `spellings`. What is open is whether the remaining three rules of the profile should follow them. The cost is a value set per rule of a controlled language, and no specification states one. [The taxonomy model](../spec/taxonomy-model.md#language-is-declared-not-assumed) is where the statement belongs.

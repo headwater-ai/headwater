@@ -330,6 +330,18 @@ A monolingual corpus declares no `language` facet on documents. Such a facet has
 
 The base package declares `en-US` with `controlled: none`, and every package this project publishes declares the same. A controlled profile that a package turns on meets an adopted corpus with a wall of findings on its first run ([Q3](decisions.md#q3--how-much-of-the-default-taxonomy-ships-in-the-box)). Inside the corpus root, a kind that binds a regime is the only route by which the regime reaches prose. No package can know which kinds an adopter wants covered. So the doctrine page of the starter kit is the carrier, and it names the lines an adopter writes in their own overlay. [HW-DR-0056](../decisions/0056-a-language-regime-reaches-prose-through-a-kind-so-the-starter-kit-s-doctrine-carries-the-writing-profile.md) is the ruling.
 
+### The language regime extends the spelling table
+
+The language rule holds a built-in table of 24 British spellings, and it reads that table only under the tag `en-US`. A regime adds words through its `spellings` member, a map from the spelling it refuses to the spelling it writes (#1471). The owner ruled on 2026-11-30 that the table is open to an overlay in this way.
+
+**A declared word applies under any tag, and the rule reads it before the built-in table.** The author stated each entry, so nothing has to come from the tag. A declared entry for a built-in word replaces the built-in form. The finding is the spelling finding that the built-in table raises, with a patch that keeps the case of the first letter.
+
+**A key is one word.** The rule compares each word of a sentence with the keys in lower case, so a key of two words never matches.
+
+**A spelling is not a retired term.** A retired term owes a reason, and it applies whatever the tag says. A spelling owes no reason, because the tag is the reason. So a spelling carries no `reason`, and its finding names the tag.
+
+**A package release that adds a spelling forces a major version**, for the reason that a retired term does. The new word makes checks that passed fail, and the migration state absorbs the existing text.
+
 ### A regime also reaches front-door prose outside the root
 
 The prose that a stranger reads first is usually outside the corpus root: a `README.md` at the repository root, or a contributing guide under `.github/`. Such a file has no front matter, and that is correct, so it does not belong in the root ([HW-DR-0029](../decisions/0029-q29-whether-a-corpus-root-may-contain-code-and-what-an-interface-contract-may-reach.md)). A language regime reaches it by a second route. The regime lists the paths it binds under `outside_root`, and the adopter writes that list in their own overlay.

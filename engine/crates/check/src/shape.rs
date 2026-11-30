@@ -255,6 +255,11 @@ pub struct LanguageRegime {
     pub source_form: Option<String>,
     /// The terms this corpus retired, in the order the regime lists them.
     pub retired_terms: Vec<RetiredTerm>,
+    /// The British spellings this regime declares beside the built-in table of
+    /// the language rule, each as the spelling it refuses, lowercased, and the
+    /// one it writes, in the order the lock lists them (#1471). Empty for a
+    /// regime that declares none.
+    pub spellings: Vec<(String, String)>,
     /// Paths outside the corpus root that this regime holds, as patterns
     /// relative to the repository root, in the order the regime lists them.
     /// Empty for a regime that lists none. See
@@ -572,6 +577,7 @@ impl Shape {
                         profile: scalar(map, "profile"),
                         source_form: scalar(map, "source_form"),
                         retired_terms: retired_terms(map),
+                        spellings: spellings(map),
                         outside_root: sequence(map, "outside_root"),
                         span: entry.key.span,
                     });
@@ -1144,6 +1150,21 @@ fn retired_terms(map: &Mapping) -> Vec<RetiredTerm> {
         .collect()
 }
 
+/// The `spellings` map of a regime, each key lowercased on read, because the
+/// rule compares it with a word it has lowercased.
+fn spellings(map: &Mapping) -> Vec<(String, String)> {
+    let Some(entries) = map.get("spellings").and_then(|node| node.value.as_map()) else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let american = entry.value.value.as_scalar()?.text.clone();
+            Some((entry.key.value.to_lowercase(), american))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1188,6 +1209,32 @@ kinds:
           severity: warn
           rationale: an evaluation that no register cites closed nothing
 ";
+
+    #[test]
+    fn a_regime_reads_its_declared_spellings_with_each_key_lowercased() {
+        let shape = shape(
+            "\
+regimes:
+  language:
+    house:
+      tag: en-GB
+      spellings:
+        Centre: center
+        defence: defense
+    plain:
+      tag: en-US
+",
+        );
+        let house = &shape.language[0];
+        assert_eq!(
+            house.spellings,
+            [
+                ("centre".to_owned(), "center".to_owned()),
+                ("defence".to_owned(), "defense".to_owned())
+            ]
+        );
+        assert!(shape.language[1].spellings.is_empty());
+    }
 
     #[test]
     fn a_value_set_reads_from_a_vocabulary_and_from_a_plain_list() {

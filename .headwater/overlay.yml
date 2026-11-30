@@ -434,12 +434,69 @@ add:
   # the specification series dropped (HW-DR-0117). No entry names a
   # replacement there either, because the phrase that replaces a number is the
   # title of the part the sentence means, and only the author knows which.
+  #
+  # `spellings` adds British spellings to the 24 that the language rule holds
+  # under `en-US` (#1471). Each key is the word the regime refuses and each
+  # value is the word it writes. A substitution is the right remedy here,
+  # unlike a retired term, because the tag decides the spelling and no reason
+  # is owed. Three groups stay out of the list. `colour` and `colours` stay
+  # out because the oracle of the probe that adds a British spelling to the
+  # rule copies this lock and passes when those two words raise the finding,
+  # so the sealed tree would pass with no change made. Add them when that
+  # probe is retired or moved to a word this list does not hold. `neighbour`,
+  # `neighbours` and `neighbourhood` stay out because HW-OBL-0137 waits on a
+  # ruling about the serialized grain string `neighbourhood`. `cancelled` and
+  # `acknowledgement` stay out because both are accepted American forms and
+  # no style guide here names them.
 
   regimes.language.ste_house:
     tag: en-US
     controlled: ASD-STE100
     profile: house
     source_form: one_line_per_block
+    spellings:
+      centre: center
+      centres: centers
+      centred: centered
+      defence: defense
+      defences: defenses
+      offence: offense
+      offences: offenses
+      favour: favor
+      favoured: favored
+      favourite: favorite
+      honour: honor
+      labour: labor
+      metre: meter
+      fibre: fiber
+      analyse: analyze
+      analysed: analyzed
+      analysing: analyzing
+      recognise: recognize
+      recognised: recognized
+      recognises: recognizes
+      recognising: recognizing
+      realise: realize
+      realised: realized
+      summarise: summarize
+      summarised: summarized
+      summarises: summarizes
+      prioritise: prioritize
+      normalise: normalize
+      normalised: normalized
+      initialise: initialize
+      optimise: optimize
+      optimisation: optimization
+      serialise: serialize
+      serialised: serialized
+      serialisation: serialization
+      standardise: standardize
+      minimise: minimize
+      maximise: maximize
+      emphasise: emphasize
+      materialise: materialize
+      generalise: generalize
+      categorise: categorize
     retired_terms:
       - term: load-bearing
         reason: it stands in for the thing that depends on it

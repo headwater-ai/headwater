@@ -1,4 +1,4 @@
-headwater/taxonomy 0.12.0
+headwater/taxonomy 0.13.0
 
 declarations
   taxonomy (required) scalar:string
@@ -37,6 +37,7 @@ declarations
             term (required) scalar:string
             reason (required) scalar:string
             replacement scalar:string
+        spellings map of scalar:string
         outside_root seq of scalar:string
   relations map of members
       family (required) enum[succession derivation governance evidence composition association]
