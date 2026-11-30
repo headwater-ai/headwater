@@ -2325,8 +2325,7 @@ pub fn over_edges<C: EdgeCheck>(
             },
             _ => Stated::NONE,
         };
-        let Some(mut view) =
-            EdgeView::over(halves, census, digests, clock, declarer_prior, stated)
+        let Some(mut view) = EdgeView::over(halves, census, digests, clock, declarer_prior, stated)
         else {
             continue;
         };

@@ -25,6 +25,11 @@
 //! **A rule that looked for a third document** reports the `direct-` pair,
 //! where the other end of the conflict is the winner.
 //!
+//! **A rule that read a succession edge in either direction** goes quiet on
+//! the `reversed-` pair, where an end prevails over a third document that
+//! links the other end, and **a rule that took an end as its own winner** goes
+//! quiet on the `selfish-` pair, where an end prevails over itself.
+//!
 //! **A rule whose cache key did not cover the winner** serves a stale silence
 //! after the winner is deleted or superseded.
 
@@ -131,11 +136,18 @@ fn a_conflict_goes_quiet_only_while_a_current_winner_overrides_one_end_and_links
     let run = run();
     for file in ["settled-a.md", "settled-b.md"] {
         let found = against(&run, file);
-        assert!(found.is_empty(), "a settled pair is quiet on {file}: {found:?}");
+        assert!(
+            found.is_empty(),
+            "a settled pair is quiet on {file}: {found:?}"
+        );
     }
     for file in ["unlinked-a.md", "unlinked-b.md"] {
         let found = against(&run, file);
-        assert_eq!(found.len(), 1, "a winner that never links the other end settles nothing on {file}: {found:?}");
+        assert_eq!(
+            found.len(),
+            1,
+            "a winner that never links the other end settles nothing on {file}: {found:?}"
+        );
         assert!(
             found[0].remediation.contains("`prevails_over`"),
             "the remedy names the succession relation this taxonomy declares: {}",
@@ -144,7 +156,11 @@ fn a_conflict_goes_quiet_only_while_a_current_winner_overrides_one_end_and_links
     }
     for file in ["retired-a.md", "retired-b.md"] {
         let found = against(&run, file);
-        assert_eq!(found.len(), 1, "a superseded winner settles nothing on {file}: {found:?}");
+        assert_eq!(
+            found.len(),
+            1,
+            "a superseded winner settles nothing on {file}: {found:?}"
+        );
     }
 }
 
@@ -156,7 +172,10 @@ fn a_settlement_written_from_the_losing_end_alone_is_read() {
     let run = run();
     for file in ["backlinked-a.md", "backlinked-b.md"] {
         let found = against(&run, file);
-        assert!(found.is_empty(), "the inverse half settles the pair on {file}: {found:?}");
+        assert!(
+            found.is_empty(),
+            "the inverse half settles the pair on {file}: {found:?}"
+        );
     }
 }
 
@@ -168,7 +187,10 @@ fn a_winner_that_is_the_other_end_settles_the_pair() {
     let run = run();
     for file in ["direct-a.md", "direct-b.md"] {
         let found = against(&run, file);
-        assert!(found.is_empty(), "the other end prevails on {file}: {found:?}");
+        assert!(
+            found.is_empty(),
+            "the other end prevails on {file}: {found:?}"
+        );
     }
 }
 
@@ -178,7 +200,43 @@ fn a_draft_winner_settles_nothing() {
     let run = run();
     for file in ["drafted-a.md", "drafted-b.md"] {
         let found = against(&run, file);
-        assert_eq!(found.len(), 1, "a draft winner settles nothing on {file}: {found:?}");
+        assert_eq!(
+            found.len(),
+            1,
+            "a draft winner settles nothing on {file}: {found:?}"
+        );
+    }
+}
+
+/// The succession edge runs the other way: an end of the pair prevails over
+/// `reversed-loser`, which links the other end. The loser settles nothing, so
+/// a rule that read a succession neighbour at either end of its edge goes
+/// quiet here and is wrong.
+#[test]
+fn a_document_an_end_prevails_over_settles_nothing() {
+    let run = run();
+    for file in ["reversed-a.md", "reversed-b.md"] {
+        let found = against(&run, file);
+        assert_eq!(
+            found.len(),
+            1,
+            "a loser settles nothing on {file}: {found:?}"
+        );
+    }
+}
+
+/// An end that declares it prevails over itself is not a winner over the
+/// pair, even though it links the other end through the conflict itself.
+#[test]
+fn an_end_that_prevails_over_itself_settles_nothing() {
+    let run = run();
+    for file in ["selfish-a.md", "selfish-b.md"] {
+        let found = against(&run, file);
+        assert_eq!(
+            found.len(),
+            1,
+            "a self-edge settles nothing on {file}: {found:?}"
+        );
     }
 }
 
@@ -222,7 +280,10 @@ fn a_warm_cache_serves_no_stale_silence_once_the_winner_is_gone_or_superseded() 
         let root = scratch(label);
         let mut cache = Cache::at(&root.0, LOCK, &headwater_check::rules_digest());
         let cold = run_at(&root.0, &mut cache);
-        assert!(against(&cold, "settled-a.md").is_empty(), "{label}: the cold run is quiet");
+        assert!(
+            against(&cold, "settled-a.md").is_empty(),
+            "{label}: the cold run is quiet"
+        );
         cache.write(&root.0).expect("the cache writes");
 
         let settler = root.0.join(TREE).join("decisions").join("settler.md");
@@ -237,10 +298,17 @@ fn a_warm_cache_serves_no_stale_silence_once_the_winner_is_gone_or_superseded() 
 
         let mut cache = Cache::at(&root.0, LOCK, &headwater_check::rules_digest());
         let warm = run_at(&root.0, &mut cache);
-        assert!(cache.report().hits > 0, "{label}: the second run read the cache");
+        assert!(
+            cache.report().hits > 0,
+            "{label}: the second run read the cache"
+        );
         for file in ["settled-a.md", "settled-b.md"] {
             let found = against(&warm, file);
-            assert_eq!(found.len(), 1, "{label}: the pair warns again on {file}: {found:?}");
+            assert_eq!(
+                found.len(),
+                1,
+                "{label}: the pair warns again on {file}: {found:?}"
+            );
         }
     }
 }
