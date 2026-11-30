@@ -693,16 +693,71 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
             ("type".to_string(), Json::string("object")),
             ("properties".to_string(), Json::Object(properties)),
         ];
-        if !required.is_empty() {
+        // A facet owed under `facets.require_when` leaves the unconditional
+        // `required` array and is owed under `if`/`then` instead, so the
+        // validator reports it where `facet.required.missing` does and nowhere
+        // else (#2161). The `if` requires each condition facet to be present,
+        // because an absent facet does not hold, as the native rule reads it.
+        let (conditional, outright): (Vec<&String>, Vec<&String>) = required
+            .iter()
+            .partition(|name| shape.requirement_condition(&kind.name, name).is_some());
+        if !outright.is_empty() {
             members.push((
                 "required".to_string(),
                 Json::Array(
-                    required
+                    outright
                         .iter()
                         .map(|name| Json::string(name.as_str()))
                         .collect(),
                 ),
             ));
+        }
+        let branches: Vec<Json> = conditional
+            .iter()
+            .filter_map(|name| {
+                let condition = shape.requirement_condition(&kind.name, name)?;
+                let holds = Json::object([
+                    (
+                        "required",
+                        Json::Array(
+                            condition
+                                .iter()
+                                .map(|(facet, _)| Json::string(facet.as_str()))
+                                .collect(),
+                        ),
+                    ),
+                    (
+                        "properties",
+                        Json::Object(
+                            condition
+                                .iter()
+                                .map(|(facet, value)| {
+                                    (
+                                        facet.clone(),
+                                        Json::object([(
+                                            "enum",
+                                            Json::Array(vec![Json::string(value.as_str())]),
+                                        )]),
+                                    )
+                                })
+                                .collect(),
+                        ),
+                    ),
+                ]);
+                Some(Json::object([
+                    ("if", holds),
+                    (
+                        "then",
+                        Json::object([(
+                            "required",
+                            Json::Array(vec![Json::string(name.as_str())]),
+                        )]),
+                    ),
+                ]))
+            })
+            .collect();
+        if !branches.is_empty() {
+            members.push(("allOf".to_string(), Json::Array(branches)));
         }
         // A prohibition is not emitted. See `forbidden_facets` for the reason,
         // and for the loss that records the drop.

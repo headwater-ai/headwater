@@ -17,6 +17,9 @@
 # - `note` forbids `audience`, which is the one construct whose meaning inverts.
 # - `archive` is heterogeneous and holds documents, so the `if` and `then`
 #   selection runs against front matter rather than sitting unexercised.
+# - `obligation` owes `waiting_on` only while `status` is `current`, so the
+#   emitter's `if` and `then` for `facets.require_when` runs against one
+#   document that owes the facet and one that does not (#2161).
 
 purposes:
   rationale:
@@ -48,6 +51,9 @@ facets:
   # The discriminator of the heterogeneous shelf below.
   doc_type:
     values: [decision, guide]
+  # Owed by `obligation` only while `status` is `current`.
+  waiting_on:
+    values: [build, ruling]
 
 kinds:
   governed_document:
@@ -66,10 +72,17 @@ kinds:
     is_a: governed_document
     purpose: procedure
     facets: {forbid: [audience]}
+  obligation:
+    is_a: governed_document
+    purpose: procedure
+    facets:
+      require_when:
+        waiting_on: {status: current}
 
 shelves:
   decisions: {path: "differential/decisions/**", homogeneous: true, kind: decision}
   notes:     {path: "differential/notes/**",     homogeneous: true, kind: note}
+  obligations: {path: "differential/obligations/**", homogeneous: true, kind: obligation}
   archive:
     path: "differential/archive/**"
     homogeneous: false
