@@ -17,7 +17,7 @@
 # verbatim against a scratch root, and diffs each figure against the block the
 # README prints. It carries no second copy of any number.
 #
-# It blocks in CI, and it holds five arms a green run cannot show you: the
+# It blocks in CI, and it holds six arms a green run cannot show you: the
 # count of corpora it found, an edited figure that must fail it naming the file
 # and both values, a version pin the vendored package does not carry, and a
 # check-instance count stated outside *What a run reports*, where nothing diffs
@@ -27,10 +27,18 @@
 # The fifth: the evaluation's figures are held against the README each one
 # restates, so a design-spec figure on it that differs from the README must
 # fail the job naming the line and both values, and a README whose figures it
-# cannot read must fail it naming the README (#1568).
+# cannot read must fail it naming the README (#1568). The sixth: a bless
+# round trip, in which a write over planted wrong figures must give the same
+# bytes as a write over the page as it stands, and a figure whose sentence
+# would have to change must be refused naming the file and the figure (#2165).
 #
-# It writes nothing inside this checkout: every scratch root is under a
-# temporary directory, and the directory is removed at the end.
+# `HEADWATER_BLESS=1 sh tools/taxonomy/n8n-fixtures.sh` re-records the figures
+# rather than leaving a person to retype them: it writes each held figure of the
+# three READMEs from the run and each held figure of the evaluation from the
+# READMEs, prints each change as `old -> new`, and then holds every arm over the
+# written files. It exits 2 under `CI`. Without `HEADWATER_BLESS` it writes
+# nothing inside this checkout: every scratch root is under a temporary
+# directory, and the directory is removed at the end.
 # The engine this suite drives, resolved the way `tools/repo/resolve-engine.sh`
 # resolves it: either profile counts and the newer answers, `HEADWATER_BIN`
 # still overrides both. This suite read the `release` path alone until #647,

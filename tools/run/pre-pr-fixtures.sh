@@ -2,7 +2,8 @@
 # What holds `tools/run/pre-pr.sh`: the steps run in the order the build
 # definition states, the first failure stops the rest and is named, a
 # conflict with `origin/main` is aborted and named, what the regenerate
-# moved is listed, and the main checkout and `main` are refused. It also
+# moved is listed, the n8n fixture suite alone runs blessed and what it wrote
+# is listed, and the main checkout and `main` are refused. It also
 # holds the default fixture list to the suites CI runs: a tree with a crate
 # that has no row in `engine/README.md` fails pre-pr, and every fixture
 # script a workflow runs is in the default list or named in pre-pr.sh as
@@ -195,6 +196,26 @@ out=$(cd "$wt" && env -u HW_PRE_PR_FIXTURES sh "$tool" 7 2>&1); status=$?
 same 'the same tree with every crate in the table passes the row judge' 1 "$(grep -c '^ *ok  *every crate in the tree has a row$' "$readme_log" 2>/dev/null)"
 same '  and its log names no nonesuch' 0 "$(grep -c 'nonesuch' "$readme_log" 2>/dev/null)"
 rm -rf "$wt/engine" "$wt/tools"
+git -C "$wt" checkout -q -- docs/derived.md
+
+printf '\n# the n8n fixture suite is blessed, and what it writes is listed\n'
+# pre-pr.sh runs tools/taxonomy/n8n-fixtures.sh with HEADWATER_BLESS=1, so the
+# n8n figures it re-records show on MOVED: beside the engine's blessed
+# fixtures, and no other suite is run blessed (#2165). A stub at that path
+# writes a page only when it is blessed, and records what each suite saw.
+mkdir -p "$wt/tools/taxonomy"
+cat > "$wt/tools/taxonomy/n8n-fixtures.sh" <<'EOF'
+printf 'n8n %s\n' "${HEADWATER_BLESS-unset}" >> "$LOG"
+[ -n "${HEADWATER_BLESS+set}" ] && printf 'blessed\n' > "$(dirname "$0")/../../docs/n8n.md"
+exit 0
+EOF
+printf 'printf '"'"'other %%s\\n'"'"' "${HEADWATER_BLESS-unset}" >> "$LOG"\n' > "$wt/t/seen.sh"
+: > "$LOG"
+out=$(cd "$wt" && HW_PRE_PR_FIXTURES='tools/taxonomy/n8n-fixtures.sh t/seen.sh' sh "$tool" 7 2>&1); status=$?
+same 'exit 0' 0 "$status"
+same '  and the n8n suite ran blessed, and the other suite did not' 'n8n 1|other unset' "$(grep -E '^(n8n|other) ' "$LOG" | paste -sd'|')"
+same '  and the page the bless wrote is listed' 'MOVED: docs/n8n.md' "$(printf '%s\n' "$out" | grep '^MOVED: docs/n8n.md$')"
+rm -rf "$wt/tools" "$wt/t/seen.sh" "$wt/docs/n8n.md"
 git -C "$wt" checkout -q -- docs/derived.md
 
 printf '\n# every fixture suite CI runs is in the default list or excluded with a reason\n'

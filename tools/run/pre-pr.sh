@@ -28,6 +28,9 @@
 # to `tools/taxonomy/n8n-fixtures.sh` read the corpus, run offline and took
 # 0-19 s each on 2026-11-22, and #1959 broke the README one in CI after
 # `PRE-PR: ok`, so the product owner ruled them in (run 20261122-0114).
+# `tools/taxonomy/n8n-fixtures.sh` runs with `HEADWATER_BLESS=1`, so it
+# re-records the n8n fixture figures the way the suite re-records the engine's
+# recorded fixtures, and a person no longer retypes them (#2165).
 # Exit 0 when every step passed. Exit 2 on a refused
 # argument, on the main checkout, and on `main` itself.
 #
@@ -94,7 +97,7 @@
 #     FMT: ok | fail
 #     CHECK: ok | fail
 #     FIXTURES: ok | failed: <names>
-#     MOVED: <file>          one per line: what the regenerate and the bless changed, for the builder to read and commit
+#     MOVED: <file>          one per line: what the regenerate and the two blesses changed, the n8n figures included, for the builder to read and commit
 #     LOGS: <dir>            one log per step
 #
 # The logs go under `$CLAUDE_JOB_DIR/tmp/issue-<N>/pre-pr/`, so the tree is
@@ -228,7 +231,12 @@ failed=''
 for f in $fixtures; do
     [ -f "$tree/$f" ] || continue
     name=$(printf '%s' "$f" | tr '/' '-')
-    sh "$tree/$f" > "$logs/$name.log" 2>&1 || failed="$failed $f"
+    case $f in
+        # Blessed like the engine's recorded fixtures: it writes the n8n figures
+        # from the run, and the files it wrote show on `MOVED:` (#2165).
+        tools/taxonomy/n8n-fixtures.sh) HEADWATER_BLESS=1 sh "$tree/$f" > "$logs/$name.log" 2>&1 || failed="$failed $f" ;;
+        *) sh "$tree/$f" > "$logs/$name.log" 2>&1 || failed="$failed $f" ;;
+    esac
 done
 if [ -n "$failed" ]; then
     fixt="failed:$failed"

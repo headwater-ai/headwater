@@ -8,6 +8,8 @@ Nothing here carries a second copy of a figure. Every expected value is parsed o
 It holds one thing more: no README states an aggregate check-instance count outside *What a run reports*, the one section it diffs, and the evaluation `docs/evaluations/n8n-worked-example.md`, which has no such section, states none at all. That count moves with every rule a release adds. Two copies of it in the design-spec probe arms read 6 and 26 when a run reported 7 and 31, and all seven on the evaluation were wrong when this guard first read it (#1452).
 
 And it holds the evaluation's figures transitively, page to README to run. Each *What the run reported* block on the evaluation is held against the README it links, and the totals of *The count* and the shelf-shape table against the design-spec README. That README moved to 13 findings at headwater/standard 4.3.0 while the evaluation still read 12 in six places (#1568).
+
+With `HEADWATER_BLESS` set it writes as well as holds. It sets each held figure of *What a run reports* to the value the run reports, then each held figure of the evaluation to the value its README now states, prints each figure it changed as `old -> new`, and then runs every arm of a normal run over the written files. It writes no figure the hold does not read, and it refuses, writing nothing to that file, where the sentence itself would have to change: a zero-by-default figure the section does not state and the run reports as non-zero, an `all N of them errors` sentence when errors no longer equal findings, and an evaluation row whose arithmetic no longer adds up. It refuses to run under `CI`, where a write would hide the mismatch this job exists to catch. The bless round-trip arm holds that a write corrects each planted figure and changes no other byte (#2165).
 """
 
 import os
@@ -70,6 +72,26 @@ def section(text, heading):
     if not taking and not out:
         raise Mismatch("no `## %s` section" % heading)
     return "\n".join(out)
+
+
+def section_span(text, heading):
+    """The character offsets of the body `section` returns, so that a write can replace a span inside it.
+
+    It ends where `section` ends, at the next `##` heading, so a match inside
+    the span is the match `section` and `stated_figures` read.
+    """
+    start, pos, taking = None, 0, False
+    for line in text.splitlines(keepends=True):
+        if line.startswith("## "):
+            if taking:
+                return start, pos
+            taking = line[3:].strip() == heading
+            if taking:
+                start = pos + len(line)
+        pos += len(line)
+    if not taking:
+        raise Mismatch("no `## %s` section" % heading)
+    return start, pos
 
 
 def indented_block(body):
@@ -219,8 +241,8 @@ def run_recipe(root, readme_path, binary, scratch):
 
 def compare(name, readme_path, stated, measured):
     """Every difference, each naming the file, the figure and both values."""
-    return ["%s: the README states %s %s, and the run reports %s"
-            % (readme_path, stated[label], label, measured[label])
+    return ["%s: the README states %s %s, and the run reports %s; re-record it with `%s`"
+            % (readme_path, stated[label], label, measured[label], BLESS)
             for label, _ in FIGURES if stated[label] != measured[label]]
 
 
@@ -247,14 +269,310 @@ def provoke_pin(root, readme_path, binary, scratch):
 
 
 def provoke_figure(name, readme_path, stated, measured):
-    """Arm 5. An edited figure must fail this job naming the file and both values."""
+    """Arm 5. An edited figure must fail this job naming the file and both values, and the command that re-records it."""
     label = "excluded" if name == "design-spec" else "findings"
     wrong = dict(stated, **{label: str(int(stated[label]) + 7)})
     problems = compare(name, readme_path, wrong, measured)
-    named = [p for p in problems if label in p and wrong[label] in p and measured[label] in p]
+    named = [p for p in problems if label in p and wrong[label] in p and measured[label] in p and BLESS in p]
     if not named:
         raise Mismatch("an edited `%s` figure in %s did not fail this suite naming the file and both values; got %r"
                        % (label, readme_path, problems))
+
+
+BLESS = "HEADWATER_BLESS=1 sh tools/taxonomy/n8n-fixtures.sh"
+
+
+def splice(text, edits):
+    """`text` with each (start, end, value) span replaced, the spans read on `text` itself."""
+    for start, end, value in sorted(edits, reverse=True):
+        text = text[:start] + value + text[end:]
+    return text
+
+
+def write_figures(rel, text, measured):
+    """`text` with each held figure of `## What a run reports` set to the value the run reports, and each (figure, old, new) it changed.
+
+    It replaces the capture group of the first match of each pattern in the
+    section, the one `stated_figures` reads, and no other byte. Where the
+    sentence itself would have to change it raises `Mismatch` naming `rel` and
+    every such figure, and the caller writes nothing to that file.
+    """
+    start, end = section_span(text, HELD_SECTION)
+    body = text[start:end]
+    edits, refusals, changed = [], [], []
+    for label, pattern in FIGURES:
+        want = measured[label]
+        m = re.search(pattern, body)
+        if m is None:
+            if label in ZERO_BY_DEFAULT and want != "0":
+                refusals.append("the section states no %s and the run reports %s, so a sentence has to say so" % (label, want))
+            elif label not in ZERO_BY_DEFAULT:
+                refusals.append("the section states no %s to write" % label)
+            continue
+        g = next(i for i in range(1, len(m.groups()) + 1) if m.group(i) is not None)
+        if label == "errors" and g == 1 and want != measured["findings"]:
+            refusals.append("the section says all %s findings are errors, and the run reports %s findings and %s errors, so the sentence has to change"
+                            % (m.group(g), measured["findings"], want))
+            continue
+        if m.group(g) != want:
+            edits.append((start + m.start(g), start + m.end(g), want))
+            changed.append((label, m.group(g), want))
+    if refusals:
+        raise Mismatch("%s: a bless refuses to write this file: %s" % (rel, "; ".join(refusals)))
+    # No re-read here: a bless runs the whole hold over what it wrote, and
+    # that compares every figure with the run.
+    return splice(text, edits), changed
+
+
+def write_evaluation(text, readmes):
+    """`text` with each held figure of the evaluation set to the value its README states, and each (figure, old, new) it changed.
+
+    `readmes` maps each README's path to its `stated_figures`. Each `What the
+    run reported` block takes its `PAGE_FIGURES` from the README it links, and
+    each `COUNT_FIGURES` match of `## The count` takes the design-spec
+    findings. A `--fix` row or an `Already caught by` row that no longer adds up
+    after the write, or an `all N of them errors` sentence when errors no
+    longer equal findings, raises `Mismatch`, because a person rewrites it.
+    """
+    lines = text.split("\n")
+    edits, refusals, changed = {}, [], []
+
+    def put(n, m, g, value, label):
+        if m.group(g) != value:
+            edits.setdefault(n, []).append((m.start(g), m.end(g), value))
+            changed.append(("%d: %s" % (n, label), m.group(g), value))
+
+    blocks = headed_blocks(text)
+    for _, heading, _, body in blocks:
+        if heading != SUMMARY:
+            continue
+        link = next((FIXTURE_LINK.search(l) for _, l in body if FIXTURE_LINK.search(l)), None)
+        if link is None:
+            continue
+        rel = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(EVALUATION)), link.group(1)))
+        theirs = readmes.get(rel)
+        if theirs is None:
+            refusals.append("a `%s` block links %s, whose figures this bless did not read" % (SUMMARY, rel))
+            continue
+        patterns = dict(FIGURES)
+        for label in PAGE_FIGURES:
+            hit = next(((n, m) for n, l in body for m in [re.search(patterns[label], l)] if m), None)
+            if hit is None:
+                continue
+            n, m = hit
+            g = next(i for i in range(1, len(m.groups()) + 1) if m.group(i) is not None)
+            if label == "errors" and g == 1 and theirs["errors"] != theirs["findings"]:
+                refusals.append("line %d says all findings are errors, and %s states %s findings and %s errors"
+                                % (n, rel, theirs["findings"], theirs["errors"]))
+                continue
+            put(n, m, g, theirs[label], label)
+
+    findings = readmes[DESIGN_SPEC_README]["findings"]
+    fixes, needing, caught, raised, neither = [], [], [], [], []
+    for _, _, h2, body in blocks:
+        if h2 != COUNT_SECTION:
+            continue
+        for n, line in body:
+            for name, pattern in COUNT_FIGURES.items():
+                for m in pattern.finditer(line):
+                    put(n, m, 1, findings, name)
+                    {"the `needing` row": needing, "the `Findings raised` row": raised,
+                     "the `Caught by neither` row": neither}.get(name, []).append(int(findings))
+            m = FIX_ROW.match(line)
+            if m:
+                fixes.append((n, int(m.group(1))))
+            m = CAUGHT_ROW.match(line)
+            if m:
+                caught.append((n, m.group(1), int(m.group(2))))
+    for n, fixed in fixes:
+        if needing and fixed + needing[0] != int(findings):
+            refusals.append("line %d, the `--fix` row, states %d written by `headwater check --fix`, and with %d needing a change that is not the %s findings it must add up to"
+                            % (n, fixed, needing[0], findings))
+    if caught and raised and neither and raised[0] - sum(v for _, _, v in caught) != neither[0]:
+        refusals.append("lines %s, the `Already caught by` rows, state %s caught, and %d raised less those is not %d caught by neither"
+                        % (" and ".join(str(n) for n, _, _ in caught), " and ".join(str(v) for _, _, v in caught), raised[0], neither[0]))
+    if refusals:
+        raise Mismatch("%s: a bless refuses to write this page: %s" % (EVALUATION, "; ".join(refusals)))
+    for n, spans in edits.items():
+        lines[n - 1] = splice(lines[n - 1], spans)
+    return "\n".join(lines), changed
+
+
+def refused(write, *args):
+    """The message a write refuses with, or None when it writes."""
+    try:
+        write(*args)
+    except Mismatch as e:
+        return str(e)
+    return None
+
+
+def plant(rel, text, label, value):
+    """`text` with the held `label` figure of its section set to `value`, by the guard's own first-match reading."""
+    start, end = section_span(text, HELD_SECTION)
+    m = re.search(dict(FIGURES)[label], text[start:end])
+    if m is None:
+        raise Mismatch("%s states no %s to plant a wrong value in" % (rel, label))
+    g = next(i for i in range(1, len(m.groups()) + 1) if m.group(i) is not None)
+    return text[:start + m.start(g)] + value + text[start + m.end(g):]
+
+
+def skeleton(text):
+    """`text` with each held figure of `## What a run reports` replaced by a mark, read the way `stated_figures` reads it.
+
+    Two pages with one skeleton differ in held figures and in nothing else.
+    """
+    start, end = section_span(text, HELD_SECTION)
+    spans = []
+    for _, pattern in FIGURES:
+        m = re.search(pattern, text[start:end])
+        if m:
+            g = next(i for i in range(1, len(m.groups()) + 1) if m.group(i) is not None)
+            spans.append((start + m.start(g), start + m.end(g), "\0"))
+    return splice(text, spans)
+
+
+def evaluation_skeleton(text):
+    """The evaluation with each figure the hold reads replaced by a mark, read the way `evaluation_figure_problems` reads it."""
+    lines = text.split("\n")
+    spans = {}
+    blocks = headed_blocks(text)
+    patterns = dict(FIGURES)
+    for _, heading, _, body in blocks:
+        if heading != SUMMARY:
+            continue
+        for label in PAGE_FIGURES:
+            hit = next(((n, m) for n, l in body for m in [re.search(patterns[label], l)] if m), None)
+            if hit:
+                n, m = hit
+                g = next(i for i in range(1, len(m.groups()) + 1) if m.group(i) is not None)
+                spans.setdefault(n, []).append((m.start(g), m.end(g), "\0"))
+    for _, _, h2, body in blocks:
+        if h2 == COUNT_SECTION:
+            for n, line in body:
+                for pattern in COUNT_FIGURES.values():
+                    spans.setdefault(n, []).extend((m.start(1), m.end(1), "\0") for m in pattern.finditer(line))
+    for n, edits in spans.items():
+        lines[n - 1] = splice(lines[n - 1], edits)
+    return "\n".join(lines)
+
+
+def provoke_bless(name, rel, text, measured):
+    """Arm 6, on one README. A write over planted wrong figures must give the bytes a write over the page gives.
+
+    `check instances` is one more in every README, because every new rule moves
+    it; `findings` is seven more in design-spec, and the census kind is `zzz` in
+    standards-spec. The arm compares with a write over the page as it stands,
+    not with the page, so it stays valid on a tree whose figures are stale.
+    Then two refusals: a zero-by-default `warnings` the section no longer
+    states while the run reports some, and an `all N of them errors` sentence
+    when the run reports fewer errors than findings. Each must name the file
+    and the figure.
+    """
+    want = write_figures(rel, text, measured)[0]
+    planted = plant(rel, text, "check instances", str(int(measured["check instances"]) + 1))
+    labels = ["check instances"]
+    if name == "design-spec":
+        planted = plant(rel, planted, "findings", str(int(measured["findings"]) + 7))
+        labels.append("findings")
+    if name == "standards-spec":
+        planted = plant(rel, planted, "census kind", "zzz")
+        labels.append("census kind")
+    got = write_figures(rel, planted, measured)[0]
+    if got != want:
+        raise Mismatch("the planted %s figures in %s were not corrected, or the write changed other text: the write over the planted page and the write over the page differ"
+                       % (" and ".join("`%s`" % l for l in labels), rel))
+    # The comparison above cannot see a write that changes the same other text
+    # on both sides, such as a history sentence that repeats a pattern.
+    if skeleton(got) != skeleton(planted):
+        raise Mismatch("a bless of %s changed text outside the held figures of `## %s`" % (rel, HELD_SECTION))
+
+    start, end = section_span(text, HELD_SECTION)
+    m = re.search(r",? and \d+ warnings|\s*\b\d+ warnings\b", text[start:end])
+    silent = text if m is None else text[:start + m.start()] + text[start + m.end():]
+    some = dict(measured, warnings=str(max(int(measured["warnings"]), 1)))
+    why = refused(write_figures, rel, silent, some)
+    if why is None or rel not in why or "warnings" not in why:
+        raise Mismatch("a section of %s that states no warnings, over a run that reports %s, was not refused naming the file and `warnings`; got %r"
+                       % (rel, some["warnings"], why))
+
+    if re.search(r"\ball \d+ of them errors\b", text[start:end]):
+        fewer = dict(measured, errors=str(int(measured["findings"]) - 1))
+        why = refused(write_figures, rel, text, fewer)
+        if why is None or rel not in why or "errors" not in why:
+            raise Mismatch("an `all N of them errors` sentence in %s, over a run with fewer errors than findings, was not refused naming the file and `errors`; got %r"
+                           % (rel, why))
+
+
+def provoke_bless_evaluation(text, readmes):
+    """Arm 6, on the evaluation, and the refusal under `CI`.
+
+    A wrong `findings` in the design-spec summary block and a wrong `honest
+    total is N` must be corrected with no other byte moved; a `--fix` row that
+    no longer adds up must be refused naming the evaluation and the row, and
+    so must an `Already caught by` row, and an `all N of them errors`
+    sentence over a README whose errors no longer equal its findings; and
+    `HEADWATER_BLESS=1 CI=true` must exit 2.
+    """
+    want = write_evaluation(text, readmes)[0]
+    findings = int(readmes[DESIGN_SPEC_README]["findings"])
+    blocks = headed_blocks(text)
+    lines = text.split("\n")
+    summary = next((b for b in blocks if b[1] == SUMMARY and any(FIXTURE_LINK.search(l) and DESIGN_SPEC_README.endswith(FIXTURE_LINK.search(l).group(1)) for _, l in b[3])), None)
+    if summary is None:
+        raise Mismatch("%s has no `%s` block linking %s to plant a wrong figure in" % (EVALUATION, SUMMARY, DESIGN_SPEC_README))
+    hit = next(((n, m) for n, l in summary[3] for m in [re.search(dict(FIGURES)["findings"], l)] if m), None)
+    total = next(((n, m) for _, _, h2, body in blocks if h2 == COUNT_SECTION
+                  for n, l in body for m in [COUNT_FIGURES["an `honest total is N` sentence"].search(l)] if m), None)
+    if hit is None or total is None:
+        raise Mismatch("%s states no design-spec `findings` or no `honest total is N` to plant a wrong value in" % EVALUATION)
+    for (n, m), value in ((hit, findings + 7), (total, findings + 3)):
+        line = lines[n - 1]
+        lines[n - 1] = line[:m.start(1)] + str(value) + line[m.end(1):]
+    got = write_evaluation("\n".join(lines), readmes)[0]
+    if got != want:
+        raise Mismatch("the planted design-spec `findings` and `honest total is N` figures in %s were not corrected, or the write changed other text"
+                       % EVALUATION)
+    planted = "\n".join(lines)
+    if evaluation_skeleton(got) != evaluation_skeleton(planted):
+        raise Mismatch("a bless of %s changed text outside the figures the hold reads" % EVALUATION)
+
+    lines = text.split("\n")
+    fix = next((i for i, l in enumerate(lines) if FIX_ROW.match(l)), None)
+    if fix is None:
+        raise Mismatch("%s has no `--fix` row to break" % EVALUATION)
+    m = FIX_ROW.match(lines[fix])
+    lines[fix] = lines[fix][:m.start(1)] + str(int(m.group(1)) + 1) + lines[fix][m.end(1):]
+    why = refused(write_evaluation, "\n".join(lines), readmes)
+    if why is None or EVALUATION not in why or "--fix" not in why:
+        raise Mismatch("a `--fix` row in %s that no longer adds up was not refused naming the page and the row; got %r" % (EVALUATION, why))
+
+    lines = text.split("\n")
+    row = next((i for i, l in enumerate(lines) if CAUGHT_ROW.match(l)), None)
+    if row is None:
+        raise Mismatch("%s has no `Already caught by` row to break" % EVALUATION)
+    m = CAUGHT_ROW.match(lines[row])
+    lines[row] = lines[row][:m.start(2)] + str(int(m.group(2)) + 1) + lines[row][m.end(2):]
+    why = refused(write_evaluation, "\n".join(lines), readmes)
+    if why is None or EVALUATION not in why or "Already caught by" not in why:
+        raise Mismatch("an `Already caught by` row in %s that no longer adds up was not refused naming the page and the row; got %r" % (EVALUATION, why))
+
+    if re.search(r"\ball \d+ of them errors\b", "\n".join(l for _, l in summary[3])):
+        fewer = dict(readmes, **{DESIGN_SPEC_README: dict(readmes[DESIGN_SPEC_README], errors=str(findings - 1))})
+        why = refused(write_evaluation, text, fewer)
+        if why is None or EVALUATION not in why or "all findings are errors" not in why:
+            raise Mismatch("an `all N of them errors` sentence in %s, over a README with fewer errors than findings, was not refused naming the page; got %r" % (EVALUATION, why))
+
+    # An empty root, so a driver that lost the refusal finds no corpus and exits
+    # 1 at once, rather than blessing this checkout or running this arm again.
+    empty = tempfile.mkdtemp(prefix="hw-n8n-ci-")
+    try:
+        ci = subprocess.run([sys.executable, os.path.abspath(__file__), empty], capture_output=True, text=True,
+                            env=dict(os.environ, HEADWATER_BLESS="1", CI="true"))
+    finally:
+        shutil.rmtree(empty, ignore_errors=True)
+    if ci.returncode != 2:
+        raise Mismatch("`HEADWATER_BLESS=1 CI=true` exits %d, and a bless under CI must exit 2; stderr: %s" % (ci.returncode, ci.stderr.strip()))
 
 
 HELD_SECTION = "What a run reports"
@@ -760,8 +1078,102 @@ def report(problems, corpora, green):
     return 0
 
 
-def main(root, binary):
-    """Check every README against the engine, or with `binary` None check only what needs no engine."""
+def bless_files(root, corpora, binary, scratch):
+    """Write each README from its run, then the evaluation from the READMEs, and return (problems, measured by corpus).
+
+    A file whose write is refused is left as it is, and the refusal is a
+    problem the run reports. Each figure a write changes is printed on
+    standard output as `old -> new`, under the file it was written to.
+    """
+    problems, measured_by = [], {}
+    for name, readme_path in corpora:
+        rel = os.path.relpath(readme_path, root)
+        try:
+            text = open(readme_path, encoding="utf-8").read()
+            measured = measured_figures(*run_recipe(root, readme_path, binary, os.path.join(scratch, name)))
+            measured_by[name] = measured
+            written, changed = write_figures(rel, text, measured)
+        except Mismatch as e:
+            problems.append(str(e) if str(e).startswith(rel) else "%s: %s" % (rel, e))
+            continue
+        if changed:
+            open(readme_path, "w", encoding="utf-8").write(written)
+            print("n8n fixtures: wrote %s" % rel)
+            for label, old, new in changed:
+                print("  %s %s -> %s" % (label, old, new))
+    path = os.path.join(root, EVALUATION)
+    try:
+        readmes = {os.path.relpath(p, root): stated_figures(open(p, encoding="utf-8").read()) for _, p in corpora}
+        written, changed = write_evaluation(open(path, encoding="utf-8").read(), readmes)
+    except (Mismatch, OSError) as e:
+        problems.append(str(e) if str(e).startswith(EVALUATION) else "%s: %s" % (EVALUATION, e))
+        return problems, measured_by
+    if changed:
+        open(path, "w", encoding="utf-8").write(written)
+        print("n8n fixtures: wrote %s" % EVALUATION)
+        for label, old, new in changed:
+            print("  line %s %s -> %s" % (label, old, new))
+    return problems, measured_by
+
+
+def provoke_bless_files(root, corpora, binary, measured_by, scratch):
+    """Arm 6, end to end. A bless over a copy of this tree with planted figures must write the bytes the two writes give, and say so.
+
+    The copy takes `check instances` one more in the design-spec README and a
+    wrong design-spec `findings` on the evaluation. This driver then runs over
+    the copy as a process, with `HEADWATER_BLESS` set and `CI` unset, so the
+    environment variable, the bless branch and the hold after the write are
+    all under test. It must exit 0, each file must be byte-equal to
+    `write_figures` over the page as it stands here and the evaluation to
+    `write_evaluation` over the READMEs so written, and its standard output
+    must name each file with each figure as `old -> new`. `HW_N8N_ARMS=0`
+    keeps the arms out of that run, so this arm does not run inside itself.
+    """
+    tree = os.path.join(scratch, "tree")
+    shutil.copytree(root, tree, symlinks=True,
+                    ignore=shutil.ignore_patterns(".git", "target", "node_modules"))
+    want, readmes = {}, {}
+    for name, readme_path in corpora:
+        rel = os.path.relpath(readme_path, root)
+        want[rel] = write_figures(rel, open(readme_path, encoding="utf-8").read(), measured_by[name])[0]
+        readmes[rel] = stated_figures(want[rel])
+    want[EVALUATION] = write_evaluation(open(os.path.join(root, EVALUATION), encoding="utf-8").read(), readmes)[0]
+
+    design = os.path.join(tree, DESIGN_SPEC_README)
+    wrong = str(int(measured_by["design-spec"]["check instances"]) + 1)
+    open(design, "w", encoding="utf-8").write(
+        plant(DESIGN_SPEC_README, want[DESIGN_SPEC_README], "check instances", wrong))
+    page = os.path.join(tree, EVALUATION)
+    text = want[EVALUATION]
+    summary = re.compile(r"^(\*\*\d+ files under the corpus root, .*?\b)(\d+)( findings\b)", re.M)
+    m = summary.search(text)
+    if m is None:
+        raise Mismatch("%s has no summary line with a `findings` figure to plant a wrong value in" % EVALUATION)
+    stale = str(int(m.group(2)) + 5)
+    open(page, "w", encoding="utf-8").write(text[:m.start(2)] + stale + text[m.end(2):])
+
+    env = dict(os.environ, HEADWATER_BLESS="1", HEADWATER_BIN=binary, HW_N8N_ARMS="0")
+    env.pop("CI", None)
+    run = subprocess.run([sys.executable, os.path.abspath(__file__), tree], capture_output=True, text=True, env=env)
+    if run.returncode != 0:
+        raise Mismatch("a bless over a copy with planted figures exits %d: %s" % (run.returncode, run.stderr.strip()))
+    for rel, text in sorted(want.items()):
+        if open(os.path.join(tree, rel), encoding="utf-8").read() != text:
+            raise Mismatch("a bless over a copy with planted figures left %s other than the write gives" % rel)
+    said = run.stdout
+    for line in ("n8n fixtures: wrote %s" % DESIGN_SPEC_README, "check instances %s -> %s" % (wrong, measured_by["design-spec"]["check instances"]),
+                 "n8n fixtures: wrote %s" % EVALUATION, "findings %s -> %s" % (stale, m.group(2))):
+        if line not in said:
+            raise Mismatch("a bless over a copy with planted figures did not print `%s`; it printed %r" % (line, said))
+
+
+def main(root, binary, bless=False, arms=True):
+    """Check every README against the engine, or with `binary` None check only what needs no engine.
+
+    With `bless` it first writes the held figures from the run, and then checks
+    the written files with every arm, reusing each corpus's run. With `arms`
+    false it runs the holds and no arm, which is how arm 6 runs it end to end.
+    """
     corpora = sorted(
         (os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(p)))), p)
         for p in __import__("glob").glob(os.path.join(root, "docs/taxonomies/*/fixtures/n8n/README.md")))
@@ -775,7 +1187,13 @@ def main(root, binary):
             print("  %s" % path, file=sys.stderr)
         return 1
 
-    problems, held = [], 0
+    problems, held, measured_by = [], 0, {}
+    if bless and binary is not None:
+        scratch = tempfile.mkdtemp(prefix="hw-n8n-bless-")
+        try:
+            problems, measured_by = bless_files(root, corpora, binary, scratch)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
     for name, readme_path in corpora:
         rel = os.path.relpath(readme_path, root)
         unheld = unheld_problems(rel, open(readme_path, encoding="utf-8").read())
@@ -798,36 +1216,51 @@ def main(root, binary):
         return report(problems, corpora, "n8n fixtures: no check-instance count outside `## %s` on %d pages, and none on %s"
                       % (HELD_SECTION, len(corpora), EVALUATION))
 
+    def arm(name, done, provoke, *args):
+        if not arms:
+            return
+        try:
+            provoke(*args)
+            print("n8n fixtures: " + done)
+        except Mismatch as e:
+            problems.append("the %s arm: %s" % (name, e))
+
     scratch = tempfile.mkdtemp(prefix="hw-n8n-")
     try:
-        try:
-            provoke_unheld(root, corpora, os.path.join(scratch, "unheld"))
-            print("n8n fixtures: counts added outside `## %s` or to %s fail this job, and one inside it does not" % (HELD_SECTION, EVALUATION))
-        except Mismatch as e:
-            problems.append("the unheld-count arm: %s" % e)
-        try:
-            provoke_evaluation_figures(root, corpora, os.path.join(scratch, "figures"))
-            print("n8n fixtures: a design-spec figure on %s that differs from its README fails this job" % EVALUATION)
-        except Mismatch as e:
-            problems.append("the evaluation-figure arm: %s" % e)
+        arm("unheld-count", "counts added outside `## %s` or to %s fail this job, and one inside it does not" % (HELD_SECTION, EVALUATION),
+            provoke_unheld, root, corpora, os.path.join(scratch, "unheld"))
+        arm("evaluation-figure", "a design-spec figure on %s that differs from its README fails this job" % EVALUATION,
+            provoke_evaluation_figures, root, corpora, os.path.join(scratch, "figures"))
         for name, readme_path in corpora:
             rel = os.path.relpath(readme_path, root)
             try:
                 stated = stated_figures(open(readme_path, encoding="utf-8").read())
-                report_text, strict = run_recipe(root, readme_path, binary, os.path.join(scratch, name))
-                measured = measured_figures(report_text, strict)
+                measured = measured_by.get(name) or measured_figures(
+                    *run_recipe(root, readme_path, binary, os.path.join(scratch, name)))
+                measured_by[name] = measured
                 problems += compare(name, rel, stated, measured)
-                provoke_figure(name, rel, stated, measured)
+                if arms:
+                    provoke_figure(name, rel, stated, measured)
                 held += len(FIGURES)
             except Mismatch as e:
                 problems.append("%s: %s" % (rel, e))
                 continue
             print("n8n fixtures: %s, %d figures held" % (rel, len(FIGURES)))
+            arm("bless", "%s, a bless corrects each planted figure, changes no other byte, and refuses a sentence it would have to rewrite" % rel,
+                provoke_bless, name, rel, open(readme_path, encoding="utf-8").read(), measured)
         try:
-            provoke_pin(root, corpora[0][1], binary, os.path.join(scratch, "provoke"))
-            print("n8n fixtures: a wrong version pin fails this job")
+            readmes = {os.path.relpath(p, root): stated_figures(open(p, encoding="utf-8").read()) for _, p in corpora}
         except Mismatch as e:
-            problems.append("the version-pin arm: %s" % e)
+            readmes = None
+            problems.append("the bless arm: %s" % e)
+        if readmes is not None:
+            arm("bless", "on %s, a bless corrects each planted figure, changes no other byte, refuses a row that no longer adds up, and exits 2 under CI" % EVALUATION,
+                provoke_bless_evaluation, open(os.path.join(root, EVALUATION), encoding="utf-8").read(), readmes)
+        if len(measured_by) == len(corpora):
+            arm("bless", "a bless over a copy with planted figures writes what the writes give and prints each change",
+                provoke_bless_files, root, corpora, binary, measured_by, os.path.join(scratch, "bless"))
+        arm("version-pin", "a wrong version pin fails this job",
+            provoke_pin, root, corpora[0][1], binary, os.path.join(scratch, "provoke"))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -838,4 +1271,12 @@ def main(root, binary):
 if __name__ == "__main__":
     if sys.argv[2:] == ["--guard-only"]:
         sys.exit(main(sys.argv[1], None))
-    sys.exit(main(sys.argv[1], os.environ["HEADWATER_BIN"]))
+    # Set at all, as the engine's own recorded fixtures read it.
+    bless = "HEADWATER_BLESS" in os.environ
+    if bless and os.environ.get("CI", "") not in ("", "0", "false"):
+        print("n8n fixtures: HEADWATER_BLESS is refused under CI, because a bless there writes into the runner's tree and then passes, "
+              "which hides the mismatch this job exists to catch. Run `%s` in a checkout and commit what it writes." % BLESS, file=sys.stderr)
+        sys.exit(2)
+    # Off only inside arm 6, which runs this driver end to end over a copy.
+    arms = os.environ.get("HW_N8N_ARMS") != "0"
+    sys.exit(main(sys.argv[1], os.environ["HEADWATER_BIN"], bless, arms))
