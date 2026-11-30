@@ -24,12 +24,12 @@
 release:
   format: 1
   package: headwater/standard
-  version: 5.2.0
-  requires_engine: ">=0.7 <2"
-  digest: sha256:9e236d076580fba06b0d8b4127271a898e68040c4ffa1f99e6191376513fa075
+  version: 5.3.0
+  requires_engine: ">=0.8.5 <2"
+  digest: sha256:caa932642b9951a8adc0042e719abd3300abeec4784df261745e03fc36ae340f
   members:
     - path: assemblies/starter/assembly.yml
-      digest: sha256:af24b91f08963a80b68b108cf26556ca765427333008f07e9b6d2b5577268b7f
+      digest: sha256:a4f200eaabaae7a2eddb31cb41ca731c8d532c49b243577b68dded86325d7e76
     - path: bundles/README.md
       digest: sha256:603ddfdc5a5789f6205fe1c9b83eac8b1d8576b71eebbf97247d430fc9a5b5fc
     - path: bundles/brd-prd/bundle.yml
@@ -41,7 +41,7 @@ release:
     - path: bundles/brd-prd/templates/prd.md
       digest: sha256:30779e8b59e168d2bafb522d3b9341dde18706493670004962f4d9c444df77d9
     - path: bundles/decision-record/bundle.yml
-      digest: sha256:871883519c64a2c5c605035ea9e50d1308b482351180df420ba2e12bea839961
+      digest: sha256:693a9e30b9052db928c4dfd46220827b8925da7b4dfbccd4a2cb5a9ad5eec997
     - path: bundles/decision-record/doctrine.md
       digest: sha256:bdab821ae9409d5d80b652694fbd5cd173442faa65fdff193bc42730083e3009
     - path: bundles/decision-record/templates/decision.md
@@ -111,6 +111,6 @@ release:
     - path: migrations/4-to-5.yml
       digest: sha256:a222c3ccab454830a756ad3924ec28083c1cd041ccf35cfab827ffea6147426f
     - path: package.yml
-      digest: sha256:b11cd5bafba9a53cf827c3a0f128b5a9b29062a1e93398d0f6de735420b2caf8
+      digest: sha256:cc506e40366f7f48597b451331ec393985d0a95c410f8f31f7dc8ad498f8e26c
     - path: taxonomy.yml
-      digest: sha256:f526936c6dd62ef95e4557647cc5d2248481301e9c2b507e0d4a7cfed3d72e88
+      digest: sha256:f888b284f425f38cb81a2413e13bf9fd2bc7f8d02f17a15945cd85b5e4f12dc7
