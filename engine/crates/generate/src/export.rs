@@ -163,6 +163,23 @@ pub struct Emission {
     pub census: Census,
 }
 
+impl Emission {
+    /// What `headwater export --format` prints on standard error: the census,
+    /// then the digest of the artifact's bytes in the form a
+    /// `harvests.<name>.digest` takes (#1310).
+    ///
+    /// The digest is over [`Emission::bytes`], which is what standard output
+    /// carries, so a publisher who redirects the artifact to a file pins that
+    /// file with this line and computes nothing.
+    pub fn render(&self) -> String {
+        format!(
+            "{}digest {}\n",
+            render(&self.census),
+            headwater_hash::digest(self.bytes.as_bytes())
+        )
+    }
+}
+
 /// Why an export produced nothing.
 ///
 /// An exporter fails closed ([distribution and federation](../../../../docs/spec/distribution-and-federation.md#an-export-profile-carries-a-filter)):

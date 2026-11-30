@@ -1925,6 +1925,11 @@ pub struct Wrote {
     pub path: String,
     pub kind: Kind,
     pub verdict: Verdict,
+    /// The `sha256:` digest of the file this run left on disk, in the form a
+    /// `harvests` pin takes (#1310). `headwater export` alone sets it, and
+    /// only where the file then holds the bytes the plan derived: a written,
+    /// a rewritten or an unchanged output.
+    pub digest: Option<String>,
 }
 
 /// What a run of the verb did.
@@ -2155,6 +2160,12 @@ impl Report {
                         mode,
                     ));
                     out.push('\n');
+                    // Under the verdict and never inside it, in the form a
+                    // `harvests.<name>.digest` takes (#1310).
+                    if let Some(digest) = &wrote.digest {
+                        out.push_str(&dim(&format!("    digest {digest}"), mode));
+                        out.push('\n');
+                    }
                 }
             }
         }
@@ -2468,6 +2479,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
                 path: output.path.clone(),
                 kind: output.kind,
                 verdict: Verdict::Uncommitted,
+                digest: None,
             });
             continue;
         }
@@ -2483,6 +2495,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
                 path: output.path.clone(),
                 kind: output.kind,
                 verdict: Verdict::MarkerUnread,
+                digest: None,
             });
             continue;
         }
@@ -2494,6 +2507,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
                 path: output.path.clone(),
                 kind: output.kind,
                 verdict: Verdict::Escapes,
+                digest: None,
             });
             continue;
         }
@@ -2515,10 +2529,20 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         if matches!(verdict, Verdict::Written | Verdict::Rewritten) {
             pending.push((report.wrote.len(), path, &output.bytes));
         }
+        // The digest of the plan's bytes, which `put` writes verbatim, so it
+        // is the digest of the file once the write lands. A write that is
+        // withheld or fails takes it away below.
+        let digest = (mode == Mode::Publish
+            && matches!(
+                verdict,
+                Verdict::Written | Verdict::Rewritten | Verdict::Unchanged
+            ))
+        .then(|| headwater_hash::digest(output.bytes.as_bytes()));
         report.wrote.push(Wrote {
             path: output.path.clone(),
             kind: output.kind,
             verdict,
+            digest,
         });
     }
     // A marked rule file at a path the budget withholds is held as stale by
@@ -2545,6 +2569,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
                 true => Verdict::Pruned,
                 false => Verdict::Removed,
             },
+            digest: None,
         });
     }
     // `generate` (#1466) and `headwater export` (#1510) alike, because a
@@ -2557,6 +2582,16 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             true => Verdict::Withheld,
             false => put(&path, bytes, verdict.clone()),
         };
+    }
+    // A digest names a file that holds the plan's bytes, and a write that was
+    // withheld or failed left no such file.
+    for wrote in &mut report.wrote {
+        if !matches!(
+            wrote.verdict,
+            Verdict::Written | Verdict::Rewritten | Verdict::Unchanged
+        ) {
+            wrote.digest = None;
+        }
     }
     for (line, path) in removals {
         let verdict = &mut report.wrote[line].verdict;
@@ -2817,6 +2852,7 @@ mod paint_tests {
                 path: "docs/decisions/README.md".to_string(),
                 kind: Kind::ShelfIndex,
                 verdict: Verdict::Unchanged,
+                digest: Some(format!("sha256:{}", "0".repeat(64))),
             }],
             unwritten: vec![Unwritten {
                 at: "docs/probes/".to_string(),
@@ -2966,6 +3002,10 @@ mod paint_tests {
             Case {
                 what: "a verdict line is already-stated context, dim",
                 opens_with: "\u{1b}[2m    ",
+            },
+            Case {
+                what: "a digest line is dim, on its own line under the verdict (#1310)",
+                opens_with: "unchanged\u{1b}[0m\n\u{1b}[2m    digest sha256:0000",
             },
             Case {
                 what: "the defective-arms block is a heading",

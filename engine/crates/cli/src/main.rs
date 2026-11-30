@@ -5776,7 +5776,7 @@ fn export(
     match headwater_generate::export::emit(&surface, profile, emitter, generated_at.as_deref()) {
         Ok(emission) => {
             print!("{}", emission.bytes);
-            eprint!("{}", headwater_generate::export::render(&emission.census));
+            eprint!("{}", emission.render());
             if emission.census.is_defective() {
                 eprintln!(
                     "headwater: {}",
