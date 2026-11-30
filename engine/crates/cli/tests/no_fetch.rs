@@ -14,7 +14,6 @@
 //! with the refusal these cases read.
 #![cfg(not(feature = "fetch"))]
 
-use std::path::PathBuf;
 use std::process::Command;
 
 #[cfg(target_os = "linux")]
@@ -64,7 +63,7 @@ fn vendor(case: &str, location: &str) -> (Option<i32>, String, bool) {
     let root = scratch(case);
     let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
         .args(["taxonomy", "vendor", location, "--expect", PIN, "--root"])
-        .arg(&root)
+        .arg(&*root)
         .output()
         .expect("the binary runs");
     let wrote = root.join(".headwater/packages").exists();
