@@ -71,6 +71,20 @@ spans() {
     grep -oE '`[^`]+`' "$1" 2>/dev/null | tr -d '`'
 }
 
+# Every rule name a file cites, one per line. A rule name is a whole code span
+# that is a dotted lower-case token, with no slash, no space and no file
+# extension. Everything else in a code span is something else.
+rule_names_in() {
+    for span in $(spans "$1"); do
+        case $span in
+            */*|*' '*|*:*) continue ;;
+            *.md|*.yml|*.json|*.lock|*.sh|*.rs|*.toml|*.txt|*.py) continue ;;
+        esac
+        printf '%s' "$span" | grep -qE '^[a-z_]+\.[a-z_.]+$' || continue
+        printf '%s\n' "$span"
+    done
+}
+
 # --- structure --------------------------------------------------------------
 
 printf '# every skill and agent declares what a harness reads\n'
@@ -328,14 +342,9 @@ if [ -x "$engine" ]; then
     missing=''
     counted=0
     for file in $instruction_files; do
-        for span in $(spans "$file"); do
-            # A dotted lower-case token with no slash and no file extension is
-            # a rule name. Everything else in a code span is something else.
-            case $span in
-                */*|*' '*|*:*) continue ;;
-                *.md|*.yml|*.json|*.lock|*.sh|*.rs|*.toml|*.txt|*.py) continue ;;
-            esac
-            printf '%s' "$span" | grep -qE '^[a-z_]+\.[a-z_.]+$' || continue
+        # Each name rule_names_in prints matches ^[a-z_]+\.[a-z_.]+$, so it
+        # holds no space and no glob character, and this split is safe.
+        for span in $(rule_names_in "$file"); do
             counted=$((counted + 1))
             printf '%s\n' "$rules" | grep -qx "$span" ||
                 missing="$missing $(basename "$file"):$span"
@@ -348,6 +357,28 @@ if [ -x "$engine" ]; then
     fi
 else
     skip 'the derived cases that read the engine' 'no built engine'
+fi
+
+# --- derived: a rule name is a whole code span (#2160) ----------------------
+
+# This case needs no engine: it holds which spans count as a rule name, not
+# which rules the engine runs. A span such as `git config user.name` holds a
+# dotted word, and a reader that splits the span into words reads that word as
+# a rule. The planted file holds one such span and one real candidate, and the
+# case holds both halves, so a reader that reads nothing fails too.
+printf '\n# a rule name is a whole code span, never one word of a span\n'
+plant=$(mktemp -d "${TMPDIR:-/tmp}/headwater-skills-XXXXXX")
+trap 'rm -rf "$plant"' EXIT INT TERM
+printf 'Run `git config user.name` and `no_such.rule`.\n' >"$plant/SKILL.md"
+planted=$(rule_names_in "$plant/SKILL.md")
+rm -rf "$plant"
+trap - EXIT INT TERM
+if ! printf '%s\n' "$planted" | grep -qx 'no_such.rule'; then
+    fail 'a rule name is a whole code span' "the scan did not name no_such.rule; it named: $planted"
+elif printf '%s\n' "$planted" | grep -qx 'user.name'; then
+    fail 'a rule name is a whole code span' "the scan named user.name, one word of the span \`git config user.name\`"
+else
+    pass 'a rule name is a whole code span, and a span with a space in it names no rule'
 fi
 
 # --- claimed: a sentence in a skill, and the engine behaving as it says ------
