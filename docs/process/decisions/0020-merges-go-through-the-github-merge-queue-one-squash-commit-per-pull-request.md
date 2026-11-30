@@ -15,7 +15,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:2b9ab0406ec95858c8c086e03c70e76376f28bab33715df9539bde528c3c1cdf
+      verified_revision: sha256:098c09e854da7d3403360deb522a7bd46e3b4f184b3d51500a89cd74c6108be0
     - to: tools/run/queue-done.sh
       verified_revision: sha256:8f78819c2ec10471c380efa02b1804325f7b91f1ae43c486f7117a6277183858
     - to: tools/run/queue-done-fixtures.sh
