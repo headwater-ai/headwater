@@ -91,7 +91,7 @@ fresh() {
         # Two kept trees at most stand beside the new one. A third is a
         # keep with no retire, or a removal that did not run, and the last
         # case of the run fails on it.
-        standing=$(sort -u "$work/made" | while IFS= read -r made; do [ ! -d "$work/$made" ] || echo "$made"; done)
+        standing=$(LC_ALL=C sort -u "$work/made" | while IFS= read -r made; do [ ! -d "$work/$made" ] || echo "$made"; done)
         [ "$(printf '%s' "$standing" | grep -c .)" -le 2 ] || printf '%s: %s\n' "$1" "$(echo $standing)" >> "$work/crowded"
     fi
     rm -rf "${work:?}/$1"
