@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the facet-required-when tree is checked against (#2161). It is
+# the smallest shape the question needs: one facet owed only while another
+# facet holds one value, declared on an abstract parent.
+#
+# `record` declares `require_when: {waiting_on: {status: current}}`, so a
+# record owes `waiting_on` while it stands at `current` and not after. `debt`
+# descends from it and declares no facet contract of its own, so a reading
+# that stops at the kind's own declaration finds no condition and no
+# requirement, and misses the first row of the case table in
+# `tests/facet_required_when.rs`.
+#
+# `ledger` stands outside the chain and requires `waiting_on` outright, so a
+# reading that drops the facet from every requirement once any kind conditions
+# it misses `ledgers/open-missing.md`.
+
+facets:
+  status:
+    required: true
+    values: [current, discharged]
+    volatility: mutable
+  waiting_on:
+    values: [build, ruling]
+    volatility: mutable
+  summary:
+    role: scent
+    required: true
+    volatility: mutable
+
+identifier_schemes:
+  note_id: {pattern: "NOTE-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+kinds:
+  record:
+    abstract: true
+    purpose: hold_debt
+    identifier: {scheme: note_id}
+    facets:
+      require_when:
+        waiting_on: {status: current}
+  debt:
+    is_a: record
+    identifier: {scheme: note_id}
+  ledger:
+    purpose: hold_debt
+    identifier: {scheme: note_id}
+    facets:
+      require: [waiting_on]
+
+purposes:
+  hold_debt: {intent: state what the corpus still owes}
+
+shelves:
+  debts:
+    path: facet-required-when/debts/**
+    homogeneous: true
+    kind: debt
+  ledgers:
+    path: facet-required-when/ledgers/**
+    homogeneous: true
+    kind: ledger
