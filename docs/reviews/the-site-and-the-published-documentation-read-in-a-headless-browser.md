@@ -2,7 +2,7 @@
 id: HW-REV-the-site-and-the-published-documentation-read-in-a-headless-browser
 status: current
 status_since: 2026-10-14
-summary: "A headless browser read 623 served pages at phone and desktop width. 81 scroll sideways, each for a wide table. Six pages are flagged for the owner to look at."
+summary: "A headless browser read 623 served pages at phone and desktop width. 81 scroll sideways, each for a wide table. Six pages are flagged for the owner to look at. A second reading on 2026-11-30 flagged 92 of 823, and five questions remain for the owner."
 last_verified: 2026-11-30
 doc_type: review_record
 title: "The site and the published documentation, read in a headless browser"
