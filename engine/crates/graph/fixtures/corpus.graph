@@ -832,6 +832,8 @@ anchors
     cited by HW-EVAL-one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it
   code_path `tools/repo/retire-worktree.sh` via source-tree
     cited by HW-PHOW-diagnose-an-isolation-failure
+  code_path `tools/repo/scratch-cleanup-fixtures.sh` via source-tree
+    cited by HW-OBL-0246
   code_path `tools/run/queue-done-fixtures.sh` via source-tree
     cited by HW-PD-0020
   code_path `tools/run/queue-done.sh` via source-tree
