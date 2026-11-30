@@ -355,7 +355,11 @@ if [ -x "$engine" ]; then
                 missing="$missing $(basename "$file"):$span"
         done
     done
-    if [ -z "$missing" ]; then
+    # A count of zero means the scan read nothing, which a counter updated in
+    # a subshell also reports, so zero fails rather than passing vacuously.
+    if [ "$counted" -eq 0 ]; then
+        fail 'every rule a skill names is one this engine runs' 'the scan read no rule name in any skill or agent file'
+    elif [ -z "$missing" ]; then
         pass "$counted rule names, and this engine runs every one of them"
     else
         fail 'every rule a skill names is one this engine runs' "these are not:$missing"
