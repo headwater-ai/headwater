@@ -13,6 +13,11 @@ provenance:
   accepted_by: j.baxter
   evidence_basis: evidenced
 waiting_on: measurement
+relations:
+  governs:
+    - tools/measure/spec-count-sentences.py
+    - tools/measure/spec-count-sentences-fixtures.sh
+    - tools/measure/spec-count-sentences.tsv
 ---
 
 # A specification sentence closes a set with a count the source exceeds, and 115 of 127 candidates are unchecked

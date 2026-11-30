@@ -76,6 +76,18 @@ a.md${tab}The two verbs that write the lock are \`new\` and \`resolve\`.${tab}ho
 b.md${tab}Both streams carry the account, and the two streams never mix.${tab}anaphora${tab}the same sentence
 EOF
 
+# A `fixed` row whose rewrite removed the count: the sentence is no candidate,
+# and the row stands while the sentence stands in the part.
+cat > "$corpus/docs/spec/c.md" <<'EOF'
+# Part C
+
+The rule above holds for `check` and `gate`.
+EOF
+cp "$scratch/full.tsv" "$scratch/fixed.tsv"
+printf 'c.md\tThe rule above holds for `check` and `gate`.\tfixed\tthe paragraph that names them\n' >> "$scratch/fixed.tsv"
+cp "$scratch/fixed.tsv" "$scratch/fixed-gone.tsv"
+printf 'c.md\tThe rule above holds for `check`, `gate` and `stale`.\tfixed\tthe paragraph that names them\n' >> "$scratch/fixed-gone.tsv"
+
 cat > "$scratch/bad-verdict.tsv" <<EOF
 $header
 a.md${tab}Its three rules read the lock.${tab}probably${tab}a guess
@@ -165,7 +177,18 @@ if run part-b 1 --compare "$scratch/partial.tsv" --part docs/spec/b.md; then
 fi
 [ "$failed" -ne "$before" ] || printf 'ok    part\n'
 
-# 4. The listing: three nested counts, then every candidate and nothing else.
+# 4. A `fixed` row needs its sentence in the part, not in the population.
+before=$failed
+if run fixed 0 --compare "$scratch/fixed.tsv"; then
+    lines fixed 0
+fi
+if run fixed-gone 1 --compare "$scratch/fixed-gone.tsv"; then
+    has fixed-gone "gone${tab}c.md${tab}The rule above holds for \`check\`, \`gate\` and \`stale\`."
+    lines fixed-gone 1
+fi
+[ "$failed" -ne "$before" ] || printf 'ok    fixed\n'
+
+# 5. The listing: three nested counts, then every candidate and nothing else.
 # Sentences with a number word: the adapter, three-rules, "Four formats exist",
 # "They agree on the two of them", the two verbs, and the b.md sentence = 6.
 # Following a determiner: all but "Four formats exist" = 5.
@@ -187,7 +210,7 @@ if run list 0; then
 fi
 [ "$failed" -ne "$before" ] || printf 'ok    list\n'
 
-# 5. A malformed ledger is refused, not read.
+# 6. A malformed ledger is refused, not read.
 before=$failed
 run bad-verdict 2 --compare "$scratch/bad-verdict.tsv" || true
 run no-source 2 --compare "$scratch/no-source.tsv" || true
