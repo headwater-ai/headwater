@@ -949,17 +949,40 @@ impl Lock {
 mod tests {
     use super::*;
 
+    /// A scratch path that is removed when this value is dropped, so a test that
+    /// panics leaves no tree in the temporary directory (#2164).
+    struct Scratch(std::path::PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::path::Path> for Scratch {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// A named pipe at the lock is refused before it is opened, by both
     /// readers, and neither reads it as a lock that is absent. `/dev/null`
     /// through a link is a device and is refused the same way, and a link to a
     /// regular file is read (#1366).
     #[test]
     fn a_lock_that_is_not_a_regular_file_is_refused_before_it_is_opened() {
-        let root = std::env::temp_dir().join(format!(
+        let root = Scratch(std::env::temp_dir().join(format!(
             "headwater-lock-special-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
-        ));
+        )));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".headwater")).expect("the root is made");
         let lock = root.join(LOCK);

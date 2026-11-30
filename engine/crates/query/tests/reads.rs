@@ -1152,6 +1152,29 @@ fn a_relation_declared_under_its_inverse_name_reads_as_written_from_both_ends() 
     );
 }
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A relation that declares no inverse reads `<relation> of` from its far end.
 ///
 /// The fixture tree has no edge between two documents under a relation with no
@@ -1163,11 +1186,11 @@ fn a_relation_declared_under_its_inverse_name_reads_as_written_from_both_ends() 
 /// cites the far end" and is the wrong way round.
 #[test]
 fn a_relation_with_no_inverse_reads_as_relation_of_from_its_far_end() {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = Scratch(std::env::temp_dir().join(format!(
         "headwater-query-no-inverse-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
-    ));
+    )));
     let decisions = dir.join("query/decisions");
     std::fs::create_dir_all(&decisions).expect("the temporary tree");
     let document = |id: &str, relations: &str| {
@@ -1198,7 +1221,7 @@ fn a_relation_with_no_inverse_reads_as_relation_of_from_its_far_end() {
         .as_map()
         .expect("a mapping")
         .clone();
-    let corpus = Corpus::new(dir.clone(), "query");
+    let corpus = Corpus::new(dir.to_path_buf(), "query");
     let built = Built::over(&corpus, &root);
     let surface = built.surface();
     let read = |path: &str| -> Vec<(String, bool, String)> {
@@ -1467,14 +1490,14 @@ enum Reading {
 /// `Stated` row whose phrase the Discharge does not carry.
 #[test]
 fn the_anchor_resolver_and_the_path_tools_agree_on_every_spelling_both_accept() {
-    let scratch = std::env::temp_dir().join(format!(
+    let scratch = Scratch(std::env::temp_dir().join(format!(
         "headwater-reads-spellings-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("after the epoch")
             .as_nanos()
-    ));
+    )));
     let root = scratch.join("repo");
     let away = scratch.join("away");
     std::fs::create_dir_all(root.join("a")).expect("the repository");

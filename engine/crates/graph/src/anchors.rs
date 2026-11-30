@@ -1400,10 +1400,38 @@ mod tests {
         dir
     }
 
+    /// The base of a scratch tree that binds a socket. A socket path holds at
+    /// most 103 bytes on macOS and 107 on Linux, and a runner's `TMPDIR` can be
+    /// longer than that by itself. So the base is `TMPDIR` when `room` more
+    /// bytes still fit under it, and `/tmp` only when they do not (#2164).
+    #[cfg(unix)]
+    fn socket_base(room: usize) -> std::path::PathBuf {
+        let tmp = std::env::temp_dir();
+        if tmp.as_os_str().len() + room <= 103 {
+            tmp
+        } else {
+            std::path::PathBuf::from("/tmp")
+        }
+    }
+
+    /// `socket_base` takes `TMPDIR` where the socket still fits under it, and
+    /// `/tmp` where it does not (#2164).
+    #[cfg(unix)]
+    #[test]
+    fn socket_base_takes_tmpdir_where_the_socket_fits_and_tmp_where_it_does_not() {
+        // `TMPDIR` as `std::env::temp_dir` reads it on Unix. Unset, both answers
+        // are `/tmp`, so run this with `TMPDIR` set to tell them apart.
+        let set = std::env::var_os("TMPDIR").filter(|tmp| !tmp.is_empty() && tmp.len() <= 103);
+        if let Some(tmp) = set {
+            assert_eq!(socket_base(0), std::path::Path::new(&tmp));
+        }
+        assert_eq!(socket_base(104), std::path::Path::new("/tmp"));
+    }
+
     /// A scratch directory for a case that binds a Unix socket. A socket path
     /// must be shorter than 108 bytes, and a runner's temporary directory can
-    /// be longer than that by itself, so the directory is in `/tmp` whatever
-    /// `TMPDIR` says. The name is keyed on the pid, the thread and the clock,
+    /// be longer than that by itself, so the directory is under `socket_base`.
+    /// The name is keyed on the pid, the thread and the clock,
     /// because cargo runs a target's cases as threads of one process.
     #[cfg(unix)]
     fn short_scratch() -> Scratch {
@@ -1415,10 +1443,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("a clock later than the epoch")
             .subsec_nanos();
-        let dir = Scratch(std::path::PathBuf::from(format!(
-            "/tmp/hw-sock-{}-{thread}-{nanos}",
-            std::process::id()
-        )));
+        let name = format!("hw-sock-{}-{thread}-{nanos}", std::process::id());
+        let dir = Scratch(socket_base(1 + name.len() + "/socket.rs".len()).join(name));
         std::fs::create_dir_all(&dir).expect("a short scratch directory");
         dir
     }
@@ -1973,8 +1999,8 @@ mod tests {
         // A socket and a device are left out like the pipe, not only a pipe.
         // A reader that opened `/dev/zero` would read without end. A socket
         // path must fit in 108 bytes, and a temporary directory on a CI
-        // runner does not, so the socket is bound under a short directory in
-        // `/tmp` and reached through a link, which the reader follows.
+        // runner can be longer, so the socket is bound under `socket_base`
+        // and reached through a link, which the reader follows.
         let short = short_scratch();
         let _socket =
             std::os::unix::net::UnixListener::bind(short.join("s")).expect("the socket is bound");

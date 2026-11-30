@@ -23,16 +23,39 @@ const TOTAL_TIMEOUT: Duration = Duration::from_secs(30);
 
 const ANY_DIGEST: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A new, empty directory under the system temporary directory, keyed on the
 /// process, the case and a counter, because cargo runs the cases as threads
 /// of one process.
-fn scratch(label: &str) -> PathBuf {
+fn scratch(label: &str) -> Scratch {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = Scratch(std::env::temp_dir().join(format!(
         "hw-vendor-fetch-{label}-{}-{}",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
+    )));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the scratch directory is made");
     dir

@@ -14,7 +14,6 @@
 //! with the refusal these cases read.
 #![cfg(not(feature = "fetch"))]
 
-use std::path::PathBuf;
 use std::process::Command;
 
 #[cfg(target_os = "linux")]
@@ -24,11 +23,35 @@ mod relocations;
 /// it reaches the fetch, so the pin is what lets the refusal under test speak.
 const PIN: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A new empty adopter root, keyed on the case name so that two cases running
 /// as threads of one process never share one.
-fn scratch(case: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("headwater-no-fetch-{}-{case}", std::process::id()));
+fn scratch(case: &str) -> Scratch {
+    let dir = Scratch(
+        std::env::temp_dir().join(format!("headwater-no-fetch-{}-{case}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the adopter root is made");
     dir
@@ -40,7 +63,7 @@ fn vendor(case: &str, location: &str) -> (Option<i32>, String, bool) {
     let root = scratch(case);
     let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
         .args(["taxonomy", "vendor", location, "--expect", PIN, "--root"])
-        .arg(&root)
+        .arg(&*root)
         .output()
         .expect("the binary runs");
     let wrote = root.join(".headwater/packages").exists();

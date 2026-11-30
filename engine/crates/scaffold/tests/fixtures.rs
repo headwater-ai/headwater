@@ -91,6 +91,29 @@ fn load_map(path: &Path) -> Mapping {
         .clone()
 }
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Everything a scaffolder reads, over one tree.
 struct Loaded {
     resolved: Mapping,
@@ -551,10 +574,10 @@ fn a_path_one_kind_claims_now_and_two_claim_once_cited_is_refused_as_the_check_r
     .id;
 
     // The same file, once the comment the verb would have named is there.
-    let tree = std::env::temp_dir().join(format!(
+    let tree = Scratch(std::env::temp_dir().join(format!(
         "headwater-scaffold-once-cited-{}",
         std::process::id()
-    ));
+    )));
     let _ = std::fs::remove_dir_all(&tree);
     std::fs::create_dir_all(tree.join("corpus/code")).expect("the tree is made");
     let source = std::fs::read_to_string(fixtures_dir().join("corpus/code/gadget.rs"))
@@ -564,10 +587,10 @@ fn a_path_one_kind_claims_now_and_two_claim_once_cited_is_refused_as_the_check_r
         format!("// {asserter}\n{source}"),
     )
     .expect("the cited copy is written");
-    let corpus = Corpus::new(tree.clone(), "corpus");
+    let corpus = Corpus::new(tree.to_path_buf(), "corpus");
     let resolvers = Resolvers::over(&corpus)
         .with(Box::new(CommentScan::new(
-            &tree,
+            &*tree,
             "DR-FIX-",
             std::collections::BTreeSet::from([asserter.clone()]),
         )))
@@ -580,7 +603,6 @@ fn a_path_one_kind_claims_now_and_two_claim_once_cited_is_refused_as_the_check_r
         &loaded.relations,
         &resolvers,
     );
-    let _ = std::fs::remove_dir_all(&tree);
     assert!(
         matches!(
             bound,

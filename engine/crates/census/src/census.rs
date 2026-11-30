@@ -887,6 +887,29 @@ mod tests {
     use crate::walk::Exclusion;
     use std::path::Path;
 
+    /// A scratch path that is removed when this value is dropped, so a test that
+    /// panics leaves no tree in the temporary directory (#2164).
+    struct Scratch(std::path::PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::path::Path> for Scratch {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     fn fixtures() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
     }
@@ -914,8 +937,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_per_row_form_writes_a_hostile_path_as_visible_text() {
-        let base = std::env::temp_dir()
-            .join("headwater-census-the_per_row_form_writes_a_hostile_path_as_visible_text");
+        let base = Scratch(
+            std::env::temp_dir()
+                .join("headwater-census-the_per_row_form_writes_a_hostile_path_as_visible_text"),
+        );
         let _ = std::fs::remove_dir_all(&base);
         let root = "::warning file=x::y";
         let at = base.join(root);
@@ -928,7 +953,7 @@ mod tests {
         .expect("it writes");
         // The literal name the issue gives, at the corpus root.
         std::fs::write(at.join(root), "no front matter\n").expect("it writes");
-        let census = take(&Corpus::new(&base, root), &taxonomy());
+        let census = take(&Corpus::new(&*base, root), &taxonomy());
         let rendered = census.render_rows(Detail::EveryRow);
         let _ = std::fs::remove_dir_all(&base);
         assert_eq!(census.rows.len(), 3, "each file gets a row: {rendered}");

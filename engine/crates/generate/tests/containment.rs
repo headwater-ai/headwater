@@ -23,12 +23,35 @@ fn marked(path: &str) -> String {
     )
 }
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn an_output_that_climbs_out_is_refused_and_nothing_is_written() {
-    let scratch = std::env::temp_dir().join(format!(
+    let scratch = Scratch(std::env::temp_dir().join(format!(
         "headwater-generate-containment-{}",
         std::process::id()
-    ));
+    )));
     let _ = std::fs::remove_dir_all(&scratch);
     let root = scratch.join("root");
     std::fs::create_dir_all(&root).expect("the root is made");

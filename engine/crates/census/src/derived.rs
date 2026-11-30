@@ -1262,6 +1262,29 @@ mod tests {
     use super::{Output, Population, Producer};
     use headwater_paint::ColorMode;
 
+    /// A scratch path that is removed when this value is dropped, so a test that
+    /// panics leaves no tree in the temporary directory (#2164).
+    struct Scratch(std::path::PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::path::Path> for Scratch {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// One population that reaches every branch of the renderer: outputs under
     /// two different producers, and both directions of disagreement non-empty.
     ///
@@ -1298,11 +1321,11 @@ mod tests {
     /// same line in a YAML file is `headwater generate`'s.
     #[test]
     fn a_marker_in_a_format_the_census_does_not_read_claims_no_producer() {
-        let root = std::env::temp_dir().join(format!(
+        let root = Scratch(std::env::temp_dir().join(format!(
             "headwater-derived-marked-txt-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
-        ));
+        )));
         std::fs::create_dir_all(root.join("docs")).expect("the scratch tree");
         let line = "# headwater:generated site_nav. `headwater generate` writes this file.\nnav:\n";
         std::fs::write(root.join("docs/nav.txt"), line).expect("the text file");

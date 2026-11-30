@@ -226,14 +226,37 @@ fn a_run_without_a_change_skips_the_rule() {
     }
 }
 
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A scratch root for the cache, one per case, keyed on the case's name as
 /// well as the pid, because cargo runs the cases of a target as threads of one
 /// process.
-fn scratch(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
+fn scratch(label: &str) -> Scratch {
+    let root = Scratch(std::env::temp_dir().join(format!(
         "headwater-scope-ratchet-{label}-{}",
         std::process::id()
-    ));
+    )));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("the scratch root is made");
     root
