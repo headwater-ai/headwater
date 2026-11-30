@@ -352,6 +352,12 @@ fn a_refused_export_writes_no_declared_output() {
         said.contains("not written, because the run refused before it wrote this file"),
         "the report does not name the unwritten export\n{said}"
     );
+    // A digest names a file that holds the run's bytes (#1310). The withheld
+    // export is not on disk and the occupied one is authored, so neither has one.
+    assert!(
+        !said.contains("digest sha256:"),
+        "a refused run printed a digest for a file it did not write\n{said}"
+    );
     let stderr = said.split("\nstderr:\n").nth(1).expect("the stderr part");
     assert!(
         stderr.contains("wrote nothing and the tree is as it was"),
