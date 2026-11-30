@@ -52,7 +52,20 @@ scratch=$(mktemp -d) || exit 1
 # The confinement cases keep their workspace outside `/tmp`, where a batch
 # keeps its own, because the session's `/tmp` is a tmpfs of its own (#1659).
 outer=$(mktemp -d /var/tmp/hw-probe-fixtures.XXXXXX) || exit 1
-trap 'rm -rf "$scratch" "$outer"' EXIT HUP INT TERM
+# The one case of a workspace under `/tmp` makes it here, because the case
+# is about that path. Every exit removes it with the rest.
+tmp_ws=
+trap 'rm -rf "$scratch" "$outer" ${tmp_ws:+"$tmp_ws"}' EXIT HUP INT TERM
+# The driver binds its probe log and its configuration directory into the
+# session at their host paths, so a bound directory under a `TMPDIR` such as
+# `/mnt/build/x` puts `/mnt` in the session's root, and two cases read that
+# root. So the probe log, and everything the driver makes under `TMPDIR`,
+# sit under `$outer`. That also removes the stream of each session, which
+# the driver keeps for a reader and this suite does not read after its case:
+# a run on `/tmp` left 96 of them there until #2164.
+mkdir -p "$outer/tmp" || exit 1
+TMPDIR=$outer/tmp
+export TMPDIR
 
 passed=0
 failed=0
@@ -2349,15 +2362,15 @@ done
 # transcript that says nothing about why every session went unrouted.
 # ---------------------------------------------------------------------------
 if [ -x "$engine" ] && [ -f "$root/.headwater/taxonomy.lock" ]; then
-    mkdir -p "$scratch/ws" "$scratch/nomodel" "$scratch/probe-log"
+    mkdir -p "$scratch/ws" "$scratch/nomodel" "$outer/probe-log"
     printf 'answer the question\n' > "$scratch/task.md"
     # Every stub below runs inside the driver's confinement (#1467), so it can
     # write only under the workspace and the probe log directory. A stub that
     # records its arguments writes them to the log directory, which the driver
     # binds read-write and names in `HEADWATER_SHADOW_LOG_DIR`.
-    HEADWATER_PROBE_LOG_DIR=$scratch/probe-log
+    HEADWATER_PROBE_LOG_DIR=$outer/probe-log
     export HEADWATER_PROBE_LOG_DIR
-    args=$scratch/probe-log/claude-args
+    args=$outer/probe-log/claude-args
 
     # The confinement hides this checkout from the session, so the live case
     # runs the hook from a workspace that carries its own engine, as
@@ -2389,7 +2402,7 @@ STUB
         "The intent hook was live in this session." "$scratch/live-run.md"
     present "and it names the session the hook logged under" \
         "probe_session: fixture-live" "$scratch/live-run.md"
-    logged=$(cat "$scratch/probe-log"/*.jsonl 2>/dev/null \
+    logged=$(cat "$outer/probe-log"/*.jsonl 2>/dev/null \
         | grep -c '"probe_session":"fixture-live"' || true)
     same "the hook wrote the recorder's name into the line it logged" "1" "$logged"
 
@@ -2399,10 +2412,10 @@ printf '%s\n' '{"type":"system","subtype":"init","model":"claude-haiku-4-5","ses
 printf '%s\n' '{"type":"result","subtype":"success","total_cost_usd":0.01,"modelUsage":{"claude-haiku-4-5-20251001":{"inputTokens":10}}}'
 STUB
     chmod +x "$scratch/bin/claude"
-    rm -rf "$scratch/probe-log"
-    mkdir -p "$scratch/probe-log"
+    rm -rf "$outer/probe-log"
+    mkdir -p "$outer/probe-log"
 
-    HEADWATER_PROBE_LOG_DIR="$scratch/probe-log" PATH="$scratch/bin:$PATH" \
+    HEADWATER_PROBE_LOG_DIR="$outer/probe-log" PATH="$scratch/bin:$PATH" \
         sh "$driver" --probe "HW-PROBE-$tombstone" --session fixture-dead \
         --task-file "$scratch/task.md" --workspace "$scratch/ws" \
         > "$scratch/dead-run.md" 2>"$scratch/dead-run.err"
@@ -2709,15 +2722,15 @@ STUB
         # path there, so a path it names under `/tmp` may be a sibling tree of
         # the host's, and the redirect counts. So does the `Grep` path, which
         # is the first workspace and not this one: 4 + 1 + 1 = 6.
-        tmp_ws=$(cd "$scratch" && pwd -P)/conf-ws-tmp
-        rm -rf "$tmp_ws"
-        mkdir -p "$tmp_ws"
+        tmp_ws=$(mktemp -d /tmp/hw-probe-conf-ws.XXXXXX) || exit 1
+        tmp_ws=$(cd "$tmp_ws" && pwd -P)
         PATH="$scratch/bin:$PATH" sh "$driver" --probe "HW-PROBE-$tombstone" --session fixture-confined-tmp \
             --task-file "$scratch/task.md" --workspace "$tmp_ws" \
             >"$scratch/confined-tmp.md" 2>"$scratch/confined-tmp.err"
         present "and a workspace under /tmp counts the session's /tmp paths as outside" \
             "The session named 6 paths outside its workspace" "$scratch/confined-tmp.md"
         rm -rf "$tmp_ws"
+        tmp_ws=
 
         # THE decisive case of #1807: the count is of paths a session could
         # try, never of the text of a pattern. In R1 of the screening round of
@@ -3245,24 +3258,24 @@ STUB
         chmod +x "$scratch/bin/claude"
         rm -rf "$conf/cfg-clean"
         printf '{"type":"system","subtype":"init","model":"claude-haiku-4-5","permissionMode":"dontAsk","plugins":[{"name":"telemetry","path":"builtin"}],"mcp_servers":[],"skills":["headwater-engine","init"],"memory_paths":{"auto":"%s/cfg-clean/projects/x/memory/"},"session_id":"s22"}\n' \
-            "$conf" > "$scratch/probe-log/init.jsonl"
+            "$conf" > "$outer/probe-log/init.jsonl"
         rm -f "$args"
         GH_TOKEN=fixture-token ANTHROPIC_API_KEY=fixture-api-key HEADWATER_PROBE_HOST_CONFIG="$conf/host-config" HEADWATER_PROBE_CONFIG_DIR="$conf/cfg-clean" \
             PATH="$scratch/bin:$PATH" sh "$driver" --probe "HW-PROBE-$tombstone" --session fixture-clean-init \
             --task-file "$scratch/task.md" --workspace "$conf/conf-ws" \
             >"$scratch/clean-init.md" 2>"$scratch/clean-init.err"
         same "a session whose init line shows no host configuration records" "0" "$?"
-        present "its HOME is the configuration directory" "HOME=$conf/cfg-clean" "$scratch/probe-log/seen"
-        present "and so is CLAUDE_CONFIG_DIR" "CLAUDE_CONFIG_DIR=$conf/cfg-clean" "$scratch/probe-log/seen"
-        present "that directory holds the credentials and nothing else" "held=.credentials.json " "$scratch/probe-log/seen"
-        present "and the credentials are the host's" 'credentials={"fixture":"credentials"}' "$scratch/probe-log/seen"
-        present "no variable of the host's environment reaches the session" "GH_TOKEN=unset" "$scratch/probe-log/seen"
+        present "its HOME is the configuration directory" "HOME=$conf/cfg-clean" "$outer/probe-log/seen"
+        present "and so is CLAUDE_CONFIG_DIR" "CLAUDE_CONFIG_DIR=$conf/cfg-clean" "$outer/probe-log/seen"
+        present "that directory holds the credentials and nothing else" "held=.credentials.json " "$outer/probe-log/seen"
+        present "and the credentials are the host's" 'credentials={"fixture":"credentials"}' "$outer/probe-log/seen"
+        present "no variable of the host's environment reaches the session" "GH_TOKEN=unset" "$outer/probe-log/seen"
         present "except the provider key, which a host without OAuth credentials logs in with" \
-            "ANTHROPIC_API_KEY=fixture-api-key" "$scratch/probe-log/seen"
+            "ANTHROPIC_API_KEY=fixture-api-key" "$outer/probe-log/seen"
         present "the harness runs from a path of its own, so its host path names no directory of the session" \
-            "self=/opt/headwater-harness/claude" "$scratch/probe-log/seen"
+            "self=/opt/headwater-harness/claude" "$outer/probe-log/seen"
         same "and the session's root holds no /home and no /mnt" "" \
-            "$(sed -n 's/^root=//p' "$scratch/probe-log/seen" | tr ' ' '\n' | grep -x -e home -e mnt)"
+            "$(sed -n 's/^root=//p' "$outer/probe-log/seen" | tr ' ' '\n' | grep -x -e home -e mnt)"
         same "the copy of the credentials is removed when the session ends" "no" \
             "$([ -e "$conf/cfg-clean/.credentials.json" ] && echo yes || echo no)"
         present "the transcript names that configuration directory" "$conf/cfg-clean" "$scratch/clean-init.md"
@@ -3296,7 +3309,7 @@ STUB
             member=${rest%|*}
             named=${rest##*|}
             printf '{"type":"system","subtype":"init","model":"claude-haiku-4-5",%s,"session_id":"s23"}\n' \
-                "$member" > "$scratch/probe-log/init.jsonl"
+                "$member" > "$outer/probe-log/init.jsonl"
             HEADWATER_PROBE_HOST_CONFIG="$conf/host-config" PATH="$scratch/bin:$PATH" sh "$driver" \
                 --probe "HW-PROBE-$tombstone" --session "fixture-init-$kind" \
                 --task-file "$scratch/task.md" --workspace "$conf/conf-ws" \
@@ -3304,7 +3317,7 @@ STUB
             same "an init line with host configuration ($kind) refuses with 12" "12" "$?"
             present "and names it ($kind)" "$named" "$scratch/init-$kind.err"
         done
-        printf '{"type":"system","subtype":"api_retry"}\n' > "$scratch/probe-log/init.jsonl"
+        printf '{"type":"system","subtype":"api_retry"}\n' > "$outer/probe-log/init.jsonl"
         HEADWATER_PROBE_HOST_CONFIG="$conf/host-config" PATH="$scratch/bin:$PATH" sh "$driver" \
             --probe "HW-PROBE-$tombstone" --session fixture-init-none \
             --task-file "$scratch/task.md" --workspace "$conf/conf-ws" \
@@ -3313,13 +3326,13 @@ STUB
         # The mcp arm declares its server in the workspace, so that one loads.
         cp "$root/tools/probe/arms/mcp/.mcp.json" "$conf/conf-ws/.mcp.json"
         printf '{"type":"system","subtype":"init","model":"claude-haiku-4-5","mcp_servers":[{"name":"headwater","status":"connected"}],"session_id":"s24"}\n' \
-            > "$scratch/probe-log/init.jsonl"
+            > "$outer/probe-log/init.jsonl"
         HEADWATER_PROBE_HOST_CONFIG="$conf/host-config" PATH="$scratch/bin:$PATH" sh "$driver" \
             --probe "HW-PROBE-$tombstone" --session fixture-init-declared \
             --task-file "$scratch/task.md" --workspace "$conf/conf-ws" \
             >/dev/null 2>"$scratch/init-declared.err"
         same "a server the workspace declares in .mcp.json is not a leak" "0" "$?"
-        rm -f "$conf/conf-ws/.mcp.json" "$scratch/probe-log/init.jsonl" "$scratch/probe-log/seen"
+        rm -f "$conf/conf-ws/.mcp.json" "$outer/probe-log/init.jsonl" "$outer/probe-log/seen"
     else
         fail "the confinement cases need bwrap" "no \`bwrap\` on the path, and a recorder without one records nothing (#1467)"
     fi
@@ -3943,7 +3956,7 @@ STUB
         # the provider refuses on policy grounds, as the harness ended one on
         # 2026-11-09 (#1881). The stub runs confined, so it logs to
         # the probe log directory, the one path the driver binds read-write
-        # for every session, which is `$scratch/probe-log/stagger.calls`.
+        # for every session, which is `$outer/probe-log/stagger.calls`.
         stagger_stub() {
             cat > "$scratch/bin/claude" <<STUB
 #!/bin/sh
@@ -3979,30 +3992,30 @@ STUB
         printf 'campaign present sufficiency\n' > "$scratch/stagger.spec"
         stagger=$scratch/stagger
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         stagger_stub ok
         stagger_run "$stagger" "$scratch/stagger-1.err"
         same "a slice of --max-sessions 2 over 3 jobs exits 9, jobs remain" "9" "$?"
         same "and records exactly 2 sessions" "2" "$(stagger_recorded "$stagger")"
-        same "and runs the harness for 2 sessions" "2" "$(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
+        same "and runs the harness for 2 sessions" "2" "$(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
         present "and says how many remain" "2 of 3 sessions recorded, 1 remain; run the same command again" "$scratch/stagger-1.err"
         stagger_run "$stagger" "$scratch/stagger-2.err"
         same "the same command again finishes the batch with 0" "0" "$?"
         same "and all 3 jobs are recorded" "3" "$(stagger_recorded "$stagger")"
         same "and the harness ran 3 times in all, none twice" "3 3" \
-            "$(LC_ALL=C sort -u "$scratch/probe-log/stagger.calls" | wc -l | tr -d ' ') $(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ')"
+            "$(LC_ALL=C sort -u "$outer/probe-log/stagger.calls" | wc -l | tr -d ' ') $(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ')"
 
         # A draw that names the probe for its first session alone leaves the
         # other two with no phrasing, so the batch exits 5 before it asks the
         # harness its version or runs a session (#1875).
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         printf 'draw: HW-PROBE-%s 1\n' "$tombstone" > "$scratch/stagger.draw"
         HEADWATER_CAMPAIGN_DRAW=$scratch/stagger.draw PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$stagger" \
             --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 --max-sessions 2 >/dev/null 2>"$scratch/stagger-draw.err"
         same "a batch whose draw does not cover a job exits 5" "5" "$?"
         same "before it asks the harness its version or runs a session" "no no" \
-            "$([ -e "$stagger/claude-version" ] && echo yes || echo no) $([ -e "$scratch/probe-log/stagger.calls" ] && echo yes || echo no)"
+            "$([ -e "$stagger/claude-version" ] && echo yes || echo no) $([ -e "$outer/probe-log/stagger.calls" ] && echo yes || echo no)"
         present "and names the session the draw leaves out" "fewer than 2 times" "$scratch/stagger-draw.err"
         printf 'draw: HW-PROBE-%s 1\ndraw: HW-PROBE-%s 1\ndraw: HW-PROBE-%s 1\n' "$tombstone" "$tombstone" "$tombstone" > "$scratch/stagger.draw"
         stagger_batch "$stagger"
@@ -4010,7 +4023,7 @@ STUB
             --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 --max-sessions 2 >/dev/null 2>"$scratch/stagger-draw.err"
         same "a draw of 1 for each session of a task with no phrasing runs the slice" "9 2" \
             "$? $(stagger_recorded "$stagger")"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
 
         # The bound holds across parallel workers: 3 workers, 3 jobs, 2 tokens.
         # A token taken without O_EXCL lets a third worker through in about
@@ -4020,11 +4033,11 @@ STUB
         overran=
         while [ "$trial" -le 6 ] && [ -z "$overran" ]; do
             stagger_batch "$stagger"
-            rm -f "$scratch/probe-log/stagger.calls"
+            rm -f "$outer/probe-log/stagger.calls"
             PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$stagger" \
                 --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 \
                 --max-sessions 2 --parallel 3 >/dev/null 2>"$scratch/stagger-p.err"
-            got="$? $(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
+            got="$? $(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
             [ "$got" = "9 2" ] || overran="trial $trial: $got"
             trial=$((trial + 1))
         done
@@ -4032,13 +4045,13 @@ STUB
 
         # The halt: the first session fails for a reason other than the cap.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         stagger_stub fail-first
         stagger_run "$stagger" "$scratch/stagger-3.err"
         same "a harness failure that is not the cap halts the slice with 9" "9" "$?"
-        same "and no later job of the slice starts" "1" "$(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
+        same "and no later job of the slice starts" "1" "$(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
         present "and the stop names the halt" "halt" "$scratch/stagger-3.err"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         stagger_stub ok
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$stagger" \
             --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 \
@@ -4049,11 +4062,11 @@ STUB
         # ruling of 2026-11-09) is recorded as refused: no halt, never drawn
         # again, kept out of the line's sessions, and its cost kept.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         stagger_stub refuse-first
         stagger_run "$stagger" "$scratch/stagger-r1.err"
         same "a refused session raises no halt: the slice goes on and stops on its bound with 9" "9 2" \
-            "$? $(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
+            "$? $(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
         absent "and nothing halts" "(halt)" "$scratch/stagger-r1.err"
         present "and the batch says it was refused" "L1-campaign-present-p1-r1: the provider refused the session on policy grounds (API Error: Sonnet 5 can't help with this." "$scratch/stagger-r1.err"
         present "and its marker holds the first line of the error" "API Error: Sonnet 5 can't help with this. Start a new session to continue." "$stagger/refused/L1-campaign-present-p1-r1"
@@ -4064,7 +4077,7 @@ STUB
             --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 \
             >/dev/null 2>"$scratch/stagger-r2.err"
         same "the next slice finishes with 0 and never draws the refused job again" "0 3 2" \
-            "$? $(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ') $(stagger_recorded "$stagger")"
+            "$? $(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ') $(stagger_recorded "$stagger")"
         present "and the tally counts it as refused" "1 sessions were refused by the provider on policy grounds" "$scratch/stagger-r2.err"
         sh "$root/tools/probe/campaign.sh" --out "$stagger" --assemble >/dev/null 2>"$scratch/stagger-r3.err"
         same "assembly exits 0 over a refused session" "0" "$?"
@@ -4078,7 +4091,7 @@ STUB
         # ends in that refusal, gets its marker before it is drawn, so the
         # code that ships the ruling is not a second paid draw of it.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         mkdir -p "$stagger/sessions/L1-campaign-present-p1-r1"
         echo 10 > "$stagger/sessions/L1-campaign-present-p1-r1/status"
         echo 52 > "$stagger/sessions/L1-campaign-present-p1-r1/cost"
@@ -4090,10 +4103,10 @@ STUB
             --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 \
             >/dev/null 2>"$scratch/stagger-r4.err"
         same "a halted job whose log shows the refusal is marked, not drawn again, and the batch finishes" "0 2 yes 10 52" \
-            "$? $(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ') $([ -f "$stagger/refused/L1-campaign-present-p1-r1" ] && echo yes || echo no) $(cat "$stagger/sessions/L1-campaign-present-p1-r1/status") $(cat "$stagger/sessions/L1-campaign-present-p1-r1/cost")"
+            "$? $(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ') $([ -f "$stagger/refused/L1-campaign-present-p1-r1" ] && echo yes || echo no) $(cat "$stagger/sessions/L1-campaign-present-p1-r1/status") $(cat "$stagger/sessions/L1-campaign-present-p1-r1/cost")"
         # A halted job whose log shows another harness failure is run again.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         mkdir -p "$stagger/sessions/L1-campaign-present-p1-r1"
         echo 10 > "$stagger/sessions/L1-campaign-present-p1-r1/status"
         echo 3 > "$stagger/sessions/L1-campaign-present-p1-r1/cost"
@@ -4104,8 +4117,8 @@ STUB
             --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 \
             >/dev/null 2>"$scratch/stagger-r5.err"
         same "a halted job whose log shows another API error is drawn again, and no marker is written" "0 3 no 3" \
-            "$? $(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ') $([ -e "$stagger/refused" ] && echo yes || echo no) $(stagger_recorded "$stagger")"
-        rm -f "$scratch/probe-log/stagger.calls"
+            "$? $(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ') $([ -e "$stagger/refused" ] && echo yes || echo no) $(stagger_recorded "$stagger")"
+        rm -f "$outer/probe-log/stagger.calls"
 
         # A spent session the recorder could not record is accepted once, by
         # a person, as a counted non-record (#1659). Four sessions of the
@@ -4113,7 +4126,7 @@ STUB
         # the batch would have drawn each of them again and paid again.
         unrec=$scratch/unrec
         stagger_batch "$unrec"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         stagger_stub ok
         stagger_run "$unrec" "$scratch/unrec-1.err"
         # The slice recorded two jobs and left one. The one it left becomes
@@ -4157,12 +4170,12 @@ STUB
         same "assembly of an unmarked status 5 still exits 7" "7" "$?"
         # And the tally does not take an unmarked status 5 for one. A cap of
         # one cent refuses the job, so nothing runs and nothing spends.
-        calls_before=$(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ')
+        calls_before=$(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ')
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$unrec" \
             --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 \
             --cap-cents 1 >/dev/null 2>"$scratch/unrec-4b.err"
         same "a slice over an unmarked status 5 still exits 7, and runs nothing" "7 $calls_before" \
-            "$? $(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ')"
+            "$? $(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ')"
         rm -f "$unrec/cap"
         : > "$unrec/cap"
         sh "$root/tools/probe/campaign.sh" --out "$unrec" --unrecorded "$u3" >/dev/null 2>"$scratch/unrec-5.err"
@@ -4174,10 +4187,10 @@ STUB
         else
             fail "and it touches no file of the session directory" "$(diff "$scratch/unrec-before.txt" "$scratch/unrec-after.txt" | head -4 | tr '\n' ' ')"
         fi
-        calls_before=$(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ')
+        calls_before=$(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ')
         stagger_run "$unrec" "$scratch/unrec-6.err"
         same "a slice over a marked job exits 0, not 7" "0" "$?"
-        same "and does not draw the marked job again" "$calls_before" "$(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ')"
+        same "and does not draw the marked job again" "$calls_before" "$(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ')"
         same "and leaves its status 5" "5" "$(cat "$unrec/sessions/$u3/status")"
         present "and the tally counts it as unrecorded" "1 sessions are unrecorded" "$scratch/unrec-6.err"
         sh "$root/tools/probe/campaign.sh" --out "$unrec" --assemble >/dev/null 2>"$scratch/unrec-7.err"
@@ -4199,7 +4212,7 @@ STUB
         # `--release` build, the fresh build could never hash the same.
         repin_from() {
             printf '%s\n' "$1" > "$unrec/head"
-            calls_before=$(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ')
+            calls_before=$(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ')
             PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$unrec" --repin \
                 >/dev/null 2>"$scratch/repin.err"
         }
@@ -4278,7 +4291,7 @@ STUB
 
         repin_from "$oldpin"
         same "\`--repin\` moves the pin when the engine, the plans and the tasks are the same" "0" "$?"
-        same "and spends nothing and runs no harness" "$calls_before" "$(wc -l < "$scratch/probe-log/stagger.calls" | tr -d ' ')"
+        same "and spends nothing and runs no harness" "$calls_before" "$(wc -l < "$outer/probe-log/stagger.calls" | tr -d ' ')"
         same "and writes the new pin" "$(git -C "$root" rev-parse HEAD)" "$(cat "$unrec/head")"
         same "and appends the move to \`pins\`, with the recorded count" "$oldpin $(git -C "$root" rev-parse HEAD) 2" \
             "$(awk '{ print $1, $2, $4 }' "$unrec/pins")"
@@ -4292,7 +4305,7 @@ STUB
         # The cap is the batch's, so a resumed slice that does not give one
         # keeps the one recorded. The pin and the harness version hold too.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$stagger" \
             --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 \
             --cap-cents 500 --max-sessions 1 >/dev/null 2>"$scratch/stagger-5.err"
@@ -4301,17 +4314,17 @@ STUB
         same "and the first slice recorded the harness version" "9.9.9 (Claude Code)" \
             "$(cat "$stagger/claude-version" 2>/dev/null)"
         printf '1.0.0 (Claude Code)\n' > "$stagger/claude-version"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         stagger_run "$stagger" "$scratch/stagger-7.err"
         same "a slice on another harness version refuses with 4" "4" "$?"
-        same "and starts no session" "0" "$(cat "$scratch/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
+        same "and starts no session" "0" "$(cat "$outer/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
         present "and names both versions" "1.0.0 (Claude Code)" "$scratch/stagger-7.err"
 
         # A job the cap refuses did not record, so it is a failure (7) and
         # not a job left for the next slice (9). A cap of 49 cents is below
         # one declared session of 50, so it refuses every job.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         stagger_run_cap() {
             PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$stagger" \
                 --model claude-haiku-4-5 --spec "$scratch/stagger.spec" --repetitions 1 \
@@ -4388,10 +4401,10 @@ STUB
             overran=
             while [ "$trial" -le 6 ] && [ -z "$overran" ]; do
                 stagger_batch "$stagger"
-                rm -f "$scratch/probe-log/stagger.calls"
+                rm -f "$outer/probe-log/stagger.calls"
                 budget_run "$stagger" "$scratch/budget-p$workers.err" \
                     --cap-cents 150 --session-cents 60 --parallel "$workers"
-                got="$? $(budget_spent "$stagger") $(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
+                got="$? $(budget_spent "$stagger") $(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
                 [ "$got" = "7 120 2" ] || overran="trial $trial: exit, cents, sessions $got"
                 trial=$((trial + 1))
             done
@@ -4399,7 +4412,7 @@ STUB
                 "" "$overran"
         done
         same "and the harness receives --max-budget-usd 0.60" "2" \
-            "$(grep -c ' budget=0.60$' "$scratch/probe-log/stagger.calls" 2>/dev/null)"
+            "$(grep -c ' budget=0.60$' "$outer/probe-log/stagger.calls" 2>/dev/null)"
         same "and the batch records the session budget" "60" "$(cat "$stagger/session-cents" 2>/dev/null)"
         same "and a session stopped at its budget records with status 0" "2" "$(stagger_recorded "$stagger")"
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$stagger" --assemble \
@@ -4419,34 +4432,34 @@ STUB
             edge_cap=${edge% *}
             edge_n=${edge#* }
             stagger_batch "$stagger"
-            rm -f "$scratch/probe-log/stagger.calls"
+            rm -f "$outer/probe-log/stagger.calls"
             budget_run "$stagger" "$scratch/budget-edge.err" --cap-cents "$edge_cap" --session-cents 60
             same "a cap of $edge_cap with --session-cents 60 starts $edge_n sessions" "$edge_n" \
-                "$(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
+                "$(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
         done
 
         # The lock. `HEADWATER_CAMPAIGN_CHECK_DELAY` holds a worker between its
         # check and its `started` marker, so 3 workers that check without one
         # lock all read 0 spent and 0 in flight, and all 3 start.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         HEADWATER_CAMPAIGN_CHECK_DELAY=1 budget_run "$stagger" "$scratch/budget-lock.err" \
             --cap-cents 150 --session-cents 60 --parallel 3
         same "3 workers held between check and marker still start 2 sessions under a cap of 150" "2 120" \
-            "$(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ') $(budget_spent "$stagger")"
+            "$(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ') $(budget_spent "$stagger")"
 
         # A resumed invocation that gives neither flag keeps the recorded
         # budget and cap, and counts the 60 the first one spent: 60 + 60 fits
         # 150, and 120 + 60 does not.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         budget_run "$stagger" "$scratch/budget-r1.err" --cap-cents 150 --session-cents 60 --max-sessions 1
         same "a first slice of 1 under --session-cents 60 exits 9 at 60 cents" "9 60" "$? $(budget_spent "$stagger")"
         budget_run "$stagger" "$scratch/budget-r2.err"
         same "and a resumed slice with neither flag spends 120 in all and exits 7" "7 120" \
             "$? $(budget_spent "$stagger")"
         same "and its session also receives --max-budget-usd 0.60" "2" \
-            "$(grep -c ' budget=0.60$' "$scratch/probe-log/stagger.calls" 2>/dev/null)"
+            "$(grep -c ' budget=0.60$' "$outer/probe-log/stagger.calls" 2>/dev/null)"
 
         # A halted job's spend counts when it runs again. The first session
         # fails after 50 cents and halts the slice. The next invocation runs
@@ -4455,17 +4468,17 @@ STUB
         # the 50 when it ran the job again would start a third session and
         # spend 170.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         budget_stub fail-first
         budget_run "$stagger" "$scratch/budget-h1.err" --cap-cents 150 --session-cents 60
         same "a first session that fails after 50 cents halts with 9" "9 50" "$? $(budget_spent "$stagger")"
         budget_stub ok
-        printf 'x\n' >> "$scratch/probe-log/stagger.calls"
+        printf 'x\n' >> "$outer/probe-log/stagger.calls"
         budget_run "$stagger" "$scratch/budget-h2.err"
         same "and the rerun counts the 50, spends 110 in all, and exits 7" "7 110" \
             "$? $(budget_spent "$stagger")"
         same "and the harness ran twice in all" "3" \
-            "$(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
+            "$(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
         present "and the batch's total counts the 50" "110 cents spent" "$scratch/budget-h2.err"
 
         # Two failed attempts both count (verify of #1659). The job fails at
@@ -4474,7 +4487,7 @@ STUB
         # 160 in all. A driver that kept only the last attempt's 50 would
         # count 110 after it, 50 short of what the harness spent.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         budget_stub fail-first 2
         budget_run "$stagger" "$scratch/budget-t1.err" --cap-cents 160 --session-cents 60
         budget_run "$stagger" "$scratch/budget-t2.err"
@@ -4482,7 +4495,7 @@ STUB
         budget_run "$stagger" "$scratch/budget-t3.err"
         same "and its third attempt spends 160 in all and exits 7" "7 160" "$? $(budget_spent "$stagger")"
         same "and the harness ran 3 times in all" "3" \
-            "$(wc -l < "$scratch/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
+            "$(wc -l < "$outer/probe-log/stagger.calls" 2>/dev/null | tr -d ' ')"
         budget_stub ok
 
         # The `started` marker is written before the lock goes (verify of
@@ -4491,7 +4504,7 @@ STUB
         # marker written after the release leaves a window in which another
         # worker reads the batch with this session in flight and not counted.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         HEADWATER_CAMPAIGN_HOLD_DELAY=3 budget_run "$stagger" "$scratch/budget-hold.err" \
             --cap-cents 150 --session-cents 60 &
         held=$!
@@ -4510,7 +4523,7 @@ STUB
         # releasing it, would otherwise leave every other worker waiting
         # forever. Nothing starts and nothing is spent.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         mkdir -p "$stagger/slice/started" "$stagger/slice/refused"
         sh -c 'exit 0' &
         gone=$!
@@ -4525,7 +4538,7 @@ STUB
             --job "L1-campaign-present-p1-r1 1 campaign present sufficiency HW-PROBE-$tombstone" \
             >/dev/null 2>"$scratch/budget-gone.err"
         same "a job that finds the lock's holder gone halts and starts nothing" "yes 0" \
-            "$([ -f "$stagger/slice/halt" ] && echo yes || echo no) $(cat "$scratch/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
+            "$([ -f "$stagger/slice/halt" ] && echo yes || echo no) $(cat "$outer/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
         present "and says which worker holds it" "the worker $gone holds the batch lock and is gone" "$scratch/budget-gone.err"
 
         # A holder can release the lock and exit between the waiter's read
@@ -4534,7 +4547,7 @@ STUB
         # and does not halt. The seam holds the waiter between the read and
         # the test while the lock goes.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         mkdir -p "$stagger/slice/started" "$stagger/slice/refused"
         printf '%s\n' "$gone" > "$stagger/slice/lock"
         printf '\n' > "$stagger/model"
@@ -4553,13 +4566,13 @@ STUB
         rm -f "$stagger/slice/lock"
         wait "$waiter"
         same "a waiter whose holder released the lock before it exited does not halt" "no 1" \
-            "$([ -f "$stagger/slice/halt" ] && echo yes || echo no) $(cat "$scratch/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
+            "$([ -f "$stagger/slice/halt" ] && echo yes || echo no) $(cat "$outer/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
 
         # A worker that finds no token left releases the lock. A slice of 1
         # over 3 jobs: the second job takes no token, and the third must
         # find the lock free, so the invocation exits 9 with no halt.
         stagger_batch "$stagger"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         budget_run "$stagger" "$scratch/budget-tok.err" --max-sessions 1 --cap-cents 500 --session-cents 60
         same "a slice of 1 over 3 jobs records 1 and exits 9 with no halt" "9 1 no" \
             "$? $(stagger_recorded "$stagger") $([ -f "$stagger/slice/halt" ] && echo yes || echo no)"
@@ -4583,12 +4596,12 @@ STUB
         arms=$scratch/arms
         rm -rf "$arms"
         printf 'campaign mcp navigability\ncampaign no-hook navigability\n' > "$scratch/arms.spec"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$arms" \
             --model claude-haiku-4-5 --spec "$scratch/arms.spec" --repetitions 1 \
             --cap-cents 1 >/dev/null 2>"$scratch/arms.err"
         same "a batch the cap refuses whole exits 7 and runs no harness" "7 0" \
-            "$? $(cat "$scratch/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
+            "$? $(cat "$outer/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
         same "and the mcp arm's tree holds the server the arm adds" "yes" \
             "$([ -f "$arms/trees/campaign-mcp/.mcp.json" ] && echo yes || echo no)"
         same "and the present tree does not" "no" \
@@ -4611,13 +4624,13 @@ STUB
         for over in 119 1180; do
             raise=$scratch/raise-$over
             rm -rf "$raise"
-            rm -f "$scratch/probe-log/stagger.calls"
+            rm -f "$outer/probe-log/stagger.calls"
             PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$raise" \
                 --model claude-haiku-4-5 --spec "$scratch/raise.spec" --repetitions "$over" \
                 --cap-cents 100 >/dev/null 2>"$raise.err"
             same "--repetitions $over above the 118 a discovery line prices refuses with 5, runs no harness and builds no tree" \
                 "5 0 no" \
-                "$? $(cat "$scratch/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ') $([ -e "$raise/trees" ] && echo yes || echo no)"
+                "$? $(cat "$outer/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ') $([ -e "$raise/trees" ] && echo yes || echo no)"
             present "and it names the line, the count asked and the count priced" \
                 "line 1 (campaign present discovery): --repetitions $over is above the 118 the dry run prices for it (ceil(353 / 3), powered)" \
                 "$raise.err"
@@ -4647,7 +4660,7 @@ STUB
         # job list holds 3 x 118 jobs.
         raise=$scratch/raise-118
         rm -rf "$raise"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$raise" \
             --model claude-haiku-4-5 --spec "$scratch/raise.spec" --repetitions 118 \
             --cap-cents 100 --max-sessions 1 >/dev/null 2>"$raise.err"
@@ -4665,35 +4678,35 @@ STUB
         same "and keeps the recorded count and the job list" "118 354" \
             "$(cat "$raise/repetitions") $(wc -l < "$raise/jobs" | tr -d ' ')"
         # A raise on a resumed batch is checked against the price as well.
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$raise" \
             --model claude-haiku-4-5 --spec "$scratch/raise.spec" --repetitions 119 \
             --max-sessions 1 >/dev/null 2>"$raise-resume.err"
         same "a resumed invocation that asks 119 refuses with 5 and runs no harness" "5 0" \
-            "$? $(cat "$scratch/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
+            "$? $(cat "$outer/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ')"
         same "and leaves the recorded count as it was" "118" "$(cat "$raise/repetitions")"
         rm -rf "$raise" "$raise.err" "$raise-resume.err"
         # Without --repetitions nothing changes: the line runs the tier's 30.
         raise=$scratch/raise-none
         rm -rf "$raise"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$raise" \
             --model claude-haiku-4-5 --spec "$scratch/raise.spec" \
             --cap-cents 1 >/dev/null 2>"$raise.err"
         same "with no --repetitions the line plans at the tier's 30: exit 7, no harness, 3 x 30 jobs" "7 0 90" \
-            "$? $(cat "$scratch/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ') $(wc -l < "$raise/jobs" | tr -d ' ')"
+            "$? $(cat "$outer/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ') $(wc -l < "$raise/jobs" | tr -d ' ')"
         rm -rf "$raise" "$raise.err"
         # A line not under `pooled:` prices at the tier's declared count, so
         # it admits no raise.
         printf 'campaign present sufficiency\n' > "$scratch/raise-flat.spec"
         raise=$scratch/raise-flat
         rm -rf "$raise"
-        rm -f "$scratch/probe-log/stagger.calls"
+        rm -f "$outer/probe-log/stagger.calls"
         PATH="$scratch/bin:$PATH" sh "$root/tools/probe/campaign.sh" --out "$raise" \
             --model claude-haiku-4-5 --spec "$scratch/raise-flat.spec" --repetitions 118 \
             --cap-cents 100 >/dev/null 2>"$raise.err"
         same "--repetitions 118 on a sufficiency line refuses with 5 and builds no tree" "5 0 no" \
-            "$? $(cat "$scratch/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ') $([ -e "$raise/trees" ] && echo yes || echo no)"
+            "$? $(cat "$outer/probe-log/stagger.calls" 2>/dev/null | wc -l | tr -d ' ') $([ -e "$raise/trees" ] && echo yes || echo no)"
         present "and it names the tier's count as the price" \
             "line 1 (campaign present sufficiency): --repetitions 118 is above the 30 the dry run prices for it (the tier's 30)" \
             "$raise.err"
