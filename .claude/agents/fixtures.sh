@@ -774,6 +774,115 @@ case "$why" in
     *) fail 'a corpus fold put back on FOOTPRINT is reported' "reported: \`$why\`" ;;
 esac
 
+# --- 13b. pre-pr.sh runs in the background, and its duration is stated once ---
+
+# `tools/run/pre-pr.sh` took a median 2,502 s over 29 complete runs, and a Bash
+# call ends at 600,000 ms. So `hw-build.md` gave it a ceiling it could not meet
+# (#2162, HW-OBL-0256). The rule is now one shape: start the script in the
+# background, and wait in the foreground with `tools/run/wait-for.sh` on a line
+# that every exit prints. The case reports a sentence under .claude/agents,
+# .claude/commands or .claude/skills that names `pre-pr.sh` and gives a Bash
+# `timeout` of a number, unless the same sentence names `wait-for.sh`, which is
+# the wait and not the script. It reports the two operative phrases of the
+# shape, and the later run that points to it, when `hw-build.md` loses one or
+# another file states one too. The figure
+# is stated once, in the header of `pre-pr.sh`, so the case reports a header
+# with no dated measurement, and a `pre-pr.sh` line in `hw-build.md` that states
+# a duration of its own. The wait ends on three markers, so the case reports a
+# script whose `finish` prints no `LOGS:` line, and an `exit 2` that neither
+# prints a `pre-pr:` refusal nor follows the usage line on the line before it.
+printf '\n# pre-pr.sh starts in the background, and its duration is stated once, in its header\n'
+prepr_start='Start `sh tools/run/pre-pr.sh <N> > <scratch>/pre-pr.out 2>&1` with `run_in_background: true`'
+prepr_wait='`sh tools/run/wait-for.sh '"'"'grep -q -e "^LOGS:" -e "^pre-pr:" -e "^sh tools/run/pre-pr.sh" <scratch>/pre-pr.out'"'"'` in the foreground'
+prepr_again='**Before each later push, run `pre-pr.sh` again, in the background with the same wait**'
+# Prints why the tree under the given .claude directory, with the given
+# pre-pr.sh, fails, or nothing.
+prepr_shape() {
+    dot=$1
+    script=$2
+    why=''
+    list=$(find "$dot/agents" "$dot/commands" "$dot/skills" -name '*.md' -type f | sort)
+    for f in $list; do
+        hits=$(awk '{ n = split($0, s, /\. /); for (i = 1; i <= n; i++) if (s[i] ~ /pre-pr\.sh/ && s[i] ~ /`timeout` of `?[0-9]/ && s[i] !~ /wait-for\.sh/) print FNR }' "$f" | tr '\n' ' ')
+        [ -n "$hits" ] && why="$why; ${f#"$dot"/} gives pre-pr.sh a Bash timeout on line ${hits% }"
+    done
+    for phrase in "$prepr_start" "$prepr_wait" "$prepr_again"; do
+        grep -qF -- "$phrase" "$dot/agents/hw-build.md" 2>/dev/null || why="$why; agents/hw-build.md no longer states: $phrase"
+        for f in $list; do
+            [ "$f" = "$dot/agents/hw-build.md" ] && continue
+            grep -qiF -- "$phrase" "$f" && why="$why; ${f#"$dot"/} states it too: $phrase"
+        done
+    done
+    figures=$(grep -F 'pre-pr.sh' "$dot/agents/hw-build.md" | grep -oE '(^|[^0-9#])[0-9][0-9,]* ?(s|sec|seconds|min|minutes|hours?)\b' | sed 's/^[^0-9]*//' | tr '\n' ' ')
+    [ -n "$figures" ] && why="$why; agents/hw-build.md states a duration for pre-pr.sh: ${figures% }"
+    header=$(sed -n '1,/^[^#]/p' "$script" | sed 's/^# *//' | tr '\n' ' ')
+    printf '%s\n' "$header" | grep -qE 'took [0-9,]+ to [0-9,]+ s \(median [0-9,]+ s\) over [0-9]+ complete runs on this host from [0-9]{4}-[0-9]{2}-[0-9]{2} to [0-9]{4}-[0-9]{2}-[0-9]{2}' ||
+        why="$why; the header of pre-pr.sh states no dated measurement of a full run"
+    grep -qF "printf 'LOGS: %s\\n'" "$script" || why="$why; pre-pr.sh prints no LOGS: line"
+    bare=$(awk '!/^[[:space:]]*#/ && /exit 2/ && $0 !~ /pre-pr: / && prev !~ /pre-pr: / && prev !~ /sh tools\\\/run\\\/pre-pr\.sh/ { print FNR } { prev = $0 }' "$script" | tr '\n' ' ')
+    [ -n "$bare" ] && why="$why; pre-pr.sh exits 2 with no marker on line ${bare% }"
+    printf '%s' "${why#; }"
+}
+why=$(prepr_shape "$root/.claude" "$root/tools/run/pre-pr.sh")
+if [ -z "$why" ]; then
+    pass 'no sentence gives pre-pr.sh a Bash timeout, hw-build.md alone states the background shape, and the header of pre-pr.sh alone states its duration'
+else
+    fail 'pre-pr.sh starts in the background and its duration is stated once' "$why"
+fi
+# The refusal arms, on a scratch copy of the Markdown under .claude/ and of pre-pr.sh.
+mkdir -p "$scratch/prepr"
+(cd "$root/.claude" && find agents commands skills -name '*.md' -type f) | while read -r f; do
+    mkdir -p "$scratch/prepr/$(dirname "$f")"
+    cp "$root/.claude/$f" "$scratch/prepr/$f"
+done
+cp "$root/tools/run/pre-pr.sh" "$scratch/prepr-pre-pr.sh"
+printf '\n**Before you open the pull request, run `sh tools/run/pre-pr.sh <N>` in your tree, with a `timeout` of 600000, and repair until its first line is `PRE-PR: ok`.**\n' >> "$scratch/prepr/agents/hw-build.md"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'agents/hw-build.md gives pre-pr.sh a Bash timeout'*) pass 'and the ten-minute timeout put back on pre-pr.sh is reported' ;;
+    *) fail 'the ten-minute timeout put back on pre-pr.sh is reported' "reported: \`$why\`" ;;
+esac
+grep -vF -- "$prepr_start" "$root/.claude/agents/hw-build.md" > "$scratch/prepr/agents/hw-build.md"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'agents/hw-build.md no longer states: Start'*) pass 'and the background start dropped from hw-build.md is reported' ;;
+    *) fail 'the background start dropped from hw-build.md is reported' "reported: \`$why\`" ;;
+esac
+cp "$root/.claude/agents/hw-build.md" "$scratch/prepr/agents/hw-build.md"
+printf 'Note: %s.\n' "$prepr_start" >> "$scratch/prepr/skills/hw-run-policy/SKILL.md"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'skills/hw-run-policy/SKILL.md states it too'*) pass 'and the background start copied into a second file is reported' ;;
+    *) fail 'the background start copied into a second file is reported' "reported: \`$why\`" ;;
+esac
+cp "$root/.claude/skills/hw-run-policy/SKILL.md" "$scratch/prepr/skills/hw-run-policy/SKILL.md"
+printf '\nRun `pre-pr.sh` again, which takes about 41 minutes.\n' >> "$scratch/prepr/agents/hw-build.md"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'agents/hw-build.md states a duration for pre-pr.sh: 41 minutes'*) pass 'and a duration for pre-pr.sh stated in hw-build.md is reported' ;;
+    *) fail 'a duration for pre-pr.sh stated in hw-build.md is reported' "reported: \`$why\`" ;;
+esac
+cp "$root/.claude/agents/hw-build.md" "$scratch/prepr/agents/hw-build.md"
+sed 's/(median [0-9,]* s) over/over/' "$root/tools/run/pre-pr.sh" > "$scratch/prepr-pre-pr.sh"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'the header of pre-pr.sh states no dated measurement'*) pass 'and the measurement removed from the header of pre-pr.sh is reported' ;;
+    *) fail 'the measurement removed from the header of pre-pr.sh is reported' "reported: \`$why\`" ;;
+esac
+
+sed "s/printf 'LOGS: %s\\\\n'/printf 'DIR: %s\\\\n'/" "$root/tools/run/pre-pr.sh" > "$scratch/prepr-pre-pr.sh"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'pre-pr.sh prints no LOGS: line'*) pass 'and a finish that prints no LOGS: line is reported' ;;
+    *) fail 'a finish that prints no LOGS: line is reported' "reported: \`$why\`" ;;
+esac
+sed 's/echo "pre-pr: not inside a git worktree."/echo "not inside a git worktree."/' "$root/tools/run/pre-pr.sh" > "$scratch/prepr-pre-pr.sh"
+why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
+case "$why" in
+    *'pre-pr.sh exits 2 with no marker on line'*) pass 'and an exit 2 that prints no pre-pr: refusal is reported' ;;
+    *) fail 'an exit 2 that prints no pre-pr: refusal is reported' "reported: \`$why\`" ;;
+esac
+
 # --- 14. every file under .claude is shipped or named as internal --------------
 
 # `headwater init --harness` writes the shipped set from text compiled into the

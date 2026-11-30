@@ -17,8 +17,9 @@
 # It stops at the first failed step, prints the block with that step named
 # and the log it wrote, and exits 1; the builder repairs and runs it again.
 # The fixture suites run as a set, and the block names every one that failed.
-# Most take seconds; `tools/probe/probe-record-fixtures.sh` and
-# `tools/probe/campaign-fixtures.sh` take minutes and need `bwrap`, and they
+# Most take seconds. `tools/probe/probe-record-fixtures.sh` took 79 to 306 s
+# (about 80 or about 290 s) and `tools/probe/campaign-fixtures.sh` 382 to
+# 467 s (median 440 s) over the runs measured below. Both need `bwrap`, and they
 # are here because PR #1894 printed `PRE-PR: ok` and failed in CI 9 cases
 # of the one suite they then were. The two oracle suites are here because #1902
 # printed `PRE-PR: ok` and went red in CI on two `oracle-fixtures.sh` cases.
@@ -31,6 +32,15 @@
 # `tools/taxonomy/n8n-fixtures.sh` runs with `HEADWATER_BLESS=1`, so it
 # re-records the n8n fixture figures the way the suite re-records the engine's
 # recorded fixtures, and a person no longer retypes them (#2165).
+#
+# A full run took 2,207 to 2,744 s (median 2,502 s) over 29 complete runs on
+# this host from 2026-11-25 to 2026-11-30, measured from the times of the step
+# logs (#2162). The bless and workspace suite step took a median 1,303 s, and
+# `engine/crates/cli/tests/merge_provocation.rs` alone was about 450 s of it.
+# The four probe suites together took a median 1,024 s. So no caller finishes
+# this script inside one Bash call, which ends at 600,000 ms: start it in the
+# background and wait on its last line, as `.claude/agents/hw-build.md` says.
+#
 # Exit 0 when every step passed. Exit 2 on a refused
 # argument, on the main checkout, and on `main` itself.
 #
