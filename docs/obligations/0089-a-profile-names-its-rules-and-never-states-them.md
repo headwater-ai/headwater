@@ -5,7 +5,7 @@ status: current
 status_since: 2026-08-13
 waiting_on: ruling
 last_verified: 2026-11-30
-summary: "`ste_house` names a controlled language and a profile, and four of its rules are constants in a Rust file."
+summary: "`ste_house` names a controlled language and a profile, and three of its four rules are still constants in a Rust file."
 provenance:
   warrant: accepted
   agency: mixed
@@ -32,4 +32,4 @@ So an adopter who wants 20 words has no declaration to write. One who wants the 
 
 ## Discharge
 
-`source_form` and `retired_terms` went the other way in this milestone, and both are data. What is open is whether the remaining four rules of the profile should follow them. The cost is a value set per rule of a controlled language, and no specification states one. [The taxonomy model](../spec/taxonomy-model.md#language-is-declared-not-assumed) is where the statement belongs.
+`source_form` and `retired_terms` went the other way in this milestone, and both are data. The spelling table followed them in part, because a regime now adds words through `spellings`. What is open is whether the remaining three rules of the profile should follow them. The cost is a value set per rule of a controlled language, and no specification states one. [The taxonomy model](../spec/taxonomy-model.md#language-is-declared-not-assumed) is where the statement belongs.
