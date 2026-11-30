@@ -14,6 +14,11 @@
 # `ledger` stands outside the chain and requires `waiting_on` outright, so a
 # reading that drops the facet from every requirement once any kind conditions
 # it misses `ledgers/paid-missing.md`.
+#
+# `bond` descends from `record` and requires `waiting_on` outright, which
+# makes the parent's contract stronger. A reading that takes the parent's
+# condition and ignores the child's outright requirement misses
+# `bonds/paid-missing.md`.
 
 facets:
   status:
@@ -53,6 +58,11 @@ kinds:
     identifier: {scheme: note_id}
     facets:
       require: [waiting_on]
+  bond:
+    is_a: record
+    identifier: {scheme: note_id}
+    facets:
+      require: [waiting_on]
 
 purposes:
   hold_debt: {intent: state what the corpus still owes}
@@ -66,3 +76,7 @@ shelves:
     path: facet-required-when/ledgers/**
     homogeneous: true
     kind: ledger
+  bonds:
+    path: facet-required-when/bonds/**
+    homogeneous: true
+    kind: bond

@@ -179,3 +179,18 @@ fn the_contract_lists_the_facet_and_the_condition_is_inherited() {
     assert_eq!(shape.requirement_condition("ledger", "waiting_on"), None);
     assert_eq!(shape.requirement_condition("debt", "status"), None);
 }
+
+/// A child that requires outright what its parent requires under a condition
+/// owes the facet on every document, whatever the status.
+#[test]
+fn a_child_that_requires_the_facet_outright_owes_it_whatever_the_status() {
+    let run = run();
+    let found = reported(&run);
+    assert_eq!(
+        over(&found, "facet-required-when/bonds/paid-missing.md"),
+        vec!["`bond` requires the facet `waiting_on`, and it is not declared"],
+        "{found:?}"
+    );
+    let shape = Shape::read(&source()).expect("the shape reads");
+    assert_eq!(shape.requirement_condition("bond", "waiting_on"), None);
+}
