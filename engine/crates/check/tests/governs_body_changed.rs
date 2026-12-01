@@ -243,7 +243,9 @@ fn a_body_edit_with_no_stated_re_reading_is_reported_on_the_stamped_edge() {
     let remedy = &finding.remediation;
     let reread = remedy.find("last_verified").expect("names the facet");
     let document = remedy.find("--verified ").expect("names --verified");
-    let edge = remedy.find("--verified-edge").expect("names --verified-edge");
+    let edge = remedy
+        .find("--verified-edge")
+        .expect("names --verified-edge");
     assert!(reread < document && document < edge, "{remedy}");
     // The target did not move, so the drift rule says nothing about the edge.
     assert!(of(&run, SUSPECT).is_empty(), "{:?}", of(&run, SUSPECT));
@@ -271,7 +273,12 @@ fn a_stated_re_reading_keeps_the_rule_silent() {
         },
     ] {
         let (_root, run) = ran(&case);
-        assert!(of(&run, RULE).is_empty(), "{}: {:?}", case.label, of(&run, RULE));
+        assert!(
+            of(&run, RULE).is_empty(),
+            "{}: {:?}",
+            case.label,
+            of(&run, RULE)
+        );
     }
 }
 
@@ -308,7 +315,12 @@ fn a_front_matter_edit_or_a_white_space_edit_is_not_reported() {
         },
     ] {
         let (_root, run) = ran(&case);
-        assert!(of(&run, RULE).is_empty(), "{}: {:?}", case.label, of(&run, RULE));
+        assert!(
+            of(&run, RULE).is_empty(),
+            "{}: {:?}",
+            case.label,
+            of(&run, RULE)
+        );
     }
 }
 
@@ -392,7 +404,11 @@ fn the_cache_keys_the_prior_body() {
     assert!(of(&same, RULE).is_empty(), "{:?}", of(&same, RULE));
     cache.write(&root).expect("the cache writes");
     // The body moves: the verdict cached above must not be served.
-    write(&root, DOCUMENT, &text_of(YESTERDAY, SUMMARY, &stamp, EDITED));
+    write(
+        &root,
+        DOCUMENT,
+        &text_of(YESTERDAY, SUMMARY, &stamp, EDITED),
+    );
     let mut cache = fresh();
     let warm = run_in(&root, &ctx(), &mut cache);
     assert_eq!(of(&warm, RULE).len(), 1, "{:?}", of(&warm, RULE));

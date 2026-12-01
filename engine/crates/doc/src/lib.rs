@@ -331,7 +331,10 @@ mod tests {
         assert_eq!(base, blank, "a white-space edit moved the body digest");
         assert_ne!(base, edited, "a body edit left the body digest");
         let prose = parse_prose("# X\n\nA sentence.\n").expect("parses");
-        assert_eq!(prose.body_digest, base, "a file with no block hashes its whole source");
+        assert_eq!(
+            prose.body_digest, base,
+            "a file with no block hashes its whole source"
+        );
     }
 
     /// `warrant:` with no value, and its two written spellings of null, are
