@@ -394,10 +394,14 @@ fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_
         "two declarations name {RULE}, and neither may write it\n{generated:?}"
     );
     let printed = format!("{}{}", generated.out, generated.err);
-    let line = printed
-        .lines()
-        .find(|line| line.contains(RULE) && line.contains("`projections."))
-        .unwrap_or_else(|| panic!("no line names {RULE} and the declarations\n{generated:?}"));
+    // An unwritten path prints on one line and its reason on the next.
+    let lines: Vec<&str> = printed.lines().collect();
+    let at = format!("agent_rules {RULE}");
+    let line = lines
+        .windows(2)
+        .find(|pair| pair[0].trim() == at && pair[1].contains("`projections."))
+        .map(|pair| pair[1])
+        .unwrap_or_else(|| panic!("no reason under {RULE} names the declarations\n{generated:?}"));
     let indices: Vec<&str> = line
         .split("`projections.")
         .skip(1)
@@ -699,7 +703,7 @@ fn an_aggregate_two_rules_fit_prunes_the_satellite_and_check_reports_the_project
     let (consumer, [standard, nucleus, satellite]) = three_rules(&root);
     let aggregate = standard + nucleus;
     let total = standard + nucleus + satellite;
-    rebudget(&consumer, 1_000_000, aggregate);
+    rebudget(&consumer, aggregate, aggregate);
 
     let checked = run(&consumer, &["check"]);
     let found = budget_findings(&checked);
@@ -902,7 +906,7 @@ fn a_satellite_that_would_fit_the_gap_its_pruned_nucleus_left_is_pruned_too() {
     let size = |path: &str| read(&consumer.join(path)).len() as u64;
     let (standard, nucleus, satellite) = (size(STANDARD), size(NUCLEUS), size(SATELLITE));
     assert!(satellite < nucleus, "{satellite} < {nucleus}");
-    rebudget(&consumer, 1_000_000, standard + satellite);
+    rebudget(&consumer, standard + satellite, standard + satellite);
 
     let checked = run(&consumer, &["check"]);
     let found = budget_findings(&checked);
