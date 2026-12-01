@@ -44,6 +44,8 @@ For each such directory, the fragment declares four things:
 
 Each block opens with a `#` comment that names its evidence: the directory, the number of documents, the keys and the headings that it read.
 
+The fragment declares no identifier scheme for a kind that it proposes. A scheme names no document. Only an `id` value in the front matter of a document names it, and the engine does not allocate that value. So each document of a proposed kind that writes no `id` gets one `identifier.unusable` finding after the fragment resolves, with or without a scheme. An `id` that is a sequence or a mapping names no document either, and gets the same finding. Where some documents of a group write no `id` that is one value, a second `#` comment follows the evidence line. It gives the count of those documents, names the rule, and names the run that records them as adoption debt. Where every document of the group writes one `id` value, the block has no second comment. The report line above the fragment gives the same order: put the fragment under `add:`, run `headwater taxonomy resolve`, and then run `headwater infer --write --owner <name>` again. That second run reads the resolved taxonomy, so it records each `identifier.unusable` pair and each other finding that the fragment causes as an adoption task.
+
 The slug rule: the shelf, the kind and the purpose of one directory take one name. The name is the last segment of the directory path, in lowercase. Each character that is not a letter or a digit changes to `_`. Where that name is already declared, or another directory gives the same name, the name is the whole directory path, changed in the same way. Where that name is also taken, the verb adds `_2`, `_3` and so on.
 
 ### What the proposal does not explain

@@ -495,3 +495,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 120 — An overrides edge carries its scope, and the base enables it
 
 [HW-DR-0120](../decisions/0120-an-overrides-edge-carries-its-scope-and-the-base-enables-it.md) — The base package declares `overrides`, and each edge carries a `scope` that the winner owns and the back-link on the loser repeats. The scope of an adjudication is that attribute and the prose. (asserted, and no human has accepted it)
+
+## 123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh
+
+[HW-DR-0123](../decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) — Every answer of a long-lived headwater mcp names its walk. A stale walk that the server can see says so and names refresh. A write or a refresh ends the walk, and not the server. (asserted, and no human has accepted it)
