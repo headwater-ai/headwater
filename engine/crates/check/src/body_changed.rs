@@ -19,7 +19,7 @@
 //!
 //! # Which edges
 //!
-//! The population is [`crate::suspect`]'s, from [`crate::suspect::revisable`]:
+//! The population is [`crate::suspect`]'s, from `crate::suspect::revisable`:
 //! every relation onto an anchor kind and every relation an importer writes.
 //! An instance decides only on the half the document declares, onto an anchor,
 //! that carries a reading stamp. Each other edge passes or is skipped with the
@@ -45,7 +45,7 @@
 //! to state one, and any one keeps this rule silent: a `verified` line names
 //! the document, the change adds the document, the freshness facet moved, or a
 //! `verified <document> <target>` line names this edge. The first three are
-//! [`crate::suspect::re_verified`], shared so that the two rules cannot
+//! `crate::suspect::re_verified`, shared so that the two rules cannot
 //! disagree. A change that only names the target is not a re-reading.
 
 use crate::change::Prior;
