@@ -607,6 +607,8 @@ anchors
   code_path `engine/crates/query/src/lib.rs` via source-tree
     cited by HW-IFACE-headwater-show
   code_path `engine/crates/query/src/mcp.rs` via source-tree
+    cited by HW-DR-0123
+  code_path `engine/crates/query/src/mcp.rs` via source-tree
     cited by HW-IFACE-headwater-mcp
   code_path `engine/crates/query/src/route.rs` via source-tree
     cited by HW-DR-0070
