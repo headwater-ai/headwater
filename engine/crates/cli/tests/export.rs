@@ -210,14 +210,21 @@ fn a_counted_tombstone_is_one_entry_per_rule_and_the_graph_holds_no_placeholder(
         .value;
 
     let stones = items(&value, "tombstones");
-    assert_eq!(stones.len(), 1, "one rule withheld, so one tombstone:\n{text}");
+    assert_eq!(
+        stones.len(),
+        1,
+        "one rule withheld, so one tombstone:\n{text}"
+    );
     let stone = stones[0];
     assert_eq!(
         keys(stone),
         ["rule", "documents", "identifiers"],
         "a counted tombstone carries the rule, the count and the digests, and no position:\n{text}"
     );
-    assert_eq!(scalar(stone, "rule").as_deref(), Some("filtered.exclude.status"));
+    assert_eq!(
+        scalar(stone, "rule").as_deref(),
+        Some("filtered.exclude.status")
+    );
     assert_eq!(scalar(stone, "documents").as_deref(), Some("1"));
     assert!(
         items(stone, "identifiers").is_empty(),
