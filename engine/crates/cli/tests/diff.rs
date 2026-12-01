@@ -205,6 +205,17 @@ fn a_version_bump_alone_moves_no_dimension() {
         ran.out.contains("nothing here requires a major version"),
         "{ran:?}"
     );
+    // A clean verdict says what the six do not ask, and the path an adopter's
+    // tree carries is one of those questions (#821). The engine owns that path,
+    // and a package artifact carries none, so the silence is stated rather than
+    // read as an answer.
+    assert!(
+        ran.out.contains(
+            "neither is whether a path an adopter's tree carries moved, because the engine \
+             owns that path and the package does not"
+        ),
+        "the compatible verdict names the path question it does not ask: {ran:?}"
+    );
 }
 
 /// The same silent direction, on a root whose bundle order founds a key.
@@ -434,6 +445,12 @@ fn a_declaration_that_breaks_a_document_names_that_document() {
     assert!(
         ran.out.contains("this change requires a major version"),
         "the taxonomy model: any dimension broken forces a major: {ran:?}"
+    );
+    // The path clause belongs to the compatible verdict alone. A broken
+    // dimension already answers the question a reader acts on.
+    assert!(
+        !ran.out.contains("a path an adopter's tree carries"),
+        "the path clause stays off a verdict that requires a major: {ran:?}"
     );
     // The dimensions this change is not about stay quiet, which is what makes
     // the two above a measurement rather than an alarm.
@@ -730,6 +747,39 @@ fn the_json_form_of_a_version_bump_alone_moves_no_dimension() {
     let candidate = root.publish("1.0.1");
     let (_, document) = both_forms(&root, &candidate);
     assert_eq!(word(&document, &["bump"]), "no_major");
+    // The document carries the verdict as a wire word and no sentence. The
+    // limit the text verdict states for `no_major` (HW-DR-0121, #821) is the
+    // contract's to state, so the members are exactly these thirteen and no
+    // member carries the path clause.
+    let members: Vec<&str> = document
+        .as_map()
+        .expect("the document is a mapping")
+        .iter()
+        .map(|entry| entry.key.value.as_str())
+        .collect();
+    assert_eq!(
+        members,
+        [
+            "version",
+            "package",
+            "from",
+            "to",
+            "base",
+            "dimensions",
+            "bump",
+            "caveats",
+            "payloads",
+            "unread_ranges",
+            "missing_payload",
+            "refusals",
+            "tasks",
+        ],
+        "the diff --json document gained or lost a top-level member"
+    );
+    assert!(
+        !format!("{document:?}").contains("adopter"),
+        "no member of the document carries the path clause: {document:?}"
+    );
     assert_eq!(word(&document, &["missing_payload"]), "null");
     assert!(at(&document, &["payloads"])
         .as_seq()
@@ -993,6 +1043,12 @@ fn a_projection_declaration_the_generator_refuses_does_not_measure_projection() 
     assert!(
         ran.out.contains("not every dimension ran"),
         "the verdict says a dimension did not run: {ran:?}"
+    );
+    // The path clause (#821) belongs to the compatible verdict, and an
+    // undecided run decides nothing it could qualify.
+    assert!(
+        !ran.out.contains("a path an adopter's tree carries"),
+        "the path clause stays off an undecided verdict: {ran:?}"
     );
     assert_eq!(ran.code, Some(0), "{ran:?}");
 }
