@@ -526,10 +526,14 @@ fn findings_under(check: &str, rule: &str) -> Vec<(String, String)> {
 /// count, and names the second `infer --write` run that records each such
 /// pair as adoption debt. Without the comment, an adopter who pastes the
 /// fragment meets one error per document that nothing told them about (#2062).
+/// An `id` that is a sequence names no document either, so the count reads
+/// it as none.
 #[test]
 fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_them() {
     const GUIDE: &str = "---\nid: G-1\ntitle: A guide\n---\n\n# A guide\n";
     const GUIDE_TWO: &str = "---\nid: G-2\ntitle: Another guide\n---\n\n# Another guide\n";
+    const LISTED: &str = "---\nid: [M-1]\ntitle: A memo\n---\n\n# A memo\n";
+    const NAMED: &str = "---\nid: M-2\ntitle: Another memo\n---\n\n# Another memo\n";
     let root = Root::over(
         "identifiers",
         &[
@@ -538,6 +542,8 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
             ("docs/runbooks/c.md", RUNBOOK_NO_SERVICE),
             ("docs/guides/one.md", GUIDE),
             ("docs/guides/two.md", GUIDE_TWO),
+            ("docs/memos/listed.md", LISTED),
+            ("docs/memos/named.md", NAMED),
         ],
     );
     root.overlay("");
@@ -545,8 +551,8 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
     let report = root.infer();
     let proposed = fragment(&report);
 
-    // The comment line sits directly under the evidence line of the block
-    // whose documents write no `id`, and under no other.
+    // The comment line sits directly under the evidence line of each block
+    // that holds a document with no usable `id`, and under no other.
     let lines: Vec<&str> = proposed.lines().collect();
     let evidence = |at: &str| {
         lines
@@ -556,7 +562,7 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
     };
     let named = lines[evidence("docs/runbooks") + 1];
     assert!(
-        named.starts_with("  # 3 of the 3 documents write no `id`"),
+        named.starts_with("  # 3 of the 3 documents write no `id` that is one value"),
         "the runbooks block names the gap:\n{proposed}"
     );
     assert!(
@@ -564,13 +570,18 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
         "the comment names the rule and the run:\n{proposed}"
     );
     assert!(
+        lines[evidence("docs/memos") + 1]
+            .starts_with("  # 1 of the 2 documents writes no `id` that is one value"),
+        "the memo with a sequence for its `id` is counted:\n{proposed}"
+    );
+    assert!(
         !lines[evidence("docs/guides") + 1].starts_with("  #"),
         "every guide writes `id`, so its block names no gap:\n{proposed}"
     );
     assert_eq!(
-        proposed.matches("write no `id`").count(),
-        1,
-        "one block has the gap:\n{proposed}"
+        proposed.matches("no `id` that is one value").count(),
+        2,
+        "two blocks have the gap:\n{proposed}"
     );
     assert!(
         report.contains("and run `headwater infer --write --owner <name>` again"),
@@ -578,18 +589,23 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
     );
 
     // The fragment goes in unchanged and resolves, and the check reports the
-    // gap the comment named: each runbook, and no guide.
+    // gap the comment named: each runbook and the listed memo, and no guide.
     root.overlay(&proposed);
     root.resolve();
     let check = text(&root.run(&["check", "--format", "json"]).stdout);
-    let runbooks = |escape: &str| {
-        ["a", "b", "c"]
-            .map(|runbook| (format!("docs/runbooks/{runbook}.md"), escape.to_owned()))
-            .to_vec()
+    let unnamed = |escape: &str| {
+        [
+            "docs/memos/listed.md",
+            "docs/runbooks/a.md",
+            "docs/runbooks/b.md",
+            "docs/runbooks/c.md",
+        ]
+        .map(|path| (path.to_owned(), escape.to_owned()))
+        .to_vec()
     };
     assert_eq!(
         findings_under(&check, "identifier.unusable"),
-        runbooks("none"),
+        unnamed("none"),
         "{check}"
     );
     // The finding names the key the fragment left the adopter to supply.
@@ -613,7 +629,7 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
     assert_eq!(strict.status.code(), Some(0), "{held}");
     assert_eq!(
         findings_under(&held, "identifier.unusable"),
-        runbooks("migration-pending"),
+        unnamed("migration-pending"),
         "an adoption task holds each pair:\n{held}"
     );
 }
