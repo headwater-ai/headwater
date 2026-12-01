@@ -42,6 +42,7 @@
 //! preference: the alternative moves the snapshot format into the graph crate,
 //! and Q19 rules that the shape of a snapshot is a property of its resolver.
 
+use crate::comments::Syntax;
 use headwater_census::walk::{Corpus, Entry, EntryKind, Exclusion};
 use headwater_meta::pattern::Pattern;
 use std::cell::RefCell;
@@ -743,10 +744,15 @@ fn tree_revision_in(
 /// # It reads bytes, and that is the whole argument the amendment rests on
 ///
 /// [`SourceTree::resolve`] calls `Path::exists` and never opens the file.
-/// This resolver opens it, and calls [`crate::comments::rust_comment_text`]
-/// on what it reads, which is the one primitive this file and
+/// This resolver opens it, decides its comment syntax with
+/// [`Syntax::of`] from the path and the first line, and calls
+/// [`crate::comments::comment_text`] in that syntax on what it reads. A
+/// shell script, a Python module or a YAML file comments with `#` and is read
+/// through the `#` reader, and every other file is read through the `//` and
+/// `/* */` reader (#2023). The `//` reader is the one primitive this file and
 /// `headwater_check::fragment::comment_links` both call rather than each
-/// hand-rolling a Rust comment tokenizer. So a `governs` edge onto a
+/// hand-rolling a Rust comment tokenizer, and the scaffolder decides the
+/// syntax through the same [`Syntax::of`]. So a `governs` edge onto a
 /// `test_site` anchor is the first anchor binding in this engine whose
 /// verdict is a function of the bytes at the target, and never only of
 /// whether the target exists.
@@ -870,7 +876,8 @@ impl Resolver for CommentScan {
             Err(why) => return Binding::Unresolved(why),
         };
 
-        let text = crate::comments::rust_comment_text(&source);
+        let syntax = Syntax::of(&normalized, source.lines().next().unwrap_or(""));
+        let text = crate::comments::comment_text(syntax, &source);
         let candidates = Self::candidates(&text, &self.prefix);
         let Some(first) = candidates.first() else {
             return Binding::Unresolved(format!(
