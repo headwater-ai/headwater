@@ -3010,6 +3010,29 @@ if [ -f "$release_wf" ]; then
             "$(release_gate_judge "$scratch/release/no-root.yml")"
     fi
 
+    # A line that names the check and does not run it, or runs it where its
+    # status is never read, holds nothing either: `echo` prints it, `:` does
+    # nothing with it, and a trailing `&` puts it in the background, so a
+    # failing check leaves the job green. The verifier of #1601 found all
+    # three passing.
+    for inert in echo colon background; do
+        case $inert in
+            echo) inert_edit='s/^\( *\)\(\.\/headwater check .*\)$/\1echo \2/' ;;
+            colon) inert_edit='s/^\( *\)\(\.\/headwater check .*\)$/\1: \2/' ;;
+            background) inert_edit='s/^\( *\.\/headwater check .*\)$/\1 \&/' ;;
+        esac
+        sed "/^  smoke-linux:/,/^  [A-Za-z]/$inert_edit" \
+            "$release_wf" >"$scratch/release/inert-$inert.yml"
+        if cmp -s "$release_wf" "$scratch/release/inert-$inert.yml"; then
+            fail "  and so is one whose check line does not run it ($inert)" \
+                "the planted edit changed nothing, so this case measured nothing"
+        else
+            same "  and so is one whose check line does not run it ($inert)" \
+                "smoke-linux runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+                "$(release_gate_judge "$scratch/release/inert-$inert.yml")"
+        fi
+    done
+
     # #764. The release attaches a Debian package, so a workflow that attaches
     # it with no smoke job that installs it is refused.
     sed 's/^  smoke-apt:/  check-apt:/' "$release_wf" >"$scratch/release/no-apt.yml"
