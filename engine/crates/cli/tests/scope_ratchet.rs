@@ -253,6 +253,77 @@ fn a_path_outside_the_subfolder_root_is_named_and_reaches_no_rule() {
     assert!(ran.out.contains("tools/outside.sh"), "{}", ran.out);
 }
 
+/// A path outside the root and a corpus path that no row holds can spell the
+/// same once the root prefix is stripped: `sub/docs/ghost.md` is the corpus's
+/// `docs/ghost.md`, and the manifest's top-level `docs/ghost.md` is not. Each
+/// format reports the outside path under its own heading or member, so a
+/// reader can tell the two apart (#2112).
+#[test]
+fn a_path_outside_the_subfolder_root_that_spells_like_a_corpus_path_is_reported_apart() {
+    let (root, out) = subfolder("scope-ratchet-outside-apart");
+    let manifest = out.0.join("manifest");
+    std::fs::write(
+        &manifest,
+        "headwater change 1\nverified\tsub/docs/ghost.md\nadded\tdocs/ghost.md\n",
+    )
+    .expect("the manifest writes");
+    let path = manifest.to_str().expect("a UTF-8 path");
+    let ran = in_sub(&root, &["check", "--format", "json", "--change", path]);
+    assert_ne!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+    let steps = |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).to_string()).collect() };
+    let field = |names: &[&str]| headwater_yaml::json::field(&ran.out, &steps(names));
+    let count = |names: &[&str]| headwater_yaml::json::count(&ran.out, &steps(names));
+    assert_eq!(count(&["change", "unmatched"]), Some(1), "{}", ran.out);
+    assert_eq!(
+        field(&["change", "unmatched", "0"]).as_deref(),
+        Some("docs/ghost.md")
+    );
+    assert_eq!(count(&["change", "outside"]), Some(1), "{}", ran.out);
+    assert_eq!(
+        field(&["change", "outside", "0"]).as_deref(),
+        Some("docs/ghost.md")
+    );
+    let number = |name: &str| -> usize {
+        field(&["change", name])
+            .unwrap_or_else(|| panic!("change.{name} is present: {}", ran.out))
+            .parse()
+            .expect("a count")
+    };
+    assert_eq!(number("documents"), 2, "{}", ran.out);
+    let sum = number("added")
+        + number("carried")
+        + number("unreadable")
+        + number("verified_alone")
+        + count(&["change", "unmatched"]).unwrap_or(0)
+        + count(&["change", "outside"]).unwrap_or(0);
+    assert_eq!(sum, number("documents"), "{}", ran.out);
+    // The text form names the outside path under its own heading, below the
+    // unmatched block, and each block names `docs/ghost.md` once.
+    let text = in_sub(&root, &["check", "--change", path]);
+    assert_ne!(text.code, Some(2), "{}{}", text.out, text.err);
+    let unmatched = text
+        .out
+        .find("named no row")
+        .unwrap_or_else(|| panic!("the unmatched block prints: {}", text.out));
+    let outside = text
+        .out
+        .find("outside the corpus root")
+        .unwrap_or_else(|| panic!("the outside heading prints: {}", text.out));
+    assert!(unmatched < outside, "{}", text.out);
+    assert_eq!(
+        text.out[unmatched..outside].matches("docs/ghost.md").count(),
+        1,
+        "{}",
+        text.out
+    );
+    assert_eq!(
+        text.out[outside..].matches("docs/ghost.md").count(),
+        1,
+        "{}",
+        text.out
+    );
+}
+
 /// The passing direction of the gate under a subfolder root: the governed
 /// tool, named from the git top level, raises nothing.
 #[test]
