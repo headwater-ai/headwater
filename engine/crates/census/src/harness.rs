@@ -120,15 +120,20 @@ mod tests {
         }
     }
 
-    const MARKED: &str = "---\nheadwater:generated: \"agent_rules. Do not edit.\"\napplyTo: \"src/**\"\n---\nbody\n";
+    fn marked() -> String {
+        format!(
+            "---\napplyTo: \"src/**\"\n{}\n---\nbody\n",
+            headwater_mark::marker_member("agent_rules")
+        )
+    }
 
     #[test]
     fn a_marked_rule_file_is_kept_and_an_unmarked_one_is_not() {
         let scratch = Scratch::new("kept");
-        scratch.write(".github/instructions/a.instructions.md", MARKED);
-        scratch.write(".github/instructions/deep/b.instructions.md", MARKED);
+        scratch.write(".github/instructions/a.instructions.md", &marked());
+        scratch.write(".github/instructions/deep/b.instructions.md", &marked());
         scratch.write(".github/instructions/hand.instructions.md", "---\napplyTo: \"x\"\n---\nbody\n");
-        scratch.write(".github/elsewhere.md", MARKED);
+        scratch.write(".github/elsewhere.md", &marked());
         let found = take(&Corpus::new(&scratch.0, "docs"));
         assert_eq!(
             found,
@@ -149,7 +154,7 @@ mod tests {
     fn no_rule_directory_gives_nothing_and_a_root_that_holds_it_gives_nothing() {
         let scratch = Scratch::new("none");
         assert!(take(&Corpus::new(&scratch.0, "docs")).is_empty());
-        scratch.write(".github/instructions/a.instructions.md", MARKED);
+        scratch.write(".github/instructions/a.instructions.md", &marked());
         assert!(take(&Corpus::new(&scratch.0, ".")).is_empty());
         assert!(take(&Corpus::new(&scratch.0, ".github")).is_empty());
     }
@@ -158,8 +163,8 @@ mod tests {
     #[test]
     fn a_symlink_is_not_followed() {
         let scratch = Scratch::new("link");
-        scratch.write("elsewhere/a.instructions.md", MARKED);
-        scratch.write("elsewhere/dir/b.instructions.md", MARKED);
+        scratch.write("elsewhere/a.instructions.md", &marked());
+        scratch.write("elsewhere/dir/b.instructions.md", &marked());
         std::fs::create_dir_all(scratch.0.join(".github/instructions")).expect("made");
         std::os::unix::fs::symlink(
             scratch.0.join("elsewhere/a.instructions.md"),
