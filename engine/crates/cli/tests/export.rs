@@ -268,6 +268,60 @@ fn a_counted_tombstone_is_one_entry_per_rule_and_the_graph_holds_no_placeholder(
     );
 }
 
+/// The other half of "one entry per rule": the fixture above withholds one
+/// document, so a tombstone written for each withheld document reads the same
+/// there. Here one rule withholds two documents, and the export must write one
+/// tombstone that counts both, as the census does.
+#[test]
+fn two_documents_one_rule_withholds_make_one_counted_tombstone_that_counts_both() {
+    let root = scratch();
+    copy_tree(&fixtures(), &root);
+    std::fs::write(
+        root.join("docs/answers/second.md"),
+        "---\nstatus: draft\nsummary: A second draft answer.\ntitle: Second answer\n---\n\n\
+         # Second answer\n\nA second draft that the filter withholds.\n",
+    )
+    .expect("the second draft writes");
+
+    let filtered = export(&root, "filtered");
+    assert_eq!(
+        filtered.status.code(),
+        Some(0),
+        "filtered export failed\nstderr:\n{}",
+        String::from_utf8_lossy(&filtered.stderr)
+    );
+    let text = String::from_utf8_lossy(&filtered.stdout);
+    let value = headwater_yaml::load(&text)
+        .unwrap_or_else(|errors| panic!("the export does not parse: {errors:?}"))
+        .value;
+
+    let stones = items(&value, "tombstones");
+    let counts: Vec<(Option<String>, Option<String>)> = stones
+        .iter()
+        .map(|stone| (scalar(stone, "rule"), scalar(stone, "documents")))
+        .collect();
+    assert_eq!(
+        counts,
+        [(
+            Some("filtered.exclude.status".to_string()),
+            Some("2".to_string())
+        )],
+        "one rule withheld two documents, so one tombstone counts two:\n{text}"
+    );
+
+    let census = member(&value, "census").expect("the export writes a `census`");
+    let counted: Vec<String> = items(census, "accounted for")
+        .into_iter()
+        .filter(|entry| scalar(entry, "class").as_deref() == Some("node"))
+        .map(|entry| scalar(entry, "count").expect("a census entry has a `count`"))
+        .collect();
+    assert_eq!(
+        counted,
+        ["2"],
+        "the census counts two withheld nodes:\n{text}"
+    );
+}
+
 /// Copy a directory tree.
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the destination");
