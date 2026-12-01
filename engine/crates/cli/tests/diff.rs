@@ -205,6 +205,17 @@ fn a_version_bump_alone_moves_no_dimension() {
         ran.out.contains("nothing here requires a major version"),
         "{ran:?}"
     );
+    // A clean verdict says what the six do not ask, and the path an adopter's
+    // tree carries is one of those questions (#821). The engine owns that path,
+    // and a package artifact carries none, so the silence is stated rather than
+    // read as an answer.
+    assert!(
+        ran.out.contains(
+            "neither is whether a path an adopter's tree carries moved, because the engine \
+             owns that path and the package does not"
+        ),
+        "the compatible verdict names the path question it does not ask: {ran:?}"
+    );
 }
 
 /// The same silent direction, on a root whose bundle order founds a key.
@@ -434,6 +445,12 @@ fn a_declaration_that_breaks_a_document_names_that_document() {
     assert!(
         ran.out.contains("this change requires a major version"),
         "the taxonomy model: any dimension broken forces a major: {ran:?}"
+    );
+    // The path clause belongs to the compatible verdict alone. A broken
+    // dimension already answers the question a reader acts on.
+    assert!(
+        !ran.out.contains("a path an adopter's tree carries"),
+        "the path clause stays off a verdict that requires a major: {ran:?}"
     );
     // The dimensions this change is not about stay quiet, which is what makes
     // the two above a measurement rather than an alarm.
