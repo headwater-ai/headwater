@@ -2098,6 +2098,24 @@ fn an_edited_file_makes_the_walk_stale() {
         notice(&response).is_some_and(|said| said.contains("`refresh`")),
         "{response}"
     );
+
+    // A refresh names the edited row, whose bytes moved and whose path did
+    // not, so only the row comparison can name it.
+    let refreshed = mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
+    let answer = structured(&refreshed).expect("refresh answers structured content");
+    let changed: Vec<String> = answer
+        .value
+        .as_map()
+        .expect("an object")
+        .get("changed")
+        .expect("changed")
+        .value
+        .as_seq()
+        .expect("a list")
+        .iter()
+        .map(|item| item.value.as_scalar().expect("a path").text.clone())
+        .collect();
+    assert_eq!(changed, vec![path.to_string()], "{refreshed}");
 }
 
 /// A file the walk read that is gone is `deleted`.

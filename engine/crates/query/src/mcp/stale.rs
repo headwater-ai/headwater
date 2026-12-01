@@ -321,3 +321,33 @@ pub(super) fn changed(before: &Record, after: &Record, server: &Server<'_>) -> V
     out.dedup();
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The read set of `headwater mcp` over a repository whose corpus root is
+    /// the repository root and whose `.headwater/` is read beside it.
+    fn repository(beside: &[String]) -> ReadSet<'_> {
+        ReadSet {
+            corpus_root: String::new(),
+            corpus: Corpus::declared(".", "", &[]),
+            beside,
+        }
+    }
+
+    /// The cache is written by runs a server never makes, so a file there is
+    /// neither content nor a file read beside the corpus. Each half is held on
+    /// its own: the corpus root covers the cache, and so does `.headwater`.
+    #[test]
+    fn the_cache_is_in_no_read_set() {
+        let beside = vec![".headwater".to_string()];
+        let set = repository(&beside);
+        let cached = ".headwater/cache/checks.json";
+        assert!(!set.in_corpus(cached), "the corpus root covers the cache");
+        assert!(!set.is_beside(cached), "`.headwater` covers the cache");
+        assert!(!set.holds(cached));
+        assert!(set.is_beside(".headwater/taxonomy.yml"));
+        assert!(set.in_corpus("docs/a.md"));
+    }
+}
