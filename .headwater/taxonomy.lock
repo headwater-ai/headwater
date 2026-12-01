@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:ef049ee9bfb5a7a8e70786289b96b9b94b33e5dfeec5dcc0d04d59a912f1aff6
+  digest: sha256:28dc5996f1e8e3e32a0ea2f0e81ef8b451003ba4072ad51d6cce42bce074cd8d
   rules: 4
   package: headwater/standard
   version: 5.4.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:4765554004cc9b0e9fe08650071491479da25f92d5636ec076b57797cd0f4a46
+      digest: sha256:665c5266e590bddad506e62103084a9d75a8b75a6a60c1906326d4ca13ab50d4
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -2597,6 +2597,7 @@ resolved:
       - docs/how-to/wire-headwater-check-into-your-own-workflow.md
       - docs/how-to/publish-your-corpus-as-a-site.md
       - docs/how-to/take-the-requirement-verification-entry.md
+      - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
     archive:
       - headwater
       - LICENSE
