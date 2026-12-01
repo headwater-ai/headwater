@@ -1106,6 +1106,31 @@ fn a_standard_that_governs_src_api_writes_one_claude_rule_file_whose_paths_list_
 
     let clean = run(&consumer, &["generate", "--check"]);
     assert_eq!(clean.code, Some(0), "{clean:?}");
+
+    // The gate in its other directions: a hand edit of the rule, and an edit
+    // of the source's summary, each make the file stale and name it.
+    let rule = consumer.join(CLAUDE_RULE);
+    std::fs::write(&rule, text.replace("'src/api/**'", "'src/**'"))
+        .expect("the rule file is edited by hand");
+    let tampered = run(&consumer, &["generate", "--check"]);
+    assert_eq!(tampered.code, Some(1), "{tampered:?}");
+    assert!(tampered.out.contains(CLAUDE_RULE), "{tampered:?}");
+    let restored = run(&consumer, &["generate"]);
+    assert_eq!(restored.code, Some(0), "{restored:?}");
+    assert_eq!(read(&rule), expected);
+
+    let standard = consumer.join("docs/standards/api-design.md");
+    std::fs::write(
+        &standard,
+        read(&standard).replace(
+            "summary: The rules every Beacon component",
+            "summary: The rules each Beacon component",
+        ),
+    )
+    .expect("the summary is edited");
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert!(stale.out.contains(CLAUDE_RULE), "{stale:?}");
 }
 
 /// A Claude Code rule past `per_file` is withheld as a Copilot rule is: the
