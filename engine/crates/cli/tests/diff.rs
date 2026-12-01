@@ -446,7 +446,7 @@ fn at<'a>(value: &'a headwater_yaml::Value, path: &[&str]) -> &'a headwater_yaml
     path.iter().fold(value, |value, key| {
         &value
             .as_map()
-            .and_then(|map| map.get(*key))
+            .and_then(|map| map.get(key))
             .unwrap_or_else(|| panic!("the document has `{}`: {value:?}", path.join(".")))
             .value
     })
