@@ -65,7 +65,11 @@
 //! profile, and this resolver is its one producer. A miss stays unresolved, and
 //! the reason names the case: the export is not filtered, the string is not a
 //! withheld identifier, the grain is `sealed` and the export lists nothing, or
-//! the export predates the list.
+//! the export predates the list. An export whose `export_version` states a
+//! major above [`EXPORT_MAJOR`] is not read at all, because [the export
+//! interface](../../../../docs/interfaces/headwater-export.md) says a reader
+//! stops on a major it does not understand: its pin is unread, and every anchor
+//! into it stays unresolved with the reason that names both majors.
 //!
 //! # No socket
 //!
@@ -272,6 +276,21 @@ fn documents(bytes: &[u8]) -> Result<(Vec<String>, bool, Withheld), String> {
         .value
         .as_map()
         .ok_or_else(|| "it is not a native export: the top level is not an object".to_string())?;
+    // One parse of `export_version` makes both the refusal of a higher major
+    // and the test for the identifier list (HW-DR-0100).
+    let stated = map
+        .get("export_version")
+        .and_then(|version| version.value.as_scalar())
+        .map(|version| version.text.trim().to_string());
+    let version = stated.as_deref().and_then(major_minor);
+    if let (Some(text), Some((major, _))) =
+        (&stated, version.filter(|(major, _)| *major > EXPORT_MAJOR))
+    {
+        return Err(format!(
+            "it states export version `{text}`, and its major {major} is above the major \
+             {EXPORT_MAJOR} this engine reads, so its shape is not one this engine knows"
+        ));
+    }
     let declaration = map
         .get("profile")
         .and_then(|profile| profile.value.as_map());
@@ -307,10 +326,7 @@ fn documents(bytes: &[u8]) -> Result<(Vec<String>, bool, Withheld), String> {
     // A `counted` export from 1.3 on states every withheld identifier it holds,
     // so one with no tombstone withheld nothing, and a miss there is not
     // withheld. The list is then empty and not absent (HW-DR-0100).
-    let lists = map
-        .get("export_version")
-        .and_then(|version| version.value.as_scalar())
-        .is_some_and(|version| lists_identifiers(&version.text));
+    let lists = version.is_some_and(lists_identifiers);
     if lists && grain.as_deref() == Some("counted") {
         digests.get_or_insert_with(Vec::new);
     }
@@ -347,17 +363,21 @@ fn documents(bytes: &[u8]) -> Result<(Vec<String>, bool, Withheld), String> {
 /// two equal.
 pub const EXPORT_MAJOR: u64 = 1;
 
-/// Whether an export of this `export_version` lists the digest of each
-/// withheld identifier in a `counted` tombstone: 1.3 and every later version.
-/// A version that does not read as `<major>.<minor>` lists nothing.
-fn lists_identifiers(version: &str) -> bool {
+/// The major and the minor of an `export_version`, or nothing when it does not
+/// read as `<major>.<minor>`.
+fn major_minor(version: &str) -> Option<(u64, u64)> {
     let mut parts = version.trim().splitn(3, '.');
-    let major = parts.next().and_then(|part| part.parse::<u64>().ok());
-    let minor = parts.next().and_then(|part| part.parse::<u64>().ok());
-    match (major, minor) {
-        (Some(major), Some(minor)) => (major, minor) >= (1, 3),
-        _ => false,
-    }
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    Some((major, minor))
+}
+
+/// Whether an export of this `(major, minor)` lists the digest of each
+/// withheld identifier in a `counted` tombstone: 1.3 and every later version
+/// this resolver reads. A version that does not read as `<major>.<minor>`
+/// lists nothing.
+fn lists_identifiers((major, minor): (u64, u64)) -> bool {
+    (major, minor) >= (1, 3)
 }
 
 /// Every resolver this repository's pinned exports supply, in declaration

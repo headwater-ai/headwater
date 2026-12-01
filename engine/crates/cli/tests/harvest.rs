@@ -708,14 +708,14 @@ fn pin_a(root: &Root, text: &str) {
     );
 }
 
-/// [`export`], filtered under the `counted` grain with one tombstone that lists
-/// nothing, at the `export_version` given.
+/// [`export`], filtered under the `counted` grain with one tombstone with no
+/// `identifiers` list, at the `export_version` given.
 fn counted_at(version: &str) -> String {
     let text = export("gold")
         .replace(
             "\"filtered\":false}",
             "\"filtered\":true,\"tombstone\":\"counted\"},\
-             \"tombstones\":[{\"rule\":\"full.exclude.status\",\"documents\":1,\"identifiers\":[]}]",
+             \"tombstones\":[{\"rule\":\"full.exclude.status\",\"documents\":1}]",
         )
         .replace(
             "\"export_version\":\"0.4.0\"",
