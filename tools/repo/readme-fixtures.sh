@@ -2799,6 +2799,7 @@ if [ -f "$release_wf" ]; then
 
     sed -e '/gh release create/s/ "\$gnu"//' -e '/gh release create/s/ "\$musl"//' \
         -e '/gh release create/s/ "\$darwin"//' \
+        -e '/gh release create/s/ "\$musl_arm"//' -e '/gh release create/s/ "\$darwin_intel"//' \
         "$release_wf" >"$scratch/release/checksum-only.yml"
     if cmp -s "$release_wf" "$scratch/release/checksum-only.yml"; then
         fail "  a workflow that uploads the checksum and not the archive is refused" \

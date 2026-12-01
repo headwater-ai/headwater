@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The engine release: a `v*` tag, or a hand run with a `tag` input, builds
-# three archives (glibc Linux, static musl Linux, Apple silicon macOS) and a
-# Debian package from the musl archive, runs the musl and macOS archives on
-# hosts that did not build them, installs the package through a signed APT
+# five archives (glibc Linux, static musl Linux on x86_64 and on ARM, macOS on
+# Apple silicon and on Intel) and a Debian package from the x86_64 musl
+# archive, runs every archive but the glibc one on a host that did not build
+# it, with `--version` and a `headwater check` over a fixture corpus of the
+# tag's own tree, installs the package through a signed APT
 # repository on two distributions, and creates the GitHub release only when
 # every smoke job passes. With the `APT_SIGNING_KEY` secret set, the release
 # also carries the signed APT metadata the site serves (HW-DR-0094).
@@ -34,7 +36,7 @@ on:
         description: The tag to build and attach the archives to
         required: true
       publish:
-        # `false` runs every build and both smoke jobs and creates no release,
+        # `false` runs every build and every smoke job and creates no release,
         # which is how this file is run on a branch before it merges.
         description: Create the release once every archive has run
         type: boolean
@@ -64,12 +66,13 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     needs: tag
-    # Three archives, one per row, each name written in full (HW-PD-0012).
+    # Five archives, one per row, each name written in full (HW-PD-0012).
     # Each runner image is written here and sets the floor of its archive
     # (HW-DR-0091): the gnu row needs glibc 2.39 or later because
     # `ubuntu-24.04` built it. The `headwater-check` action downloads the gnu
     # archive by that name, so it stays. #975 and HW-DR-0077 are why the musl
-    # and darwin rows exist.
+    # and darwin rows exist, and #1601 is why ARM Linux and Intel macOS do.
+    # Each row builds on its own architecture, so no row cross-compiles.
     strategy:
       fail-fast: true
       matrix:
@@ -86,6 +89,14 @@ jobs:
             runner: macos-15
             archive: headwater-${TAG}-aarch64-apple-darwin.tar.gz
             checksum: headwater-${TAG}-aarch64-apple-darwin.tar.gz.sha256
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+            archive: headwater-${TAG}-aarch64-unknown-linux-musl.tar.gz
+            checksum: headwater-${TAG}-aarch64-unknown-linux-musl.tar.gz.sha256
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+            archive: headwater-${TAG}-x86_64-apple-darwin.tar.gz
+            checksum: headwater-${TAG}-x86_64-apple-darwin.tar.gz.sha256
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +113,7 @@ jobs:
         # `tract-linalg` compiles C and assembly kernels through `cc`, and on
         # the musl target `cc` looks for `musl-gcc`. The hosted image does not
         # carry it.
-        if: matrix.target == 'x86_64-unknown-linux-musl'
+        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl'
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools
@@ -280,6 +291,109 @@ jobs:
           foreign=$(otool -L ./headwater | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/)' || true)
           if [ -n "$foreign" ]; then
               echo "::error::the binary loads libraries macOS does not ship: $foreign" && exit 1
+          fi
+          printed=$(env -i PATH=/usr/bin:/bin ./headwater --version | awk '{print $NF}')
+          if [ -z "$printed" ]; then
+              echo "::error::the binary printed no version" && exit 1
+          fi
+          case "${TAG#v}" in
+              "$printed"*) echo "$TAG carries $printed on $(sw_vers -productVersion) $(uname -m)" ;;
+              *) echo "::error::the tag names ${TAG#v} and the binary prints $printed" && exit 1 ;;
+          esac
+      - name: The fixture corpus of the tag's own tree
+        # The binary and the corpus come from one commit.
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          path: corpus
+          sparse-checkout: engine/crates/cli/fixtures/printed/trees/base
+          sparse-checkout-cone-mode: false
+      - name: The archive reads a corpus on this host
+        # What `smoke-linux` says of this step holds here too.
+        run: |
+          set -eo pipefail
+          env -i PATH=/usr/bin:/bin ./headwater check --root corpus/engine/crates/cli/fixtures/printed/trees/base
+
+  smoke-linux-arm:
+    name: The static ARM Linux archive runs on an older distribution with no toolchain
+    needs: [tag, build]
+    # What `smoke-linux` does for the x86_64 musl archive, on an ARM host.
+    # `debian:bullseye` publishes an arm64 image, so the container is the same
+    # distribution on the other architecture. Publishing waits on this job.
+    runs-on: ubuntu-24.04-arm
+    container: debian:bullseye
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aarch64-unknown-linux-musl
+      - name: Unpack, verify and run the archive
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          set -eo pipefail
+          asset="headwater-${TAG}-aarch64-unknown-linux-musl.tar.gz"
+          checksum="headwater-${TAG}-aarch64-unknown-linux-musl.tar.gz.sha256"
+          if command -v cargo || command -v rustc; then
+              echo "::error::this container has a Rust toolchain, so it cannot show that the archive needs none" && exit 1
+          fi
+          sha256sum -c "$checksum"
+          tar -xzf "$asset"
+          # `smoke-linux` says why the words of `ldd` decide and not its status.
+          ldd ./headwater >ldd.txt 2>&1 || true
+          cat ldd.txt
+          if grep -q '=>' ldd.txt || ! grep -Eq 'not a dynamic executable|statically linked' ldd.txt; then
+              echo "::error::the archive holds a dynamically linked binary, so it runs only where its C library is" && exit 1
+          fi
+          printed=$(./headwater --version | awk '{print $NF}')
+          if [ -z "$printed" ]; then
+              echo "::error::the binary printed no version on $(head -1 /etc/os-release)" && exit 1
+          fi
+          case "${TAG#v}" in
+              "$printed"*) echo "$TAG carries $printed, statically linked, on $(grep PRETTY_NAME /etc/os-release) $(uname -m)" ;;
+              *) echo "::error::the tag names ${TAG#v} and the binary prints $printed" && exit 1 ;;
+          esac
+      - name: The fixture corpus of the tag's own tree
+        # What `smoke-linux` says of this step holds here too.
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          path: corpus
+          sparse-checkout: engine/crates/cli/fixtures/printed/trees/base
+          sparse-checkout-cone-mode: false
+      - name: The archive reads a corpus on this host
+        run: |
+          set -eo pipefail
+          ./headwater check --root corpus/engine/crates/cli/fixtures/printed/trees/base
+
+  smoke-macos-intel:
+    name: The Intel macOS archive runs on a host that did not build it
+    needs: [tag, build]
+    # What `smoke-macos` does for the Apple silicon archive, on a second
+    # `macos-15-intel` host. Publishing waits on this job.
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: x86_64-apple-darwin
+      - name: Unpack, verify and run the archive
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          set -eo pipefail
+          asset="headwater-${TAG}-x86_64-apple-darwin.tar.gz"
+          checksum="headwater-${TAG}-x86_64-apple-darwin.tar.gz.sha256"
+          shasum -a 256 -c "$checksum"
+          tar -xzf "$asset"
+          otool -L ./headwater
+          foreign=$(otool -L ./headwater | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/)' || true)
+          if [ -n "$foreign" ]; then
+              echo "::error::the binary loads libraries macOS does not ship: $foreign" && exit 1
+          fi
+          if [ "$(uname -m)" != x86_64 ]; then
+              echo "::error::this host is $(uname -m), so it cannot show that the Intel archive runs natively" && exit 1
           fi
           printed=$(env -i PATH=/usr/bin:/bin ./headwater --version | awk '{print $NF}')
           if [ -z "$printed" ]; then
@@ -562,7 +676,7 @@ jobs:
     # Every archive has run on a host that did not build it before this job
     # starts. `publish: false` stops here, and this job alone asks for
     # `contents: write` (HW-PD-0012).
-    needs: [tag, build, smoke-linux, smoke-macos, package-deb, smoke-apt]
+    needs: [tag, build, smoke-linux, smoke-macos, smoke-linux-arm, smoke-macos-intel, package-deb, smoke-apt]
     if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-24.04
     permissions:
@@ -633,7 +747,7 @@ jobs:
       - name: Attach every archive and its checksum to the release
         # Every asset in the one `create` call, and a tag that has a release
         # refuses (HW-PD-0009). `--notes-file` is the step above, and `gh`
-        # puts its text before the generated list (HW-DR-0090). The six names
+        # puts its text before the generated list (HW-DR-0090). The ten names
         # and the package are written again in full for
         # `tools/repo/readme-fixtures.sh` (HW-PD-0012). The four APT files go
         # in only when the step above wrote them (HW-DR-0094).
@@ -647,6 +761,10 @@ jobs:
           musl_sum="headwater-${TAG}-x86_64-unknown-linux-musl.tar.gz.sha256"
           darwin="headwater-${TAG}-aarch64-apple-darwin.tar.gz"
           darwin_sum="headwater-${TAG}-aarch64-apple-darwin.tar.gz.sha256"
+          musl_arm="headwater-${TAG}-aarch64-unknown-linux-musl.tar.gz"
+          musl_arm_sum="headwater-${TAG}-aarch64-unknown-linux-musl.tar.gz.sha256"
+          darwin_intel="headwater-${TAG}-x86_64-apple-darwin.tar.gz"
+          darwin_intel_sum="headwater-${TAG}-x86_64-apple-darwin.tar.gz.sha256"
           version="${TAG#v}"
           version="${version/-/\~}"
           deb="headwater_${version}_amd64.deb"
@@ -657,7 +775,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
               echo "::error::$TAG already has a release, and GitHub will not let this step add assets to it. Delete the release (not the tag) and run this workflow again." && exit 1
           fi
-          gh release create "$TAG" "$gnu" "$gnu_sum" "$musl" "$musl_sum" "$darwin" "$darwin_sum" "$deb" "${apt[@]}" --title "$TAG" --generate-notes --notes-file release-notes.md
+          gh release create "$TAG" "$gnu" "$gnu_sum" "$musl" "$musl_sum" "$darwin" "$darwin_sum" "$musl_arm" "$musl_arm_sum" "$darwin_intel" "$darwin_intel_sum" "$deb" "${apt[@]}" --title "$TAG" --generate-notes --notes-file release-notes.md
       - name: What the release now carries
         env:
           GH_TOKEN: ${{ github.token }}

@@ -3,7 +3,7 @@ id: HW-DR-0088
 status: current
 status_since: 2026-09-27
 summary: "An engine tag matches v* and a taxonomy tag matches taxonomy/headwater-standard/v*, so neither release waits on the other and requires_engine is the only link."
-last_verified: 2026-09-27
+last_verified: 2026-12-01
 title: "88 — An engine release and a taxonomy release have disjoint tag namespaces and are cut independently"
 provenance:
   warrant: asserted
@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:06d0a89ab26bb40be1b8531213b9ace8e4a243981f78c2585cc8efcd16860fe4
+      verified_revision: sha256:3e0484b6dc5a18736a1229261448d41575b4abd22f4f82df266926c0c143a5f6
     - to: .github/workflows/release-taxonomy.yml
       verified_revision: sha256:cc62f8db1425466922c618475983155ec51572a77c846a4634a730e18a804ae4
     - to: .github/workflows/publish-crates.yml
