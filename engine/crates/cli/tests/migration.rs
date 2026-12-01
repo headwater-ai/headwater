@@ -2458,6 +2458,48 @@ fn the_json_form_states_the_plan_the_report_states() {
             .contains("Say whether the argument this document makes is closed")),
         "{json:?}"
     );
+    // One task reaches the two live documents and the other reaches nothing,
+    // and each says so in the words the report prints.
+    let mut keys: Vec<String> = Vec::new();
+    let mut nothing = 0;
+    for task in tasks {
+        let sites = words(&member(&task.value, "sites"));
+        let reached = member(&task.value, "reached");
+        match sites.is_empty() {
+            true => {
+                nothing += 1;
+                let reached = word(&reached);
+                assert!(
+                    text.out.contains(&format!("      {reached}\n")),
+                    "the report states `{reached}`: {text:?}"
+                );
+            }
+            false => {
+                assert_eq!(word(&reached), "null", "{json:?}");
+                keys.extend(sites);
+            }
+        }
+    }
+    assert_eq!(nothing, 1, "{json:?}");
+    assert_eq!(keys, documents[..2].to_vec(), "{json:?}");
+    for key in &keys {
+        assert!(
+            text.out.contains(&format!("      {key}\n")),
+            "the report names `{key}` under a task: {text:?}"
+        );
+    }
+    assert_eq!(word(&member(step, "reached")), "null", "{json:?}");
+    assert!(words(&member(&document, "placed")).is_empty(), "{json:?}");
+    let adoption = member(&document, "adoption");
+    let pinned = member(&adoption, "from");
+    assert_eq!(word(&member(&pinned, "version")), "1.0.0");
+    assert_eq!(word(&member(&adoption, "to")), "2.0.0");
+    let digest = word(&member(&pinned, "digest"));
+    assert!(
+        text.out
+            .contains(&format!("{{version: 1.0.0, digest: {digest}}}")),
+        "the report states the digest the lock records: {text:?}"
+    );
 
     let would = member(&document, "would_write");
     assert_eq!(word(&member(&would, "values")), "1");
@@ -2534,7 +2576,71 @@ fn a_refused_apply_under_json_writes_no_document() {
     // a bot reads to know that `--apply` will refuse.
     let dry = root.migrate("2.0.0", &["--json"]);
     assert_eq!(dry.code, Some(0), "{dry:?}");
-    let standing = words(&member(&document_of(&dry), "standing"));
+    let document = document_of(&dry);
+    let standing = words(&member(&document, "standing"));
     assert_eq!(standing.len(), 1, "{dry:?}");
     assert!(standing[0].contains("decision_register"), "{dry:?}");
+    // The step that stands lists no site, as the report lists none: a site
+    // under a step this run refuses would read as a plan to write it.
+    let mechanical = member(&document, "mechanical");
+    let step = (mechanical.as_seq().expect("a list").iter())
+        .find(|step| word(&member(&step.value, "at")) == standing[0])
+        .expect("the step that stands is a mechanical step");
+    assert_eq!(word(&member(&step.value, "stands")), "true", "{dry:?}");
+    assert!(
+        member(&step.value, "sites")
+            .as_seq()
+            .expect("a list")
+            .is_empty(),
+        "{dry:?}"
+    );
+    assert_eq!(word(&member(&document, "written")), "null", "{dry:?}");
+}
+
+/// A site nothing writes is in the document as the report states it.
+///
+/// A kind a homogeneous shelf carries reaches a `placement` site, and the
+/// sentence the report prints for it is the `why` of the site and an entry of
+/// `placed`. A writer that dropped the arm would print "0 values" with no
+/// statement of why, and so would a document that dropped it.
+#[test]
+fn the_json_form_states_a_site_by_placement_as_the_report_does() {
+    let root = Root::new("json-kind-by-placement");
+    assert_eq!(root.publish("1.0.0").code, Some(0));
+    let payload =
+        std::fs::read_to_string(fixtures().join("kinds-1-to-2.yml")).expect("the payload reads");
+    root.candidate_of(&KIND, Some(&payload));
+    assert_eq!(root.publish("2.0.0").code, Some(0));
+
+    let text = root.migrate("2.0.0", &[]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    let json = root.migrate("2.0.0", &["--json"]);
+    assert_eq!(json.code, Some(0), "{json:?}");
+    let document = document_of(&json);
+
+    let mechanical = member(&document, "mechanical");
+    let whys: Vec<String> = (mechanical.as_seq().expect("a list").iter())
+        .flat_map(|step| {
+            let sites = member(&step.value, "sites");
+            (sites.as_seq().expect("a list").iter())
+                .filter(|site| word(&member(&site.value, "kind")) == "placement")
+                .map(|site| word(&member(&site.value, "why")))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(!whys.is_empty(), "a placement site: {json:?}");
+    for why in &whys {
+        assert!(
+            text.out.contains(&format!("    {why}\n")),
+            "the report states `{why}`: {text:?}"
+        );
+        assert!(why.contains("which is homogeneous"), "{json:?}");
+    }
+    assert_eq!(words(&member(&document, "placed")), whys, "{json:?}");
+    let would = member(&document, "would_write");
+    assert_eq!(word(&member(&would, "values")), "0", "{json:?}");
+    assert!(
+        text.out.contains("0 values in 1 file would be written"),
+        "{text:?}"
+    );
 }
