@@ -36,7 +36,7 @@
 //! promise, and each is asserted in `tests/mcp.rs`.
 //!
 //! 1. **A server with no switch is the server that was here before.** With
-//!    [`Server::writing`] at `None`, [`registered`] returns the seven reads, and
+//!    [`Server::writing`] at `None`, [`registered`] returns the eight reads, and
 //!    no handler that writes exists to reach. The old property holds verbatim
 //!    for the default shape, which is the shape a client reaches by connecting
 //!    to a checkout nobody meant to change.
@@ -60,38 +60,50 @@
 //!    that is nothing: there is no field for it in what the verb writes, so the
 //!    stamp is still an edit a reader can see in a diff.
 //!
-//! # A write ends the session, because the walk behind every answer is gone
+//! # A write ends the walk, and every answer names the walk it comes from
 //!
-//! The corpus is walked once, before the server accepts a message, and every
-//! tool answers from that walk. A write tool ends the tree that walk described.
+//! The corpus is walked once for each refresh, and every tool answers from the
+//! walk the server holds ([HW-DR-0123](../../../../docs/decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md)).
 //! [HW-OBL-0028](../../../../docs/obligations/0028-a-run-cannot-report-the-corpus-tree-because-nothing-computes.md)
 //! measured what a stale walk costs: a server started before an edit reported
 //! 28 findings where a fresh run reported 30, and its two answers were
-//! identical across the edit. A server that wrote and then kept answering would
-//! be that measurement, caused by the server itself.
+//! identical across the edit. Three rules keep a long-lived server out of that
+//! measurement.
 //!
-//! So a call that moves a byte of the checkout spends the server.
-//! [`Session::spent`] holds that one fact, and every later `tools/call` is
-//! refused by name with the reason. The two halves of the rule matter equally.
+//! - **Every answer names its walk.** A read answer carries
+//!   `_meta.headwater`: the census tree digest and the lock digest of the walk.
+//!   The lock is there because a file under `.headwater/` moves what the checks
+//!   read and not a census row.
+//! - **A walk the server can see is stale says so.** `mcp/stale.rs` records the
+//!   metadata of each file before a load begins, and each read compares the
+//!   read set with that record. A difference fills `_meta.headwater.stale`, and
+//!   the answer ends with a block that names `refresh`. The walk stays out of
+//!   `structuredContent`, which the interface page binds to the verbs' bytes.
+//! - **A walk the server knows is gone is never answered from.** `refresh`
+//!   takes a new walk. A call that moves a byte of the checkout ends the walk,
+//!   and the next call takes a new one first. A load that fails leaves the
+//!   [`Session`] with no walk, and every call but `refresh` is refused with
+//!   `-32000`, the remedy and the load error.
 //!
-//! - **The seal follows the bytes and never the call.** A `fix` that found no
-//!   patch to write, and a `new` that the scaffolder refused, leave the tree
-//!   as the walk described it. Such a call is not a write, and the session
-//!   stays open.
+//! Two halves of the write rule matter equally.
+//!
+//! - **The new walk follows the bytes and never the call.** A `fix` that found
+//!   no patch to write, and a `new` that the scaffolder refused, leave the tree
+//!   as the walk described it. Such a call is not a write, and the walk stays.
 //! - **The writing call still answers from a fresh walk.** A write tool is a
 //!   verb of the terminal, run in full, and the verb re-reads the tree it
 //!   wrote before it reports. So the one answer that could have been stale is
 //!   the one answer this server never gives from the old walk.
 //!
-//! [`Server`] therefore stays immutable, and [`Session`] holds the single bit
-//! that is not. "A caller that wants another tree starts another server" is the
-//! remedy [AI integration](../../../../docs/spec/ai-integration.md) already states for the clock, and this is that sentence with a
-//! code path under it.
+//! A [`Walk`] owns one load, and [`Server`] is the immutable view of it that
+//! one call reads. [`Session`] holds the walk and the loader that takes the
+//! next one. The clock is not part of a walk: the server holds one date for its
+//! life, and only `--now` at start-up sets another.
 //!
 //! # `check` runs the check layer, and its three inputs arrive rather than
 //! being chosen here
 //!
-//! `check` is the one tool of the seven that runs the check layer rather than
+//! `check` is the one tool of the eight that runs the check layer rather than
 //! reading the graph, so it needs a clock, a cache and a corpus walk. Every one
 //! of those is a decision, and a tool that took them again would put a second
 //! set of defaults behind a protocol. So none of the three is taken here.
@@ -113,10 +125,10 @@
 //! of consequence is the one [the check layer](../../../../docs/spec/check-layer.md) states: a cached run and an uncached run
 //! write the same bytes, so refusing the cache costs time and never an answer.
 //!
-//! **There is no corpus walk.** The corpus is walked once, before the server
-//! starts, and [`Server::census`] and [`Server::graph`] are what that walk
-//! produced. Every one of the seven tools answers from it, or from the lock it
-//! was read under, so `check` costs no
+//! **There is no corpus walk in a call.** [`Server::census`] and
+//! [`Server::graph`] are what the walk the server holds produced, and only
+//! `refresh` or a write takes another. Every read answers from it, or from the
+//! lock it was read under, so `check` costs no
 //! walk that `route` does not. What it costs is one run of the check layer over
 //! two structures already in memory.
 //!
@@ -195,15 +207,15 @@ use headwater_yaml::{Mapping, Value};
 /// an obligation as verified because a control names it.
 const PROTOCOL: &str = "2024-11-05";
 
-/// What one server answers from, fixed before it accepts a message.
+/// What one walk answers from, fixed when the walk was taken.
 ///
 /// Every field here is a value some caller decided at its own boundary and
 /// handed over. A server that reached for one of them itself — a clock, a
 /// cache, a second walk of the corpus — would be the second set of defaults the
-/// module comment refuses. Nothing here is mutable, which is why two calls in
+/// module comment refuses. Nothing here is mutable, which is why two calls over
 /// one session answer the same bytes.
 pub struct Server<'a> {
-    /// The graph reads: five of the seven tools are a projection of this.
+    /// The graph reads: five of the eight tools are a projection of this.
     pub surface: Surface<'a>,
     /// What the walk before start-up produced. The surface reads it too, and it
     /// is here as well because a check run takes it as its denominator.
@@ -326,8 +338,8 @@ pub struct Written {
     pub artifact: String,
     /// Whether a byte of the checkout moved.
     ///
-    /// The seal follows this rather than the call. A verb that refused, or that
-    /// found nothing to write, leaves the tree as the startup walk described
+    /// The new walk follows this rather than the call. A verb that refused, or
+    /// that found nothing to write, leaves the tree as the walk described
     /// it, and such a call is not a write.
     pub landed: bool,
     /// The status, which is the third term of the same contract.
@@ -799,7 +811,8 @@ pub const WRITE_CLASS: [Tool; 2] = [
                       field it fills records that a human accepted the result, because acceptance \
                       is a human act. The run appends one capture-cost reading naming this \
                       protocol as its surface, so the reading and the document land in one diff. \
-                      A call that writes a document ends this server.",
+                      A call that writes a document ends the walk this server holds, and the \
+                      next call answers from a new walk.",
         arguments: &[
             Argument::required(
                 "kind",
@@ -833,8 +846,9 @@ pub const WRITE_CLASS: [Tool; 2] = [
                       every result is read back, so a document whose shape this engine guessed \
                       wrong is refused with nothing written for that file. The bytes are those of \
                       `headwater check --fix --format <format>`, and the account of what was \
-                      written is the first content block. A call that wrote a file ends this \
-                      server; a call that found no patch to write does not.",
+                      written is the first content block. A call that wrote a file ends the \
+                      walk this server holds, and the next call answers from a new walk. A call \
+                      that found no patch to write keeps the walk.",
         arguments: &[Argument::required(
             "format",
             "One of `text`, `json`, `sarif`, `markdown`, on the same terms `check` takes it. \
@@ -892,7 +906,7 @@ pub fn respond(session: &mut Session<'_>, request: &str) -> Option<String> {
             ),
         ])),
         // The table is a fact about the registration and not about the tree, so
-        // a spent server still answers it. What it may not do is call one.
+        // a server with no walk still answers it. What it may not do is call one.
         "tools/list" => Ok(Json::object([("tools", tools(session.writes))])),
         "tools/call" => called(session, message),
         // The protocol's own code for a method a server does not implement.
@@ -1391,7 +1405,7 @@ fn command(server: &Server<'_>) -> String {
 /// `check` over the tree as it is now (#1880, round 2): the server's own
 /// binary, run as `headwater check --no-cache`, so the run walks the current
 /// tree and writes nothing. For `text` and `json` the answer is the totals,
-/// every finding on a file changed since this server started or naming one,
+/// every finding on a file changed since the walk this server holds or naming one,
 /// and a count by rule for the rest. `sarif` and `markdown` are the run's own
 /// bytes.
 fn fresh_check(server: &Server<'_>, stamp: &stale::Stamp, format: &str) -> Result<String, Failure> {
@@ -1563,15 +1577,15 @@ fn fresh_check(server: &Server<'_>, stamp: &stale::Stamp, format: &str) -> Resul
     }
     let mut out = format!(
         "This is a run of `{cmd} check --no-cache` over the tree as it is now, not over the walk \
-         this server took when it started.\nThe date is {now}, fixed when this server started.\n{} \
+         this server holds.\nThe date is {now}, fixed when this server started.\n{} \
          findings: {errors} error, {warns} warn, {infos} info.\n\n",
         findings.len()
     );
     match changed.is_empty() {
-        true => out.push_str("No file has changed since this server started.\n"),
+        true => out.push_str("No file has changed since the walk this server holds.\n"),
         false => {
             out.push_str(&format!(
-                "Every finding on the {} file(s) changed since this server started, or that names \
+                "Every finding on the {} file(s) changed since the walk this server holds, or that names \
                  one of them ({}):\n",
                 changed.len(),
                 ours.len()
