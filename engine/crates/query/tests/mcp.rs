@@ -2275,3 +2275,50 @@ fn refresh_is_registered_in_the_query_class_and_takes_no_argument() {
         refresh.description
     );
 }
+
+/// A session whose first load and every reload write `ADDED` once they have
+/// read the tree, when `edit_first` and `edit_reload` say so.
+fn editing_during_loads(
+    case: &str,
+    edit_first: bool,
+    edit_reload: bool,
+) -> (Scratch, Session<'static>) {
+    let scratch = Scratch::of(&fixtures_dir(), case);
+    let loader = move |at: std::path::PathBuf, edit: bool, id: &'static str| {
+        move || -> Result<Box<dyn Walk>, String> {
+            let built = loaded_from(&at, &[])?;
+            if edit {
+                std::fs::write(at.join(ADDED), document(id)).expect("the edit during the load");
+            }
+            Ok(Box::new(Owned(built)) as Box<dyn Walk>)
+        }
+    };
+    let first = loader(scratch.0.clone(), edit_first, "DR-FIX-0097");
+    let reload = loader(scratch.0.clone(), edit_reload, "DR-FIX-0098");
+    let session = Session::open(&scratch.0, Box::new(reload), first).expect("the first walk loads");
+    (scratch, session)
+}
+
+/// The stamp a walk is compared against is taken before its load begins, so
+/// an edit made while the load runs is stale in the walk that load returns,
+/// and is never counted as part of it. Held at start-up and at a refresh.
+#[test]
+fn an_edit_made_during_a_load_is_stale_in_the_walk_that_load_returns() {
+    let route = calling("route", r#"{"task":"throttling"}"#);
+    let (_scratch, mut held) = editing_during_loads("stale-walk-during-open", true, false);
+    let response = mcp::respond(&mut held, &route).expect("a response");
+    assert_eq!(
+        stale_of(&response),
+        Some([vec![], vec![ADDED.to_string()], vec![]]),
+        "an edit during the first load: {response}"
+    );
+
+    let (_scratch, mut held) = editing_during_loads("stale-walk-during-refresh", false, true);
+    mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
+    let response = mcp::respond(&mut held, &route).expect("a response");
+    assert_eq!(
+        stale_of(&response),
+        Some([vec![], vec![ADDED.to_string()], vec![]]),
+        "an edit during a refresh: {response}"
+    );
+}
