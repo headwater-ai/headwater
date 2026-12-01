@@ -65,16 +65,16 @@ fn visit(base: &Path, relative: &str, root: &str, found: &mut Vec<MarkedOutside>
         if within_root(root, &path) {
             continue;
         }
-        // `file_type` does not follow a symlink, so a link is neither a file
-        // nor a directory here and is skipped.
-        let Ok(kind) = entry.file_type() else {
+        // Neither call follows a symlink, so a link is neither a directory nor
+        // a regular file here and is skipped.
+        let Ok(metadata) = entry.metadata() else {
             continue;
         };
-        if kind.is_dir() {
+        if metadata.is_dir() {
             visit(base, &path, root, found);
             continue;
         }
-        if !kind.is_file() || !headwater_mark::marks_format(&path) {
+        if !metadata.is_file() || !headwater_mark::marks_format(&path) {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(entry.path()) else {
