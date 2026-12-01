@@ -441,6 +441,126 @@ fn a_declaration_that_breaks_a_document_names_that_document() {
     assert_eq!(ran.dimension("identifier"), "preserved", "{ran:?}");
 }
 
+/// A member of a parsed JSON document, by a path of keys.
+fn at<'a>(value: &'a headwater_yaml::Value, path: &[&str]) -> &'a headwater_yaml::Value {
+    path.iter().fold(value, |value, key| {
+        &value
+            .as_map()
+            .and_then(|map| map.get(*key))
+            .unwrap_or_else(|| panic!("the document has `{}`: {value:?}", path.join(".")))
+            .value
+    })
+}
+
+/// A scalar member of a parsed JSON document, as text.
+fn word(value: &headwater_yaml::Value, path: &[&str]) -> String {
+    let scalar = at(value, path)
+        .as_scalar()
+        .unwrap_or_else(|| panic!("`{}` is a scalar", path.join(".")));
+    headwater_yaml::core_schema::as_str(scalar).to_string()
+}
+
+/// The text report and the JSON form of one run, over one candidate.
+///
+/// Both runs are asserted to exit 0, and the JSON form to parse as one
+/// document. The pair is returned so that a case compares the two readings.
+fn both_forms(root: &Root, candidate: &std::path::Path) -> (Ran, headwater_yaml::Value) {
+    let base = ["taxonomy", "diff", candidate.to_str().expect("utf-8"), "--now", "2026-08-01"];
+    let text = root.run(&base);
+    assert_eq!(text.code, Some(0), "the text form measures: {text:?}");
+    let mut flagged = base.to_vec();
+    flagged.push("--json");
+    let json = root.run(&flagged);
+    assert_eq!(json.code, Some(0), "the JSON form measures: {json:?}");
+    let document = headwater_yaml::load(&json.out)
+        .unwrap_or_else(|errors| panic!("stdout is one JSON document: {errors:?}\n{json:?}"))
+        .value;
+    // Every one of the six agrees with the word the person reading the report
+    // reads, so a program and a person cannot decide two upgrades.
+    for name in ["classification", "instance_validity", "consequence", "projection", "identifier", "addressability"] {
+        let said = text.dimension(name);
+        let expected = match () {
+            _ if said.starts_with("BROKEN") => "broken",
+            _ if said == "preserved" => "preserved",
+            _ if said.starts_with("not measured") => "not_measured",
+            _ => panic!("`{name}` reports a word this case does not know: {said}"),
+        };
+        assert_eq!(
+            word(&document, &["dimensions", name, "outcome"]),
+            expected,
+            "`{name}`: the report says `{said}`: {json:?}"
+        );
+    }
+    (text, document)
+}
+
+/// The JSON form states the verdict the text report states (#2030).
+///
+/// The case the `--json` form exists to keep honest: a program that reads the
+/// document and a person who reads the report must decide the same upgrade. So
+/// the one break the template case above measures is measured here twice, and
+/// every dimension of the document is held to the word of the report.
+#[test]
+fn the_json_form_states_the_verdict_the_report_states() {
+    let root = Root::new("json-breaks-a-document");
+    root.publish("1.0.0");
+    root.edit(
+        "version: 2.0.0",
+        &[
+            (
+                "facets: {require: [status, status_since, last_verified, summary]}",
+                "facets: {require: [status, status_since, last_verified, summary, owner]}",
+            ),
+            (
+                "  summary:\n    role: scent",
+                "  owner:\n    type: string\n    required: true\n    volatility: mutable\n  \
+                 summary:\n    role: scent",
+            ),
+        ],
+    );
+    let candidate = root.publish("2.0.0");
+    let (_, document) = both_forms(&root, &candidate);
+
+    let breaks: Vec<String> = at(&document, &["dimensions", "instance_validity", "breaks"])
+        .as_seq()
+        .expect("`breaks` is a list")
+        .iter()
+        .map(|entry| word(&entry.value, &["at"]))
+        .collect();
+    assert!(
+        breaks
+            .iter()
+            .any(|at| at == "facet.required.missing at docs/decisions/0001-the-warrant-a-person-set.md"),
+        "the document names the document that stopped validating: {breaks:?}"
+    );
+    assert_eq!(word(&document, &["bump"]), "major");
+    assert_eq!(word(&document, &["base"]), "moved");
+    assert_eq!(word(&document, &["dimensions", "classification", "outcome"]), "preserved");
+    assert_eq!(word(&document, &["dimensions", "identifier", "outcome"]), "preserved");
+    assert_eq!(word(&document, &["version"]), headwater_compat::DOCUMENT);
+    // The artifact ships no payload, and the facet that became required is a
+    // break no step can express, which is the sentence the report closes on.
+    assert_eq!(word(&document, &["missing_payload", "documents"]), "1");
+    assert_eq!(word(&document, &["missing_payload", "reachable_by_a_step"]), "false");
+}
+
+/// The silent direction under `--json`: a version bump alone moves nothing.
+///
+/// The failure this file was written for, held in the second form. All six
+/// are `preserved`, the bump is `no_major`, and no payload is owed.
+#[test]
+fn the_json_form_of_a_version_bump_alone_moves_no_dimension() {
+    let root = Root::new("json-version-only");
+    root.publish("1.0.0");
+    root.edit("version: 1.0.1", &[]);
+    let candidate = root.publish("1.0.1");
+    let (_, document) = both_forms(&root, &candidate);
+    assert_eq!(word(&document, &["bump"]), "no_major");
+    assert_eq!(word(&document, &["missing_payload"]), "null");
+    assert!(at(&document, &["payloads"]).as_seq().expect("a list").is_empty());
+    assert!(at(&document, &["refusals"]).as_seq().expect("a list").is_empty());
+}
+
 /// The one dimension whose subject is the schema, and the five that cannot be
 /// measured when it breaks.
 ///

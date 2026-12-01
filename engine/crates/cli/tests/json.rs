@@ -217,6 +217,12 @@ fn documents() -> Vec<(&'static str, Ran)> {
                 out.to_str().expect("a path"),
             ]),
         ),
+        // The consumer's half of the same handoff, over the artifact the entry
+        // above just wrote. It runs after it because `vec!` evaluates in order.
+        (
+            "taxonomy diff --json",
+            ran(&["taxonomy", "diff", out.to_str().expect("a path"), "--json"]),
+        ),
         ("route --json, offered", ran(&["route", "--json", ANSWERED])),
         (
             "route --json, silent",
@@ -377,6 +383,14 @@ fn refusals() -> Vec<(&'static str, Vec<&'static str>)> {
                 "--from",
                 "taxonomy-source/headwater-standard",
             ],
+        ),
+        (
+            "taxonomy diff --json, no artifact",
+            vec!["taxonomy", "diff", "--json"],
+        ),
+        (
+            "taxonomy diff --json, no such artifact",
+            vec!["taxonomy", "diff", "no-such-artifact", "--json"],
         ),
         (
             "check --json --format json",
@@ -926,7 +940,7 @@ fn no_control_character_from_a_document_reaches_check_output() {
 /// nothing could only be pinned by the version of the tool that wrote it — and
 /// two engines that write one shape should not make a reader re-read it.
 ///
-/// **This runs over all ten entries of `documents()`, which is what
+/// **This runs over every entry of `documents()`, which is what
 /// [#343](https://github.com/headwater-ai/headwater/issues/343) closed.** The
 /// case shipped with #321 naming four of those ten. It left out the four
 /// emitters that predate that change — `check`, `sweep report`, `export` and
@@ -940,7 +954,7 @@ fn no_control_character_from_a_document_reaches_check_output() {
 /// because dropping the earlier key is a member removed and a major bump under
 /// the rule that constant's own doc comment states.
 ///
-/// Eleven entries, nine command lines: `route` and `conformance` each write two
+/// Twelve entries, ten command lines: `route` and `conformance` each write two
 /// documents here.
 #[test]
 fn every_document_this_binary_writes_names_its_own_shape() {
