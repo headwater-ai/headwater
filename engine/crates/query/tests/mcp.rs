@@ -29,7 +29,7 @@ use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
 use headwater_graph::{Config, Graph};
 use headwater_query::mcp::{
-    self, Rerun, Server, Session, Writing, Written, QUERY_CLASS, WRITE_CLASS,
+    self, Rerun, Server, Session, Walk, Watched, Writing, Written, QUERY_CLASS, WRITE_CLASS,
 };
 use headwater_query::Surface;
 use headwater_yaml::{Spanned, Value};
@@ -96,6 +96,11 @@ struct Built {
     /// terms as `claims` above.
     observations: headwater_check::Observations,
     config: Config,
+    /// The exclusions the census walked under, which the stale detector
+    /// skips. None for the checked-in tree.
+    exclusions: Vec<(String, String)>,
+    /// What the walk read beside the corpus root: the fixture taxonomy.
+    beside: Vec<String>,
 }
 
 fn fixture_tree() -> Built {
@@ -140,6 +145,8 @@ fn fixture_tree_at(at: &Path) -> Built {
         register,
         observations: headwater_check::Observations::empty(),
         config: Config::default(),
+        exclusions: Vec::new(),
+        beside: vec!["query.taxonomy.yml".to_string()],
     }
 }
 
@@ -200,6 +207,10 @@ impl Built {
             // A test binary is not `headwater`, so the `check` tool runs the
             // check layer in this process rather than its own executable.
             rerun: Rerun::InProcess,
+            watched: Watched {
+                exclusions: &self.exclusions,
+                beside: &self.beside,
+            },
         }
     }
 
@@ -262,14 +273,28 @@ fn verbs(landed: bool) -> Verbs {
     }
 }
 
+/// A loader that hands back the server a case built, every time it is asked.
+///
+/// The checked-in fixture tree does not move under a case, so a second walk of
+/// it is the walk the case already holds. A case that edits a tree builds a
+/// loader that walks a private copy again, as `headwater mcp` does.
+fn over<'s>(server: &'s Server<'s>) -> impl Fn() -> Result<Box<dyn Walk + 's>, String> + 's {
+    move || Ok(Box::new(server))
+}
+
+/// A session over the server a case built, whose every walk is that server.
+fn opened<'s>(server: &'s Server<'s>) -> Session<'s> {
+    Session::open(server.root, Box::new(over(server)), over(server)).expect("it loads")
+}
+
 fn session(server: &Server<'_>) -> String {
-    let mut held = Session::default();
+    let mut held = opened(server);
     let mut out = String::new();
     for request in SESSION {
         out.push_str("→ ");
         out.push_str(request);
         out.push('\n');
-        match mcp::respond(server, &mut held, request) {
+        match mcp::respond(&mut held, request) {
             Some(response) => {
                 out.push_str("← ");
                 out.push_str(&response);
@@ -283,7 +308,7 @@ fn session(server: &Server<'_>) -> String {
 
 /// One request, answered by a session nobody else is holding.
 fn once(server: &Server<'_>, request: &str) -> String {
-    mcp::respond(server, &mut Session::default(), request).expect("a request takes a response")
+    mcp::respond(&mut opened(server), request).expect("a request takes a response")
 }
 
 /// The request that calls one tool with the arguments given.
@@ -588,11 +613,11 @@ fn every_tool_annotates_what_it_does() {
 fn one_request_answers_the_same_bytes_twice() {
     let built = fixture_tree();
     let server = built.server(RECORDED_AT);
-    let mut held = Session::default();
+    let mut held = opened(&server);
     for request in SESSION {
         assert_eq!(
-            mcp::respond(&server, &mut held, request),
-            mcp::respond(&server, &mut held, request),
+            mcp::respond(&mut held, request),
+            mcp::respond(&mut held, request),
             "{request}"
         );
     }
@@ -614,13 +639,13 @@ fn a_call_that_moved_a_byte_ends_the_session() {
     // Nothing landed: every later call is answered, including a second write.
     let supplied = verbs(false);
     let quiet = built.writing(RECORDED_AT, supplied.writing());
-    let mut held = Session::default();
+    let mut held = opened(&quiet);
     for request in [
         calling("fix", r#"{"format":"text"}"#),
         calling("fix", r#"{"format":"text"}"#),
         calling("route", r#"{"task":"throttling"}"#),
     ] {
-        let response = mcp::respond(&quiet, &mut held, &request).expect("a response");
+        let response = mcp::respond(&mut held, &request).expect("a response");
         assert!(!response.contains(r#""error""#), "{request}: {response}");
     }
     assert_eq!(held.spent(), None);
@@ -629,8 +654,8 @@ fn a_call_that_moved_a_byte_ends_the_session() {
     // it is refused by name with the reason.
     let supplied = verbs(true);
     let writing = built.writing(RECORDED_AT, supplied.writing());
-    let mut held = Session::default();
-    let first = mcp::respond(&writing, &mut held, &calling("fix", r#"{"format":"text"}"#))
+    let mut held = opened(&writing);
+    let first = mcp::respond(&mut held, &calling("fix", r#"{"format":"text"}"#))
         .expect("a response");
     assert!(!first.contains(r#""error""#), "{first}");
     assert!(first.contains("the report, in text"), "{first}");
@@ -642,7 +667,7 @@ fn a_call_that_moved_a_byte_ends_the_session() {
         calling("route", r#"{"task":"throttling"}"#),
         calling("check", r#"{"format":"text"}"#),
     ] {
-        let response = mcp::respond(&writing, &mut held, &request).expect("a response");
+        let response = mcp::respond(&mut held, &request).expect("a response");
         assert!(response.contains("-32000"), "{request}: {response}");
         assert!(
             response.contains("`fix` then moved a byte of that tree"),
@@ -656,7 +681,6 @@ fn a_call_that_moved_a_byte_ends_the_session() {
     // The table is a fact about the registration rather than about the tree, so
     // a spent server still answers what it has.
     let listed = mcp::respond(
-        &writing,
         &mut held,
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
     )

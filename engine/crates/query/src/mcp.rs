@@ -253,7 +253,33 @@ pub struct Server<'a> {
     /// mcp` runs its own executable, and a test runs the check layer in its own
     /// process, because a test binary is not `headwater` (#1880, PR #1943).
     pub rerun: Rerun,
+    /// The read set of this walk beside the corpus root, which a later call
+    /// stats to see whether the walk is gone (#2195).
+    pub watched: Watched<'a>,
 }
+
+/// What one walk read, as the stale detector stats it (#2195).
+///
+/// The corpus root comes from [`Server::corpus_root`]. This holds the two
+/// things that root does not say: which paths under it the walk excluded, and
+/// which paths beside it the walk read.
+#[derive(Clone, Copy, Default)]
+pub struct Watched<'a> {
+    /// Each declared exclusion and its reason, as the consumer declaration
+    /// states them. A file under an exclusion is not read as content, so an
+    /// edit to it does not make the walk stale.
+    pub exclusions: &'a [(String, String)],
+    /// Each path outside the corpus root that the walk read, relative to the
+    /// repository root: a file, or a directory read whole. `headwater mcp`
+    /// names `.headwater` and each pinned export. [`CACHE_DIR`] is never read
+    /// as part of a directory here, because a terminal `headwater check`
+    /// writes it.
+    pub beside: &'a [String],
+}
+
+/// The directory a terminal `headwater check` writes its cache under. A
+/// change there is not a change to anything a walk read.
+pub const CACHE_DIR: &str = ".headwater/cache";
 
 /// What the `check` tool runs to check the tree as it is now (#1880, round 2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -274,6 +300,7 @@ pub enum Rerun {
 /// scaffolder, a clock and a walk after the write, and every one of those is a
 /// decision the CLI takes at its own boundary. A module that reached for them
 /// would be the second set of defaults this whole file exists to refuse.
+#[derive(Clone, Copy)]
 pub struct Writing<'a> {
     /// `headwater new <kind> --title <text> [--relates <relation>=<identifier>]`.
     #[allow(clippy::type_complexity)]
@@ -309,17 +336,70 @@ pub struct Written {
     pub ok: bool,
 }
 
-/// The one fact about a server that is not fixed before it accepts a message.
+/// One walk of the corpus, owned, which a session answers from until the next
+/// one (#2195).
 ///
-/// [`Server`] is immutable, which is why two reads in one session answer the
-/// same bytes. This is the exception, and it is one bit: whether a call has
-/// moved a byte of the checkout, and which one did.
-#[derive(Default)]
-pub struct Session {
+/// [`Server`] borrows what a walk produced, so the walk itself has to live
+/// somewhere that a refresh can replace. A type that owns the load implements
+/// this and hands the view to the session for one call at a time. `headwater
+/// mcp` owns its load in `headwater-api`, and a test hands over a [`Server`] it
+/// built, which implements this by handing over itself.
+pub trait Walk {
+    /// Call `answer` with the view this walk answers from.
+    fn view(&self, answer: &mut dyn FnMut(&Server<'_>));
+}
+
+impl Walk for Server<'_> {
+    fn view(&self, answer: &mut dyn FnMut(&Server<'_>)) {
+        answer(self)
+    }
+}
+
+impl<W: Walk + ?Sized> Walk for &W {
+    fn view(&self, answer: &mut dyn FnMut(&Server<'_>)) {
+        (**self).view(answer)
+    }
+}
+
+/// What takes a new walk of the tree, or says in a sentence why it could not.
+pub type Load<'l> = dyn Fn() -> Result<Box<dyn Walk + 'l>, String> + 'l;
+
+/// What a server holds between two messages: the walk it answers from, and the
+/// loader that takes the next one.
+///
+/// The walk is the only thing here that a message can change, and each change
+/// replaces it whole. Nothing inside one walk is mutable, which is why two
+/// reads over one walk answer the same bytes.
+pub struct Session<'l> {
+    #[allow(dead_code)]
+    load: Box<Load<'l>>,
+    /// Whether the working-tree write class is registered. The first walk
+    /// fixes it, because a client reads the tool list once.
+    writes: bool,
+    walk: Box<dyn Walk + 'l>,
     spent: Option<&'static str>,
 }
 
-impl Session {
+impl<'l> Session<'l> {
+    /// The first walk, through `first`, which reports a refusal in the
+    /// caller's own type: `headwater mcp` prints a refused start-up load and
+    /// exits 1, and that is not a state of the session.
+    pub fn open<E>(
+        _root: &'l std::path::Path,
+        load: Box<Load<'l>>,
+        first: impl FnOnce() -> Result<Box<dyn Walk + 'l>, E>,
+    ) -> Result<Session<'l>, E> {
+        let walk = first()?;
+        let mut writes = false;
+        walk.view(&mut |server| writes = server.writing.is_some());
+        Ok(Session {
+            load,
+            writes,
+            walk,
+            spent: None,
+        })
+    }
+
     /// The tool that ended this session, where one has.
     pub fn spent(&self) -> Option<&'static str> {
         self.spent
@@ -576,8 +656,13 @@ pub const WRITE_CLASS: [Tool; 2] = [
 /// server with it. A tool outside both reaches no handler, and there is no
 /// third list for it to be in.
 pub fn registered(server: &Server<'_>) -> Vec<&'static Tool> {
+    listed(server.writing.is_some())
+}
+
+/// [`registered`], from the one fact it reads.
+fn listed(writes: bool) -> Vec<&'static Tool> {
     let mut out: Vec<&'static Tool> = QUERY_CLASS.iter().collect();
-    if server.writing.is_some() {
+    if writes {
         out.extend(WRITE_CLASS.iter());
     }
     out
@@ -588,7 +673,7 @@ pub fn registered(server: &Server<'_>) -> Vec<&'static Tool> {
 /// A notification carries no `id` and takes no response, which is the protocol's
 /// rule and not a shortcut: a server that answered one would put a message on
 /// the wire that no client is reading.
-pub fn respond(server: &Server<'_>, session: &mut Session, request: &str) -> Option<String> {
+pub fn respond(session: &mut Session<'_>, request: &str) -> Option<String> {
     let parsed = headwater_yaml::load(request).ok()?;
     let message = parsed.value.as_map()?;
     let method = scalar(message, "method").unwrap_or_default();
@@ -614,15 +699,21 @@ pub fn respond(server: &Server<'_>, session: &mut Session, request: &str) -> Opt
         ])),
         // The table is a fact about the registration and not about the tree, so
         // a spent server still answers it. What it may not do is call one.
-        "tools/list" => Ok(Json::object([("tools", tools(server))])),
+        "tools/list" => Ok(Json::object([("tools", tools(session.writes))])),
         "tools/call" => match session.spent {
             Some(tool) => Err(spent(tool)),
-            None => call(server, message).map(|answer| {
-                if answer.landed {
-                    session.spent = Some(answer.tool);
-                }
-                answer.result
-            }),
+            None => {
+                let mut answered = None;
+                session
+                    .walk
+                    .view(&mut |server| answered = Some(call(server, message)));
+                answered.unwrap_or_else(|| Err(unviewed())).map(|answer| {
+                    if answer.landed {
+                        session.spent = Some(answer.tool);
+                    }
+                    answer.result
+                })
+            }
         },
         // The protocol's own code for a method a server does not implement.
         // Every tool of AI integration's (docs/spec/ai-integration.md) landed-write class arrives here or at the tool
@@ -688,9 +779,19 @@ struct Answer {
     landed: bool,
 }
 
-fn tools(server: &Server<'_>) -> Json {
+/// The refusal for a walk that handed the session no view, which no walk of
+/// this engine does. Answered rather than unwrapped, for the reason an
+/// unimplemented tool is answered.
+fn unviewed() -> Failure {
+    Failure {
+        code: -32603,
+        message: "the walk this server holds handed it nothing to answer from".to_string(),
+    }
+}
+
+fn tools(writes: bool) -> Json {
     Json::Array(
-        registered(server)
+        listed(writes)
             .into_iter()
             .map(|tool| {
                 let required: Vec<Json> = tool
@@ -1540,11 +1641,10 @@ fn raw(value: &Value) -> String {
 /// ([#1157](https://github.com/headwater-ai/headwater/issues/1157)). Input that
 /// cannot be read ends it as a closed input does.
 pub fn serve(
-    server: &Server<'_>,
+    mut session: Session<'_>,
     input: impl std::io::BufRead,
     mut output: impl std::io::Write,
 ) -> std::io::Result<()> {
-    let mut session = Session::default();
     // The walk is behind every answer already, so a file modified after this
     // moment is one that no answer of the walk sees (#1880, round 2).
     started();
@@ -1553,7 +1653,7 @@ pub fn serve(
         if line.trim().is_empty() {
             continue;
         }
-        let Some(response) = respond(server, &mut session, &line) else {
+        let Some(response) = respond(&mut session, &line) else {
             continue;
         };
         writeln!(output, "{response}")?;
