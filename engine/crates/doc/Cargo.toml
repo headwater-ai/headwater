@@ -14,6 +14,11 @@ repository.workspace = true
 # second tree builder. Q2's dialect rules reach a document by that route.
 headwater-yaml = { workspace = true }
 
+# The body digest a parsed document carries is a digest of the body after
+# white space is taken out, and the check layer hashes the same thing for a
+# change. One definition of both, so the two cannot disagree (#2020).
+headwater-hash = { workspace = true }
+
 # A CommonMark parser with a byte range on every event. The range is the whole
 # reason for the dependency: the check layer (docs/spec/check-layer.md) needs a finding to anchor to a line, and a
 # scan that recognized headings by regular expression would report a heading

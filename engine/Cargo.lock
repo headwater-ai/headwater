@@ -623,6 +623,7 @@ dependencies = [
 name = "headwater-doc"
 version = "0.8.5"
 dependencies = [
+ "headwater-hash",
  "headwater-yaml",
  "pulldown-cmark",
 ]

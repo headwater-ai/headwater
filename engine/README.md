@@ -64,7 +64,7 @@ Second, the test image carries `python3` where the format-and-lint image does no
 | `headwater-meta` | The meta-schema, as a file in the dialect it describes, what it decides over one source, and the shelf-path language |
 | `headwater-resolve` | The overlay resolver, and every rule of `taxonomy validate` that reads the resolved result |
 | `headwater-lock` | The content-hashed lock: one validated resolution written down, and the only taxonomy anything downstream reads |
-| `headwater-hash` | SHA-256, and nothing else. The lock, the census and the check cache all hash, and one implementation is what stops two of them disagreeing |
+| `headwater-hash` | SHA-256, and the white-space normalization that two crates hash before they digest. The lock, the census and the check cache all hash, and one implementation is what stops two of them disagreeing |
 | `headwater-check` | Generates the rules from the taxonomy, runs them, computes coverage against the census, and keys each instance on what it read and on the clock it was handed |
 | `headwater-mark` | The generated-file marker: the one wording that tells a writer it may overwrite a file, and tells the census which files this engine wrote |
 | `headwater-paint` | The terminal palette HW-DR-0045 rules on. It is a leaf because renderers sit on both sides of `headwater-check`, so a palette inside that crate is a cycle from anything below it |

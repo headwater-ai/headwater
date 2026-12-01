@@ -263,49 +263,65 @@ pub struct Suspect<'a> {
 impl<'a> Suspect<'a> {
     pub fn over(declarations: &'a Declarations, shape: &'a Shape) -> Self {
         Suspect {
-            declared: declarations
-                .relations
-                .iter()
-                .filter(|relation| {
-                    relation.created_by.as_deref() == Some("import")
-                        || relation
-                            .to
-                            .iter()
-                            .any(|kind| declarations.anchor(kind).is_some())
-                })
-                .collect(),
-            freshness: shape
-                .facet_in_role("freshness")
-                .map(|facet| facet.name.as_str()),
+            declared: revisable(declarations),
+            freshness: freshness_facet(shape),
         }
     }
+}
 
-    /// Whether the run's change states that the document that declared this
-    /// edge was re-verified: the change names it in a `verified` line, adds
-    /// it, or moves its freshness facet off the value the prior version held.
-    /// No change, a change that does not
-    /// carry the document, and a prior version this engine could not read all
-    /// state nothing. See the module comment.
-    fn re_verified(&self, view: &EdgeView<'_>) -> bool {
-        // The change states it with a `verified` line, whatever the prior
-        // version says. This is the route for a second change on one day,
-        // whose facet already reads today and so cannot move (#1376).
-        if view.declarer_verified() {
-            return true;
+/// Every relation whose `created_by` is `import`, and every relation whose
+/// `to` names an anchor kind: the relations that can carry a revision. This
+/// rule and [`crate::body_changed`] instantiate over the same set (#2020).
+pub(crate) fn revisable(declarations: &Declarations) -> Vec<&Relation> {
+    declarations
+        .relations
+        .iter()
+        .filter(|relation| {
+            relation.created_by.as_deref() == Some("import")
+                || relation
+                    .to
+                    .iter()
+                    .any(|kind| declarations.anchor(kind).is_some())
+        })
+        .collect()
+}
+
+/// The facet that carries the freshness role, and nothing where the taxonomy
+/// declares none.
+pub(crate) fn freshness_facet(shape: &Shape) -> Option<&str> {
+    shape
+        .facet_in_role("freshness")
+        .map(|facet| facet.name.as_str())
+}
+
+/// Whether the run's change states that the document that declared this
+/// edge was re-verified: the change names it in a `verified` line, adds
+/// it, or moves its freshness facet, named by `freshness`, off the value the
+/// prior version held. No change, a change that does not carry the document,
+/// and a prior version this engine could not read all state nothing. See the
+/// module comment.
+///
+/// One function, so that this rule and [`crate::body_changed`] cannot
+/// disagree about what a stated re-reading is (#2020).
+pub(crate) fn re_verified(freshness: Option<&str>, view: &EdgeView<'_>) -> bool {
+    // The change states it with a `verified` line, whatever the prior
+    // version says. This is the route for a second change on one day,
+    // whose facet already reads today and so cannot move (#1376).
+    if view.declarer_verified() {
+        return true;
+    }
+    let Some(facet) = freshness else {
+        return false;
+    };
+    match view.declarer_prior() {
+        Some(Prior::Added) => true,
+        Some(Prior::Committed { facets: before, .. }) => {
+            let now = view
+                .declarer_facets()
+                .and_then(|facets| self::freshness(facets, facet));
+            now.is_some() && now != self::freshness(before, facet)
         }
-        let Some(facet) = self.freshness else {
-            return false;
-        };
-        match view.declarer_prior() {
-            Some(Prior::Added) => true,
-            Some(Prior::Committed { facets: before, .. }) => {
-                let now = view
-                    .declarer_facets()
-                    .and_then(|facets| freshness(facets, facet));
-                now.is_some() && now != freshness(before, facet)
-            }
-            Some(Prior::Unchanged) | None => false,
-        }
+        Some(Prior::Unchanged) | None => false,
     }
 }
 
@@ -415,7 +431,7 @@ impl EdgeCheck for Suspect<'_> {
         let marks = declares && declares_attribute(VERIFIED_AS);
         // A `verified` line that names this edge states its re-reading on its
         // own, whatever the change says about the rest of the document.
-        let re_verified = self.re_verified(view);
+        let re_verified = re_verified(self.freshness, view);
         // The gate of the `Info` patch over an unrecorded edge, which records
         // a first digest and re-stamps nothing that was suspect.
         let restated = declares && (re_verified || view.edge_verified());
