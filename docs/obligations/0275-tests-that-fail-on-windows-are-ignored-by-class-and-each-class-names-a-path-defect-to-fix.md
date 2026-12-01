@@ -43,9 +43,9 @@ An adopter on Windows gets an engine that compiles and passes 3,225 of these tes
 | `crlf` | 1 | The export differential arrives with CRLF line ends. | Not known yet: the export, or the program that writes the differential. |
 | `exe-suffix` | 1 | A refusal names `headwater.exe nosuch`, and the case expects `headwater nosuch`. | The test. |
 
-The total is 71. Six more tests in `engine/crates/query/tests/mcp.rs` failed in the same run, and they are not marked yet. That file has a change in review, and its ignores follow that change.
+The total is 71. Seven more tests failed in the same run. One is the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. Six are in `engine/crates/query/tests/mcp.rs`, and they are not marked yet. That file has a change in review, and its ignores follow that change.
 
-`engine/crates/cli/tests/platform_spelling.rs` holds the two spellings on every platform. Its CRLF case passed on Windows. Its separator case failed there, on the five taxonomy sources that the read set names with `\`, and it is the first `separator` row below.
+`engine/crates/cli/tests/platform_spelling.rs` holds the two spellings on every platform. Its CRLF case passed on Windows. Its separator case failed there, on the five taxonomy sources that the read set names with `\`. It is one of the `separator` rows below.
 
 Two cases reach the drop order of `Fetched` in `engine/crates/fetch/src/lib.rs`: the unit test at the end of that file and `engine/crates/fetch/tests/loopback.rs`. Each drops a `Fetched` and requires its directory to be gone, and both passed on Windows. No case exercises `File::lock` on Windows against a second process.
 
