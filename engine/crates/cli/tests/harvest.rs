@@ -784,6 +784,22 @@ fn a_counted_export_at_a_higher_major_is_an_unread_pin_and_binds_nothing() {
         plain[0].contains("SVC-1") && plain[0].contains("major 2"),
         "an unfiltered export at a higher major is not read either: {plain:?}"
     );
+
+    // The major alone decides: a nonzero minor and a third part change
+    // nothing, so `2.1` and `3.4.0` stop as `2.0` does.
+    for (version, major) in [("2.1", "major 2"), ("3.4.0", "major 3")] {
+        pin_a(&root, &counted_at(version));
+        let ran = root.run(&["check", "--strict"]);
+        assert_ne!(ran.code, Some(0), "{version}: {ran:?}");
+        let later = self::unresolved(&ran);
+        assert_eq!(later.len(), 1, "{version}: {later:?}\n{ran:?}");
+        assert!(
+            later[0].contains("SVC-1")
+                && later[0].contains(major)
+                && later[0].contains(&format!("`{version}`")),
+            "{version} is not read and the reason names its major: {later:?}"
+        );
+    }
 }
 
 /// An export at major 0 lists no withheld identifiers either. `0.4` has a
