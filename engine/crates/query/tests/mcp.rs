@@ -527,7 +527,8 @@ fn no_tool_outside_the_query_class_is_registered_without_the_switch() {
             "resolve_identifier",
             "governing_docs_for_path",
             "check",
-            "kinds"
+            "kinds",
+            "refresh"
         ]
     );
 
@@ -584,6 +585,7 @@ fn the_switch_registers_two_tools_and_no_landed_write() {
             "governing_docs_for_path",
             "check",
             "kinds",
+            "refresh",
             "new",
             "fix"
         ]
@@ -618,11 +620,11 @@ fn every_tool_annotates_what_it_does() {
     for tool in &WRITE_CLASS {
         assert!(tool.writes, "{}", tool.name);
     }
-    // Seven reads and two writes, and the two annotations are the two values.
-    assert_eq!(listed.matches(r#""readOnlyHint":true"#).count(), 7);
+    // Eight reads and two writes, and the two annotations are the two values.
+    assert_eq!(listed.matches(r#""readOnlyHint":true"#).count(), 8);
     assert_eq!(listed.matches(r#""readOnlyHint":false"#).count(), 2);
     assert_eq!(listed.matches(r#""destructiveHint":true"#).count(), 2);
-    assert_eq!(listed.matches(r#""destructiveHint":false"#).count(), 7);
+    assert_eq!(listed.matches(r#""destructiveHint":false"#).count(), 8);
 }
 
 /// A read answers the same bytes twice, which is what an agent depends on.
@@ -1577,15 +1579,12 @@ fn a_session_writes_nothing_to_the_corpus_it_reads() {
     );
     let server = built.server(RECORDED_AT);
     for tool in &QUERY_CLASS {
-        let request = calling(
-            tool.name,
-            &format!(
-                r#"{{"{}":"{}"}}"#,
-                tool.only().name,
-                an_argument_for(tool.name)
-            ),
-        );
-        let response = once(&server, &request);
+        // `refresh` takes no argument, and a walk is a read too.
+        let arguments = match tool.arguments.first() {
+            Some(argument) => format!(r#"{{"{}":"{}"}}"#, argument.name, an_argument_for(tool.name)),
+            None => "{}".to_string(),
+        };
+        let response = once(&server, &calling(tool.name, &arguments));
         // A refused call reads nothing and therefore writes nothing, which
         // would make this test pass for the wrong reason.
         assert!(
@@ -2146,7 +2145,7 @@ fn a_refresh_over_a_broken_taxonomy_answers_the_error_and_refuses_until_a_good_r
     let response = mcp::respond(&mut held, &calling("resolve_identifier", r#"{"id":"DR-FIX-0031"}"#))
         .expect("a response");
     assert!(!response.contains("-32000"), "{response}");
-    assert!(content(&response)[0].contains("DR-FIX-0031"), "{response}");
+    assert!(content(&response)[0].contains("edge-throttling.md"), "{response}");
 }
 
 /// `refresh` is a read of the query class: registered on the default server,
