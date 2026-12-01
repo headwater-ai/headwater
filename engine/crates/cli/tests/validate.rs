@@ -1053,6 +1053,26 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
             ][..],
         ),
         (
+            "agent-rules-budget-inverted",
+            format!("{agent_rules}\n      budget: {{per_file: 9000, aggregate: 100}}"),
+            &[
+                "budget.per_file` is 9000, which is more than `aggregate` 100",
+                ".headwater/overlay.yml: `projections.",
+                "one file cannot hold more than every file together",
+            ][..],
+        ),
+        (
+            "agent-rules-two-on-one-output",
+            format!(
+                "{agent_rules}\n      {budget}{agent_rules}\n      budget: {{per_file: 600, aggregate: 1000}}"
+            ),
+            &[
+                "name the one output `.github/instructions/{name}.instructions.md`",
+                ".headwater/overlay.yml: `projections.",
+                "two budgets would govern one file",
+            ][..],
+        ),
+        (
             "agent-rules-budget-absent",
             agent_rules.to_string(),
             &[
@@ -1098,6 +1118,23 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
             assert!(checked.err.contains(reason), "{label}: {checked:?}");
             assert_eq!(validated.code, Some(1), "{label}: {validated:?}");
             assert!(validated.err.contains(reason), "{label}: {validated:?}");
+            if label == "agent-rules-two-on-one-output" {
+                // The refusal names both declarations by index. The indices
+                // count the merged list, base package first, so the case reads
+                // them off the one line rather than hard-coding them.
+                let line = resolved
+                    .err
+                    .lines()
+                    .find(|line| line.contains(reason))
+                    .expect("the refusal is one line");
+                let indices: Vec<&str> = line
+                    .split("`projections.")
+                    .skip(1)
+                    .filter_map(|rest| rest.split('`').next())
+                    .collect();
+                assert_eq!(indices.len(), 2, "{label}: two indices: {line}");
+                assert_ne!(indices[0], indices[1], "{label}: two declarations: {line}");
+            }
         } else {
             assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
             assert_eq!(checked.code, Some(0), "{label}: {checked:?}");

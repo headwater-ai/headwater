@@ -133,6 +133,14 @@ use std::collections::HashSet;
 /// read set does not. A `1.9` document could not say which state of the corpus
 /// its verdict was about (HW-OBL-0028).
 ///
+/// `1.11` added `outside` to `change`, after `unmatched`: the paths the
+/// manifest named outside the corpus root, as it wrote them from the git top
+/// level, in path order and once each. From `1.11`, `unmatched` no longer
+/// holds them, and `added + carried + unreadable + verified_alone` plus the
+/// lengths of `unmatched` and `outside` is `documents`. A `1.10` document
+/// listed both in `unmatched`, where an outside path could spell like a
+/// corpus path that no row holds (#2112).
+///
 /// Three of the shapes here have a second reader: [`change`], [`filter`] and
 /// [`coverage`] are what the SARIF property bag carries, so this constant versions them for that
 /// artifact too and [`crate::sarif`] writes it there.
@@ -140,7 +148,7 @@ use std::collections::HashSet;
 /// `docs/interfaces/headwater-check.md` states this history for a reader who
 /// holds no clone, and `tests/interface_page.rs` fails when this constant
 /// names a version the page does not (#1451). Raise both together.
-pub const VERSION: &str = "1.10";
+pub const VERSION: &str = "1.11";
 
 /// What a run carries that these bytes do not write.
 ///
@@ -215,6 +223,19 @@ pub fn change(scoped: &Scoped) -> Json {
             Json::Array(
                 scoped
                     .unmatched
+                    .iter()
+                    .map(|path| Json::string(path.clone()))
+                    .collect(),
+            ),
+        ),
+        // The paths outside the corpus root, as the manifest wrote them from
+        // the git top level. A member of its own, because one can spell like
+        // a path in `unmatched` (#2112).
+        (
+            "outside",
+            Json::Array(
+                scoped
+                    .outside
                     .iter()
                     .map(|path| Json::string(path.clone()))
                     .collect(),
@@ -612,6 +633,7 @@ mod tests {
         let scoped = Scoped {
             named: headwater_check::change::Named::default(),
             unmatched: vec!["lib.sh".to_string()],
+            outside: Vec::new(),
             unstated: vec![
                 ("docs/a.md".to_string(), "nope.sh".to_string()),
                 ("lib.sh".to_string(), "docs/a.md".to_string()),

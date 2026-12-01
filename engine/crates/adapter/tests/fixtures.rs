@@ -940,6 +940,8 @@ fn a_backtick_in_a_filter_pattern_or_its_path_keeps_each_code_span_whole() {
         .as_mut()
         .expect("the scoped run has a change");
     change.unmatched.push("docs/x`y.md".to_string());
+    // The outside list is held to the same escaping (#2112).
+    change.outside.push("docs/o`p.md".to_string());
     change
         .unstated
         .push(("docs/a`b.md".to_string(), "docs/c`d.md".to_string()));
@@ -955,7 +957,7 @@ fn a_backtick_in_a_filter_pattern_or_its_path_keeps_each_code_span_whole() {
         .flat_map(|item| item.split(" onto "))
         .filter_map(one_code_span)
         .collect();
-    for path in ["docs/x`y.md", "docs/a`b.md", "docs/c`d.md"] {
+    for path in ["docs/x`y.md", "docs/o`p.md", "docs/a`b.md", "docs/c`d.md"] {
         assert!(
             listed.iter().any(|one| one == path),
             "{path} is not one code span: {listed:?}"
@@ -1107,6 +1109,8 @@ fn a_control_character_from_a_change_manifest_reaches_no_format_intact() {
         .as_mut()
         .expect("the scoped run reads a change");
     change.unmatched.push(HOSTILE_PATH.to_string());
+    // The outside list is a second place a manifest path is written (#2112).
+    change.outside.push(HOSTILE_PATH.to_string());
     change
         .unstated
         .push((HOSTILE_PATH.to_string(), format!("HW-DR-{HOSTILE_ID}")));
@@ -1653,6 +1657,9 @@ fn the_scoped_fixture_reaches_every_state_a_manifest_line_can() {
     // The list and the count are two readings of one set, and an artifact that
     // wrote the list while a consumer read the count would put the two at odds.
     assert_eq!(scoped.unmatched.len(), named.unmatched);
+    // The scoped fixture names no path outside the corpus root (#2112).
+    assert_eq!(named.outside, 0);
+    assert_eq!(scoped.outside.len(), named.outside);
     // In path order. A real path with `./` in front of it, a file that is no
     // document of anything, a document path with one character wrong, and a
     // source file the change carried. Those are the reasons a manifest names a
@@ -1684,7 +1691,12 @@ fn the_classes_of_the_scoped_fixture_sum_to_documents() {
     let scoped = ran.run.change.as_ref().expect("the run was scoped");
     let named = &scoped.named;
     assert_eq!(
-        named.added + named.carried + named.unreadable + named.unmatched + named.verified_alone,
+        named.added
+            + named.carried
+            + named.unreadable
+            + named.unmatched
+            + named.outside
+            + named.verified_alone,
         named.documents,
         "the classes of {named:?} do not sum to the documents it named"
     );
@@ -2287,7 +2299,7 @@ fn a_run_that_skipped_nothing_is_not_a_run_that_reports_no_skips() {
     assert!(count(&skipping, "skipped") > 0);
     // And the shape version is what dates the member, so a reader of a document
     // that carries no `skipped` knows which of the two it is holding.
-    assert_eq!(headwater_adapter::json::VERSION, "1.10");
+    assert_eq!(headwater_adapter::json::VERSION, "1.11");
 }
 
 /// A change that named nothing is not a full-corpus run, in any of the four.
