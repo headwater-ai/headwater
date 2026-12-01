@@ -1438,7 +1438,8 @@ pub struct Plan {
     pub ambiguous_arms: Vec<AmbiguousArms>,
     /// Files the census could not read. See [`UnreadableDocument`].
     pub unreadable: Vec<UnreadableDocument>,
-    /// Marked files inside the corpus root that no output claims. Empty for a
+    /// Marked files that no output claims: inside the corpus root, and in an
+    /// agent harness's rule directories outside it (#2091). Empty for a
     /// plan that covers a subset of the declarations, because a subset cannot
     /// tell a file it does not write from a file nobody writes: see
     /// [`export_plan`].
@@ -1447,8 +1448,8 @@ pub struct Plan {
     /// Each one is also an [`Unwritten`] that says why. A marked file at one
     /// of these paths is what an earlier run wrote under a larger budget, and
     /// an agent harness would keep loading it, so `--check` holds it as stale
-    /// and a write removes it. The orphan rule cannot see it, because the
-    /// census does not walk outside the corpus root.
+    /// and a write removes it. The orphan rule skips a path listed here,
+    /// although the census reads the marked files of the rule directory.
     ///
     /// No path here is also in [`Plan::outputs`]. A write would remove the
     /// file it had just written, and `--check` would then hold it missing, so
@@ -1618,7 +1619,7 @@ pub fn plan(
     plan.unwritten.extend(engine_defined());
     // Every declaration has had its turn, so the output set is complete and a
     // marked file outside it is a marked file nothing writes.
-    plan.orphaned = orphaned(census, &plan.outputs, &plan.unwritten);
+    plan.orphaned = orphaned(census, &plan.outputs, &plan.unwritten, &plan.pruned);
     plan
 }
 
@@ -1627,24 +1628,40 @@ pub fn plan(
 /// The census is the input rather than a second walk, for the reason every
 /// phase after it reads it: two walks of one tree can disagree, and this one
 /// would disagree by reporting a file as unwritten that the other never saw.
-fn orphaned(census: &Census, outputs: &[Output], unwritten: &[Unwritten]) -> Vec<Orphaned> {
-    census
+///
+/// The census rows are read, and so are the marked files the census kept in an
+/// agent harness's rule directories outside the corpus root (#2091). A path in
+/// `pruned` is not an orphan, because a budget withholds it and the write
+/// removes it as [`Verdict::Pruned`].
+fn orphaned(
+    census: &Census,
+    outputs: &[Output],
+    unwritten: &[Unwritten],
+    pruned: &[String],
+) -> Vec<Orphaned> {
+    let rows = census
         .rows
         .iter()
         .filter_map(|row| match &row.outcome {
-            headwater_census::census::Outcome::Generated { projection, .. }
-                if !outputs.iter().any(|output| output.path == row.path) =>
-            {
-                Some(Orphaned {
-                    path: row.path.clone(),
-                    kind: projection.clone(),
-                    declined: unwritten
-                        .iter()
-                        .find(|unwritten| unwritten.at == row.path)
-                        .map(|unwritten| unwritten.reason.clone()),
-                })
+            headwater_census::census::Outcome::Generated { projection, .. } => {
+                Some((&row.path, projection))
             }
             _ => None,
+        });
+    let outside = census
+        .marked_outside
+        .iter()
+        .filter(|marked| !pruned.contains(&marked.path))
+        .map(|marked| (&marked.path, &marked.projection));
+    rows.chain(outside)
+        .filter(|(path, _)| !outputs.iter().any(|output| &output.path == *path))
+        .map(|(path, projection)| Orphaned {
+            path: path.clone(),
+            kind: projection.clone(),
+            declined: unwritten
+                .iter()
+                .find(|unwritten| &unwritten.at == path)
+                .map(|unwritten| unwritten.reason.clone()),
         })
         .collect()
 }
