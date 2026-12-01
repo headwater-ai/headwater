@@ -1603,6 +1603,7 @@ pub fn run(
     let change = ctx.change().map(|change| Scoped {
         named: change.named(),
         unmatched: change.unmatched().into_iter().map(str::to_string).collect(),
+        outside: change.outside().into_iter().map(str::to_string).collect(),
         unstated: change
             .verified_pairs()
             .filter(|(document, target)| {
@@ -1659,8 +1660,13 @@ pub struct Scoped {
     pub named: change::Named,
     /// The paths the change named that this corpus holds no row at, in path
     /// order. Nothing is checked over one, so the report is the only place one
-    /// is ever seen.
+    /// is ever seen. A path outside the corpus root is in [`Scoped::outside`].
     pub unmatched: Vec<String>,
+    /// The paths the change named outside the corpus root, as the manifest
+    /// wrote them from the git top level, in path order and once each. No
+    /// rule read one. Apart from [`Scoped::unmatched`], because one can spell
+    /// like a corpus path (#2112).
+    pub outside: Vec<String>,
     /// The `(document, target)` pairs a `verified\t<document>\t<target>` line
     /// names where no edge that `<document>` declares reaches `<target>`, in
     /// the order the change holds them. Such a line states the re-reading of
@@ -1732,6 +1738,20 @@ impl Scoped {
             // A manifest is a file somebody wrote, so each path it names is
             // written as visible text (#1970).
             for path in &self.unmatched {
+                let _ = writeln!(out, "        {}", paint::visible(path));
+            }
+        }
+        // A path outside the root is written from the git top level, and it
+        // can spell like a corpus path above, so it has a block of its own
+        // that names its base (#2112).
+        if !self.outside.is_empty() {
+            let _ = writeln!(
+                out,
+                "  {:5} outside the corpus root, as the manifest wrote them from the git top \
+                 level, so no rule read them:",
+                self.outside.len()
+            );
+            for path in &self.outside {
                 let _ = writeln!(out, "        {}", paint::visible(path));
             }
         }

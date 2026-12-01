@@ -13,10 +13,10 @@
 //! [HW-DR-0073](../../../../docs/decisions/0073-a-verification-is-a-kind-and-its-identity-is-minted-rather-than-found-in-the-code-that-cites-it.md)
 //! ruling 4 asked for.
 //!
-//! `engine/crates/check/fixtures/comment-scan-target-src/` holds four files
-//! that differ only in which identifiers their opening comment cites.
-//! `engine/crates/check/fixtures/comment-scan-target/` holds the four
-//! documents that `governs` them, one each. The trees are otherwise
+//! `engine/crates/check/fixtures/comment-scan-target-src/` holds six files
+//! that differ only in which identifiers their opening comment cites and in
+//! the comment syntax they use. `engine/crates/check/fixtures/comment-scan-target/`
+//! holds the six documents that `governs` them, one each. The trees are otherwise
 //! identical, so a difference in what `run` reports for two arms can come
 //! from nothing but the resolver reading those lines against the identifier
 //! of the document that asserts the edge.
@@ -27,9 +27,13 @@
 //! | `unminted` | `HW-VER-9999` | `HW-VER-9999`, never minted | reported, names the near miss |
 //! | `other` | `HW-VER-0003` | `HW-VER-0002`, minted | reported, names both |
 //! | `two` | `HW-VER-0004` | `HW-VER-0002`, then `HW-VER-0004` | clean |
+//! | `hash` | `HW-VER-0005` | `HW-VER-0005` in a `#` comment of a `.py` file | clean |
+//! | `hashstring` | `HW-VER-0006` | `HW-VER-0006` only inside `"a # …"` in a `.py` file | reported |
 //!
 //! `other` is the arm #967 found: before it, any minted identifier in the
-//! file bound the edge, whoever asserted it.
+//! file bound the edge, whoever asserted it. `hash` and `hashstring` are the
+//! arms of #2023: a file that comments with `#` is read through the `#`
+//! reader, and a `#` inside a string literal is not a comment.
 
 use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
@@ -54,10 +58,17 @@ fn fixtures_dir() -> PathBuf {
 /// disk; this file holds the resolver's own behavior once it has a set to
 /// check against.
 fn minted() -> BTreeSet<String> {
-    ["HW-VER-0001", "HW-VER-0002", "HW-VER-0003", "HW-VER-0004"]
-        .into_iter()
-        .map(String::from)
-        .collect()
+    [
+        "HW-VER-0001",
+        "HW-VER-0002",
+        "HW-VER-0003",
+        "HW-VER-0004",
+        "HW-VER-0005",
+        "HW-VER-0006",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect()
 }
 
 fn run() -> Run {
@@ -180,5 +191,40 @@ fn the_asserter_cited_after_another_identifier_still_binds() {
         !reported(&run, "two"),
         "the asserter's own citation, second in the file, was not read: {:#?}",
         run.findings
+    );
+}
+
+/// The decisive arm of #2023. A Python file comments with `#`, so the
+/// resolver reads it through the `#` reader, and the asserter's citation in a
+/// `#` comment binds the edge. Before #2023 the resolver read every file as
+/// Rust, found no `//` comment, and refused the edge.
+#[test]
+fn a_citation_in_a_hash_comment_binds() {
+    let run = run();
+
+    assert!(
+        !reported(&run, "hash"),
+        "a citation in a `#` comment of a Python file was not read: {:#?}",
+        run.findings
+    );
+}
+
+/// A `#` inside a string literal opens no comment. The file holds the
+/// asserter's identifier only inside `"a # HW-VER-0006"`, so no comment cites
+/// it, and the edge is refused.
+#[test]
+fn a_hash_inside_a_string_literal_is_not_a_comment() {
+    let run = run();
+
+    let finding = finding(&run, "hashstring").unwrap_or_else(|| {
+        panic!(
+            "an identifier inside a string literal bound the edge: {:#?}",
+            run.findings
+        )
+    });
+    assert!(
+        finding.message.contains("no comment in"),
+        "the refusal does not say that no comment cites the identifier: {}",
+        finding.message
     );
 }
