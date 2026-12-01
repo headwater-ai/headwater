@@ -183,6 +183,50 @@ fn both_spellings() -> Vec<(&'static str, Vec<String>)> {
     ]
 }
 
+/// `taxonomy diff --json`, over a root of one document and an artifact of the
+/// package that root takes.
+///
+/// Not over this repository. `diff` runs the check layer twice over the whole
+/// corpus, which measured 78.7 s for one debug run here on 2026-12-01, and
+/// `documents()` is read by three cases. The small root is the one
+/// `tests/diff.rs` runs over, and each call takes a root of its own, because
+/// the three cases run at once.
+fn diff_document() -> Ran {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = common::Root::new(&format!(
+        "json-diff-{}",
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
+    let artifact = root.at.join("released");
+    let artifact = artifact.to_str().expect("a path");
+    let published = root.run(&["taxonomy", "publish", "--out", artifact]);
+    assert_eq!(
+        published.code,
+        Some(0),
+        "the artifact publishes: {published:?}"
+    );
+    let output = root
+        .command()
+        .args([
+            "taxonomy",
+            "diff",
+            artifact,
+            "--json",
+            "--now",
+            "2026-08-01",
+        ])
+        .arg("--root")
+        .arg(&root.at)
+        .output()
+        .expect("the binary runs");
+    Ran {
+        code: output.status.code(),
+        out: output.stdout,
+        err: output.stderr,
+    }
+}
+
 /// Every JSON document this binary writes, named.
 fn documents() -> Vec<(&'static str, Ran)> {
     let returned = sweep_return();
@@ -217,12 +261,7 @@ fn documents() -> Vec<(&'static str, Ran)> {
                 out.to_str().expect("a path"),
             ]),
         ),
-        // The consumer's half of the same handoff, over the artifact the entry
-        // above just wrote. It runs after it because `vec!` evaluates in order.
-        (
-            "taxonomy diff --json",
-            ran(&["taxonomy", "diff", out.to_str().expect("a path"), "--json"]),
-        ),
+        ("taxonomy diff --json", diff_document()),
         ("route --json, offered", ran(&["route", "--json", ANSWERED])),
         (
             "route --json, silent",

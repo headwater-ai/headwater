@@ -45,6 +45,7 @@ use headwater_census::census::Census;
 use headwater_check::paint::{paint, ColorMode, Role};
 use headwater_resolve::migration::{declares, Payload, Step, Subject};
 use headwater_resolve::{Adopted, Resolution};
+use headwater_yaml::json::Json;
 use std::collections::BTreeSet;
 
 /// The sentence a report states about a step whose source the taxonomy this
@@ -271,6 +272,290 @@ impl Accounted {
             (true, false, 0) => self.subject.reached_nothing().to_string(),
             (true, false, count) => self.subject.reached(count),
         }
+    }
+}
+
+impl Accounting {
+    /// The same account as one JSON value, for `taxonomy diff --json`.
+    ///
+    /// Every member is present on every run, and an empty list is `[]`. A
+    /// consumer that reads a missing member cannot tell an empty account from a
+    /// writer that did not know the member exists.
+    pub fn document(&self) -> Json {
+        Json::object([
+            ("at", Json::string(self.at.clone())),
+            ("from", Json::string(self.from.clone())),
+            ("to", Json::string(self.to.clone())),
+            ("moved", Json::Raw(self.moved.to_string())),
+            (
+                "steps",
+                Json::Array(self.steps.iter().map(Accounted::document).collect()),
+            ),
+            ("unaccounted", strings(self.unaccounted.iter())),
+        ])
+    }
+}
+
+impl Accounted {
+    /// One step as a JSON value. `reach` is the sentence the text report
+    /// prints for the step, so a consumer reads the same verdict a person does.
+    fn document(&self) -> Json {
+        Json::object([
+            ("at", Json::string(self.at.clone())),
+            ("subject", Json::string(self.subject.name())),
+            ("how", Json::string(self.how.clone())),
+            (
+                "remedies",
+                Json::Array(
+                    self.remedies
+                        .iter()
+                        .map(|name| Json::string(*name))
+                        .collect(),
+                ),
+            ),
+            ("subjects", strings(self.subjects.iter())),
+            ("declared", Json::Bool(self.declared)),
+            ("stands", Json::Bool(self.stands)),
+            ("reach", Json::string(self.reach())),
+            (
+                "task",
+                match &self.task {
+                    Some(task) => Json::string(task.clone()),
+                    None => Json::Raw("null".to_string()),
+                },
+            ),
+            ("because", Json::string(self.because.clone())),
+        ])
+    }
+}
+
+/// A list of strings as a JSON array.
+fn strings<'a>(items: impl Iterator<Item = &'a String>) -> Json {
+    Json::Array(items.map(|item| Json::string(item.clone())).collect())
+}
+
+/// What the two dimensions a subject names measured, as the payload reader
+/// needs it.
+///
+/// Both halves fall out of the same two comparisons that decided the
+/// dimensions, which is what [`select`] states about the denominator and holds
+/// for the rules as well: a second pass over the instances could disagree with
+/// the pass that decided the verdict.
+#[derive(Clone, Debug, Default)]
+pub struct Movement {
+    /// Every document that stopped resolving to its kind or stopped
+    /// validating, which is the denominator a payload is accounted against.
+    pub documents: BTreeSet<String>,
+    /// The rules whose instances stopped agreeing. Empty where a document was
+    /// reclassified, because a `classification` break is keyed by a path and
+    /// names no rule.
+    pub rules: BTreeSet<String>,
+}
+
+/// The one rule a break can consist entirely of and still be unreachable by any
+/// step of the migration vocabulary.
+///
+/// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) (*The migration payload*) declares three subjects — a facet value, a
+/// kind, and an overlay address — and each one names an old thing that a step
+/// moves. A facet that became required names no old thing: the documents never
+/// carried the facet, so there is no value for a step to move and no address
+/// that changed. See [`headwater_resolve::migration::Subject`].
+pub const FACET_REQUIRED: &str = "facet.required.missing";
+
+/// Whether every rule that broke is one no step of the vocabulary reaches.
+///
+/// Non-empty is required, and it is the whole reason this is a function rather
+/// than an `iter().all()` at the call site: `all` answers `true` for an empty
+/// set, and a dimension that broke on nothing is not a break this sentence
+/// should describe.
+pub fn unreachable_by_a_step(broken: &BTreeSet<String>) -> bool {
+    !broken.is_empty() && broken.iter().all(|rule| rule == FACET_REQUIRED)
+}
+
+/// One payload the artifact carries, as the selection for one upgrade read it.
+///
+/// In the order the artifact lists its payloads, because the text report
+/// prints them in that order and the JSON form is the same reading.
+#[derive(Clone, Debug)]
+pub enum Carried {
+    /// A payload whose version range this engine cannot read, so nothing
+    /// selected it. `why` is the range reader's own sentence.
+    Unread { at: String, why: String },
+    /// A payload whose range covers the upgrade, accounted against the corpus.
+    Selected(Accounting),
+}
+
+/// The artifact ships no payload for an upgrade that moved documents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Missing {
+    /// How many documents moved.
+    pub documents: usize,
+    /// Whether a step of the vocabulary could express the break. `false` where
+    /// every rule that broke is [`FACET_REQUIRED`].
+    pub reachable_by_a_step: bool,
+}
+
+/// What the migration payloads of an artifact say about one upgrade.
+///
+/// **It reports and it never gates.** The verb measures a version that nobody
+/// has taken yet, and the payload is the publisher's account of what the
+/// upgrade costs. A missing payload for a major upgrade is a finding a consumer
+/// acts on, and [the taxonomy model](../../../../docs/spec/taxonomy-model.md#versioning-by-measured-compatibility)
+/// makes it a hard failure of `migrate` rather than of the measurement that
+/// precedes it.
+///
+/// One value, and both renderers read it. The text report and the JSON
+/// document of `taxonomy diff` are two forms of one reading, so neither can
+/// select a payload the other did not.
+#[derive(Clone, Debug)]
+pub struct Selection {
+    pub from: String,
+    pub to: String,
+    pub carried: Vec<Carried>,
+    /// `Some` where no payload covered the upgrade and documents moved.
+    pub missing: Option<Missing>,
+}
+
+/// Select and account every payload an artifact carries for `from` to `to`.
+///
+/// **A step whose source this repository does not hold is reported, not
+/// refused.** The old taxonomy a consumer holds is the base under its own
+/// overlays, and an overlay may have removed the value a step renames. What is
+/// refused, and at the other end where the publisher can act on it, is a step
+/// whose source is still declared in the taxonomy it ships. See
+/// [`headwater_resolve::migration`]. `declares` asks the taxonomy this
+/// repository takes, and `stands` asks the one the artifact gives it (#388).
+///
+/// # When "ship a payload" is not the remedy
+///
+/// `moved.rules` decides which sentence [`Missing`] leads to. A break every
+/// rule of which is [`FACET_REQUIRED`] is a break no step of this vocabulary
+/// reaches: [distribution and federation](../../../../docs/spec/distribution-and-federation.md)
+/// names three subjects, a facet that became required is none of them, and
+/// there is no old value for a `facet_value` step to move. Telling a publisher
+/// to ship a payload for that is telling them to write a file the format
+/// cannot express, so the sentence names the route the engine does reach
+/// instead — `headwater infer --write`, which derives the pair set, and
+/// `headwater check`, which then reports it as migration-pending.
+#[allow(clippy::too_many_arguments)]
+pub fn select(
+    payloads: &[Payload],
+    from: &str,
+    to: &str,
+    census: &Census,
+    overlay: &Adopted,
+    declares: impl Fn(&Step) -> bool,
+    stands: impl Fn(&Step) -> bool,
+    moved: &Movement,
+) -> Selection {
+    let carried: Vec<Carried> = payloads
+        .iter()
+        .filter_map(|payload| match payload.covers(from, to) {
+            Err(why) => Some(Carried::Unread {
+                at: payload.at.clone(),
+                why,
+            }),
+            Ok(false) => None,
+            Ok(true) => Some(Carried::Selected(account(
+                payload,
+                census,
+                overlay,
+                &declares,
+                &stands,
+                &moved.documents,
+            ))),
+        })
+        .collect();
+    let selected = carried
+        .iter()
+        .any(|entry| matches!(entry, Carried::Selected(_)));
+    Selection {
+        from: from.to_string(),
+        to: to.to_string(),
+        carried,
+        missing: match selected || moved.documents.is_empty() {
+            true => None,
+            false => Some(Missing {
+                documents: moved.documents.len(),
+                reachable_by_a_step: !unreachable_by_a_step(&moved.rules),
+            }),
+        },
+    }
+}
+
+impl Selection {
+    /// The lines the text report prints below the six dimensions.
+    pub fn render(&self, mode: ColorMode) -> String {
+        let mut out = String::new();
+        for entry in &self.carried {
+            match entry {
+                Carried::Unread { at, why } => out.push_str(&format!(
+                    "\n{} states a version range this engine cannot read, so nothing selected it: \
+                     {why}\n",
+                    paint(Role::Path, at, mode)
+                )),
+                Carried::Selected(accounting) => out.push_str(&accounting.render(mode)),
+            }
+        }
+        if let Some(missing) = self.missing {
+            let (from, to) = (&self.from, &self.to);
+            let documents = format!(
+                "{} document{}",
+                missing.documents,
+                match missing.documents {
+                    1 => "",
+                    _ => "s",
+                }
+            );
+            out.push_str(&match missing.reachable_by_a_step {
+                false => format!(
+                    "\nthe artifact ships no migration payload for {from} to {to}, and {documents} \
+                     stopped validating. No step can express this break: a facet that became \
+                     required is none of the three subjects distribution and federation declares, and there is no old \
+                     value for a `facet_value` step to move. `headwater infer --owner <name> \
+                     --write` records the breakage as adoption debt, and `headwater check` then \
+                     reports it as migration-pending\n"
+                ),
+                true => format!(
+                    "\nthe artifact ships no migration payload for {from} to {to}, and {documents} \
+                     stopped validating. The taxonomy model makes a major version ship one\n"
+                ),
+            });
+        }
+        out
+    }
+
+    /// The three members of the `taxonomy diff --json` document this value
+    /// fills: `payloads`, `unread_ranges` and `missing_payload`.
+    pub fn members(&self) -> [(&'static str, Json); 3] {
+        let mut payloads = Vec::new();
+        let mut unread = Vec::new();
+        for entry in &self.carried {
+            match entry {
+                Carried::Unread { at, why } => unread.push(Json::object([
+                    ("at", Json::string(at.clone())),
+                    ("reason", Json::string(why.clone())),
+                ])),
+                Carried::Selected(accounting) => payloads.push(accounting.document()),
+            }
+        }
+        [
+            ("payloads", Json::Array(payloads)),
+            ("unread_ranges", Json::Array(unread)),
+            (
+                "missing_payload",
+                match self.missing {
+                    None => Json::Raw("null".to_string()),
+                    Some(missing) => Json::object([
+                        ("documents", Json::Raw(missing.documents.to_string())),
+                        (
+                            "reachable_by_a_step",
+                            Json::Bool(missing.reachable_by_a_step),
+                        ),
+                    ]),
+                },
+            ),
+        ]
     }
 }
 

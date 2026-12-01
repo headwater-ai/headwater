@@ -737,6 +737,67 @@ fn the_payload_names_every_document_whose_validity_moved() {
     }
 }
 
+/// The JSON form of `diff` accounts the payload the text report accounts
+/// (#2030).
+///
+/// The same candidate and payload as the case above, read once more under
+/// `--json`. The one payload is selected, its three documents all lie under a
+/// step, every step's `reach` is a sentence the text report prints, and no
+/// missing-payload sentence is owed.
+#[test]
+fn the_json_form_accounts_the_payload_the_report_accounts() {
+    let root = Root::new("json-names-every-document");
+    assert_eq!(root.publish("1.0.0").code, Some(0));
+    root.candidate(Some(&payload()));
+    assert_eq!(root.publish("2.0.0").code, Some(0));
+    let text = root.diff("2.0.0");
+    let at = root.released("2.0.0");
+    let json = root.run(&[
+        "taxonomy",
+        "diff",
+        at.to_str().expect("utf-8"),
+        "--now",
+        "2026-08-01",
+        "--json",
+    ]);
+    assert_eq!(json.code, Some(0), "{json:?}");
+
+    let document = headwater_yaml::load(&json.out)
+        .unwrap_or_else(|errors| panic!("one JSON document: {errors:?}\n{json:?}"))
+        .value;
+    let member = |value: &'_ headwater_yaml::Value, key: &str| -> headwater_yaml::Value {
+        value
+            .as_map()
+            .and_then(|map| map.get(key))
+            .unwrap_or_else(|| panic!("`{key}` is a member: {value:?}"))
+            .value
+            .clone()
+    };
+    let word = |value: &headwater_yaml::Value| -> String {
+        headwater_yaml::core_schema::as_str(value.as_scalar().expect("a scalar")).to_string()
+    };
+    assert_eq!(word(&member(&document, "missing_payload")), "null");
+    let payloads = member(&document, "payloads");
+    let payloads = payloads.as_seq().expect("`payloads` is a list");
+    assert_eq!(payloads.len(), 1, "the one payload is selected: {json:?}");
+    let accounting = &payloads[0].value;
+    assert_eq!(word(&member(accounting, "moved")), "3");
+    assert!(member(accounting, "unaccounted")
+        .as_seq()
+        .expect("a list")
+        .is_empty());
+    let steps = member(accounting, "steps");
+    let steps = steps.as_seq().expect("`steps` is a list");
+    assert_eq!(steps.len(), 3, "{json:?}");
+    for step in steps {
+        let reach = word(&member(&step.value, "reach"));
+        assert!(
+            text.out.contains(&reach),
+            "the report states `{reach}`: {text:?}"
+        );
+    }
+}
+
 /// The direction that stops the case above from being a green light for any
 /// accounting at all.
 ///
