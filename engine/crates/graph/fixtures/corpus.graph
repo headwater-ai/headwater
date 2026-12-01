@@ -462,6 +462,8 @@ anchors
     cited by HW-SPEC-taxonomy-distribution-and-audit
   code_path `engine/crates/compat/src/lib.rs` via source-tree
     cited by HW-IFACE-headwater-taxonomy
+  code_path `engine/crates/compat/src/payload.rs` via source-tree
+    cited by HW-IFACE-headwater-taxonomy
   code_path `engine/crates/conformance/src/**` via source-tree
     cited by HW-SPEC-measurement
   code_path `engine/crates/conformance/src/json.rs` via source-tree

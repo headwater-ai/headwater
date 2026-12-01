@@ -51,6 +51,7 @@ use headwater_generate::Plan;
 use headwater_graph::Graph;
 use headwater_resolve::migration::Step;
 use headwater_resolve::{Adopted, FoundingRecord};
+use headwater_yaml::json::Json;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod migrate;
@@ -987,6 +988,134 @@ impl Report {
         out.push_str(&format!("\n{sentence}\n"));
         out
     }
+
+    /// The same reading as one JSON document, for `taxonomy diff --json`.
+    ///
+    /// It takes no [`ColorMode`], so no escape byte can reach it. Every member
+    /// is present on every run: a collection with nothing in it is `[]`, and a
+    /// value the run did not reach is `null`. `selection` is `None` where the
+    /// candidate did not resolve, because no payload is read then. `refusals`
+    /// are the `taxonomy validate` refusals over the candidate, one sentence
+    /// each, and `tasks` is the collision task text of a candidate that did not
+    /// resolve.
+    ///
+    /// `version` is [`DOCUMENT`], the shape of this document, and never the
+    /// version of the engine that wrote it.
+    pub fn document(
+        &self,
+        selection: Option<&payload::Selection>,
+        refusals: &[String],
+        tasks: Option<&str>,
+    ) -> Json {
+        let null = || Json::Raw("null".to_string());
+        let strings =
+            |items: &[String]| Json::Array(items.iter().map(|i| Json::string(i.clone())).collect());
+        let mut members = vec![
+            ("version", Json::string(DOCUMENT)),
+            ("package", Json::string(self.package.clone())),
+            ("from", Json::string(self.from.clone())),
+            ("to", Json::string(self.to.clone())),
+            ("base", Json::string(self.base.wire())),
+            (
+                "dimensions",
+                Json::object(self.measured.dimensions().map(|(name, outcome)| {
+                    (
+                        name,
+                        Json::object([
+                            ("outcome", Json::string(outcome.wire())),
+                            (
+                                "reason",
+                                match outcome {
+                                    Outcome::NotMeasured(why) => Json::string(why.clone()),
+                                    _ => null(),
+                                },
+                            ),
+                            (
+                                "breaks",
+                                Json::Array(
+                                    outcome
+                                        .breaks()
+                                        .iter()
+                                        .map(|entry| {
+                                            Json::object([
+                                                ("at", Json::string(entry.at.clone())),
+                                                ("was", Json::string(entry.was.clone())),
+                                                ("now", Json::string(entry.now.clone())),
+                                            ])
+                                        })
+                                        .collect(),
+                                ),
+                            ),
+                        ]),
+                    )
+                })),
+            ),
+            ("bump", Json::string(self.bump().wire())),
+            (
+                "caveats",
+                Json::Array(
+                    self.caveats()
+                        .iter()
+                        .map(|caveat| {
+                            Json::object([
+                                ("kind", Json::string(caveat.wire())),
+                                (
+                                    "sources",
+                                    match caveat {
+                                        Caveat::SourcesMoved(paths) => strings(paths),
+                                        Caveat::FoundingOutsideTheDigest => Json::Array(Vec::new()),
+                                    },
+                                ),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+        ];
+        match selection {
+            Some(selection) => members.extend(selection.members()),
+            None => members.extend([
+                ("payloads", Json::Array(Vec::new())),
+                ("unread_ranges", Json::Array(Vec::new())),
+                ("missing_payload", null()),
+            ]),
+        }
+        members.push(("refusals", strings(refusals)));
+        members.push((
+            "tasks",
+            match tasks {
+                Some(text) if !text.is_empty() => Json::string(text),
+                _ => null(),
+            },
+        ));
+        Json::object(members)
+    }
+}
+
+/// The shape of the `taxonomy diff --json` document, which its `version`
+/// member names. An added member moves the minor, and a removed or renamed one
+/// moves the major, as for every other document shape this engine writes.
+pub const DOCUMENT: &str = "1.0";
+
+impl Outcome {
+    /// The word the JSON document writes for this arm.
+    pub fn wire(&self) -> &'static str {
+        match self {
+            Outcome::Preserved => "preserved",
+            Outcome::Broken(_) => "broken",
+            Outcome::NotMeasured(_) => "not_measured",
+        }
+    }
+}
+
+impl Caveat {
+    /// The word the JSON document writes for this arm.
+    pub fn wire(&self) -> &'static str {
+        match self {
+            Caveat::FoundingOutsideTheDigest => "founding_outside_the_digest",
+            Caveat::SourcesMoved(_) => "sources_moved",
+        }
+    }
 }
 
 /// What became of the base, as three states rather than two.
@@ -1011,6 +1140,15 @@ impl Base {
             Base::Unresolved => "the base did not resolve, so there is no second text to compare",
         }
     }
+
+    /// The word the JSON document writes for this state.
+    pub fn wire(self) -> &'static str {
+        match self {
+            Base::Same => "same",
+            Base::Moved => "moved",
+            Base::Unresolved => "unresolved",
+        }
+    }
 }
 
 /// What the measurement requires of the version number.
@@ -1029,6 +1167,15 @@ pub enum Bump {
 }
 
 impl Bump {
+    /// The word the JSON document writes for this answer.
+    pub fn wire(self) -> &'static str {
+        match self {
+            Bump::Major => "major",
+            Bump::NoMajor => "no_major",
+            Bump::Undecided => "undecided",
+        }
+    }
+
     pub fn sentence(self) -> &'static str {
         match self {
             Bump::Major => "a dimension is broken, so this change requires a major version",

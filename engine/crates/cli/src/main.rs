@@ -634,14 +634,14 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                 ),
                 Some(path) => vendor(root, &path, expect.as_deref()),
             },
-            Some(TaxonomyWord::Diff { path, to, now }) => match path {
+            Some(TaxonomyWord::Diff { path, to, now, json }) => match path {
                 None => fail(
                     "`taxonomy diff` takes the path of a published artifact somebody already \
                      fetched. This verb opens no socket, so it compares against a directory it \
                      is handed, and `--to <version>` states which version that directory is \
                      expected to be",
                 ),
-                Some(path) => diff(root, Path::new(&path), to.as_deref(), now),
+                Some(path) => diff(root, Path::new(&path), to.as_deref(), now, json),
             },
             Some(TaxonomyWord::Migrate {
                 path,
@@ -3350,7 +3350,7 @@ fn migrate(
     }
 }
 
-fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>) -> ExitCode {
+fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>, json: bool) -> ExitCode {
     let mode = headwater_cli::paint::stdout_color();
     // The clock, read once and before anything is walked, on the same terms
     // `check` reads it: two windowed expectations evaluated a second apart
@@ -3492,13 +3492,20 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>) -> Exi
                  phase ran against it",
             ),
         };
-        print!("{}", report.render(mode));
-        print!("{tasks}");
+        // A run that measured and then failed, so `--json` still writes its
+        // document, as `check --json` does past the parse (HW-DR-0043).
+        match json {
+            true => print!(
+                "{}",
+                report.document(None, &[], Some(&tasks)).render_pretty()
+            ),
+            false => print!("{}{tasks}", report.render(mode)),
+        }
         eprintln!(
             "headwater: {}",
             err(
                 "the candidate did not resolve, so five of the six dimensions were not \
-                 measured. The lines above are what this run does know"
+                 measured. Standard output holds what this run does know"
             )
         );
         return ExitCode::FAILURE;
@@ -3557,7 +3564,7 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>) -> Exi
     let (classification, reclassified) =
         headwater_compat::classification(&taking.census, &against.census);
     let (validity, invalidated) = headwater_compat::instance_validity(&before, &after);
-    let moved = Movement {
+    let moved = headwater_compat::payload::Movement {
         documents: reclassified.union(&invalidated).cloned().collect(),
         // The rules behind the movement, and not a second reading of it. Read
         // off `instance_validity` alone, because that is the one dimension
@@ -3611,23 +3618,53 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>) -> Exi
         moved_sources,
         measured,
     };
-    print!("{}", report.render(mode));
-
-    if let Err(code) = payload(
-        fetched,
-        &manifest,
-        Sides {
-            taking: &taking,
-            candidate: &resolution,
-        },
-        &overlay,
+    // Text prints the report before the payload is read, as it always did.
+    // Under `--json` nothing reaches standard output until every member is
+    // built, so an unreadable payload writes no document (HW-DR-0043).
+    if !json {
+        print!("{}", report.render(mode));
+    }
+    let payloads = match headwater_resolve::migration::at(fetched, &manifest) {
+        Ok(payloads) => payloads,
+        Err(refusals) => {
+            eprintln!(
+                "headwater: {}",
+                err("the artifact carries a migration payload this engine cannot read")
+            );
+            let at = fetched.display().to_string();
+            let errors = headwater_resolve::migration::as_errors(&at, &refusals);
+            eprint!("{}", indent(&err(&render_errors(&errors))));
+            return ExitCode::FAILURE;
+        }
+    };
+    // `declares` asks the taxonomy every `from` was written against, and
+    // `stands` the one the artifact gives this repository (#388).
+    let selection = headwater_compat::payload::select(
+        &payloads,
         &lock_version,
         &record.version,
+        &taking.census,
+        &overlay,
+        |step| {
+            let taxonomy = &taking.bound.taxonomy;
+            headwater_resolve::migration::declares(taxonomy, &step.subject, &step.from)
+        },
+        |step| headwater_compat::payload::stands(&resolution, &step.subject, &step.from),
         &moved,
-        mode,
-    ) {
-        return code;
+    );
+    if json {
+        let refusals: Vec<String> = (refusals.iter())
+            .map(|refusal| {
+                render_errors(std::slice::from_ref(refusal))
+                    .trim()
+                    .to_string()
+            })
+            .collect();
+        let document = report.document(Some(&selection), &refusals, None);
+        print!("{}", document.render_pretty());
+        return ExitCode::SUCCESS;
     }
+    print!("{}", selection.render(mode));
 
     if !refusals.is_empty() {
         println!(
@@ -3647,198 +3684,6 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>) -> Exi
     // is the ordinary case rather than an error ([distribution and federation](../../../../docs/spec/distribution-and-federation.md#between-majors-the-corpus-is-legitimately-between-valid-states)).
     // What does fail is a run that could not measure, which is above.
     ExitCode::SUCCESS
-}
-
-/// The two taxonomies the source half of a payload step is held against.
-///
-/// `taking` is what this repository committed, which is the taxonomy every
-/// `from` of the payload was written against. `candidate` is what the artifact
-/// gives this repository under its own selection and overlays. A step's source
-/// is held against both
-/// ([#388](https://github.com/headwater-ai/headwater/issues/388)), and a caller
-/// that passed one without the other would be asking half the question.
-struct Sides<'a> {
-    taking: &'a Session,
-    candidate: &'a headwater_resolve::Resolution,
-}
-
-/// What the artifact's migration payload says about the breaks measured above.
-///
-/// **It reports and it never gates.** The verb measures a version that nobody
-/// has taken yet, and the payload is the publisher's account of what the
-/// upgrade costs. A missing payload for a major upgrade is a finding a consumer
-/// acts on, and [the taxonomy model](../../../../docs/spec/taxonomy-model.md#versioning-by-measured-compatibility)
-/// makes it a hard failure of `migrate` rather than of the measurement that
-/// precedes it.
-///
-/// **A step whose source this repository does not hold is reported, not
-/// refused.** The old taxonomy a consumer holds is the base under its own
-/// overlays, and an overlay may have removed the value a step renames. What is
-/// refused, and at the other end where the publisher can act on it, is a step
-/// whose source is still declared in the taxonomy it ships. See
-/// [`headwater_resolve::migration`].
-///
-/// The error arm is a payload the artifact carries and this engine cannot read,
-/// which is the one state that says nothing about the corpus at all.
-///
-/// # When "ship a payload" is not the remedy
-///
-/// `moved.rules` is the rules the measured dimensions report, and it decides
-/// which
-/// closing sentence a reader gets. A break every rule of which is
-/// [`FACET_REQUIRED`] is a break no step of this vocabulary reaches: [distribution and federation](../../../../docs/spec/distribution-and-federation.md)
-/// names three subjects, a facet that became required is none of them, and
-/// there is no old value for a `facet_value` step to move. Telling a publisher
-/// to ship a payload for that is telling them to write a file the format
-/// cannot express, so the sentence names the route the engine does reach
-/// instead — `headwater infer --write`, which derives the pair set, and
-/// `headwater check`, which then reports it as migration-pending. Every other
-/// break keeps the sentence [the taxonomy model](../../../../docs/spec/taxonomy-model.md) makes true of it.
-///
-/// # The two taxonomies the source half is held against
-///
-/// [`Sides`] carries both, and it is one parameter because the pair is one
-/// reading.
-#[allow(clippy::too_many_arguments)]
-fn payload(
-    fetched: &Path,
-    manifest: &headwater_yaml::Mapping,
-    sides: Sides<'_>,
-    overlay: &headwater_resolve::Adopted,
-    from: &str,
-    to: &str,
-    moved: &Movement,
-    mode: headwater_cli::paint::ColorMode,
-) -> Result<(), ExitCode> {
-    let Sides { taking, candidate } = sides;
-    let payloads = match headwater_resolve::migration::at(fetched, manifest) {
-        Ok(payloads) => payloads,
-        Err(refusals) => {
-            eprintln!(
-                "headwater: {}",
-                err("the artifact carries a migration payload this engine cannot read")
-            );
-            eprint!(
-                "{}",
-                indent(&err(&render_errors(
-                    &headwater_resolve::migration::as_errors(
-                        &fetched.display().to_string(),
-                        &refusals,
-                    )
-                )))
-            );
-            return Err(ExitCode::FAILURE);
-        }
-    };
-
-    let taxonomy = &taking.bound.taxonomy;
-    let declares = |step: &headwater_resolve::migration::Step| {
-        headwater_resolve::migration::declares(taxonomy, &step.subject, &step.from)
-    };
-    // The other end of the source half. One reader, two trees: `declares` asks
-    // the taxonomy every `from` was written against, and this asks the one the
-    // artifact gives *this* repository under its own selection and overlays. A
-    // step whose source that taxonomy still declares did not happen here, and
-    // only this end holds both taxonomies and can say so (#388).
-    let stands = |step: &headwater_resolve::migration::Step| {
-        headwater_compat::payload::stands(candidate, &step.subject, &step.from)
-    };
-
-    let mut selected = 0;
-    for carried in &payloads {
-        match carried.covers(from, to) {
-            Err(why) => {
-                println!(
-                    "\n{} states a version range this engine cannot read, so nothing selected it: \
-                     {why}",
-                    headwater_cli::paint::paint(
-                        headwater_cli::paint::Role::Path,
-                        &carried.at,
-                        mode
-                    )
-                );
-            }
-            Ok(false) => {}
-            Ok(true) => {
-                selected += 1;
-                print!(
-                    "{}",
-                    headwater_compat::payload::account(
-                        carried,
-                        &taking.census,
-                        overlay,
-                        declares,
-                        stands,
-                        &moved.documents
-                    )
-                    .render(mode)
-                );
-            }
-        }
-    }
-
-    if selected == 0 && !moved.documents.is_empty() {
-        let documents = format!(
-            "{} document{}",
-            moved.documents.len(),
-            match moved.documents.len() {
-                1 => "",
-                _ => "s",
-            }
-        );
-        match unreachable_by_a_step(&moved.rules) {
-            true => println!(
-                "\nthe artifact ships no migration payload for {from} to {to}, and {documents} \
-                 stopped validating. No step can express this break: a facet that became \
-                 required is none of the three subjects distribution and federation declares, and there is no old \
-                 value for a `facet_value` step to move. `headwater infer --owner <name> \
-                 --write` records the breakage as adoption debt, and `headwater check` then \
-                 reports it as migration-pending"
-            ),
-            false => println!(
-                "\nthe artifact ships no migration payload for {from} to {to}, and {documents} \
-                 stopped validating. The taxonomy model makes a major version ship one"
-            ),
-        }
-    }
-    Ok(())
-}
-
-/// What the two dimensions a subject names measured, as the payload reader
-/// needs it.
-///
-/// Both halves fall out of the same two comparisons that decided the
-/// dimensions, which is what [`payload`] states about the denominator and holds
-/// for the rules as well: a second pass over the instances could disagree with
-/// the pass that decided the verdict.
-struct Movement {
-    /// Every document that stopped resolving to its kind or stopped
-    /// validating, which is the denominator a payload is accounted against.
-    documents: std::collections::BTreeSet<String>,
-    /// The rules whose instances stopped agreeing. Empty where a document was
-    /// reclassified, because a `classification` break is keyed by a path and
-    /// names no rule.
-    rules: std::collections::BTreeSet<String>,
-}
-
-/// The one rule a break can consist entirely of and still be unreachable by any
-/// step of the migration vocabulary.
-///
-/// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) (*The migration payload*) declares three subjects — a facet value, a
-/// kind, and an overlay address — and each one names an old thing that a step
-/// moves. A facet that became required names no old thing: the documents never
-/// carried the facet, so there is no value for a step to move and no address
-/// that changed. See [`headwater_resolve::migration::Subject`].
-const FACET_REQUIRED: &str = "facet.required.missing";
-
-/// Whether every rule that broke is one no step of the vocabulary reaches.
-///
-/// Non-empty is required, and it is the whole reason this is a function rather
-/// than an `iter().all()` at the call site: `all` answers `true` for an empty
-/// set, and a dimension that broke on nothing is not a break this sentence
-/// should describe.
-fn unreachable_by_a_step(broken: &std::collections::BTreeSet<String>) -> bool {
-    !broken.is_empty() && broken.iter().all(|rule| rule == FACET_REQUIRED)
 }
 
 /// One run of the check layer, with the cache off.

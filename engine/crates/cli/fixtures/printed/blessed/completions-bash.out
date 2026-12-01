@@ -1059,7 +1059,7 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__taxonomy__subcmd__diff)
-            opts="-V -h --to --now --root --version --wide --no-color --no-banner --help"
+            opts="-V -h --to --now --json --root --version --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

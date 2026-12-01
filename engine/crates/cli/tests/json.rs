@@ -183,6 +183,50 @@ fn both_spellings() -> Vec<(&'static str, Vec<String>)> {
     ]
 }
 
+/// `taxonomy diff --json`, over a root of one document and an artifact of the
+/// package that root takes.
+///
+/// Not over this repository. `diff` runs the check layer twice over the whole
+/// corpus, which measured 78.7 s for one debug run here on 2026-12-01, and
+/// `documents()` is read by three cases. The small root is the one
+/// `tests/diff.rs` runs over, and each call takes a root of its own, because
+/// the three cases run at once.
+fn diff_document() -> Ran {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = common::Root::new(&format!(
+        "json-diff-{}",
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
+    let artifact = root.at.join("released");
+    let artifact = artifact.to_str().expect("a path");
+    let published = root.run(&["taxonomy", "publish", "--out", artifact]);
+    assert_eq!(
+        published.code,
+        Some(0),
+        "the artifact publishes: {published:?}"
+    );
+    let output = root
+        .command()
+        .args([
+            "taxonomy",
+            "diff",
+            artifact,
+            "--json",
+            "--now",
+            "2026-08-01",
+        ])
+        .arg("--root")
+        .arg(&root.at)
+        .output()
+        .expect("the binary runs");
+    Ran {
+        code: output.status.code(),
+        out: output.stdout,
+        err: output.stderr,
+    }
+}
+
 /// Every JSON document this binary writes, named.
 fn documents() -> Vec<(&'static str, Ran)> {
     let returned = sweep_return();
@@ -217,6 +261,7 @@ fn documents() -> Vec<(&'static str, Ran)> {
                 out.to_str().expect("a path"),
             ]),
         ),
+        ("taxonomy diff --json", diff_document()),
         ("route --json, offered", ran(&["route", "--json", ANSWERED])),
         (
             "route --json, silent",
@@ -377,6 +422,14 @@ fn refusals() -> Vec<(&'static str, Vec<&'static str>)> {
                 "--from",
                 "taxonomy-source/headwater-standard",
             ],
+        ),
+        (
+            "taxonomy diff --json, no artifact",
+            vec!["taxonomy", "diff", "--json"],
+        ),
+        (
+            "taxonomy diff --json, no such artifact",
+            vec!["taxonomy", "diff", "no-such-artifact", "--json"],
         ),
         (
             "check --json --format json",
@@ -926,7 +979,7 @@ fn no_control_character_from_a_document_reaches_check_output() {
 /// nothing could only be pinned by the version of the tool that wrote it — and
 /// two engines that write one shape should not make a reader re-read it.
 ///
-/// **This runs over all ten entries of `documents()`, which is what
+/// **This runs over every entry of `documents()`, which is what
 /// [#343](https://github.com/headwater-ai/headwater/issues/343) closed.** The
 /// case shipped with #321 naming four of those ten. It left out the four
 /// emitters that predate that change — `check`, `sweep report`, `export` and
@@ -940,7 +993,7 @@ fn no_control_character_from_a_document_reaches_check_output() {
 /// because dropping the earlier key is a member removed and a major bump under
 /// the rule that constant's own doc comment states.
 ///
-/// Eleven entries, nine command lines: `route` and `conformance` each write two
+/// Twelve entries, ten command lines: `route` and `conformance` each write two
 /// documents here.
 #[test]
 fn every_document_this_binary_writes_names_its_own_shape() {
