@@ -306,6 +306,39 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
     // One comment line whatever a heading or a key holds: a line break in
     // the evidence would end the comment and start a line that is not YAML.
     .replace(|c: char| c.is_control(), " ")];
+    // The fragment declares no identifier scheme, because a scheme names no
+    // document: only an `id` value does, and the engine allocates none. So a
+    // document fails `identifier.unusable` once the fragment resolves where
+    // it writes no `id`, or writes one that is a sequence or a mapping, which
+    // the index reads as no identifier either (`headwater_graph::index`). The
+    // block says so before the adopter meets it.
+    let unnamed = documents
+        .iter()
+        .filter(|document| {
+            document
+                .facets
+                .get(RESERVED[0])
+                .and_then(|entry| entry.value.as_scalar())
+                .is_none()
+        })
+        .count();
+    if unnamed > 0 {
+        lines.push(
+            format!(
+                "  # {unnamed} of the {} documents {} no `{id}` that is one value, and \
+                 `identifier.unusable` reports each one until it writes one. After `headwater \
+                 taxonomy resolve`, `headwater infer --write --owner <name>` records them as \
+                 adoption debt.",
+                documents.len(),
+                match unnamed {
+                    1 => "writes",
+                    _ => "write",
+                },
+                id = RESERVED[0],
+            )
+            .replace(|c: char| c.is_control(), " "),
+        );
+    }
     for key in require.iter().chain(optional.iter()) {
         if facets.insert((*key).clone()) {
             lines.push(format!("  facets.{key}: {{volatility: mutable}}"));
@@ -387,7 +420,9 @@ pub fn report(proposal: &Proposal) -> Vec<String> {
         false => {
             lines.push(format!(
                 "  this fragment proposes a shelf and a kind for {} of them. Put it under the `add:` \
-                 key of .headwater/overlay.yml, then run `headwater taxonomy resolve`",
+                 key of .headwater/overlay.yml, then run `headwater taxonomy resolve` and run \
+                 `headwater infer --write --owner <name>` again, which records what the fragment \
+                 leaves to do as adoption debt",
                 proposal.covered
             ));
             lines.extend(proposal.fragment.iter().cloned());
