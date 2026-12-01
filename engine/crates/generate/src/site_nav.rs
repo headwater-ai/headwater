@@ -300,6 +300,7 @@ pub(crate) fn emit(
         path: declaration.output.clone(),
         kind: Kind::SiteNav,
         committed: true,
+        declared: Some(declaration.output.clone()),
     });
 }
 

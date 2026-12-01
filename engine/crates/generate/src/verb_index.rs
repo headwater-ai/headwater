@@ -163,6 +163,7 @@ pub(crate) fn emit(
         path,
         kind: Kind::VerbIndex,
         committed: true,
+        declared: Some(declaration.output.clone()),
     });
 }
 

@@ -16,8 +16,9 @@ census
 
   docs/answers/plain.md
     untyped: no front matter, so nobody has typed this file. It sits on the
-      `answers` shelf, which types every file `answer`. Run `headwater new
-      answer --title "<title>"` instead
+      `answers` shelf, which types every file `answer`. Type it in place: open
+      it with a `---` block that gives `status`, `summary` and `title`.
+      `headwater new answer` writes a new file and never overwrites this one
 
 graph
   0 nodes, 0 declared edge halves
@@ -68,4 +69,5 @@ checks
         1 instances of relation.scope.ungoverned
   suppressions
     0 findings hidden by 0 directives
+    `headwater help check` shows the directive that hides a finding
   0 findings

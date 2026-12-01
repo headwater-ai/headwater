@@ -1,6 +1,6 @@
 projections
   graph_export exports/control.json
-    a file is there and it carries no generated-file marker, so this engine will not overwrite it
+    a file is there and it carries no generated-file marker, so this engine will not overwrite it. The `graph_export` declaration with output `exports/control.json` owns this path: change that `output`, or move the authored file
   graph_export exports/filtered.json
     not written, because the run refused before it wrote this file
   site_nav .headwater/nav.yml

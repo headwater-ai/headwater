@@ -441,6 +441,13 @@ impl Inventory {
             self.hidden(),
             self.of(State::Applied).count()
         );
+        // At zero, a reader who meets a finding to keep has no way to learn
+        // the form of a directive from this report, so it names where the
+        // form is shown (#1984). A count above zero says that the reader
+        // already writes them, and the line stays out.
+        if self.of(State::Applied).count() == 0 {
+            out.push_str("  `headwater help check` shows the directive that hides a finding\n");
+        }
         for (reason, count) in self.by_reason() {
             let _ = writeln!(out, "  {count:5} {}", reason.name());
         }

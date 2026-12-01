@@ -984,7 +984,7 @@ fn this_repository_generates_its_one_hundred_and_forty_six_artifacts_and_account
     assert!(
         held.wrote
             .iter()
-            .all(|wrote| wrote.verdict != Verdict::Occupied),
+            .all(|wrote| !matches!(wrote.verdict, Verdict::Occupied { .. })),
         "a declared output path is held by an authored document"
     );
 }
@@ -1197,10 +1197,8 @@ fn the_descriptor_path_obeys_the_marker_rule() {
         "the engine destroyed a hand-written descriptor"
     );
     assert!(
-        refused
-            .wrote
-            .iter()
-            .any(|w| w.path == descriptor::PATH && w.verdict == Verdict::Occupied),
+        refused.wrote.iter().any(|w| w.path == descriptor::PATH
+            && matches!(w.verdict, Verdict::Occupied { declared: None, .. })),
         "a hand-written descriptor was not reported as occupied"
     );
 }
