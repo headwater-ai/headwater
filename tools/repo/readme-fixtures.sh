@@ -2920,6 +2920,20 @@ if [ -f "$release_wf" ]; then
             "$(release_gate_judge "$scratch/release/smoke-split.yml")"
     fi
 
+    # #1601. `--version` shows that a binary starts, and not that it can read
+    # a lock, walk a tree and run the rules. A smoke job whose archive never
+    # reads a corpus lets an archive that cannot read one ship.
+    sed '/^  smoke-macos:/,/^  [A-Za-z]/{/\.\/headwater check/d;}' \
+        "$release_wf" >"$scratch/release/no-check.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-check.yml"; then
+        fail "  a smoke job that runs no \`headwater check\` over a corpus is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  a smoke job that runs no \`headwater check\` over a corpus is refused" \
+            "smoke-macos runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+            "$(release_gate_judge "$scratch/release/no-check.yml")"
+    fi
+
     # #764. The release attaches a Debian package, so a workflow that attaches
     # it with no smoke job that installs it is refused.
     sed 's/^  smoke-apt:/  check-apt:/' "$release_wf" >"$scratch/release/no-apt.yml"

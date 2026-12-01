@@ -236,6 +236,24 @@ jobs:
               "$printed"*) echo "$TAG carries $printed, statically linked, on $(grep PRETTY_NAME /etc/os-release)" ;;
               *) echo "::error::the tag names ${TAG#v} and the binary prints $printed" && exit 1 ;;
           esac
+      - name: The fixture corpus of the tag's own tree
+        # The binary and the corpus come from one commit. This container has
+        # no `git`, so the action downloads the tag's tree through the API in
+        # place of a sparse clone. The corpus is under `corpus/` either way.
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          path: corpus
+          sparse-checkout: engine/crates/cli/fixtures/printed/trees/base
+          sparse-checkout-cone-mode: false
+      - name: The archive reads a corpus on this host
+        # `--version` shows that the binary starts, and not that it can read a
+        # lock, walk a tree and run the rules. A non-zero exit stops the
+        # release, and the check is advisory because the point is the platform
+        # and not the findings of the fixture.
+        run: |
+          set -eo pipefail
+          ./headwater check --root corpus/engine/crates/cli/fixtures/printed/trees/base
 
   smoke-macos:
     name: The macOS archive runs on a host that did not build it
@@ -271,6 +289,19 @@ jobs:
               "$printed"*) echo "$TAG carries $printed on $(sw_vers -productVersion) $(uname -m)" ;;
               *) echo "::error::the tag names ${TAG#v} and the binary prints $printed" && exit 1 ;;
           esac
+      - name: The fixture corpus of the tag's own tree
+        # The binary and the corpus come from one commit.
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          path: corpus
+          sparse-checkout: engine/crates/cli/fixtures/printed/trees/base
+          sparse-checkout-cone-mode: false
+      - name: The archive reads a corpus on this host
+        # What `smoke-linux` says of this step holds here too.
+        run: |
+          set -eo pipefail
+          env -i PATH=/usr/bin:/bin ./headwater check --root corpus/engine/crates/cli/fixtures/printed/trees/base
 
   package-deb:
     name: The Debian package, from the static Linux archive
