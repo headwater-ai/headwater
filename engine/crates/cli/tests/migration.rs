@@ -2340,3 +2340,201 @@ fn the_shipped_four_to_five_payload_migrates_to_the_five_line_alone() {
         "the vendored copy states the source's ranges"
     );
 }
+
+/// One parsed JSON document of a run.
+fn document_of(ran: &Ran) -> headwater_yaml::Value {
+    headwater_yaml::load(&ran.out)
+        .unwrap_or_else(|errors| panic!("one JSON document: {errors:?}\n{ran:?}"))
+        .value
+}
+
+/// One member of a JSON object, which every case below reads with.
+fn member(value: &headwater_yaml::Value, key: &str) -> headwater_yaml::Value {
+    value
+        .as_map()
+        .and_then(|map| map.get(key))
+        .unwrap_or_else(|| panic!("`{key}` is a member: {value:?}"))
+        .value
+        .clone()
+}
+
+/// One JSON scalar as the text it holds.
+fn word(value: &headwater_yaml::Value) -> String {
+    headwater_yaml::core_schema::as_str(value.as_scalar().expect("a scalar")).to_string()
+}
+
+/// A JSON list of scalars as the texts they hold.
+fn words(value: &headwater_yaml::Value) -> Vec<String> {
+    (value.as_seq().expect("a list").iter())
+        .map(|item| word(&item.value))
+        .collect()
+}
+
+/// The JSON form of `taxonomy migrate` states the plan the report states.
+///
+/// The issue exists for this case: a bot that reads the document and plans or
+/// records a different migration from the one a person reading the report
+/// sees. So every member below is held to a line the text run prints, over one
+/// fixture with one mechanical step and two judgment steps, and then the
+/// `--apply` run is held to the paths the text `--apply` run lists.
+#[test]
+fn the_json_form_states_the_plan_the_report_states() {
+    let root = Root::new("json-states-the-plan");
+    assert_eq!(root.publish("1.0.0").code, Some(0));
+    root.candidate(Some(&payload()));
+    assert_eq!(root.publish("2.0.0").code, Some(0));
+    let documents = [
+        "docs/decisions/0001-the-live-document.md",
+        "docs/decisions/0002-the-second-live-document.md",
+        "docs/decisions/0003-the-document-still-being-written.md",
+    ];
+    let before: Vec<String> = documents.iter().map(|path| root.read(path)).collect();
+
+    let text = root.migrate("2.0.0", &[]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    let json = root.migrate("2.0.0", &["--json"]);
+    assert_eq!(json.code, Some(0), "{json:?}");
+    let document = document_of(&json);
+
+    assert_eq!(word(&member(&document, "version")), "1.0");
+    assert_eq!(word(&member(&document, "from")), "1.0.0");
+    assert_eq!(word(&member(&document, "to")), "2.0.0");
+    assert_eq!(word(&member(&document, "applied")), "false");
+    let payload_at = word(&member(&document, "payload"));
+    assert!(
+        text.out.contains(&format!("payload  {payload_at}")),
+        "the report names the same payload: {text:?}"
+    );
+    assert!(
+        words(&member(&document, "standing")).is_empty(),
+        "no step stands, and the report says none: {json:?}"
+    );
+
+    let mechanical = member(&document, "mechanical");
+    let mechanical = mechanical.as_seq().expect("`mechanical` is a list");
+    assert_eq!(mechanical.len(), 1, "{json:?}");
+    let step = &mechanical[0].value;
+    let line = format!(
+        "{}  becomes `{}`",
+        word(&member(step, "at")),
+        word(&member(step, "to"))
+    );
+    assert!(
+        text.out.contains(&line),
+        "the report states `{line}`: {text:?}"
+    );
+    assert_eq!(word(&member(step, "stands")), "false");
+    let sites = member(step, "sites");
+    let sites = sites.as_seq().expect("`sites` is a list");
+    assert_eq!(sites.len(), 1, "{json:?}");
+    let site = &sites[0].value;
+    assert_eq!(word(&member(site, "kind")), "front");
+    assert_eq!(word(&member(site, "path")), documents[2]);
+    assert_eq!(word(&member(site, "key")), "status");
+    assert!(
+        text.out.contains(&format!("{}  `status`", documents[2])),
+        "the report names the same site: {text:?}"
+    );
+
+    let tasks = member(&document, "tasks");
+    let tasks = tasks.as_seq().expect("`tasks` is a list");
+    assert_eq!(tasks.len(), 2, "{json:?}");
+    assert!(text.out.contains("2 tasks for an author"), "{text:?}");
+    for task in tasks {
+        let at = word(&member(&task.value, "at"));
+        let sentence = word(&member(&task.value, "sentence"));
+        let said = word(&member(&task.value, "task"));
+        assert!(
+            text.out.contains(&format!("{at}  {sentence}")),
+            "the report states the step `{at}`: {text:?}"
+        );
+        assert!(
+            text.out.contains(&format!("task  {said}")),
+            "the report states the task `{said}`: {text:?}"
+        );
+    }
+    assert!(
+        tasks.iter().any(|task| word(&member(&task.value, "task"))
+            .contains("Say whether the argument this document makes is closed")),
+        "{json:?}"
+    );
+
+    let would = member(&document, "would_write");
+    assert_eq!(word(&member(&would, "values")), "1");
+    assert_eq!(word(&member(&would, "files")), "2");
+    assert!(
+        text.out.contains("1 value in 2 files would be written"),
+        "{text:?}"
+    );
+    assert_eq!(word(&member(&document, "written")), "null");
+    for (path, was) in documents.iter().zip(&before) {
+        assert_eq!(&root.read(path), was, "a dry run wrote {path}");
+    }
+
+    // The same `--apply`, once as text over a twin and once as JSON here.
+    let twin = Root::new("json-states-the-plan-text");
+    assert_eq!(twin.publish("1.0.0").code, Some(0));
+    twin.candidate(Some(&payload()));
+    assert_eq!(twin.publish("2.0.0").code, Some(0));
+    let text = twin.migrate("2.0.0", &["--apply"]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    let listed: Vec<String> = (text.out.lines())
+        .skip_while(|line| !line.trim_start().starts_with("wrote "))
+        .skip(1)
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect();
+
+    let applied = root.migrate("2.0.0", &["--apply", "--json"]);
+    assert_eq!(applied.code, Some(0), "{applied:?}");
+    let document = document_of(&applied);
+    assert_eq!(word(&member(&document, "applied")), "true");
+    let written = member(&document, "written");
+    assert_eq!(word(&member(&written, "values")), "1");
+    let files = words(&member(&written, "files"));
+    assert_eq!(files, listed, "the text run lists the same files: {text:?}");
+    assert!(files.contains(&documents[2].to_string()), "{applied:?}");
+    assert!(
+        files.contains(&".headwater/taxonomy.lock".to_string()),
+        "{applied:?}"
+    );
+    assert!(
+        root.read(documents[2]).contains("status: outline"),
+        "the mechanical step wrote its one target"
+    );
+}
+
+/// A refused `--apply` under `--json` writes no document (HW-DR-0043).
+///
+/// The text run prints the whole plan and then refuses, and a document written
+/// before that refusal would be a plan for a migration that did not happen.
+#[test]
+fn a_refused_apply_under_json_writes_no_document() {
+    let root = Root::new("bundle-source-stands-apply-json");
+    let path = root.register();
+    assert_eq!(root.publish("1.0.0").code, Some(0));
+    root.candidate_of(&[], Some(&register_payload("specification")));
+    assert_eq!(root.publish("2.0.0").code, Some(0));
+    let before = root.read(path);
+
+    let ran = root.migrate("2.0.0", &["--apply", "--json"]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(ran.out.is_empty(), "a refusal writes no document: {ran:?}");
+    assert!(
+        ran.err.contains("would rewrite"),
+        "the refusal says what it stopped: {ran:?}"
+    );
+    assert_eq!(root.read(path), before, "no byte of the document moved");
+    assert!(
+        !root.read(".headwater/taxonomy.lock").contains("adoption:"),
+        "a refused run records no migration: {ran:?}"
+    );
+
+    // The dry run of the same tree writes the document, and `standing` is what
+    // a bot reads to know that `--apply` will refuse.
+    let dry = root.migrate("2.0.0", &["--json"]);
+    assert_eq!(dry.code, Some(0), "{dry:?}");
+    let standing = words(&member(&document_of(&dry), "standing"));
+    assert_eq!(standing.len(), 1, "{dry:?}");
+    assert!(standing[0].contains("decision_register"), "{dry:?}");
+}
