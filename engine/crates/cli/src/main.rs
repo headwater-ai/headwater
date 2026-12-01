@@ -648,6 +648,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                 to,
                 apply,
                 now,
+                json,
             }) => match path {
                 None => fail(
                     "`taxonomy migrate` takes the path of a published artifact somebody already \
@@ -655,7 +656,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                      and `--to <version>` states which version that directory is expected to be. \
                      Without `--apply` it reports what it would write and writes nothing",
                 ),
-                Some(path) => migrate(root, Path::new(&path), to.as_deref(), now, apply),
+                Some(path) => migrate(root, Path::new(&path), to.as_deref(), now, apply, json),
             },
             Some(TaxonomyWord::Graph { view, legend }) => taxonomy_graph(root, view, legend),
             Some(TaxonomyWord::Kinds { json }) => taxonomy_kinds(root, json),
@@ -2774,6 +2775,14 @@ fn artifact(
 /// in which one is. That is the whole guard, and it is worth more than a check
 /// that a task list is non-empty.
 ///
+/// # One plan, two renderings
+///
+/// [`headwater_compat::migrate::Plan`] holds what the run would write and what
+/// it leaves to an author. The report and the `--json` document are both
+/// written from it, and the writer's moves are built from its sites. Under
+/// `--json` every refusal below is decided before the first byte reaches
+/// standard output, so a run that refuses writes no document (HW-DR-0043).
+///
 /// # `--apply` writes `adoption.from` and `adoption.to`, and that is a decision
 ///
 /// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#between-majors-the-corpus-is-legitimately-between-valid-states)
@@ -2808,6 +2817,7 @@ fn migrate(
     to: Option<&str>,
     now: Option<Date>,
     applying: bool,
+    json: bool,
 ) -> ExitCode {
     let mode = headwater_cli::paint::stdout_color();
     let Some(_ctx) = now.map(Context::at).or_else(Context::from_system_clock) else {
@@ -2967,219 +2977,58 @@ fn migrate(
         }
     };
 
-    println!(
-        "\n{}  {}, from {from} to {to}\n  payload  {}\n",
-        headwater_cli::paint::paint(headwater_cli::paint::Role::Heading, "migration", mode),
-        record.package,
-        headwater_cli::paint::paint(headwater_cli::paint::Role::Path, &payload.at, mode)
-    );
-
-    // Which steps of this payload did not happen for this repository.
-    //
-    // The source half of a step is held against two taxonomies. `taking` is the
-    // one every `from` was written against, and a step whose `from` it never
-    // declared is vacuous here. The candidate under this repository's own
-    // selection and overlays is the other one, and a step whose `from` that
-    // still declares is a step the publisher may ship and this consumer must not
-    // apply: `taxonomy publish` holds the source half against the base alone,
-    // where a value only a bundle declares is invisible (#194). Applying it
-    // rewrites documents into a name the taxonomy they resolve against has not
-    // moved off (#388). See `headwater_compat::payload`, which states the same
-    // condition for the report `taxonomy diff` prints.
+    // The candidate under this repository's own selection and overlays, which
+    // is the second taxonomy a step's source is held against.
+    // `headwater_compat::migrate::Plan::build` states why there are two.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
         .and_then(|sources| headwater_resolve::resolve(&sources));
-    let standing: Vec<String> = match &candidate {
-        Ok(candidate) => payload
-            .steps
-            .iter()
-            .filter(|step| {
-                headwater_resolve::migration::declares(
-                    &taking.bound.taxonomy,
-                    &step.subject,
-                    &step.from,
-                ) && headwater_compat::payload::stands(candidate, &step.subject, &step.from)
-            })
-            .map(|step| step.at())
-            .collect(),
-        // Stated rather than assumed away. A run that could not resolve the
-        // candidate could not ask the question, and silence here would read as
-        // an answer of none. `taxonomy diff` is the verb that measures an
-        // unresolvable candidate, so the line sends a reader there.
-        Err(_) => {
-            println!(
-                "  the candidate did not resolve under this repository's overlays, so this run \
-                 could not tell whether any step of this payload names a value this repository \
-                 would still declare. `headwater taxonomy diff` measures that\n"
-            );
-            Vec::new()
-        }
+    let plan = match headwater_compat::migrate::Plan::build(
+        &record.package,
+        &from,
+        &to,
+        payload,
+        &taking.bound.taxonomy,
+        &taking.census,
+        &overlay,
+        candidate.as_ref().ok(),
+        consumer.digest.as_deref(),
+    ) {
+        Ok(plan) => plan,
+        Err(why) => return refuse(&why),
     };
+    // The report prints before the run composes, as it always has. The
+    // document waits until every refusal below is decided, because a refusal
+    // is never a document (HW-DR-0043) and a plan followed by one is not either.
+    if !json {
+        print!("{}", plan.render(mode));
+    }
+    let standing = plan.standing();
 
-    // --- the half the engine writes ---------------------------------------
+    // The writer's moves, from the sites the plan names and from nothing else.
     let mut moves: Vec<headwater_scaffold::migrate::Move> = Vec::new();
     let mut readdressed: Vec<headwater_scaffold::overlay::Move> = Vec::new();
-    let mut placed: Vec<String> = Vec::new();
-    let mut mechanical = 0;
-    for step in &payload.steps {
-        let headwater_resolve::migration::Application::Mechanical { to } = &step.apply else {
-            continue;
-        };
-        mechanical += 1;
-        println!("  {}  becomes `{to}`", step.at());
-        // Ahead of `sites`, and the sites are never read. A step that did not
-        // happen here has documents under it, and listing them under a step this
-        // run refuses would read as a plan to write them.
-        if standing.contains(&step.at()) {
-            println!("    {}\n", headwater_compat::payload::STANDS);
-            continue;
-        }
-        let sites = headwater_compat::migrate::sites(step, &taking.census, &overlay);
-        match sites.is_empty() {
-            true => println!("    {}", step.subject.reached_nothing()),
-            false => {
-                for site in &sites {
-                    match site {
-                        headwater_compat::migrate::Site::Front { path, key } => {
-                            println!(
-                                "    {}  `{key}`",
-                                headwater_cli::paint::paint(
-                                    headwater_cli::paint::Role::Path,
-                                    path,
-                                    mode
-                                )
-                            );
-                            moves.push(headwater_scaffold::migrate::Move {
-                                path: path.clone(),
-                                key: key.clone(),
-                                from: step.from.clone(),
-                                to: to.clone(),
-                            });
-                        }
-                        headwater_compat::migrate::Site::Placement { .. } => {
-                            let why = site.why().expect("a placement site states one");
-                            println!("    {why}");
-                            placed.push(why);
-                        }
-                        headwater_compat::migrate::Site::Overlay {
-                            path,
-                            at,
-                            address,
-                            span,
-                        } => {
-                            // The step's `from` is a prefix of this address, or
-                            // `sites` would not have named the entry. The
-                            // refusal is here anyway, because the alternative to
-                            // an answer is a rewrite of somebody's overlay into
-                            // a path nobody wrote. That argument may make this
-                            // branch unreachable, and no case drives it for
-                            // that reason.
-                            //
-                            // `refuse` and not `defect` (#455): somebody
-                            // authored the overlay entry this reads, and
-                            // `defect` is for a value this run's own code
-                            // built. Nothing on the command line reaches
-                            // `.headwater/overlay.yml`.
-                            let Some(moved) =
-                                headwater_resolve::migration::readdressed(address, &step.from, to)
-                            else {
-                                return refuse(&format!(
-                                    "{at} in {path} is not addressed under `{}`, so this run \
-                                     cannot say what it becomes",
-                                    step.from
-                                ));
-                            };
-                            println!("    {path}  {at}  becomes `{moved}`");
-                            readdressed.push(headwater_scaffold::overlay::Move {
-                                at: at.clone(),
-                                address: address.clone(),
-                                to: moved,
-                                span: *span,
-                            });
-                        }
-                    }
+    for step in &plan.mechanical {
+        for target in &step.sites {
+            match &target.site {
+                headwater_compat::migrate::Site::Front { path, key } => {
+                    moves.push(headwater_scaffold::migrate::Move {
+                        path: path.clone(),
+                        key: key.clone(),
+                        from: step.from.clone(),
+                        to: step.to.clone(),
+                    })
                 }
+                headwater_compat::migrate::Site::Overlay {
+                    at, address, span, ..
+                } => readdressed.push(headwater_scaffold::overlay::Move {
+                    at: at.clone(),
+                    address: address.clone(),
+                    to: target.becomes.clone().unwrap_or_default(),
+                    span: *span,
+                }),
+                headwater_compat::migrate::Site::Placement { .. } => {}
             }
         }
-        println!();
-    }
-    if mechanical == 0 {
-        println!("  no step of this payload applies mechanically\n");
-    }
-
-    // --- the half an author settles ---------------------------------------
-    let judgment: Vec<&headwater_resolve::migration::Step> = payload
-        .steps
-        .iter()
-        .filter(|step| !step.apply.mechanical())
-        .collect();
-    println!(
-        "  {} task{} for an author, and no run writes any of them",
-        judgment.len(),
-        match judgment.len() {
-            1 => "",
-            _ => "s",
-        }
-    );
-    for step in &judgment {
-        println!("\n    {}  {}", step.at(), step.apply.sentence());
-        println!(
-            "      task  {}",
-            step.apply.task().expect("a judgment step carries one")
-        );
-        if standing.contains(&step.at()) {
-            println!("      {}", headwater_compat::payload::STANDS);
-            continue;
-        }
-        let sites = headwater_compat::migrate::sites(step, &taking.census, &overlay);
-        match sites.is_empty() {
-            true => println!("      {}", step.subject.reached_nothing()),
-            false => {
-                for site in &sites {
-                    println!("      {}", site.key());
-                }
-            }
-        }
-    }
-    println!();
-
-    // --- what the lock records, and what it still does not ----------------
-    match &consumer.digest {
-        Some(digest) => println!(
-            "  the lock records this migration on `--apply`: `adoption.from` becomes \
-             {{version: {from}, digest: {digest}}} and `adoption.to` becomes {to} \
-             (HW-DR-0046). The open task set, if any, is carried through unchanged"
-        ),
-        // The remedy named hand authorship alone from #516 until #1063. Until
-        // then `vendor --expect` installed the artifact and left the
-        // declaration byte-identical, so the next `vendor` refused with
-        // "nothing pins this artifact". It now records the digest it verified
-        // where none is declared, so the remedy names it beside the hand edit.
-        // `apply_with_no_pinned_digest_writes_no_migration_state` performs
-        // every clause of what stands here now.
-        None => println!(
-            "  `.headwater/taxonomy.yml` pins no digest, so this run cannot write a verifiable \
-             `adoption.from` (HW-DR-0046). Take the digest the publisher states and write it as \
-             `taxonomy.digest` in `.headwater/taxonomy.yml`, by hand or with `headwater taxonomy \
-             vendor <dir-or-location> --expect <digest>`, and a later run of this verb records \
-             the migration. Every other file below is still \
-             written on `--apply`"
-        ),
-    }
-
-    if !placed.is_empty() {
-        println!(
-            "\n  {} document{} take{} a kind this payload renames from a homogeneous shelf, so no \
-             byte of the document holds it and the remedy is a file move",
-            placed.len(),
-            match placed.len() {
-                1 => "",
-                _ => "s",
-            },
-            match placed.len() {
-                1 => "s",
-                _ => "",
-            }
-        );
     }
 
     // The whole run and never the one step. A payload half of which does not
@@ -3249,6 +3098,11 @@ fn migrate(
     // Counted here, ahead of the branch that builds it, so the preview below
     // and the write further down agree on how many files are in play.
     let files = written.files.len() + usize::from(consumer.digest.is_some());
+    let would = (written.replaced, files);
+    if !applying && json {
+        print!("{}", plan.document(would, None).render_pretty());
+        return ExitCode::SUCCESS;
+    }
     if !applying {
         println!(
             "\n  {} value{} in {} file{} would be written. Nothing was: pass `--apply`",
@@ -3324,6 +3178,14 @@ fn migrate(
         }
     };
     match reserved.commit() {
+        Ok(paths) if json => {
+            print!(
+                "{}",
+                plan.document(would, Some((replaced, &paths)))
+                    .render_pretty()
+            );
+            ExitCode::SUCCESS
+        }
         Ok(paths) => {
             println!(
                 "\n  wrote {replaced} value{} in {} file{}",
