@@ -572,6 +572,12 @@ fn a_withheld_identifier_binds_withheld_and_a_typo_stays_unresolved() {
         unresolved[0].contains("not one of the identifiers it withheld"),
         "the reason says the typo is not withheld: {unresolved:?}"
     );
+    // The profile is the name a reader asks for access by, so the reason
+    // names it (Y5 of #1469).
+    assert!(
+        unresolved[0].contains("under the profile `partner`"),
+        "the reason names the profile that withheld: {unresolved:?}"
+    );
     assert!(
         !ran.out.contains(WITHHELD),
         "a finding named the withheld identifier: {ran:?}"
@@ -687,6 +693,150 @@ fn a_counted_export_older_than_the_identifier_list_leaves_a_miss_unresolved_and_
         unresolved[0].contains("SVC-2") && unresolved[0].contains("predates"),
         "the reason says the export predates the identifier list: {unresolved:?}"
     );
+}
+
+/// Pin A to the export text given: write it, and move A's digest pin to its
+/// bytes so that the export reads rather than failing its pin.
+fn pin_a(root: &Root, text: &str) {
+    let pinned = std::fs::read_to_string(root.at.join(".headwater/taxonomy.yml"))
+        .expect("the declaration reads");
+    let before = root.digest(EXPORT_A);
+    root.write(EXPORT_A, text);
+    root.write(
+        ".headwater/taxonomy.yml",
+        &pinned.replace(&before, &root.digest(EXPORT_A)),
+    );
+}
+
+/// [`export`], filtered under the `counted` grain with one tombstone with no
+/// `identifiers` list, at the `export_version` given.
+fn counted_at(version: &str) -> String {
+    let text = export("gold")
+        .replace(
+            "\"filtered\":false}",
+            "\"filtered\":true,\"tombstone\":\"counted\"},\
+             \"tombstones\":[{\"rule\":\"full.exclude.status\",\"documents\":1}]",
+        )
+        .replace(
+            "\"export_version\":\"0.4.0\"",
+            &format!("\"export_version\":\"{version}\""),
+        );
+    assert!(text.contains("\"tombstones\""), "{text}");
+    assert!(
+        text.contains(&format!("\"export_version\":\"{version}\"")),
+        "{text}"
+    );
+    text
+}
+
+/// The decisive case of #1469. [The export interface](../../../../docs/interfaces/headwater-export.md)
+/// says that a reader that meets a major above the one it understands stops
+/// with a message. A `2.0` export is not read as a `1.3` one: the pin is a
+/// finding that names it and both majors, and no anchor binds through it.
+/// Before #1469 the resolver read `2.0` as a version that lists the withheld
+/// identifiers, and the anchor into A bound.
+#[test]
+fn a_counted_export_at_a_higher_major_is_an_unread_pin_and_binds_nothing() {
+    let root = Root::new("major");
+    pin_a(&root, &counted_at("2.0"));
+    let ran = root.run(&["check", "--strict"]);
+    assert_ne!(ran.code, Some(0), "the strict gate fails: {ran:?}");
+    let pins: Vec<String> = Root::errors_on(&ran, ".headwater/taxonomy.yml")
+        .into_iter()
+        .filter(|block| block.contains(PIN_RULE))
+        .collect();
+    assert_eq!(pins.len(), 1, "one finding, for A alone: {ran:?}");
+    assert!(
+        pins[0].contains(&format!(
+            "`harvests.repo-a` pins an export at `{EXPORT_A}` that binds nothing"
+        )),
+        "the finding names the pin and where it is: {}",
+        pins[0]
+    );
+    assert!(
+        pins[0].contains("did not read")
+            && pins[0].contains("major 2")
+            && pins[0].contains("major 1"),
+        "the reason names the major the export states and the one this engine reads: {}",
+        pins[0]
+    );
+    let unresolved = unresolved(&ran);
+    assert_eq!(unresolved.len(), 1, "{unresolved:?}\n{ran:?}");
+    assert!(
+        unresolved[0].contains("SVC-1") && unresolved[0].contains("major 2"),
+        "the anchor into A is unresolved because A did not read: {unresolved:?}"
+    );
+    assert!(
+        !unresolved[0].contains("not one of the identifiers it withheld"),
+        "{unresolved:?}"
+    );
+
+    // The rule is about the export's shape and not its filter, so an export
+    // that is not filtered stops at a higher major too.
+    pin_a(
+        &root,
+        &export("gold").replace("\"export_version\":\"0.4.0\"", "\"export_version\":\"2.0\""),
+    );
+    let ran = root.run(&["check", "--strict"]);
+    let plain = self::unresolved(&ran);
+    assert_eq!(plain.len(), 1, "{plain:?}\n{ran:?}");
+    assert!(
+        plain[0].contains("SVC-1") && plain[0].contains("major 2"),
+        "an unfiltered export at a higher major is not read either: {plain:?}"
+    );
+
+    // The major alone decides: a nonzero minor and a third part change
+    // nothing, so `2.1` and `3.4.0` stop as `2.0` does.
+    for (version, major) in [("2.1", "major 2"), ("3.4.0", "major 3")] {
+        pin_a(&root, &counted_at(version));
+        let ran = root.run(&["check", "--strict"]);
+        assert_ne!(ran.code, Some(0), "{version}: {ran:?}");
+        let later = self::unresolved(&ran);
+        assert_eq!(later.len(), 1, "{version}: {later:?}\n{ran:?}");
+        assert!(
+            later[0].contains("SVC-1")
+                && later[0].contains(major)
+                && later[0].contains(&format!("`{version}`")),
+            "{version} is not read and the reason names its major: {later:?}"
+        );
+    }
+}
+
+/// An export at major 0 lists no withheld identifiers either. `0.4` has a
+/// minor above 3, so a version test that drops the major reads it as a version
+/// that lists them, and the reason turns into "not one of the identifiers it
+/// withheld" (Y4 of #1469).
+#[test]
+fn a_counted_export_at_major_zero_predates_the_identifier_list() {
+    let root = Root::new("major-zero");
+    pin_a(&root, &counted_at("0.4.0"));
+    root.write(
+        "docs/solution/checkout.md",
+        &NOTE.replace(
+            "  uses_service_in_a:\n    - SVC-1",
+            "  uses_service_in_a:\n    - SVC-2",
+        ),
+    );
+    let ran = root.run(&["check", "--strict"]);
+    let unresolved = unresolved(&ran);
+    assert_eq!(unresolved.len(), 1, "{unresolved:?}\n{ran:?}");
+    assert!(
+        unresolved[0].contains("SVC-2") && unresolved[0].contains("predates"),
+        "the reason says the export predates the identifier list: {unresolved:?}"
+    );
+}
+
+/// The major the resolver understands is the major the binary writes. If the
+/// writer raises its major and the reader does not follow, every export this
+/// binary writes becomes an unread pin, and this case names why.
+#[test]
+fn the_export_major_the_resolver_reads_is_the_major_the_binary_writes() {
+    let written = headwater_generate::export::VERSION
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u64>().ok())
+        .expect("the export version opens with a major");
+    assert_eq!(headwater_import::harvest::EXPORT_MAJOR, written);
 }
 
 /// An anchor is trimmed before it is looked up, and the digest is over the
