@@ -3016,7 +3016,7 @@ fn migrate(
                         key: key.clone(),
                         from: step.from.clone(),
                         to: step.to.clone(),
-                    })
+                    });
                 }
                 headwater_compat::migrate::Site::Overlay {
                     at, address, span, ..

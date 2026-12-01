@@ -543,7 +543,7 @@ impl Plan {
             for target in &step.sites {
                 match (&target.site, &target.becomes) {
                     (Site::Front { path, key }, _) => {
-                        out.push_str(&format!("    {}  `{key}`\n", paint(Role::Path, path, mode)))
+                        out.push_str(&format!("    {}  `{key}`\n", paint(Role::Path, path, mode)));
                     }
                     (Site::Placement { .. }, _) => out.push_str(&format!(
                         "    {}\n",
