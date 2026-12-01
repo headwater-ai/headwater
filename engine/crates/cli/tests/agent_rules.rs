@@ -1206,7 +1206,13 @@ fn a_claude_rule_whose_declaration_is_removed_is_named_by_generate_check() {
         "`--check` names no unmarked file\n{checked:?}"
     );
 
+    let refused = run(&consumer, &["generate"]);
+    assert_ne!(refused.code, Some(0), "{refused:?}");
+    assert!(consumer.join(CLAUDE_RULE).exists(), "{refused:?}");
+
     std::fs::remove_file(consumer.join(CLAUDE_RULE)).expect("the leftover is deleted");
+    let written = run(&consumer, &["generate"]);
+    assert_eq!(written.code, Some(0), "{written:?}");
     let clean = run(&consumer, &["generate", "--check"]);
     assert_eq!(clean.code, Some(0), "{clean:?}");
     assert_eq!(read(&consumer.join(hand)), authored);
