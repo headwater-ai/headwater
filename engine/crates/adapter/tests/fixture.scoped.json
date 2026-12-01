@@ -1,5 +1,5 @@
 {
-  "version": "1.10",
+  "version": "1.11",
   "tool": "headwater",
   "taxonomy": {
     "package": "headwater/fixture",
@@ -21,6 +21,7 @@
       "check/spec/00-both-halves.markdown",
       "engine/crates/check/src/change.rs"
     ],
+    "outside": [],
     "unstated": [],
     "promotions": 0
   },

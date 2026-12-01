@@ -237,6 +237,21 @@ fn scoped_to(scoped: &Scoped) -> String {
         }
         out.push('\n');
     }
+    // A path outside the root is written from the git top level, and it can
+    // spell like a corpus path in the list above, so it has a list of its own
+    // that names its base (#2112).
+    if !scoped.outside.is_empty() {
+        let _ = writeln!(
+            out,
+            "{} of those paths are outside the corpus root, as the manifest wrote them from the \
+             git top level, so no rule read them:\n",
+            scoped.outside.len()
+        );
+        for path in &scoped.outside {
+            let _ = writeln!(out, "- {}", fenced(&visible(path)));
+        }
+        out.push('\n');
+    }
     // A `verified` pair that names no edge stamps nothing, and each one is
     // listed whole (#1631).
     if !scoped.unstated.is_empty() {
@@ -465,6 +480,7 @@ mod tests {
         let mut scoped = Scoped {
             named: headwater_check::change::Named::default(),
             unmatched: Vec::new(),
+            outside: Vec::new(),
             unstated: vec![("docs/a.md".to_string(), "nope.sh".to_string())],
             promotions: 0,
         };

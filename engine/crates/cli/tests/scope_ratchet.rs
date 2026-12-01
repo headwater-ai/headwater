@@ -305,11 +305,12 @@ fn a_path_outside_the_subfolder_root_that_spells_like_a_corpus_path_is_reported_
         .out
         .find("named no row")
         .unwrap_or_else(|| panic!("the unmatched block prints: {}", text.out));
-    let outside = text
-        .out
-        .find("outside the corpus root")
+    // The census block also says "outside the corpus root", so the heading
+    // is the comma form, searched for below the unmatched block.
+    let outside = text.out[unmatched..]
+        .find("outside the corpus root, as the manifest wrote them")
+        .map(|at| unmatched + at)
         .unwrap_or_else(|| panic!("the outside heading prints: {}", text.out));
-    assert!(unmatched < outside, "{}", text.out);
     assert_eq!(
         text.out[unmatched..outside].matches("docs/ghost.md").count(),
         1,
