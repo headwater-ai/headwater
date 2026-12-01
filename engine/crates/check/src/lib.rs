@@ -257,7 +257,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 63] = [
+pub const RULES: [&str; 64] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -269,6 +269,7 @@ pub const RULES: [&str; 63] = [
     target::RULE,
     self_target::RULE,
     suspect::RULE,
+    body_changed::RULE,
     reciprocity::RULE,
     attribute_diverged::RULE,
     endpoint::RULE,
@@ -583,6 +584,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::edge_scope::<suspect::Suspect<'_>>(),
             scope::edge_version::<suspect::Suspect<'_>>(),
             scope::edge_exports::<suspect::Suspect<'_>>(),
+        ),
+        (
+            body_changed::RULE,
+            scope::edge_scope::<body_changed::BodyChanged<'_>>(),
+            scope::edge_version::<body_changed::BodyChanged<'_>>(),
+            scope::edge_exports::<body_changed::BodyChanged<'_>>(),
         ),
         (
             reciprocity::RULE,
@@ -982,6 +989,9 @@ pub fn run(
     // The drift rule, over the relations that can carry a revision: the ones
     // an importer may write, and the ones onto an anchor kind. See [`suspect`].
     let suspect = suspect::Suspect::over(declared.relations, declared.shape);
+    // A reading stamp whose declaring document's body moved in the change,
+    // over the same relations. See [`body_changed`].
+    let body_changed = body_changed::BodyChanged::over(declared.relations, declared.shape);
     // A lone half written by a document at an initial state is owed nothing
     // yet. See [`reciprocity`].
     let reciprocity = reciprocity::Reciprocity::over(declared.relations, declared.shape);
@@ -1171,6 +1181,15 @@ pub fn run(
     ));
     instances.extend(scope::over_edges(
         &suspect,
+        census,
+        graph,
+        &digests,
+        declared.observations,
+        ctx,
+        cache,
+    ));
+    instances.extend(scope::over_edges(
+        &body_changed,
         census,
         graph,
         &digests,

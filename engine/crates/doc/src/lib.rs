@@ -52,6 +52,18 @@ pub struct Document {
     /// span of its own.
     pub block: Span,
     pub body: Body,
+    /// The digest of the body after `headwater_hash::normalized`, the front
+    /// matter excluded. Two versions of a document whose bodies differ only in
+    /// white space, or that differ only in front matter, carry one value, so a
+    /// rule that asks whether the text a reader reads moved compares this and
+    /// never the spans of [`Document::body`], which move with the block
+    /// (#2020).
+    pub body_digest: String,
+}
+
+/// The digest [`Document::body_digest`] holds for a body.
+fn body_digest(body: &str) -> String {
+    headwater_hash::digest(&headwater_hash::normalized(body.as_bytes()))
 }
 
 /// The front-matter block that states what stands behind a document.
@@ -268,6 +280,7 @@ pub fn parse(source: &str) -> Result<Document, Vec<ParseError>> {
         facets,
         block: split.block,
         body: body::scan(source, split.body, split.body_offset),
+        body_digest: body_digest(split.body),
     })
 }
 
@@ -293,6 +306,7 @@ pub fn parse_prose(source: &str) -> Result<Document, Vec<ParseError>> {
                 facets: Mapping::default(),
                 block: Span::default(),
                 body: body::scan(source, source, 0),
+                body_digest: body_digest(source),
             })
         }
         parsed => parsed,
@@ -302,6 +316,23 @@ pub fn parse_prose(source: &str) -> Result<Document, Vec<ParseError>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The body digest moves with the text of the body and with nothing else:
+    /// not with the front matter, and not with white space a reader cannot see
+    /// (#2020).
+    #[test]
+    fn the_body_digest_moves_with_the_body_text_alone() {
+        let digest = |source: &str| parse(source).expect("parses").body_digest;
+        let base = digest("---\nid: X\nsummary: one\n---\n\n# X\n\nA sentence.\n");
+        let front = digest("---\nid: X\nsummary: two\nextra: 3\n---\n\n# X\n\nA sentence.\n");
+        let blank = digest("---\nid: X\nsummary: one\n---\n\n# X  \n\n\nA sentence.\t\r\n\n");
+        let edited = digest("---\nid: X\nsummary: one\n---\n\n# X\n\nAnother sentence.\n");
+        assert_eq!(base, front, "a front-matter edit moved the body digest");
+        assert_eq!(base, blank, "a white-space edit moved the body digest");
+        assert_ne!(base, edited, "a body edit left the body digest");
+        let prose = parse_prose("# X\n\nA sentence.\n").expect("parses");
+        assert_eq!(prose.body_digest, base, "a file with no block hashes its whole source");
+    }
 
     /// `warrant:` with no value, and its two written spellings of null, are
     /// an absence. A quoted `"~"` is text somebody wrote, and it is read.

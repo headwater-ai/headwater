@@ -383,17 +383,23 @@ fn the_cache_keys_the_prior_body() {
     let root = scratch("cache");
     let stamp = entry(&root, false);
     let prior = text_of(YESTERDAY, SUMMARY, &stamp, BODY);
-    let mut cache = Cache::at(&root, LOCK, &headwater_check::rules_digest());
+    let fresh = || Cache::at(&root, LOCK, &headwater_check::rules_digest());
+    let ctx = || at().scoped_to(change(&prior, &[], &[]));
     // The same body before and after: silent, and the cache holds the verdict.
     write(&root, DOCUMENT, &prior);
-    let same = run_in(&root, &at().scoped_to(change(&prior, &[], &[])), &mut cache);
+    let mut cache = fresh();
+    let same = run_in(&root, &ctx(), &mut cache);
     assert!(of(&same, RULE).is_empty(), "{:?}", of(&same, RULE));
+    cache.write(&root).expect("the cache writes");
     // The body moves: the verdict cached above must not be served.
     write(&root, DOCUMENT, &text_of(YESTERDAY, SUMMARY, &stamp, EDITED));
-    let warm = run_in(&root, &at().scoped_to(change(&prior, &[], &[])), &mut cache);
+    let mut cache = fresh();
+    let warm = run_in(&root, &ctx(), &mut cache);
     assert_eq!(of(&warm, RULE).len(), 1, "{:?}", of(&warm, RULE));
-    let before = cache.report().hits;
-    let again = run_in(&root, &at().scoped_to(change(&prior, &[], &[])), &mut cache);
-    assert!(cache.report().hits > before, "the third run read the cache");
+    cache.write(&root).expect("the cache writes");
+    // The same run again is served from the cache, and reads the same.
+    let mut cache = fresh();
+    let again = run_in(&root, &ctx(), &mut cache);
+    assert!(cache.report().hits > 0, "the third run read the cache");
     assert_eq!(of(&again, RULE), of(&warm, RULE));
 }

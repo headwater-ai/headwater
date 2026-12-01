@@ -1176,6 +1176,8 @@ pub struct EdgeView<'a> {
     /// The front matter of the document that declared the half this instance
     /// is keyed on. See [`EdgeView::declarer_facets`].
     declarer: Option<&'a Mapping>,
+    /// See [`EdgeView::declarer_body_digest`].
+    declarer_body_digest: Option<&'a str>,
     /// The version of the declaring document that stood before the change.
     /// See [`EdgeView::declarer_prior`].
     declarer_prior: Option<Prior<'a>>,
@@ -1408,6 +1410,7 @@ impl<'a> EdgeView<'a> {
             inverse,
             ends,
             declarer: read_at(census, &anchor.source.path).0,
+            declarer_body_digest: body_digest_at(census, &anchor.source.path),
             declarer_prior: prior_of(&anchor.source.path),
             stated: stated_of(anchor),
             clock,
@@ -1480,6 +1483,19 @@ impl<'a> EdgeView<'a> {
     /// the path.
     pub fn declarer_facets(&self) -> Option<&'a Mapping> {
         self.declarer
+    }
+
+    /// The body digest of the document that declared this instance's half as
+    /// it stands now, which is `headwater_doc::Document::body_digest`.
+    ///
+    /// The declaring document's bytes are already the first member of
+    /// [`EdgeView::reads`], so this adds nothing to the key. Held against the
+    /// `body_digest` of [`EdgeView::declarer_prior`], it says whether the text
+    /// of the body moved in the change, which is what
+    /// [`crate::body_changed`] reads (#2020). Nothing where the census carries
+    /// no parsed document for the path.
+    pub fn declarer_body_digest(&self) -> Option<&'a str> {
+        self.declarer_body_digest
     }
 
     /// The injected date, and only for a check that declared `NEEDS_CLOCK`.
@@ -2030,6 +2046,20 @@ fn read_at<'a>(census: &'a Census, path: &str) -> (Option<&'a Mapping>, bool, Op
         matches!(row.outcome, Classification::Generated { .. }),
         row.digest.as_deref(),
     )
+}
+
+/// The body digest of the parsed document at `path`, by the lookup
+/// [`read_at`] makes, and nothing where the census holds no parsed document
+/// there (#2020).
+fn body_digest_at<'a>(census: &'a Census, path: &str) -> Option<&'a str> {
+    let index = census
+        .rows
+        .binary_search_by(|row| row.path.as_str().cmp(path))
+        .ok()?;
+    census.rows[index]
+        .document
+        .as_ref()
+        .map(|document| document.body_digest.as_str())
 }
 
 /// Instantiate a document-scoped check over a census.

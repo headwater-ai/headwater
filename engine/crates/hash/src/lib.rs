@@ -75,6 +75,39 @@ pub fn hex(bytes: &[u8]) -> String {
     hasher.finish_hex()
 }
 
+/// The bytes with every white-space-only difference taken out, which is what
+/// two versions share when they differ in white space alone (#2100).
+///
+/// CRLF becomes LF. Trailing spaces and tabs are removed from each line, a
+/// line that is then empty is dropped, and the lines left are joined with LF.
+/// Leading white space is content, because indentation carries meaning in
+/// many languages. It works on bytes and reads no language and no encoding,
+/// so it decodes nothing. A Markdown hard break written as two trailing
+/// spaces is therefore white space here, which is acceptable because a
+/// control spares the class only when an adopter declares it.
+///
+/// It is here, beside [`digest`], because two crates hash what it returns and
+/// must agree about it: the check layer's white-space classification of a
+/// change, and the body digest a parsed document carries (#2020).
+pub fn normalized(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for line in bytes.split(|byte| *byte == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let end = line
+            .iter()
+            .rposition(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
+            .map_or(0, |last| last + 1);
+        if end == 0 {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(&line[..end]);
+    }
+    out
+}
+
 /// The initial hash value of FIPS 180-4, section 5.3.3.
 const INITIAL: [u32; 8] = [
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,

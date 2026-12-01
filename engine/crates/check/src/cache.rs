@@ -1512,6 +1512,7 @@ mod tests {
                 prior: Some(Prior::Committed {
                     digest: "sha256:before",
                     facets: &facets,
+                    body_digest: "sha256:body",
                 }),
                 ..row("r", 1, Scope::document(false, false, false, true))
             },
@@ -1799,10 +1800,12 @@ mod tests {
             key(Prior::Committed {
                 digest: "sha256:before",
                 facets: &facets,
+                body_digest: "sha256:body",
             }),
             key(Prior::Committed {
                 digest: "sha256:another",
                 facets: &facets,
+                body_digest: "sha256:body",
             }),
         ];
         for (index, state) in states.iter().enumerate() {
@@ -1842,10 +1845,12 @@ mod tests {
             key(Some(Prior::Committed {
                 digest: "sha256:before",
                 facets: &facets,
+                body_digest: "sha256:body",
             })),
             key(Some(Prior::Committed {
                 digest: "sha256:another",
                 facets: &facets,
+                body_digest: "sha256:body",
             })),
         ];
         for (index, state) in states.iter().enumerate() {
