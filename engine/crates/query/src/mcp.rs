@@ -385,7 +385,7 @@ impl<'l> Session<'l> {
     /// caller's own type: `headwater mcp` prints a refused start-up load and
     /// exits 1, and that is not a state of the session.
     pub fn open<E>(
-        _root: &'l std::path::Path,
+        _root: &std::path::Path,
         load: Box<Load<'l>>,
         first: impl FnOnce() -> Result<Box<dyn Walk + 'l>, E>,
     ) -> Result<Session<'l>, E> {

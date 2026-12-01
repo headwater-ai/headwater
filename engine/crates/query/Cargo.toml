@@ -42,6 +42,9 @@ headwater-resolve = { workspace = true }
 # The reads run over this repository's own corpus in the fixture test, which
 # needs its taxonomy resolved and its lock read.
 headwater-lock = { workspace = true }
+# A tree the MCP suite reloads states the digest of its taxonomy as its lock,
+# so a case that edits the taxonomy sees the lock move (#2195).
+headwater-hash = { workspace = true }
 
 [lints]
 workspace = true

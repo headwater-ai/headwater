@@ -744,6 +744,7 @@ dependencies = [
  "headwater-check",
  "headwater-doc",
  "headwater-graph",
+ "headwater-hash",
  "headwater-lock",
  "headwater-resolve",
  "headwater-yaml",

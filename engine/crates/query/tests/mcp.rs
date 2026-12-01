@@ -101,6 +101,9 @@ struct Built {
     exclusions: Vec<(String, String)>,
     /// What the walk read beside the corpus root: the fixture taxonomy.
     beside: Vec<String>,
+    /// The lock digest every report states: [`LOCK`] for the checked-in tree,
+    /// and the digest of the taxonomy for a tree a case reloads.
+    lock: String,
 }
 
 fn fixture_tree() -> Built {
@@ -113,19 +116,32 @@ fn fixture_tree() -> Built {
 /// `the_session_runs_to_the_recorded_transcript` rewrites `query.mcp` in the
 /// checked-in tree while that case's snapshot is open (#1038).
 fn fixture_tree_at(at: &Path) -> Built {
-    let corpus = Corpus::new(at, "query");
-    let source =
-        std::fs::read_to_string(at.join("query.taxonomy.yml")).expect("the fixture taxonomy");
+    Built {
+        lock: LOCK.to_string(),
+        ..loaded_from(at, &[]).expect("the fixture tree loads")
+    }
+}
+
+/// The fixture corpus read from `at` under `exclusions`, or the sentence that
+/// says why it did not load: the load a reloading server takes (#2195).
+///
+/// The lock is the digest of the fixture taxonomy's bytes, so a case that
+/// edits the taxonomy sees the lock move as a resolved repository would.
+fn loaded_from(at: &Path, exclusions: &[(String, String)]) -> Result<Built, String> {
+    let corpus = Corpus::declared(at, "query", exclusions);
+    let source = std::fs::read_to_string(at.join("query.taxonomy.yml"))
+        .map_err(|error| format!("the fixture taxonomy did not read: {error}"))?;
     let root = headwater_yaml::load(&source)
-        .expect("it loads")
+        .map_err(|error| format!("the fixture taxonomy is not YAML: {error:?}"))?
         .value
         .as_map()
-        .expect("a mapping")
+        .ok_or("the fixture taxonomy is not a mapping")?
         .clone();
-    let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
-    let relations = Declarations::read(&root).expect("the declarations read");
-    let shape = Shape::read(&root).expect("the shape reads");
-    let register = Register::read(&root).expect("the register reads");
+    let refused = |what: &str| format!("the fixture taxonomy's {what} did not read");
+    let taxonomy = Taxonomy::read(&root).map_err(|_| refused("shelves"))?;
+    let relations = Declarations::read(&root).map_err(|_| refused("relations"))?;
+    let shape = Shape::read(&root).map_err(|_| refused("shape"))?;
+    let register = Register::read(&root).map_err(|_| refused("register"))?;
     let census = census::take(&corpus, &taxonomy);
     let graph = Graph::build(
         &census,
@@ -134,7 +150,7 @@ fn fixture_tree_at(at: &Path) -> Built {
         &corpus,
         &Config::default(),
     );
-    Built {
+    Ok(Built {
         root: at.to_path_buf(),
         census,
         claims: headwater_check::claim::Claims::at(at),
@@ -145,9 +161,10 @@ fn fixture_tree_at(at: &Path) -> Built {
         register,
         observations: headwater_check::Observations::empty(),
         config: Config::default(),
-        exclusions: Vec::new(),
+        exclusions: exclusions.to_vec(),
         beside: vec!["query.taxonomy.yml".to_string()],
-    }
+        lock: headwater_hash::digest(source.as_bytes()),
+    })
 }
 
 impl Built {
@@ -164,7 +181,7 @@ impl Built {
 
     fn declared(&self) -> Declared<'_> {
         Declared {
-            lock: LOCK,
+            lock: &self.lock,
             taxonomy: &self.taxonomy,
             shape: &self.shape,
             relations: &self.relations,
@@ -623,23 +640,32 @@ fn one_request_answers_the_same_bytes_twice() {
     }
 }
 
-/// A call that moved a byte ends the session, and a call that moved none does
-/// not.
+/// A call that moved a byte ends the walk and not the server, and a call that
+/// moved none ends neither (#2195).
 ///
-/// This is the answer to what a session looks like after a write, and it is a
-/// code path rather than a sentence in a specification. The server walked the
-/// corpus once, so an answer after a write would be about a tree that is gone —
-/// which HW-OBL-0028 measured at two findings over this repository. The seal
-/// follows the bytes: a `fix` that found no patch, and a scaffolder that
-/// refused, leave the tree as the walk described it.
+/// The server walked the corpus before the write, so an answer from that walk
+/// after the write would be about a tree that is gone, which HW-OBL-0028
+/// measured at two findings over this repository. So the call after a write
+/// takes a new walk first and answers from it. The loader here counts its
+/// walks, which is how the case sees that the walk was taken again: the first
+/// walk is the one the session opened with.
 #[test]
-fn a_call_that_moved_a_byte_ends_the_session() {
+fn a_call_that_moved_a_byte_walks_again_before_the_next_call() {
     let built = fixture_tree();
+    let walks = std::cell::Cell::new(0);
+    let counted = |server: &'_ Server<'_>| {
+        walks.set(walks.get() + 1);
+        let _ = server;
+    };
 
-    // Nothing landed: every later call is answered, including a second write.
+    // Nothing landed: every later call is answered from the first walk.
     let supplied = verbs(false);
     let quiet = built.writing(RECORDED_AT, supplied.writing());
-    let mut held = opened(&quiet);
+    let load = || {
+        counted(&quiet);
+        Ok(Box::new(&quiet) as Box<dyn Walk + '_>)
+    };
+    let mut held = Session::open(&built.root, Box::new(load), load).expect("it loads");
     for request in [
         calling("fix", r#"{"format":"text"}"#),
         calling("fix", r#"{"format":"text"}"#),
@@ -648,43 +674,37 @@ fn a_call_that_moved_a_byte_ends_the_session() {
         let response = mcp::respond(&mut held, &request).expect("a response");
         assert!(!response.contains(r#""error""#), "{request}: {response}");
     }
-    assert_eq!(held.spent(), None);
+    assert_eq!(walks.get(), 1, "a call that moved no byte takes no walk");
+    drop(held);
 
-    // A byte landed: the writing call is answered in full, and every call after
-    // it is refused by name with the reason.
+    // A byte landed: the writing call is answered in full, and the call after
+    // it is answered from a new walk rather than refused.
+    walks.set(0);
     let supplied = verbs(true);
     let writing = built.writing(RECORDED_AT, supplied.writing());
-    let mut held = opened(&writing);
-    let first = mcp::respond(&mut held, &calling("fix", r#"{"format":"text"}"#))
-        .expect("a response");
+    let load = || {
+        counted(&writing);
+        Ok(Box::new(&writing) as Box<dyn Walk + '_>)
+    };
+    let mut held = Session::open(&built.root, Box::new(load), load).expect("it loads");
+    let first = mcp::respond(&mut held, &calling("fix", r#"{"format":"text"}"#)).expect("a response");
     assert!(!first.contains(r#""error""#), "{first}");
     assert!(first.contains("the report, in text"), "{first}");
-    assert_eq!(held.spent(), Some("fix"));
+    assert_eq!(walks.get(), 1, "the writing call answers from the verb's own walk");
 
-    for request in [
-        calling("fix", r#"{"format":"text"}"#),
-        calling("new", r#"{"kind":"decision","title":"A decision"}"#),
-        calling("route", r#"{"task":"throttling"}"#),
-        calling("check", r#"{"format":"text"}"#),
+    for (request, after) in [
+        (calling("route", r#"{"task":"throttling"}"#), 2),
+        (calling("check", r#"{"format":"text"}"#), 2),
+        (calling("resolve_identifier", r#"{"id":"DR-FIX-0031"}"#), 2),
     ] {
         let response = mcp::respond(&mut held, &request).expect("a response");
-        assert!(response.contains("-32000"), "{request}: {response}");
-        assert!(
-            response.contains("`fix` then moved a byte of that tree"),
-            "{request}: {response}"
-        );
-        assert!(
-            response.contains("Start another server"),
-            "{request}: {response}"
-        );
+        assert!(!response.contains(r#""error""#), "{request}: {response}");
+        assert!(!response.contains("-32000"), "{request}: {response}");
+        assert_eq!(walks.get(), after, "{request}: one new walk after one write");
     }
-    // The table is a fact about the registration rather than about the tree, so
-    // a spent server still answers what it has.
-    let listed = mcp::respond(
-        &mut held,
-        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
-    )
-    .expect("a response");
+    // The table is a fact about the registration rather than about the tree.
+    let listed = mcp::respond(&mut held, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        .expect("a response");
     assert!(!listed.contains(r#""error""#), "{listed}");
 }
 
@@ -1842,4 +1862,302 @@ fn the_kinds_tool_answers_the_bytes_of_the_one_renderer() {
     let response = once(&server, &calling("kinds", "{}"));
     assert!(response.contains("format"), "{response}");
     assert!(!response.contains("query-fixture 0.0.0"), "{response}");
+}
+
+// # A walk that the tree has left, and the refresh that takes a new one (#2195)
+//
+// Each case below reads a private copy of the fixture tree through a loader
+// that walks the copy again whenever it is asked, as `headwater mcp` does. An
+// edit is made with `std::fs`, outside the protocol, and every edit changes the
+// size of the file, because the detector compares metadata and two writes of
+// one size inside one tick of a coarse clock read as one.
+
+/// A walk a case owns: the tree read from a private copy, at the recorded date.
+struct Owned(Built);
+
+impl Walk for Owned {
+    fn view(&self, answer: &mut dyn FnMut(&Server<'_>)) {
+        answer(&self.0.server(RECORDED_AT))
+    }
+}
+
+/// A session over a private copy of the fixture tree, whose every walk reads
+/// the copy again under `exclusions`.
+fn live(case: &str, exclusions: &[(&str, &str)]) -> (Scratch, Session<'static>) {
+    let scratch = Scratch::of(&fixtures_dir(), case);
+    let at = scratch.0.clone();
+    let exclusions: Vec<(String, String)> = exclusions
+        .iter()
+        .map(|(path, why)| (path.to_string(), why.to_string()))
+        .collect();
+    let load = move || -> Result<Box<dyn Walk>, String> {
+        loaded_from(&at, &exclusions).map(|built| Box::new(Owned(built)) as Box<dyn Walk>)
+    };
+    let first = load.clone();
+    let session = Session::open(&scratch.0, Box::new(load), first).expect("the first walk loads");
+    (scratch, session)
+}
+
+/// The path of the document the decisive case adds, under the corpus root.
+const ADDED: &str = "query/decisions/stale-walk.md";
+
+/// A document the fixture taxonomy types, carrying `id`.
+fn document(id: &str) -> String {
+    format!(
+        "---\nid: {id}\ntitle: A decision the walk never saw\nstatus: current\nstatus_since: 2026-02-01\nsummary: A decision written after the server walked the tree.\nprovenance:\n  warrant: accepted\n  accepted_by: the fixture tree\n---\n\n# A decision the walk never saw\n\nWritten outside the protocol.\n"
+    )
+}
+
+/// `_meta.headwater` of a result, which every read answer carries.
+fn walk_meta(response: &str) -> Spanned<Value> {
+    headwater_yaml::load(response)
+        .expect("a response is JSON")
+        .value
+        .as_map()
+        .expect("an object")
+        .get("result")
+        .expect("a result rather than an error")
+        .value
+        .as_map()
+        .expect("an object")
+        .get("_meta")
+        .unwrap_or_else(|| panic!("no `_meta` on {response}"))
+        .value
+        .as_map()
+        .expect("an object")
+        .get("headwater")
+        .unwrap_or_else(|| panic!("no `_meta.headwater` on {response}"))
+        .clone()
+}
+
+/// `_meta.headwater.stale` as three sorted lists, or `None` where it is null.
+fn stale_of(response: &str) -> Option<[Vec<String>; 3]> {
+    let meta = walk_meta(response);
+    let stale = meta.value.as_map().expect("an object").get("stale").expect("`stale`, always");
+    if stale.value.as_scalar().is_some_and(|scalar| scalar.text == "null") {
+        return None;
+    }
+    let list = |key: &str| -> Vec<String> {
+        stale
+            .value
+            .as_map()
+            .expect("an object")
+            .get(key)
+            .unwrap_or_else(|| panic!("`stale.{key}`"))
+            .value
+            .as_seq()
+            .expect("a list")
+            .iter()
+            .map(|item| item.value.as_scalar().expect("a path").text.clone())
+            .collect()
+    };
+    Some([list("changed"), list("added"), list("deleted")])
+}
+
+/// The last content block of a result names `refresh` exactly where the walk
+/// is stale, and the first block is the answer either way.
+fn notice(response: &str) -> Option<String> {
+    let blocks = content(response);
+    match blocks.len() {
+        1 => None,
+        2 => Some(blocks[1].clone()),
+        n => panic!("{n} blocks in {response}"),
+    }
+}
+
+/// The request that calls a tool with no arguments.
+fn calling_bare(tool: &str) -> String {
+    format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{tool}"}}}}"#)
+}
+
+/// The one decisive case: an outside edit is named on every read until a
+/// refresh, and the refresh answers the new tree.
+#[test]
+fn a_read_after_an_edit_outside_the_protocol_names_its_stale_walk_and_refresh_answers_the_new_tree(
+) {
+    let (scratch, mut held) = live("stale-walk-decisive", &[]);
+    let resolve = calling("resolve_identifier", r#"{"id":"DR-FIX-0099"}"#);
+    let route = calling("route", r#"{"task":"a decision the walk never saw"}"#);
+
+    // Fresh: not found, a walk named, and nothing stale.
+    let before = mcp::respond(&mut held, &resolve).expect("a response");
+    assert_eq!(content(&before)[0], "no document carries DR-FIX-0099\n");
+    assert_eq!(stale_of(&before), None, "{before}");
+    assert_eq!(notice(&before), None, "{before}");
+    let tree = member(&walk_meta(&before), "tree").expect("the walk's tree digest");
+    assert!(tree.starts_with("sha256:"), "{tree}");
+    assert!(member(&walk_meta(&before), "lock").is_some(), "{before}");
+
+    std::fs::write(scratch.0.join(ADDED), document("DR-FIX-0099")).expect("the edit");
+
+    // Stale: each read still answers from the old walk, says which file is
+    // new, and ends with a block that names `refresh`.
+    for request in [&resolve, &route] {
+        let response = mcp::respond(&mut held, request).expect("a response");
+        let stale = stale_of(&response).unwrap_or_else(|| panic!("not stale: {response}"));
+        assert_eq!(stale, [vec![], vec![ADDED.to_string()], vec![]], "{response}");
+        let said = notice(&response).unwrap_or_else(|| panic!("no notice: {response}"));
+        assert!(said.contains("`refresh`"), "{said}");
+        assert_eq!(member(&walk_meta(&response), "tree").as_deref(), Some(tree.as_str()));
+    }
+    let response = mcp::respond(&mut held, &resolve).expect("a response");
+    assert_eq!(content(&response)[0], "no document carries DR-FIX-0099\n");
+
+    // The refresh: a new walk, with the tree before and after and the path.
+    let refreshed = mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
+    assert!(!refreshed.contains(r#""error""#), "{refreshed}");
+    let answer = structured(&refreshed).expect("refresh answers structured content");
+    let digest = |side: &str| {
+        let node = answer.value.as_map().expect("an object").get(side).expect(side).clone();
+        (member(&node, "tree").expect("tree"), member(&node, "lock").expect("lock"))
+    };
+    assert_eq!(digest("before").0, tree);
+    assert_ne!(digest("before").0, digest("after").0, "{refreshed}");
+    assert_eq!(digest("before").1, digest("after").1, "the taxonomy did not move");
+    let changed: Vec<String> = answer
+        .value
+        .as_map()
+        .expect("an object")
+        .get("changed")
+        .expect("changed")
+        .value
+        .as_seq()
+        .expect("a list")
+        .iter()
+        .map(|item| item.value.as_scalar().expect("a path").text.clone())
+        .collect();
+    assert_eq!(changed, vec![ADDED.to_string()], "{refreshed}");
+
+    // The new walk: found, and nothing stale.
+    let after = mcp::respond(&mut held, &resolve).expect("a response");
+    assert!(content(&after)[0].contains(ADDED), "{after}");
+    assert_eq!(stale_of(&after), None, "{after}");
+    assert_eq!(notice(&after), None, "{after}");
+    assert_eq!(member(&walk_meta(&after), "tree"), Some(digest("after").0));
+}
+
+/// An edit to a file the walk read, which keeps its path, is `changed`.
+#[test]
+fn an_edited_file_makes_the_walk_stale() {
+    let (scratch, mut held) = live("stale-walk-edit", &[]);
+    let path = "query/specs/api-design.md";
+    let mut bytes = std::fs::read_to_string(scratch.0.join(path)).expect("the document");
+    bytes.push_str("\nOne more line, which changes the size.\n");
+    std::fs::write(scratch.0.join(path), bytes).expect("the edit");
+    let response =
+        mcp::respond(&mut held, &calling("route", r#"{"task":"throttling"}"#)).expect("a response");
+    assert_eq!(stale_of(&response), Some([vec![path.to_string()], vec![], vec![]]));
+    assert!(notice(&response).is_some_and(|said| said.contains("`refresh`")), "{response}");
+}
+
+/// A file the walk read that is gone is `deleted`.
+#[test]
+fn a_deleted_file_makes_the_walk_stale() {
+    let (scratch, mut held) = live("stale-walk-delete", &[]);
+    let path = "query/notes/orphan.md";
+    std::fs::remove_file(scratch.0.join(path)).expect("the delete");
+    let response = mcp::respond(&mut held, &calling("resolve_identifier", r#"{"id":"X"}"#))
+        .expect("a response");
+    assert_eq!(stale_of(&response), Some([vec![], vec![], vec![path.to_string()]]));
+}
+
+/// A file under a corpus exclusion is not content, so an edit, an add or a
+/// delete there leaves the walk fresh. The same edit outside the exclusion is
+/// stale, which is what shows the exclusion and not the detector did this.
+#[test]
+fn an_edit_under_a_corpus_exclusion_reports_nothing_stale() {
+    let (scratch, mut held) = live("stale-walk-excluded", &[("query/notes/**", "scratch")]);
+    let mut bytes = std::fs::read_to_string(scratch.0.join("query/notes/orphan.md")).expect("it");
+    bytes.push_str("\nAn edit under the exclusion.\n");
+    std::fs::write(scratch.0.join("query/notes/orphan.md"), &bytes).expect("the edit");
+    std::fs::write(scratch.0.join("query/notes/new.md"), "a new file\n").expect("the add");
+    let response =
+        mcp::respond(&mut held, &calling("route", r#"{"task":"throttling"}"#)).expect("a response");
+    assert_eq!(stale_of(&response), None, "{response}");
+    assert_eq!(notice(&response), None, "{response}");
+
+    std::fs::write(scratch.0.join("query/runbooks/new.md"), "a new file\n").expect("the add");
+    let response =
+        mcp::respond(&mut held, &calling("route", r#"{"task":"throttling"}"#)).expect("a response");
+    let added = vec!["query/runbooks/new.md".to_string()];
+    assert_eq!(stale_of(&response), Some([vec![], added, vec![]]), "{response}");
+}
+
+/// An edit to the taxonomy moves no row of the census, so the tree digest
+/// alone would say nothing moved. The walk is stale by the file, and refresh
+/// reports the lock before and after and names the file.
+#[test]
+fn a_taxonomy_edit_is_a_lock_change_that_refresh_reports() {
+    let (scratch, mut held) = live("stale-walk-taxonomy", &[]);
+    let path = "query.taxonomy.yml";
+    let mut bytes = std::fs::read_to_string(scratch.0.join(path)).expect("the taxonomy");
+    bytes.push_str("\n# A comment, which moves the bytes and nothing the reader reads.\n");
+    std::fs::write(scratch.0.join(path), bytes).expect("the edit");
+
+    let response =
+        mcp::respond(&mut held, &calling("kinds", r#"{"format":"text"}"#)).expect("a response");
+    assert_eq!(stale_of(&response), Some([vec![path.to_string()], vec![], vec![]]));
+
+    let refreshed = mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
+    let answer = structured(&refreshed).expect("structured content");
+    let side = |name: &str| answer.value.as_map().expect("an object").get(name).expect(name).clone();
+    assert_eq!(member(&side("before"), "tree"), member(&side("after"), "tree"));
+    assert_ne!(member(&side("before"), "lock"), member(&side("after"), "lock"));
+    assert!(tool_text_any(&refreshed).contains(path), "{refreshed}");
+}
+
+/// The first block of a result, which may be followed by a notice.
+fn tool_text_any(response: &str) -> String {
+    content(response).into_iter().next().expect("a block")
+}
+
+/// A refresh whose load fails answers the load error as a failed tool result,
+/// and the server then answers no call from the walk it held until a refresh
+/// succeeds. The table of tools still answers.
+#[test]
+fn a_refresh_over_a_broken_taxonomy_answers_the_error_and_refuses_until_a_good_refresh() {
+    let (scratch, mut held) = live("stale-walk-broken", &[]);
+    let path = scratch.0.join("query.taxonomy.yml");
+    let good = std::fs::read_to_string(&path).expect("the taxonomy");
+    std::fs::write(&path, "shelves: [\n").expect("the break");
+
+    let refreshed = mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
+    assert!(refreshed.contains(r#""isError":true"#), "{refreshed}");
+    assert!(tool_text_any(&refreshed).contains("the fixture taxonomy is not YAML"), "{refreshed}");
+
+    for request in [
+        calling("resolve_identifier", r#"{"id":"DR-FIX-0031"}"#),
+        calling("route", r#"{"task":"throttling"}"#),
+        calling("kinds", r#"{"format":"text"}"#),
+    ] {
+        let response = mcp::respond(&mut held, &request).expect("a response");
+        assert!(response.contains("-32000"), "{request}: {response}");
+        assert!(response.contains("`refresh`"), "{request}: {response}");
+        assert!(response.contains("the fixture taxonomy is not YAML"), "{response}");
+        assert!(!response.contains("DR-FIX-0031"), "never the old walk: {response}");
+    }
+    let listed = mcp::respond(&mut held, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        .expect("a response");
+    assert!(!listed.contains(r#""error""#), "{listed}");
+
+    std::fs::write(&path, good).expect("the repair");
+    let refreshed = mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
+    assert!(refreshed.contains(r#""isError":false"#), "{refreshed}");
+    let response = mcp::respond(&mut held, &calling("resolve_identifier", r#"{"id":"DR-FIX-0031"}"#))
+        .expect("a response");
+    assert!(!response.contains("-32000"), "{response}");
+    assert!(content(&response)[0].contains("DR-FIX-0031"), "{response}");
+}
+
+/// `refresh` is a read of the query class: registered on the default server,
+/// taking no argument, and annotated as one that writes nothing.
+#[test]
+fn refresh_is_registered_in_the_query_class_and_takes_no_argument() {
+    let refresh = QUERY_CLASS
+        .iter()
+        .find(|tool| tool.name == "refresh")
+        .expect("`refresh` is in the query class");
+    assert!(!refresh.writes);
+    assert!(refresh.arguments.is_empty());
+    assert!(refresh.description.contains("stale"), "{}", refresh.description);
 }
