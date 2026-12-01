@@ -976,6 +976,9 @@ mod tests {
     /// readers, and neither reads it as a lock that is absent. `/dev/null`
     /// through a link is a device and is refused the same way, and a link to a
     /// regular file is read (#1366).
+    // A named pipe, a link to `/dev/null` and `mkfifo` have no Windows
+    // counterpart, so the case means nothing there.
+    #[cfg(unix)]
     #[test]
     fn a_lock_that_is_not_a_regular_file_is_refused_before_it_is_opened() {
         let root = Scratch(std::env::temp_dir().join(format!(

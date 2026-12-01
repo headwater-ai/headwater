@@ -33,6 +33,7 @@
 //! [HW-DR-0049](../../../../docs/decisions/0049-a-corpus-wide-fold-is-derived-and-never-stored.md)
 //! is the ruling every case measures.
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -214,12 +215,17 @@ enum Gate {
 
 fn executable(repo: &Path, path: &str, body: &str) {
     write(repo, path, body);
-    let full = repo.join(path);
-    let mut mode = std::fs::metadata(&full)
-        .expect("the planted file")
-        .permissions();
-    mode.set_mode(0o755);
-    std::fs::set_permissions(&full, mode).expect("the executable bit");
+    // Windows has no executable bit: Git for Windows runs a hook or a script
+    // by its name and its first line, so there is nothing to set.
+    #[cfg(unix)]
+    {
+        let full = repo.join(path);
+        let mut mode = std::fs::metadata(&full)
+            .expect("the planted file")
+            .permissions();
+        mode.set_mode(0o755);
+        std::fs::set_permissions(&full, mode).expect("the executable bit");
+    }
 }
 
 /// Plant the engine and the three scripts the gates run, each of them recording
