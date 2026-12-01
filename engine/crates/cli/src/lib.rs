@@ -1561,6 +1561,13 @@ pub enum TaxonomyWord {
             help = "the date to evaluate against, as `YYYY-MM-DD`. Defaults to today"
         )]
         now: Option<Date>,
+        #[arg(
+            long,
+            help = "write the same plan as one JSON document on standard output. A refusal \
+                    still writes no document, and neither does a run that prints its plan and \
+                    then refuses"
+        )]
+        json: bool,
     },
     Graph {
         #[arg(

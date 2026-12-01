@@ -227,6 +227,77 @@ fn diff_document() -> Ran {
     }
 }
 
+/// `taxonomy migrate --json`, the dry run, over the root [`diff_document`]
+/// takes and a candidate 2.0.0 of its package that ships one payload.
+///
+/// `migrate` refuses an artifact with no payload for the move, so the candidate
+/// carries one. Its one step names a facet value no document carries, so it is
+/// a task that reaches nothing, and the run writes nothing.
+fn migrate_document() -> Ran {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = common::Root::new(&format!(
+        "json-migrate-{}",
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
+    let package = root.at.join(".headwater/packages/headwater-standard");
+    let taxonomy = package.join("taxonomy.yml");
+    let text = std::fs::read_to_string(&taxonomy).expect("the taxonomy reads");
+    assert!(text.contains("version: 1.0.0"), "the base is at 1.0.0");
+    std::fs::write(
+        &taxonomy,
+        text.replacen("version: 1.0.0", "version: 2.0.0", 1),
+    )
+    .expect("the taxonomy writes");
+    let manifest = package.join("package.yml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+    let bundles = (text.lines())
+        .find(|line| line.starts_with("  bundles: "))
+        .expect("the manifest states its bundles")
+        .to_string();
+    let text = text
+        .replacen("version: 1.0.0", "version: 2.0.0", 1)
+        .replacen(&bundles, &format!("{bundles}\n  migrations: migrations"), 1);
+    std::fs::write(&manifest, text).expect("the manifest writes");
+    std::fs::create_dir_all(package.join("migrations")).expect("the payload directory is there");
+    std::fs::write(
+        package.join("migrations/1-to-2.yml"),
+        "migration:\n  format: 1\n  from: \">=1 <2\"\n  to: \">=2 <3\"\n\nsteps:\n  - subject: \
+         facet_value\n    facet: audience\n    from: audience\n    to: []\n    task: >-\n      \
+         Say who each decision is written for.\n    because: >-\n      A reader could not tell \
+         which decisions were written for them.\n",
+    )
+    .expect("the payload writes");
+
+    let artifact = root.at.join("released");
+    let artifact = artifact.to_str().expect("a path");
+    let published = root.run(&["taxonomy", "publish", "--out", artifact]);
+    assert_eq!(
+        published.code,
+        Some(0),
+        "the candidate publishes: {published:?}"
+    );
+    let output = root
+        .command()
+        .args([
+            "taxonomy",
+            "migrate",
+            artifact,
+            "--json",
+            "--now",
+            "2026-08-01",
+        ])
+        .arg("--root")
+        .arg(&root.at)
+        .output()
+        .expect("the binary runs");
+    Ran {
+        code: output.status.code(),
+        out: output.stdout,
+        err: output.stderr,
+    }
+}
+
 /// Every JSON document this binary writes, named.
 fn documents() -> Vec<(&'static str, Ran)> {
     let returned = sweep_return();
@@ -262,6 +333,7 @@ fn documents() -> Vec<(&'static str, Ran)> {
             ]),
         ),
         ("taxonomy diff --json", diff_document()),
+        ("taxonomy migrate --json", migrate_document()),
         ("route --json, offered", ran(&["route", "--json", ANSWERED])),
         (
             "route --json, silent",
@@ -430,6 +502,18 @@ fn refusals() -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "taxonomy diff --json, no such artifact",
             vec!["taxonomy", "diff", "no-such-artifact", "--json"],
+        ),
+        // Like the two `diff` rows above, these cannot fail before the flag
+        // exists: clap refuses an unknown `--json` with exit 1, an empty
+        // standard output and a sentence on standard error, which is all this
+        // case asks. They hold the rule once the flag parses.
+        (
+            "taxonomy migrate --json, no artifact",
+            vec!["taxonomy", "migrate", "--json"],
+        ),
+        (
+            "taxonomy migrate --json, no such artifact",
+            vec!["taxonomy", "migrate", "no-such-artifact", "--json"],
         ),
         (
             "check --json --format json",
@@ -993,8 +1077,8 @@ fn no_control_character_from_a_document_reaches_check_output() {
 /// because dropping the earlier key is a member removed and a major bump under
 /// the rule that constant's own doc comment states.
 ///
-/// Twelve entries, ten command lines: `route` and `conformance` each write two
-/// documents here.
+/// Thirteen entries, eleven command lines: `route` and `conformance` each write
+/// two documents here.
 #[test]
 fn every_document_this_binary_writes_names_its_own_shape() {
     for (name, run) in documents() {

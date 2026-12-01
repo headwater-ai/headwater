@@ -41,8 +41,10 @@
 
 use headwater_census::census::{Census, Outcome as Row};
 use headwater_census::resolve::Step as Derivation;
-use headwater_resolve::migration::{Step, Subject};
-use headwater_resolve::Adopted;
+use headwater_check::paint::{paint, ColorMode, Role};
+use headwater_resolve::migration::{Application, Payload, Step, Subject};
+use headwater_resolve::{Adopted, Resolution};
+use headwater_yaml::json::Json;
 use headwater_yaml::Span;
 
 /// Where one document holds the value one step names.
@@ -284,6 +286,481 @@ pub fn transition(from: &str, to: &str) -> Result<(), String> {
         "the lock takes {from} and this artifact publishes {to}. A migration payload runs forward \
          only, so this verb applies no transition down to a version below the one the lock names"
     ))
+}
+
+/// The version of the shape [`Plan::document`] writes.
+///
+/// Its own constant, and never the engine's version or the shape `taxonomy
+/// diff --json` writes ([`crate::DOCUMENT`]). Two documents move on two
+/// schedules, and a member added to one says nothing about the other.
+pub const DOCUMENT: &str = "1.0";
+
+/// What one run of `taxonomy migrate` would write and what it leaves to an
+/// author, as one value.
+///
+/// The report a person reads and the JSON document a program reads are both
+/// written from this value, by [`Plan::render`] and [`Plan::document`]. So the
+/// two cannot state two migrations: a step, a site or a count that one of them
+/// names is a field here, and the other reads the same field.
+///
+/// It holds [`Site`]s and not the writer's moves, because this crate names no
+/// writer. The binary builds its moves from [`Plan::mechanical`].
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub package: String,
+    /// The version the lock takes.
+    pub from: String,
+    /// The version the artifact publishes.
+    pub to: String,
+    /// The path of the one payload this run applies.
+    pub payload: String,
+    /// The steps whose source the candidate still declares, by
+    /// [`Step::at`].
+    ///
+    /// `None` where the candidate did not resolve, so the run could not ask the
+    /// question. That is not an empty list: an empty list says that no step
+    /// stands, and `None` says that nobody knows.
+    pub standing: Option<Vec<String>>,
+    pub mechanical: Vec<Mechanical>,
+    pub tasks: Vec<Task>,
+    /// One sentence for each document a kind step reaches only by the shelf it
+    /// is on, in the order the steps name them.
+    pub placed: Vec<String>,
+    /// The release digest `.headwater/taxonomy.yml` pins, which `--apply`
+    /// records as `adoption.from.digest`. `None` writes no migration state.
+    pub digest: Option<String>,
+}
+
+/// One step of the half the engine writes.
+#[derive(Clone, Debug)]
+pub struct Mechanical {
+    pub at: String,
+    /// The old value, which a writer replaces.
+    pub from: String,
+    /// The new value.
+    pub to: String,
+    pub stands: bool,
+    /// What the step states when it reaches nothing here. `None` where it
+    /// stands or reaches a site.
+    pub reached: Option<&'static str>,
+    /// Empty where the step stands: a site under a step this run refuses would
+    /// read as a plan to write it.
+    pub sites: Vec<Target>,
+}
+
+/// One site of a mechanical step, and what an overlay address becomes there.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub site: Site,
+    /// The re-addressed value, for [`Site::Overlay`] alone.
+    pub becomes: Option<String>,
+}
+
+/// One step of the half an author settles.
+#[derive(Clone, Debug)]
+pub struct Task {
+    pub at: String,
+    pub sentence: String,
+    pub task: String,
+    pub stands: bool,
+    pub reached: Option<&'static str>,
+    /// The key of each site, as [`Site::key`] writes it.
+    pub sites: Vec<String>,
+}
+
+impl Plan {
+    /// The plan of one payload over this corpus and this overlay.
+    ///
+    /// `taking` and `census` are of the taxonomy the lock takes, which is the
+    /// one every `from` of the payload was written against. `candidate` is the
+    /// artifact's taxonomy under this repository's selection and overlays, and
+    /// `None` where it did not resolve.
+    ///
+    /// `Err` is the one refusal a plan can meet: an overlay entry a step names
+    /// and that is not addressed under the step's `from`. The step's `from` is a
+    /// prefix of the address, or [`sites`] would not have named the entry, so
+    /// this may be unreachable, and no case drives it for that reason. The
+    /// alternative to the refusal is a rewrite of somebody's overlay into a path
+    /// nobody wrote. It is a refusal and not a defect (#455), because somebody
+    /// authored the entry it reads.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build(
+        package: &str,
+        from: &str,
+        to: &str,
+        payload: &Payload,
+        taking: &headwater_yaml::Mapping,
+        census: &Census,
+        overlay: &Adopted,
+        candidate: Option<&Resolution>,
+        digest: Option<&str>,
+    ) -> Result<Plan, String> {
+        // The source half of a step is held against two taxonomies. `taking`
+        // is the one every `from` was written against, and a step whose `from`
+        // it never declared is vacuous here. The candidate is the other one,
+        // and a step whose `from` that still declares is a step the publisher
+        // may ship and this consumer must not apply: `taxonomy publish` holds
+        // the source half against the base alone, where a value only a bundle
+        // declares is invisible (#194). Applying it rewrites documents into a
+        // name the taxonomy they resolve against has not moved off (#388).
+        let standing: Option<Vec<String>> = candidate.map(|candidate| {
+            (payload.steps.iter())
+                .filter(|step| {
+                    headwater_resolve::migration::declares(taking, &step.subject, &step.from)
+                        && crate::payload::stands(candidate, &step.subject, &step.from)
+                })
+                .map(Step::at)
+                .collect()
+        });
+        let stands =
+            |step: &Step| (standing.as_ref()).is_some_and(|standing| standing.contains(&step.at()));
+
+        let mut mechanical = Vec::new();
+        let mut placed = Vec::new();
+        for step in &payload.steps {
+            let Application::Mechanical { to: target } = &step.apply else {
+                continue;
+            };
+            let mut planned = Mechanical {
+                at: step.at(),
+                from: step.from.clone(),
+                to: target.clone(),
+                stands: stands(step),
+                reached: None,
+                sites: Vec::new(),
+            };
+            // Ahead of `sites`, and the sites are never read. A step that did
+            // not happen here has documents under it, and listing them under a
+            // step this run refuses would read as a plan to write them.
+            if planned.stands {
+                mechanical.push(planned);
+                continue;
+            }
+            let sites = sites(step, census, overlay);
+            if sites.is_empty() {
+                planned.reached = Some(step.subject.reached_nothing());
+            }
+            for site in sites {
+                let becomes = match &site {
+                    Site::Front { .. } => None,
+                    Site::Placement { .. } => {
+                        placed.push(site.why().expect("a placement site states one"));
+                        None
+                    }
+                    Site::Overlay {
+                        path, at, address, ..
+                    } => {
+                        let Some(moved) =
+                            headwater_resolve::migration::readdressed(address, &step.from, target)
+                        else {
+                            return Err(format!(
+                                "{at} in {path} is not addressed under `{}`, so this run \
+                                 cannot say what it becomes",
+                                step.from
+                            ));
+                        };
+                        Some(moved)
+                    }
+                };
+                planned.sites.push(Target { site, becomes });
+            }
+            mechanical.push(planned);
+        }
+
+        let tasks = (payload.steps.iter())
+            .filter(|step| !step.apply.mechanical())
+            .map(|step| {
+                let stands = stands(step);
+                let sites = match stands {
+                    true => Vec::new(),
+                    false => sites(step, census, overlay),
+                };
+                Task {
+                    at: step.at(),
+                    sentence: step.apply.sentence(),
+                    task: (step.apply.task())
+                        .expect("a judgment step carries one")
+                        .to_string(),
+                    stands,
+                    reached: (!stands && sites.is_empty()).then(|| step.subject.reached_nothing()),
+                    sites: sites.iter().map(Site::key).collect(),
+                }
+            })
+            .collect();
+
+        Ok(Plan {
+            package: package.to_string(),
+            from: from.to_string(),
+            to: to.to_string(),
+            payload: payload.at.clone(),
+            standing,
+            mechanical,
+            tasks,
+            placed,
+            digest: digest.map(str::to_string),
+        })
+    }
+
+    /// The steps that stand, or none where the run could not tell.
+    pub fn standing(&self) -> &[String] {
+        self.standing.as_deref().unwrap_or_default()
+    }
+
+    /// The report a person reads, up to and not including the counts of what
+    /// was or would be written, which the binary prints after it composes.
+    pub fn render(&self, mode: ColorMode) -> String {
+        let mut out = String::new();
+        out.push_str(&format!(
+            "\n{}  {}, from {} to {}\n  payload  {}\n\n",
+            paint(Role::Heading, "migration", mode),
+            self.package,
+            self.from,
+            self.to,
+            paint(Role::Path, &self.payload, mode)
+        ));
+        // Stated rather than assumed away. A run that could not resolve the
+        // candidate could not ask the question, and silence here would read as
+        // an answer of none. `taxonomy diff` is the verb that measures an
+        // unresolvable candidate, so the line sends a reader there.
+        if self.standing.is_none() {
+            out.push_str(
+                "  the candidate did not resolve under this repository's overlays, so this run \
+                 could not tell whether any step of this payload names a value this repository \
+                 would still declare. `headwater taxonomy diff` measures that\n\n",
+            );
+        }
+
+        // --- the half the engine writes -----------------------------------
+        for step in &self.mechanical {
+            out.push_str(&format!("  {}  becomes `{}`\n", step.at, step.to));
+            if step.stands {
+                out.push_str(&format!("    {}\n\n", crate::payload::STANDS));
+                continue;
+            }
+            if let Some(reached) = step.reached {
+                out.push_str(&format!("    {reached}\n"));
+            }
+            for target in &step.sites {
+                match (&target.site, &target.becomes) {
+                    (Site::Front { path, key }, _) => {
+                        out.push_str(&format!("    {}  `{key}`\n", paint(Role::Path, path, mode)));
+                    }
+                    (Site::Placement { .. }, _) => out.push_str(&format!(
+                        "    {}\n",
+                        target.site.why().expect("a placement site states one")
+                    )),
+                    (Site::Overlay { path, at, .. }, becomes) => out.push_str(&format!(
+                        "    {path}  {at}  becomes `{}`\n",
+                        becomes.as_deref().unwrap_or_default()
+                    )),
+                }
+            }
+            out.push('\n');
+        }
+        if self.mechanical.is_empty() {
+            out.push_str("  no step of this payload applies mechanically\n\n");
+        }
+
+        // --- the half an author settles -----------------------------------
+        out.push_str(&format!(
+            "  {} task{} for an author, and no run writes any of them\n",
+            self.tasks.len(),
+            plural(self.tasks.len(), "s", "")
+        ));
+        for task in &self.tasks {
+            out.push_str(&format!("\n    {}  {}\n", task.at, task.sentence));
+            out.push_str(&format!("      task  {}\n", task.task));
+            if task.stands {
+                out.push_str(&format!("      {}\n", crate::payload::STANDS));
+                continue;
+            }
+            if let Some(reached) = task.reached {
+                out.push_str(&format!("      {reached}\n"));
+            }
+            for key in &task.sites {
+                out.push_str(&format!("      {key}\n"));
+            }
+        }
+        out.push('\n');
+
+        // --- what the lock records, and what it still does not ------------
+        match &self.digest {
+            Some(digest) => out.push_str(&format!(
+                "  the lock records this migration on `--apply`: `adoption.from` becomes \
+                 {{version: {}, digest: {digest}}} and `adoption.to` becomes {} \
+                 (HW-DR-0046). The open task set, if any, is carried through unchanged\n",
+                self.from, self.to
+            )),
+            // The remedy named hand authorship alone from #516 until #1063.
+            // Until then `vendor --expect` installed the artifact and left the
+            // declaration byte-identical, so the next `vendor` refused with
+            // "nothing pins this artifact". It now records the digest it
+            // verified where none is declared, so the remedy names it beside
+            // the hand edit. `apply_with_no_pinned_digest_writes_no_migration_state`
+            // performs every clause of what stands here now.
+            None => out.push_str(
+                "  `.headwater/taxonomy.yml` pins no digest, so this run cannot write a \
+                 verifiable `adoption.from` (HW-DR-0046). Take the digest the publisher states \
+                 and write it as `taxonomy.digest` in `.headwater/taxonomy.yml`, by hand or with \
+                 `headwater taxonomy vendor <dir-or-location> --expect <digest>`, and a later run \
+                 of this verb records the migration. Every other file below is still written on \
+                 `--apply`\n",
+            ),
+        }
+        if !self.placed.is_empty() {
+            out.push_str(&format!(
+                "\n  {} document{} take{} a kind this payload renames from a homogeneous shelf, \
+                 so no byte of the document holds it and the remedy is a file move\n",
+                self.placed.len(),
+                plural(self.placed.len(), "s", ""),
+                plural(self.placed.len(), "", "s")
+            ));
+        }
+        out
+    }
+
+    /// The same plan as one JSON document, for `taxonomy migrate --json`.
+    ///
+    /// It takes no [`ColorMode`], so no escape byte can reach it. Every member
+    /// is present on every run: a collection with nothing in it is `[]`, and a
+    /// value the run did not reach is `null`. `would` is the values and files
+    /// the run would write, which the dry run and `--apply` both state.
+    /// `written` is the values and the paths `--apply` wrote, and `None` on the
+    /// dry run.
+    ///
+    /// It states no unread range. The binary refuses a payload range it cannot
+    /// read before any plan exists, so a member for one could only be `[]`.
+    pub fn document(&self, would: (usize, usize), written: Option<(usize, &[String])>) -> Json {
+        let null = || Json::Raw("null".to_string());
+        let strings = |items: &[String]| {
+            Json::Array(
+                items
+                    .iter()
+                    .map(|item| Json::string(item.clone()))
+                    .collect(),
+            )
+        };
+        let reached = |reached: Option<&str>| reached.map(Json::string).unwrap_or_else(null);
+        let count = |count: usize| Json::Raw(count.to_string());
+        Json::object([
+            ("version", Json::string(DOCUMENT)),
+            ("package", Json::string(self.package.clone())),
+            ("from", Json::string(self.from.clone())),
+            ("to", Json::string(self.to.clone())),
+            ("payload", Json::string(self.payload.clone())),
+            ("applied", Json::Bool(written.is_some())),
+            (
+                "standing",
+                match &self.standing {
+                    Some(standing) => strings(standing),
+                    None => null(),
+                },
+            ),
+            (
+                "mechanical",
+                Json::Array(
+                    (self.mechanical.iter())
+                        .map(|step| {
+                            Json::object([
+                                ("at", Json::string(step.at.clone())),
+                                ("to", Json::string(step.to.clone())),
+                                ("stands", Json::Bool(step.stands)),
+                                ("reached", reached(step.reached)),
+                                (
+                                    "sites",
+                                    Json::Array(step.sites.iter().map(Target::document).collect()),
+                                ),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            (
+                "tasks",
+                Json::Array(
+                    (self.tasks.iter())
+                        .map(|task| {
+                            Json::object([
+                                ("at", Json::string(task.at.clone())),
+                                ("sentence", Json::string(task.sentence.clone())),
+                                ("task", Json::string(task.task.clone())),
+                                ("stands", Json::Bool(task.stands)),
+                                ("reached", reached(task.reached)),
+                                ("sites", strings(&task.sites)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            ("placed", strings(&self.placed)),
+            (
+                "adoption",
+                match &self.digest {
+                    Some(digest) => Json::object([
+                        (
+                            "from",
+                            Json::object([
+                                ("version", Json::string(self.from.clone())),
+                                ("digest", Json::string(digest.clone())),
+                            ]),
+                        ),
+                        ("to", Json::string(self.to.clone())),
+                    ]),
+                    None => null(),
+                },
+            ),
+            (
+                "would_write",
+                Json::object([("values", count(would.0)), ("files", count(would.1))]),
+            ),
+            (
+                "written",
+                match written {
+                    Some((values, files)) => {
+                        Json::object([("values", count(values)), ("files", strings(files))])
+                    }
+                    None => null(),
+                },
+            ),
+        ])
+    }
+}
+
+impl Target {
+    fn document(&self) -> Json {
+        match &self.site {
+            Site::Front { path, key } => Json::object([
+                ("kind", Json::string("front")),
+                ("path", Json::string(path.clone())),
+                ("key", Json::string(key.clone())),
+            ]),
+            Site::Placement { path, .. } => Json::object([
+                ("kind", Json::string("placement")),
+                ("path", Json::string(path.clone())),
+                (
+                    "why",
+                    Json::string(self.site.why().expect("a placement site states one")),
+                ),
+            ]),
+            Site::Overlay { path, at, .. } => Json::object([
+                ("kind", Json::string("overlay")),
+                ("path", Json::string(path.clone())),
+                ("at", Json::string(at.clone())),
+                (
+                    "becomes",
+                    Json::string(self.becomes.clone().unwrap_or_default()),
+                ),
+            ]),
+        }
+    }
+}
+
+/// One of two suffixes, by whether a count is one.
+fn plural(count: usize, many: &'static str, one: &'static str) -> &'static str {
+    match count {
+        1 => one,
+        _ => many,
+    }
 }
 
 #[cfg(test)]
