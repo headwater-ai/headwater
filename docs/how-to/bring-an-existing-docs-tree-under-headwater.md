@@ -2,7 +2,7 @@
 id: HW-HOW-bring-an-existing-docs-tree-under-headwater
 status: current
 status_since: 2026-12-01
-summary: "You type an existing page where it stands, with front matter that you add by hand. headwater new writes a new file and never overwrites one."
+summary: "You type an existing page in place, with front matter that you add by hand, because the headwater new verb never overwrites a file."
 last_verified: 2026-12-01
 title: "Bring an existing docs tree under Headwater"
 provenance:

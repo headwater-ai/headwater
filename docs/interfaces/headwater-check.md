@@ -87,7 +87,7 @@ The program exclusion applies only to a whole bare token, so `mkdocs/build.sh` c
 
 ## Preconditions
 
-**`.headwater/taxonomy.lock` is there.** `headwater taxonomy resolve` writes it, and it is written only when the taxonomy validates, so a lock is a validated taxonomy. Without one the verb prints the path it looked at, names the verb that writes it, and exits 1. Everything downstream of the load reads the lock, so this is the precondition every other one sits behind.
+**`.headwater/taxonomy.lock` is there.** `headwater taxonomy resolve` writes it, and it is written only when the taxonomy validates, so a lock is a validated taxonomy. Without one the verb prints the path it looked at, names the verb that writes it, and exits 1. On a tree with no `.headwater/` directory, the message names `headwater init` first and then `headwater taxonomy resolve`. Everything downstream of the load reads the lock, so this is the precondition every other one sits behind.
 
 **`.headwater/taxonomy.yml` reads, and it names the corpus root and the exclusions.** A corpus root that no directory answers is an empty census rather than a refusal.
 
