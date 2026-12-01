@@ -770,6 +770,23 @@ fn a_counted_export_at_a_higher_major_is_an_unread_pin_and_binds_nothing() {
         !unresolved[0].contains("not one of the identifiers it withheld"),
         "{unresolved:?}"
     );
+
+    // The rule is about the export's shape and not its filter, so an export
+    // that is not filtered stops at a higher major too.
+    pin_a(
+        &root,
+        &export("gold").replace(
+            "\"export_version\":\"0.4.0\"",
+            "\"export_version\":\"2.0\"",
+        ),
+    );
+    let ran = root.run(&["check", "--strict"]);
+    let plain = self::unresolved(&ran);
+    assert_eq!(plain.len(), 1, "{plain:?}\n{ran:?}");
+    assert!(
+        plain[0].contains("SVC-1") && plain[0].contains("major 2"),
+        "an unfiltered export at a higher major is not read either: {plain:?}"
+    );
 }
 
 /// An export at major 0 lists no withheld identifiers either. `0.4` has a
