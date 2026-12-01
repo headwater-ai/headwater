@@ -80,6 +80,8 @@ rules, and for each the scope that binds it
     edge scope, one relation instance and both endpoints
   relation.target.suspect
     edge scope, one relation instance and both endpoints, and the version of the declaring document that stood before the change, where the run carries one
+  relation.source.body_changed
+    edge scope, one relation instance and both endpoints, and the version of the declaring document that stood before the change, where the run carries one
   relation.reciprocity.missing
     edge scope, one relation instance and both endpoints
   relation.attribute.diverged
@@ -217,6 +219,7 @@ register
   facet.value.not_of_type reaches no obligation, so it names none
   shelf.bound_facet.disagrees reaches no obligation, so it names none
   relation.key.outside_block reaches no obligation, so it names none
+  relation.source.body_changed reaches no obligation, so it names none
   relation.attribute.diverged reaches no obligation, so it names none
   relation.endpoint.not_permitted reaches OB-FIX-5, OB-FIX-17, and a finding names one obligation, so it names none
   lifecycle.dependency.on_terminal reaches no obligation, so it names none

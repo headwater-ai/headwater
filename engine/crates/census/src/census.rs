@@ -154,6 +154,10 @@ pub struct Census {
     /// denominator. Empty from [`take`], and filled by
     /// [`crate::outside::take`] where a caller has the regimes in hand.
     pub outside: crate::outside::Outside,
+    /// The marked files in an agent harness's rule directories outside the
+    /// corpus root, which are not rows either. The orphan rule of the generator
+    /// reads them beside the rows. See [`crate::harness`].
+    pub marked_outside: Vec<crate::harness::MarkedOutside>,
 }
 
 #[derive(Clone, Debug)]
@@ -305,6 +309,7 @@ pub fn take(corpus: &Corpus, taxonomy: &Taxonomy) -> Census {
     Census {
         rows,
         outside: crate::outside::Outside::default(),
+        marked_outside: crate::harness::take(corpus),
     }
 }
 
@@ -1205,12 +1210,14 @@ mod tests {
         let two = Census {
             rows: vec![row("docs/answers/p.txt"), row("docs/answers/q.txt")],
             outside: base.outside.clone(),
+            marked_outside: Vec::new(),
         };
         let forged = Census {
             rows: vec![row(&format!(
                 "docs/answers/p.txt\t{class}\t-\ndocs/answers/q.txt"
             ))],
             outside: base.outside.clone(),
+            marked_outside: Vec::new(),
         };
         assert_ne!(
             two.tree_digest(),
@@ -1220,6 +1227,7 @@ mod tests {
         let shifted = Census {
             rows: vec![row("docs/answers/p.txt\t"), row("docs/answers/q.txt")],
             outside: base.outside.clone(),
+            marked_outside: Vec::new(),
         };
         assert_ne!(
             two.tree_digest(),
@@ -1233,6 +1241,7 @@ mod tests {
                 "docs/answers/p.txt:{class}:-:docs/answers/q.txt"
             ))],
             outside: base.outside.clone(),
+            marked_outside: Vec::new(),
         };
         assert_ne!(
             two.tree_digest(),

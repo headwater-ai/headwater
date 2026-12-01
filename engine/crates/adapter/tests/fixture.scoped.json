@@ -866,6 +866,12 @@
       ]
     },
     {
+      "rule": "relation.source.body_changed",
+      "scope": "edge",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "relation.reciprocity.missing",
       "scope": "edge",
       "version": 4,

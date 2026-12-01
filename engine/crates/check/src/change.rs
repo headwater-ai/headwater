@@ -273,6 +273,10 @@ pub enum Prior<'a> {
     Committed {
         digest: &'a str,
         facets: &'a Mapping,
+        /// The digest of the body after [`normalized`], which is
+        /// `headwater_doc::Document::body_digest`. The raw `digest` already
+        /// covers it, so the key needs nothing more (#2020).
+        body_digest: &'a str,
     },
 }
 
@@ -340,34 +344,10 @@ impl Digests {
     }
 }
 
-/// The bytes with every white-space-only difference taken out, which is what
-/// two versions share when they differ in white space alone (#2100).
-///
-/// CRLF becomes LF. Trailing spaces and tabs are removed from each line, a
-/// line that is then empty is dropped, and the lines left are joined with LF.
-/// Leading white space is content, because indentation carries meaning in
-/// many languages. It works on bytes and reads no language and no encoding,
-/// so it decodes nothing. A Markdown hard break written as two trailing
-/// spaces is therefore white space here, which is acceptable because a
-/// control spares the class only when an adopter declares it.
-pub fn normalized(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    for line in bytes.split(|byte| *byte == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let end = line
-            .iter()
-            .rposition(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
-            .map_or(0, |last| last + 1);
-        if end == 0 {
-            continue;
-        }
-        if !out.is_empty() {
-            out.push(b'\n');
-        }
-        out.extend_from_slice(&line[..end]);
-    }
-    out
-}
+/// The bytes with every white-space-only difference taken out (#2100). The
+/// definition lives in `headwater_hash`, because the body digest a parsed
+/// document carries hashes the same thing and the two must agree (#2020).
+pub use headwater_hash::normalized;
 
 /// What a change line said about one touched path, for the classification of
 /// [`crate::Run::classes`] (#2100).
@@ -990,6 +970,7 @@ impl Change {
             Held::Committed { digest, document } => Ok(Prior::Committed {
                 digest,
                 facets: &document.facets,
+                body_digest: &document.body_digest,
             }),
             Held::Unreadable { why, .. } => Err(why),
             // Unreachable: the census holds no row at this path, so no instance
@@ -1245,11 +1226,13 @@ mod tests {
             Prior::Committed {
                 digest: "sha256:one",
                 facets: &Mapping::default(),
+                body_digest: "sha256:body",
             }
             .key(),
             Prior::Committed {
                 digest: "sha256:two",
                 facets: &Mapping::default(),
+                body_digest: "sha256:body",
             }
             .key(),
         ];
