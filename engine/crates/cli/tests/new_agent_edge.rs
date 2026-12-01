@@ -219,53 +219,66 @@ fn a_cited_in_file_that_is_not_text_is_refused() {
     assert!(root.documents().is_empty(), "nothing is written");
 }
 
-/// `comment-scan` reads `//` and `/* */` comments alone, so a shell script can
-/// never carry a citation in the form its own comments take. The verb refuses
-/// it and names the `#` form, rather than promise a Rust comment (#1629).
+/// A file whose comments open with `#` is written, and the comment it owes
+/// is a `#` comment (#2023). Before #2023 `comment-scan` read `//` and
+/// `/* */` comments alone, so the verb refused such a file (#1629). The
+/// extension decides the first two, which open with no `#!`, and the
+/// extension is read without regard to case. The first line alone decides
+/// the other three, which have no extension. A `#!` line that names no
+/// interpreter is read as a shell script.
+///
+/// The next component runs too: add the `#` comment the report names, and
+/// the check binds the edge.
 #[test]
-fn a_cited_in_file_whose_comments_open_with_hash_is_refused() {
+fn a_cited_in_file_whose_comments_open_with_hash_is_written_and_owes_a_hash_comment() {
     let root = Root::new("cited-in-shell");
     std::fs::create_dir_all(root.at.join("tools")).expect("the tools directory is made");
-    // The extension alone decides the first two, which open with no `#!`,
-    // and the extension is read without regard to case. The first line alone
-    // decides the third, which has no extension.
-    std::fs::write(root.at.join("tools/probe.sh"), "# a probe\ntrue\n").expect("a shell file");
-    std::fs::write(root.at.join("tools/config.YAML"), "# a key\nkey: value\n")
-        .expect("a YAML file");
-    std::fs::write(root.at.join("tools/probe"), "#!/bin/sh\ntrue\n").expect("a script");
-    std::fs::write(
-        root.at.join("tools/report"),
-        "#!/usr/bin/env -S python3 -u\nprint(1)\n",
-    )
-    .expect("a script run through env");
-    // A `#!` line that names no interpreter is read as a shell script.
-    std::fs::write(root.at.join("tools/bare"), "#!\necho\n").expect("a bare script");
-    for target in [
-        "tools/probe.sh",
-        "tools/config.YAML",
-        "tools/probe",
-        "tools/report",
-        "tools/bare",
-    ] {
-        let refused = root.run(&[
+    let files = [
+        ("tools/probe.sh", "# a probe\ntrue\n"),
+        ("tools/config.YAML", "# a key\nkey: value\n"),
+        ("tools/probe", "#!/bin/sh\ntrue\n"),
+        ("tools/report", "#!/usr/bin/env -S python3 -u\nprint(1)\n"),
+        ("tools/bare", "#!\necho\n"),
+    ];
+    for (path, text) in files {
+        std::fs::write(root.at.join(path), text).expect("a source file");
+        let made = root.run(&[
             "new",
             "verification",
             "--title",
-            "A citation in a shell script",
+            &format!("A citation in {path}"),
             "--relates",
-            &format!("cited_in={target}"),
+            &format!("cited_in={path}"),
         ]);
-        assert_eq!(refused.code, Some(1), "{target}: {refused:?}");
+        assert_eq!(made.code, Some(0), "{path}: {made:?}");
+        let marker = format!("`test_site` binds `{path}` once a `#` comment in it cites `");
         assert!(
-            refused.err.contains("open with `#`"),
-            "{target}: the refusal names the `#` form\n{}",
-            refused.err
+            made.out.contains(&marker),
+            "{path}: the report names the `#` comment the file owes\n{}",
+            made.out
         );
         assert!(
-            !refused.err.contains("Rust") && !refused.out.contains("Rust"),
-            "{target}: no Rust comment is promised\n{refused:?}"
+            !made.out.contains("Rust") && !made.out.contains("`//`"),
+            "{path}: no `//` comment is promised\n{made:?}"
         );
-        assert!(root.documents().is_empty(), "nothing is written");
+        let cited = made
+            .out
+            .split(&marker)
+            .nth(1)
+            .and_then(|rest| rest.split('`').next())
+            .expect("the report names the identifier");
+        std::fs::write(root.at.join(path), format!("{text}# {cited}\n"))
+            .expect("the citation is added");
+    }
+    let checked = root.run(&["check"]);
+    for (path, _) in files {
+        assert!(
+            checked
+                .out
+                .contains(&format!("1 test_site `{path}` via comment-scan")),
+            "{path}: the check binds the cited file\n{}",
+            checked.out
+        );
     }
 }
 

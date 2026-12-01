@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The smallest shape that exercises `headwater_graph::anchors::CommentScan`
-# end to end: one kind whose `governs` reaches a `test_site` anchor, and four
+# end to end: one kind whose `governs` reaches a `test_site` anchor, and six
 # documents whose target files differ only in the comment each one carries.
 # A `comment-scan` edge binds only where the target's comment cites the
 # identifier of the document that asserts the edge, and that identifier is
@@ -13,9 +13,15 @@
 # The scheme is `{namespace}-VER-{seq:04d}` with namespace `HW`, and not the
 # `CS-FIX-{slug}` it was before #967, so that each document's own identifier
 # carries the `HW-VER-` prefix the resolver scans for. That is the shape of
-# the verification identifier this repository's overlay declares, so the
-# fixture exercises the prefix an adopter meets rather than one invented for
-# the test.
+# the verification identifier the requirement-verification entry of
+# headwater/standard declares, with the namespace `HW` that this repository's
+# overlay writes, so the fixture exercises the prefix an adopter meets rather
+# than one invented for the test.
+#
+# `hash/` and `hashstring/` cite from a Python file, which comments with `#`
+# (#2023). `hash/` cites its own minted identifier in a `#` comment and is
+# clean. `hashstring/` holds its identifier only inside a string literal, after a
+# space and a `#`, which is not a comment, so it is reported.
 #
 # `Resolvers::over` is not enough here: `comment-scan` is not `source-tree`, so
 # this file's test builds a `Resolvers` set by hand, with a

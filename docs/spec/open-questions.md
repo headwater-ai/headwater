@@ -388,6 +388,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0082](../decisions/0082-the-resolved-taxonomy-is-drawn-by-a-verb-that-prints-mermaid-and-writes-no-file.md) — `headwater taxonomy graph` prints the resolved taxonomy as a Mermaid flowchart, no projection or export target draws it, and D2 and DOT are equal candidates after it
 
+## 122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look
+
+[HW-DR-0122](../decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md) — `comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. A later rule proposes the edge for a citation inside the declared `test_site` scope. (asserted, and no human has accepted it)
+
 ## 104 — An agent writes governs, traces_to and cited_in through the verb, and the review of its pull request is the acceptance
 
 [HW-DR-0104](../decisions/0104-an-agent-writes-governs-traces-to-and-cited-in-through-the-verb-and-the-review-of-its-pull-request-is-the-acceptance.md) — `headwater new --relates` writes `governs`, `traces_to` and `cited_in` and refuses a target that binds to nothing. A reviewed pull request accepts each edge (asserted, and no human has accepted it)

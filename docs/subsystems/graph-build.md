@@ -3,7 +3,7 @@ id: HW-SPEC-graph-build
 status: current
 status_since: 2026-09-30
 summary: "How the graph crate indexes identifiers and paths, turns relation blocks into edges, binds links and anchors, and reports each miss without a severity."
-last_verified: 2026-09-30
+last_verified: 2026-12-01
 title: "Graph build"
 provenance:
   warrant: asserted
@@ -87,7 +87,7 @@ The last reason is `Unbound::DocumentByPath` (#1410). A literal path to a docume
 
 A literal pattern binds when its path exists. It binds to an excluded file as well, and it carries the exclusion that matched. A pattern with a wildcard walks the subtree under its literal prefix. An excluded entry is not a match there, and a pattern that opens on a wildcard is refused. `SourceTree` walks each prefix once per process and keeps no walk from one run to the next. `tree_revision` gives an anchor a revision, which is a digest of the entries it matched.
 
-`CommentScan` binds an edge when the comments of the target file cite the identifier of the document that declares the edge (#967). It reads only identifiers that have a claim file under `.headwater/ids/` ([HW-DR-0054](../decisions/0054-the-upper-bound-of-a-reconcile-first-allocator-is-the-corpus-and-a-claim-store.md)). The resolvers exist before the index does, so the claim store answers the question the index cannot answer yet. `comments.rs` finds the comment bytes of a Rust file. It walks byte by byte through four states, so a `//` inside a string is not a comment. The check crate calls the same function, so the walk has one copy.
+`CommentScan` binds an edge when the comments of the target file cite the identifier of the document that declares the edge (#967). It reads only identifiers that have a claim file under `.headwater/ids/` ([HW-DR-0054](../decisions/0054-the-upper-bound-of-a-reconcile-first-allocator-is-the-corpus-and-a-claim-store.md)). The resolvers exist before the index does, so the claim store answers the question the index cannot answer yet. `comments.rs` finds the comment bytes of a source file in one of two syntaxes ([HW-DR-0122](../decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md)). `Syntax::of` decides the syntax from the extension, or from a `#!` first line where the file has no extension. The scaffolder calls the same classifier. The `//` reader walks byte by byte through four states, so a `//` inside a string is not a comment. The check crate calls the same function, so the walk has one copy. The `#` reader reads a `#` at the start of a line or after white space, outside a string on that line. It follows a triple-quoted string across lines, so a Python docstring is not a comment. Each reader gives one output line for each input line.
 
 ### Prose links
 

@@ -425,9 +425,9 @@ relations:
     cardinality: many
     created_by: agent
 
-  # An edge onto the fourth resolver alone. The verb refuses a file whose
-  # comments open with `#` only where `comment-scan` would read it, so a
-  # shell file this resolver claims once cited is written.
+  # An edge onto the fourth resolver alone. Only `comment-scan` is owed a
+  # comment in the syntax of the file, so a shell file this resolver claims
+  # once cited is written, and it owes a mark that names no comment.
   noted_in:
     family: evidence
     from: [decision_record]
