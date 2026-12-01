@@ -339,6 +339,14 @@ fn documents(bytes: &[u8]) -> Result<(Vec<String>, bool, Withheld), String> {
     Ok((ids, filtered, withheld))
 }
 
+/// The major `export_version` this resolver understands. [The export
+/// interface](../../../../docs/interfaces/headwater-export.md) says that a
+/// reader that meets a higher major stops with a message, so an export above it
+/// is an unread pin. It is the major of `headwater_generate::export::VERSION`,
+/// which this crate cannot name, and a case in `cli/tests/harvest.rs` holds the
+/// two equal.
+pub const EXPORT_MAJOR: u64 = 1;
+
 /// Whether an export of this `export_version` lists the digest of each
 /// withheld identifier in a `counted` tombstone: 1.3 and every later version.
 /// A version that does not read as `<major>.<minor>` lists nothing.
