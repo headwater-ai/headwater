@@ -2,8 +2,8 @@
 id: HW-REV-the-site-and-the-published-documentation-read-in-a-headless-browser
 status: current
 status_since: 2026-10-14
-summary: "A headless browser read 623 served pages at phone and desktop width. 81 scroll sideways, each for a wide table. Six pages are flagged for the owner to look at."
-last_verified: 2026-10-14
+summary: "A headless browser read 623 served pages at phone and desktop width. 81 scroll sideways, each for a wide table. Six pages are flagged for the owner to look at. A second reading on 2026-11-30 flagged 92 of 823, and five questions remain for the owner."
+last_verified: 2026-11-30
 doc_type: review_record
 title: "The site and the published documentation, read in a headless browser"
 provenance:
@@ -91,11 +91,13 @@ The nine pages outside these rows are the hand-built pages, and none of them was
 |---|---|---|
 | A title of HW-OBL-0145 carried `\"` into the served navigation and the shelf index. | `docs/process/obligations/0145-the-ci-job-named-advisory-carries-every-blocking-shell-suite-in-the-repository.md` | Fixed in this change. The title and the heading now read `"(advisory)"`. |
 | `site/proof/` named the release `v0.5.0` outside a `data-figure` element, and nothing held it. | `site/proof/index.html` | Fixed in this change. `tools/site/site-figures-fixtures.sh` holds it against `README.md`. |
-| 81 of 623 pages scroll sideways at 390 px, 2 also at 1280 px. Every flag names a wide table that nothing contains. | the theme under `mkdocs/overrides/` | Intake, run 20261014-1040. |
-| The brand glyph U+1F704 renders as an empty box on a host with no font for the Alchemical Symbols block. | `.brand .glyph`, on both halves | Intake, run 20261014-1040. Flagged for the owner, who can say whether their own devices show it. |
-| The four system versions on the install page and a count in the tutorial's prose are held by nothing. | `site/install/index.html`, `docs/tutorials/your-first-governed-corpus.md` | Intake, run 20261014-1040, one line each. |
+| 81 of 623 pages scroll sideways at 390 px, 2 also at 1280 px. Every flag names a wide table that nothing contains. | the theme under `mkdocs/overrides/` | Intake, run 20261014-1040. Filed as #1760, open on 2026-11-30. |
+| The brand glyph U+1F704 renders as an empty box on a host with no font for the Alchemical Symbols block. | `.brand .glyph`, on both halves | Intake, run 20261014-1040. Flagged for the owner, who can say whether their own devices show it. Filed as #1759, open on 2026-11-30. |
+| The four system versions on the install page and a count in the tutorial's prose are held by nothing. | `site/install/index.html`, `docs/tutorials/your-first-governed-corpus.md` | Intake, run 20261014-1040, one line each. The tutorial count was filed as #1757 and fixed by PR #1851, which holds the paragraph in `.claude/tutorial/drive.py`. The four install-page versions are held by `tools/site/site-figures-fixtures.sh` from the second half of this review (#1489). |
 
 Each intake line goes to the product owner, who files the issue. The second half of this review writes each issue number into this table.
+
+The second half of this review wrote the issue numbers above on 2026-11-30. The obligation title is also fixed on the live host: `https://headwater.tools/process/obligations/` reads `"(advisory)"`.
 
 ## Every figure on a hand-built page
 
@@ -108,11 +110,11 @@ On 2026-10-15 the nine pages carried 106 `data-figure` elements over 34 distinct
 | the engine release, `version 0.5.0` | `tutorial` | `check_version_pin` in `tools/site/render-tutorial.py`, and step 9 of the release guide, which `tools/repo/release-guide-fixtures.sh` holds |
 | the package release, `4.13.0` | `tutorial` | `.claude/tutorial/fixtures.sh` runs the tutorial document, and `tools/site/refresh-figures.sh --check` holds the page's verbatim blocks against it |
 | `21 check instances`, and every other number in an output block | `tutorial` | the same two |
-| "went from 7 to 21", and "fourteen more" | `tutorial` | nothing. Intake, run 20261014-1040 |
+| "went from 7 to 21", and "fourteen more" | `tutorial` | nothing. Intake, run 20261014-1040. On 2026-11-30 the paragraph reads "from 11 to 30" and "nineteen more", and `prose_counts_match_blocks` in `.claude/tutorial/drive.py` holds it to the two output blocks it repeats (#1757, PR #1851) |
 | the tutorial's date, `2026-09-09` | `tutorial` | the `data-tutorial-date` drift check in `tools/site/refresh-figures.sh`, against the date the tutorial document states for its run |
 | Rust `1.91` | `install` | `tools/site/site-figures-fixtures.sh`, against `rust-version` in `engine/Cargo.toml` |
 | Linux x86_64, and macOS on Apple silicon | `index`, `install` | `tools/site/site-figures-fixtures.sh`, against the target matrix in `.github/workflows/release.yml` |
-| glibc `2.39`, Debian 12, Ubuntu 20.04, Debian 11 | `install` | nothing. Intake, run 20261014-1040 |
+| glibc `2.39`, Debian 12, Ubuntu 20.04, Debian 11 | `install` | nothing. Intake, run 20261014-1040. Since #1489, `tools/site/site-figures-fixtures.sh` holds each one: Debian 12 and Ubuntu 20.04 against the `image` matrix of `.github/workflows/readme-apt.yml`, Debian 11 against the `smoke-apt` matrix of `.github/workflows/release.yml`, and glibc 2.39 against the runner that builds the gnu archive there |
 | the date of the measurement campaign, `2026-09-30` | `index`, `proof` | a past event. It does not move when the corpus moves |
 | each release, date and taxonomy version in an entry | `changelog` | a past release. An entry states what that release was, and it does not move when the corpus moves |
 
@@ -126,6 +128,7 @@ On 2026-10-15 the nine pages carried 106 `data-figure` elements over 34 distinct
 | Overflow and focus on the nine hand-built pages, at both widths | `tools/site/review-site.py site`, in CI from this change | 2.4 s, and 13.5 s for the 38 cases of its fixtures, measured on 2026-10-15 |
 | Overflow, focus and navigation on every generated page, and dark readings and screenshots on a chosen set | `tools/site/review-site.py`, by hand | 60 s over the live host with 8 browsers, measured on 2026-10-15 |
 | The release, the Rust floor and the platforms that a hand-built page states | `tools/site/site-figures-fixtures.sh`, in CI from this change | 0.2 s |
+| The glibc floor, the APT floor and the Debian 11 route that the install page states | `tools/site/site-figures-fixtures.sh`, in CI from #1489 | the same run |
 
 HW-DR-0110 records why the generated half stays a run by hand.
 
@@ -141,6 +144,16 @@ Each flagged page names the screenshots to open, under `/home/james/.claude/jobs
 4. **`proof/` in the dark scheme.** The band below the first section is light on a dark page. In the light scheme the same band is dark. Say whether the inversion is the design. Open `live/proof--390x844-dark.png` and `live/proof--390x844-light.png`.
 5. **`process/obligations/` before the fix.** The list showed `\"(advisory)\"`. Open `live/process_obligations--390x844-dark.png`. The fix reaches the live site at the next deploy.
 6. **`decisions/` at desktop width in the dark scheme.** The shelf index lists 1, 2, 3, 101 and 86 in that order, under "the reading order this corpus derives". Say whether a reader expects that order. Open `live/decisions--1280x800-dark.png`.
+
+### The screenshots taken again on 2026-11-30
+
+The screenshots under `/home/james/.claude/jobs/9e020361/tmp/issue-1489/screens/` were removed with that job, so the owner had nothing to open. The second half of this review read the live host again and wrote new screenshots to `/home/james/headwater-site-review/2026-11-30/`, outside the repository. The same command wrote `review.json` and `review.out` there:
+
+    python3 tools/site/review-site.py --base https://headwater.tools --shoot 'index.html' --shoot '^spec/$' --shoot '^tutorials/$' --shoot '^taxonomies/$' --shoot '^proof/$' --shoot '^process/obligations/$' --shoot '^decisions/$' --shots <dir> --json <dir>/review.json
+
+It flagged 92 of 823 served pages, over 1660 readings: 823 pages at two widths, and the 7 shot pages again in the dark scheme at both widths. Every flag is a wide table at 390 px, and 5 pages also scroll at 1280 px. On 2026-10-15 the count was 81 of 623. The new screenshots carry no `live/` prefix, so `live/taxonomies--390x844-dark.png` above is now `taxonomies--390x844-dark.png`, and the home page is `home--390x844-dark.png`.
+
+Item 5 is fixed: `process_obligations--390x844-dark.png` shows `"(advisory)"`, so the owner has nothing to look at there. Items 1, 2, 3, 4 and 6 still show what they describe above, so those five are the questions for the owner.
 
 ## Pages the owner looked at
 

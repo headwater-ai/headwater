@@ -18,6 +18,20 @@
 #   3. The two platforms the pages name, "Linux x86_64" and "macOS on Apple
 #      silicon". Each must be a target of the matrix in
 #      `.github/workflows/release.yml`.
+#   4. The system versions `site/install/index.html` states, each against the
+#      job that runs on it:
+#      - "Debian N or later and Ubuntu X.Y or later" for the APT lines. Each of
+#        `debian:N` and `ubuntu:X.Y` must be an image of the flow-style
+#        `image: [...]` matrix in `.github/workflows/readme-apt.yml`, the same
+#        source that group 12 of `tools/repo/readme-fixtures.sh` holds the
+#        README's copy of this sentence to, so the two cannot drift apart.
+#      - "On Debian N" for the `.deb` file route. `debian:N`, or the codename
+#        of release N, must be an image of the `smoke-apt` matrix in
+#        `.github/workflows/release.yml`.
+#      - "glibc X.Y or later" for the gnu archive. It must be the glibc of the
+#        `runner:` of the `x86_64-unknown-linux-gnu` row of that matrix, read
+#        from the table in `runner_glibc` below. A runner the table does not
+#        know is a finding, never a pass.
 #
 # The review record under `docs/reviews/` names this file for each of them,
 # and names what holds every other figure on the nine pages.
@@ -31,6 +45,43 @@ set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 pages="site/index.html site/install/index.html site/proof/index.html"
+
+# apt_floor PAGE — the oldest Debian and the oldest Ubuntu the install page
+# names for the APT lines, one per line, as `debian:N` and `ubuntu:X.Y`.
+# Nothing when the sentence is gone. The grammar is `readme_apt_floor` of
+# `tools/repo/readme-fixtures.sh`, with the page's wording.
+apt_floor() {
+    sed -n 's/.*These lines run on Debian \([0-9][0-9]*\) or later and Ubuntu \([0-9][0-9]*\.[0-9][0-9]*\) or later.*/debian:\1\
+ubuntu:\2/p' "$1" 2>/dev/null | head -n 2
+}
+
+# matrix_images WORKFLOW — every image of a flow-style `image: [...]` matrix
+# line, one per line, without quotes. The grammar is `readme_apt_images` of
+# `tools/repo/readme-fixtures.sh`.
+matrix_images() {
+    sed -n 's/^[ \t]*image:[ \t]*\[\(.*\)\][ \t]*$/\1/p' "$1" 2>/dev/null |
+        tr ',' '\n' | tr -d "\"' \t" | sed '/^$/d'
+}
+
+# debian_codename N — the codename of Debian release N, or nothing.
+debian_codename() {
+    case "$1" in
+    10) echo buster ;;
+    11) echo bullseye ;;
+    12) echo bookworm ;;
+    13) echo trixie ;;
+    esac
+}
+
+# runner_glibc RUNNER — the glibc of a GitHub-hosted runner image, or nothing
+# for one this table does not know. Ubuntu 22.04 ships glibc 2.35 and Ubuntu
+# 24.04 ships glibc 2.39.
+runner_glibc() {
+    case "$1" in
+    ubuntu-22.04) echo 2.35 ;;
+    ubuntu-24.04) echo 2.39 ;;
+    esac
+}
 
 # audit ROOT — prints one finding per figure that disagrees with its source,
 # and one when a source or the population is missing. Prints nothing when
@@ -79,6 +130,56 @@ audit() {
             echo "the pages name \"$words\", and .github/workflows/release.yml builds no $target"
         fi
     done
+
+    install="$1/site/install/index.html"
+    release="$1/.github/workflows/release.yml"
+
+    # The APT floor, against the matrix that runs the APT lines.
+    floor=$(apt_floor "$install")
+    if [ -z "$floor" ]; then
+        echo "site/install/index.html names no Debian and Ubuntu floor for the APT lines, so nothing was held"
+    fi
+    images=$(matrix_images "$1/.github/workflows/readme-apt.yml")
+    if [ -z "$images" ]; then
+        echo ".github/workflows/readme-apt.yml names no image in a matrix"
+    fi
+    for img in $floor; do
+        if ! printf '%s\n' "$images" | grep -qxF "$img"; then
+            case "$img" in
+            debian:*) echo "site/install/index.html states Debian ${img#debian:} or later, and $img is not an image of .github/workflows/readme-apt.yml" ;;
+            *) echo "$img is the floor site/install/index.html states, and not an image of .github/workflows/readme-apt.yml" ;;
+            esac
+        fi
+    done
+
+    # Debian N for the .deb file route, against the smoke-apt matrix.
+    deb=$(sed -n 's/.*On Debian \([0-9][0-9]*\) the lines above.*/\1/p' "$install" 2>/dev/null | head -n 1)
+    if [ -z "$deb" ]; then
+        echo "site/install/index.html names no Debian release for the .deb file route, so nothing was held"
+    else
+        smoke=$(matrix_images "$release")
+        code=$(debian_codename "$deb")
+        if ! printf '%s\n' "$smoke" | grep -qxF "debian:$deb" &&
+            { [ -z "$code" ] || ! printf '%s\n' "$smoke" | grep -qxF "debian:$code"; }; then
+            echo "site/install/index.html names Debian $deb, and the smoke-apt matrix of .github/workflows/release.yml runs neither debian:$deb nor debian:${code:-<codename>}"
+        fi
+    fi
+
+    # The glibc floor of the gnu archive, against the runner that builds it.
+    glibc=$(grep -oE 'needs glibc [0-9]+\.[0-9]+ or later' "$install" 2>/dev/null | head -n 1 | sed 's/needs glibc \([0-9.]*\) or later/\1/')
+    runner=$(sed -n '/target: x86_64-unknown-linux-gnu$/{n;s/^[ \t]*runner:[ \t]*\([^ \t]*\).*/\1/p;}' "$release" 2>/dev/null | head -n 1)
+    if [ -z "$glibc" ]; then
+        echo "site/install/index.html states no glibc floor for the gnu archive, so nothing was held"
+    elif [ -z "$runner" ]; then
+        echo ".github/workflows/release.yml has no runner for x86_64-unknown-linux-gnu, so glibc $glibc is held by nothing"
+    else
+        has=$(runner_glibc "$runner")
+        if [ -z "$has" ]; then
+            echo "site/install/index.html states glibc $glibc, and the gnu archive is built on $runner, whose glibc this file does not know"
+        elif [ "$has" != "$glibc" ]; then
+            echo "site/install/index.html states glibc $glibc, and the gnu archive is built on $runner, which has glibc $has"
+        fi
+    fi
 }
 
 scratch=$(mktemp -d) || exit 1
@@ -107,7 +208,7 @@ expect() {
 
 copy() {
     rm -rf "$1"
-    for f in README.md engine/Cargo.toml .github/workflows/release.yml $pages; do
+    for f in README.md engine/Cargo.toml .github/workflows/release.yml .github/workflows/readme-apt.yml $pages; do
         mkdir -p "$1/$(dirname "$f")"
         cp "$root/$f" "$1/$f"
     done
@@ -116,7 +217,7 @@ copy() {
 echo "the real tree"
 
 # 1. Every figure agrees with its source, over a population that is not empty.
-expect "every release, the Rust floor and both platforms agree with their source" "" \
+expect "every release, the Rust floor, both platforms and the system versions agree with their source" "" \
     "$(audit "$root")"
 
 echo "a page that lags the release"
@@ -152,6 +253,78 @@ copy "$scratch/arm"
 sed -i '/target: aarch64-apple-darwin$/d' "$scratch/arm/.github/workflows/release.yml"
 expect "a platform the release no longer builds is found" \
     "builds no aarch64-apple-darwin" "$(audit "$scratch/arm")"
+
+echo "the system versions"
+
+# 8. The APT job moves its floor and the install page does not. This is the
+#    case the figure exists for: the README's copy of the sentence is held by
+#    group 12 of tools/repo/readme-fixtures.sh, and the page's copy was not.
+copy "$scratch/aptfloor"
+sed -i "s/^\([[:space:]]*image:[[:space:]]*\)\[.*\]/\1['debian:13', 'ubuntu:22.04']/" "$scratch/aptfloor/.github/workflows/readme-apt.yml"
+expect "an APT floor that readme-apt.yml no longer runs is found" \
+    "site/install/index.html states Debian 12" "$(audit "$scratch/aptfloor")"
+expect "  and the Ubuntu half is found as well" \
+    "ubuntu:20.04 is the floor site/install/index.html states" "$(audit "$scratch/aptfloor")"
+
+# 9. The page loses the APT sentence. A floor that is not stated holds nothing.
+copy "$scratch/aptgone"
+sed -i 's/These lines run on Debian [0-9]* or later and Ubuntu [0-9.]* or later, and/These lines run, and/' "$scratch/aptgone/site/install/index.html"
+expect "an install page with no APT floor is refused, not passed" \
+    "names no Debian and Ubuntu floor" "$(audit "$scratch/aptgone")"
+
+# 10. The release stops testing the APT route on Debian 11, and the page still
+#     sends Debian 11 to the .deb file.
+copy "$scratch/bullseye"
+sed -i "s/image: \['debian:bullseye', /image: ['debian:bookworm', /" "$scratch/bullseye/.github/workflows/release.yml"
+expect "a Debian release the smoke-apt job no longer runs is found" \
+    "names Debian 11, and the smoke-apt matrix" "$(audit "$scratch/bullseye")"
+
+# 11. The same release under its number passes: the codename table is not the
+#     only spelling the job may use.
+copy "$scratch/debnum"
+sed -i "s/image: \['debian:bullseye', /image: ['debian:11', /" "$scratch/debnum/.github/workflows/release.yml"
+expect "debian:11 in smoke-apt holds Debian 11 as debian:bullseye does" "" \
+    "$(audit "$scratch/debnum")"
+
+# 12. The gnu archive moves to an older runner and the page still states 2.39.
+copy "$scratch/glibc"
+sed -i '/target: x86_64-unknown-linux-gnu$/{n;s/runner: .*/runner: ubuntu-22.04/}' "$scratch/glibc/.github/workflows/release.yml"
+expect "a glibc floor the gnu runner no longer has is found" \
+    "states glibc 2.39, and the gnu archive is built on ubuntu-22.04, which has glibc 2.35" \
+    "$(audit "$scratch/glibc")"
+
+# 13. A runner the table does not know is a finding, never a pass.
+copy "$scratch/glibcnew"
+sed -i '/target: x86_64-unknown-linux-gnu$/{n;s/runner: .*/runner: ubuntu-26.04/}' "$scratch/glibcnew/.github/workflows/release.yml"
+expect "a gnu runner whose glibc is not known is refused, not passed" \
+    "ubuntu-26.04, whose glibc this file does not know" "$(audit "$scratch/glibcnew")"
+
+# 14. The page drops the glibc sentence while the gnu archive still ships.
+copy "$scratch/glibcgone"
+sed -i 's/needs glibc [0-9.]* or later/needs a recent glibc/' "$scratch/glibcgone/site/install/index.html"
+expect "an install page with no glibc floor is refused, not passed" \
+    "states no glibc floor" "$(audit "$scratch/glibcgone")"
+
+# 15. The page drops the Debian 11 route. A release that is not named holds
+#     nothing.
+copy "$scratch/debgone"
+sed -i 's/On Debian [0-9]* the lines above/On older releases the lines above/' "$scratch/debgone/site/install/index.html"
+expect "an install page with no Debian release for the .deb route is refused, not passed" \
+    "names no Debian release for the .deb file route" "$(audit "$scratch/debgone")"
+
+# 16. The job that holds the APT floor is gone. A source that is missing is
+#     not agreement.
+copy "$scratch/aptjob"
+rm "$scratch/aptjob/.github/workflows/readme-apt.yml"
+expect "a missing readme-apt.yml is refused, not passed" \
+    "readme-apt.yml names no image in a matrix" "$(audit "$scratch/aptjob")"
+
+# 17. The release stops building the gnu archive, and the page still states
+#     its glibc floor.
+copy "$scratch/nognu"
+sed -i '/target: x86_64-unknown-linux-gnu$/,+1d' "$scratch/nognu/.github/workflows/release.yml"
+expect "a glibc floor with no gnu row behind it is refused, not passed" \
+    "has no runner for x86_64-unknown-linux-gnu" "$(audit "$scratch/nognu")"
 
 echo "the assumptions this states rather than reporting zero over"
 
