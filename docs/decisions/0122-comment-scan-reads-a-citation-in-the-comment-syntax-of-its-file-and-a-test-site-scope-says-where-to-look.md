@@ -13,6 +13,8 @@ relations:
     - HW-DR-0104
   governs:
     - engine/crates/graph/src/comments.rs
+    - engine/crates/graph/src/anchors.rs
+    - engine/crates/scaffold/src/lib.rs
 ---
 
 # 122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look
