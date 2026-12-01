@@ -20,8 +20,8 @@
 #
 # `hash/` and `hashstring/` cite from a Python file, which comments with `#`
 # (#2023). `hash/` cites its own minted identifier in a `#` comment and is
-# clean. `hashstring/` holds its identifier only inside a string literal that
-# opens with `#`, which is not a comment, so it is reported.
+# clean. `hashstring/` holds its identifier only inside a string literal, after a
+# space and a `#`, which is not a comment, so it is reported.
 #
 # `Resolvers::over` is not enough here: `comment-scan` is not `source-tree`, so
 # this file's test builds a `Resolvers` set by hand, with a

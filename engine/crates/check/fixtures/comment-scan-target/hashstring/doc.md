@@ -10,4 +10,4 @@ relations:
 
 # Governs a citation that is only inside a string
 
-`sample.py` holds `HW-VER-0006` only inside a string literal that opens with `#`, and a string is not a comment.
+`sample.py` holds `# HW-VER-0006` only inside a string literal, after a space, and a string is not a comment.

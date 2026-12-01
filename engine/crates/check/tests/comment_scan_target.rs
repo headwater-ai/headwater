@@ -28,7 +28,7 @@
 //! | `other` | `HW-VER-0003` | `HW-VER-0002`, minted | reported, names both |
 //! | `two` | `HW-VER-0004` | `HW-VER-0002`, then `HW-VER-0004` | clean |
 //! | `hash` | `HW-VER-0005` | `HW-VER-0005` in a `#` comment of a `.py` file | clean |
-//! | `hashstring` | `HW-VER-0006` | `HW-VER-0006` only inside `"# …"` in a `.py` file | reported |
+//! | `hashstring` | `HW-VER-0006` | `HW-VER-0006` only inside `"a # …"` in a `.py` file | reported |
 //!
 //! `other` is the arm #967 found: before it, any minted identifier in the
 //! file bound the edge, whoever asserted it. `hash` and `hashstring` are the
@@ -210,7 +210,7 @@ fn a_citation_in_a_hash_comment_binds() {
 }
 
 /// A `#` inside a string literal opens no comment. The file holds the
-/// asserter's identifier only inside `"# HW-VER-0006"`, so no comment cites
+/// asserter's identifier only inside `"a # HW-VER-0006"`, so no comment cites
 /// it, and the edge is refused.
 #[test]
 fn a_hash_inside_a_string_literal_is_not_a_comment() {
