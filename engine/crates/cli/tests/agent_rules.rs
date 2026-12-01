@@ -375,8 +375,7 @@ fn two_sources_with_one_file_stem_write_neither_rule_file_and_say_why() {
 /// plan does not both write and prune it, which is what made `generate` and
 /// `generate --check` disagree for ever (#2111).
 #[test]
-fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_then_check_agree()
-{
+fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_then_check_agree() {
     let root = Root::scratch("templates-meet");
     let second = PROJECTION
         .replace("{name}.instructions.md", "{name}.md")
@@ -384,8 +383,10 @@ fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_
     let consumer = beacon_declaring(&root, &format!("{PROJECTION}{second}"));
     write(
         &consumer.join("docs/standards/api-design.instructions.md"),
-        &read(&consumer.join("docs/standards/api-design.md"))
-            .replace("id: SCR-STD-api-design", "id: SCR-STD-api-design-instructions"),
+        &read(&consumer.join("docs/standards/api-design.md")).replace(
+            "id: SCR-STD-api-design",
+            "id: SCR-STD-api-design-instructions",
+        ),
     );
 
     let generated = run(&consumer, &["generate"]);
