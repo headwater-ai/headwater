@@ -132,7 +132,10 @@ mod tests {
         let scratch = Scratch::new("kept");
         scratch.write(".github/instructions/a.instructions.md", &marked());
         scratch.write(".github/instructions/deep/b.instructions.md", &marked());
-        scratch.write(".github/instructions/hand.instructions.md", "---\napplyTo: \"x\"\n---\nbody\n");
+        scratch.write(
+            ".github/instructions/hand.instructions.md",
+            "---\napplyTo: \"x\"\n---\nbody\n",
+        );
         scratch.write(".github/elsewhere.md", &marked());
         let found = take(&Corpus::new(&scratch.0, "docs"));
         assert_eq!(

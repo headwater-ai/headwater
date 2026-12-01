@@ -968,9 +968,11 @@ fn a_rule_file_whose_declaration_is_removed_is_named_by_generate_check_and_gener
     assert_eq!(checked.code, Some(1), "{checked:?}");
     let lines: Vec<&str> = checked.out.lines().collect();
     assert!(
-        lines.windows(3).any(|window| window[0] == "marked, and written by no declaration"
-            && window[1].trim() == RULE
-            && window[2].contains("no declaration writes this path")),
+        lines.windows(3).any(
+            |window| window[0] == "marked, and written by no declaration"
+                && window[1].trim() == RULE
+                && window[2].contains("no declaration writes this path")
+        ),
         "`--check` names the leftover rule file as an orphan\n{checked:?}"
     );
     assert!(
