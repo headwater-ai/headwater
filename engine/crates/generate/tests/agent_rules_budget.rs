@@ -126,6 +126,11 @@ fn a_per_file_figure_above_the_aggregate_is_refused_and_one_at_or_under_it_reads
         &rules("    budget: {per_file: 9000, aggregate: 100}\n"),
         "`projections.0.budget.per_file` is 9000, which is more than `aggregate` 100",
     );
+    // One byte over is the boundary: a comparison with any slack passes it.
+    refused(
+        &rules("    budget: {per_file: 601, aggregate: 600}\n"),
+        "`projections.0.budget.per_file` is 601, which is more than `aggregate` 600",
+    );
     // Equal is coherent: one rule may fill the whole aggregate.
     for (per_file, aggregate) in [(600, 600), (600, 8192)] {
         let read = read(&rules(&format!(
