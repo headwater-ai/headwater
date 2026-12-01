@@ -118,7 +118,7 @@ const MOVED_CREDITS: &[(&str, &str, &str)] = &[
     (
         "placeholder",
         "docs/spec/distribution-and-federation.md",
-        "a placeholder sits where each withheld node or edge would have been",
+        "a placeholder at the position of each cut is the target",
     ),
     // What a tombstone gives a reader: the rule identifier, and under
     // `counted` the digests that HW-DR-0100 added.

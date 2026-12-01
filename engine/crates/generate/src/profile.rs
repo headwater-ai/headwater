@@ -168,8 +168,10 @@ mod emitter_tests {
 /// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) gives the two values and makes `counted` the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grain {
-    /// A placeholder stands where each withheld node or edge would have been,
-    /// carrying the identifier of the rule that withheld it.
+    /// One tombstone for each rule that withheld a document: the rule
+    /// identifier, the number of documents withheld, and the digest of each
+    /// withheld identifier. It marks no position. A placeholder at the
+    /// position of each cut is the stated target and not what ships (#1436).
     Counted,
     /// The view states that it is filtered. Nothing else.
     Sealed,

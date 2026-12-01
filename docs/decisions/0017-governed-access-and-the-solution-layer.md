@@ -3,7 +3,7 @@ id: HW-DR-0017
 title: 17 — Governed access and the solution layer
 status: current
 status_since: 2026-08-11
-last_verified: 2026-10-03
+last_verified: 2026-12-01
 summary: The serving boundary is the export step of each publishing corpus. A profile filters for an audience, and Headwater has no principals.
 provenance:
   warrant: accepted
@@ -65,7 +65,7 @@ An **export profile** names an audience, an emitter target, an output path, a fi
 
 The entry requires a view that reports "3 documents withheld" and does not look complete. Four paragraphs later it reports that node counts leak product structure. A count of withheld documents is a node count. The tombstone that the first constraint demands is the leak that the second one reports, and the inference literature says that no design reconciles them.
 
-So the grain is declared per profile. `sealed` gives only the fact of the filter. `counted` puts a placeholder where each withheld node would have sat, carrying the identifier of the rule that withheld it. That shape is not ours. Freedom-of-information law asks for the amount, the position, and the rule, marked at the site of the cut. It omits the marking only where that would harm the interest which the exemption protects. That is the same conditional that the inference literature reached, a century apart. A reason comes from a closed set, because free prose in a tombstone is a second channel.
+So the grain is declared per profile. `sealed` gives only the fact of the filter. `counted` gives one tombstone for each rule that withheld a document. It carries the identifier of the rule, the number of documents withheld, and the digest of each withheld identifier ([HW-DR-0100](0100-a-counted-tombstone-lists-a-digest-of-each-withheld-identifier-and-a-sealed-one-lists-nothing.md)). It marks no position. The target is a placeholder where each withheld node would have sat, and that shape is not ours. Freedom-of-information law asks for the amount, the position, and the rule, marked at the site of the cut. It omits the marking only where that would harm the interest which the exemption protects. That is the same conditional that the inference literature reached, a century apart. The tombstone that ships gives the amount and the rule and not the position, and there it departs from the [evaluation](../evaluations/the-serving-boundary.md). The owner ruled on 2026-09-30 to keep the placeholder as the target ([#1436](https://github.com/headwater-ai/headwater/issues/1436)). That ruling opens again when the first adopter serves a filtered export to agents that traverse the graph. A reason comes from a closed set, because free prose in a tombstone is a second channel.
 
 **What no profile may declare is a view that presents as total.** That invariant holds under both grains because it leaks nothing, and it is what prevents the harm. The harm is an agent that traverses a filtered graph, finds nothing, and reports absence.
 

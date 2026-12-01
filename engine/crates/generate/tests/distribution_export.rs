@@ -75,8 +75,10 @@ const GRAIN_TABLE_HEADER: &str = "| Grain |";
 /// The rows of the tombstone grain table, each whole and in order, so that
 /// what each grain tells a reader is held and not only its name.
 const GRAIN_ROWS: [&str; 2] = [
-    "| `counted` | A placeholder sits where each withheld node or edge would have been, and it \
-     carries the identifier of the rule that withheld it | The default. The reader is a tier \
+    "| `counted` | One tombstone for each rule that withheld a document. It carries the \
+     identifier of the rule, the number of documents that the rule withheld, and the digest \
+     of each identifier that it withheld. It marks no position, and the projection census \
+     accounts for a withheld edge by rule | The default. The reader is a tier \
      under a contract, and the existence of the item is not the secret |",
     "| `sealed` | The view is filtered. Nothing else | The existence of the item is itself the \
      disclosure |",
