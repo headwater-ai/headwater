@@ -504,6 +504,20 @@ fn both_forms(root: &Root, candidate: &std::path::Path) -> (Ran, headwater_yaml:
             "`{name}`: the report says `{said}`: {json:?}"
         );
     }
+    // The caveats too. Every case here edits the package source in place, so
+    // the sources the lock records move, and both forms say so or neither does.
+    let caveats: Vec<String> = at(&document, &["caveats"])
+        .as_seq()
+        .expect("`caveats` is a list")
+        .iter()
+        .map(|caveat| word(&caveat.value, &["kind"]))
+        .collect();
+    assert_eq!(
+        caveats.contains(&"sources_moved".to_string()),
+        text.out
+            .contains("the previous side was read from a lock whose sources have moved"),
+        "the two forms state the same caveats: {caveats:?} {text:?}"
+    );
     (text, document)
 }
 

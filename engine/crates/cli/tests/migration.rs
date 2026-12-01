@@ -789,11 +789,25 @@ fn the_json_form_accounts_the_payload_the_report_accounts() {
     let steps = member(accounting, "steps");
     let steps = steps.as_seq().expect("`steps` is a list");
     assert_eq!(steps.len(), 3, "{json:?}");
-    for step in steps {
-        let reach = word(&member(&step.value, "reach"));
+    let reaches: Vec<String> = (steps.iter())
+        .map(|step| word(&member(&step.value, "reach")))
+        .collect();
+    for reach in &reaches {
         assert!(
-            text.out.contains(&reach),
+            text.out.contains(reach.as_str()),
             "the report states `{reach}`: {text:?}"
+        );
+    }
+    // The three counts the case above reads off the report, each in one step,
+    // so a document that wrote one sentence for every step fails here.
+    for line in [
+        "2 documents of this corpus carry the old value",
+        "1 document of this corpus carries the old value",
+        "no document of this corpus carries the old value, so this step is a no-op here",
+    ] {
+        assert!(
+            reaches.iter().any(|reach| reach.contains(line)),
+            "a step's `reach` states `{line}`: {reaches:?}"
         );
     }
 }
