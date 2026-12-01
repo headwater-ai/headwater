@@ -1892,7 +1892,7 @@ struct Owned(Built);
 
 impl Walk for Owned {
     fn view(&self, answer: &mut dyn FnMut(&Server<'_>)) {
-        answer(&self.0.server(RECORDED_AT))
+        answer(&self.0.server(RECORDED_AT));
     }
 }
 

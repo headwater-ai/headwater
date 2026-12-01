@@ -833,6 +833,6 @@ impl headwater_query::mcp::Walk for McpWalk<'_> {
                 exclusions: &loaded.consumer.exclusions,
                 beside: &self.beside,
             },
-        })
+        });
     }
 }

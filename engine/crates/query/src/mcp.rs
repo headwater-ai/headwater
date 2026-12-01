@@ -365,13 +365,13 @@ pub trait Walk {
 
 impl Walk for Server<'_> {
     fn view(&self, answer: &mut dyn FnMut(&Server<'_>)) {
-        answer(self)
+        answer(self);
     }
 }
 
 impl<W: Walk + ?Sized> Walk for &W {
     fn view(&self, answer: &mut dyn FnMut(&Server<'_>)) {
-        (**self).view(answer)
+        (**self).view(answer);
     }
 }
 
