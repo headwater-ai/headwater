@@ -664,6 +664,60 @@ fn the_json_form_of_a_candidate_that_did_not_resolve_is_written_and_exits_1() {
     );
 }
 
+/// A `taxonomy validate` refusal over a resolved candidate is in `refusals`.
+///
+/// After both publishes, the overlay adds a shelf whose path leaves the root.
+/// The candidate still resolves under the overlay, and `taxonomy validate`
+/// refuses the result, so the text report prints one refusal and the JSON
+/// form carries the same sentence. Both exit 0, because a refusal of the
+/// candidate is a measurement and not a failure of this run.
+#[test]
+fn the_json_form_carries_the_validate_refusals_the_report_prints() {
+    let root = Root::new("json-validate-refusal");
+    root.publish("1.0.0");
+    root.edit("version: 1.0.1", &[]);
+    let candidate = root.publish("1.0.1");
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    assert!(text.contains("\nadd:\n"), "the overlay has an `add` block");
+    std::fs::write(
+        &overlay,
+        text.replacen(
+            "\nadd:\n",
+            "\nadd:\n  shelves.zz_escape:\n    title: Escape\n    path: ../escape/**\n    \
+             homogeneous: true\n    kind: process_spec\n\n",
+            1,
+        ),
+    )
+    .expect("the overlay writes");
+
+    let (report, document) = both_forms(&root, &candidate);
+    assert!(
+        report
+            .out
+            .contains("1 rule of `taxonomy validate` refuses the result"),
+        "the text report prints one refusal: {report:?}"
+    );
+    let refusals: Vec<String> = at(&document, &["refusals"])
+        .as_seq()
+        .expect("`refusals` is a list")
+        .iter()
+        .map(|entry| {
+            headwater_yaml::core_schema::as_str(entry.value.as_scalar().expect("a string"))
+                .to_string()
+        })
+        .collect();
+    assert_eq!(refusals.len(), 1, "one refusal: {refusals:?}");
+    assert!(
+        refusals[0].contains("shelves.zz_escape.path"),
+        "the refusal names the shelf path: {refusals:?}"
+    );
+    assert!(
+        report.out.contains(refusals[0].as_str()),
+        "the text report prints the same sentence: {refusals:?} {report:?}"
+    );
+}
+
 /// The silent direction under `--json`: a version bump alone moves nothing.
 ///
 /// The failure this file was written for, held in the second form. All six
