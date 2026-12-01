@@ -17,6 +17,7 @@ relations:
     - HW-OBL-0004
   governs:
     - engine/crates/query/src/mcp.rs
+    - engine/crates/query/src/mcp/stale.rs
 ---
 
 # 123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh
