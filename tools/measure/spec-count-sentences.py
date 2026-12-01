@@ -19,6 +19,13 @@ date and compared:
 - Filter 3: the sentence names one of the enumerable nouns below, in the
   singular or the plural.
 
+The filter has three blind spots, and HW-OBL-0143 records each one. It skips
+every table row, and it misses a list that closes a set with no number word.
+Its noun list is the one
+HW-OBL-0143 names, and that list has no `file`, so a sentence such as "the
+three files" is never a candidate. A count written in digits, such as "the 3
+rules", is never a candidate either.
+
 With no `--compare`, it prints the three nested counts, one line each, and then
 each candidate as `<part><TAB><sentence>`.
 

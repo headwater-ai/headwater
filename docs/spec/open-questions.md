@@ -110,7 +110,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 ## 107 — The process shelves stay published, in a labeled section of the site that a search engine does not index
 
-[HW-DR-0107](../decisions/0107-the-process-shelves-stay-published-in-a-labeled-section-of-the-site-that-a-search-engine-does-not-index.md) — The five process shelves stay on the published site, in their own labeled section that carries a robots noindex. One `sections` member of `site_nav` declares the section, and dropping the pages was refused because public pages cite them (asserted, and no human has accepted it)
+[HW-DR-0107](../decisions/0107-the-process-shelves-stay-published-in-a-labeled-section-of-the-site-that-a-search-engine-does-not-index.md) — The process shelves stay on the published site, in their own labeled section that carries a robots noindex. One `sections` member of `site_nav` declares the section, and dropping the pages was refused because public pages cite them (asserted, and no human has accepted it)
 
 ## 37 — Which parts of the site are hand-built and which are a projection of this corpus
 

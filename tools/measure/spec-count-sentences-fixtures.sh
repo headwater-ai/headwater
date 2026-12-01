@@ -238,5 +238,23 @@ run bad-verdict 2 --compare "$scratch/bad-verdict.tsv" || true
 run no-source 2 --compare "$scratch/no-source.tsv" || true
 [ "$failed" -ne "$before" ] || printf 'ok    malformed\n'
 
+# 7. The blind spots HW-OBL-0143 records: `file` is not an enumerable noun,
+# and a count in digits is no number word. Neither sentence is a candidate.
+before=$failed
+blind="$scratch/blind"
+mkdir -p "$blind/docs/spec"
+printf '# Blind\n\nThe three files sit beside the lock. The 3 rules read the lock.\n' > "$blind/docs/spec/d.md"
+got=0
+python3 -I "$tool" --root "$blind" > "$scratch/out" 2> "$scratch/err" || got=$?
+if [ "$got" -ne 0 ]; then
+    fail blind "exit $got, expected 0"
+else
+    has blind "sentences with a number word: 1"
+    has blind "following a determiner: 1"
+    has blind "naming an enumerable noun: 0"
+    lines blind 3
+fi
+[ "$failed" -ne "$before" ] || printf 'ok    blind\n'
+
 rm -rf "$scratch"
 [ "$failed" -eq 0 ]
