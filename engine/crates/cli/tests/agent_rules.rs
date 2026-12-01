@@ -998,3 +998,37 @@ fn a_rule_file_whose_declaration_is_removed_is_named_by_generate_check_and_gener
         "the authored file keeps its bytes"
     );
 }
+
+/// A rule file that a declaration still names and declined on this run is
+/// named with the reason it was declined, not with the remedy to delete it.
+/// A second standard with the same file stem makes the path a collision
+/// (HW-DR-0115), so the copy an earlier run wrote is what that run derived,
+/// and an agent harness would keep loading it (#2091).
+#[test]
+fn a_rule_file_a_stem_collision_declines_is_named_with_the_reason_and_not_the_delete_remedy() {
+    let root = Root::scratch("declined");
+    let consumer = beacon(&root);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    write(
+        &consumer.join("docs/standards/v2/api-design.md"),
+        &read(&consumer.join("docs/standards/api-design.md"))
+            .replace("id: SCR-STD-api-design", "id: SCR-STD-api-design-v2"),
+    );
+
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    let lines: Vec<&str> = checked.out.lines().collect();
+    assert!(
+        lines.windows(3).any(|window| {
+            window[0] == "marked, and written by no declaration"
+                && window[1].trim() == RULE
+                && window[2].contains("produced nothing on this run")
+                && window[2].contains("share one file stem")
+        }),
+        "`--check` names the rule file with the reason its declaration declined it\n{checked:?}"
+    );
+    let refused = run(&consumer, &["generate"]);
+    assert_ne!(refused.code, Some(0), "{refused:?}");
+    assert!(consumer.join(RULE).exists(), "{refused:?}");
+}
