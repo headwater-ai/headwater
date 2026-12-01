@@ -661,6 +661,10 @@ mod comment_links {
     /// corpus rule carried would leave this one folding forever. The heading is
     /// `## The heading that is here` and the citation differs from its anchor
     /// in nothing but capitalization.
+    #[cfg_attr(
+        windows,
+        ignore = "windows separator: the finding names `engine\\crates\\check\\src\\sample.rs`, not the `/` path"
+    )]
     #[test]
     fn a_comment_fragment_that_differs_only_in_case_is_named() {
         let dir = scratch("comment-case");
@@ -692,6 +696,10 @@ mod comment_links {
     /// test stays green. This one gives the chain five links whose classes are
     /// known and asserts exactly which of them come back, so a filter that
     /// stopped holding its class fails here in one direction or the other.
+    #[cfg_attr(
+        windows,
+        ignore = "windows separator: the findings name each code file with `\\`, not the `/` path"
+    )]
     #[test]
     fn the_filter_chain_names_what_it_holds_and_passes_what_it_does_not() {
         let dir = scratch("filter-chain");

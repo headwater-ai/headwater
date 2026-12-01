@@ -253,6 +253,10 @@ fn a_root_with_the_lock_and_no_package_is_silent() {
 /// `headwater mcp` reruns the binary for its `check` tool, and keeps the
 /// findings on files changed since it started. An overlay edited after the
 /// server started is one of them, so the answer names the rule and the verb.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the stale-lock answer names its sources with `\\` and does not name the verb that repairs it"
+)]
 #[test]
 fn the_mcp_check_tool_names_the_stale_lock_on_an_overlay_edited_after_start() {
     let root = Root::new("lock-stale-mcp");

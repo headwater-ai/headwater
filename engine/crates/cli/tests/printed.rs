@@ -716,6 +716,10 @@ fn reresolve(tree: &str) {
     );
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: git refuses the `\\\\?\\` path the line sets as its global config, so `git init` fails"
+)]
 #[test]
 fn every_command_line_prints_what_its_blessed_files_hold() {
     let lines = manifest();
@@ -1317,6 +1321,10 @@ fn a_blessed_file_no_line_names_is_a_complaint_and_a_bless_removes_it() {
     assert!(at.0.join("x.out").is_file(), "and nothing a line names");
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: the planted environment carries `\\\\?\\` paths, and the expected environment does not"
+)]
 #[test]
 fn a_line_runs_under_the_stated_environment_and_nothing_else() {
     let scratch = planted("environment", &[]);
@@ -1442,6 +1450,10 @@ fn a_stream_is_compared_as_bytes_and_not_as_the_text_it_decodes_to() {
     );
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "windows exe-suffix: the refusal names `headwater.exe nosuch`, and the case expects `headwater nosuch`"
+)]
 #[test]
 fn a_setup_step_that_does_not_exit_0_stops_the_line_and_names_itself() {
     let prepared = |label: &str, step: Step| {

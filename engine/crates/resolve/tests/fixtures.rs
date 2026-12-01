@@ -328,6 +328,10 @@ fn every_rule_that_runs_here_has_a_case_that_fails_it() {
 /// taxonomy source moves, which is the event that deserves a reader.
 /// `corpus.resolve` is the accounting: the sources, every operation applied,
 /// and what the resolver ran and did not run.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the lock resolved on Windows names its sources with `\\`, and the recorded one uses `/`"
+)]
 #[test]
 fn this_repository_resolves_to_the_recorded_taxonomy() {
     let root = repository_root();

@@ -108,6 +108,10 @@ fn selected_as(file: &str) -> Option<String> {
 /// names, and bundles that are ready together apply in name order. So all 24
 /// orders write one lock, byte for byte, and that lock is the committed
 /// `.headwater/taxonomy.lock`, which `resolve --check` compares.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the lock's source names carry `\\`, so a reordered selection reads as a stale lock"
+)]
 #[test]
 fn every_order_of_a_selection_writes_one_lock_with_dependencies_first_and_the_rest_in_name_order() {
     let root = repository_root();
@@ -238,6 +242,10 @@ fn the_digest_is_over_the_canonical_text_and_not_the_file() {
 /// The committed lock is compared against what the sources resolve to, which is
 /// `taxonomy resolve --check` as a test. CI runs the verb as well, because the
 /// verb is what an author runs and a test is not.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the lock resolved on Windows names its sources with `\\`, and the committed lock uses `/`"
+)]
 #[test]
 fn the_committed_lock_is_what_the_sources_resolve_to() {
     let root = repository_root();

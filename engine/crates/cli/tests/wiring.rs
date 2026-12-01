@@ -1740,6 +1740,10 @@ fn a_refusal_the_consumer_declaration_caused_does_not_name_the_grammar() {
 /// So this drives the three routes rather than the helper. `--write` is what
 /// makes the case decisive: without it the payload is printed and never loaded,
 /// and the load is the step that used to fail.
+#[cfg_attr(
+    windows,
+    ignore = "windows file-name: Windows refuses a `\"` in a file name, so the quotation mark case cannot copy its document"
+)]
 #[test]
 fn a_payload_this_verb_writes_loads_whatever_a_path_or_an_owner_holds() {
     let root = Root::over("change", "infer-quotes-every-scalar");
