@@ -31,7 +31,7 @@ Four workflows under `.github/workflows/` take part in a release. A pushed tag s
 
 | workflow | what starts it | what it does |
 |---|---|---|
-| `.github/workflows/release.yml` | `v*` | Builds three archives and a Debian package, runs three smoke jobs on hosts that did not build them, and creates the GitHub release. With the `APT_SIGNING_KEY` secret set, it also signs the APT metadata. |
+| `.github/workflows/release.yml` | `v*` | Builds five archives and a Debian package, runs five smoke jobs on hosts that did not build them, and creates the GitHub release. Four smoke jobs run an archive with `--version` and with `headwater check` over a fixture corpus, and the fifth installs the package through APT. With the `APT_SIGNING_KEY` secret set, it also signs the APT metadata. |
 | `.github/workflows/publish-crates.yml` | `v*` | Publishes every workspace crate to crates.io, leaves first, in the order that its `order` variable states. |
 | `.github/workflows/release-taxonomy.yml` | `taxonomy/headwater-standard/v*` | Publishes `taxonomy-source/headwater-standard` at the tagged commit and attaches the zip to the release. |
 | `.github/workflows/yank-crates.yml` | `workflow_dispatch` | Yanks the crate versions that a person names. No push and no tag starts it. |
@@ -103,7 +103,7 @@ The workflows do not depend on each other, and a taxonomy release needs no engin
 
 ## How to know it worked
 
-- `gh release view v<version> --json url,assets` lists three archives and three `.sha256` files, one pair for each row of the matrix in `release.yml`. It also lists `headwater_<version>_amd64.deb`, and, when the `APT_SIGNING_KEY` secret is set, `Packages`, `Release`, `InRelease` and `Release.gpg`.
+- `gh release view v<version> --json url,assets` lists five archives and five `.sha256` files, one pair for each row of the matrix in `release.yml`. It also lists `headwater_<version>_amd64.deb`, and, when the `APT_SIGNING_KEY` secret is set, `Packages`, `Release`, `InRelease` and `Release.gpg`.
 - For each crate in the `order` variable of `publish-crates.yml`, `https://crates.io/api/v1/crates/<name>` reports the new version as `max_version`. The crates.io API refuses a request that has no `User-Agent` header, so send one.
 - When the `APT_SIGNING_KEY` secret is set, `https://headwater.tools/apt/dists/stable/main/binary-amd64/Packages` has the line `Version: <version>`, with `~` for a pre-release hyphen. The `Release` file beside it does not state a package version, but its `Date` is the time of the `publish` job. The `deploy-site` job of `release.yml` puts these files on the site after the release exists. If that job failed, run it again from the run page of `release.yml`.
 - `site/changelog/index.html` has an entry for the new version.

@@ -3,7 +3,7 @@ id: HW-PD-0010
 status: current
 status_since: 2026-09-27
 summary: "Each release workflow refuses a tag whose version differs from its artifact. It reads under pipefail and refuses an empty reading, because the default shell passed every tag."
-last_verified: 2026-09-27
+last_verified: 2026-12-01
 title: "Each release workflow compares the tag with the version its artifact states and refuses an empty reading"
 provenance:
   warrant: asserted
@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:06d0a89ab26bb40be1b8531213b9ace8e4a243981f78c2585cc8efcd16860fe4
+      verified_revision: sha256:3e0484b6dc5a18736a1229261448d41575b4abd22f4f82df266926c0c143a5f6
     - to: .github/workflows/release-taxonomy.yml
       verified_revision: sha256:cc62f8db1425466922c618475983155ec51572a77c846a4634a730e18a804ae4
     - to: .github/workflows/publish-crates.yml

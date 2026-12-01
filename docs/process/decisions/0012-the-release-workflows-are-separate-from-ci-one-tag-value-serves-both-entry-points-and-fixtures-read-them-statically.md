@@ -3,7 +3,7 @@ id: HW-PD-0012
 status: current
 status_since: 2026-09-27
 summary: "Release workflows are files apart from ci.yml and read the tag from one step output. No pull request runs them, so fixtures read their text."
-last_verified: 2026-09-27
+last_verified: 2026-12-01
 title: "The release workflows are separate from CI, one tag value serves both entry points, and fixtures read them statically"
 provenance:
   warrant: asserted
@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:06d0a89ab26bb40be1b8531213b9ace8e4a243981f78c2585cc8efcd16860fe4
+      verified_revision: sha256:3e0484b6dc5a18736a1229261448d41575b4abd22f4f82df266926c0c143a5f6
     - to: .github/workflows/release-taxonomy.yml
       verified_revision: sha256:cc62f8db1425466922c618475983155ec51572a77c846a4634a730e18a804ae4
     - to: .github/workflows/publish-crates.yml
@@ -39,7 +39,7 @@ Before this record, the reasons lived in comments of the three release workflows
 
 **Two entry points, one value.** A pushed tag starts each release workflow. `workflow_dispatch` also starts each one, with a required `tag` input that has no default. The first step resolves the tag from the input, or from `github.ref_name` when there is no input, and writes it as a step output. Every later step reads that output, and no later step reads `github.ref_name`. So the two entry points cannot diverge.
 
-**A dry run.** A hand run of `release.yml` with `publish: false` builds every archive, runs both smoke jobs, and creates no release. It is the only run that a change to `release.yml` gets before a tag. The run can use a branch and a tag that already exists. The job that creates the release asks for `contents: write` itself. The workflow default is `contents: read`, so a job added later must ask for the permission.
+**A dry run.** A hand run of `release.yml` with `publish: false` builds every archive, runs every smoke job, and creates no release. It is the only run that a change to `release.yml` gets before a tag. The run can use a branch and a tag that already exists. The job that creates the release asks for `contents: write` itself. The workflow default is `contents: read`, so a job added later must ask for the permission.
 
 **Text that a fixture can read.** No pull request runs these files. So fixtures that run on every pull request read their text:
 
