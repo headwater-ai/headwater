@@ -2597,6 +2597,50 @@ fn a_refused_apply_under_json_writes_no_document() {
     assert_eq!(word(&member(&document, "written")), "null", "{dry:?}");
 }
 
+/// A task whose step stands is in the document as standing, with no site.
+///
+/// The step is a choice between two kinds over the bundle-declared
+/// `decision_register`, which the candidate under this repository's selection
+/// still declares. The report prints the stands sentence under the task and
+/// names no document, and a document that said `stands: false` would tell a
+/// bot that an author still has work there.
+#[test]
+fn the_json_form_states_a_task_that_stands_as_the_report_does() {
+    let root = Root::new("json-task-stands");
+    root.register();
+    assert_eq!(root.publish("1.0.0").code, Some(0));
+    let payload = "# SPDX-License-Identifier: Apache-2.0\n\nmigration:\n  format: 1\n  from: \
+                   \">=1 <2\"\n  to: \">=2 <3\"\n\nsteps:\n  - subject: kind\n    from: \
+                   decision_register\n    to: [specification, decision]\n    task: >-\n      Say \
+                   which kind each register becomes.\n    because: >-\n      The register and \
+                   the decisions were one kind.\n";
+    root.candidate_of(&[], Some(payload));
+    let published = root.publish("2.0.0");
+    assert_eq!(published.code, Some(0), "{published:?}");
+
+    let text = root.migrate("2.0.0", &[]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    let json = root.migrate("2.0.0", &["--json"]);
+    assert_eq!(json.code, Some(0), "{json:?}");
+    let document = document_of(&json);
+
+    let tasks = member(&document, "tasks");
+    let tasks = tasks.as_seq().expect("`tasks` is a list");
+    assert_eq!(tasks.len(), 1, "{json:?}");
+    let task = &tasks[0].value;
+    let at = word(&member(task, "at"));
+    assert_eq!(word(&member(task, "stands")), "true", "{json:?}");
+    assert!(words(&member(task, "sites")).is_empty(), "{json:?}");
+    assert_eq!(word(&member(task, "reached")), "null", "{json:?}");
+    assert_eq!(words(&member(&document, "standing")), vec![at.clone()]);
+    assert!(
+        text.out.contains(&format!(
+            "task  Say which kind each register becomes.\n      {STANDS}"
+        )),
+        "the report prints the stands sentence under the task `{at}`: {text:?}"
+    );
+}
+
 /// A candidate that does not resolve is a question the run could not ask, and
 /// the document says `null` where the report says "could not tell".
 ///
