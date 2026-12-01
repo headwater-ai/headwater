@@ -523,6 +523,9 @@ impl Projections {
                 span: node.span,
             }]);
         };
+        // Every `agent_rules` output as declared, with its index, for the
+        // refusal of two on one template after the loop.
+        let mut rule_outputs = Vec::new();
         for (index, item) in items.iter().enumerate() {
             let Value::Map(body) = &item.value else {
                 errors.push(DeclarationError {
@@ -657,6 +660,9 @@ impl Projections {
                     continue;
                 }
             };
+            if kind == Kind::AgentRules {
+                rule_outputs.push((index, output.text.clone(), item.span));
+            }
             out.declared.push(Declaration {
                 kind,
                 shelves,
@@ -669,6 +675,26 @@ impl Projections {
                 view,
                 budget,
             });
+        }
+        // Two `agent_rules` on one template would put two budgets on every
+        // file it names, and each run would write the file under one and
+        // prune it under the other (#2111). Two shelves can hold one stem, so
+        // differing `for` lists do not keep the paths apart. Two templates
+        // that differ and still meet on one path are the plan's to withhold.
+        for (at, (index, output, span)) in rule_outputs.iter().enumerate() {
+            if let Some((first, _, _)) = rule_outputs[..at]
+                .iter()
+                .find(|(_, earlier, _)| earlier == output)
+            {
+                errors.push(DeclarationError {
+                    message: format!(
+                        "`projections.{index}` and `projections.{first}` name the one output \
+                         `{output}`, and both are `agent_rules`, so two budgets would govern one \
+                         file. Give each its own output"
+                    ),
+                    span: *span,
+                });
+            }
         }
         // The grouping runs over what read, so a taxonomy with one bad entry
         // reports that entry rather than a disagreement between it and the rest.
@@ -769,9 +795,21 @@ fn budget(body: &Mapping, kind: Kind, index: usize) -> Result<Option<Budget>, St
             )),
         }
     };
+    let per_file = figure("per_file")?;
+    let aggregate = figure("aggregate")?;
+    // Equal is coherent, because one rule may fill the whole aggregate. More
+    // is not: every file larger than `aggregate` is pruned whatever `per_file`
+    // says, so the figure states a bound that never applies (#2111).
+    if per_file > aggregate {
+        return Err(format!(
+            "`projections.{index}.budget.per_file` is {per_file}, which is more than \
+             `aggregate` {aggregate}, and one file cannot hold more than every file together. \
+             Lower `per_file` to {aggregate} or less, or raise `aggregate`"
+        ));
+    }
     Ok(Some(Budget {
-        per_file: figure("per_file")?,
-        aggregate: figure("aggregate")?,
+        per_file,
+        aggregate,
     }))
 }
 
@@ -1411,6 +1449,12 @@ pub struct Plan {
     /// an agent harness would keep loading it, so `--check` holds it as stale
     /// and a write removes it. The orphan rule cannot see it, because the
     /// census does not walk outside the corpus root.
+    ///
+    /// No path here is also in [`Plan::outputs`]. A write would remove the
+    /// file it had just written, and `--check` would then hold it missing, so
+    /// `generate` and `generate --check` would never agree (#2111). A path two
+    /// `agent_rules` declarations name is therefore pruned once and written by
+    /// neither.
     pub pruned: Vec<String>,
     /// Every path a `site_nav` output names, in the order it names them, as a
     /// path from the repository root. `headwater site` reads this rather than
@@ -1499,7 +1543,10 @@ pub fn plan(
     // A `site_nav` reads the outputs of every other declaration, so it runs
     // after all of them rather than in its turn. See the second loop below.
     let mut navs: Vec<&Declaration> = Vec::new();
-    for declaration in &projections.declared {
+    // Every `agent_rules` is measured before any emits, because a path two of
+    // them name is withheld from both, and neither can know that alone (#2111).
+    let mut rules = agent_rules::Measurements::of(surface, projections);
+    for (index, declaration) in projections.declared.iter().enumerate() {
         match declaration.kind {
             Kind::ShelfIndex => shelf_index::emit(surface, census, declaration, &mut plan),
             Kind::ShelfSections => shelf_sections::emit(surface, census, declaration, &mut plan),
@@ -1508,7 +1555,7 @@ pub fn plan(
                 probe_result::emit(surface, census, declaration, runs, identity, &mut plan);
             }
             Kind::VerbIndex => verb_index::emit(surface, declaration, verbs, &mut plan),
-            Kind::AgentRules => agent_rules::emit(surface, declaration, &mut plan),
+            Kind::AgentRules => agent_rules::emit(&mut rules, index, declaration, &mut plan),
             Kind::RelationView => {
                 relation_view::emit(surface, census, declaration, &runs.observations, &mut plan);
             }

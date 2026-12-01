@@ -46,6 +46,19 @@
 //! `{name}` is the file stem of the source, so two sources with one stem own
 //! one path. Neither is written, and the plan names both, because a file that
 //! one of them silently overwrote would load the wrong document's pointer.
+//!
+//! # Two declarations on one path
+//!
+//! The reader refuses two declarations with one template. Two templates that
+//! differ can still name one path, as `{name}.instructions.md` over
+//! `api-design.md` and `{name}.md` over `api-design.instructions.md` do. Two
+//! budgets would then govern one file, and one run would write it under the
+//! first while the second pruned it, so `generate` and `generate --check`
+//! never agreed (#2111). [`Measurements`] measures every declaration before
+//! any emits, and a path more than one names is withheld from all of them.
+//! It is no output, it joins [`Plan::pruned`] once, so that a marked copy an
+//! earlier run wrote is stale under `--check` and removed by a write, and one
+//! [`Unwritten`] names every declaration by index.
 use crate::{
     label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Plan, Projections, Unwritten,
 };
@@ -275,8 +288,58 @@ pub fn readings(
         .collect()
 }
 
-pub(crate) fn emit(surface: &Surface<'_>, declaration: &Declaration, plan: &mut Plan) {
-    let measured = match measure(surface, declaration) {
+/// The measurement of every `agent_rules` declaration of one plan, taken
+/// before any of them emits, and the paths more than one of them names.
+pub(crate) struct Measurements {
+    /// Each declaration's measurement, by its index in
+    /// [`Projections::declared`], until [`emit`] takes it.
+    measured: BTreeMap<usize, Result<Measured, Unwritten>>,
+    /// Every candidate path two or more declarations name, with the indices
+    /// that name it in ascending order.
+    shared: BTreeMap<String, Vec<usize>>,
+}
+
+impl Measurements {
+    pub(crate) fn of(surface: &Surface<'_>, projections: &Projections) -> Self {
+        let measured: BTreeMap<usize, Result<Measured, Unwritten>> = projections
+            .declared
+            .iter()
+            .enumerate()
+            .filter(|(_, declaration)| declaration.kind == Kind::AgentRules)
+            .map(|(index, declaration)| (index, measure(surface, declaration)))
+            .collect();
+        let mut by_path: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (index, result) in &measured {
+            let Ok(measured) = result else { continue };
+            for candidate in &measured.candidates {
+                by_path
+                    .entry(candidate.path.clone())
+                    .or_default()
+                    .push(*index);
+            }
+        }
+        by_path.retain(|_, indices| indices.len() > 1);
+        Measurements {
+            measured,
+            shared: by_path,
+        }
+    }
+}
+
+/// Emit the declaration at `index`, from the measurement [`Measurements::of`]
+/// took. A path another declaration also names is not written. The
+/// declaration with the lowest index prunes it and reports it, once for all of
+/// them.
+pub(crate) fn emit(
+    measurements: &mut Measurements,
+    index: usize,
+    declaration: &Declaration,
+    plan: &mut Plan,
+) {
+    let Some(result) = measurements.measured.remove(&index) else {
+        return;
+    };
+    let measured = match result {
         Ok(measured) => measured,
         Err(refused) => {
             plan.unwritten.push(refused);
@@ -286,6 +349,26 @@ pub(crate) fn emit(surface: &Surface<'_>, declaration: &Declaration, plan: &mut 
     let mut written: Vec<Output> = Vec::new();
     let mut withheld: Vec<Unwritten> = Vec::new();
     for candidate in &measured.candidates {
+        if let Some(indices) = measurements.shared.get(&candidate.path) {
+            if indices.first() == Some(&index) {
+                plan.pruned.push(candidate.path.clone());
+                let named: Vec<String> = indices
+                    .iter()
+                    .map(|index| format!("`projections.{index}`"))
+                    .collect();
+                withheld.push(Unwritten {
+                    at: candidate.path.clone(),
+                    kind: Kind::AgentRules,
+                    reason: format!(
+                        "{} each name this path, so two budgets would govern one file. \
+                         Neither writes it, and a write removes a copy an earlier run left. \
+                         Change one output template",
+                        named.join(" and ")
+                    ),
+                });
+            }
+            continue;
+        }
         let budget = measured.budget.unwrap_or(Budget {
             per_file: u64::MAX,
             aggregate: u64::MAX,
