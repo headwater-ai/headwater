@@ -262,8 +262,9 @@ fn the_fragment_infer_proposes_types_the_documents_it_read() {
 
     // What the check still finds is the debt of the base kind and nothing the
     // fragment caused: each runbook lacks the four facets `governed_document`
-    // requires and the identifier the base kind has no scheme for. A missing
-    // section, or a required key the fragment named wrong, is a finding more.
+    // requires, and the `id` that none of them writes, which no scheme can
+    // supply. A missing section, or a required key the fragment named wrong,
+    // is a finding more.
     let check = text(&root.run(&["check", "--format", "json"]).stdout);
     let findings = check
         .split("\"findings\": [")
@@ -483,5 +484,136 @@ fn a_shelved_file_the_census_cannot_type_is_left_with_its_own_reason() {
             "docs/mixed/seq.md  discriminator",
         ],
         "{report}"
+    );
+}
+
+/// Each finding a check reports under `rule`, as its path and its `escape`,
+/// sorted. A finding of the JSON report is one object of flat members, so
+/// the members read between two braces belong to one finding, and an object
+/// of another section that names no `rule` belongs to none.
+fn findings_under(check: &str, rule: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let (mut current, mut path, mut escape) = (String::new(), String::new(), String::new());
+    let member = |line: &str, key: &str| {
+        line.strip_prefix(&format!("\"{key}\": \""))
+            .map(|value| value.trim_end_matches(['"', ',']).to_owned())
+    };
+    for line in check.lines() {
+        let line = line.trim();
+        if line.starts_with(['{', '}']) {
+            if current == rule && !path.is_empty() {
+                found.push((path.clone(), escape.clone()));
+            }
+            current.clear();
+            path.clear();
+            escape.clear();
+        } else if let Some(value) = member(line, "rule") {
+            current = value;
+        } else if let Some(value) = member(line, "path") {
+            path = value;
+        } else if let Some(value) = member(line, "escape") {
+            escape = value;
+        }
+    }
+    found.sort_unstable();
+    found
+}
+
+/// A proposed kind declares no identifier scheme, because a scheme names no
+/// document: only an `id` value does, and the engine allocates none. So a
+/// document of a proposed kind that writes no `id` fails `identifier.unusable`
+/// once the fragment resolves. The fragment says so on the block, with the
+/// count, and names the second `infer --write` run that records each such
+/// pair as adoption debt. Without the comment, an adopter who pastes the
+/// fragment meets one error per document that nothing told them about (#2062).
+#[test]
+fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_them() {
+    const GUIDE: &str = "---\nid: G-1\ntitle: A guide\n---\n\n# A guide\n";
+    const GUIDE_TWO: &str = "---\nid: G-2\ntitle: Another guide\n---\n\n# Another guide\n";
+    let root = Root::over(
+        "identifiers",
+        &[
+            ("docs/runbooks/a.md", RUNBOOK),
+            ("docs/runbooks/b.md", RUNBOOK),
+            ("docs/runbooks/c.md", RUNBOOK_NO_SERVICE),
+            ("docs/guides/one.md", GUIDE),
+            ("docs/guides/two.md", GUIDE_TWO),
+        ],
+    );
+    root.overlay("");
+    root.resolve();
+    let report = root.infer();
+    let proposed = fragment(&report);
+
+    // The comment line sits directly under the evidence line of the block
+    // whose documents write no `id`, and under no other.
+    let lines: Vec<&str> = proposed.lines().collect();
+    let evidence = |at: &str| {
+        lines
+            .iter()
+            .position(|line| line.starts_with(&format!("  # {at}: ")))
+            .unwrap_or_else(|| panic!("a block for {at}:\n{proposed}"))
+    };
+    let named = lines[evidence("docs/runbooks") + 1];
+    assert!(
+        named.starts_with("  # 3 of the 3 documents write no `id`"),
+        "the runbooks block names the gap:\n{proposed}"
+    );
+    assert!(
+        named.contains("identifier.unusable") && named.contains("headwater infer --write"),
+        "the comment names the rule and the run:\n{proposed}"
+    );
+    assert!(
+        !lines[evidence("docs/guides") + 1].starts_with("  #"),
+        "every guide writes `id`, so its block names no gap:\n{proposed}"
+    );
+    assert_eq!(
+        proposed.matches("write no `id`").count(),
+        1,
+        "one block has the gap:\n{proposed}"
+    );
+    assert!(
+        report.contains("and run `headwater infer --write --owner <name>` again"),
+        "the report names the second run:\n{report}"
+    );
+
+    // The fragment goes in unchanged and resolves, and the check reports the
+    // gap the comment named: each runbook, and no guide.
+    root.overlay(&proposed);
+    root.resolve();
+    let check = text(&root.run(&["check", "--format", "json"]).stdout);
+    let runbooks = |escape: &str| {
+        ["a", "b", "c"]
+            .map(|runbook| (format!("docs/runbooks/{runbook}.md"), escape.to_owned()))
+            .to_vec()
+    };
+    assert_eq!(
+        findings_under(&check, "identifier.unusable"),
+        runbooks("none"),
+        "{check}"
+    );
+    // The finding names the key the fragment left the adopter to supply.
+    assert!(
+        check.contains("write one identifier of this document under the `id` key"),
+        "{check}"
+    );
+
+    // The second run the comment names records each pair as debt, and the
+    // strict check then passes. The run takes today's date, because a task
+    // dated in the past expires against the check's clock and fails it.
+    let write = root.run(&["infer", "--write", "--owner", "t"]);
+    assert_eq!(
+        write.status.code(),
+        Some(0),
+        "infer --write: {}",
+        text(&write.stderr)
+    );
+    let strict = root.run(&["check", "--strict", "--format", "json"]);
+    let held = text(&strict.stdout);
+    assert_eq!(strict.status.code(), Some(0), "{held}");
+    assert_eq!(
+        findings_under(&held, "identifier.unusable"),
+        runbooks("migration-pending"),
+        "an adoption task holds each pair:\n{held}"
     );
 }
