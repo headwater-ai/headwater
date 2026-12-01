@@ -1011,6 +1011,12 @@ fn a_projection_declaration_the_generator_refuses_does_not_measure_projection() 
         ran.out.contains("not every dimension ran"),
         "the verdict says a dimension did not run: {ran:?}"
     );
+    // The path clause (#821) belongs to the compatible verdict, and an
+    // undecided run decides nothing it could qualify.
+    assert!(
+        !ran.out.contains("a path an adopter's tree carries"),
+        "the path clause stays off an undecided verdict: {ran:?}"
+    );
     assert_eq!(ran.code, Some(0), "{ran:?}");
 }
 
