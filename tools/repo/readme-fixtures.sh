@@ -1285,6 +1285,42 @@ release_gate_judge() {
         return
     fi
 
+    # #1601. A smoke job that downloads a target no build row makes has
+    # nothing to run, so the page and the upload can both name an archive
+    # that no run of the workflow ever builds.
+    rg_orphan=$(printf '%s\n' "$rg_facts" | awk -F '\t' -v smoke="$(oneline "$rg_smoke")" -v built="$(oneline "$(release_build_targets "$1")")" '
+        BEGIN {
+            n = split(smoke, a, " "); for (i = 1; i <= n; i++) s[a[i]] = 1
+            m = split(built, b, " "); for (i = 1; i <= m; i++) t[b[i]] = 1
+        }
+        ($1 in s) && $2 == "download" && $3 != "headwater-deb" && !($3 in t) { print $1 "\t" $3; exit }
+    ')
+    if [ -n "$rg_orphan" ]; then
+        echo "${rg_orphan%%	*} runs the ${rg_orphan#*	} archive, and no build row makes it"
+        return
+    fi
+
+    # #1601. `--version` shows that the binary starts, and not that it can
+    # read a lock, walk a tree and run the rules on its platform. Every smoke
+    # job that runs an archive also runs `./headwater check --root <corpus>`.
+    # The APT smoke job installs a package built from the musl archive, which
+    # `smoke-linux` already runs, so it is exempt.
+    rg_nocheck=$(printf '%s\n' "$rg_facts" | awk -F '\t' -v smoke="$(oneline "$rg_smoke")" '
+        BEGIN { n = split(smoke, a, " "); for (i = 1; i <= n; i++) s[a[i]] = 1 }
+        ($1 in s) && $2 == "asset" && $3 != "headwater-deb" { runs[$1] = 1 }
+        ($1 in s) && $2 == "check" { checks[$1] = 1 }
+        END {
+            for (i = 1; i <= n; i++) {
+                j = a[i]
+                if ((j in runs) && !(j in checks)) { print j; exit }
+            }
+        }
+    ')
+    if [ -n "$rg_nocheck" ]; then
+        echo "$rg_nocheck runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships"
+        return
+    fi
+
     # Every build target has a smoke job, except the gnu row: the build host
     # already runs that archive, the release has always carried it, and
     # release.yml says in its matrix comment why no second host is asked to.
@@ -1323,7 +1359,11 @@ release_build_targets() {
 # `continue-on-error:` in the job at any depth, `JOB download NAME` for the
 # `name:` a `download-artifact` step asks for, `JOB asset TARGET` for the
 # target an `asset=` names as `headwater-${TAG}-TARGET.tar.gz`, and
-# `JOB creates` for the job that runs `gh release create`. A `deb=` that names
+# `JOB creates` for the job that runs `gh release create`, and `JOB check` for
+# a line that starts the unpacked `./headwater check`, after an optional
+# `env [-i] NAME=value ...`, with a `--root`. A line that holds `&`, `|` or
+# `;` is not one, because each can leave the exit status unread, and neither
+# is a line that opens with `echo`, `:` or anything else (#1601). A `deb=` that names
 # `headwater_…_amd64.deb` is `JOB asset headwater-deb`, because the package
 # travels as the `headwater-deb` artifact and not under a target (#764).
 release_job_facts() {
@@ -1382,6 +1422,11 @@ release_job_facts() {
             next
         }
         index($0, "gh release create") { printf "%s\tcreates\n", job }
+        /\.\/headwater[ \t]+check([ \t]|$)/ {
+            v = trim($0)
+            if (v ~ /^(env([ \t]+-i)?([ \t]+[A-Za-z_][A-Za-z0-9_]*=[^ \t]*)*[ \t]+)?\.\/headwater[ \t]+check([ \t]|$)/ && v ~ /[ \t]--root[ \t=]/ && v !~ /[&|;]/)
+                printf "%s\tcheck\n", job
+        }
     '
 }
 
@@ -2775,6 +2820,7 @@ if [ -f "$release_wf" ]; then
 
     sed -e '/gh release create/s/ "\$gnu"//' -e '/gh release create/s/ "\$musl"//' \
         -e '/gh release create/s/ "\$darwin"//' \
+        -e '/gh release create/s/ "\$musl_arm"//' -e '/gh release create/s/ "\$darwin_intel"//' \
         "$release_wf" >"$scratch/release/checksum-only.yml"
     if cmp -s "$release_wf" "$scratch/release/checksum-only.yml"; then
         fail "  a workflow that uploads the checksum and not the archive is refused" \
@@ -2919,6 +2965,79 @@ if [ -f "$release_wf" ]; then
             "smoke-linux downloads x86_64-unknown-linux-gnu and runs the x86_64-unknown-linux-musl archive" \
             "$(release_gate_judge "$scratch/release/smoke-split.yml")"
     fi
+
+    # #1601. `--version` shows that a binary starts, and not that it can read
+    # a lock, walk a tree and run the rules. A smoke job whose archive never
+    # reads a corpus lets an archive that cannot read one ship.
+    sed '/^  smoke-macos:/,/^  [A-Za-z]/{/\.\/headwater check/d;}' \
+        "$release_wf" >"$scratch/release/no-check.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-check.yml"; then
+        fail "  a smoke job that runs no \`headwater check\` over a corpus is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  a smoke job that runs no \`headwater check\` over a corpus is refused" \
+            "smoke-macos runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+            "$(release_gate_judge "$scratch/release/no-check.yml")"
+    fi
+
+    # #1601. A build row removed while its smoke job and its upload stay is an
+    # archive the page offers and no run builds.
+    sed '/^          - target: aarch64-unknown-linux-musl/,+3d' \
+        "$release_wf" >"$scratch/release/no-arm-row.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-arm-row.yml"; then
+        fail "  a smoke job that runs an archive no build row makes is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  a smoke job that runs an archive no build row makes is refused" \
+            "smoke-linux-arm runs the aarch64-unknown-linux-musl archive, and no build row makes it" \
+            "$(release_gate_judge "$scratch/release/no-arm-row.yml")"
+    fi
+
+    # A check whose status `|| true` swallows holds nothing, and neither does
+    # one that names no corpus.
+    sed '/^  smoke-linux:/,/^  [A-Za-z]/s/\(\.\/headwater check .*\)$/\1 || true/' \
+        "$release_wf" >"$scratch/release/soft-check.yml"
+    if cmp -s "$release_wf" "$scratch/release/soft-check.yml"; then
+        fail "  and so is one whose check cannot fail" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  and so is one whose check cannot fail" \
+            "smoke-linux runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+            "$(release_gate_judge "$scratch/release/soft-check.yml")"
+    fi
+    sed '/^  smoke-linux:/,/^  [A-Za-z]/s/\(\.\/headwater check\) --root .*$/\1 --help/' \
+        "$release_wf" >"$scratch/release/no-root.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-root.yml"; then
+        fail "  and so is one whose check names no corpus" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  and so is one whose check names no corpus" \
+            "smoke-linux runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+            "$(release_gate_judge "$scratch/release/no-root.yml")"
+    fi
+
+    # A line that names the check and does not run it, or runs it where its
+    # status is never read, holds nothing either: `echo` prints it, `:` does
+    # nothing with it, and a trailing `&` puts it in the background, so a
+    # failing check leaves the job green. The verifier of #1601 found all
+    # three passing.
+    for inert in echo colon background; do
+        case $inert in
+            echo) inert_edit='s/^\( *\)\(\.\/headwater check .*\)$/\1echo \2/' ;;
+            colon) inert_edit='s/^\( *\)\(\.\/headwater check .*\)$/\1: \2/' ;;
+            background) inert_edit='s/^\( *\.\/headwater check .*\)$/\1 \&/' ;;
+        esac
+        sed "/^  smoke-linux:/,/^  [A-Za-z]/$inert_edit" \
+            "$release_wf" >"$scratch/release/inert-$inert.yml"
+        if cmp -s "$release_wf" "$scratch/release/inert-$inert.yml"; then
+            fail "  and so is one whose check line does not run it ($inert)" \
+                "the planted edit changed nothing, so this case measured nothing"
+        else
+            same "  and so is one whose check line does not run it ($inert)" \
+                "smoke-linux runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+                "$(release_gate_judge "$scratch/release/inert-$inert.yml")"
+        fi
+    done
 
     # #764. The release attaches a Debian package, so a workflow that attaches
     # it with no smoke job that installs it is refused.

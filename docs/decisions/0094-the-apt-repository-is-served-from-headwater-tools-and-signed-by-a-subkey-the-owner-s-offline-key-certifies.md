@@ -3,7 +3,7 @@ id: HW-DR-0094
 status: current
 status_since: 2026-09-27
 summary: "Headwater ships one amd64 Debian package, taxonomy-free, through an APT repository on headwater.tools whose metadata a CI-held signing subkey signs"
-last_verified: 2026-09-30
+last_verified: 2026-12-01
 title: "94 — The APT repository is served from headwater.tools and signed by a subkey the owner's offline key certifies"
 provenance:
   warrant: asserted
@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:deccc73da70d0e1d1e96b1089f048a5f2a385f1fd113639306d11d8513462bf2
+      verified_revision: sha256:3e0484b6dc5a18736a1229261448d41575b4abd22f4f82df266926c0c143a5f6
     - to: tools/site/fetch-apt.sh
       verified_revision: sha256:cb44a3ed11960c738f0e4d9352565c03a0246544c35fa54fb805ef827a1dfd4c
 ---
@@ -35,7 +35,7 @@ The owner made two rulings on the issue. On 2026-09-22 the owner chose "CLI pack
 
 **No taxonomy in the package.** The package carries no taxonomy file and no maintainer script. An adopter runs `headwater taxonomy vendor` in a corpus, as on the tarball and cargo routes.
 
-**The baseline.** The one supported architecture is `amd64`. The binary links no C library, so the package itself installs on any `amd64` Debian 11 or later and any Ubuntu 20.04 or later. The `smoke-apt` job holds that floor: it installs the package on `debian:bullseye` and `ubuntu:24.04` from a local repository. The install block in the README runs on Debian 12 or later and Ubuntu 20.04 or later. On 2026-09-30 the block installed `headwater` 0.5.0 in clean `debian:bookworm`, `ubuntu:20.04` and `ubuntu:24.04` containers. In a clean `debian:bullseye` container, the block stopped at `apt-get install -y ca-certificates curl` with exit 100. The Debian security archive returned 404 for the packages that step needs. That failure is in the Debian 11 archive and not in the package. The `.github/workflows/readme-apt.yml` workflow runs the README block in clean containers of the floor that the README names, against `https://headwater.tools/apt`. It runs each day and after each release deploys the site. On Debian 11, the README tells the reader to install the Debian package from its file, which needs no network. No release builds an `arm64` Linux binary, so there is no `arm64` package.
+**The baseline.** The one supported architecture is `amd64`. The binary links no C library, so the package itself installs on any `amd64` Debian 11 or later and any Ubuntu 20.04 or later. The `smoke-apt` job holds that floor: it installs the package on `debian:bullseye` and `ubuntu:24.04` from a local repository. The install block in the README runs on Debian 12 or later and Ubuntu 20.04 or later. On 2026-09-30 the block installed `headwater` 0.5.0 in clean `debian:bookworm`, `ubuntu:20.04` and `ubuntu:24.04` containers. In a clean `debian:bullseye` container, the block stopped at `apt-get install -y ca-certificates curl` with exit 100. The Debian security archive returned 404 for the packages that step needs. That failure is in the Debian 11 archive and not in the package. The `.github/workflows/readme-apt.yml` workflow runs the README block in clean containers of the floor that the README names, against `https://headwater.tools/apt`. It runs each day and after each release deploys the site. On Debian 11, the README tells the reader to install the Debian package from its file, which needs no network. From the first release after v0.8.5, a release also carries a static `arm64` Linux archive ([#1601](https://github.com/headwater-ai/headwater/issues/1601)), and it carries no `arm64` package.
 
 **The key.** A signing subkey signs the metadata. The secret `APT_SIGNING_KEY` holds the ASCII-armored private subkey, with no passphrase, because the secret store is its protection. The owner holds the primary key offline. The publish step imports the subkey into a directory that it makes and removes. The key does not go into a log, the tree or an artifact.
 
