@@ -144,6 +144,7 @@ pub mod agent_budget;
 pub mod anchors;
 pub mod attribute_diverged;
 pub mod basis;
+pub mod body_changed;
 pub mod bound_facet;
 pub mod cache;
 pub mod change;

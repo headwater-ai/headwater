@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The decisive fixture for #2020: an edit to the body of a document that
+//! carries a reading stamp on a `governs` edge, under a change that states no
+//! re-reading, is reported, because the stamp no longer says that a person read
+//! the text that stands now against its target.
+//!
+//! `relation.target.suspect` compares a stamp with the target's bytes and reads
+//! nothing of the declaring document. So before this rule, a rewritten
+//! paragraph about a hook left every stamp on the hook looking verified. The
+//! contract is `docs/interfaces/headwater-check.md`: an edit to the document
+//! does not state a re-reading by itself, and that page names the four ways a
+//! change states one. This rule reports the edit, and it stamps nothing and
+//! removes nothing.
+//!
+//! The corpus shape is `governs_suspect.rs`'s. Each case builds its corpus in a
+//! scratch directory keyed on its own label and the pid, because cargo runs the
+//! cases of one target as threads of one process.
+
+use headwater_census::census;
+use headwater_census::shelves::Taxonomy;
+use headwater_census::walk::Corpus;
+use headwater_check::change::{Change, Unbound};
+use headwater_check::finding::{Finding, Severity};
+use headwater_check::instance::Outcome;
+use headwater_check::{Cache, Context, Date, Declared, Observations, Register, Run, Shape};
+use headwater_graph::anchors::Resolvers;
+use headwater_graph::declarations::Declarations;
+use headwater_graph::{Config, Graph};
+use std::path::{Path, PathBuf};
+
+const RULE: &str = headwater_check::body_changed::RULE;
+const SUSPECT: &str = headwater_check::suspect::RULE;
+const LOCK: &str = "sha256:governs-body-changed-fixture";
+const TODAY: &str = "2026-12-01";
+const YESTERDAY: &str = "2026-11-30";
+const DOCUMENT: &str = "governs-suspect/hooks.md";
+const HOOK: &str = ".claude/hooks/lib.sh";
+const HOOK_BYTES: &str = "refuse() { printf '%s\\n' \"$1\"; }\n";
+const SUMMARY: &str = "governs the hooks a commit runs";
+const BODY: &str = "# Governs the hooks\n\nThe hook prints a refusal and stops.\n";
+/// [`BODY`] with one sentence changed, which is case A's edit.
+const EDITED: &str = "# Governs the hooks\n\nThe hook prints a refusal and exits with status 2.\n";
+
+/// A directory under the temporary directory that is removed when this value
+/// is dropped, so a case that fails an assertion leaves nothing behind.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+fn scratch(label: &str) -> Scratch {
+    let root = Scratch(std::env::temp_dir().join(format!(
+        "headwater-governs-body-changed-{label}-{}",
+        std::process::id()
+    )));
+    let _ = std::fs::remove_dir_all(&*root);
+    write(&root, HOOK, HOOK_BYTES);
+    root
+}
+
+fn write(root: &Path, path: &str, bytes: &str) {
+    let at = root.join(path);
+    std::fs::create_dir_all(at.parent().expect("a parent")).expect("the directory creates");
+    std::fs::write(at, bytes).expect("the file writes");
+}
+
+/// The digest `source-tree` records for one file, stated a second time here
+/// from the bytes, as `governs_suspect.rs` states it.
+fn expected(root: &Path, path: &str) -> String {
+    let bytes = std::fs::read(root.join(path)).expect("the governed file reads");
+    let manifest = format!("{path}\0{}\n", headwater_hash::digest(&bytes));
+    headwater_hash::digest(manifest.as_bytes())
+}
+
+/// The entry under `governs:`: a reading stamp, or a baseline stamp.
+fn entry(root: &Path, baseline: bool) -> String {
+    let mut entry = format!(
+        "    - to: {HOOK}\n      verified_revision: \"{}\"",
+        expected(root, HOOK)
+    );
+    if baseline {
+        entry.push_str("\n      verified_as: baseline");
+    }
+    entry
+}
+
+/// The bytes of the governing document.
+fn text_of(last_verified: &str, summary: &str, entry: &str, body: &str) -> String {
+    format!(
+        "---\nid: GS-FIX-hooks\nstatus: current\nstatus_since: 2026-01-05\nlast_verified: \
+         {last_verified}\nsummary: {summary}\nrelations:\n  governs:\n{entry}\n---\n\n{body}"
+    )
+}
+
+/// A change that carries the document with `prior` as the version before it,
+/// and the `verified` lines given. The prior bytes are handed to the reader
+/// directly, so no file stands for them.
+fn change(prior: &str, verified: &[&str], edges: &[(&str, &str)]) -> Change {
+    let mut manifest = format!("headwater change 1\nprior\t{DOCUMENT}\tprior/{DOCUMENT}\n");
+    for path in verified {
+        manifest.push_str(&format!("verified\t{path}\n"));
+    }
+    for (document, target) in edges {
+        manifest.push_str(&format!("verified\t{document}\t{target}\n"));
+    }
+    let bytes = prior.as_bytes().to_vec();
+    Unbound::read(&manifest, |_: &Path| Ok(bytes.clone()))
+        .expect("the manifest reads")
+        .bind(|_| true)
+}
+
+fn taxonomy() -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/governs-suspect.taxonomy.yml"),
+    )
+    .expect("the fixture taxonomy")
+}
+
+fn at() -> Context {
+    Context::at(Date::parse(TODAY).expect("the date parses"))
+}
+
+fn run_in(root: &Path, ctx: &Context, cache: &mut Cache) -> Run {
+    let corpus = Corpus::new(root, "governs-suspect");
+    let source = taxonomy();
+    let value = headwater_yaml::load(&source)
+        .expect("the fixture taxonomy loads")
+        .value
+        .as_map()
+        .expect("a mapping")
+        .clone();
+    let taxonomy = Taxonomy::read(&value).expect("the taxonomy reads");
+    let declarations = Declarations::read(&value).expect("the declarations read");
+    let register = Register::read(&value).expect("the register reads");
+    let shape = Shape::read(&value).expect("the shape reads");
+    let taken = census::take(&corpus, &taxonomy);
+    let config = Config::default();
+    let graph = Graph::build(
+        &taken,
+        &declarations,
+        &Resolvers::over(&corpus),
+        &corpus,
+        &config,
+    );
+    headwater_check::run(
+        &taken,
+        &graph,
+        &Declared {
+            lock: LOCK,
+            taxonomy: &taxonomy,
+            shape: &shape,
+            relations: &declarations,
+            config: &config,
+            register: &register,
+            adoption: None,
+            observations: &Observations::empty(),
+            pin: None,
+            lock_stale: None,
+            agent_budgets: &[],
+            scope_coverage: None,
+            harvests: &[],
+            imports: &[],
+            source: "engine/crates/check/fixtures/governs-suspect.taxonomy.yml",
+        },
+        &headwater_check::claim::Claims::empty(),
+        ctx,
+        cache,
+    )
+}
+
+fn of<'r>(run: &'r Run, rule: &str) -> Vec<&'r Finding> {
+    run.findings.iter().filter(|f| f.rule == rule).collect()
+}
+
+/// One case: the document before and after, the change's statements, and
+/// whether the target moves too.
+struct Case {
+    label: &'static str,
+    baseline: bool,
+    prior: (&'static str, &'static str, &'static str),
+    now: (&'static str, &'static str, &'static str),
+    verified: &'static [&'static str],
+    edges: &'static [(&'static str, &'static str)],
+    target_moves: bool,
+    with_change: bool,
+}
+
+const A: Case = Case {
+    label: "a",
+    baseline: false,
+    prior: (YESTERDAY, SUMMARY, BODY),
+    now: (YESTERDAY, SUMMARY, EDITED),
+    verified: &[],
+    edges: &[],
+    target_moves: false,
+    with_change: true,
+};
+
+/// Build the corpus a case states, and run it. The stamp is the hook's digest
+/// before any move, in both versions of the document.
+fn ran(case: &Case) -> (Scratch, Run) {
+    let root = scratch(case.label);
+    let stamp = entry(&root, case.baseline);
+    let (lv, summary, body) = case.prior;
+    let prior = text_of(lv, summary, &stamp, body);
+    let (lv, summary, body) = case.now;
+    write(&root, DOCUMENT, &text_of(lv, summary, &stamp, body));
+    if case.target_moves {
+        write(&root, HOOK, "refuse() { printf '%s\\n' \"$1\"; exit 2; }\n");
+    }
+    let ctx = match case.with_change {
+        true => at().scoped_to(change(&prior, case.verified, case.edges)),
+        false => at(),
+    };
+    let run = run_in(&root, &ctx, &mut Cache::disabled());
+    (root, run)
+}
+
+/// Case A, the decisive one: one body sentence changed, the front matter the
+/// same, and nothing in the change states a re-reading. One advisory finding
+/// of the rule on the edge, with no patch.
+#[test]
+fn a_body_edit_with_no_stated_re_reading_is_reported_on_the_stamped_edge() {
+    let (_root, run) = ran(&A);
+    let found = of(&run, RULE);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let finding = found[0];
+    assert_eq!(finding.severity, Severity::Warn);
+    assert_eq!(finding.path, DOCUMENT);
+    assert!(finding.patch.is_none(), "{:?}", finding.patch);
+    assert!(finding.message.contains(HOOK), "{}", finding.message);
+    // The remedy names the three routes, the re-reading first.
+    let remedy = &finding.remediation;
+    let reread = remedy.find("last_verified").expect("names the facet");
+    let document = remedy.find("--verified ").expect("names --verified");
+    let edge = remedy.find("--verified-edge").expect("names --verified-edge");
+    assert!(reread < document && document < edge, "{remedy}");
+    // The target did not move, so the drift rule says nothing about the edge.
+    assert!(of(&run, SUSPECT).is_empty(), "{:?}", of(&run, SUSPECT));
+}
+
+/// Cases B, C and D: each of the ways a change states a re-reading of the
+/// document or of the edge keeps the rule silent.
+#[test]
+fn a_stated_re_reading_keeps_the_rule_silent() {
+    for case in [
+        Case {
+            label: "b",
+            verified: &[DOCUMENT],
+            ..A
+        },
+        Case {
+            label: "c",
+            edges: &[(DOCUMENT, HOOK)],
+            ..A
+        },
+        Case {
+            label: "d",
+            now: (TODAY, SUMMARY, EDITED),
+            ..A
+        },
+    ] {
+        let (_root, run) = ran(&case);
+        assert!(of(&run, RULE).is_empty(), "{}: {:?}", case.label, of(&run, RULE));
+    }
+}
+
+/// Case C', the edge-level route alone: a `verified` line about another target
+/// of the same document states nothing about this edge.
+#[test]
+fn a_stated_re_reading_of_another_edge_does_not_silence_this_one() {
+    let (_root, run) = ran(&Case {
+        label: "c-other",
+        edges: &[(DOCUMENT, ".githooks/pre-commit")],
+        ..A
+    });
+    assert_eq!(of(&run, RULE).len(), 1, "{:?}", of(&run, RULE));
+}
+
+/// Cases E and F: an edit to the front matter alone, and an edit to the white
+/// space of the body alone, change no text a reader reads against the target.
+#[test]
+fn a_front_matter_edit_or_a_white_space_edit_is_not_reported() {
+    for case in [
+        Case {
+            label: "e",
+            now: (YESTERDAY, "governs the two hooks a commit runs", BODY),
+            ..A
+        },
+        Case {
+            label: "f",
+            now: (
+                YESTERDAY,
+                SUMMARY,
+                "# Governs the hooks  \n\n\nThe hook prints a refusal and stops.   \n\n",
+            ),
+            ..A
+        },
+    ] {
+        let (_root, run) = ran(&case);
+        assert!(of(&run, RULE).is_empty(), "{}: {:?}", case.label, of(&run, RULE));
+    }
+}
+
+/// Case G: a baseline stamp records no reading, so a body edit cannot make it
+/// less verified. The instance is skipped with that reason.
+#[test]
+fn a_baseline_stamp_is_skipped_with_the_reason() {
+    let (_root, run) = ran(&Case {
+        label: "g",
+        baseline: true,
+        ..A
+    });
+    assert!(of(&run, RULE).is_empty(), "{:?}", of(&run, RULE));
+    let skipped: Vec<&str> = run
+        .instances
+        .iter()
+        .filter(|instance| instance.rule == RULE)
+        .filter_map(|instance| match &instance.outcome {
+            Outcome::Skipped(why) => Some(why.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert!(skipped[0].contains("baseline"), "{}", skipped[0]);
+}
+
+/// Case H: the body moved and the target moved too. The drift rule reports the
+/// edge, and this rule does not report it a second time.
+#[test]
+fn an_edge_whose_target_moved_is_left_to_the_drift_rule() {
+    let (_root, run) = ran(&Case {
+        label: "h",
+        target_moves: true,
+        ..A
+    });
+    assert_eq!(of(&run, SUSPECT).len(), 1, "{:?}", of(&run, SUSPECT));
+    assert!(of(&run, RULE).is_empty(), "{:?}", of(&run, RULE));
+}
+
+/// Case I: the run that reports case A offers `--fix` nothing to write on the
+/// document, so the document's bytes, the stamp included, stay as they are.
+/// `--fix` writes only the patches a run's findings carry.
+#[test]
+fn the_report_un_stamps_nothing() {
+    let (_root, run) = ran(&Case { label: "i", ..A });
+    assert_eq!(of(&run, RULE).len(), 1);
+    let patched: Vec<&Finding> = run
+        .findings
+        .iter()
+        .filter(|f| f.path == DOCUMENT && f.patch.is_some())
+        .collect();
+    assert!(patched.is_empty(), "{patched:?}");
+}
+
+/// Case J: a run with no change has no version before it to compare, so the
+/// rule decides nothing.
+#[test]
+fn a_run_with_no_change_is_silent() {
+    let (_root, run) = ran(&Case {
+        label: "j",
+        with_change: false,
+        ..A
+    });
+    assert!(of(&run, RULE).is_empty(), "{:?}", of(&run, RULE));
+}
+
+/// The prior version is in the key: a warm run over case A, with the cache
+/// a run over the unedited document filled, still reports, and a warm rerun
+/// of case A reads the same as the cold one.
+#[test]
+fn the_cache_keys_the_prior_body() {
+    let root = scratch("cache");
+    let stamp = entry(&root, false);
+    let prior = text_of(YESTERDAY, SUMMARY, &stamp, BODY);
+    let mut cache = Cache::at(&root, LOCK, &headwater_check::rules_digest());
+    // The same body before and after: silent, and the cache holds the verdict.
+    write(&root, DOCUMENT, &prior);
+    let same = run_in(&root, &at().scoped_to(change(&prior, &[], &[])), &mut cache);
+    assert!(of(&same, RULE).is_empty(), "{:?}", of(&same, RULE));
+    // The body moves: the verdict cached above must not be served.
+    write(&root, DOCUMENT, &text_of(YESTERDAY, SUMMARY, &stamp, EDITED));
+    let warm = run_in(&root, &at().scoped_to(change(&prior, &[], &[])), &mut cache);
+    assert_eq!(of(&warm, RULE).len(), 1, "{:?}", of(&warm, RULE));
+    let before = cache.report().hits;
+    let again = run_in(&root, &at().scoped_to(change(&prior, &[], &[])), &mut cache);
+    assert!(cache.report().hits > before, "the third run read the cache");
+    assert_eq!(of(&again, RULE), of(&warm, RULE));
+}
