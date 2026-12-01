@@ -2597,6 +2597,50 @@ fn a_refused_apply_under_json_writes_no_document() {
     assert_eq!(word(&member(&document, "written")), "null", "{dry:?}");
 }
 
+/// A candidate that does not resolve is a question the run could not ask, and
+/// the document says `null` where the report says "could not tell".
+///
+/// An empty `standing` list would state that no step stands, which is an
+/// answer, and a bot that read it would apply a payload nobody checked. The
+/// candidate here declares an identifier scheme this repository's overlay
+/// does not address, which is the recipe `diff.rs` uses for the same state.
+#[test]
+fn the_json_form_states_a_question_the_run_could_not_ask_as_null() {
+    let root = Root::new("json-unresolved");
+    assert_eq!(root.publish("1.0.0").code, Some(0));
+    let mut edits: Vec<(&[&str], &[&str])> = CANDIDATE.to_vec();
+    edits.push((
+        &["identifier_schemes:", "  decision_id:"],
+        &[
+            "identifier_schemes:",
+            "  spec_id: {pattern: \"SPEC-{namespace}-{slug}\", namespace: HW, allocation: \
+             reconcile-first}",
+            "  decision_id:",
+        ],
+    ));
+    root.candidate_of(&edits, Some(&payload()));
+    assert_eq!(root.publish("2.0.0").code, Some(0));
+
+    let text = root.migrate("2.0.0", &[]);
+    assert!(
+        text.out
+            .contains("the candidate did not resolve under this repository's overlays"),
+        "{text:?}"
+    );
+    let json = root.migrate("2.0.0", &["--json"]);
+    assert_eq!(json.code, text.code, "{json:?}");
+    let document = document_of(&json);
+    assert_eq!(word(&member(&document, "standing")), "null", "{json:?}");
+    assert_eq!(
+        member(&document, "mechanical")
+            .as_seq()
+            .expect("a list")
+            .len(),
+        1,
+        "the run went on past the question it could not ask: {json:?}"
+    );
+}
+
 /// A site nothing writes is in the document as the report states it.
 ///
 /// A kind a homogeneous shelf carries reaches a `placement` site, and the
