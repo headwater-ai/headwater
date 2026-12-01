@@ -1529,3 +1529,52 @@ fn a_lock_whose_taxonomy_does_not_read_is_refused_byte_for_byte() {
          homogeneous and names no `kind`, so placement states nothing\n"
     );
 }
+
+/// The decisive case of #1984, held by its words as well as by its bytes.
+///
+/// A bless alone can record a regression, so this runs the manifest's
+/// `[check-untyped-existing]` line itself, without opening a blessed file,
+/// and reads what it printed. An existing page with no front matter, on a
+/// shelf that types every file `answer`, is told which facets to write into
+/// it. It is never told to run `headwater new … instead`, a verb that writes
+/// a new file and leaves this one untyped.
+#[test]
+fn an_existing_untyped_page_is_told_the_front_matter_to_add_and_not_to_run_new_instead() {
+    let line = manifest()
+        .into_iter()
+        .find(|line| line.label == "check-untyped-existing")
+        .expect("the manifest carries the decisive line of #1984");
+    let (scratch, root) = rooted(&line);
+    prepare(&line, &scratch.0, &root);
+    let shape = {
+        let lock = headwater_lock::at(&root).expect("the base tree's lock reads");
+        headwater_check::Shape::read(lock.taxonomy()).expect("the base tree's shape reads")
+    };
+    let owed = shape.required_facets("answer");
+    assert!(
+        !owed.is_empty(),
+        "the `answer` kind owes at least one facet"
+    );
+
+    let printed = ran(&line, &scratch.0, &root);
+    // The report folds at 80 columns, so the words are read with every run of
+    // blanks put back to one space.
+    let text = String::from_utf8_lossy(&printed.out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        text.contains("docs/answers/plain.md"),
+        "the page is named:\n{text}"
+    );
+    assert!(
+        !text.contains("instead"),
+        "the line no longer sends the reader to `headwater new` instead:\n{text}"
+    );
+    for facet in &owed {
+        assert!(
+            text.contains(&format!("`{facet}`")),
+            "the line names the facet `{facet}` that `answer` requires:\n{text}"
+        );
+    }
+}
