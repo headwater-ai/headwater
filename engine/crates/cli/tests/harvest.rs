@@ -422,6 +422,44 @@ fn an_export_this_binary_wrote_is_one_the_resolver_reads() {
     assert_eq!(ran.code, Some(0), "{ran:?}");
 }
 
+/// #1310: the publisher takes the pin from the verb that wrote the export, and
+/// computes nothing. The digest comes from the `digest` line `headwater export`
+/// prints on standard error, and that line, put in the pin as printed, binds.
+#[test]
+fn the_digest_export_prints_is_a_pin_that_binds() {
+    let root = Root::new("printed");
+    let exported = root.run(&["export", "--format", "json"]);
+    assert_eq!(exported.code, Some(0), "{exported:?}");
+    assert!(
+        !exported.out.contains("digest sha256:"),
+        "standard output is the artifact and nothing else\n{exported:?}"
+    );
+    let printed: Vec<&str> = exported
+        .err
+        .lines()
+        .filter_map(|line| line.strip_prefix("digest "))
+        .collect();
+    let [printed] = printed.as_slice() else {
+        panic!("one digest line on standard error\n{exported:?}");
+    };
+    let pinned = std::fs::read_to_string(root.at.join(".headwater/taxonomy.yml"))
+        .expect("the declaration reads");
+    let before = root.digest(EXPORT_A);
+    root.write(EXPORT_A, &exported.out);
+    root.write(".headwater/taxonomy.yml", &pinned.replace(&before, printed));
+    root.write(
+        "docs/solution/checkout.md",
+        &NOTE.replace(
+            "  uses_service_in_a:\n    - SVC-1",
+            "  uses_service_in_a:\n    - HW-SOL-checkout",
+        ),
+    );
+    let ran = root.run(&["check", "--strict"]);
+    assert_eq!(unresolved(&ran), Vec::<String>::new(), "{ran:?}");
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(*printed, root.digest(EXPORT_A), "{exported:?}");
+}
+
 /// The identifier of the document a filtered profile withholds.
 const WITHHELD: &str = "HW-SOL-refund";
 

@@ -262,6 +262,63 @@ fn an_uncommitted_graph_export_is_written_by_export_and_not_by_generate() {
     }
 }
 
+/// `headwater export` prints the digest of each declared export it leaves on
+/// disk, under its verdict line, in the form a `harvests` pin takes
+/// ([#1310](https://github.com/headwater-ai/headwater/issues/1310)).
+///
+/// The second run writes nothing, and it prints the digest all the same: a
+/// publisher who exported yesterday reads the pin from today's run.
+/// `generate` prints no digest, because no pin is taken from it.
+#[test]
+fn export_prints_the_digest_of_each_declared_export_it_leaves_on_disk() {
+    let root = scratch();
+    copy_tree(&fixtures(), &root);
+    std::fs::rename(root.join("packages"), root.join(".headwater/packages"))
+        .expect("the package moves");
+    let (code, said) = status(&run(&root, &["taxonomy", "resolve"]));
+    assert_eq!(code, Some(0), "the taxonomy does not resolve\n{said}");
+
+    for (pass, verdict) in [("first", "written"), ("second", "unchanged")] {
+        let ran = run(&root, &["export"]);
+        let (code, said) = status(&ran);
+        assert_eq!(code, Some(0), "the {pass} `export` failed\n{said}");
+        let out = String::from_utf8_lossy(&ran.stdout);
+        let lines: Vec<&str> = out.lines().map(str::trim).collect();
+        for path in ["exports/control.json", "exports/filtered.json"] {
+            let bytes = std::fs::read(root.join(path)).expect("the export is on disk");
+            let at = lines
+                .iter()
+                .position(|line| line.ends_with(path))
+                .unwrap_or_else(|| panic!("the {pass} run names no {path}\n{said}"));
+            assert!(
+                lines[at + 1].starts_with(verdict),
+                "the {pass} run's verdict on {path}\n{said}"
+            );
+            assert_eq!(
+                lines[at + 2],
+                format!("digest {}", headwater_hash::digest(&bytes)),
+                "the {pass} run's digest of {path}\n{said}"
+            );
+        }
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|line| line.starts_with("digest "))
+                .count(),
+            2,
+            "one digest for each declared export\n{said}"
+        );
+    }
+
+    let ran = run(&root, &["generate"]);
+    let (code, said) = status(&ran);
+    assert_eq!(code, Some(0), "`generate` failed\n{said}");
+    assert!(
+        !said.contains("digest "),
+        "`generate` printed a digest\n{said}"
+    );
+}
+
 /// A declared export that refuses before its first write writes no file
 /// ([#1510](https://github.com/headwater-ai/headwater/issues/1510)).
 ///
@@ -294,6 +351,12 @@ fn a_refused_export_writes_no_declared_output() {
     assert!(
         said.contains("not written, because the run refused before it wrote this file"),
         "the report does not name the unwritten export\n{said}"
+    );
+    // A digest names a file that holds the run's bytes (#1310). The withheld
+    // export is not on disk and the occupied one is authored, so neither has one.
+    assert!(
+        !said.contains("digest sha256:"),
+        "a refused run printed a digest for a file it did not write\n{said}"
     );
     let stderr = said.split("\nstderr:\n").nth(1).expect("the stderr part");
     assert!(

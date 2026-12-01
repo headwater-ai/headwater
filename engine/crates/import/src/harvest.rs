@@ -47,7 +47,10 @@
 //! An export is one file that `headwater export` writes, and it carries no
 //! release record. So the pinned digest is [`headwater_hash::digest`] of the
 //! bytes of that file, in the `sha256:<hex>` form every artifact of this engine
-//! writes. The publisher can state it, and the tier can compute it with any
+//! writes. `headwater export` prints it as `digest sha256:<hex>` (#1310): under
+//! each declared export it leaves on disk, and on standard error after the
+//! census when it writes to standard output. So the publisher copies the pin
+//! from the run that wrote the file, and the tier can still check it with any
 //! SHA-256 tool.
 //!
 //! # A withheld document, and a typo
