@@ -273,6 +273,7 @@ pub const LOSS: &[Loss] = &[
                     "verified",
                     "verified_alone",
                     "unmatched",
+                    "outside",
                     "unstated",
                     "promotions",
                 ],

@@ -253,6 +253,151 @@ fn a_path_outside_the_subfolder_root_is_named_and_reaches_no_rule() {
     assert!(ran.out.contains("tools/outside.sh"), "{}", ran.out);
 }
 
+/// A path outside the root and a corpus path that no row holds can spell the
+/// same once the root prefix is stripped: `sub/docs/ghost.md` is the corpus's
+/// `docs/ghost.md`, and the manifest's top-level `docs/ghost.md` is not. Each
+/// format reports the outside path under its own heading or member, so a
+/// reader can tell the two apart (#2112).
+#[test]
+fn a_path_outside_the_subfolder_root_that_spells_like_a_corpus_path_is_reported_apart() {
+    let (root, out) = subfolder("scope-ratchet-outside-apart");
+    let manifest = out.0.join("manifest");
+    std::fs::write(
+        &manifest,
+        "headwater change 1\nverified\tsub/docs/ghost.md\nadded\tdocs/ghost.md\n",
+    )
+    .expect("the manifest writes");
+    let path = manifest.to_str().expect("a UTF-8 path");
+    let ran = in_sub(&root, &["check", "--format", "json", "--change", path]);
+    assert_ne!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+    let steps =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).to_string()).collect() };
+    let field = |names: &[&str]| headwater_yaml::json::field(&ran.out, &steps(names));
+    let count = |names: &[&str]| headwater_yaml::json::count(&ran.out, &steps(names));
+    assert_eq!(count(&["change", "unmatched"]), Some(1), "{}", ran.out);
+    assert_eq!(
+        field(&["change", "unmatched", "0"]).as_deref(),
+        Some("docs/ghost.md")
+    );
+    assert_eq!(count(&["change", "outside"]), Some(1), "{}", ran.out);
+    assert_eq!(
+        field(&["change", "outside", "0"]).as_deref(),
+        Some("docs/ghost.md")
+    );
+    let number = |name: &str| -> usize {
+        field(&["change", name])
+            .unwrap_or_else(|| panic!("change.{name} is present: {}", ran.out))
+            .parse()
+            .expect("a count")
+    };
+    assert_eq!(number("documents"), 2, "{}", ran.out);
+    let sum = number("added")
+        + number("carried")
+        + number("unreadable")
+        + number("verified_alone")
+        + count(&["change", "unmatched"]).unwrap_or(0)
+        + count(&["change", "outside"]).unwrap_or(0);
+    assert_eq!(sum, number("documents"), "{}", ran.out);
+    // The text form names the outside path under its own heading, below the
+    // unmatched block, and each block names `docs/ghost.md` once.
+    let text = in_sub(&root, &["check", "--change", path]);
+    assert_ne!(text.code, Some(2), "{}{}", text.out, text.err);
+    let unmatched = text
+        .out
+        .find("named no row")
+        .unwrap_or_else(|| panic!("the unmatched block prints: {}", text.out));
+    // The census block also says "outside the corpus root", so the heading
+    // is the comma form, searched for below the unmatched block.
+    let outside = text.out[unmatched..]
+        .find("outside the corpus root, as the manifest wrote them")
+        .map(|at| unmatched + at)
+        .unwrap_or_else(|| panic!("the outside heading prints: {}", text.out));
+    assert_eq!(
+        text.out[unmatched..outside]
+            .matches("docs/ghost.md")
+            .count(),
+        1,
+        "{}",
+        text.out
+    );
+    assert_eq!(
+        text.out[outside..].matches("docs/ghost.md").count(),
+        1,
+        "{}",
+        text.out
+    );
+}
+
+/// Each format writes the paths outside the root in path order, whatever
+/// order the manifest wrote them in, and once each (#2112). The manifest names
+/// four outside paths out of order, one of them twice, and one on a `verified`
+/// line alone that sorts before every `added` path. The engine reads the
+/// entries before the `verified` lines, so a report that wrote the paths as
+/// read, reversed, unsorted or with the repeat would differ here.
+#[test]
+fn the_paths_outside_the_subfolder_root_are_written_in_path_order_in_every_format() {
+    let (root, out) = subfolder("scope-ratchet-outside-order");
+    let manifest = out.0.join("manifest");
+    std::fs::write(
+        &manifest,
+        "headwater change 1\nadded\tzeta/z.md\nadded\talpha/a.md\nverified\tzeta/z.md\n\
+         added\tmid/m.md\nverified\taaa/v.md\n",
+    )
+    .expect("the manifest writes");
+    let path = manifest.to_str().expect("a UTF-8 path");
+    let ordered = ["aaa/v.md", "alpha/a.md", "mid/m.md", "zeta/z.md"];
+    // JSON: the member holds the four paths in path order.
+    let ran = in_sub(&root, &["check", "--format", "json", "--change", path]);
+    assert_ne!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+    let steps =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).to_string()).collect() };
+    let outside: Vec<String> = (0..ordered.len())
+        .map(|at| {
+            let index = at.to_string();
+            headwater_yaml::json::field(&ran.out, &steps(&["change", "outside", &index]))
+                .unwrap_or_else(|| panic!("change.outside[{at}] is present: {}", ran.out))
+        })
+        .collect();
+    assert_eq!(outside, ordered, "{}", ran.out);
+    assert_eq!(
+        headwater_yaml::json::count(&ran.out, &steps(&["change", "outside"])),
+        Some(ordered.len()),
+        "{}",
+        ran.out
+    );
+    // Text and Markdown: below the heading of the outside block, each path
+    // appears once, in path order.
+    for (format, heading) in [
+        (
+            "text",
+            "outside the corpus root, as the manifest wrote them",
+        ),
+        (
+            "markdown",
+            "outside the corpus root, as the manifest wrote them",
+        ),
+    ] {
+        let ran = in_sub(&root, &["check", "--format", format, "--change", path]);
+        assert_ne!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+        let block = ran
+            .out
+            .find(heading)
+            .map(|at| &ran.out[at..])
+            .unwrap_or_else(|| panic!("the {format} report has an outside block: {}", ran.out));
+        let at: Vec<usize> = ordered
+            .iter()
+            .map(|one| {
+                assert_eq!(block.matches(one).count(), 1, "{format}: {block}");
+                block.find(one).expect("counted above")
+            })
+            .collect();
+        assert!(
+            at.windows(2).all(|pair| pair[0] < pair[1]),
+            "{format}: {block}"
+        );
+    }
+}
+
 /// The passing direction of the gate under a subfolder root: the governed
 /// tool, named from the git top level, raises nothing.
 #[test]

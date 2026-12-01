@@ -81,7 +81,8 @@
 //! `headwater change` writes them, and [`Unbound::under`] strips the corpus
 //! root's own prefix below that top level from each one before the bind. A
 //! path outside that prefix reaches no rule and is reported as written
-//! (#2098).
+//! (#2098), under a heading of its own, apart from the unmatched paths
+//! (#2112).
 //!
 //! # A re-verification the author states
 //!
@@ -404,7 +405,8 @@ pub struct Change {
     /// would otherwise reach it only as its document path (#1631).
     pairs: Vec<(String, String)>,
     /// The paths outside the corpus root, as [`Unbound::under`] found
-    /// them. They are reported with the unmatched entries (#2098).
+    /// them (#2098). [`Change::outside`] reports them apart from the
+    /// unmatched entries, because one can spell like a corpus path (#2112).
     outside: Vec<String>,
     /// As [`Unbound`] holds them, after the bind. See [`Change::touched`].
     prints: Vec<(String, Digests)>,
@@ -438,8 +440,13 @@ pub struct Named {
     /// It is the length of [`Change::unmatched`], and it is computed from that
     /// list, so the count and the list a report writes cannot disagree. A path
     /// that only a `verified` line names is counted here and in `documents`
-    /// (#1376).
+    /// (#1376). A path outside the corpus root is not counted here but in
+    /// `outside` (#2112).
     pub unmatched: usize,
+    /// The paths this manifest named outside the corpus root, each counted
+    /// once. No rule reads one. It is the length of [`Change::outside`]
+    /// (#2112).
+    pub outside: usize,
     /// Of those, the ones a `verified` line names that a row of this corpus
     /// holds. One that no row holds is counted in `unmatched` instead. A
     /// document can be counted here and in one of the counts above, because
@@ -452,8 +459,8 @@ pub struct Named {
     /// that binds to no row is counted in `unmatched`.
     ///
     /// With it the classes are disjoint and they sum:
-    /// `added + carried + unreadable + unmatched + verified_alone == documents`
-    /// (#1398).
+    /// `added + carried + unreadable + unmatched + outside + verified_alone ==
+    /// documents` (#1398, #2112).
     pub verified_alone: usize,
 }
 
@@ -558,7 +565,7 @@ impl Unbound {
     /// `git rev-parse --show-prefix` prints it (#2098).
     ///
     /// A path under `prefix` loses it. A path outside it is taken out of
-    /// every line, so no rule reads it, and [`Change::unmatched`] names it as
+    /// every line, so no rule reads it, and [`Change::outside`] names it as
     /// the manifest wrote it: a change in a larger repository carries files
     /// of other trees, and refusing the run for one would refuse every such
     /// change. An edge is kept only when both of its paths are under
@@ -743,7 +750,7 @@ impl Change {
         let mut named = Named {
             // A path outside the root is written from another base, so it is
             // never one document with a corpus path of the same spelling, and
-            // `unmatched` lists it apart for the same reason (#2098).
+            // `outside` lists it apart for the same reason (#2098, #2112).
             documents: paths.len() + self.outside.len(),
             verified: stated.len(),
             ..Named::default()
@@ -759,6 +766,7 @@ impl Change {
             }
         }
         named.unmatched = self.unmatched().len();
+        named.outside = self.outside().len();
         // A bound `verified` path that no entry names is a document of its own
         // class, and the only one the classes above do not hold (#1398).
         named.verified_alone = stated
@@ -773,7 +781,7 @@ impl Change {
     }
 
     /// The paths this change named that no row of the corpus holds, in path
-    /// order, and then the paths outside the corpus root, in path order.
+    /// order. A path outside the corpus root is in [`Change::outside`].
     ///
     /// Named rather than counted alone, because a caller who mistyped one
     /// character needs to see which path, and a count sends them to read their
@@ -782,10 +790,6 @@ impl Change {
     /// A `verified` line that names such a path is listed too, once, because
     /// it is the same mistyped path and it states nothing about a document.
     ///
-    /// A path outside the corpus root, which [`Unbound::under`] took out of
-    /// every line, is listed as the manifest wrote it (#2098). It is never
-    /// merged with a corpus path of the same spelling, because the two are
-    /// written from different bases.
     pub fn unmatched(&self) -> Vec<&str> {
         let mut paths: Vec<&str> = self
             .entries
@@ -796,8 +800,20 @@ impl Change {
             .collect();
         paths.sort_unstable();
         paths.dedup();
-        paths.extend(self.outside.iter().map(String::as_str));
         paths
+    }
+
+    /// The paths outside the corpus root, which [`Unbound::under`] took out
+    /// of every line, as the manifest wrote them from the git top level, in
+    /// path order and once each (#2098).
+    ///
+    /// Apart from [`Change::unmatched`], because a path outside the root can
+    /// spell like a corpus path once the root's prefix is stripped from the
+    /// other, and one list would print the two the same (#2112). The spelling
+    /// is the one the manifest gives, so the heading a report writes over
+    /// this list is what says which base it is written from.
+    pub fn outside(&self) -> Vec<&str> {
+        self.outside.iter().map(String::as_str).collect()
     }
 
     /// Every `(document, target)` pair a `verified\t<path>\t<target>` line
@@ -1182,27 +1198,29 @@ mod tests {
         ));
         assert_eq!(change.prior_of("docs/b.md"), Ok(Prior::Added));
         // `docs/b.md` and `tools/z.sh` at the top level are not the corpus's
-        // own: they reach no rule and are named as written, after the
-        // corpus's unmatched `tools/z.sh` and apart from it. `other/c.md`,
-        // named on two lines, is named once.
+        // own: they reach no rule and are named as written, in a list apart
+        // from the corpus's unmatched `tools/z.sh`, so the two spellings of
+        // `tools/z.sh` are never one list (#2112). `other/c.md`, named on two
+        // lines, is named once.
         assert_eq!(change.added(), ["docs/b.md", "tools/z.sh"]);
+        assert_eq!(change.unmatched(), ["tools/z.sh"]);
         assert_eq!(
-            change.unmatched(),
-            [
-                "tools/z.sh",
-                "docs/b.md",
-                "other/c.md",
-                "tools/y.sh",
-                "tools/z.sh"
-            ]
+            change.outside(),
+            ["docs/b.md", "other/c.md", "tools/y.sh", "tools/z.sh"]
         );
         // Three documents of the corpus and four paths outside it, each a
         // document of its own, so the counts sum to `documents`.
         let named = change.named();
-        assert_eq!(named.unmatched, 5);
+        assert_eq!(named.unmatched, 1);
+        assert_eq!(named.outside, 4);
         assert_eq!(named.documents, 7);
         assert_eq!(
-            named.added + named.carried + named.unreadable + named.verified_alone + named.unmatched,
+            named.added
+                + named.carried
+                + named.unreadable
+                + named.verified_alone
+                + named.unmatched
+                + named.outside,
             named.documents
         );
 
@@ -1308,6 +1326,7 @@ mod tests {
                 carried: 1,
                 unreadable: 0,
                 unmatched: 2,
+                outside: 0,
                 verified: 2,
                 verified_alone: 1,
             }
@@ -1414,6 +1433,7 @@ mod tests {
                 carried: 1,
                 unreadable: 1,
                 unmatched: 0,
+                outside: 0,
                 verified: 0,
                 verified_alone: 0,
             }
@@ -1442,6 +1462,7 @@ mod tests {
                 carried: 0,
                 unreadable: 0,
                 unmatched: 1,
+                outside: 0,
                 verified: 0,
                 verified_alone: 0,
             }
