@@ -270,7 +270,8 @@ fn a_path_outside_the_subfolder_root_that_spells_like_a_corpus_path_is_reported_
     let path = manifest.to_str().expect("a UTF-8 path");
     let ran = in_sub(&root, &["check", "--format", "json", "--change", path]);
     assert_ne!(ran.code, Some(2), "{}{}", ran.out, ran.err);
-    let steps = |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).to_string()).collect() };
+    let steps =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).to_string()).collect() };
     let field = |names: &[&str]| headwater_yaml::json::field(&ran.out, &steps(names));
     let count = |names: &[&str]| headwater_yaml::json::count(&ran.out, &steps(names));
     assert_eq!(count(&["change", "unmatched"]), Some(1), "{}", ran.out);
@@ -312,7 +313,9 @@ fn a_path_outside_the_subfolder_root_that_spells_like_a_corpus_path_is_reported_
         .map(|at| unmatched + at)
         .unwrap_or_else(|| panic!("the outside heading prints: {}", text.out));
     assert_eq!(
-        text.out[unmatched..outside].matches("docs/ghost.md").count(),
+        text.out[unmatched..outside]
+            .matches("docs/ghost.md")
+            .count(),
         1,
         "{}",
         text.out
