@@ -386,7 +386,7 @@ pub const VERBS: &[Verb] = &[
             Word {
                 name: "diff",
                 summary: "measure what a published artifact would do to this corpus",
-                description: "Measure what a published artifact would do to this corpus, across the six compatibility dimensions of the taxonomy model. It resolves the artifact under this repository's own overlays and runs every phase twice over one tree, so a difference is attributable to the schema rather than to two publishes of one package differing in trivia. Where the artifact ships a migration payload for the move, it reports what each step reaches in this corpus and every document that stopped validating under no step. It writes nothing, and it fails only when it could not measure.",
+                description: "Measure what a published artifact would do to this corpus, across the six compatibility dimensions of the taxonomy model. It resolves the artifact under this repository's own overlays and runs every phase twice over one tree, so a difference is attributable to the schema rather than to two publishes of one package differing in trivia. Where the artifact ships a migration payload for the move, it reports what each step reaches in this corpus and every document that stopped validating under no step. `--json` writes the same measurement as one document on standard output. It writes no file, and it fails only when it could not measure.",
             },
             Word {
                 name: "migrate",
