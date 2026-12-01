@@ -369,6 +369,56 @@ fn two_sources_with_one_file_stem_write_neither_rule_file_and_say_why() {
     }
 }
 
+/// Two `agent_rules` declarations with different templates can still meet on
+/// one path: `{name}.instructions.md` over `api-design.md` and `{name}.md` over
+/// `api-design.instructions.md` both name [`RULE`]. Neither writes it, and the
+/// plan does not both write and prune it, which is what made `generate` and
+/// `generate --check` disagree for ever (#2111).
+#[test]
+fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_then_check_agree()
+{
+    let root = Root::scratch("templates-meet");
+    let second = PROJECTION
+        .replace("{name}.instructions.md", "{name}.md")
+        .replace("aggregate: 8192", "aggregate: 100");
+    let consumer = beacon_declaring(&root, &format!("{PROJECTION}{second}"));
+    write(
+        &consumer.join("docs/standards/api-design.instructions.md"),
+        &read(&consumer.join("docs/standards/api-design.md"))
+            .replace("id: SCR-STD-api-design", "id: SCR-STD-api-design-instructions"),
+    );
+
+    let generated = run(&consumer, &["generate"]);
+    assert!(
+        !consumer.join(RULE).exists(),
+        "two declarations name {RULE}, and neither may write it\n{generated:?}"
+    );
+    let printed = format!("{}{}", generated.out, generated.err);
+    let line = printed
+        .lines()
+        .find(|line| line.contains(RULE) && line.contains("`projections."))
+        .unwrap_or_else(|| panic!("no line names {RULE} and the declarations\n{generated:?}"));
+    let indices: Vec<&str> = line
+        .split("`projections.")
+        .skip(1)
+        .filter_map(|rest| rest.split('`').next())
+        .collect();
+    assert_eq!(indices.len(), 2, "two indices: {line}");
+    assert_ne!(indices[0], indices[1], "two declarations: {line}");
+    assert_eq!(
+        printed.matches(line).count(),
+        1,
+        "the shared path is reported once, not once per declaration\n{generated:?}"
+    );
+
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(
+        checked.code,
+        Some(0),
+        "generate and generate --check agree straight after\n{checked:?}"
+    );
+}
+
 #[test]
 fn a_document_on_a_shelf_the_for_does_not_name_gets_no_rule_file() {
     let root = Root::scratch("other-shelf");

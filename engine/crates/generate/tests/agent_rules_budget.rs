@@ -119,3 +119,39 @@ fn a_figure_that_is_not_a_positive_whole_number_is_refused() {
         refused(&rules(budget), says);
     }
 }
+
+#[test]
+fn a_per_file_figure_above_the_aggregate_is_refused_and_one_at_or_under_it_reads() {
+    refused(
+        &rules("    budget: {per_file: 9000, aggregate: 100}\n"),
+        "`projections.0.budget.per_file` is 9000, which is more than `aggregate` 100",
+    );
+    // Equal is coherent: one rule may fill the whole aggregate.
+    for (per_file, aggregate) in [(600, 600), (600, 8192)] {
+        let read = read(&rules(&format!(
+            "    budget: {{per_file: {per_file}, aggregate: {aggregate}}}\n"
+        )))
+        .unwrap_or_else(|errors| panic!("{per_file}/{aggregate} is refused: {errors:?}"));
+        assert_eq!(
+            read.declared[0].budget,
+            Some(Budget {
+                per_file,
+                aggregate
+            })
+        );
+    }
+}
+
+#[test]
+fn two_agent_rules_with_one_output_are_refused_by_both_indices_and_two_outputs_read() {
+    let one = rules("    budget: {per_file: 600, aggregate: 8192}\n");
+    let two = rules("    budget: {per_file: 600, aggregate: 100}\n");
+    refused(
+        &format!("{one}{two}"),
+        "`projections.0` and `projections.1` name the one output \
+         `.github/instructions/{name}.instructions.md`",
+    );
+    let apart = two.replace(".github/instructions/", ".github/instructions/second/");
+    let read = read(&format!("{one}{apart}")).expect("two outputs read");
+    assert_eq!(read.declared.len(), 2);
+}
