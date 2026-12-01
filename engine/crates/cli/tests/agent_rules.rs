@@ -1142,7 +1142,11 @@ fn a_claude_rule_past_per_file_is_not_written_and_check_names_it() {
     }
 
     let stale = run(&consumer, &["generate", "--check"]);
-    assert_eq!(stale.code, Some(1), "the copy the earlier run wrote is stale\n{stale:?}");
+    assert_eq!(
+        stale.code,
+        Some(1),
+        "the copy the earlier run wrote is stale\n{stale:?}"
+    );
     let withheld = run(&consumer, &["generate"]);
     assert_eq!(withheld.code, Some(0), "{withheld:?}");
     assert!(!consumer.join(CLAUDE_RULE).exists(), "{withheld:?}");
