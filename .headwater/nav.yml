@@ -232,6 +232,7 @@ nav:
               - "118 — headwater new records drafted_by from an override or the git identity, and the asserted row recommends it": "decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md"
               - "119 — A kind requires a facet while another facet holds a named value": "decisions/0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md"
               - "120 — An overrides edge carries its scope, and the base enables it": "decisions/0120-an-overrides-edge-carries-its-scope-and-the-base-enables-it.md"
+              - "121 — The compatibility measurement keeps six dimensions, and a path an adopter's tree carries is the engine's to state": "decisions/0121-the-compatibility-measurement-keeps-six-dimensions-and-a-path-an-adopter-s-tree-carries-is-the-engine-s-to-state.md"
               - "123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh": "decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
