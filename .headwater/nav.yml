@@ -232,6 +232,7 @@ nav:
               - "118 — headwater new records drafted_by from an override or the git identity, and the asserted row recommends it": "decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md"
               - "119 — A kind requires a facet while another facet holds a named value": "decisions/0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md"
               - "120 — An overrides edge carries its scope, and the base enables it": "decisions/0120-an-overrides-edge-carries-its-scope-and-the-base-enables-it.md"
+              - "122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look": "decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
