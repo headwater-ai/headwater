@@ -380,7 +380,7 @@ fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_
     let root = Root::scratch("templates-meet");
     let second = PROJECTION
         .replace("{name}.instructions.md", "{name}.md")
-        .replace("aggregate: 8192", "aggregate: 100");
+        .replace("aggregate: 8192", "aggregate: 1000");
     let consumer = beacon_declaring(&root, &format!("{PROJECTION}{second}"));
     write(
         &consumer.join("docs/standards/api-design.instructions.md"),

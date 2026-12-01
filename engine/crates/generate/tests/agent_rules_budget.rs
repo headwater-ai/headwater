@@ -145,10 +145,10 @@ fn a_per_file_figure_above_the_aggregate_is_refused_and_one_at_or_under_it_reads
 #[test]
 fn two_agent_rules_with_one_output_are_refused_by_both_indices_and_two_outputs_read() {
     let one = rules("    budget: {per_file: 600, aggregate: 8192}\n");
-    let two = rules("    budget: {per_file: 600, aggregate: 100}\n");
+    let two = rules("    budget: {per_file: 600, aggregate: 1000}\n");
     refused(
         &format!("{one}{two}"),
-        "`projections.0` and `projections.1` name the one output \
+        "`projections.1` and `projections.0` name the one output \
          `.github/instructions/{name}.instructions.md`",
     );
     let apart = two.replace(".github/instructions/", ".github/instructions/second/");

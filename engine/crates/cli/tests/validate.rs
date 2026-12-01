@@ -1064,7 +1064,7 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
         (
             "agent-rules-two-on-one-output",
             format!(
-                "{agent_rules}\n      {budget}{agent_rules}\n      budget: {{per_file: 600, aggregate: 100}}"
+                "{agent_rules}\n      {budget}{agent_rules}\n      budget: {{per_file: 600, aggregate: 1000}}"
             ),
             &[
                 "name the one output `.github/instructions/{name}.instructions.md`",
