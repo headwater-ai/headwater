@@ -521,7 +521,11 @@ anchors
   code_path `engine/crates/graph/src/anchors.rs` via source-tree
     cited by HW-DR-0074
   code_path `engine/crates/graph/src/anchors.rs` via source-tree
+    cited by HW-DR-0122
+  code_path `engine/crates/graph/src/anchors.rs` via source-tree
     cited by HW-REQ-0001
+  code_path `engine/crates/graph/src/comments.rs` via source-tree
+    cited by HW-DR-0122
   code_path `engine/crates/graph/src/edges.rs` via source-tree
     cited by HW-DR-0074
   code_path `engine/crates/graph/src/edges.rs` via source-tree
@@ -646,6 +650,8 @@ anchors
     cited by HW-SPEC-authoring
   code_path `engine/crates/scaffold/src/lib.rs` via source-tree
     cited by HW-DR-0104
+  code_path `engine/crates/scaffold/src/lib.rs` via source-tree
+    cited by HW-DR-0122
   code_path `engine/crates/scaffold/src/lib.rs` via source-tree
     cited by HW-IFACE-headwater-new
   code_path `engine/crates/scaffold/src/reading.rs` via source-tree

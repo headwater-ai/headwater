@@ -233,6 +233,7 @@ nav:
               - "119 — A kind requires a facet while another facet holds a named value": "decisions/0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md"
               - "120 — An overrides edge carries its scope, and the base enables it": "decisions/0120-an-overrides-edge-carries-its-scope-and-the-base-enables-it.md"
               - "121 — The compatibility measurement keeps six dimensions, and a path an adopter's tree carries is the engine's to state": "decisions/0121-the-compatibility-measurement-keeps-six-dimensions-and-a-path-an-adopter-s-tree-carries-is-the-engine-s-to-state.md"
+              - "122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look": "decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
