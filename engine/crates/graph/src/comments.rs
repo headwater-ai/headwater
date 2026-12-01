@@ -368,6 +368,11 @@ mod tests {
             ("x = \"a \\\" # X-VER-1\"", ""),
             ("x = f\"# X-VER-1\"", ""),
             ("x = rb'# X-VER-1'", ""),
+            ("x = u\"a # X-VER-1\"", ""),
+            // A triple-quoted string closes only on three quotes of its own
+            // kind, so one inner quote does not close it.
+            ("x = \"\"\"say \"hi\" # X-VER-1\"\"\"", ""),
+            ("x = '''it's # X-VER-1'''", ""),
             // After a string closes on the same line.
             ("x = \"# not\" # X-VER-1", "X-VER-1"),
             // An apostrophe in a word opens no string.
@@ -390,10 +395,10 @@ mod tests {
     /// one output line, whatever it holds.
     #[test]
     fn the_hash_reader_keeps_one_line_for_each_line() {
-        let src = "def f():\n    \"\"\"A docstring.\n    # X-VER-1\n    \"\"\"\n    # X-VER-2\nx = 'open\n# X-VER-3\n";
+        let src = "def f():\n    \"\"\"A docstring.\n    # X-VER-1\n    say \"hi\" # X-VER-4\n    \"\"\"\n    # X-VER-2\nx = 'open\n# X-VER-3\n";
         assert_eq!(
             comment_text(Syntax::Hash, src),
-            "\n\n\n\nX-VER-2\n\nX-VER-3\n"
+            "\n\n\n\n\nX-VER-2\n\nX-VER-3\n"
         );
         assert_eq!(
             comment_text(Syntax::Hash, src).lines().count(),
