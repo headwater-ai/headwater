@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Agent rules: one Copilot path-scoped instructions file for each document
-//! that governs code.
+//! Agent rules: one path-scoped rule file for each document that governs
+//! code, in the GitHub Copilot form or the Claude Code form.
 //!
 //! [HW-DR-0115](../../../../docs/decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md)
-//! states the form, and this module implements it and restates none of it. A
-//! change to the form, the body or the budget figures is a change to that
-//! record before it is a change here.
+//! states the Copilot form, the body and the budget, and
+//! [HW-DR-0124](../../../../docs/decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md)
+//! states the Claude Code form. This module implements both and restates
+//! neither. A change to a form, the body or the budget figures is a change to
+//! the record before it is a change here.
+//!
+//! # Which form
+//!
+//! An output that opens with `.claude/rules/` writes `paths`, a block list of
+//! single-quoted patterns, each translated to the glob Claude Code reads. A
+//! pattern with no `/` gains a leading `/`, and `[` is escaped `\[`. A
+//! source with a pattern that holds `{` or `\` is withheld, and its path
+//! joins [`Plan::pruned`], because Claude Code documents no escape for either.
+//! Every other output writes `applyTo`, as the rest of this header says.
 //!
 //! # Which documents are sources
 //!

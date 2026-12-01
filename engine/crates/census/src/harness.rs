@@ -23,7 +23,7 @@ use crate::walk::Corpus;
 use std::path::Path;
 
 /// The directories an agent harness loads glob-scoped rule files from,
-/// relative to the repository root.
+/// relative to the repository root: GitHub Copilot's and Claude Code's.
 pub const RULE_DIRECTORIES: &[&str] = &[".github/instructions", ".claude/rules"];
 
 /// One marked file in a rule directory, outside the corpus root.
