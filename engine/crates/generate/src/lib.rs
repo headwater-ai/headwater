@@ -1639,15 +1639,12 @@ fn orphaned(
     unwritten: &[Unwritten],
     pruned: &[String],
 ) -> Vec<Orphaned> {
-    let rows = census
-        .rows
-        .iter()
-        .filter_map(|row| match &row.outcome {
-            headwater_census::census::Outcome::Generated { projection, .. } => {
-                Some((&row.path, projection))
-            }
-            _ => None,
-        });
+    let rows = census.rows.iter().filter_map(|row| match &row.outcome {
+        headwater_census::census::Outcome::Generated { projection, .. } => {
+            Some((&row.path, projection))
+        }
+        _ => None,
+    });
     let outside = census
         .marked_outside
         .iter()
