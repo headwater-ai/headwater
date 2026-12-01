@@ -613,10 +613,12 @@ Six rules make the filter honest, and three of them already hold elsewhere.
 
 | Grain | What the reader learns | When it fits |
 |---|---|---|
-| `counted` | A placeholder sits where each withheld node or edge would have been, and it carries the identifier of the rule that withheld it | The default. The reader is a tier under a contract, and the existence of the item is not the secret |
+| `counted` | One tombstone for each rule that withheld a document. It carries the identifier of the rule, the number of documents that the rule withheld, and the digest of each identifier that it withheld. It marks no position, and the projection census accounts for a withheld edge by rule | The default. The reader is a tier under a contract, and the existence of the item is not the secret |
 | `sealed` | The view is filtered. Nothing else | The existence of the item is itself the disclosure |
 
 **A withholding reason comes from a closed set that the taxonomy declares.** Free prose in a tombstone is a channel, and a reason that quotes the document is a leak wearing a label. The rule identifier is what a reader needs to ask for access, and it is all that they get. Under `counted`, each tombstone also lists the digest of each identifier it withheld. A reader who already holds an identifier can test it, and a reader who holds none learns only the count ([HW-DR-0100](../decisions/0100-a-counted-tombstone-lists-a-digest-of-each-withheld-identifier-and-a-sealed-one-lists-nothing.md)).
+
+**A placeholder at the position of each cut is the target, and the export does not write one yet.** A placeholder at the position of a withheld node gives the reader the amount, the position and the rule. The tombstone that ships gives the amount and the rule, and it does not say where the cut is ([HW-DR-0017](../decisions/0017-governed-access-and-the-solution-layer.md#decision)). The owner ruled on 2026-09-30 to state what ships and to keep the placeholder as the target ([#1436](https://github.com/headwater-ai/headwater/issues/1436)). That ruling opens again when the first adopter serves a filtered export to agents that traverse the graph.
 
 **No profile may produce a view that presents as total.** That is the invariant, and it holds under both grains because it leaks nothing. Under `sealed` a reader still knows to stop drawing conclusions from absence, which is the harm that the rule exists to prevent. An agent that traverses a filtered graph, finds nothing, and reports absence is the failure that [AI integration](ai-integration.md) names at its start. Here our own filter causes it.
 

@@ -151,6 +151,177 @@ fn stock_export_exposes_the_control_answer_and_the_filtered_tombstone() {
     }
 }
 
+/// The member of a map, or `None` where the value is no map or lacks it.
+fn member<'a>(value: &'a headwater_yaml::Value, key: &str) -> Option<&'a headwater_yaml::Value> {
+    value
+        .as_map()
+        .and_then(|map| map.get(key))
+        .map(|spanned| &spanned.value)
+}
+
+/// The text of a scalar member.
+fn scalar(value: &headwater_yaml::Value, key: &str) -> Option<String> {
+    member(value, key)
+        .and_then(|value| value.as_scalar())
+        .map(headwater_yaml::core_schema::as_str)
+        .map(str::to_string)
+}
+
+/// The keys of a map, in the order the export wrote them.
+fn keys(value: &headwater_yaml::Value) -> Vec<String> {
+    value
+        .as_map()
+        .map(|map| {
+            map.entries()
+                .iter()
+                .map(|entry| entry.key.value.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The elements of a sequence member, or none.
+fn items<'a>(value: &'a headwater_yaml::Value, key: &str) -> Vec<&'a headwater_yaml::Value> {
+    member(value, key)
+        .and_then(|value| value.as_seq())
+        .map(|items| items.iter().map(|item| &item.value).collect())
+        .unwrap_or_default()
+}
+
+/// What a `counted` export writes, held against what distribution and
+/// federation and HW-DR-0017 now state as shipped (#1436): one tombstone for
+/// each rule that withheld a document, with the rule, the count and the
+/// identifier digests, and no placeholder at the position of the cut. A
+/// positional member on the tombstone, a second tombstone for the rule, or a
+/// marker left in the graph where the withheld document stood fails here,
+/// because the design text keeps that placeholder as a target only.
+#[test]
+fn a_counted_tombstone_is_one_entry_per_rule_and_the_graph_holds_no_placeholder() {
+    let filtered = export(&fixtures(), "filtered");
+    assert_eq!(
+        filtered.status.code(),
+        Some(0),
+        "filtered export failed\nstderr:\n{}",
+        String::from_utf8_lossy(&filtered.stderr)
+    );
+    let text = String::from_utf8_lossy(&filtered.stdout);
+    let value = headwater_yaml::load(&text)
+        .unwrap_or_else(|errors| panic!("the export does not parse: {errors:?}"))
+        .value;
+
+    let stones = items(&value, "tombstones");
+    assert_eq!(
+        stones.len(),
+        1,
+        "one rule withheld, so one tombstone:\n{text}"
+    );
+    let stone = stones[0];
+    assert_eq!(
+        keys(stone),
+        ["rule", "documents", "identifiers"],
+        "a counted tombstone carries the rule, the count and the digests, and no position:\n{text}"
+    );
+    assert_eq!(
+        scalar(stone, "rule").as_deref(),
+        Some("filtered.exclude.status")
+    );
+    assert_eq!(scalar(stone, "documents").as_deref(), Some("1"));
+    assert!(
+        items(stone, "identifiers").is_empty(),
+        "the withheld document declares no identifier, so no digest is listed:\n{text}"
+    );
+
+    let graph = member(&value, "graph").expect("the export writes a `graph`");
+    let paths: Vec<String> = items(graph, "documents")
+        .into_iter()
+        .map(|document| scalar(document, "path").expect("a document has a `path`"))
+        .collect();
+    assert_eq!(
+        paths,
+        ["docs/answers/context.md"],
+        "the withheld document leaves no element in the graph:\n{text}"
+    );
+    for element in items(graph, "documents")
+        .into_iter()
+        .chain(items(graph, "edges"))
+    {
+        for marker in ["rule", "withheld", "tombstone"] {
+            assert!(
+                member(element, marker).is_none(),
+                "a graph element carries `{marker}`, a placeholder for a withheld item:\n{text}"
+            );
+        }
+    }
+
+    let census = member(&value, "census").expect("the export writes a `census`");
+    let reason = "withheld by the rule `filtered.exclude.status`";
+    let counted: Vec<String> = items(census, "accounted for")
+        .into_iter()
+        .filter(|entry| scalar(entry, "class").as_deref() == Some("node"))
+        .filter(|entry| scalar(entry, "reason").as_deref() == Some(reason))
+        .map(|entry| scalar(entry, "count").expect("a census entry has a `count`"))
+        .collect();
+    assert_eq!(
+        counted,
+        [scalar(stone, "documents").expect("the tombstone has a count")],
+        "the tombstone's count is not the census count under the same rule:\n{text}"
+    );
+}
+
+/// The other half of "one entry per rule": the fixture above withholds one
+/// document, so a tombstone written for each withheld document reads the same
+/// there. Here one rule withholds two documents, and the export must write one
+/// tombstone that counts both, as the census does.
+#[test]
+fn two_documents_one_rule_withholds_make_one_counted_tombstone_that_counts_both() {
+    let root = scratch();
+    copy_tree(&fixtures(), &root);
+    std::fs::write(
+        root.join("docs/answers/second.md"),
+        "---\nstatus: draft\nsummary: A second draft answer.\ntitle: Second answer\n---\n\n\
+         # Second answer\n\nA second draft that the filter withholds.\n",
+    )
+    .expect("the second draft writes");
+
+    let filtered = export(&root, "filtered");
+    assert_eq!(
+        filtered.status.code(),
+        Some(0),
+        "filtered export failed\nstderr:\n{}",
+        String::from_utf8_lossy(&filtered.stderr)
+    );
+    let text = String::from_utf8_lossy(&filtered.stdout);
+    let value = headwater_yaml::load(&text)
+        .unwrap_or_else(|errors| panic!("the export does not parse: {errors:?}"))
+        .value;
+
+    let stones = items(&value, "tombstones");
+    let counts: Vec<(Option<String>, Option<String>)> = stones
+        .iter()
+        .map(|stone| (scalar(stone, "rule"), scalar(stone, "documents")))
+        .collect();
+    assert_eq!(
+        counts,
+        [(
+            Some("filtered.exclude.status".to_string()),
+            Some("2".to_string())
+        )],
+        "one rule withheld two documents, so one tombstone counts two:\n{text}"
+    );
+
+    let census = member(&value, "census").expect("the export writes a `census`");
+    let counted: Vec<String> = items(census, "accounted for")
+        .into_iter()
+        .filter(|entry| scalar(entry, "class").as_deref() == Some("node"))
+        .map(|entry| scalar(entry, "count").expect("a census entry has a `count`"))
+        .collect();
+    assert_eq!(
+        counted,
+        ["2"],
+        "the census counts two withheld nodes:\n{text}"
+    );
+}
+
 /// Copy a directory tree.
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the destination");
