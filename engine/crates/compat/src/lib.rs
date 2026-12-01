@@ -1159,7 +1159,10 @@ pub enum Bump {
     /// Every dimension ran and none is broken. This decides that no *major* is
     /// required and it decides nothing else: minor and patch are not
     /// measurable here, because the six dimensions ask what a change did to a
-    /// corpus and neither of those two is a question about one.
+    /// corpus and neither of those two is a question about one. A path an
+    /// adopter's tree carries is not measured either: the engine owns it and a
+    /// package artifact declares none, so the sentence says so rather than let
+    /// the silence read as an answer ([HW-DR-0121](../../../../docs/decisions/0121-the-compatibility-measurement-keeps-six-dimensions-and-a-path-an-adopter-s-tree-carries-is-the-engine-s-to-state.md)).
     NoMajor,
     /// Nothing is broken among the dimensions that ran, and not all of them
     /// ran.
@@ -1181,7 +1184,9 @@ impl Bump {
             Bump::Major => "a dimension is broken, so this change requires a major version",
             Bump::NoMajor => {
                 "no dimension is broken, so nothing here requires a major version. Whether it is \
-                 a minor or a patch is not a question these six ask"
+                 a minor or a patch is not a question these six ask, and neither is whether a \
+                 path an adopter's tree carries moved, because the engine owns that path and the \
+                 package does not"
             }
             Bump::Undecided => {
                 "no dimension that ran is broken, and not every dimension ran, so this run \
