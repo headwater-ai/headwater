@@ -28,7 +28,7 @@ Pull request #262, commit 7772252, fixed three sentences of one defect class. A 
 
 ## Obligation
 
-Twelve of the 127 candidates are checked, and nine passed while three failed. The three failures are the sentences #262 already corrected. A further 115 candidates remain unchecked against the source each one describes. No rule reads a count in prose against a source, and none could without knowing which source a sentence describes. The gap is not a cost the check layer has priced. It is a class the check layer's own subject matter excludes.
+When this record was filed, twelve of the 127 candidates were checked, and nine passed while three failed. The three failures are the sentences #262 already corrected. The other 115 candidates were not checked against the source each one describes. No rule reads a count in prose against a source, and none could without knowing which source a sentence describes. The gap is not a cost the check layer has priced. It is a class the check layer's own subject matter excludes.
 
 **Two more instances were found on 2026-09-30, and [#1487](https://github.com/headwater-ai/headwater/issues/1487) fixed both.** [The check layer](../spec/check-layer.md) named six barriers where the read set prints seven, because it left out `link.fragment.unresolved`. [The recorder contract](../spec/the-recorder-contract.md) gave the `tier` key two values where `Tier::ALL` in `engine/crates/probe/src/lib.rs` has three, because it left out `documentation`. Neither sentence was in the population of 127. The first names no number word, and the second is a table row.
 
