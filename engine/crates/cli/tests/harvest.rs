@@ -775,10 +775,7 @@ fn a_counted_export_at_a_higher_major_is_an_unread_pin_and_binds_nothing() {
     // that is not filtered stops at a higher major too.
     pin_a(
         &root,
-        &export("gold").replace(
-            "\"export_version\":\"0.4.0\"",
-            "\"export_version\":\"2.0\"",
-        ),
+        &export("gold").replace("\"export_version\":\"0.4.0\"", "\"export_version\":\"2.0\""),
     );
     let ran = root.run(&["check", "--strict"]);
     let plain = self::unresolved(&ran);
