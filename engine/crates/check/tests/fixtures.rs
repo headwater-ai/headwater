@@ -2115,12 +2115,14 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
     assert!(!run.served[4].scope.needs_body());
     assert_eq!(run.served[4].rule, headwater_check::identifier::RULE);
 
-    // The twelve edge-grained Graph-origin rules are consecutive, and the target
-    // rule is the first of them. Whether a target resolved is prior to every
-    // other question an edge rule asks about it. Whether a resolved target is
-    // the document that declares it is the second, and whether the upstream
-    // item behind a resolved target has moved is the third, because a target
-    // that bound to nothing has neither an identity nor a revision.
+    // The thirteen edge-grained Graph-origin rules are consecutive, and the
+    // target rule is the first of them. Whether a target resolved is prior to
+    // every other question an edge rule asks about it. Whether a resolved
+    // target is the document that declares it is the second, and whether the
+    // upstream item behind a resolved target has moved is the third, because a
+    // target that bound to nothing has neither an identity nor a revision.
+    // Whether the declaring document's body moved under a reading stamp is the
+    // fourth, beside the drift rule whose population it shares (#2020).
     assert_eq!(
         [
             run.served[8].rule,
@@ -2134,12 +2136,14 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             run.served[16].rule,
             run.served[17].rule,
             run.served[18].rule,
-            run.served[19].rule
+            run.served[19].rule,
+            run.served[20].rule
         ],
         [
             target::RULE,
             headwater_check::self_target::RULE,
             headwater_check::suspect::RULE,
+            headwater_check::body_changed::RULE,
             reciprocity::RULE,
             headwater_check::attribute_diverged::RULE,
             endpoint::RULE,
@@ -2204,15 +2208,15 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         )
     );
     assert_eq!(
-        run.served[22].scope.render(),
+        run.served[23].scope.render(),
         "document scope, one document and its front matter, and what phase A could not make of it"
     );
     // The same declaration at the other grain, and the sentence says what the
     // difference is: one document's news against the identity of every
     // document. A reader counting the barriers finds the word here.
-    assert_eq!(run.served[24].rule, duplicate::RULE);
+    assert_eq!(run.served[25].rule, duplicate::RULE);
     assert_eq!(
-        run.served[24].scope.render(),
+        run.served[25].scope.render(),
         "corpus scope, every row of the census, and what phase A could not make of each \
          document's identity, and it is a barrier"
     );
@@ -2235,10 +2239,16 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         .filter(|served| served.scope.needs_declarer_prior())
         .map(|served| served.rule)
         .collect();
-    assert_eq!(restated, [headwater_check::suspect::RULE]);
-    assert_eq!(run.served[20].rule, participation::RULE);
     assert_eq!(
-        run.served[20].scope.render(),
+        restated,
+        [
+            headwater_check::suspect::RULE,
+            headwater_check::body_changed::RULE
+        ]
+    );
+    assert_eq!(run.served[21].rule, participation::RULE);
+    assert_eq!(
+        run.served[21].scope.render(),
         "neighbourhood scope, one document and the documents one relation away from it, \
          and the injected clock"
     );
