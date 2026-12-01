@@ -2505,6 +2505,7 @@ surface:
     - docs/how-to/wire-headwater-check-into-your-own-workflow.md
     - docs/how-to/publish-your-corpus-as-a-site.md
     - docs/how-to/take-the-requirement-verification-entry.md
+    - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
   archive:
     - headwater
     - LICENSE
