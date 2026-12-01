@@ -1453,7 +1453,8 @@ pub struct Plan {
     /// No path here is also in [`Plan::outputs`]. A write would remove the
     /// file it had just written, and `--check` would then hold it missing, so
     /// `generate` and `generate --check` would never agree (#2111). A path two
-    /// `agent_rules` declarations name is therefore in neither list.
+    /// `agent_rules` declarations name is therefore pruned once and written by
+    /// neither.
     pub pruned: Vec<String>,
     /// Every path a `site_nav` output names, in the order it names them, as a
     /// path from the repository root. `headwater site` reads this rather than

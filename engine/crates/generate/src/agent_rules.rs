@@ -55,9 +55,10 @@
 //! budgets would then govern one file, and one run would write it under the
 //! first while the second pruned it, so `generate` and `generate --check`
 //! never agreed (#2111). [`Measurements`] measures every declaration before
-//! any emits, and a path more than one names is withheld from all of them:
-//! it is neither an output nor pruned, and one [`Unwritten`] names every
-//! declaration by index.
+//! any emits, and a path more than one names is withheld from all of them.
+//! It is no output, it joins [`Plan::pruned`] once, so that a marked copy an
+//! earlier run wrote is stale under `--check` and removed by a write, and one
+//! [`Unwritten`] names every declaration by index.
 use crate::{
     label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Plan, Projections, Unwritten,
 };
@@ -326,8 +327,9 @@ impl Measurements {
 }
 
 /// Emit the declaration at `index`, from the measurement [`Measurements::of`]
-/// took. A path another declaration also names is neither written nor pruned,
-/// and the declaration with the lowest index reports it once for all of them.
+/// took. A path another declaration also names is not written. The
+/// declaration with the lowest index prunes it and reports it, once for all of
+/// them.
 pub(crate) fn emit(
     measurements: &mut Measurements,
     index: usize,
@@ -349,6 +351,7 @@ pub(crate) fn emit(
     for candidate in &measured.candidates {
         if let Some(indices) = measurements.shared.get(&candidate.path) {
             if indices.first() == Some(&index) {
+                plan.pruned.push(candidate.path.clone());
                 let named: Vec<String> = indices
                     .iter()
                     .map(|index| format!("`projections.{index}`"))
@@ -358,7 +361,8 @@ pub(crate) fn emit(
                     kind: Kind::AgentRules,
                     reason: format!(
                         "{} each name this path, so two budgets would govern one file. \
-                         Neither writes it and neither removes it. Change one output template",
+                         Neither writes it, and a write removes a copy an earlier run left. \
+                         Change one output template",
                         named.join(" and ")
                     ),
                 });

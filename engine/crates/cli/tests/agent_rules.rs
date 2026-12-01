@@ -373,7 +373,9 @@ fn two_sources_with_one_file_stem_write_neither_rule_file_and_say_why() {
 /// one path: `{name}.instructions.md` over `api-design.md` and `{name}.md` over
 /// `api-design.instructions.md` both name [`RULE`]. Neither writes it, and the
 /// plan does not both write and prune it, which is what made `generate` and
-/// `generate --check` disagree for ever (#2111).
+/// `generate --check` disagree for ever (#2111). The copy that a run before the
+/// paths met wrote is stale, and the write removes it, as it removes a rule
+/// the budget withholds.
 #[test]
 fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_then_check_agree() {
     let root = Root::scratch("templates-meet");
@@ -381,6 +383,9 @@ fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_
         .replace("{name}.instructions.md", "{name}.md")
         .replace("aggregate: 8192", "aggregate: 1000");
     let consumer = beacon_declaring(&root, &format!("{PROJECTION}{second}"));
+    // Before the second source exists, only the first template names RULE.
+    let before = run(&consumer, &["generate"]);
+    assert!(consumer.join(RULE).exists(), "{before:?}");
     write(
         &consumer.join("docs/standards/api-design.instructions.md"),
         &read(&consumer.join("docs/standards/api-design.md")).replace(
@@ -388,11 +393,17 @@ fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_
             "id: SCR-STD-api-design-instructions",
         ),
     );
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(
+        stale.code,
+        Some(1),
+        "the copy at {RULE} is stale once two declarations name it\n{stale:?}"
+    );
 
     let generated = run(&consumer, &["generate"]);
     assert!(
         !consumer.join(RULE).exists(),
-        "two declarations name {RULE}, and neither may write it\n{generated:?}"
+        "two declarations name {RULE}, neither may write it, and the earlier copy is removed\n{generated:?}"
     );
     let printed = format!("{}{}", generated.out, generated.err);
     // An unwritten path prints on one line and its reason on the next.
