@@ -1913,6 +1913,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // An entry that names the document that declares it (#1232).
             Grain::Edge,
             Grain::Edge,
+            // A reading stamp whose declaring document's body moved in the
+            // change (#2020).
+            Grain::Edge,
             Grain::Edge,
             // A back-link whose source-owned attribute differs from its
             // source (#1721).
