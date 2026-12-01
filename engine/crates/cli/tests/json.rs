@@ -244,8 +244,11 @@ fn migrate_document() -> Ran {
     let taxonomy = package.join("taxonomy.yml");
     let text = std::fs::read_to_string(&taxonomy).expect("the taxonomy reads");
     assert!(text.contains("version: 1.0.0"), "the base is at 1.0.0");
-    std::fs::write(&taxonomy, text.replacen("version: 1.0.0", "version: 2.0.0", 1))
-        .expect("the taxonomy writes");
+    std::fs::write(
+        &taxonomy,
+        text.replacen("version: 1.0.0", "version: 2.0.0", 1),
+    )
+    .expect("the taxonomy writes");
     let manifest = package.join("package.yml");
     let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
     let bundles = (text.lines())
