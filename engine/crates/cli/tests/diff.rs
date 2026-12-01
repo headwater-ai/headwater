@@ -747,6 +747,39 @@ fn the_json_form_of_a_version_bump_alone_moves_no_dimension() {
     let candidate = root.publish("1.0.1");
     let (_, document) = both_forms(&root, &candidate);
     assert_eq!(word(&document, &["bump"]), "no_major");
+    // The document carries the verdict as a wire word and no sentence. The
+    // limit the text verdict states for `no_major` (HW-DR-0121, #821) is the
+    // contract's to state, so the members are exactly these thirteen and no
+    // member carries the path clause.
+    let members: Vec<&str> = document
+        .as_map()
+        .expect("the document is a mapping")
+        .iter()
+        .map(|entry| entry.key.value.as_str())
+        .collect();
+    assert_eq!(
+        members,
+        [
+            "version",
+            "package",
+            "from",
+            "to",
+            "base",
+            "dimensions",
+            "bump",
+            "caveats",
+            "payloads",
+            "unread_ranges",
+            "missing_payload",
+            "refusals",
+            "tasks",
+        ],
+        "the diff --json document gained or lost a top-level member"
+    );
+    assert!(
+        !format!("{document:?}").contains("adopter"),
+        "no member of the document carries the path clause: {document:?}"
+    );
     assert_eq!(word(&document, &["missing_payload"]), "null");
     assert!(at(&document, &["payloads"])
         .as_seq()
