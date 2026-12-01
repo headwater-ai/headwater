@@ -82,8 +82,12 @@ fn expected(root: &Path, path: &str) -> String {
     headwater_hash::digest(manifest.as_bytes())
 }
 
-/// The entry under `governs:`: a reading stamp, or a baseline stamp.
-fn entry(root: &Path, baseline: bool) -> String {
+/// The entry under `governs:`: a reading stamp, a baseline stamp, or a bare
+/// entry with no stamp at all.
+fn entry(root: &Path, baseline: bool, unstamped: bool) -> String {
+    if unstamped {
+        return format!("    - {HOOK}");
+    }
     let mut entry = format!(
         "    - to: {HOOK}\n      verified_revision: \"{}\"",
         expected(root, HOOK)
@@ -106,7 +110,16 @@ fn text_of(last_verified: &str, summary: &str, entry: &str, body: &str) -> Strin
 /// and the `verified` lines given. The prior bytes are handed to the reader
 /// directly, so no file stands for them.
 fn change(prior: &str, verified: &[&str], edges: &[(&str, &str)]) -> Change {
+    changed(prior, verified, edges, false)
+}
+
+/// [`change`], and a `prior` line that names the hook too where `target` is
+/// set: the change names the target of the edge.
+fn changed(prior: &str, verified: &[&str], edges: &[(&str, &str)], target: bool) -> Change {
     let mut manifest = format!("headwater change 1\nprior\t{DOCUMENT}\tprior/{DOCUMENT}\n");
+    if target {
+        manifest.push_str(&format!("prior\t{HOOK}\tprior/{HOOK}\n"));
+    }
     for path in verified {
         manifest.push_str(&format!("verified\t{path}\n"));
     }
@@ -193,6 +206,8 @@ struct Case {
     edges: &'static [(&'static str, &'static str)],
     target_moves: bool,
     with_change: bool,
+    unstamped: bool,
+    names_target: bool,
 }
 
 const A: Case = Case {
@@ -204,13 +219,15 @@ const A: Case = Case {
     edges: &[],
     target_moves: false,
     with_change: true,
+    unstamped: false,
+    names_target: false,
 };
 
 /// Build the corpus a case states, and run it. The stamp is the hook's digest
 /// before any move, in both versions of the document.
 fn ran(case: &Case) -> (Scratch, Run) {
     let root = scratch(case.label);
-    let stamp = entry(&root, case.baseline);
+    let stamp = entry(&root, case.baseline, case.unstamped);
     let (lv, summary, body) = case.prior;
     let prior = text_of(lv, summary, &stamp, body);
     let (lv, summary, body) = case.now;
@@ -219,7 +236,12 @@ fn ran(case: &Case) -> (Scratch, Run) {
         write(&root, HOOK, "refuse() { printf '%s\\n' \"$1\"; exit 2; }\n");
     }
     let ctx = match case.with_change {
-        true => at().scoped_to(change(&prior, case.verified, case.edges)),
+        true => at().scoped_to(changed(
+            &prior,
+            case.verified,
+            case.edges,
+            case.names_target,
+        )),
         false => at(),
     };
     let run = run_in(&root, &ctx, &mut Cache::disabled());
@@ -393,7 +415,7 @@ fn a_run_with_no_change_is_silent() {
 #[test]
 fn the_cache_keys_the_prior_body() {
     let root = scratch("cache");
-    let stamp = entry(&root, false);
+    let stamp = entry(&root, false, false);
     let prior = text_of(YESTERDAY, SUMMARY, &stamp, BODY);
     let fresh = || Cache::at(&root, LOCK, &headwater_check::rules_digest());
     let ctx = || at().scoped_to(change(&prior, &[], &[]));
@@ -418,4 +440,28 @@ fn the_cache_keys_the_prior_body() {
     let again = run_in(&root, &ctx(), &mut cache);
     assert!(cache.report().hits > 0, "the third run read the cache");
     assert_eq!(of(&again, RULE), of(&warm, RULE));
+}
+
+/// An entry with no stamp: nothing claims that a person read it, so a body
+/// edit makes nothing less verified.
+#[test]
+fn an_unstamped_entry_is_not_reported() {
+    let (_root, run) = ran(&Case {
+        label: "unstamped",
+        unstamped: true,
+        ..A
+    });
+    assert!(of(&run, RULE).is_empty(), "{:?}", of(&run, RULE));
+}
+
+/// A change that names the target, and states no re-reading, is not a
+/// re-reading: the body edit is still reported.
+#[test]
+fn a_change_that_only_names_the_target_is_not_a_re_reading() {
+    let (_root, run) = ran(&Case {
+        label: "names-target",
+        names_target: true,
+        ..A
+    });
+    assert_eq!(of(&run, RULE).len(), 1, "{:?}", of(&run, RULE));
 }
