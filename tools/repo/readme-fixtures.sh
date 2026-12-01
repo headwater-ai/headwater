@@ -1285,6 +1285,27 @@ release_gate_judge() {
         return
     fi
 
+    # #1601. `--version` shows that the binary starts, and not that it can
+    # read a lock, walk a tree and run the rules on its platform. Every smoke
+    # job that runs an archive also runs `./headwater check --root <corpus>`.
+    # The APT smoke job installs a package built from the musl archive, which
+    # `smoke-linux` already runs, so it is exempt.
+    rg_nocheck=$(printf '%s\n' "$rg_facts" | awk -F '\t' -v smoke="$(oneline "$rg_smoke")" '
+        BEGIN { n = split(smoke, a, " "); for (i = 1; i <= n; i++) s[a[i]] = 1 }
+        ($1 in s) && $2 == "asset" && $3 != "headwater-deb" { runs[$1] = 1 }
+        ($1 in s) && $2 == "check" { checks[$1] = 1 }
+        END {
+            for (i = 1; i <= n; i++) {
+                j = a[i]
+                if ((j in runs) && !(j in checks)) { print j; exit }
+            }
+        }
+    ')
+    if [ -n "$rg_nocheck" ]; then
+        echo "$rg_nocheck runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships"
+        return
+    fi
+
     # Every build target has a smoke job, except the gnu row: the build host
     # already runs that archive, the release has always carried it, and
     # release.yml says in its matrix comment why no second host is asked to.
@@ -1323,7 +1344,9 @@ release_build_targets() {
 # `continue-on-error:` in the job at any depth, `JOB download NAME` for the
 # `name:` a `download-artifact` step asks for, `JOB asset TARGET` for the
 # target an `asset=` names as `headwater-${TAG}-TARGET.tar.gz`, and
-# `JOB creates` for the job that runs `gh release create`. A `deb=` that names
+# `JOB creates` for the job that runs `gh release create`, and `JOB check` for
+# a line that runs the unpacked `./headwater check` with a `--root`, unless the
+# line holds `||`, which would swallow its exit status (#1601). A `deb=` that names
 # `headwater_…_amd64.deb` is `JOB asset headwater-deb`, because the package
 # travels as the `headwater-deb` artifact and not under a target (#764).
 release_job_facts() {
@@ -1382,6 +1405,7 @@ release_job_facts() {
             next
         }
         index($0, "gh release create") { printf "%s\tcreates\n", job }
+        /\.\/headwater[ \t]+check([ \t]|$)/ && /[ \t]--root[ \t=]/ && !/\|\|/ { printf "%s\tcheck\n", job }
     '
 }
 
@@ -2932,6 +2956,29 @@ if [ -f "$release_wf" ]; then
         same "  a smoke job that runs no \`headwater check\` over a corpus is refused" \
             "smoke-macos runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
             "$(release_gate_judge "$scratch/release/no-check.yml")"
+    fi
+
+    # A check whose status `|| true` swallows holds nothing, and neither does
+    # one that names no corpus.
+    sed '/^  smoke-linux:/,/^  [A-Za-z]/s/\(\.\/headwater check .*\)$/\1 || true/' \
+        "$release_wf" >"$scratch/release/soft-check.yml"
+    if cmp -s "$release_wf" "$scratch/release/soft-check.yml"; then
+        fail "  and so is one whose check cannot fail" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  and so is one whose check cannot fail" \
+            "smoke-linux runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+            "$(release_gate_judge "$scratch/release/soft-check.yml")"
+    fi
+    sed '/^  smoke-linux:/,/^  [A-Za-z]/s/\(\.\/headwater check\) --root .*$/\1 --help/' \
+        "$release_wf" >"$scratch/release/no-root.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-root.yml"; then
+        fail "  and so is one whose check names no corpus" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  and so is one whose check names no corpus" \
+            "smoke-linux runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+            "$(release_gate_judge "$scratch/release/no-root.yml")"
     fi
 
     # #764. The release attaches a Debian package, so a workflow that attaches
