@@ -1526,6 +1526,13 @@ pub enum TaxonomyWord {
             help = "the date to evaluate against, as `YYYY-MM-DD`. Defaults to today"
         )]
         now: Option<Date>,
+        #[arg(
+            long,
+            help = "write the same measurement as one JSON document on standard output. A \
+                    refusal still writes no document, and a candidate that did not resolve \
+                    writes one and exits 1"
+        )]
+        json: bool,
     },
     Migrate {
         #[arg(
