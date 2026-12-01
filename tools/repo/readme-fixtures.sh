@@ -1360,8 +1360,10 @@ release_build_targets() {
 # `name:` a `download-artifact` step asks for, `JOB asset TARGET` for the
 # target an `asset=` names as `headwater-${TAG}-TARGET.tar.gz`, and
 # `JOB creates` for the job that runs `gh release create`, and `JOB check` for
-# a line that runs the unpacked `./headwater check` with a `--root`, unless the
-# line holds `||`, which would swallow its exit status (#1601). A `deb=` that names
+# a line that starts the unpacked `./headwater check`, after an optional
+# `env [-i] NAME=value ...`, with a `--root`. A line that holds `&`, `|` or
+# `;` is not one, because each can leave the exit status unread, and neither
+# is a line that opens with `echo`, `:` or anything else (#1601). A `deb=` that names
 # `headwater_…_amd64.deb` is `JOB asset headwater-deb`, because the package
 # travels as the `headwater-deb` artifact and not under a target (#764).
 release_job_facts() {
@@ -1420,7 +1422,11 @@ release_job_facts() {
             next
         }
         index($0, "gh release create") { printf "%s\tcreates\n", job }
-        /\.\/headwater[ \t]+check([ \t]|$)/ && /[ \t]--root[ \t=]/ && !/\|\|/ { printf "%s\tcheck\n", job }
+        /\.\/headwater[ \t]+check([ \t]|$)/ {
+            v = trim($0)
+            if (v ~ /^(env([ \t]+-i)?([ \t]+[A-Za-z_][A-Za-z0-9_]*=[^ \t]*)*[ \t]+)?\.\/headwater[ \t]+check([ \t]|$)/ && v ~ /[ \t]--root[ \t=]/ && v !~ /[&|;]/)
+                printf "%s\tcheck\n", job
+        }
     '
 }
 
