@@ -428,8 +428,10 @@ fn cases() -> Vec<Case> {
             "A path that one kind claims now and two claim once cited",
         )
         .relating("checked_in", "corpus/code/gadget.rs"),
-        // `comment-scan` reads `//` and `/* */` comments alone, so a file
-        // whose comments open with `#` can never cite the asserter (#1629).
+        // A file whose comments open with `#` is written, and the comment it
+        // owes is a `#` comment (#2023). The extension decides the first, and
+        // the `#!` line decides the second, which has no extension. Before
+        // #2023 the verb refused both (#1629).
         case(
             "decision_record",
             "A citation in a file whose comments open with #",
@@ -446,8 +448,9 @@ fn cases() -> Vec<Case> {
             "A path one kind claims now and a second withholds once cited",
         )
         .relating("checked_later", "corpus/code/gadget.rs"),
-        // The `#` test is for `comment-scan`, and another resolver that reads
-        // a mark of the asserter is not refused by it.
+        // Only `comment-scan` is owed a comment in the syntax of the file,
+        // and another resolver that reads a mark of the asserter is owed a
+        // mark that names no comment.
         case(
             "decision_record",
             "A shell file a resolver other than comment-scan claims once cited",
