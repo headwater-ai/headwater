@@ -1285,6 +1285,21 @@ release_gate_judge() {
         return
     fi
 
+    # #1601. A smoke job that downloads a target no build row makes has
+    # nothing to run, so the page and the upload can both name an archive
+    # that no run of the workflow ever builds.
+    rg_orphan=$(printf '%s\n' "$rg_facts" | awk -F '\t' -v smoke="$(oneline "$rg_smoke")" -v built="$(oneline "$(release_build_targets "$1")")" '
+        BEGIN {
+            n = split(smoke, a, " "); for (i = 1; i <= n; i++) s[a[i]] = 1
+            m = split(built, b, " "); for (i = 1; i <= m; i++) t[b[i]] = 1
+        }
+        ($1 in s) && $2 == "download" && $3 != "headwater-deb" && !($3 in t) { print $1 "\t" $3; exit }
+    ')
+    if [ -n "$rg_orphan" ]; then
+        echo "${rg_orphan%%	*} runs the ${rg_orphan#*	} archive, and no build row makes it"
+        return
+    fi
+
     # #1601. `--version` shows that the binary starts, and not that it can
     # read a lock, walk a tree and run the rules on its platform. Every smoke
     # job that runs an archive also runs `./headwater check --root <corpus>`.
@@ -2957,6 +2972,19 @@ if [ -f "$release_wf" ]; then
         same "  a smoke job that runs no \`headwater check\` over a corpus is refused" \
             "smoke-macos runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
             "$(release_gate_judge "$scratch/release/no-check.yml")"
+    fi
+
+    # #1601. A build row removed while its smoke job and its upload stay is an
+    # archive the page offers and no run builds.
+    sed '/^          - target: aarch64-unknown-linux-musl/,+3d' \
+        "$release_wf" >"$scratch/release/no-arm-row.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-arm-row.yml"; then
+        fail "  a smoke job that runs an archive no build row makes is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  a smoke job that runs an archive no build row makes is refused" \
+            "smoke-linux-arm runs the aarch64-unknown-linux-musl archive, and no build row makes it" \
+            "$(release_gate_judge "$scratch/release/no-arm-row.yml")"
     fi
 
     # A check whose status `|| true` swallows holds nothing, and neither does
