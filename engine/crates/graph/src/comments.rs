@@ -395,7 +395,10 @@ mod tests {
             comment_text(Syntax::Hash, src),
             "\n\n\n\nX-VER-2\n\nX-VER-3\n"
         );
-        assert_eq!(comment_text(Syntax::Hash, src).lines().count(), src.lines().count());
+        assert_eq!(
+            comment_text(Syntax::Hash, src).lines().count(),
+            src.lines().count()
+        );
     }
 
     /// The `//` reader is the [`Syntax::Slash`] member, and reads no `#`.
@@ -421,8 +424,16 @@ mod tests {
             ("tools/probe", "#!/bin/sh", Syntax::Hash),
             ("tools/report", "#!/usr/bin/env -S python3 -u", Syntax::Hash),
             ("tools/bare", "#!", Syntax::Hash),
-            ("tools/serve", "#!/usr/bin/env -S node --no-warnings", Syntax::Slash),
-            ("tools/start", "#!/usr/bin/env NODE_ENV=production node", Syntax::Slash),
+            (
+                "tools/serve",
+                "#!/usr/bin/env -S node --no-warnings",
+                Syntax::Slash,
+            ),
+            (
+                "tools/start",
+                "#!/usr/bin/env NODE_ENV=production node",
+                Syntax::Slash,
+            ),
             ("tools/launch", "#!/opt/bin/deno run", Syntax::Slash),
             ("src/widget", "#include <stdio.h>", Syntax::Slash),
             ("tools/notes", "# A title", Syntax::Slash),

@@ -66,9 +66,9 @@ fn minted() -> BTreeSet<String> {
         "HW-VER-0005",
         "HW-VER-0006",
     ]
-        .into_iter()
-        .map(String::from)
-        .collect()
+    .into_iter()
+    .map(String::from)
+    .collect()
 }
 
 fn run() -> Run {
