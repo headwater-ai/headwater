@@ -935,3 +935,64 @@ fn a_satellite_that_would_fit_the_gap_its_pruned_nucleus_left_is_pruned_too() {
         "the satellite's rule fits the gap and its nucleus's rule is pruned\n{pruned:?}"
     );
 }
+
+/// A rule file outlives the declaration that wrote it, and nothing on disk
+/// names its directory any more. `.github/instructions/` is outside the corpus
+/// root, so the census reads the marked files there for the orphan rule
+/// (#2091). An agent harness would keep loading the leftover, so `--check`
+/// names it and a write refuses until it is deleted. An unmarked file beside
+/// it is authored, and nothing names or touches it.
+#[test]
+fn a_rule_file_whose_declaration_is_removed_is_named_by_generate_check_and_generate_refuses_until_it_is_deleted(
+) {
+    let root = Root::scratch("orphan");
+    let consumer = beacon(&root);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(
+        read(&consumer.join(RULE)).contains("headwater:generated"),
+        "the rule file is marked"
+    );
+    let hand = ".github/instructions/hand.instructions.md";
+    let authored = "---\napplyTo: \"src/**\"\n---\nWritten by a person.\n";
+    write(&consumer.join(hand), authored);
+
+    write(
+        &consumer.join(".headwater/overlay.yml"),
+        "add:\n  identifier_schemes.standard_id.namespace: SCR\n  identifier_schemes.functional_spec_id.namespace: SCR\n  identifier_schemes.technical_spec_id.namespace: SCR\n  identifier_schemes.decision_id.namespace: SCR\n",
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    let lines: Vec<&str> = checked.out.lines().collect();
+    assert!(
+        lines.windows(3).any(|window| window[0] == "marked, and written by no declaration"
+            && window[1].trim() == RULE
+            && window[2].contains("no declaration writes this path")),
+        "`--check` names the leftover rule file as an orphan\n{checked:?}"
+    );
+    assert!(
+        !checked.out.contains("hand.instructions.md"),
+        "`--check` names no unmarked file\n{checked:?}"
+    );
+
+    let refused = run(&consumer, &["generate"]);
+    assert_ne!(refused.code, Some(0), "{refused:?}");
+    assert!(
+        consumer.join(RULE).exists(),
+        "a refused write leaves the leftover where it is\n{refused:?}"
+    );
+
+    std::fs::remove_file(consumer.join(RULE)).expect("the leftover is deleted");
+    let written = run(&consumer, &["generate"]);
+    assert_eq!(written.code, Some(0), "{written:?}");
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+    assert_eq!(
+        read(&consumer.join(hand)),
+        authored,
+        "the authored file keeps its bytes"
+    );
+}
