@@ -528,7 +528,8 @@ fn named(result: &mut Json, record: &stale::Record, stale: &stale::Stale, notice
         return;
     };
     if notice && !stale.is_empty() {
-        if let Some((_, Json::Array(content))) = members.iter_mut().find(|(key, _)| key == "content")
+        if let Some((_, Json::Array(content))) =
+            members.iter_mut().find(|(key, _)| key == "content")
         {
             content.push(Json::object([
                 ("type", Json::string("text")),
@@ -536,7 +537,8 @@ fn named(result: &mut Json, record: &stale::Record, stale: &stale::Stale, notice
             ]));
         }
     }
-    let paths = |list: &[String]| Json::Array(list.iter().map(|p| Json::string(p.clone())).collect());
+    let paths =
+        |list: &[String]| Json::Array(list.iter().map(|p| Json::string(p.clone())).collect());
     let stale_member = match stale.is_empty() {
         true => Json::Raw("null".to_string()),
         false => Json::object([
@@ -568,7 +570,12 @@ fn notice_text(stale: &stale::Stale) -> String {
         .chain(stale.added.iter().map(|path| format!("added {path}")))
         .chain(stale.deleted.iter().map(|path| format!("deleted {path}")))
         .collect();
-    let mut named = labeled.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    let mut named = labeled
+        .iter()
+        .take(SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
     if labeled.len() > SHOWN {
         named.push_str(&format!(", and {} more", labeled.len() - SHOWN));
     }
@@ -1001,7 +1008,6 @@ fn called(session: &mut Session<'_>, message: &Mapping) -> Result<Json, Failure>
     }
     Ok(answer.result)
 }
-
 
 /// The refusal for a walk that handed the session no view, which no walk of
 /// this engine does. Answered rather than unwrapped, for the reason an

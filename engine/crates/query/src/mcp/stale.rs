@@ -203,7 +203,8 @@ impl<'s> ReadSet<'s> {
 
 /// Whether `path` is strictly under the directory `at`.
 fn under(path: &str, at: &str) -> bool {
-    path.strip_prefix(at).is_some_and(|rest| rest.starts_with('/'))
+    path.strip_prefix(at)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// What moved in the read set of a walk since it was taken. Each list is

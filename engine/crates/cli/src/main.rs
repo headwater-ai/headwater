@@ -5557,7 +5557,18 @@ fn mcp(root: &Path, now: Option<Date>, writing: bool) -> ExitCode {
         // ([Q7](../../../../docs/spec/decisions.md#q7--scope-of-the-mcp-surface),
         // HW-DR-0118).
         let entry = EntryPoint::Protocol;
-        scaffold(root, kind, title, None, relates, &[], None, None, Some(now), entry)
+        scaffold(
+            root,
+            kind,
+            title,
+            None,
+            relates,
+            &[],
+            None,
+            None,
+            Some(now),
+            entry,
+        )
     };
     let fixing = move |format: Format| fix_over(root, &Context::at(now), format);
     let writing = writing.then_some(headwater_query::mcp::Writing {

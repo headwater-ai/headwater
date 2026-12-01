@@ -689,10 +689,15 @@ fn a_call_that_moved_a_byte_walks_again_before_the_next_call() {
         Ok(Box::new(&writing) as Box<dyn Walk + '_>)
     };
     let mut held = Session::open(&built.root, Box::new(load), load).expect("it loads");
-    let first = mcp::respond(&mut held, &calling("fix", r#"{"format":"text"}"#)).expect("a response");
+    let first =
+        mcp::respond(&mut held, &calling("fix", r#"{"format":"text"}"#)).expect("a response");
     assert!(!first.contains(r#""error""#), "{first}");
     assert!(first.contains("the report, in text"), "{first}");
-    assert_eq!(walks.get(), 1, "the writing call answers from the verb's own walk");
+    assert_eq!(
+        walks.get(),
+        1,
+        "the writing call answers from the verb's own walk"
+    );
 
     for (request, after) in [
         (calling("route", r#"{"task":"throttling"}"#), 2),
@@ -702,11 +707,18 @@ fn a_call_that_moved_a_byte_walks_again_before_the_next_call() {
         let response = mcp::respond(&mut held, &request).expect("a response");
         assert!(!response.contains(r#""error""#), "{request}: {response}");
         assert!(!response.contains("-32000"), "{request}: {response}");
-        assert_eq!(walks.get(), after, "{request}: one new walk after one write");
+        assert_eq!(
+            walks.get(),
+            after,
+            "{request}: one new walk after one write"
+        );
     }
     // The table is a fact about the registration rather than about the tree.
-    let listed = mcp::respond(&mut held, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
-        .expect("a response");
+    let listed = mcp::respond(
+        &mut held,
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+    )
+    .expect("a response");
     assert!(!listed.contains(r#""error""#), "{listed}");
 }
 
@@ -1581,7 +1593,11 @@ fn a_session_writes_nothing_to_the_corpus_it_reads() {
     for tool in &QUERY_CLASS {
         // `refresh` takes no argument, and a walk is a read too.
         let arguments = match tool.arguments.first() {
-            Some(argument) => format!(r#"{{"{}":"{}"}}"#, argument.name, an_argument_for(tool.name)),
+            Some(argument) => format!(
+                r#"{{"{}":"{}"}}"#,
+                argument.name,
+                an_argument_for(tool.name)
+            ),
             None => "{}".to_string(),
         };
         let response = once(&server, &calling(tool.name, &arguments));
@@ -1932,8 +1948,17 @@ fn walk_meta(response: &str) -> Spanned<Value> {
 /// `_meta.headwater.stale` as three sorted lists, or `None` where it is null.
 fn stale_of(response: &str) -> Option<[Vec<String>; 3]> {
     let meta = walk_meta(response);
-    let stale = meta.value.as_map().expect("an object").get("stale").expect("`stale`, always");
-    if stale.value.as_scalar().is_some_and(|scalar| scalar.text == "null") {
+    let stale = meta
+        .value
+        .as_map()
+        .expect("an object")
+        .get("stale")
+        .expect("`stale`, always");
+    if stale
+        .value
+        .as_scalar()
+        .is_some_and(|scalar| scalar.text == "null")
+    {
         return None;
     }
     let list = |key: &str| -> Vec<String> {
@@ -1972,8 +1997,8 @@ fn calling_bare(tool: &str) -> String {
 /// The one decisive case: an outside edit is named on every read until a
 /// refresh, and the refresh answers the new tree.
 #[test]
-fn a_read_after_an_edit_outside_the_protocol_names_its_stale_walk_and_refresh_answers_the_new_tree(
-) {
+fn a_read_after_an_edit_outside_the_protocol_names_its_stale_walk_and_refresh_answers_the_new_tree()
+{
     let (scratch, mut held) = live("stale-walk-decisive", &[]);
     let resolve = calling("resolve_identifier", r#"{"id":"DR-FIX-0099"}"#);
     let route = calling("route", r#"{"task":"a decision the walk never saw"}"#);
@@ -1994,10 +2019,17 @@ fn a_read_after_an_edit_outside_the_protocol_names_its_stale_walk_and_refresh_an
     for request in [&resolve, &route] {
         let response = mcp::respond(&mut held, request).expect("a response");
         let stale = stale_of(&response).unwrap_or_else(|| panic!("not stale: {response}"));
-        assert_eq!(stale, [vec![], vec![ADDED.to_string()], vec![]], "{response}");
+        assert_eq!(
+            stale,
+            [vec![], vec![ADDED.to_string()], vec![]],
+            "{response}"
+        );
         let said = notice(&response).unwrap_or_else(|| panic!("no notice: {response}"));
         assert!(said.contains("`refresh`"), "{said}");
-        assert_eq!(member(&walk_meta(&response), "tree").as_deref(), Some(tree.as_str()));
+        assert_eq!(
+            member(&walk_meta(&response), "tree").as_deref(),
+            Some(tree.as_str())
+        );
     }
     let response = mcp::respond(&mut held, &resolve).expect("a response");
     assert_eq!(content(&response)[0], "no document carries DR-FIX-0099\n");
@@ -2007,12 +2039,25 @@ fn a_read_after_an_edit_outside_the_protocol_names_its_stale_walk_and_refresh_an
     assert!(!refreshed.contains(r#""error""#), "{refreshed}");
     let answer = structured(&refreshed).expect("refresh answers structured content");
     let digest = |side: &str| {
-        let node = answer.value.as_map().expect("an object").get(side).expect(side).clone();
-        (member(&node, "tree").expect("tree"), member(&node, "lock").expect("lock"))
+        let node = answer
+            .value
+            .as_map()
+            .expect("an object")
+            .get(side)
+            .expect(side)
+            .clone();
+        (
+            member(&node, "tree").expect("tree"),
+            member(&node, "lock").expect("lock"),
+        )
     };
     assert_eq!(digest("before").0, tree);
     assert_ne!(digest("before").0, digest("after").0, "{refreshed}");
-    assert_eq!(digest("before").1, digest("after").1, "the taxonomy did not move");
+    assert_eq!(
+        digest("before").1,
+        digest("after").1,
+        "the taxonomy did not move"
+    );
     let changed: Vec<String> = answer
         .value
         .as_map()
@@ -2045,8 +2090,14 @@ fn an_edited_file_makes_the_walk_stale() {
     std::fs::write(scratch.0.join(path), bytes).expect("the edit");
     let response =
         mcp::respond(&mut held, &calling("route", r#"{"task":"throttling"}"#)).expect("a response");
-    assert_eq!(stale_of(&response), Some([vec![path.to_string()], vec![], vec![]]));
-    assert!(notice(&response).is_some_and(|said| said.contains("`refresh`")), "{response}");
+    assert_eq!(
+        stale_of(&response),
+        Some([vec![path.to_string()], vec![], vec![]])
+    );
+    assert!(
+        notice(&response).is_some_and(|said| said.contains("`refresh`")),
+        "{response}"
+    );
 }
 
 /// A file the walk read that is gone is `deleted`.
@@ -2057,7 +2108,10 @@ fn a_deleted_file_makes_the_walk_stale() {
     std::fs::remove_file(scratch.0.join(path)).expect("the delete");
     let response = mcp::respond(&mut held, &calling("resolve_identifier", r#"{"id":"X"}"#))
         .expect("a response");
-    assert_eq!(stale_of(&response), Some([vec![], vec![], vec![path.to_string()]]));
+    assert_eq!(
+        stale_of(&response),
+        Some([vec![], vec![], vec![path.to_string()]])
+    );
 }
 
 /// A file under a corpus exclusion is not content, so an edit, an add or a
@@ -2079,7 +2133,11 @@ fn an_edit_under_a_corpus_exclusion_reports_nothing_stale() {
     let response =
         mcp::respond(&mut held, &calling("route", r#"{"task":"throttling"}"#)).expect("a response");
     let added = vec!["query/runbooks/new.md".to_string()];
-    assert_eq!(stale_of(&response), Some([vec![], added, vec![]]), "{response}");
+    assert_eq!(
+        stale_of(&response),
+        Some([vec![], added, vec![]]),
+        "{response}"
+    );
 }
 
 /// An edit to the taxonomy moves no row of the census, so the tree digest
@@ -2095,13 +2153,30 @@ fn a_taxonomy_edit_is_a_lock_change_that_refresh_reports() {
 
     let response =
         mcp::respond(&mut held, &calling("kinds", r#"{"format":"text"}"#)).expect("a response");
-    assert_eq!(stale_of(&response), Some([vec![path.to_string()], vec![], vec![]]));
+    assert_eq!(
+        stale_of(&response),
+        Some([vec![path.to_string()], vec![], vec![]])
+    );
 
     let refreshed = mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
     let answer = structured(&refreshed).expect("structured content");
-    let side = |name: &str| answer.value.as_map().expect("an object").get(name).expect(name).clone();
-    assert_eq!(member(&side("before"), "tree"), member(&side("after"), "tree"));
-    assert_ne!(member(&side("before"), "lock"), member(&side("after"), "lock"));
+    let side = |name: &str| {
+        answer
+            .value
+            .as_map()
+            .expect("an object")
+            .get(name)
+            .expect(name)
+            .clone()
+    };
+    assert_eq!(
+        member(&side("before"), "tree"),
+        member(&side("after"), "tree")
+    );
+    assert_ne!(
+        member(&side("before"), "lock"),
+        member(&side("after"), "lock")
+    );
     assert!(tool_text_any(&refreshed).contains(path), "{refreshed}");
 }
 
@@ -2122,7 +2197,10 @@ fn a_refresh_over_a_broken_taxonomy_answers_the_error_and_refuses_until_a_good_r
 
     let refreshed = mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
     assert!(refreshed.contains(r#""isError":true"#), "{refreshed}");
-    assert!(tool_text_any(&refreshed).contains("the fixture taxonomy is not YAML"), "{refreshed}");
+    assert!(
+        tool_text_any(&refreshed).contains("the fixture taxonomy is not YAML"),
+        "{refreshed}"
+    );
 
     for request in [
         calling("resolve_identifier", r#"{"id":"DR-FIX-0031"}"#),
@@ -2132,20 +2210,35 @@ fn a_refresh_over_a_broken_taxonomy_answers_the_error_and_refuses_until_a_good_r
         let response = mcp::respond(&mut held, &request).expect("a response");
         assert!(response.contains("-32000"), "{request}: {response}");
         assert!(response.contains("`refresh`"), "{request}: {response}");
-        assert!(response.contains("the fixture taxonomy is not YAML"), "{response}");
-        assert!(!response.contains("DR-FIX-0031"), "never the old walk: {response}");
+        assert!(
+            response.contains("the fixture taxonomy is not YAML"),
+            "{response}"
+        );
+        assert!(
+            !response.contains("DR-FIX-0031"),
+            "never the old walk: {response}"
+        );
     }
-    let listed = mcp::respond(&mut held, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
-        .expect("a response");
+    let listed = mcp::respond(
+        &mut held,
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+    )
+    .expect("a response");
     assert!(!listed.contains(r#""error""#), "{listed}");
 
     std::fs::write(&path, good).expect("the repair");
     let refreshed = mcp::respond(&mut held, &calling_bare("refresh")).expect("a response");
     assert!(refreshed.contains(r#""isError":false"#), "{refreshed}");
-    let response = mcp::respond(&mut held, &calling("resolve_identifier", r#"{"id":"DR-FIX-0031"}"#))
-        .expect("a response");
+    let response = mcp::respond(
+        &mut held,
+        &calling("resolve_identifier", r#"{"id":"DR-FIX-0031"}"#),
+    )
+    .expect("a response");
     assert!(!response.contains("-32000"), "{response}");
-    assert!(content(&response)[0].contains("edge-throttling.md"), "{response}");
+    assert!(
+        content(&response)[0].contains("edge-throttling.md"),
+        "{response}"
+    );
 }
 
 /// `refresh` is a read of the query class: registered on the default server,
@@ -2158,5 +2251,9 @@ fn refresh_is_registered_in_the_query_class_and_takes_no_argument() {
         .expect("`refresh` is in the query class");
     assert!(!refresh.writes);
     assert!(refresh.arguments.is_empty());
-    assert!(refresh.description.contains("stale"), "{}", refresh.description);
+    assert!(
+        refresh.description.contains("stale"),
+        "{}",
+        refresh.description
+    );
 }
