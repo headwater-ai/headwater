@@ -293,6 +293,17 @@ fn the_mcp_check_tool_names_the_stale_lock_on_an_overlay_edited_after_start() {
         answer.contains("headwater taxonomy resolve"),
         "the answer names the verb that repairs it: {answer}"
     );
+    // The walk the server holds is stale, and `_meta` says so. The check ran
+    // over the tree as it is now, so its answer carries no notice that it is
+    // old (#2195).
+    assert!(
+        answer.contains("\"stale\":{\"changed\":[\".headwater/overlay.yml\"]"),
+        "the walk names the overlay as changed: {answer}"
+    );
+    assert!(
+        !answer.contains("Call `refresh`"),
+        "a check over the tree as it is now carries no stale notice: {answer}"
+    );
 }
 
 /// The rule is never cached, so what keeps `headwater gate` honest is the read

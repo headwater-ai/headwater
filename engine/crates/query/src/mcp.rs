@@ -36,7 +36,7 @@
 //! promise, and each is asserted in `tests/mcp.rs`.
 //!
 //! 1. **A server with no switch is the server that was here before.** With
-//!    [`Server::writing`] at `None`, [`registered`] returns the seven reads, and
+//!    [`Server::writing`] at `None`, [`registered`] returns the eight reads, and
 //!    no handler that writes exists to reach. The old property holds verbatim
 //!    for the default shape, which is the shape a client reaches by connecting
 //!    to a checkout nobody meant to change.
@@ -60,38 +60,50 @@
 //!    that is nothing: there is no field for it in what the verb writes, so the
 //!    stamp is still an edit a reader can see in a diff.
 //!
-//! # A write ends the session, because the walk behind every answer is gone
+//! # A write ends the walk, and every answer names the walk it comes from
 //!
-//! The corpus is walked once, before the server accepts a message, and every
-//! tool answers from that walk. A write tool ends the tree that walk described.
+//! The corpus is walked once for each refresh, and every tool answers from the
+//! walk the server holds ([HW-DR-0123](../../../../docs/decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md)).
 //! [HW-OBL-0028](../../../../docs/obligations/0028-a-run-cannot-report-the-corpus-tree-because-nothing-computes.md)
 //! measured what a stale walk costs: a server started before an edit reported
 //! 28 findings where a fresh run reported 30, and its two answers were
-//! identical across the edit. A server that wrote and then kept answering would
-//! be that measurement, caused by the server itself.
+//! identical across the edit. Three rules keep a long-lived server out of that
+//! measurement.
 //!
-//! So a call that moves a byte of the checkout spends the server.
-//! [`Session::spent`] holds that one fact, and every later `tools/call` is
-//! refused by name with the reason. The two halves of the rule matter equally.
+//! - **Every answer names its walk.** A read answer carries
+//!   `_meta.headwater`: the census tree digest and the lock digest of the walk.
+//!   The lock is there because a file under `.headwater/` moves what the checks
+//!   read and not a census row.
+//! - **A walk the server can see is stale says so.** `mcp/stale.rs` records the
+//!   metadata of each file before a load begins, and each read compares the
+//!   read set with that record. A difference fills `_meta.headwater.stale`, and
+//!   the answer ends with a block that names `refresh`. The walk stays out of
+//!   `structuredContent`, which the interface page binds to the verbs' bytes.
+//! - **A walk the server knows is gone is never answered from.** `refresh`
+//!   takes a new walk. A call that moves a byte of the checkout ends the walk,
+//!   and the next call takes a new one first. A load that fails leaves the
+//!   [`Session`] with no walk, and every call but `refresh` is refused with
+//!   `-32000`, the remedy and the load error.
 //!
-//! - **The seal follows the bytes and never the call.** A `fix` that found no
-//!   patch to write, and a `new` that the scaffolder refused, leave the tree
-//!   as the walk described it. Such a call is not a write, and the session
-//!   stays open.
+//! Two halves of the write rule matter equally.
+//!
+//! - **The new walk follows the bytes and never the call.** A `fix` that found
+//!   no patch to write, and a `new` that the scaffolder refused, leave the tree
+//!   as the walk described it. Such a call is not a write, and the walk stays.
 //! - **The writing call still answers from a fresh walk.** A write tool is a
 //!   verb of the terminal, run in full, and the verb re-reads the tree it
 //!   wrote before it reports. So the one answer that could have been stale is
 //!   the one answer this server never gives from the old walk.
 //!
-//! [`Server`] therefore stays immutable, and [`Session`] holds the single bit
-//! that is not. "A caller that wants another tree starts another server" is the
-//! remedy [AI integration](../../../../docs/spec/ai-integration.md) already states for the clock, and this is that sentence with a
-//! code path under it.
+//! A [`Walk`] owns one load, and [`Server`] is the immutable view of it that
+//! one call reads. [`Session`] holds the walk and the loader that takes the
+//! next one. The clock is not part of a walk: the server holds one date for its
+//! life, and only `--now` at start-up sets another.
 //!
 //! # `check` runs the check layer, and its three inputs arrive rather than
 //! being chosen here
 //!
-//! `check` is the one tool of the seven that runs the check layer rather than
+//! `check` is the one tool of the eight that runs the check layer rather than
 //! reading the graph, so it needs a clock, a cache and a corpus walk. Every one
 //! of those is a decision, and a tool that took them again would put a second
 //! set of defaults behind a protocol. So none of the three is taken here.
@@ -113,10 +125,10 @@
 //! of consequence is the one [the check layer](../../../../docs/spec/check-layer.md) states: a cached run and an uncached run
 //! write the same bytes, so refusing the cache costs time and never an answer.
 //!
-//! **There is no corpus walk.** The corpus is walked once, before the server
-//! starts, and [`Server::census`] and [`Server::graph`] are what that walk
-//! produced. Every one of the seven tools answers from it, or from the lock it
-//! was read under, so `check` costs no
+//! **There is no corpus walk in a call.** [`Server::census`] and
+//! [`Server::graph`] are what the walk the server holds produced, and only
+//! `refresh` or a write takes another. Every read answers from it, or from the
+//! lock it was read under, so `check` costs no
 //! walk that `route` does not. What it costs is one run of the check layer over
 //! two structures already in memory.
 //!
@@ -177,6 +189,8 @@
 //! a process: [`respond`] takes the text of a request and returns the text of a
 //! response, and [`serve`] is the loop around it.
 
+mod stale;
+
 use crate::{Budget, Resolved, Surface};
 use headwater_adapter::{Format, Subject};
 use headwater_census::census::Census;
@@ -193,15 +207,15 @@ use headwater_yaml::{Mapping, Value};
 /// an obligation as verified because a control names it.
 const PROTOCOL: &str = "2024-11-05";
 
-/// What one server answers from, fixed before it accepts a message.
+/// What one walk answers from, fixed when the walk was taken.
 ///
 /// Every field here is a value some caller decided at its own boundary and
 /// handed over. A server that reached for one of them itself — a clock, a
 /// cache, a second walk of the corpus — would be the second set of defaults the
-/// module comment refuses. Nothing here is mutable, which is why two calls in
+/// module comment refuses. Nothing here is mutable, which is why two calls over
 /// one session answer the same bytes.
 pub struct Server<'a> {
-    /// The graph reads: five of the seven tools are a projection of this.
+    /// The graph reads: five of the eight tools are a projection of this.
     pub surface: Surface<'a>,
     /// What the walk before start-up produced. The surface reads it too, and it
     /// is here as well because a check run takes it as its denominator.
@@ -253,7 +267,33 @@ pub struct Server<'a> {
     /// mcp` runs its own executable, and a test runs the check layer in its own
     /// process, because a test binary is not `headwater` (#1880, PR #1943).
     pub rerun: Rerun,
+    /// The read set of this walk beside the corpus root, which a later call
+    /// stats to see whether the walk is gone (#2195).
+    pub watched: Watched<'a>,
 }
+
+/// What one walk read, as the stale detector stats it (#2195).
+///
+/// The corpus root comes from [`Server::corpus_root`]. This holds the two
+/// things that root does not say: which paths under it the walk excluded, and
+/// which paths beside it the walk read.
+#[derive(Clone, Copy, Default)]
+pub struct Watched<'a> {
+    /// Each declared exclusion and its reason, as the consumer declaration
+    /// states them. A file under an exclusion is not read as content, so an
+    /// edit to it does not make the walk stale.
+    pub exclusions: &'a [(String, String)],
+    /// Each path outside the corpus root that the walk read, relative to the
+    /// repository root: a file, or a directory read whole. `headwater mcp`
+    /// names `.headwater` and each pinned export. [`CACHE_DIR`] is never read
+    /// as part of a directory here, because a terminal `headwater check`
+    /// writes it.
+    pub beside: &'a [String],
+}
+
+/// The directory a terminal `headwater check` writes its cache under. A
+/// change there is not a change to anything a walk read.
+pub const CACHE_DIR: &str = ".headwater/cache";
 
 /// What the `check` tool runs to check the tree as it is now (#1880, round 2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -274,6 +314,7 @@ pub enum Rerun {
 /// scaffolder, a clock and a walk after the write, and every one of those is a
 /// decision the CLI takes at its own boundary. A module that reached for them
 /// would be the second set of defaults this whole file exists to refuse.
+#[derive(Clone, Copy)]
 pub struct Writing<'a> {
     /// `headwater new <kind> --title <text> [--relates <relation>=<identifier>]`.
     #[allow(clippy::type_complexity)]
@@ -297,8 +338,8 @@ pub struct Written {
     pub artifact: String,
     /// Whether a byte of the checkout moved.
     ///
-    /// The seal follows this rather than the call. A verb that refused, or that
-    /// found nothing to write, leaves the tree as the startup walk described
+    /// The new walk follows this rather than the call. A verb that refused, or
+    /// that found nothing to write, leaves the tree as the walk described
     /// it, and such a call is not a write.
     pub landed: bool,
     /// The status, which is the third term of the same contract.
@@ -309,21 +350,252 @@ pub struct Written {
     pub ok: bool,
 }
 
-/// The one fact about a server that is not fixed before it accepts a message.
+/// One walk of the corpus, owned, which a session answers from until the next
+/// one (#2195).
 ///
-/// [`Server`] is immutable, which is why two reads in one session answer the
-/// same bytes. This is the exception, and it is one bit: whether a call has
-/// moved a byte of the checkout, and which one did.
-#[derive(Default)]
-pub struct Session {
-    spent: Option<&'static str>,
+/// [`Server`] borrows what a walk produced, so the walk itself has to live
+/// somewhere that a refresh can replace. A type that owns the load implements
+/// this and hands the view to the session for one call at a time. `headwater
+/// mcp` owns its load in `headwater-api`, and a test hands over a [`Server`] it
+/// built, which implements this by handing over itself.
+pub trait Walk {
+    /// Call `answer` with the view this walk answers from.
+    fn view(&self, answer: &mut dyn FnMut(&Server<'_>));
 }
 
-impl Session {
-    /// The tool that ended this session, where one has.
-    pub fn spent(&self) -> Option<&'static str> {
-        self.spent
+impl Walk for Server<'_> {
+    fn view(&self, answer: &mut dyn FnMut(&Server<'_>)) {
+        answer(self);
     }
+}
+
+impl<W: Walk + ?Sized> Walk for &W {
+    fn view(&self, answer: &mut dyn FnMut(&Server<'_>)) {
+        (**self).view(answer);
+    }
+}
+
+/// What takes a new walk of the tree, or says in a sentence why it could not.
+pub type Load<'l> = dyn Fn() -> Result<Box<dyn Walk + 'l>, String> + 'l;
+
+/// What a server holds between two messages: the walk it answers from, and the
+/// loader that takes the next one.
+///
+/// The walk is the only thing here that a message can change, and each change
+/// replaces it whole. Nothing inside one walk is mutable, which is why two
+/// reads over one walk answer the same bytes.
+pub struct Session<'l> {
+    /// The repository root, which every walk reads and every stamp scans.
+    root: std::path::PathBuf,
+    load: Box<Load<'l>>,
+    /// Whether the working-tree write class is registered. The first walk
+    /// fixes it, because a client reads the tool list once.
+    writes: bool,
+    /// The walk every call answers from, or `None` where the last load
+    /// failed. A session with no walk answers from no other.
+    walk: Option<Box<dyn Walk + 'l>>,
+    /// What the walk held read, or what the last walk that loaded read.
+    record: stale::Record,
+    /// Why there is no walk, in the words a refusal quotes.
+    failed: Option<String>,
+    /// The tool whose call moved a byte since the walk was taken. The next
+    /// call takes a new walk first.
+    moved: Option<&'static str>,
+}
+
+impl<'l> Session<'l> {
+    /// The first walk, through `first`, which reports a refusal in the
+    /// caller's own type: `headwater mcp` prints a refused start-up load and
+    /// exits 1, and that is not a state of the session. Every later walk is
+    /// `load`.
+    pub fn open<E>(
+        root: &std::path::Path,
+        load: Box<Load<'l>>,
+        first: impl FnOnce() -> Result<Box<dyn Walk + 'l>, E>,
+    ) -> Result<Session<'l>, E> {
+        // Before the load starts, so an edit made while it runs is seen.
+        let stamp = stale::Stamp::take(root);
+        let walk = first()?;
+        let (writes, record) = observed(&*walk, stamp);
+        Ok(Session {
+            root: root.to_path_buf(),
+            load,
+            writes,
+            walk: Some(walk),
+            record,
+            failed: None,
+            moved: None,
+        })
+    }
+
+    /// Take a new walk, or hold none and say why.
+    fn walk_again(&mut self) -> Result<(), String> {
+        let stamp = stale::Stamp::take(&self.root);
+        self.moved = None;
+        match (self.load)() {
+            Ok(walk) => {
+                self.record = observed(&*walk, stamp).1;
+                self.walk = Some(walk);
+                self.failed = None;
+                Ok(())
+            }
+            Err(why) => {
+                self.walk = None;
+                Err(why)
+            }
+        }
+    }
+
+    /// The `refresh` tool: a new walk, and what moved between the two.
+    ///
+    /// A load that fails is the answer, as a failed tool result, and the
+    /// session then holds no walk: every other tool is refused until a refresh
+    /// loads. The walk before is never answered from again, because the
+    /// refresh was asked for on the ground that it is gone.
+    fn refresh(&mut self) -> Json {
+        let before = self.record.clone();
+        if let Err(why) = self.walk_again() {
+            self.failed = Some(format!("The last `refresh` did not load: {why}"));
+            return blocks(
+                &[format!(
+                    "refresh did not load the corpus, so this server holds no walk now and \
+                     refuses every other tool until a refresh loads. The load refused: {why}\n"
+                )],
+                false,
+            );
+        }
+        let (Some(walk), record) = (&self.walk, &self.record) else {
+            return blocks(&["refresh loaded and holds no walk\n".to_string()], false);
+        };
+        let mut result = None;
+        walk.view(&mut |server| {
+            let changed = stale::changed(&before, record, server);
+            let side = |identity: &stale::Identity| {
+                Json::object([
+                    ("tree", Json::string(identity.tree.clone())),
+                    ("lock", Json::string(identity.lock.clone())),
+                ])
+            };
+            let mut text = format!(
+                "refresh walked the tree again.\n  before  tree {}  lock {}\n  after   tree {}  lock \
+                 {}\n",
+                before.identity.tree,
+                before.identity.lock,
+                record.identity.tree,
+                record.identity.lock
+            );
+            match changed.is_empty() {
+                true => text.push_str("No path the walk reads moved.\n"),
+                false => {
+                    text.push_str(&format!("{} path(s) moved:\n", changed.len()));
+                    for path in &changed {
+                        text.push_str(&format!("  {path}\n"));
+                    }
+                }
+            }
+            let mut answer = blocks(&[text], true);
+            if let Json::Object(members) = &mut answer {
+                members.push((
+                    "structuredContent".to_string(),
+                    Json::object([
+                        ("before", side(&before.identity)),
+                        ("after", side(&record.identity)),
+                        (
+                            "changed",
+                            Json::Array(changed.iter().map(|p| Json::string(p.clone())).collect()),
+                        ),
+                    ]),
+                ));
+            }
+            // An edit made while the load ran is stale already, and says so.
+            named(&mut answer, record, &stale::Stale::of(server, &record.stamp), true);
+            result = Some(answer);
+        });
+        result.unwrap_or_else(|| blocks(&["refresh loaded and holds no walk\n".to_string()], false))
+    }
+}
+
+/// Whether a walk registers the write class, and the record of it.
+fn observed(walk: &dyn Walk, stamp: stale::Stamp) -> (bool, stale::Record) {
+    let mut stamp = Some(stamp);
+    let mut out = (false, stale::Record::default());
+    walk.view(&mut |server| {
+        let mut stamp = stamp.take().unwrap_or_default();
+        stamp.cover(server);
+        out = (server.writing.is_some(), stale::Record::of(server, stamp));
+    });
+    out
+}
+
+/// Name the walk behind a read answer in `_meta.headwater`, and append a block
+/// that names `refresh` where the walk is stale and `notice` is set.
+///
+/// The walk goes in `_meta` and never in `structuredContent`, because the
+/// interface page binds the structured content of `route`,
+/// `governing_docs_for_path` and `kinds` to the bytes their verbs write. The
+/// notice is the last block, so the first block keeps its bytes for a client
+/// that reads only that one.
+fn named(result: &mut Json, record: &stale::Record, stale: &stale::Stale, notice: bool) {
+    let Json::Object(members) = result else {
+        return;
+    };
+    if notice && !stale.is_empty() {
+        if let Some((_, Json::Array(content))) =
+            members.iter_mut().find(|(key, _)| key == "content")
+        {
+            content.push(Json::object([
+                ("type", Json::string("text")),
+                ("text", Json::string(notice_text(stale))),
+            ]));
+        }
+    }
+    let paths =
+        |list: &[String]| Json::Array(list.iter().map(|p| Json::string(p.clone())).collect());
+    let stale_member = match stale.is_empty() {
+        true => Json::Raw("null".to_string()),
+        false => Json::object([
+            ("changed", paths(&stale.changed)),
+            ("added", paths(&stale.added)),
+            ("deleted", paths(&stale.deleted)),
+        ]),
+    };
+    members.push((
+        "_meta".to_string(),
+        Json::object([(
+            "headwater",
+            Json::object([
+                ("tree", Json::string(record.identity.tree.clone())),
+                ("lock", Json::string(record.identity.lock.clone())),
+                ("stale", stale_member),
+            ]),
+        )]),
+    ));
+}
+
+/// The sentence a stale answer ends with.
+fn notice_text(stale: &stale::Stale) -> String {
+    const SHOWN: usize = 5;
+    let labeled: Vec<String> = stale
+        .changed
+        .iter()
+        .map(|path| format!("edited {path}"))
+        .chain(stale.added.iter().map(|path| format!("added {path}")))
+        .chain(stale.deleted.iter().map(|path| format!("deleted {path}")))
+        .collect();
+    let mut named = labeled
+        .iter()
+        .take(SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if labeled.len() > SHOWN {
+        named.push_str(&format!(", and {} more", labeled.len() - SHOWN));
+    }
+    format!(
+        "This answer is from the walk this server took before {} file(s) it reads changed on \
+         disk ({named}). Call `refresh` to walk the tree again, then ask again.\n",
+        stale.count()
+    )
 }
 
 impl Server<'_> {
@@ -413,7 +685,7 @@ macro_rules! path_spellings {
 }
 
 /// [AI integration](../../../../docs/spec/ai-integration.md)'s query class: it changes nothing, and it is always registered.
-pub const QUERY_CLASS: [Tool; 7] = [
+pub const QUERY_CLASS: [Tool; 8] = [
     Tool {
         name: "route",
         description: "Resolve a task description to the documents that govern it, as pointers: \
@@ -502,6 +774,20 @@ pub const QUERY_CLASS: [Tool; 7] = [
         )],
         writes: false,
     },
+    Tool {
+        name: "refresh",
+        description: "Walk the tree again, and answer every later call from the new walk. Every \
+                      other read answers from the walk this server holds and names it in \
+                      `_meta.headwater`: the tree digest, the lock digest, and `stale`, which is \
+                      null while no file the walk read has changed on disk and otherwise lists \
+                      each path edited, added and deleted since. A stale answer also ends with a \
+                      block that names this tool. The answer states the tree and lock digests \
+                      before and after and each path that moved. A refresh that cannot load \
+                      answers the load error, and every other tool is then refused until a \
+                      refresh loads. It writes nothing.",
+        arguments: &[],
+        writes: false,
+    },
 ];
 
 /// [AI integration](../../../../docs/spec/ai-integration.md)'s working-tree write class, registered only where the operator asked
@@ -525,7 +811,8 @@ pub const WRITE_CLASS: [Tool; 2] = [
                       field it fills records that a human accepted the result, because acceptance \
                       is a human act. The run appends one capture-cost reading naming this \
                       protocol as its surface, so the reading and the document land in one diff. \
-                      A call that writes a document ends this server.",
+                      A call that writes a document ends the walk this server holds, and the \
+                      next call answers from a new walk.",
         arguments: &[
             Argument::required(
                 "kind",
@@ -559,8 +846,9 @@ pub const WRITE_CLASS: [Tool; 2] = [
                       every result is read back, so a document whose shape this engine guessed \
                       wrong is refused with nothing written for that file. The bytes are those of \
                       `headwater check --fix --format <format>`, and the account of what was \
-                      written is the first content block. A call that wrote a file ends this \
-                      server; a call that found no patch to write does not.",
+                      written is the first content block. A call that wrote a file ends the \
+                      walk this server holds, and the next call answers from a new walk. A call \
+                      that found no patch to write keeps the walk.",
         arguments: &[Argument::required(
             "format",
             "One of `text`, `json`, `sarif`, `markdown`, on the same terms `check` takes it. \
@@ -576,8 +864,13 @@ pub const WRITE_CLASS: [Tool; 2] = [
 /// server with it. A tool outside both reaches no handler, and there is no
 /// third list for it to be in.
 pub fn registered(server: &Server<'_>) -> Vec<&'static Tool> {
+    listed(server.writing.is_some())
+}
+
+/// [`registered`], from the one fact it reads.
+fn listed(writes: bool) -> Vec<&'static Tool> {
     let mut out: Vec<&'static Tool> = QUERY_CLASS.iter().collect();
-    if server.writing.is_some() {
+    if writes {
         out.extend(WRITE_CLASS.iter());
     }
     out
@@ -588,7 +881,7 @@ pub fn registered(server: &Server<'_>) -> Vec<&'static Tool> {
 /// A notification carries no `id` and takes no response, which is the protocol's
 /// rule and not a shortcut: a server that answered one would put a message on
 /// the wire that no client is reading.
-pub fn respond(server: &Server<'_>, session: &mut Session, request: &str) -> Option<String> {
+pub fn respond(session: &mut Session<'_>, request: &str) -> Option<String> {
     let parsed = headwater_yaml::load(request).ok()?;
     let message = parsed.value.as_map()?;
     let method = scalar(message, "method").unwrap_or_default();
@@ -613,17 +906,9 @@ pub fn respond(server: &Server<'_>, session: &mut Session, request: &str) -> Opt
             ),
         ])),
         // The table is a fact about the registration and not about the tree, so
-        // a spent server still answers it. What it may not do is call one.
-        "tools/list" => Ok(Json::object([("tools", tools(server))])),
-        "tools/call" => match session.spent {
-            Some(tool) => Err(spent(tool)),
-            None => call(server, message).map(|answer| {
-                if answer.landed {
-                    session.spent = Some(answer.tool);
-                }
-                answer.result
-            }),
-        },
+        // a server with no walk still answers it. What it may not do is call one.
+        "tools/list" => Ok(Json::object([("tools", tools(session.writes))])),
+        "tools/call" => called(session, message),
         // The protocol's own code for a method a server does not implement.
         // Every tool of AI integration's (docs/spec/ai-integration.md) landed-write class arrives here or at the tool
         // refusal below, because no handler for one exists to reach.
@@ -661,36 +946,96 @@ struct Failure {
     message: String,
 }
 
-/// The refusal a spent server answers every call with.
+/// The refusal a server with no walk answers every call but `refresh` with.
 ///
 /// `-32000` is the first of the range JSON-RPC reserves for a server to define,
-/// which is what this is: the request is well formed and the server can no
-/// longer answer it. The message names the tool that ended the session, because
-/// a caller that reads only this line is owed the cause.
-fn spent(tool: &str) -> Failure {
+/// which is what this is: the request is well formed and the server holds no
+/// walk to answer it from. The message names `refresh` and quotes the load
+/// error, because a caller that reads only this line is owed the remedy and
+/// the cause.
+fn unwalked(why: &str) -> Failure {
     Failure {
         code: -32000,
         message: format!(
-            "this server walked the corpus once, before it accepted a message, and `{tool}` then \
-             moved a byte of that tree. Every answer it could still give is about a tree that is \
-             gone, so it answers none. Start another server over the tree as it is now"
+            "this server holds no walk of the corpus, so it answers nothing, and never from the \
+             walk it held before. {why}. Correct what the load refused, then call `refresh`, \
+             which walks the tree again"
         ),
     }
 }
 
 /// What one tool call produced.
 ///
-/// The tool name rides with the result because the seal names the call that
-/// ended the session, and a caller of a spent server reads that name.
+/// The tool name rides with the result because a later walk names the call
+/// that moved the tree, where that walk fails to load.
 struct Answer {
     tool: &'static str,
     result: Json,
     landed: bool,
+    /// Whether the tool is of the write class. A write answers from the verb's
+    /// own walk after the write, so it names no walk of this server's.
+    writes: bool,
 }
 
-fn tools(server: &Server<'_>) -> Json {
+/// One `tools/call`, over the walk the session holds.
+///
+/// `refresh` is answered here, before a tool is looked up, because it is the
+/// one call that replaces the walk rather than reading it. A call after a
+/// write takes a new walk first. A session with no walk refuses every other
+/// call.
+fn called(session: &mut Session<'_>, message: &Mapping) -> Result<Json, Failure> {
+    let name = message
+        .get("params")
+        .and_then(|node| node.value.as_map())
+        .and_then(|params| scalar(params, "name"))
+        .unwrap_or_default();
+    if name == "refresh" {
+        return Ok(session.refresh());
+    }
+    if let Some(tool) = session.moved {
+        if let Err(why) = session.walk_again() {
+            session.failed = Some(format!(
+                "`{tool}` moved a byte of the tree, and the walk after it did not load: {why}"
+            ));
+        }
+    }
+    let (Some(walk), record) = (&session.walk, &session.record) else {
+        let why = session.failed.as_deref().unwrap_or("The last load failed");
+        return Err(unwalked(why));
+    };
+    let mut answered = None;
+    walk.view(&mut |server| {
+        answered = Some(call(server, &record.stamp, message).map(|mut answer| {
+            if !answer.writes {
+                // `check` over the server's own executable reads the tree as
+                // it is now, so a notice that its answer is old would be false.
+                let now = answer.tool == "check" && server.rerun == Rerun::Executable;
+                let stale = stale::Stale::of(server, &record.stamp);
+                named(&mut answer.result, record, &stale, !now);
+            }
+            answer
+        }));
+    });
+    let answer = answered.unwrap_or_else(|| Err(unviewed()))?;
+    if answer.landed {
+        session.moved = Some(answer.tool);
+    }
+    Ok(answer.result)
+}
+
+/// The refusal for a walk that handed the session no view, which no walk of
+/// this engine does. Answered rather than unwrapped, for the reason an
+/// unimplemented tool is answered.
+fn unviewed() -> Failure {
+    Failure {
+        code: -32603,
+        message: "the walk this server holds handed it nothing to answer from".to_string(),
+    }
+}
+
+fn tools(writes: bool) -> Json {
     Json::Array(
-        registered(server)
+        listed(writes)
             .into_iter()
             .map(|tool| {
                 let required: Vec<Json> = tool
@@ -755,7 +1100,7 @@ fn tools(server: &Server<'_>) -> Json {
     )
 }
 
-fn call(server: &Server<'_>, message: &Mapping) -> Result<Answer, Failure> {
+fn call(server: &Server<'_>, stamp: &stale::Stamp, message: &Mapping) -> Result<Answer, Failure> {
     let surface = &server.surface;
     let params = message
         .get("params")
@@ -842,7 +1187,11 @@ fn call(server: &Server<'_>, message: &Mapping) -> Result<Answer, Failure> {
     if tool.writes {
         return write(server, tool, &held, &repeated_held);
     }
-    let argument = held(tool.only().name);
+    let argument = tool
+        .arguments
+        .first()
+        .map(|argument| held(argument.name))
+        .unwrap_or_default();
 
     // The machine contract of `route` and `governing_docs_for_path` (#1248).
     // The text block is for a person and is not a parse target: a path may hold
@@ -963,7 +1312,7 @@ fn call(server: &Server<'_>, message: &Mapping) -> Result<Answer, Failure> {
                 }
             }
         }
-        "check" => fresh_check(server, &argument)?,
+        "check" => fresh_check(server, stamp, &argument)?,
         // The taxonomy alone, through the one renderer the verb calls, so the
         // tool and `headwater taxonomy kinds` answer the same bytes (#1580).
         "kinds" => {
@@ -1002,6 +1351,7 @@ fn call(server: &Server<'_>, message: &Mapping) -> Result<Answer, Failure> {
         // A read moves no byte. That is the property `registered` carries for
         // the query class, and this is the line that spends nothing.
         landed: false,
+        writes: false,
     })
 }
 
@@ -1052,62 +1402,13 @@ fn command(server: &Server<'_>) -> String {
     }
 }
 
-/// When this server started. The walk behind every answer was taken before
-/// it, so a file modified after it is one that no answer of the walk sees
-/// (#1880, round 2).
-static STARTED: std::sync::OnceLock<std::time::SystemTime> = std::sync::OnceLock::new();
-
-fn started() -> std::time::SystemTime {
-    *STARTED.get_or_init(std::time::SystemTime::now)
-}
-
-/// Every file under the root that changed after this server started, by its
-/// path from the root. Version control and build output are not walked.
-// Regular files only, as the measured variant walked them: `!is_dir()` would
-// also take symlinks and other entries, which changes the answer (#1880).
-#[allow(clippy::filetype_is_file)]
-fn changed_since_start(server: &Server<'_>) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut stack = vec![server.root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let path = entry.path();
-            if kind.is_dir() {
-                let name = entry.file_name();
-                if name != ".git" && name != "target" && name != "node_modules" {
-                    stack.push(path);
-                }
-            } else if kind.is_file() {
-                let newer = entry
-                    .metadata()
-                    .and_then(|meta| meta.modified())
-                    .map(|modified| modified > started())
-                    .unwrap_or(false);
-                if newer {
-                    if let Ok(relative) = path.strip_prefix(server.root) {
-                        out.push(relative.display().to_string());
-                    }
-                }
-            }
-        }
-    }
-    out.sort();
-    out
-}
-
 /// `check` over the tree as it is now (#1880, round 2): the server's own
 /// binary, run as `headwater check --no-cache`, so the run walks the current
 /// tree and writes nothing. For `text` and `json` the answer is the totals,
-/// every finding on a file changed since this server started or naming one,
+/// every finding on a file changed since the walk this server holds or naming one,
 /// and a count by rule for the rest. `sarif` and `markdown` are the run's own
 /// bytes.
-fn fresh_check(server: &Server<'_>, format: &str) -> Result<String, Failure> {
+fn fresh_check(server: &Server<'_>, stamp: &stale::Stamp, format: &str) -> Result<String, Failure> {
     if Format::parse(format).is_none() {
         let names: Vec<&str> = Format::ALL.iter().map(|format| format.name()).collect();
         return Err(Failure {
@@ -1182,7 +1483,7 @@ fn fresh_check(server: &Server<'_>, format: &str) -> Result<String, Failure> {
     }) else {
         return Ok(stdout);
     };
-    let changed = changed_since_start(server);
+    let changed = stamp.since(server.root);
     let mine = |finding: &[String; 7]| {
         changed
             .iter()
@@ -1276,15 +1577,15 @@ fn fresh_check(server: &Server<'_>, format: &str) -> Result<String, Failure> {
     }
     let mut out = format!(
         "This is a run of `{cmd} check --no-cache` over the tree as it is now, not over the walk \
-         this server took when it started.\nThe date is {now}, fixed when this server started.\n{} \
+         this server holds.\nThe date is {now}, fixed when this server started.\n{} \
          findings: {errors} error, {warns} warn, {infos} info.\n\n",
         findings.len()
     );
     match changed.is_empty() {
-        true => out.push_str("No file has changed since this server started.\n"),
+        true => out.push_str("No file has changed since the walk this server holds.\n"),
         false => {
             out.push_str(&format!(
-                "Every finding on the {} file(s) changed since this server started, or that names \
+                "Every finding on the {} file(s) changed since the walk this server holds, or that names \
                  one of them ({}):\n",
                 changed.len(),
                 ours.len()
@@ -1448,6 +1749,7 @@ fn write(
         tool: tool.name,
         result: blocks(&[written.account, written.artifact], written.ok),
         landed: written.landed,
+        writes: true,
     })
 }
 
@@ -1540,20 +1842,16 @@ fn raw(value: &Value) -> String {
 /// ([#1157](https://github.com/headwater-ai/headwater/issues/1157)). Input that
 /// cannot be read ends it as a closed input does.
 pub fn serve(
-    server: &Server<'_>,
+    mut session: Session<'_>,
     input: impl std::io::BufRead,
     mut output: impl std::io::Write,
 ) -> std::io::Result<()> {
-    let mut session = Session::default();
-    // The walk is behind every answer already, so a file modified after this
-    // moment is one that no answer of the walk sees (#1880, round 2).
-    started();
     for line in input.lines() {
         let Ok(line) = line else { return Ok(()) };
         if line.trim().is_empty() {
             continue;
         }
-        let Some(response) = respond(server, &mut session, &line) else {
+        let Some(response) = respond(&mut session, &line) else {
             continue;
         };
         writeln!(output, "{response}")?;

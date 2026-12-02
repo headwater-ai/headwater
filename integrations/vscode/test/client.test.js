@@ -72,13 +72,15 @@ test('governing answers the contract\'s pointers, silence for an ungoverned path
   const options = { root: REPO, bin };
 
   const governed = await client.governing('engine/crates/query/src/mcp.rs', options);
-  // Two documents govern the file: the contract of the verb, and the
-  // subsystem spec that governs `engine/crates/query/src/**` (#1288).
+  // Three documents govern the file: the decision on how the server keeps
+  // its walk (#2195), the contract of the verb, and the subsystem spec that
+  // governs `engine/crates/query/src/**` (#1288).
   assert.deepEqual(governed.map((pointer) => pointer.path), [
+    'docs/decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md',
     'docs/interfaces/headwater-mcp.md',
     'docs/subsystems/queries-and-explain.md',
   ]);
-  assert.equal(governed[0].name, 'headwater mcp');
+  assert.equal(governed[1].name, 'headwater mcp');
 
   // The server answers the sentence `no document governs <path>`, and a
   // sentence is not a pointer: it is never shown as a guess.
