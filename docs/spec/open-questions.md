@@ -180,6 +180,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0073](../decisions/0073-a-verification-is-a-kind-and-its-identity-is-minted-rather-than-found-in-the-code-that-cites-it.md) — A verification takes a minted document identifier, because a rename must not break the link and one criterion may be proved in several repositories. The anchor option loses that identity, and it would also be blind to the participation expectation until #855 lands.
 
+## A governs edge can end at a region of a file that the engine's own headwater:region markers bound
+
+[HW-DR-0126](../decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md) — A `source-tree` target `path#name` ends at the lines between the engine's own `headwater:region name` and `headwater:endregion name` markers, read in any language. Its digest covers those lines alone, it is a node apart from the file, and no existing stamp moves. (asserted, and no human has accepted it)
+
 ## 74 — A code path anchor is a pattern over the tree, and it binds when the pattern matches at least one entry
 
 [HW-DR-0074](../decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md) — A `code_path` anchor is a pattern in the shelf language or a list of them, and a bare path matches one entry. An edge binds when every pattern matches at least one entry, and a query matches a path against the patterns.
@@ -515,7 +519,3 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh
 
 [HW-DR-0123](../decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) — Every answer of a long-lived headwater mcp names its walk. A stale walk that the server can see says so and names refresh. A write or a refresh ends the walk, and not the server. (asserted, and no human has accepted it)
-
-## A governs edge can end at a region of a file that the engine's own headwater:region markers bound
-
-[HW-DR-0126](../decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md) — TODO one sentence: what a reader learns here, which is what routing reads (asserted, and no human has accepted it)
