@@ -25,9 +25,10 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const RULE: &str = "relation.citation.undeclared";
-/// A finding of the rule opens with these words in the text report. The rule's
-/// name alone is no test, because the report lists every rule by name.
-const FINDING: &str = "relation.citation.undeclared: `";
+/// A finding of the rule opens with these words in the text report, which
+/// names the obligation the rule reaches in headwater/standard 5.6.0. The
+/// rule's name alone is no test, because the report lists every rule by name.
+const FINDING: &str = "relation.citation.undeclared (OB-REL-16): `";
 const NOW: &str = "2026-11-30";
 
 struct Root {
