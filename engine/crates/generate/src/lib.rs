@@ -145,27 +145,110 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// The one corpus root that the site generators read, or the sentence that
-    /// refuses a corpus with several.
+    /// The directory every path of the site is relative to: the deepest
+    /// directory that holds every corpus root ([`headwater site`]).
     ///
-    /// `site_nav` and the site hold write and read paths relative to one root,
-    /// and they do not yet read several (#2105). Taking the first root would
-    /// write a navigation that names no page of the others and reads as
-    /// complete, so a corpus with several roots is refused by name instead. No
-    /// root is the repository root, as an empty `corpus_root` was before.
-    pub fn one_root(&self) -> Result<&str, String> {
-        match self.corpus_roots.as_slice() {
-            [] => Ok(""),
-            [one] => Ok(one.as_str()),
-            several => Err(format!(
-                "reads one corpus root, and this declaration lists {}: the site generators do                  not yet read several roots (#2105)",
-                several
-                    .iter()
-                    .map(|root| format!("`{root}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
+    /// No root is the repository root, `""`, as an empty `corpus_root` was
+    /// before. One root is that root byte for byte as declared, so a corpus
+    /// with one root writes the navigation it wrote before. Several roots give
+    /// their common directory, compared by whole directory name: `docs` and
+    /// `docs-b` give `""`, never `docs`. MkDocs reads one `docs_dir`, so a site
+    /// of several roots needs one directory that every `nav:` path starts
+    /// from; taking the first root instead would write a navigation that names
+    /// no page of the others and reads as complete (#2105).
+    ///
+    /// A root arrives as the declaration wrote it, so an empty segment and `.`
+    /// are read away, and `..` takes one segment back, as
+    /// `headwater_resolve::roots` reads a root. The resolver has already
+    /// refused a root that climbs out of the repository.
+    ///
+    /// [`headwater site`]: ../../../../docs/interfaces/headwater-site.md#the-site-root
+    pub fn site_root(&self) -> String {
+        let (first, rest) = match self.corpus_roots.as_slice() {
+            [] => return String::new(),
+            [one] => return one.clone(),
+            [first, rest @ ..] => (first, rest),
+        };
+        let mut common = segments(first);
+        for root in rest {
+            let other = segments(root);
+            let shared = common
+                .iter()
+                .zip(&other)
+                .take_while(|(a, b)| a == b)
+                .count();
+            common.truncate(shared);
         }
+        common.join("/")
+    }
+}
+
+/// The directories of a declared root from the repository root down, read
+/// lexically: an empty segment and `.` are dropped, and `..` takes one back.
+fn segments(root: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for segment in root.split(['/', '\\']) {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod site_root_tests {
+    use super::Identity;
+
+    fn site_root(roots: &[&str]) -> String {
+        Identity {
+            corpus_roots: roots.iter().map(|root| root.to_string()).collect(),
+            ..Identity::default()
+        }
+        .site_root()
+    }
+
+    /// No root is the repository root, as an empty `corpus_root` was before.
+    #[test]
+    fn no_root_is_the_repository_root() {
+        assert_eq!(site_root(&[]), "");
+    }
+
+    /// One root is the site root byte for byte as declared, so a corpus with
+    /// one root writes the navigation it wrote before.
+    #[test]
+    fn one_root_is_the_site_root_as_declared() {
+        assert_eq!(site_root(&["docs"]), "docs");
+    }
+
+    #[test]
+    fn a_root_and_a_root_deeper_elsewhere_give_the_repository_root() {
+        assert_eq!(site_root(&["docs", "svc/b/docs"]), "");
+    }
+
+    #[test]
+    fn two_roots_under_one_directory_give_that_directory() {
+        assert_eq!(
+            site_root(&["contexts/a/docs", "contexts/b/docs"]),
+            "contexts"
+        );
+    }
+
+    /// The comparison is by whole directory name: `docs` is a prefix of
+    /// `docs-b` as text, and it is not a directory that holds it.
+    #[test]
+    fn a_shared_prefix_of_characters_is_no_common_directory() {
+        assert_eq!(site_root(&["docs", "docs-b"]), "");
+    }
+
+    /// Roots arrive as declared, so a `.` segment and a trailing slash are
+    /// read away before the comparison.
+    #[test]
+    fn roots_are_compared_after_their_spelling_is_read_away() {
+        assert_eq!(site_root(&["./a/x/", "a/y"]), "a");
     }
 }
 
