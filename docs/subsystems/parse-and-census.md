@@ -123,7 +123,7 @@ A file can be several things at once, and a row has one outcome. So the module c
 
 `outside.rs` keeps the paths outside the corpus root that a language regime lists ([HW-DR-0084](../decisions/0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md)). They are not census rows. A row is a member of the denominator, and a file that no kind binds would count against OB-COV-1 as a document that nothing checked. So the census keeps a second list, and its report prints the list on a line of its own. A pattern that matches nothing stays in the list and is reported by name.
 
-`harness.rs` keeps a third list: the marked files under `.github/instructions/`, which is the directory that an agent harness loads rule files from. These files are not rows either. The orphan rule of the generator reads this list beside the rows, so a rule file that outlives its declaration is reported. The census report does not print the list.
+`harness.rs` keeps a third list: the marked files under `.github/instructions/` and `.claude/rules/`. GitHub Copilot and Claude Code load rule files from these two directories. These files are not rows either. The orphan rule of the generator reads this list beside the rows, so a rule file that outlives its declaration is reported. The census report does not print the list.
 
 ### The derived population
 
