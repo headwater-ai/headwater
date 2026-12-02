@@ -2063,6 +2063,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // `relation.scope.unmatched`, on the same terms: the governed
             // scope read against the tree beside the taxonomy (#2099).
             Grain::Taxonomy,
+            // `relation.citation.undeclared`, on the same terms: the
+            // citations the graph build read in a citation scope, against
+            // the edges (#2023).
+            Grain::Taxonomy,
         ]
     );
     let bodies: Vec<&str> = run

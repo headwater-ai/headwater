@@ -22,9 +22,9 @@ relations:
 ## Obligation
 
 - HW-DR-0095 now rules on `Source::adopter` in `engine/crates/resolve/src/source.rs`, the `.adopter()` call in `package.rs` and `lib.rs` of the same crate. Its `governs` list names none of the three. Only the glob of `docs/subsystems/taxonomy-resolution.md` reaches them.
-- `docs/subsystems/graph-build.md` governs `engine/crates/graph/src/scope.rs`, and does not say that `governed()` is now the one reach test that `taxonomy audit` and `relation.scope.ungoverned` share. `docs/subsystems/taxonomy-distribution-and-audit.md` does not say that the figure and the rule share it.
+- `docs/subsystems/graph-build.md` governs `engine/crates/graph/src/scope.rs`, and does not say that `governed()` is now the one reach test that `taxonomy audit` and `relation.scope.ungoverned` share. `docs/subsystems/taxonomy-distribution-and-audit.md` does not say that the figure and the rule share it. **Discharged on 2026-12-02 by #2023:** both documents now say it, and both say that the readings leave out a `comment-scan` scope.
 - `docs/interfaces/headwater-generate.md` states a relation view, and its `governs` names `engine/crates/generate/src/lib.rs` and not `relation_view.rs`.
-- `docs/interfaces/headwater-check.md` states `taxonomy.lock.stale` at length, and its `governs` does not name `engine/crates/check/src/lock_stale.rs`. Only `docs/subsystems/checks-and-cache.md` governs that file.
+- `docs/interfaces/headwater-check.md` states `taxonomy.lock.stale` at length, and its `governs` does not name `engine/crates/check/src/lock_stale.rs`. Only `docs/subsystems/checks-and-cache.md` governs that file. **Discharged on 2026-12-02 by #2023:** the `governs` of the contract now names `lock_stale.rs`.
 
 ## Discharge
 

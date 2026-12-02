@@ -47,7 +47,7 @@ On 2026-10-02 the owner widened [#1560](https://github.com/headwater-ai/headwate
 |---|---|---|---|
 | `governs` | `agent` | `headwater new --relates`, the `new` tool of `headwater mcp`, or a hand edit | the merge ruling on a reviewed pull request |
 | `traces_to` | `agent` | `headwater new --relates`, the `new` tool of `headwater mcp`, or a hand edit | the merge ruling on a reviewed pull request |
-| `cited_in` | `agent` | `headwater new --relates`, the `new` tool of `headwater mcp`, or a hand edit | the merge ruling on a reviewed pull request |
+| `cited_in` | `agent` | `headwater new --relates`, the `new` tool of `headwater mcp`, `headwater check --fix` on a finding of `relation.citation.undeclared`, or a hand edit | the merge ruling on a reviewed pull request |
 
 **An edge that an agent writes gets to `main` only through a reviewed pull request.** The acceptance is the merge ruling, and not a field. The verb writes no `accepted_by` on an edge or on a document, so [HW-OBL-0108](../obligations/0108-an-agent-writes-the-acceptance-stamp-of-every-document-in-this-corpus.md) and [HW-DR-0034](0034-q34-whether-acceptance-means-merged-to-main-and-what-an-agent-may-write-before-that.md) do not change.
 

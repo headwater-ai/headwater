@@ -149,6 +149,16 @@ taxonomy: headwater/standard
 # on load where they differ, and it names both files and both numbers. A bump
 # moves both or neither. `package.yml` states why the value is declared twice.
 #
+# 5.6.0 adds one obligation, `OB-REL-16`, with one control, `CT-REL-16`,
+# which names the rule `relation.citation.undeclared` (#2023). A file inside
+# the declared scope of a `comment-scan` anchor kind that cites a minted
+# identifier, where the document of that identifier declares no edge onto the
+# file, gets one warning on that document. Where one relation admits the pair,
+# the finding carries the half that writes the edge, so `--fix` writes it.
+# The control is advisory with promotion criteria, because a citation can be
+# wrong, and then the remedy is an edit of the comment. Nothing is removed and
+# nothing already declared changes meaning, so it is a minor. Migration: none.
+#
 # 5.5.0 adds one obligation, `OB-REL-15`, with one control, `CT-REL-15`,
 # which names the rule `relation.source.body_changed` (#2020). Under
 # `--change`, the rule reports a reading stamp on an edge whose declaring
@@ -525,7 +535,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.5.0
+version: 5.6.0
 
 purposes:
   rationale:
@@ -1220,6 +1230,13 @@ obligations:
     prevents: content.inconsistent
     severity: medium
 
+  OB-REL-16:
+    statement: A file in a citation scope that cites a minted identifier is reached by an edge from the document of that identifier, or a finding names the pair
+    rationale: A comment that cites a verification says which document the file proves, and the edge from that document is what every graph reader follows. A citation that no edge records is a link the author typed once and the corpus never reads, so the graph misses evidence that the tree already states. The check reads the citation in the comment syntax of the file and proposes the edge, so the author reviews one proposal rather than types each link by hand
+    class: cohesion
+    prevents: process.traceability
+    severity: medium
+
   OB-PIN-1:
     statement: A pin that the corpus commits reads as the bytes it pins, or a finding names the pin
     rationale: A digest pin, an imports snapshot and a harvested export each tell a reader what the corpus rests on. A pin that no longer reads as what it names, and that no anchor happens to cite, reaches nobody, so a corpus that rests on a moved or edited artifact reads the same as one that rests on the artifact it pinned
@@ -1887,6 +1904,18 @@ controls:
         window: one release of the taxonomy over an adopting corpus
         threshold: no false positive, because the rule compares two digests of the body that the change already holds, after white space is taken out and with the front matter excluded, and stays silent on every statement of a re-reading that the change can make
         sample: every finding of one run over an adopting corpus under `--change`, adjudicated once
+
+  CT-REL-16:
+    mechanism: check:relation.citation.undeclared
+    discharges: [OB-REL-16]
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: one release of the taxonomy over an adopting corpus
+        threshold: no false positive, because the rule reports only a minted identifier that a comment of a file in the declared scope cites, read in the comment syntax of the file, where no edge from its document names the file
+        sample: every finding of one run over an adopting corpus that declares a citation scope, adjudicated once
 
   CT-PIN-1:
     mechanism: check:taxonomy.pin.diverged

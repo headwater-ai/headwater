@@ -125,7 +125,18 @@ pub struct Graph {
     /// What each declared governed-scope pattern admits from the tree, walked
     /// by the same resolvers the edges were bound with (#951). Empty where the
     /// taxonomy declares no scope, and then the build walks nothing for it.
+    ///
+    /// This holds the governed scope only. A scope on an anchor kind whose
+    /// resolver is `comment-scan` says where to look for a citation, so its
+    /// reach is in [`Graph::citations`] and counts in no coverage reading:
+    /// `taxonomy audit` and `relation.scope.ungoverned` both read this field
+    /// alone ([HW-DR-0122](../../../../docs/decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md)).
     pub scope: Vec<scope::Reach>,
+    /// Each minted identifier that a file of a citation scope cites, read in
+    /// this build. Empty where no anchor kind of resolver `comment-scan`
+    /// declares a scope, or where none declares the `pattern` that registers
+    /// the resolver. `relation.citation.undeclared` reads it.
+    pub citations: Vec<scope::Citation>,
 }
 
 /// What phase A could not make of one document.
@@ -184,7 +195,9 @@ impl Graph {
         let (edges, problems) = edges::build(census, &index, declarations, resolvers, config);
         let (links, skipped) = links::bind(census, &index, &corpus.base);
         let mentions = mentions::bind(census, &index);
-        let scope = scope::Scope::declared(declarations).reach(resolvers);
+        let (cited, governed) = scope::Scope::declared(declarations).split_citations();
+        let scope = governed.reach(resolvers);
+        let citations = cited.citations(resolvers);
         Graph {
             index,
             edges,
@@ -193,6 +206,7 @@ impl Graph {
             mentions,
             problems,
             scope,
+            citations,
         }
     }
 

@@ -38,8 +38,11 @@
 //! shipped rules, the imports snapshots, the corpus exports and
 //! `comment-scan` to the set `validate` binds through, so the two answers can
 //! differ only for a scope on an anchor kind whose resolver is one of those.
-//! No anchor kind of `headwater/standard` or of this repository's overlay
-//! declares such a resolver: the one resolver either names is `source-tree`.
+//! A scope on a `comment-scan` anchor kind is not one: both verbs walk it as
+//! the source tree, through `headwater_graph::scope::Member::walker`, whether
+//! or not the run registers `comment-scan` (HW-DR-0122). No anchor kind of
+//! `headwater/standard` or of this repository's overlay declares a scope on
+//! any other such resolver.
 //!
 //! The rule is about the taxonomy read against the tree, so it creates no
 //! instance, and it enters the findings list for the reason
