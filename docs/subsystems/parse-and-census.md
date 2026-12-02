@@ -3,7 +3,7 @@ id: HW-SPEC-parse-and-census
 status: current
 status_since: 2026-10-01
 summary: "How three crates parse each document, walk the corpus root, resolve each kind with its derivation, give each file one census outcome, and run git."
-last_verified: 2026-11-23
+last_verified: 2026-12-02
 title: "Parse and census"
 provenance:
   warrant: asserted
@@ -27,6 +27,7 @@ relations:
     - HW-DR-0072
     - HW-DR-0084
     - HW-DR-0049
+    - HW-DR-0125
 ---
 
 # Parse and census
@@ -35,7 +36,7 @@ relations:
 
 This spec describes the inside of the parse stage of [the engine architecture](../spec/engine-architecture.md#pipeline), with the census that the stage emits. Three crates under `engine/crates/` build that stage: `doc`, `census` and `vcs`.
 
-The stage has two inputs. The first is the corpus root on disk. The second is the shelves and kinds of the resolved taxonomy, which the [Taxonomy resolution](taxonomy-resolution.md) subsystem writes into the lock. The stage gives a `Census`, with one `Row` for each file under the corpus root. Each row carries the parsed `Document` where the stage read one. [Graph build](graph-build.md) reads the documents through the census and opens no document file itself.
+The stage has two inputs. The first is the corpus roots on disk, one root or more that the consumer declaration lists ([HW-DR-0125](../decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md)). The second is the shelves and kinds of the resolved taxonomy, which the [Taxonomy resolution](taxonomy-resolution.md) subsystem writes into the lock. The stage gives a `Census`, with one `Row` for each file under a corpus root. Each row carries the parsed `Document` where the stage read one. [Graph build](graph-build.md) reads the documents through the census and opens no document file itself.
 
 The `vcs` crate is in this subsystem because `census` and `graph` use it, as the row of [the engine architecture](../spec/engine-architecture.md) states. It writes the change manifest that `headwater check --change` reads. It also answers three questions about the tree for other crates. Which paths does git ignore, which merge attribute does git give a path, and where does the root sit below the git top level?
 
@@ -86,7 +87,7 @@ The `census` crate holds kind resolution and the census. [The check layer](../sp
 
 ### The walk
 
-`walk.rs` enumerates the corpus root, and its rules are stated in its module comment. Every file gives exactly one entry. A symbolic link is never followed, and it gives an entry of its own with its target. A declared exclusion does not stop the walk, so an excluded file gives an entry with the rule that excluded it. A directory that the walk cannot read gives an entry, because that entry is the only record of the files under it. A missing root gives one entry, so a misconfigured root is a visible row and not an empty census.
+`walk.rs` enumerates each corpus root and merges the entries in path order, and its rules are stated in its module comment. The declaration refuses two roots where one is under the other, and the walk keeps a path that two roots give only once, so no file gives two entries. Every file gives exactly one entry. A symbolic link is never followed, and it gives an entry of its own with its target. A declared exclusion does not stop the walk, so an excluded file gives an entry with the rule that excluded it. A directory that the walk cannot read gives an entry, because that entry is the only record of the files under it. A missing root gives one entry, so a misconfigured root is a visible row and not an empty census. The walk still reads the other roots.
 
 Order is the path, in bytes. Thus two runs over one tree give the same census, and a recorded census is a fixture. A named pipe, a socket or a device is `Special`, and nothing opens one. A read of a pipe with no writer does not end (#1333). `Classification` puts a path that nobody has written yet into exactly one of four places, by its name alone (#319).
 
