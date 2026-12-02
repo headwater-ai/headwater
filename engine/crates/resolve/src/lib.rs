@@ -87,6 +87,7 @@ pub mod roots;
 pub mod rules;
 pub mod selection;
 pub mod source;
+pub mod spelling;
 pub mod template;
 
 pub use error::{render as render_errors, ResolveError, ResolveErrorKind};

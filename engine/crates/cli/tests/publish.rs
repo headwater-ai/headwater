@@ -1148,10 +1148,6 @@ fn an_invalid_assembly_refuses_before_it_creates_output() {
 /// reads. The second half holds the gate to the extension and not to the
 /// presence of a `projections` key: the one edit between the two runs is
 /// `.txt` to `.md`.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: the refusal names the recipe with `\\`, not the `/` path"
-)]
 #[test]
 fn an_assembly_whose_projection_the_generator_refuses_does_not_publish() {
     for (output, refused) in [("{shelf}/README.txt", true), ("{shelf}/README.md", false)] {

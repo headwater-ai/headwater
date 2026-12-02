@@ -2,8 +2,8 @@
 id: HW-OBL-0275
 status: current
 status_since: 2026-12-01
-summary: "On windows-2025 the engine passed 3,225 of 3,303 tests. Each test that failed carries a classed ignore, and most classes are a path the engine spells the Windows way."
-last_verified: 2026-12-01
+summary: "On windows-2025 the engine passed 3,225 of 3,303 tests. Each test that still fails there carries a classed ignore, and most classes are a path the engine spells the Windows way."
+last_verified: 2026-12-03
 title: "Tests that fail on Windows are ignored by class, and each class names a path defect to fix"
 waiting_on: build
 provenance:
@@ -30,11 +30,10 @@ Count the ignores with `grep -rc 'ignore = "windows ' engine/crates` and add the
 
 ## Obligation
 
-An adopter on Windows gets an engine that compiles and passes 3,225 of these tests. The failing tests show that the engine spells some paths the Windows way, and that some tests do the same. Until each class is fixed, an adopter on Windows can see `\` in a path that the engine writes. The lock, a refusal and `check --format json` each show it. A path that the engine reads through `canonicalize` can also be read as outside the repository.
+An adopter on Windows gets an engine that compiles and passes 3,225 of these tests. The failing tests show that the engine spells some paths the Windows way, and that some tests do the same. Until each class is fixed, an adopter on Windows can meet one of these defects. A path that the engine reads through `canonicalize` can be read as outside the repository.
 
 | class | count | what fails | where the defect is |
 |---|---|---|---|
-| `separator` | 31 | A relative path is written with `\` where the reader expects `/`. The lock's source names, a file name in a refusal, the read set of `check --format json`, and the file of a comment-link finding all carry it. | The engine, for at least 28 of them. Two are the test: `placeholder_unwritten.rs` and `role_reading.rs` spell a path with `\` themselves. The walk in `doc/tests/fixtures.rs` can be a third. |
 | `canonical-prefix` | 28 | A verbatim path, `\\?\C:\...`, from `canonicalize` reaches a comparison, a message or a child process. `explain` and the MCP tool `governing_docs_for_path` then read a path under the root as outside the repository, and `git` and `sh` cannot use the path. | The engine for `explain`, `show`, the MCP path tools and the cache message. The test for the hooks paths and the environments it hands to `git` and `sh`. |
 | `file-name` | 5 | The case writes a file name that Windows refuses: `?`, `*` or `"`. In `fetch`, a member named `ab:c.bin` writes an NTFS stream of the file `ab`, so the member unpacks to 0 bytes. | The test for four of them. The `fetch` case is an engine defect. The unpack refuses a drive and a root, and it does not refuse a colon that opens a stream. |
 | `json-escape` | 4 | The case puts a Windows path into a JSON request and does not escape its `\`. So the request is not JSON, and the server sends no response. | The test. |
@@ -44,53 +43,25 @@ An adopter on Windows gets an engine that compiles and passes 3,225 of these tes
 | `crlf` | 1 | The export differential arrives with CRLF line ends. | Not known yet: the export, or the program that writes the differential. |
 | `exe-suffix` | 1 | A refusal names `headwater.exe nosuch`, and the case expects `headwater nosuch`. | The test. |
 
-The total is 78. One more test failed in run 1: the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. One of the 78 came after run 1: the `explain` case in `engine/crates/cli/tests/corpus_roots.rs`, which [#2211](https://github.com/headwater-ai/headwater/pull/2211) added. It reads `explain` as the three `classify.rs` cases do, so it carries their class, and no run has shown it fail. Six of the 78 are in `engine/crates/query/tests/mcp.rs`, and they carry the `json-escape` and `canonical-prefix` classes.
+The total is 47. Run 1 failed on 78 tests, and the `separator` class held 31 of them. Slice 2b-1 fixed that class and removed its 31 ignores (see below). One more test failed in run 1: the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. One of the 47 came after run 1: the `explain` case in `engine/crates/cli/tests/corpus_roots.rs`, which [#2211](https://github.com/headwater-ai/headwater/pull/2211) added. It reads `explain` as the three `classify.rs` cases do, so it carries their class, and no run has shown it fail. Six of the 47 are in `engine/crates/query/tests/mcp.rs`, and they carry the `json-escape` and `canonical-prefix` classes.
 
-`engine/crates/cli/tests/platform_spelling.rs` holds the two spellings on every platform. Its CRLF case passed on Windows. Its separator case failed there, on the five taxonomy sources that the read set names with `\`. It is one of the `separator` rows below.
+`engine/crates/cli/tests/platform_spelling.rs` holds the two spellings on every platform. Its CRLF case passed on Windows. Its separator case failed in run 1, on the five taxonomy sources that the read set named with `\`.
+
+The `separator` class is fixed. The resolver wrote each name of a source, a manifest, a recipe and a template through `Path::display()`, which writes `\` on Windows. Now every such name goes through one helper, `slash` in `engine/crates/resolve/src/spelling.rs`, which writes `/` on every platform. Two messages of the CLI read a resolver name back and replace it, and they now match the `/` spelling too. Seven tests spelled a path with `\` themselves, and each of them now writes `/`. One probe case also named `/etc/hosts`, which is no file on Windows, so on Windows it writes its file beside the repository. The 31 tests of the class run on Windows with no ignore.
 
 Two cases reach the drop order of `Fetched` in `engine/crates/fetch/src/lib.rs`: the unit test at the end of that file and `engine/crates/fetch/tests/loopback.rs`. Each drops a `Fetched` and requires its directory to be gone, and both passed on Windows. No case exercises `File::lock` on Windows against a second process.
 
-Three items are owed and are not ignores:
+Four items are owed and are not ignores:
 
 - **A Windows symlink case.** `engine/crates/check/tests/outside_root.rs` makes its symlinks with `std::os::unix::fs::symlink`, so its symlink case is compiled out on Windows. Windows has a file symlink and a directory symlink, and nothing tests that the engine refuses either one.
 - **The Windows reading of a path that a reader types.** [HW-OBL-0061](0061-an-anchor-resolver-normalizes-and-nothing-states-how.md) states the POSIX reading, and its test runs on Unix only.
+- **A lock on a Windows clone with CRLF line ends.** Git for Windows checks a file out with `core.autocrlf=true` by default, so the vendored package and the overlay arrive with CRLF. `taxonomy.lock.stale` in `engine/crates/check/src/lock_stale.rs` hashes the raw bytes of each source. So the lock of such a clone reads as stale until its line ends are LF again. The Windows job and the release smoke job both set `core.autocrlf=false`, so neither of them sees this. The remedy is a product choice. The hash can read every line end as LF, or `headwater init` can write a `.gitattributes` with `eol=lf` for `.headwater/`.
 - **`walk::relative`** in `engine/crates/census/src/walk.rs` joins components with `/` and refuses a prefix. When one side is canonical and the other is not, it gives no path on Windows. It is the first place to look for the `canonical-prefix` class.
 
 The tests, by class:
 
 | class | file under `engine/crates/` | test | what run 1 showed |
 |---|---|---|---|
-| `separator` | `check/src/fragment.rs` | `a_comment_fragment_that_differs_only_in_case_is_named` | the finding names `engine\crates\check\src\sample.rs`, not the `/` path |
-| `separator` | `check/src/fragment.rs` | `the_filter_chain_names_what_it_holds_and_passes_what_it_does_not` | the findings name each code file with `\`, not the `/` path |
-| `separator` | `check/src/lock_stale.rs` | `a_reordered_selection_is_not_a_stale_lock` | the lock's source names carry `\`, so a reordered selection reads as a stale lock |
-| `separator` | `cli/tests/conformance_lock.rs` | `a_bundle_edited_under_the_lock_is_a_gap_that_names_the_bundle` | the gap names the moved source with `\`, not the `/` path |
-| `separator` | `cli/tests/diff.rs` | `a_version_bump_alone_moves_no_dimension` | the caveat names the base file with `\`, not the `/` path |
-| `separator` | `cli/tests/diff.rs` | `an_overlay_address_the_new_base_takes_is_the_addressability_dimension` | the report names the base file with `\`, not the `/` path |
-| `separator` | `cli/tests/lock_stale.rs` | `the_mcp_check_tool_names_the_stale_lock_on_an_overlay_edited_after_start` | the stale-lock answer names its sources with `\` and does not name the verb that repairs it |
-| `separator` | `cli/tests/placeholder_unwritten.rs` | `check_names_a_document_that_new_wrote_and_strict_still_passes` | the case spells the expected path `docs/decisions\0001-...`, which the engine writes with `/` |
-| `separator` | `cli/tests/platform_spelling.rs` | `every_path_in_the_json_report_is_root_relative_and_slash_separated` | the read set names the 5 taxonomy sources with `\` |
-| `separator` | `cli/tests/publish.rs` | `an_assembly_whose_projection_the_generator_refuses_does_not_publish` | the refusal names the recipe with `\`, not the `/` path |
-| `separator` | `cli/tests/validate.rs` | `resolve_names_the_base_for_a_base_projection_the_generator_refuses` | the refusal names the base with `\`, not the `/` path |
-| `separator` | `conformance/tests/readings.rs` | `a_root_that_does_not_resolve_is_a_gap_and_not_a_met` | the lock resolved on Windows names its sources with `\`, so the committed lock reads as stale |
-| `separator` | `doc/tests/fixtures.rs` | `the_corpus_parses_except_where_this_records_otherwise` | the walk names each document with `\`, and the recorded exceptions use `/` |
-| `separator` | `generate/tests/role_reading.rs` | `the_role_lookup_functions_are_the_declared_ones` | the case walks the source tree and spells each file with `\`, and the table uses `/` |
-| `separator` | `lock/tests/fixtures.rs` | `every_order_of_a_selection_writes_one_lock_with_dependencies_first_and_the_rest_in_name_order` | the lock's source names carry `\`, so a reordered selection reads as a stale lock |
-| `separator` | `lock/tests/fixtures.rs` | `the_committed_lock_is_what_the_sources_resolve_to` | the lock resolved on Windows names its sources with `\`, and the committed lock uses `/` |
-| `separator` | `probe/tests/corpus.rs` | `every_probe_on_the_shelf_states_one_task_one_target_and_one_key` | a probe's target outside `docs/` resolves to no id, though it equals an `examines` entry |
-| `separator` | `probe/tests/corpus.rs` | `the_shape_refuses_each_way_a_probe_can_miss_it` | a probe's target outside `docs/` resolves to no id, though it equals an `examines` entry |
-| `separator` | `resolve/tests/assembly.rs` | `an_assembly_resolves_the_base_bundles_then_its_glue_relation` | the source names carry `\`, so `ends_with("bundles/alpha/bundle.yml")` fails |
-| `separator` | `resolve/tests/fixtures.rs` | `this_repository_resolves_to_the_recorded_taxonomy` | the lock resolved on Windows names its sources with `\`, and the recorded one uses `/` |
-| `separator` | `resolve/tests/publish.rs` | `a_broken_manifest_under_packages_is_named_in_the_refusal` | the refusal names the manifest with `\`, not the `/` path |
-| `separator` | `resolve/tests/publish.rs` | `a_directory_merely_named_with_the_reserved_suffix_is_a_real_collision_not_residue` | the refusal names the directory with `\`, not the `/` path |
-| `separator` | `resolve/tests/publish.rs` | `a_package_that_states_two_names_of_itself_is_refused` | the refusal names the manifest with `\`, not the `/` path |
-| `separator` | `resolve/tests/publish.rs` | `a_package_that_states_two_versions_of_itself_is_refused_on_either_pin` | the refusal names the manifest with `\`, not the `/` path |
-| `separator` | `resolve/tests/publish.rs` | `two_directories_declaring_one_name_are_both_named_rather_than_resolved_silently` | the refusal names each directory with `\`, not the `/` path |
-| `separator` | `resolve/tests/publish.rs` | `two_directories_declaring_one_name_are_caught_by_sources_too` | the refusal names each directory with `\`, not the `/` path |
-| `separator` | `resolve/tests/requires.rs` | `the_shipped_set_applies_each_dependency_before_its_dependents` | the source names carry `\`, so a bundle is not found by its `/` path |
-| `separator` | `resolve/tests/selection.rs` | `a_recipe_that_omits_a_bundle_another_bundle_needs_names_the_key_a_publisher_edits` | the remedy names the recipe file with `\`, not the `/` path |
-| `separator` | `resolve/tests/templates.rs` | `a_facet_value_outside_the_declared_set_is_refused_at_publish` | the refusal names the template with `\`, not the `/` path |
-| `separator` | `resolve/tests/templates.rs` | `a_relation_written_at_the_top_level_is_refused_at_publish` | the refusal names the template with `\`, not the `/` path |
-| `separator` | `resolve/tests/templates.rs` | `every_bad_template_is_reported_rather_than_the_first` | the refusal names each template with `\`, not the `/` path |
 | `canonical-prefix` | `census/tests/merge_driver.rs` | `a_clone_with_no_built_engine_is_not_gated_and_says_so` | the hooks path is a `\\?\` path, and git cannot spawn `.githooks/post-checkout` through it |
 | `canonical-prefix` | `census/tests/merge_driver.rs` | `a_declared_page_refuses_the_merge_and_names_the_command` | the driver command carries a `\\?\` path, and `sh` reads its backslashes as escapes |
 | `canonical-prefix` | `census/tests/merge_driver.rs` | `a_merge_of_one_byte_string_is_refused_by_the_merged_tree_gate` | the hooks path is a `\\?\` path, and git cannot spawn `.githooks/post-checkout` through it |

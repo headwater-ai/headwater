@@ -372,10 +372,6 @@ fn is_path(span: &str) -> bool {
 /// `not_opened` is left out of that last clause on purpose: its target is the
 /// document a session answers from, and its `examines` entry is the document
 /// it must not open. `answered` and `patched` name no `examines` entry.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: a probe's target outside `docs/` resolves to no id, though it equals an `examines` entry"
-)]
 #[test]
 fn every_probe_on_the_shelf_states_one_task_one_target_and_one_key() {
     let root = repository_root();
@@ -477,9 +473,11 @@ fn shape_finding(path: &str, source: &str) -> Option<String> {
         return None;
     }
     let examines = examines_of(&document);
+    // An `examines` entry is written with `/`, so the target is spelled that
+    // way on Windows too (HW-OBL-0275, `separator`).
     let relative = target
         .strip_prefix(&home)
-        .map(|it| it.to_string_lossy().into_owned())
+        .map(|it| it.to_string_lossy().replace('\\', "/"))
         .unwrap_or_default();
     let id = std::fs::read_to_string(&target)
         .ok()
@@ -501,10 +499,6 @@ fn shape_finding(path: &str, source: &str) -> Option<String> {
 /// Each clause of the shape refuses the probe that misses it, and a probe
 /// that meets every clause passes. The shelf case above cannot show this,
 /// because a conforming shelf passes it whether or not a clause is checked.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: a probe's target outside `docs/` resolves to no id, though it equals an `examines` entry"
-)]
 #[test]
 fn the_shape_refuses_each_way_a_probe_can_miss_it() {
     const RULING: &str = "../decisions/0049-a-corpus-wide-fold-is-derived-and-never-stored.md";
@@ -564,6 +558,19 @@ fn the_shape_refuses_each_way_a_probe_can_miss_it() {
     }
     let _removed = Removed(outside.clone());
     let outside_link = format!("The [ruling]({}).", outside.display());
+
+    // A relative path that leaves the repository and names a file. Every Unix
+    // host has `/etc/hosts`. Windows has no file at a fixed place on the drive
+    // of the checkout, so there the case writes one beside the repository.
+    #[cfg(unix)]
+    let leaves = "../../../../../../../../../../../../etc/hosts".to_string();
+    #[cfg(not(unix))]
+    let (leaves, _beside) = {
+        let name = format!("headwater-probe-beside-{}.md", std::process::id());
+        let beside = repository_root().join("..").join(&name);
+        std::fs::write(&beside, "beside\n").expect("a file beside the repository");
+        (format!("../{name}"), Removed(beside))
+    };
 
     for expectation in ["opened", "cited", "answered", "patched", "not_opened"] {
         assert_eq!(
@@ -665,10 +672,7 @@ fn the_shape_refuses_each_way_a_probe_can_miss_it() {
         ),
         (
             "a relative path in a code span that leaves the repository",
-            good(
-                "answered",
-                "The file `../../../../../../../../../../../../etc/hosts`.",
-            ),
+            good("answered", &format!("The file `{leaves}`.")),
             "outside the repository",
         ),
         (

@@ -136,10 +136,6 @@ fn text(value: Option<&headwater_yaml::Value>) -> String {
 /// `new` then `check`: the report names the new document once for each
 /// section the scaffolder wrote and once for the summary prompt, and a strict
 /// run still exits 0, because the finding is a warning.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: the case spells the expected path `docs/decisions\\0001-...`, which the engine writes with `/`"
-)]
 #[test]
 fn check_names_a_document_that_new_wrote_and_strict_still_passes() {
     let root = Root::new("named");
@@ -154,11 +150,13 @@ fn check_names_a_document_that_new_wrote_and_strict_still_passes() {
     assert_eq!(written.len(), 1, "one document: {written:?}");
     let text = std::fs::read_to_string(&written[0]).expect("the document reads");
     let sections = text.matches("\n## ").count();
+    // The engine names a document with `/` on every platform, so the case
+    // spells the expected name that way too (HW-OBL-0275, `separator`).
     let relative = written[0]
         .strip_prefix(&root.at)
         .expect("under the root")
         .to_string_lossy()
-        .into_owned();
+        .replace('\\', "/");
 
     let checked = root.run(&["check", "--no-cache", "--now", NOW, "--format", "json"]);
     let found = named(&checked.out);

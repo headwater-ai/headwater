@@ -1220,13 +1220,10 @@ fn validate(root: &Path) -> ExitCode {
 /// finding names the file once, so each reason is its own text, and where the
 /// loader wrote the manifest's path into it, the reason says `it` (#1123).
 fn unread_manifest(errors: &[headwater_resolve::ResolveError], at: &Path) -> String {
-    let path = at.display().to_string();
     errors
         .iter()
         .flat_map(|error| {
-            error
-                .to_string()
-                .replace(&path, "it")
+            headwater_resolve::spelling::replace_path(&error.to_string(), at, "it")
                 .lines()
                 .map(str::trim)
                 .filter(|line| !line.is_empty())
@@ -2408,7 +2405,7 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
             // location they typed rather than that directory.
             let mut text = render_errors(&errors);
             if from != Path::new(source) {
-                text = text.replace(&from.display().to_string(), source);
+                text = headwater_resolve::spelling::replace_path(&text, from, source);
             }
             eprintln!("headwater: {}", err("nothing was vendored"));
             eprint!("{}", indent(&err(&text)));

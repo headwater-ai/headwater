@@ -242,12 +242,7 @@ pub fn for_recipe(root: &Path, directory: &Path, assembly: &str) -> Option<Advic
         exclusions: Vec::new(),
         engine: None,
     };
-    let at = recipe
-        .at
-        .strip_prefix(root)
-        .unwrap_or(&recipe.at)
-        .display()
-        .to_string();
+    let at = crate::spelling::slash(recipe.at.strip_prefix(root).unwrap_or(&recipe.at));
     derive(
         root,
         directory,

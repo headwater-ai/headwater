@@ -856,10 +856,6 @@ const LOOKUPS: [(&str, &str, bool); 5] = [
 /// function existed and the audit's method only ever looked at the first. A
 /// fifth candidate added to this engine fails here until somebody writes down
 /// whether it reads a facet role.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: the case walks the source tree and spells each file with `\\`, and the table uses `/`"
-)]
 #[test]
 fn the_role_lookup_functions_are_the_declared_ones() {
     let mut declared: Vec<(String, String)> = LOOKUPS
@@ -923,11 +919,13 @@ fn engine_sources() -> Vec<(String, String)> {
                 Some(at) => source[..at].to_string(),
                 None => source,
             };
+            // The table names each file with `/`, so the walk does too on
+            // Windows (HW-OBL-0275, `separator`).
             let file = path
                 .strip_prefix(&root)
                 .expect("a path under the repository root")
                 .to_string_lossy()
-                .into_owned();
+                .replace('\\', "/");
             out.push((file, source));
         }
     }

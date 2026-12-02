@@ -209,10 +209,6 @@ fn equivalence_refuses_a_flattened_taxonomy_with_a_changed_declaration() {
     assert!(!flatten::equivalent(&resolution, &flattened, &recipe));
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: the source names carry `\\`, so `ends_with(\"bundles/alpha/bundle.yml\")` fails"
-)]
 #[test]
 fn an_assembly_resolves_the_base_bundles_then_its_glue_relation() {
     let scratch = Scratch::new("resolve");
@@ -234,6 +230,118 @@ fn an_assembly_resolves_the_base_bundles_then_its_glue_relation() {
     assert_eq!(resolved.sources.len(), 4);
     assert!(resolved.sources[3].ends_with("assemblies/starter/overlay.yml"));
     assert!(resolved.taxonomy.get("relations").is_some());
+}
+
+/// The name of every source is root-relative and spelled with `/`, on every
+/// platform (HW-OBL-0275, the `separator` class). The bundles sit two
+/// directories below the package, so a name built with the host's separator
+/// carries `\` on Windows, and a lock written there reads as stale against the
+/// one committed from Linux. On Linux this case holds the exact names; the
+/// Windows run of `engine-windows.yml` is what holds the separator.
+#[test]
+fn every_source_name_is_root_relative_and_slash_separated() {
+    let scratch = Scratch::new("slash-names");
+    publisher(&scratch);
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+
+    let sources = assembly::sources(&scratch.0, &directory, &manifest, &recipe)
+        .expect("the selected sources read");
+    let names: Vec<&str> = sources.iter().map(|source| source.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            ".headwater/packages/acme-fixture/taxonomy.yml",
+            ".headwater/packages/acme-fixture/bundles/alpha/bundle.yml",
+            ".headwater/packages/acme-fixture/bundles/beta/bundle.yml",
+        ]
+    );
+
+    let resolved = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
+        .expect("the assembly resolves");
+    for name in &resolved.sources {
+        assert!(
+            !name.contains('\\'),
+            "a resolved source is named with `\\`: {name}"
+        );
+    }
+    assert_eq!(
+        resolved.sources[3],
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml"
+    );
+}
+
+/// A refusal names the file it is about with `/` between the parts, on every
+/// platform (HW-OBL-0275, the `separator` class). Each arm reaches one name
+/// the resolver writes: the package manifest, the recipe as YAML, the recipe as
+/// a mapping, and a bundle directory with no `bundle.yml`. The scratch root is
+/// absolute, so each name is too, and the case reads the part below the root.
+#[test]
+fn a_refusal_names_its_file_with_a_slash_between_the_parts() {
+    fn refused(case: &str, edit: impl Fn(&Scratch)) -> String {
+        let scratch = Scratch::new(case);
+        publisher(&scratch);
+        edit(&scratch);
+        let directory = scratch.package();
+        let manifest = package::manifest_at(&directory).expect("the manifest reads");
+        let errors = assembly::read(&scratch.0, &directory, &manifest, "starter")
+            .err()
+            .unwrap_or_else(|| panic!("{case}: the recipe is refused"));
+        headwater_resolve::render_errors(&errors)
+    }
+
+    let manifest = refused("slash-manifest", |scratch| {
+        std::fs::remove_dir_all(scratch.package().join("assemblies/starter"))
+            .expect("the assembly is removed");
+    });
+    assert!(
+        manifest.contains(".headwater/packages/acme-fixture/package.yml"),
+        "the package manifest is not named with `/`:\n{manifest}"
+    );
+
+    let yaml = refused("slash-yaml", |scratch| {
+        scratch.write(
+            ".headwater/packages/acme-fixture/assemblies/starter/assembly.yml",
+            "assembly: [\n",
+        );
+    });
+    assert!(
+        yaml.contains(".headwater/packages/acme-fixture/assemblies/starter/assembly.yml"),
+        "the recipe that is not YAML is not named with `/`:\n{yaml}"
+    );
+
+    let mapping = refused("slash-mapping", |scratch| {
+        scratch.write(
+            ".headwater/packages/acme-fixture/assemblies/starter/assembly.yml",
+            "- a list\n",
+        );
+    });
+    assert!(
+        mapping.contains(".headwater/packages/acme-fixture/assemblies/starter/assembly.yml"),
+        "the recipe that is not a mapping is not named with `/`:\n{mapping}"
+    );
+
+    let scratch = Scratch::new("slash-package");
+    publisher(&scratch);
+    scratch.write(".headwater/packages/acme-fixture/package.yml", "- a list\n");
+    let errors = package::manifest_at(&scratch.package())
+        .expect_err("a manifest that is not a mapping is refused");
+    let package = headwater_resolve::render_errors(&errors);
+    assert!(
+        package.contains(".headwater/packages/acme-fixture/package.yml"),
+        "the manifest that is not a mapping is not named with `/`:\n{package}"
+    );
+
+    let bundle = refused("slash-bundle", |scratch| {
+        std::fs::remove_file(scratch.package().join("bundles/alpha/bundle.yml"))
+            .expect("the bundle recipe is removed");
+    });
+    assert!(
+        bundle.contains(".headwater/packages/acme-fixture/bundles/alpha has no `bundle.yml`"),
+        "the bundle directory is not named with `/`:\n{bundle}"
+    );
 }
 
 #[test]
