@@ -22,7 +22,7 @@ relations:
 
 ## Context
 
-`.github/workflows/engine-windows.yml` runs the engine's test suite on a hosted `windows-2025` runner, on each pull request that touches `engine/**` ([#1601](https://github.com/headwater-ai/headwater/issues/1601), slice 2a). The job is not a required check. Its first run on that slice, [run 46715417776](https://github.com/headwater-ai/headwater/actions/runs/46715417776), compiled every test target and ran 3,303 tests. 3,225 passed and 78 failed, and 16 that were already ignored did not run.
+`.github/workflows/engine-windows.yml` runs the engine's test suite on a hosted `windows-2025` runner, on each pull request that touches `engine/**` ([#1601](https://github.com/headwater-ai/headwater/issues/1601), slice 2a). The job is not a required check. Its first run on that slice, [run 46715417776](https://github.com/headwater-ai/headwater/actions/runs/46715417776), compiled every test target and ran 3,303 tests. 3,225 passed and 78 failed, and 16 that were already ignored did not run. [Run 46733575469](https://github.com/headwater-ai/headwater/actions/runs/46733575469) ran with the first 71 ignores, and it failed on six tests in `query/tests/mcp.rs` alone. Those six are marked after the change to that file merged ([#2205](https://github.com/headwater-ai/headwater/pull/2205)).
 
 A test that cannot mean anything on Windows is compiled out with `#[cfg(unix)]`. Six tests are compiled out that way. Each uses `std::os::unix`, a named pipe, a Unix mode bit, a Unix symlink, or a tab in a file name. A test that fails on Windows and means something there carries an ignore. Its form is `#[cfg_attr(windows, ignore = "windows <class>: <what the run showed>")]`. This record is the list of those ignores. Each ignore is a defect, in the engine or in the test, and the class says which defect.
 
@@ -35,15 +35,16 @@ An adopter on Windows gets an engine that compiles and passes 3,225 of these tes
 | class | count | what fails | where the defect is |
 |---|---|---|---|
 | `separator` | 31 | A relative path is written with `\` where the reader expects `/`. The lock's source names, a file name in a refusal, the read set of `check --format json`, and the file of a comment-link finding all carry it. | The engine, for at least 28 of them. Two are the test: `placeholder_unwritten.rs` and `role_reading.rs` spell a path with `\` themselves. The walk in `doc/tests/fixtures.rs` can be a third. |
-| `canonical-prefix` | 25 | A verbatim path, `\\?\C:\...`, from `canonicalize` reaches a comparison, a message or a child process. `explain` then reads a path under the root as outside the repository, and `git` and `sh` cannot use the path. | The engine for `explain`, `show` and the cache message. The test for the hooks paths and the environments it hands to `git` and `sh`. |
+| `canonical-prefix` | 27 | A verbatim path, `\\?\C:\...`, from `canonicalize` reaches a comparison, a message or a child process. `explain` and the MCP tool `governing_docs_for_path` then read a path under the root as outside the repository, and `git` and `sh` cannot use the path. | The engine for `explain`, `show`, the MCP path tools and the cache message. The test for the hooks paths and the environments it hands to `git` and `sh`. |
 | `file-name` | 5 | The case writes a file name that Windows refuses: `?`, `*` or `"`. In `fetch`, a member named `ab:c.bin` writes an NTFS stream of the file `ab`, so the member unpacks to 0 bytes. | The test for four of them. The `fetch` case is an engine defect. The unpack refuses a drive and a root, and it does not refuse a colon that opens a stream. |
+| `json-escape` | 4 | The case puts a Windows path into a JSON request and does not escape its `\`. So the request is not JSON, and the server sends no response. | The test. |
 | `posix-shell` | 3 | The case hands a Windows path to `sh` or `bash`, or plants a shell script where Windows runs only a program. | The test. |
 | `undiagnosed` | 3 | The log names the symptom and not the cause. | Not known. Slice 2b reads each one on a Windows run. |
 | `oracle` | 2 | The second implementation of the hash crate prefixes `\` to a digest, as `sha256sum` does for a file name that holds a `\`. | The test. |
 | `crlf` | 1 | The export differential arrives with CRLF line ends. | Not known yet: the export, or the program that writes the differential. |
 | `exe-suffix` | 1 | A refusal names `headwater.exe nosuch`, and the case expects `headwater nosuch`. | The test. |
 
-The total is 71. Seven more tests failed in the same run. One is the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. Six are in `engine/crates/query/tests/mcp.rs`, and they are not marked yet. That file has a change in review, and its ignores follow that change.
+The total is 77. One more test failed in run 1: the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. Six of the 77 are in `engine/crates/query/tests/mcp.rs`, and they carry the `json-escape` and `canonical-prefix` classes.
 
 `engine/crates/cli/tests/platform_spelling.rs` holds the two spellings on every platform. Its CRLF case passed on Windows. Its separator case failed there, on the five taxonomy sources that the read set names with `\`. It is one of the `separator` rows below.
 
@@ -115,11 +116,17 @@ The tests, by class:
 | `canonical-prefix` | `cli/tests/printed.rs` | `every_command_line_prints_what_its_blessed_files_hold` | git refuses the `\\?\` path the line sets as its global config, so `git init` fails |
 | `canonical-prefix` | `cli/tests/show.rs` | `a_dot_slash_spelling_of_an_identifier_is_a_path_and_is_refused_as_one` | explain reads `./HW-DR-0001` under an absolute root as outside the repository |
 | `canonical-prefix` | `cli/tests/show.rs` | `an_absolute_path_with_no_file_under_a_relative_root_is_a_path_of_this_corpus` | explain reads an absolute path under a relative root as outside the repository |
+| `canonical-prefix` | `query/tests/mcp.rs` | `a_route_answer_carries_its_pointers_as_structured_content` | `governing_docs_for_path` answers that `src/ingest/mod.rs` is outside this repository |
+| `canonical-prefix` | `query/tests/mcp.rs` | `no_string_under_structured_content_is_folded` | `governing_docs_for_path` answers that `src/ingest/mod.rs` is outside this repository |
 | `file-name` | `census/tests/fixtures.rs` | `outside_a_git_repository_a_nested_file_under_a_glob_character_is_named` | Windows refuses `?` and `*` in a file name, so two of the three directories cannot be made |
 | `file-name` | `cli/tests/agent_rules.rs` | `an_apply_to_whose_pattern_holds_a_quote_loads_to_the_declared_pattern` | Windows refuses a `"` in a file name, so the case cannot make its rule file |
 | `file-name` | `cli/tests/merge_driver.rs` | `below_a_directory_with_a_special_name_the_git_step_probes_the_store_as_spelled` | Windows refuses a character of the special directory name |
 | `file-name` | `cli/tests/wiring.rs` | `a_payload_this_verb_writes_loads_whatever_a_path_or_an_owner_holds` | Windows refuses a `"` in a file name, so the quotation mark case cannot copy its document |
 | `file-name` | `fetch/src/lib.rs` | `a_member_that_names_a_root_or_a_drive_is_refused_and_not_written_inside` | a member named `ab:c.bin` writes a stream of `ab` on NTFS, so the two plain members unpack to 0 bytes |
+| `json-escape` | `query/tests/mcp.rs` | `every_path_tool_describes_each_spelling_it_answers` | the absolute path goes into the request with each `\` unescaped, so the request takes no response |
+| `json-escape` | `query/tests/mcp.rs` | `the_explain_tool_reads_an_absolute_path_under_a_relative_root` | the absolute path goes into the request with each `\` unescaped, so the request takes no response |
+| `json-escape` | `query/tests/mcp.rs` | `the_explain_tool_reads_every_spelling_of_a_path_and_refuses_one_outside_the_repository` | the absolute path goes into the request with each `\` unescaped, so the request takes no response |
+| `json-escape` | `query/tests/mcp.rs` | `the_related_and_governing_tools_read_every_spelling_of_a_path_as_explain_does` | the absolute path goes into the request with each `\` unescaped, so the request takes no response |
 | `posix-shell` | `cli/tests/completions.rs` | `the_command_line_the_clause_states_loads_a_completion_into_a_bash` | bash sources the script by a Windows path, and reads its backslashes as escapes |
 | `posix-shell` | `cli/tests/merge_driver.rs` | `a_probe_with_no_answer_exits_1_writes_no_store_line_and_says_so_again` | the planted probe is a shell script, which Windows does not run as a program |
 | `posix-shell` | `cli/tests/width.rs` | `a_report_written_to_a_pipe_a_file_and_a_terminal_is_the_same_bytes` | `sh -c` gets the binary and the root as Windows paths, and the redirected run exits 1 |

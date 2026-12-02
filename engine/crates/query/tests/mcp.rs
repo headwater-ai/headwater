@@ -986,6 +986,10 @@ fn resolve_identifier_over_the_wire_states_the_untyped_path_and_never_repeats_th
 /// absolute path under the root the server was started over explain the
 /// document `x` names, and a path that leaves the repository is refused as
 /// outside it rather than as a document this corpus lacks.
+#[cfg_attr(
+    windows,
+    ignore = "windows json-escape: the case puts a Windows path into a JSON string without escaping its `\\`, so the request is not JSON and takes no response"
+)]
 #[test]
 fn the_explain_tool_reads_every_spelling_of_a_path_and_refuses_one_outside_the_repository() {
     let built = fixture_tree();
@@ -1126,6 +1130,10 @@ fn outside(target: &str) -> String {
 ///
 /// The `governing_docs_for_path` half of this test is the other half of the
 /// design HW-VER-0004 states, and this sentence binds its `cited_in` edge.
+#[cfg_attr(
+    windows,
+    ignore = "windows json-escape: the case puts a Windows path into a JSON string without escaping its `\\`, so the request is not JSON and takes no response"
+)]
 #[test]
 fn the_related_and_governing_tools_read_every_spelling_of_a_path_as_explain_does() {
     let built = fixture_tree();
@@ -1306,6 +1314,10 @@ fn the_governing_and_route_tools_read_a_link_inside_the_root_as_its_file() {
 /// path, this calls the tool with `./x`, `d/../x` and the absolute path under
 /// the root, asserts each answers what `x` answers, and asserts that the
 /// argument's description names that spelling and the outside refusal.
+#[cfg_attr(
+    windows,
+    ignore = "windows json-escape: the case puts a Windows path into a JSON string without escaping its `\\`, so the request is not JSON and takes no response"
+)]
 #[test]
 fn every_path_tool_describes_each_spelling_it_answers() {
     let built = fixture_tree();
@@ -1441,6 +1453,10 @@ fn every_path_tool_describes_each_spelling_it_answers() {
 /// directory, so `fixtures` is the fixture tree. An absolute argument is
 /// compared with that root made absolute, and a server that compared it
 /// with `fixtures` as written would refuse it as outside the repository.
+#[cfg_attr(
+    windows,
+    ignore = "windows json-escape: the case puts a Windows path into a JSON string without escaping its `\\`, so the request is not JSON and takes no response"
+)]
 #[test]
 fn the_explain_tool_reads_an_absolute_path_under_a_relative_root() {
     let built = fixture_tree();
@@ -1683,6 +1699,10 @@ fn strings_under(value: &Value, at: &str, found: &mut Vec<(String, String)>) {
 /// eighty columns put the tail of the summary on a line indented as evidence
 /// is, which a client then read as evidence. The summary is written so that
 /// the fold at eighty columns would begin its continuation with `governs`.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: governing_docs_for_path reads a relative path under the root as outside the repository"
+)]
 #[test]
 fn a_route_answer_carries_its_pointers_as_structured_content() {
     let path = PAREN_PATH;
@@ -1750,6 +1770,10 @@ fn a_route_answer_carries_its_pointers_as_structured_content() {
 /// longer than the fold width (#1248). A fold inside a structured member is a
 /// newline a client reads as a second line, and `route --json` folds its
 /// `text` at eighty columns, so that member stays out of the MCP answer.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: governing_docs_for_path reads a relative path under the root as outside the repository"
+)]
 #[test]
 fn no_string_under_structured_content_is_folded() {
     let name = "Quota notes at the edge, and why each retry of a tenant answers to one rule and never to two";
