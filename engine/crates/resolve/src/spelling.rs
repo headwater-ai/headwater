@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! How the resolver spells a path it writes for a reader or for the lock.
 //!
 //! A lock records the name of each source, and a refusal names the file it is
