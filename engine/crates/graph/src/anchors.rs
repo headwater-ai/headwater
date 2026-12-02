@@ -2490,7 +2490,6 @@ mod tests {
     #[test]
     fn a_file_that_is_not_utf8_holds_a_region() {
         let bytes = b"\xff\xfe\n# headwater:region a\n\x80\x81\n# headwater:endregion a\n";
-        assert!(std::str::from_utf8(bytes).is_err());
         assert_eq!(region_of(bytes, "f", "a"), Ok(&b"\x80\x81\n"[..]));
     }
 
