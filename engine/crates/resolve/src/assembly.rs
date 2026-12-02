@@ -175,7 +175,7 @@ pub fn sources(
         bundles: recipe.from.bundles.clone(),
         digest: None,
         overlay: None,
-        corpus_root: String::new(),
+        corpus_roots: Vec::new(),
         exclusions: Vec::new(),
         engine: None,
     };

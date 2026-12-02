@@ -136,6 +136,17 @@ pub(crate) fn emit(
     pages: &[(String, &str)],
     plan: &mut Plan,
 ) {
+    let corpus_root = match identity.one_root() {
+        Ok(root) => root,
+        Err(reason) => {
+            plan.unwritten.push(Unwritten {
+                at: declaration.output.clone(),
+                kind: Kind::SiteNav,
+                reason,
+            });
+            return;
+        }
+    };
     let taxonomy = surface.taxonomy();
     // An empty `for` covers every shelf, the same reading `shelf_index` gives
     // it.
@@ -284,19 +295,14 @@ pub(crate) fn emit(
         .filter(|section| section.noindex)
         .flat_map(|section| section.shelves())
         .filter_map(|name| taxonomy.shelves.iter().find(|shelf| shelf.name == name))
-        .map(|shelf| prefix_of(shelf.pattern.source(), &identity.corpus_root))
+        .map(|shelf| prefix_of(shelf.pattern.source(), corpus_root))
         .collect();
 
     for entry in &entries {
         entry.paths(&mut plan.navigation);
     }
     plan.outputs.push(Output {
-        bytes: render(
-            &declaration.output,
-            &entries,
-            &noindex,
-            &identity.corpus_root,
-        ),
+        bytes: render(&declaration.output, &entries, &noindex, corpus_root),
         path: declaration.output.clone(),
         kind: Kind::SiteNav,
         committed: true,

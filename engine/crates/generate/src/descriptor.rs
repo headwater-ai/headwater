@@ -106,8 +106,10 @@ pub const PATH: &str = ".headwater/corpus.json";
 /// continues. So a member added later moves the minor, and a member removed or
 /// re-meant moves the major.
 ///
-/// `1.1` added `emitter_set`, which is a member added later.
-pub const VERSION: &str = "1.1";
+/// `1.1` added `emitter_set`, which is a member added later. `1.2` added
+/// `roots`, which a corpus with several roots writes in place of `root`
+/// (#2105). A corpus with one root still writes `root` and no `roots`.
+pub const VERSION: &str = "1.2";
 
 /// The member that records which emitters wrote this file.
 ///
@@ -115,6 +117,19 @@ pub const VERSION: &str = "1.1";
 /// the reader in [`crate::committed_emitter_set`] are the two halves of one
 /// agreement and a second spelling of the key is a way for them to disagree.
 pub const EMITTER_SET_MEMBER: &str = "emitter_set";
+
+/// The member that names where the corpus is: `root` and one path for one root,
+/// as every descriptor before `1.2` wrote it, and `roots` and the list for
+/// several (#2105).
+fn root(identity: &Identity) -> (&'static str, Json) {
+    match identity.corpus_roots.as_slice() {
+        [one] => ("root", Json::string(one.as_str())),
+        several => (
+            "roots",
+            Json::Array(several.iter().map(|root| Json::string(root.as_str())).collect()),
+        ),
+    }
+}
 
 pub(crate) fn emit(
     surface: &Surface<'_>,
@@ -142,7 +157,7 @@ pub(crate) fn emit(
     );
 
     let corpus = Json::object([
-        ("root", Json::string(identity.corpus_root.as_str())),
+        root(identity),
         ("excluded", excluded),
         ("taxonomy", taxonomy),
         ("entry_points", Json::Array(entry_points(surface))),

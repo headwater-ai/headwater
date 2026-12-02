@@ -163,7 +163,7 @@ fn this_repository() -> Built {
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
     let corpus = Corpus::declared(
         &root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     );
     Built::over(&corpus, &resolved.resolution.taxonomy)
@@ -1566,7 +1566,7 @@ fn the_anchor_resolver_and_the_path_tools_agree_on_every_spelling_both_accept() 
 
     for (spelling, anchor, tool, reading) in rows {
         let anchored = headwater_graph::anchors::normalize(spelling).ok();
-        let typed = headwater_census::walk::within(&root, "docs", spelling);
+        let typed = headwater_census::walk::within(&root, &["docs"], spelling);
         assert_eq!(
             anchored.as_deref(),
             anchor,

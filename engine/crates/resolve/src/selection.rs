@@ -238,7 +238,7 @@ pub fn for_recipe(root: &Path, directory: &Path, assembly: &str) -> Option<Advic
         bundles: recipe.from.bundles.clone(),
         digest: None,
         overlay: None,
-        corpus_root: String::new(),
+        corpus_roots: Vec::new(),
         exclusions: Vec::new(),
         engine: None,
     };

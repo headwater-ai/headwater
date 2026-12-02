@@ -97,15 +97,19 @@ fn count(how_many: usize, noun: &str) -> String {
 
 /// Hold the site at `site` against the corpus the plan was built from.
 ///
-/// `Err` is a refusal, one sentence, for a directory that is not a site and
-/// for a taxonomy whose navigation names nothing.
+/// `Err` is a refusal, one sentence, for a directory that is not a site, for a
+/// taxonomy whose navigation names nothing, and for a corpus with several
+/// roots, which the hold does not yet read (#2105).
 pub fn hold(
     site: &Path,
     surface: &Surface<'_>,
     projections: &Projections,
     plan: &Plan,
-    corpus_root: &str,
+    identity: &crate::Identity,
 ) -> Result<Report, String> {
+    let corpus_root = identity
+        .one_root()
+        .map_err(|why| format!("the site hold {why}"))?;
     if !projections
         .declared
         .iter()

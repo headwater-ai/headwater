@@ -130,8 +130,9 @@ pub use profile::{Admission, Clause, Emitter, Filter, Grain, Profile};
 /// over the same pairs, for the same reason.
 #[derive(Clone, Debug, Default)]
 pub struct Identity {
-    /// The corpus root, as the consumer declaration wrote it.
-    pub corpus_root: String,
+    /// The corpus roots, as the consumer declaration wrote them, in the order
+    /// it lists them (#2105).
+    pub corpus_roots: Vec<String>,
     /// Each declared exclusion, with the reason it states.
     pub exclusions: Vec<(String, String)>,
     /// The taxonomy package the consumer took, and the version it pinned.
@@ -141,6 +142,31 @@ pub struct Identity {
     /// that a run reports beside its findings
     /// ([checks and cache](../../../../docs/subsystems/checks-and-cache.md)).
     pub lock: String,
+}
+
+impl Identity {
+    /// The one corpus root that the site generators read, or the sentence that
+    /// refuses a corpus with several.
+    ///
+    /// `site_nav` and the site hold write and read paths relative to one root,
+    /// and they do not yet read several (#2105). Taking the first root would
+    /// write a navigation that names no page of the others and reads as
+    /// complete, so a corpus with several roots is refused by name instead. No
+    /// root is the repository root, as an empty `corpus_root` was before.
+    pub fn one_root(&self) -> Result<&str, String> {
+        match self.corpus_roots.as_slice() {
+            [] => Ok(""),
+            [one] => Ok(one.as_str()),
+            several => Err(format!(
+                "reads one corpus root, and this declaration lists {}: the site generators do                  not yet read several roots (#2105)",
+                several
+                    .iter()
+                    .map(|root| format!("`{root}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
 }
 
 /// What a probe result is generated from, supplied by the caller for the reason

@@ -1080,7 +1080,7 @@ fn validate(root: &Path) -> ExitCode {
     let (unmatched, notice) = match Declarations::read(&repository.resolution.taxonomy) {
         Ok(declarations) => {
             let consumer = &repository.consumer;
-            let corpus = Corpus::declared(root, &consumer.corpus_root, &consumer.exclusions);
+            let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions);
             let resolvers = headwater_graph::anchors::Resolvers::over(&corpus);
             let scope = headwater_graph::scope::Scope::declared(&declarations);
             let ignored = headwater_graph::scope::Ignored::read(&corpus.base);
@@ -1128,7 +1128,7 @@ fn validate(root: &Path) -> ExitCode {
     let outside = match headwater_check::Shape::read(&repository.resolution.taxonomy) {
         Ok(shape) => {
             let consumer = &repository.consumer;
-            let corpus = Corpus::declared(root, &consumer.corpus_root, &consumer.exclusions);
+            let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions);
             headwater_census::outside::take(&corpus, &shape.outside_root())
         }
         Err(_) => headwater_census::outside::Outside::default(),
@@ -3667,7 +3667,7 @@ fn route(root: &Path, task: &str, budget: Option<usize>, json: bool) -> ExitCode
     };
     let corpus = Corpus::declared(
         root,
-        &loaded.consumer.corpus_root,
+        &loaded.consumer.corpus_roots,
         &loaded.consumer.exclusions,
     );
     // The route asks the tree whether a word of the task names a path as
@@ -4013,7 +4013,7 @@ fn find_document(root: &Path, target: &str, code: bool) -> Result<Answer, ExitCo
                 // verb refuses it in its own sentence (#1366).
                 let classification = match headwater_census::walk::within(
                     root,
-                    &loaded.consumer.corpus_root,
+                    &loaded.consumer.corpus_roots,
                     target,
                 ) {
                     None => headwater_census::walk::Classification::Unclassifiable,
@@ -4024,7 +4024,7 @@ fn find_document(root: &Path, target: &str, code: bool) -> Result<Answer, ExitCo
                         }
                         Corpus::declared(
                             root,
-                            &loaded.consumer.corpus_root,
+                            &loaded.consumer.corpus_roots,
                             &loaded.consumer.exclusions,
                         )
                         .classify(Path::new(&relative))
@@ -5769,8 +5769,7 @@ fn site(root: &Path, dir: &Path) -> ExitCode {
         &loaded.runs(root),
         headwater_verbs::VERBS,
     );
-    match headwater_generate::site::hold(dir, &surface, &projections, &plan, &identity.corpus_root)
-    {
+    match headwater_generate::site::hold(dir, &surface, &projections, &plan, &identity) {
         Err(refusal) => fail(&refusal),
         Ok(report) => {
             print!("{}", report.render());

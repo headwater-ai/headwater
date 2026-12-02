@@ -97,7 +97,7 @@ fn corpus_graph() -> Graph {
     let resolved = repository(&root);
     let corpus = Corpus::declared(
         &root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     );
     let resolved = resolved.resolution.taxonomy;
@@ -546,7 +546,7 @@ fn every_node_of_the_graph_is_a_row_of_the_census_that_resolved_a_kind() {
     let resolved = repository(&root);
     let corpus = Corpus::declared(
         &root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     );
     let taxonomy = Taxonomy::read(&resolved.resolution.taxonomy).expect("reads");

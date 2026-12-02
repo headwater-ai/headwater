@@ -210,9 +210,12 @@ fn resolve(corpus: &Corpus, source: &str) -> Resolved {
     }
     let normalized = normalize(source);
     let pattern = Pattern::new(&normalized);
-    let root = normalize(&corpus.root);
-    let inside =
-        |path: &str| root.is_empty() || path == root || path.starts_with(&format!("{root}/"));
+    let roots: Vec<String> = corpus.roots.iter().map(|root| normalize(root)).collect();
+    let inside = |path: &str| {
+        roots
+            .iter()
+            .find(|root| root.is_empty() || path == *root || path.starts_with(&format!("{root}/")))
+    };
     let matched: Vec<String> = if pattern.is_literal() {
         let path = pattern.literal_prefix();
         if let Some(link) = linked(&corpus.base, &path) {
@@ -265,7 +268,10 @@ fn resolve(corpus: &Corpus, source: &str) -> Resolved {
         }
         found
     };
-    if let Some(path) = matched.iter().find(|path| inside(path)) {
+    if let Some((path, root)) = matched
+        .iter()
+        .find_map(|path| inside(path).map(|root| (path, root)))
+    {
         return Resolved::Refused(format!(
             "the pattern matches `{path}`, which is under the corpus root `{root}`; a path there \
              gets its regime through the kind its placement gives it"
