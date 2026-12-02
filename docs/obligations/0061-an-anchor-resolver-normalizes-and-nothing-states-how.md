@@ -37,7 +37,7 @@ A second reader normalizes a path. The MCP tools `explain`, `related` and `gover
 
 - **An absolute path under the repository root.** The tools accept it and the anchor resolver refuses it. A reader types an absolute path from a shell, but an anchor is written into a portable document.
 - **A path through a symlink that leads out of the repository.** The anchor resolver keeps `link/x` lexically, and the tools refuse it. A tool answers about a file on the host, and that file is not in the repository (#1249).
-- **A backslash.** The anchor resolver reads `\` as a separator, because a path written on Windows names the same file. On POSIX, a typed `\` is a character of a file name, so the tools keep it.
+- **A backslash.** The anchor resolver reads `\` as a separator, because a path written on Windows names the same file. On POSIX, a typed `\` is a character of a file name, so the tools keep it. On Windows, `Path::components` splits a path on `\`, so the POSIX reading has no Windows counterpart yet. The test that holds this table runs on Unix only, and slice 2b of #1601 owes the Windows reading.
 - **Surrounding whitespace.** The anchor resolver trims it as a tolerance for authors. The tools read the path as typed.
 - **The empty path, and `.`.** The anchor resolver refuses both, because an anchor that names nothing is a defect. The tools read both as the repository root.
 

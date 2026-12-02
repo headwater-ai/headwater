@@ -60,7 +60,7 @@ pub fn read(
     manifest: &Mapping,
     name: &str,
 ) -> Result<Assembly, Vec<ResolveError>> {
-    let manifest_name = directory.join(package::MANIFEST).display().to_string();
+    let manifest_name = crate::spelling::slash(&directory.join(package::MANIFEST));
     let assemblies = declared_directory(root, directory, manifest, ASSEMBLIES, &manifest_name)?;
     let assembly_directory = child(&assemblies, name).ok_or_else(|| {
         refusal(
@@ -79,7 +79,7 @@ pub fn read(
         ));
     }
     let at = assembly_directory.join(MANIFEST);
-    let source_name = at.display().to_string();
+    let source_name = crate::spelling::slash(&at);
     let loaded = crate::source::load(&at)?;
     let map = loaded.value.as_map().ok_or_else(|| {
         refusal(
@@ -315,10 +315,7 @@ fn refusal_at(glue: &Source, operation: &Operation, message: &str) -> Vec<Resolv
 }
 
 fn display(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .display()
-        .to_string()
+    crate::spelling::slash(path.strip_prefix(root).unwrap_or(path))
 }
 
 fn declared_directory(
@@ -438,7 +435,7 @@ fn verify_bundles(
     if from.bundles.is_empty() {
         return Ok(());
     }
-    let manifest_name = directory.join(package::MANIFEST).display().to_string();
+    let manifest_name = crate::spelling::slash(&directory.join(package::MANIFEST));
     let bundles = declared_directory(root, directory, manifest, BUNDLES, &manifest_name)?;
     for name in &from.bundles {
         let Some(bundle) = child(&bundles, name) else {
@@ -453,7 +450,7 @@ fn verify_bundles(
                 source,
                 &format!(
                     "`from.bundles` names `{name}`, but {} has no `bundle.yml`",
-                    bundle.display()
+                    crate::spelling::slash(&bundle)
                 ),
             ));
         }

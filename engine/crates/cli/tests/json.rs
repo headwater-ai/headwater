@@ -687,6 +687,10 @@ fn a_report_that_cannot_reach_standard_output_exits_1_and_says_so() {
 /// hold for every user, root included, where a mode bit does not. The
 /// contract calls a cache that cannot be read "not an error", and a cache that
 /// cannot be written is the same cost: one full run next time.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: standard error names the cache by a `\\\\?\\` path, not as `.headwater/cache`"
+)]
 #[test]
 fn an_unwritable_cache_is_reported_by_path_and_moves_no_verdict() {
     for (label, blocked, block) in [

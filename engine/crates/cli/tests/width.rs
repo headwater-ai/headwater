@@ -1257,6 +1257,10 @@ fn the_width_a_caller_asks_for_lays_the_report_out_and_is_held_to_the_band() {
 /// `.claude/hooks/fixtures-live.sh` takes toward an uninstalled harness. The
 /// workspace declares no `libc`, so an in-process `openpty` would cost a
 /// dependency `HW-DR-0033` prices, and `script` is the answer that costs none.
+#[cfg_attr(
+    windows,
+    ignore = "windows posix-shell: `sh -c` gets the binary and the root as Windows paths, and the redirected run exits 1"
+)]
 #[test]
 fn a_report_written_to_a_pipe_a_file_and_a_terminal_is_the_same_bytes() {
     let root = repository();

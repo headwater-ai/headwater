@@ -517,9 +517,14 @@ mod comment_links {
                     continue;
                 }
                 let resolved = normalize(&dir.join(target));
+                // A file is named with `/` on every platform, as a finding
+                // names it (HW-OBL-0275, `separator`).
                 let where_ = format!(
                     "{}:{}",
-                    file.strip_prefix(root).unwrap_or(&file).display(),
+                    file.strip_prefix(root)
+                        .unwrap_or(&file)
+                        .to_string_lossy()
+                        .replace('\\', "/"),
                     link.span.start.line
                 );
                 // The path is resolved before the fragment. They are two

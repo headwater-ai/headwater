@@ -513,6 +513,7 @@ nav:
               - "Four Invariants, mentions and copies that the engine changes of run 20261122-0114 left out": "obligations/0271-four-invariants-mentions-and-copies-that-the-engine-changes-of-run-20261122-0114-left-out.md"
               - "A governed scope pattern whose only matches git ignores passes check and fails taxonomy validate": "obligations/0272-a-governed-scope-pattern-whose-only-matches-git-ignores-passes-check-and-fails-taxonomy-validate.md"
               - "The asserted row requires drafted_by and activity, and the scaffolder knows neither": "obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-scaffolder-knows-neither.md"
+              - "Tests that fail on Windows are ignored by class, and each class names a path defect to fix": "obligations/0275-tests-that-fail-on-windows-are-ignored-by-class-and-each-class-names-a-path-defect-to-fix.md"
           - "Review records":
               - "Review records": "reviews/README.md"
               - "Assessment of the existing core-concepts findings": "reviews/core-concepts-findings-assessment.md"

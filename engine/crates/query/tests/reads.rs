@@ -1470,6 +1470,7 @@ fn a_pointer_to_a_warrant_outside_the_closed_set_reads_no_acceptance() {
 }
 
 /// How the anchor resolver and the path tools read one spelling of a path.
+#[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Reading {
     /// Both refuse it, or both accept it as the same path.
@@ -1488,6 +1489,13 @@ enum Reading {
 /// where they differ is a divergence that the Discharge names. A row whose two
 /// readings differ and that the table marks `Agree` fails, and so does a
 /// `Stated` row whose phrase the Discharge does not carry.
+///
+/// The rows are the POSIX reading: `/etc/passwd` is absolute, a `\` is a
+/// character of a file name, and the link out is a Unix symlink. On Windows
+/// `Path::components` splits on `\` and `/etc/passwd` has no drive, so no row
+/// means there what it means here, and HW-OBL-0061 records that the Windows
+/// reading is not stated yet.
+#[cfg(unix)]
 #[test]
 fn the_anchor_resolver_and_the_path_tools_agree_on_every_spelling_both_accept() {
     let scratch = Scratch(std::env::temp_dir().join(format!(

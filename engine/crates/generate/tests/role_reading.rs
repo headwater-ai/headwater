@@ -919,11 +919,13 @@ fn engine_sources() -> Vec<(String, String)> {
                 Some(at) => source[..at].to_string(),
                 None => source,
             };
+            // The table names each file with `/`, so the walk does too on
+            // Windows (HW-OBL-0275, `separator`).
             let file = path
                 .strip_prefix(&root)
                 .expect("a path under the repository root")
                 .to_string_lossy()
-                .into_owned();
+                .replace('\\', "/");
             out.push((file, source));
         }
     }

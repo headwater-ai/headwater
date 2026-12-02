@@ -128,6 +128,10 @@ const SHELLS: [&str; 4] = ["bash", "zsh", "fish", "powershell"];
 /// with "no completion specification" for a name nothing registered — which is
 /// what it does on a tree without this verb, and what it did on `9c9244e`
 /// before this branch.
+#[cfg_attr(
+    windows,
+    ignore = "windows posix-shell: bash sources the script by a Windows path, and reads its backslashes as escapes"
+)]
 #[test]
 fn the_command_line_the_clause_states_loads_a_completion_into_a_bash() {
     let script = scratch().join("f");

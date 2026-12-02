@@ -150,11 +150,13 @@ fn the_corpus_parses_except_where_this_records_otherwise() {
 
     for path in markdown_under(&docs) {
         let source = std::fs::read_to_string(&path).expect("cannot read a document");
+        // The recorded exceptions name each document with `/`, so the walk
+        // does too on Windows (HW-OBL-0275, `separator`).
         let shown = path
             .strip_prefix(&root)
             .unwrap_or(&path)
-            .display()
-            .to_string();
+            .to_string_lossy()
+            .replace('\\', "/");
         match parse(&source) {
             Ok(doc) => {
                 parsed += 1;

@@ -1593,6 +1593,10 @@ fn below_the_top_of_the_repository_the_git_step_writes_each_store_line_it_owes()
 /// store as it is spelled. Spell it unquoted, and a space ends the pattern, a
 /// `[1]` matches `1`, and the probe matches nothing: the step fails closed and
 /// exits 1 on every run in such a tree.
+#[cfg_attr(
+    windows,
+    ignore = "windows file-name: Windows refuses a character of the special directory name"
+)]
 #[test]
 fn below_a_directory_with_a_special_name_the_git_step_probes_the_store_as_spelled() {
     let names = [
@@ -1664,6 +1668,10 @@ fn below_a_directory_with_a_special_name_the_git_step_probes_the_store_as_spelle
 /// exist is a probe with no answer. Fall back to the root file in silence
 /// there, and the union lines appear and the exit is 0. Count an unanswered
 /// store as declared, and the second run says `.gitattributes` declares it.
+#[cfg_attr(
+    windows,
+    ignore = "windows posix-shell: the planted probe is a shell script, which Windows does not run as a program"
+)]
 #[test]
 fn a_probe_with_no_answer_exits_1_writes_no_store_line_and_says_so_again() {
     let tree = Tree::adopted("no-answer");

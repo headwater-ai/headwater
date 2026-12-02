@@ -993,7 +993,7 @@ pub fn manifest_at(directory: &Path) -> Result<Mapping, Vec<ResolveError>> {
     let loaded = crate::source::load(&manifest)?;
     loaded.value.as_map().cloned().ok_or_else(|| {
         refusal(
-            &manifest.display().to_string(),
+            &crate::spelling::slash(&manifest),
             "the manifest is not a mapping",
         )
     })
@@ -1395,7 +1395,7 @@ impl Scratch {
         ));
         std::fs::create_dir_all(&at).map_err(|error| {
             refusal(
-                &at.display().to_string(),
+                &crate::spelling::slash(&at),
                 &format!("cannot make the directory a check publishes into: {error}"),
             )
         })?;
@@ -1429,7 +1429,7 @@ pub fn check_vendored(
     gate: Gate<'_>,
 ) -> Result<Checked, Vec<ResolveError>> {
     let manifest = manifest_at(directory)?;
-    let source_manifest = directory.join(MANIFEST).display().to_string();
+    let source_manifest = crate::spelling::slash(&directory.join(MANIFEST));
     let Some(name) = text(&manifest, "package") else {
         return Err(refusal(
             &source_manifest,
@@ -2043,7 +2043,7 @@ fn stage_flattened(
     let mode = std::fs::metadata(directory.join(MANIFEST))
         .map_err(|error| {
             refusal(
-                &directory.join(MANIFEST).display().to_string(),
+                &crate::spelling::slash(&directory.join(MANIFEST)),
                 &format!("cannot read it for its file mode: {error}"),
             )
         })?
@@ -4841,11 +4841,7 @@ pub(crate) fn display(root: &Path, path: &Path) -> String {
         }
     }
     let flattened: PathBuf = parts.iter().collect();
-    flattened
-        .strip_prefix(root)
-        .unwrap_or(&flattened)
-        .display()
-        .to_string()
+    crate::spelling::slash(flattened.strip_prefix(root).unwrap_or(&flattened))
 }
 
 fn text(map: &Mapping, key: &str) -> Option<String> {

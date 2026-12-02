@@ -31,7 +31,7 @@ Four workflows under `.github/workflows/` take part in a release. A pushed tag s
 
 | workflow | what starts it | what it does |
 |---|---|---|
-| `.github/workflows/release.yml` | `v*` | Builds five archives and a Debian package, runs five smoke jobs on hosts that did not build them, and creates the GitHub release. Four smoke jobs run an archive with `--version` and with `headwater check` over a fixture corpus, and the fifth installs the package through APT. With the `APT_SIGNING_KEY` secret set, it also signs the APT metadata. |
+| `.github/workflows/release.yml` | `v*` | Builds six archives and a Debian package, runs six smoke jobs on hosts that did not build them, and creates the GitHub release. Five smoke jobs run an archive with `--version` and with `headwater check` over a fixture corpus, and the sixth installs the package through APT. With the `APT_SIGNING_KEY` secret set, it also signs the APT metadata. |
 | `.github/workflows/publish-crates.yml` | `v*` | Publishes every workspace crate to crates.io, leaves first, in the order that its `order` variable states. |
 | `.github/workflows/release-taxonomy.yml` | `taxonomy/headwater-standard/v*` | Publishes `taxonomy-source/headwater-standard` at the tagged commit and attaches the zip to the release. |
 | `.github/workflows/yank-crates.yml` | `workflow_dispatch` | Yanks the crate versions that a person names. No push and no tag starts it. |
@@ -75,7 +75,7 @@ Before an engine release, make sure that these conditions are true:
 
     Group 13 of `tools/repo/readme-fixtures.sh` reads the tutorial and its rendered page. Each engine tag in them must be the tag that `README.md` downloads and checks out. The "This installs version" line must name that version. Group 13 also requires that the tag in `README.md` is the newest release tag in the clone, or the tag before it. So CI stays green between the tag push of step 7 and this step. A release that skips this step fails when somebody pushes the next tag.
 
-The asset names follow the pattern `headwater-<tag>-<target>.tar.gz`, and each archive has a `.sha256` file beside it. The matrix in `release.yml` is the list of targets. Group 7 of `tools/repo/readme-fixtures.sh` holds that list against `README.md`, so this page does not copy it.
+The asset names follow the pattern `headwater-<tag>-<target>.tar.gz`. The Windows asset is `headwater-<tag>-<target>.zip`, because a Windows user can open a zip with no added tool. Each archive has a `.sha256` file beside it. The matrix in `release.yml` is the list of targets. Group 7 of `tools/repo/readme-fixtures.sh` holds that list against `README.md`, so this page does not copy it.
 
 The release also carries the Debian package `headwater_<version>_amd64.deb`, where a pre-release hyphen in the version becomes `~`. When the `APT_SIGNING_KEY` secret is set, the release also carries `Packages`, `Release`, `InRelease` and `Release.gpg`. After the `publish` job creates the release, the last job of `release.yml` deploys the site from `main`. That deploy copies these files into `https://headwater.tools/apt/`, so no other push to `main` is necessary. The deploy of the merge in step 5 runs before the release exists, so it serves the release before this one. When the secret is not set, the `publish` job prints a warning that names it. [HW-DR-0094](../../decisions/0094-the-apt-repository-is-served-from-headwater-tools-and-signed-by-a-subkey-the-owner-s-offline-key-certifies.md) is the decision, and [Rotate or revoke the APT signing subkey](rotate-or-revoke-the-apt-signing-subkey.md) is the procedure for the key.
 
@@ -103,7 +103,7 @@ The workflows do not depend on each other, and a taxonomy release needs no engin
 
 ## How to know it worked
 
-- `gh release view v<version> --json url,assets` lists five archives and five `.sha256` files, one pair for each row of the matrix in `release.yml`. It also lists `headwater_<version>_amd64.deb`, and, when the `APT_SIGNING_KEY` secret is set, `Packages`, `Release`, `InRelease` and `Release.gpg`.
+- `gh release view v<version> --json url,assets` lists six archives and six `.sha256` files, one pair for each row of the matrix in `release.yml`. It also lists `headwater_<version>_amd64.deb`, and, when the `APT_SIGNING_KEY` secret is set, `Packages`, `Release`, `InRelease` and `Release.gpg`.
 - For each crate in the `order` variable of `publish-crates.yml`, `https://crates.io/api/v1/crates/<name>` reports the new version as `max_version`. The crates.io API refuses a request that has no `User-Agent` header, so send one.
 - When the `APT_SIGNING_KEY` secret is set, `https://headwater.tools/apt/dists/stable/main/binary-amd64/Packages` has the line `Version: <version>`, with `~` for a pre-release hyphen. The `Release` file beside it does not state a package version, but its `Date` is the time of the `publish` job. The `deploy-site` job of `release.yml` puts these files on the site after the release exists. If that job failed, run it again from the run page of `release.yml`.
 - `site/changelog/index.html` has an entry for the new version.

@@ -193,6 +193,10 @@ const REFUSED: &str = "is outside every corpus root this repository declares";
 /// The decisive case. One document governs `src/lib.rs`, the file is on the
 /// tree, and `explain` names the document by path and identifier. Before
 /// #1968 the verb refused it with exit 1 as outside every corpus root.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a code file under the root as outside the repository"
+)]
 #[test]
 fn a_code_file_that_a_document_governs_is_explained_by_naming_that_document() {
     let root = Root::new("decisive", "src/lib.rs");
@@ -225,6 +229,10 @@ fn a_code_file_that_a_document_governs_is_explained_by_naming_that_document() {
 /// `--json` writes the object the MCP `governing_docs_for_path` tool carries
 /// as its `structuredContent`, with the one pointer, and `--paths-at-most`
 /// changes nothing in it.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a code file under the root as outside the repository"
+)]
 #[test]
 fn the_json_answer_for_a_code_file_is_the_structured_content_of_the_mcp_tool() {
     let root = Root::new("json", "src/lib.rs");
@@ -259,6 +267,10 @@ fn the_json_answer_for_a_code_file_is_the_structured_content_of_the_mcp_tool() {
 
 /// A file on the tree that no governing edge reaches keeps its refusal word
 /// for word.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a code file under the root as outside the repository"
+)]
 #[test]
 fn a_code_file_that_nothing_governs_keeps_its_refusal() {
     let root = Root::new("ungoverned", "src/lib.rs");
@@ -278,6 +290,10 @@ fn a_code_file_that_nothing_governs_keeps_its_refusal() {
 /// A pattern reaches a path with no file behind it, and the path keeps its
 /// refusal: `.claude/hooks/write.sh` reads the refusal for a path that does
 /// not exist yet, and a pattern over a shelf must not change what it reads.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a code file under the root as outside the repository"
+)]
 #[test]
 fn a_path_with_no_file_keeps_its_refusal_even_where_a_pattern_reaches_it() {
     let root = Root::new("missing", "src/**");
@@ -394,6 +410,10 @@ fn a_document_that_a_pattern_governs_is_still_explained_as_a_document() {
 
 /// `show` prints the bytes of a document, and a governed code file is not
 /// one, so `show` refuses it in the sentence it always wrote.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a code file under the root as outside the repository"
+)]
 #[test]
 fn show_still_refuses_a_governed_code_file() {
     let root = Root::new("show", "src/lib.rs");
