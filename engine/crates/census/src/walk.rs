@@ -688,6 +688,26 @@ mod tests {
         assert!(canonical(&at.join("missing")).is_err());
     }
 
+    /// #1601: on Windows a directory whose name ends in a dot can be reached
+    /// only by the verbatim spelling, because the plain one drops the dot.
+    /// So `canonical` keeps the `\\?\` prefix on it, and gives no path that
+    /// names a different file.
+    #[cfg(windows)]
+    #[test]
+    fn canonical_keeps_the_verbatim_prefix_where_the_plain_spelling_names_another_file() {
+        let at = Scratch(
+            std::env::temp_dir().join(format!("headwater-census-dot-{}", std::process::id())),
+        );
+        std::fs::create_dir_all(&at.0).expect("the scratch directory is made");
+        let verbatim = at.canonicalize().expect("it is canonical").join("dot.");
+        std::fs::create_dir(&verbatim).expect("the verbatim spelling makes `dot.`");
+        let answer = canonical(&verbatim);
+        let _ = std::fs::remove_dir(&verbatim);
+        let answer = answer.expect("`dot.` is canonical");
+        assert!(answer.to_string_lossy().starts_with(r"\\?\"), "{answer:?}");
+        assert!(answer.to_string_lossy().ends_with("dot."), "{answer:?}");
+    }
+
     /// #1601: on Windows a root spelled as `std::env::temp_dir()` spells it,
     /// which can be a short name such as `RUNNER~1` and has no `\\?\` prefix,
     /// reads a path under it as inside, and so do the canonical spelling and
