@@ -327,7 +327,7 @@ fn escapes(root: &Path, corpus_roots: &[impl AsRef<str>], relative: &str) -> boo
     let Ok(start) = std::path::absolute(root.join(relative)) else {
         return false;
     };
-    let Some(resolved) = physical(&start) else {
+    let Some(resolved) = physical(&start).map(|resolved| settled(&resolved)) else {
         return true;
     };
     let inside = resolved.starts_with(&canonical_root)
@@ -335,6 +335,27 @@ fn escapes(root: &Path, corpus_roots: &[impl AsRef<str>], relative: &str) -> boo
             .as_ref()
             .is_some_and(|corpus| resolved.starts_with(corpus));
     !inside
+}
+
+/// `path` with the longest leading part that exists made canonical and the
+/// rest joined back on by name, or `path` itself where no part of it exists.
+///
+/// [`physical`] follows every symlink but keeps each name as the path spelled
+/// it, and on Windows a name can differ from the canonical one with no link
+/// between them. `C:\Users\RUNNER~1` and `\\?\C:\Users\runneradmin` are one
+/// directory: the first is the short name that `std::env::temp_dir()` returns
+/// on a runner, and the second is what `canonicalize` returns for it. The
+/// verbatim `\\?\` prefix makes every non-canonical root differ as well, so
+/// before this a path under a root such as `.` was outside the repository on
+/// Windows (#1601). The part [`physical`] resolved has no link left in it, so
+/// on a host where a name has one spelling this changes nothing.
+fn settled(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|at| {
+            let canonical = at.canonicalize().ok()?;
+            Some(canonical.join(path.strip_prefix(at).ok()?))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 /// `path` made canonical, without the verbatim `\\?\` prefix that
