@@ -94,7 +94,7 @@ The verb takes no option of its own. `--format` and `--json` are not options of 
 
 **0** means that the run found no finding.
 
-**1** means one of two things. At least one finding is on standard output, or the verb refused and one sentence on standard error says why. The verb refuses in four cases. The `<site-dir>` argument is absent, the directory is not there, the directory holds no `.html` file, or the taxonomy declares no `site_nav` projection. A corpus that does not resolve is refused as it is for every verb that reads a corpus.
+**1** means one of two things. At least one finding is on standard output, or the verb refused and one sentence on standard error says why. The verb refuses in five cases. The `<site-dir>` argument is absent, the directory is not there, or the directory holds no `.html` file. The taxonomy declares no `site_nav` projection, or the declaration lists more than one corpus root. The site generators do not read several roots yet ([HW-DR-0125](../decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md)). A corpus that does not resolve is refused as it is for every verb that reads a corpus.
 
 ## Environment
 
