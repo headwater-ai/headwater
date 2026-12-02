@@ -390,7 +390,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 ## 122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look
 
-[HW-DR-0122](../decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md) — `comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. A later rule proposes the edge for a citation inside the declared `test_site` scope. (asserted, and no human has accepted it)
+[HW-DR-0122](../decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md) — `comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. The rule `relation.citation.undeclared` proposes the edge for a citation inside the declared `test_site` scope. (asserted, and no human has accepted it)
 
 ## 104 — An agent writes governs, traces_to and cited_in through the verb, and the review of its pull request is the acceptance
 

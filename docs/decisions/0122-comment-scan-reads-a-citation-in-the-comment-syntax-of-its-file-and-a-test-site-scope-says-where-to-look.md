@@ -2,7 +2,7 @@
 id: HW-DR-0122
 status: current
 status_since: 2026-12-01
-summary: "`comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. A later rule proposes the edge for a citation inside the declared `test_site` scope."
+summary: "`comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. The rule `relation.citation.undeclared` proposes the edge for a citation inside the declared `test_site` scope."
 last_verified: 2026-12-01
 title: "122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look"
 provenance:
