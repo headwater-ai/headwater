@@ -262,6 +262,8 @@ docs/decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-cla
   typed: decision
 docs/decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md
   typed: decision
+docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
