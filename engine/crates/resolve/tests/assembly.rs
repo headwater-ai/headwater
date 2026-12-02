@@ -209,10 +209,6 @@ fn equivalence_refuses_a_flattened_taxonomy_with_a_changed_declaration() {
     assert!(!flatten::equivalent(&resolution, &flattened, &recipe));
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: the source names carry `\\`, so `ends_with(\"bundles/alpha/bundle.yml\")` fails"
-)]
 #[test]
 fn an_assembly_resolves_the_base_bundles_then_its_glue_relation() {
     let scratch = Scratch::new("resolve");
@@ -266,7 +262,10 @@ fn every_source_name_is_root_relative_and_slash_separated() {
     let resolved = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
         .expect("the assembly resolves");
     for name in &resolved.sources {
-        assert!(!name.contains('\\'), "a resolved source is named with `\\`: {name}");
+        assert!(
+            !name.contains('\\'),
+            "a resolved source is named with `\\`: {name}"
+        );
     }
     assert_eq!(
         resolved.sources[3],

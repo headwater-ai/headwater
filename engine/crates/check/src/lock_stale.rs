@@ -415,10 +415,6 @@ mod tests {
     /// This repository's own selection, reversed, read against its committed
     /// lock: the order of `bundles:` is not part of a lock's identity (owner
     /// ruling of 2026-09-30 on #1432), so no order of the list is a stale lock.
-    #[cfg_attr(
-        windows,
-        ignore = "windows separator: the lock's source names carry `\\`, so a reordered selection reads as a stale lock"
-    )]
     #[test]
     fn a_reordered_selection_is_not_a_stale_lock() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))

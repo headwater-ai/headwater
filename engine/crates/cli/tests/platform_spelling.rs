@@ -160,10 +160,6 @@ fn a_crlf_copy_of_a_document_gets_the_findings_of_its_lf_copy() {
 /// `/`: no `\`, no `\\?\` prefix, no drive, no leading `/`, and no `.` or `..`
 /// component. On Linux this holds the joins that write `/` themselves; on
 /// Windows it also names a path the engine spelled with `Path::display()`.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: the read set names the 5 taxonomy sources with `\\`"
-)]
 #[test]
 fn every_path_in_the_json_report_is_root_relative_and_slash_separated() {
     let root = Root::new("platform-spelling-separator");

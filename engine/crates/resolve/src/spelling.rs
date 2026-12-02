@@ -49,7 +49,10 @@ mod tests {
         path.push("alpha");
         path.push("bundle.yml");
         let name = slash(&path);
-        assert_eq!(name, ".headwater/packages/acme-fixture/bundles/alpha/bundle.yml");
+        assert_eq!(
+            name,
+            ".headwater/packages/acme-fixture/bundles/alpha/bundle.yml"
+        );
         assert!(!name.contains('\\'), "{name}");
     }
 

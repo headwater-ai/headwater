@@ -614,10 +614,6 @@ fn the_remediation_of_pin_current_names_every_step_of_the_route_in_order() {
 /// over this same root. The moved-source sentence is reached from a root that
 /// resolves, and `engine/crates/cli/tests/conformance_lock.rs` is where a root
 /// that resolves is built and perturbed.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: the lock resolved on Windows names its sources with `\\`, so the committed lock reads as stale"
-)]
 #[test]
 fn a_root_that_does_not_resolve_is_a_gap_and_not_a_met() {
     let root = scratch("lock-unresolvable");

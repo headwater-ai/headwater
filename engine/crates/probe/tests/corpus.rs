@@ -372,10 +372,6 @@ fn is_path(span: &str) -> bool {
 /// `not_opened` is left out of that last clause on purpose: its target is the
 /// document a session answers from, and its `examines` entry is the document
 /// it must not open. `answered` and `patched` name no `examines` entry.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: a probe's target outside `docs/` resolves to no id, though it equals an `examines` entry"
-)]
 #[test]
 fn every_probe_on_the_shelf_states_one_task_one_target_and_one_key() {
     let root = repository_root();
@@ -503,10 +499,6 @@ fn shape_finding(path: &str, source: &str) -> Option<String> {
 /// Each clause of the shape refuses the probe that misses it, and a probe
 /// that meets every clause passes. The shelf case above cannot show this,
 /// because a conforming shelf passes it whether or not a clause is checked.
-#[cfg_attr(
-    windows,
-    ignore = "windows separator: a probe's target outside `docs/` resolves to no id, though it equals an `examines` entry"
-)]
 #[test]
 fn the_shape_refuses_each_way_a_probe_can_miss_it() {
     const RULING: &str = "../decisions/0049-a-corpus-wide-fold-is-derived-and-never-stored.md";
