@@ -259,6 +259,8 @@ fn an_identifier_held_under_two_roots_is_claimed_twice() {
         "the pair names the document under each root\n{}",
         ran.out
     );
+    // Predicted before the run: one finding for each claimant, so two.
+    assert_eq!(found.len(), 2, "one finding per claimant\n{}", ran.out);
 
     // The census counts a file added under the second root, and does not count
     // a file added to the code directory between the two roots.
@@ -377,6 +379,27 @@ fn generate_names_every_root_and_the_navigation_refuses_several() {
         ran.out,
         ran.err
     );
+    // The descriptor is derived from the declaration: once written it holds,
+    // and when the declaration names one root again it is stale.
+    let check = root.run(&["generate", "--check"]);
+    assert_eq!(check.code, Some(0), "the descriptor holds: {check:?}");
+    let declaration = root.at.join(".headwater/taxonomy.yml");
+    let text = std::fs::read_to_string(&declaration).expect("the declaration reads");
+    std::fs::write(&declaration, text.replacen(TWO_ROOTS, ONE_ROOT, 1)).expect("it writes");
+    root.resolve();
+    let stale = root.run(&["generate", "--check"]);
+    assert_eq!(
+        stale.code,
+        Some(1),
+        "one root makes the descriptor stale: {stale:?}"
+    );
+    assert!(
+        stale.out.contains(".headwater/corpus.json")
+            || stale.err.contains(".headwater/corpus.json"),
+        "the stale file is named: {stale:?}"
+    );
+    std::fs::write(&declaration, text).expect("it writes");
+    root.resolve();
     let held = root.run(&["site", root.at.join("site").to_str().expect("a UTF-8 path")]);
     assert_eq!(held.code, Some(1), "{held:?}");
     assert!(
