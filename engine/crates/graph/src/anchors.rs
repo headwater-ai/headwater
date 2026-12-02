@@ -386,6 +386,20 @@ pub trait Resolver {
         let _ = normalized;
         None
     }
+
+    /// Each minted identifier that each of `files` cites, as one
+    /// `(identifier, file)` pair, for a resolver that reads a citation from
+    /// inside a file. The default is empty, because no other resolver reads
+    /// one.
+    ///
+    /// [`crate::Graph::build`] asks this of the files a citation scope walks
+    /// ([HW-DR-0122](../../../../docs/decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md)),
+    /// and `relation.citation.undeclared` reports each pair that no edge
+    /// asserts.
+    fn citations(&self, files: &[String]) -> Vec<(String, String)> {
+        let _ = files;
+        Vec::new()
+    }
 }
 
 /// Every resolver a run has, by name.
@@ -926,6 +940,28 @@ impl Resolver for CommentScan {
             Err(why) => Binding::Unresolved(why),
         }
     }
+
+    /// Every minted identifier with this resolver's prefix that a comment of
+    /// each file cites, read as [`Resolver::resolve_for`] reads it: the same
+    /// file-type refusal, the same comment syntax and the same tokens. A file
+    /// that does not read as text cites nothing, and an identifier the claim
+    /// store does not hold is left out.
+    fn citations(&self, files: &[String]) -> Vec<(String, String)> {
+        let mut out = std::collections::BTreeSet::new();
+        for file in files {
+            let Ok((normalized, source)) = self.read(file) else {
+                continue;
+            };
+            let syntax = Syntax::of(&normalized, source.lines().next().unwrap_or(""));
+            let text = crate::comments::comment_text(syntax, &source);
+            for candidate in Self::candidates(&text, &self.prefix) {
+                if self.minted.contains(candidate) {
+                    out.insert((candidate.to_string(), normalized.clone()));
+                }
+            }
+        }
+        out.into_iter().collect()
+    }
 }
 
 impl CommentScan {
@@ -934,6 +970,26 @@ impl CommentScan {
     /// citation. One function, so the verb's question and the check's answer
     /// cannot drift apart (#1560).
     fn opened(&self, raw: &str, asserter: &str) -> Result<(String, String), String> {
+        let (normalized, source) = self.read(raw)?;
+
+        // An asserter outside the declared prefix can never be cited, because
+        // `candidates` returns only tokens that open with it. So the refusal
+        // names the identifier and the prefix, and never a citation to add.
+        if !asserter.starts_with(self.prefix.as_str()) {
+            return Err(format!(
+                "`{asserter}`, the document that asserts this edge, does not start `{}`, so no \
+                 comment in `{normalized}` can cite it",
+                self.prefix
+            ));
+        }
+        Ok((normalized, source))
+    }
+
+    /// The file at `raw`, normalized and read as text, with the refusal of a
+    /// file that is missing, unreadable, or not a regular file.
+    /// [`CommentScan::opened`] and [`Resolver::citations`] both read through
+    /// it, so a scan of a scope opens no file an edge would not.
+    fn read(&self, raw: &str) -> Result<(String, String), String> {
         let normalized = normalize(raw)?;
 
         // Only a regular file is opened, and `metadata` follows a link, so a
@@ -951,17 +1007,6 @@ impl CommentScan {
         let Ok(source) = std::fs::read_to_string(path) else {
             return Err(format!("no `{normalized}` in the source tree"));
         };
-
-        // An asserter outside the declared prefix can never be cited, because
-        // `candidates` returns only tokens that open with it. So the refusal
-        // names the identifier and the prefix, and never a citation to add.
-        if !asserter.starts_with(self.prefix.as_str()) {
-            return Err(format!(
-                "`{asserter}`, the document that asserts this edge, does not start `{}`, so no \
-                 comment in `{normalized}` can cite it",
-                self.prefix
-            ));
-        }
         Ok((normalized, source))
     }
 }
