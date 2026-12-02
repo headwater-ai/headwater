@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The engine release: a `v*` tag, or a hand run with a `tag` input, builds
-# five archives (glibc Linux, static musl Linux on x86_64 and on ARM, macOS on
-# Apple silicon and on Intel) and a Debian package from the x86_64 musl
+# six archives (glibc Linux, static musl Linux on x86_64 and on ARM, macOS on
+# Apple silicon and on Intel, and a Windows zip built on `windows-2025` with
+# the C runtime linked statically) and a Debian package from the x86_64 musl
 # archive, runs every archive but the glibc one on a host that did not build
 # it, with `--version` and a `headwater check` over a fixture corpus of the
 # tag's own tree, installs the package through a signed APT
@@ -66,13 +67,22 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     needs: tag
-    # Five archives, one per row, each name written in full (HW-PD-0012).
+    # Six archives, one per row, each name written in full (HW-PD-0012).
     # Each runner image is written here and sets the floor of its archive
     # (HW-DR-0091): the gnu row needs glibc 2.39 or later because
     # `ubuntu-24.04` built it. The `headwater-check` action downloads the gnu
     # archive by that name, so it stays. #975 and HW-DR-0077 are why the musl
-    # and darwin rows exist, and #1601 is why ARM Linux and Intel macOS do.
-    # Each row builds on its own architecture, so no row cross-compiles.
+    # and darwin rows exist, and #1601 is why ARM Linux, Intel macOS and
+    # Windows do. Each row builds on its own architecture, so no row
+    # cross-compiles.
+    #
+    # The Windows row differs in three ways, each a field only it sets. Its
+    # binary is `headwater.exe`. Its archive is a zip, because a Windows
+    # reader has no `tar -xzf` in PowerShell and does have `Expand-Archive`.
+    # Its `rustflags` link the C runtime statically: without that the binary
+    # imports `VCRUNTIME140.dll`, which the hosted image has and a stranger's
+    # machine may not, so every smoke run would pass and the download would
+    # fail at start. That is the Windows counterpart of the musl rows.
     strategy:
       fail-fast: true
       matrix:
@@ -97,7 +107,21 @@ jobs:
             runner: macos-15-intel
             archive: headwater-${TAG}-x86_64-apple-darwin.tar.gz
             checksum: headwater-${TAG}-x86_64-apple-darwin.tar.gz.sha256
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+            archive: headwater-${TAG}-x86_64-pc-windows-msvc.zip
+            checksum: headwater-${TAG}-x86_64-pc-windows-msvc.zip.sha256
+            binary: headwater.exe
+            rustflags: -C target-feature=+crt-static
     runs-on: ${{ matrix.runner }}
+    # A Windows runner runs a `run:` block in PowerShell by default, and every
+    # step below is bash. Git for Windows supplies bash on the hosted image.
+    # GitHub runs a named `bash` as `bash -eo pipefail {0}`, so the other rows
+    # gain `pipefail` too; no step here reads a pipe whose status it means to
+    # ignore.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,8 +142,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
       - name: Build the engine
-        # `--locked`: HW-DR-0091.
-        run: cargo build --release -p headwater-cli --locked --target ${{ matrix.target }}
+        # `--locked`: HW-DR-0091. `RUSTFLAGS` is exported only on a row that
+        # sets `rustflags`, because an empty one still overrides any
+        # `rustflags` a cargo config sets.
+        env:
+          ROW_RUSTFLAGS: ${{ matrix.rustflags }}
+        run: |
+          if [ -n "$ROW_RUSTFLAGS" ]; then
+              export RUSTFLAGS="$ROW_RUSTFLAGS"
+          fi
+          cargo build --release -p headwater-cli --locked --target ${{ matrix.target }}
         working-directory: engine
       - name: The binary prints the version the tag names
         # The version guard, and the guard on it: HW-PD-0010. Each row runs its
@@ -128,7 +160,7 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag }}
         run: |
           set -eo pipefail
-          printed=$(./engine/target/${{ matrix.target }}/release/headwater --version | awk '{print $NF}')
+          printed=$(./engine/target/${{ matrix.target }}/release/${{ matrix.binary || 'headwater' }} --version | awk '{print $NF}')
           if [ -z "$printed" ]; then
               echo "::error::the binary printed no version, so this step would pass for any tag" && exit 1
           fi
@@ -142,17 +174,36 @@ jobs:
         # `shasum -a 256` rather than `sha256sum`, because macOS carries only
         # the first. It writes the same line, and `sha256sum -c` reads it.
         # `COPYFILE_DISABLE` keeps macOS `tar` from adding `._` resource files.
+        #
+        # The zip row: the `tar` of Git Bash is GNU tar, which writes no zip,
+        # and Git Bash has no `zip`. `C:\Windows\System32\tar.exe` is bsdtar,
+        # and `-a` picks the format from the `.zip` suffix. It is a native
+        # program, so it gets a stage relative to the workspace rather than a
+        # `/tmp` path it cannot read. Git Bash carries `sha256sum`.
         env:
           TAG: ${{ needs.tag.outputs.tag }}
           COPYFILE_DISABLE: 1
         run: |
           asset="${{ matrix.archive }}"
           checksum="${{ matrix.checksum }}"
-          stage=$(mktemp -d)
-          cp engine/target/${{ matrix.target }}/release/headwater "$stage/headwater"
-          cp LICENSE "$stage/LICENSE"
-          tar -czf "$asset" -C "$stage" headwater LICENSE
-          shasum -a 256 "$asset" >"$checksum"
+          binary="${{ matrix.binary || 'headwater' }}"
+          case "$asset" in
+              *.zip)
+                  stage=stage
+                  mkdir "$stage"
+                  cp "engine/target/${{ matrix.target }}/release/$binary" "$stage/$binary"
+                  cp LICENSE "$stage/LICENSE"
+                  /c/Windows/System32/tar.exe -a -cf "$asset" -C "$stage" "$binary" LICENSE
+                  sha256sum "$asset" >"$checksum"
+                  ;;
+              *)
+                  stage=$(mktemp -d)
+                  cp "engine/target/${{ matrix.target }}/release/$binary" "$stage/headwater"
+                  cp LICENSE "$stage/LICENSE"
+                  tar -czf "$asset" -C "$stage" headwater LICENSE
+                  shasum -a 256 "$asset" >"$checksum"
+                  ;;
+          esac
           cat "$checksum"
           mkdir dist
           mv "$asset" "$checksum" dist/
@@ -185,7 +236,14 @@ jobs:
           if [ -z "$declared" ]; then
               echo "::error::the overlay at ${{ github.sha }} declares no surface.archive, so this step would pass any archive" && exit 1
           fi
-          held=$(tar -tzf "dist/${{ matrix.archive }}" | sed 's|^\./||' | grep -v '^$' | sort)
+          # The zip is listed by bsdtar, and its `headwater.exe` is read as the
+          # declared `headwater`: the overlay names the program and not the
+          # file name Windows needs, and an `.exe` member in the list would
+          # fail every tarball, which is compared in both directions too.
+          case "${{ matrix.archive }}" in
+              *.zip) held=$(/c/Windows/System32/tar.exe -tf "dist/${{ matrix.archive }}" | tr -d '\r' | sed -e 's|^\./||' -e 's|^headwater\.exe$|headwater|' | grep -v '^$' | sort) ;;
+              *) held=$(tar -tzf "dist/${{ matrix.archive }}" | sed 's|^\./||' | grep -v '^$' | sort) ;;
+          esac
           extra=$(comm -13 <(printf '%s\n' "$declared") <(printf '%s\n' "$held"))
           missing=$(comm -23 <(printf '%s\n' "$declared") <(printf '%s\n' "$held"))
           if [ -n "$extra" ] || [ -n "$missing" ]; then
@@ -416,6 +474,74 @@ jobs:
         run: |
           set -eo pipefail
           env -i PATH=/usr/bin:/bin ./headwater check --root corpus/engine/crates/cli/fixtures/printed/trees/base
+
+  smoke-windows:
+    name: The Windows zip runs on a host that did not build it
+    needs: [tag, build]
+    # What `smoke-macos` does for the macOS archive, on a second
+    # `windows-2025` host. The hosted image carries a Rust toolchain and the
+    # Visual C++ runtime, so the binary runs with `PATH` cut to the Windows
+    # system directories, and the job refuses a binary that imports a C
+    # runtime DLL: the image would supply it and a stranger's machine may not.
+    # Every step is bash, from Git for Windows. Publishing waits on this job.
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out text as committed
+        # Git for Windows defaults to `core.autocrlf=true`, which would write
+        # the fixture corpus below with CRLF line ends. `taxonomy.lock.stale`
+        # hashes the raw bytes of each vendored source, so every one would
+        # read as moved. A Windows reader whose clone converts line ends meets
+        # the same thing, and this job is about the archive, not that clone.
+        run: git config --global core.autocrlf false
+      - uses: actions/download-artifact@v4
+        with:
+          name: x86_64-pc-windows-msvc
+      - name: Unpack, verify and run the archive
+        # `llvm-objdump` is on the image's `PATH`, and its `DLL Name` lines
+        # are the imports. A listing with no `KERNEL32.dll` is an empty
+        # reading, and the step refuses it rather than passing.
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          set -eo pipefail
+          asset="headwater-${TAG}-x86_64-pc-windows-msvc.zip"
+          checksum="headwater-${TAG}-x86_64-pc-windows-msvc.zip.sha256"
+          sha256sum -c "$checksum"
+          /c/Windows/System32/tar.exe -xf "$asset"
+          llvm-objdump -p ./headwater.exe >imports.txt
+          dlls=$(grep 'DLL Name:' imports.txt | awk '{print $NF}')
+          echo "$dlls"
+          if ! printf '%s\n' "$dlls" | grep -qix 'kernel32.dll'; then
+              echo "::error::llvm-objdump listed no KERNEL32.dll import, so this step read nothing" && exit 1
+          fi
+          runtime=$(printf '%s\n' "$dlls" | grep -Ei '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt-)' || true)
+          if [ -n "$runtime" ]; then
+              echo "::error::the binary imports a C runtime DLL that Windows does not ship everywhere: $(echo $runtime)" && exit 1
+          fi
+          printed=$(env PATH=/c/Windows/System32:/c/Windows ./headwater.exe --version | awk '{print $NF}')
+          if [ -z "$printed" ]; then
+              echo "::error::the binary printed no version" && exit 1
+          fi
+          case "${TAG#v}" in
+              "$printed"*) echo "$TAG carries $printed, with no C runtime DLL, on $(uname -s)" ;;
+              *) echo "::error::the tag names ${TAG#v} and the binary prints $printed" && exit 1 ;;
+          esac
+      - name: The fixture corpus of the tag's own tree
+        # The binary and the corpus come from one commit.
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          path: corpus
+          sparse-checkout: engine/crates/cli/fixtures/printed/trees/base
+          sparse-checkout-cone-mode: false
+      - name: The archive reads a corpus on this host
+        # What `smoke-linux` says of this step holds here too.
+        run: |
+          set -eo pipefail
+          env PATH=/c/Windows/System32:/c/Windows ./headwater.exe check --root corpus/engine/crates/cli/fixtures/printed/trees/base
 
   package-deb:
     name: The Debian package, from the static Linux archive
@@ -676,7 +802,7 @@ jobs:
     # Every archive has run on a host that did not build it before this job
     # starts. `publish: false` stops here, and this job alone asks for
     # `contents: write` (HW-PD-0012).
-    needs: [tag, build, smoke-linux, smoke-macos, smoke-linux-arm, smoke-macos-intel, package-deb, smoke-apt]
+    needs: [tag, build, smoke-linux, smoke-macos, smoke-linux-arm, smoke-macos-intel, smoke-windows, package-deb, smoke-apt]
     if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-24.04
     permissions:
@@ -747,7 +873,7 @@ jobs:
       - name: Attach every archive and its checksum to the release
         # Every asset in the one `create` call, and a tag that has a release
         # refuses (HW-PD-0009). `--notes-file` is the step above, and `gh`
-        # puts its text before the generated list (HW-DR-0090). The ten names
+        # puts its text before the generated list (HW-DR-0090). The twelve names
         # and the package are written again in full for
         # `tools/repo/readme-fixtures.sh` (HW-PD-0012). The four APT files go
         # in only when the step above wrote them (HW-DR-0094).
@@ -765,6 +891,8 @@ jobs:
           musl_arm_sum="headwater-${TAG}-aarch64-unknown-linux-musl.tar.gz.sha256"
           darwin_intel="headwater-${TAG}-x86_64-apple-darwin.tar.gz"
           darwin_intel_sum="headwater-${TAG}-x86_64-apple-darwin.tar.gz.sha256"
+          windows="headwater-${TAG}-x86_64-pc-windows-msvc.zip"
+          windows_sum="headwater-${TAG}-x86_64-pc-windows-msvc.zip.sha256"
           version="${TAG#v}"
           version="${version/-/\~}"
           deb="headwater_${version}_amd64.deb"
@@ -775,7 +903,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
               echo "::error::$TAG already has a release, and GitHub will not let this step add assets to it. Delete the release (not the tag) and run this workflow again." && exit 1
           fi
-          gh release create "$TAG" "$gnu" "$gnu_sum" "$musl" "$musl_sum" "$darwin" "$darwin_sum" "$musl_arm" "$musl_arm_sum" "$darwin_intel" "$darwin_intel_sum" "$deb" "${apt[@]}" --title "$TAG" --generate-notes --notes-file release-notes.md
+          gh release create "$TAG" "$gnu" "$gnu_sum" "$musl" "$musl_sum" "$darwin" "$darwin_sum" "$musl_arm" "$musl_arm_sum" "$darwin_intel" "$darwin_intel_sum" "$windows" "$windows_sum" "$deb" "${apt[@]}" --title "$TAG" --generate-notes --notes-file release-notes.md
       - name: What the release now carries
         env:
           GH_TOKEN: ${{ github.token }}
