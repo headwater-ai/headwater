@@ -71,7 +71,7 @@ pub fn findings(graph: &Graph, declarations: &Declarations, shape: &Shape) -> Ve
                         .from
                         .iter()
                         .any(|allowed| shape.descends_from(kind, allowed))
-                        && relation.to.iter().any(|to| *to == citation.anchor_kind)
+                        && relation.to.contains(&citation.anchor_kind)
                 })
                 .map(|relation| relation.name.as_str())
                 .collect();
