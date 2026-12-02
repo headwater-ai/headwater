@@ -258,6 +258,8 @@ docs/decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-f
   typed: decision
 docs/decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md
   typed: decision
+docs/decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md

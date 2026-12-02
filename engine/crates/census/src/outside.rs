@@ -384,21 +384,28 @@ mod tests {
     /// (#2105).
     #[test]
     fn a_path_under_any_root_is_refused_and_names_that_root() {
-        let base = std::env::temp_dir().join(format!(
+        /// Removes the scratch tree when the case ends, failed or not.
+        struct Scratch(std::path::PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let scratch = Scratch(std::env::temp_dir().join(format!(
             "hw-outside-roots-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&base);
+        )));
+        let base = &scratch.0;
+        let _ = std::fs::remove_dir_all(base);
         std::fs::create_dir_all(base.join("svc/docs")).expect("made");
         std::fs::write(base.join("svc/docs/a.md"), "# A\n").expect("written");
         std::fs::write(base.join("README.md"), "# R\n").expect("written");
-        let corpus = Corpus::rooted(&base, &["docs", "svc/docs"]);
+        let corpus = Corpus::rooted(base, &["docs", "svc/docs"]);
         let Resolved::Refused(refused) = resolve(&corpus, "svc/docs/a.md") else {
             panic!("a path under the second root is refused")
         };
         assert!(refused.contains("`svc/docs`"), "{refused}");
         assert!(matches!(resolve(&corpus, "README.md"), Resolved::Paths(_)));
-        let _ = std::fs::remove_dir_all(&base);
     }
 }
