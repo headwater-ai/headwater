@@ -551,3 +551,327 @@ fn explain_classifies_a_path_under_each_root() {
         "{between:?}"
     );
 }
+
+/// The guide an adopter with a monorepo follows, read by the decisive case.
+const GUIDE: &str = "docs/how-to/govern-a-monorepo-as-one-corpus.md";
+
+/// The guide that declares the navigation, whose first overlay block the
+/// decisive case takes as the `site_nav` declaration.
+const PUBLISH: &str = "docs/how-to/publish-your-corpus-as-a-site.md";
+
+/// Every fenced block of `info` in `text`, each without its fences.
+fn blocks(text: &str, info: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut open: Option<Vec<&str>> = None;
+    for line in text.lines() {
+        match open.as_mut() {
+            None if line.trim_end() == format!("```{info}") => open = Some(Vec::new()),
+            None => {}
+            Some(lines) if line.trim_end() == "```" => {
+                found.push(lines.iter().map(|line| format!("{line}\n")).collect());
+                open = None;
+            }
+            Some(lines) => lines.push(line),
+        }
+    }
+    found
+}
+
+/// The first fenced block of `info` in `text` that `matches` admits, or a
+/// panic that names the guide and what it looked for.
+fn block(text: &str, info: &str, what: &str, matches: impl Fn(&str) -> bool) -> String {
+    blocks(text, info)
+        .into_iter()
+        .find(|block| matches(block))
+        .unwrap_or_else(|| panic!("the guide holds a ```{info} block that {what}"))
+}
+
+/// The value after `key` on the first line of `block` that opens with it,
+/// without quotes.
+fn value_of(block: &str, key: &str) -> String {
+    block
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(key))
+        .map(|value| {
+            value
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_string()
+        })
+        .unwrap_or_else(|| panic!("the block names `{key}`\n{block}"))
+}
+
+/// A scratch repository in the shape an adopter has: the shipped package
+/// vendored, then `headwater init`, as `infer_proposal.rs` builds one. It holds
+/// none of this repository's own overlay, so the guide's blocks are the whole
+/// difference between it and a corpus of one root.
+struct Adopter {
+    at: PathBuf,
+}
+
+impl Adopter {
+    fn new(label: &str) -> Adopter {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-cli-corpus-roots-adopter-{}-{label}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(at.join("docs")).expect("the root is made");
+        copy(
+            &repository().join(".headwater/packages/headwater-standard"),
+            &at.join(".headwater/packages/headwater-standard"),
+        );
+        let adopter = Adopter { at };
+        let init = adopter.run(&["init", "--corpus", "docs"]);
+        assert_eq!(init.code, Some(0), "init writes: {init:?}");
+        adopter
+    }
+
+    fn run(&self, arguments: &[&str]) -> Ran {
+        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .args(arguments)
+            .arg("--root")
+            .arg(&self.at)
+            .output()
+            .expect("the binary runs");
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.at.join(path))
+            .unwrap_or_else(|error| panic!("{path} reads: {error}"))
+    }
+
+    /// The one Markdown file `new` wrote under `directory`, as a repository
+    /// path.
+    fn only_under(&self, directory: &str) -> String {
+        let written: Vec<String> = std::fs::read_dir(self.at.join(directory))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter_map(|entry| entry.file_name().into_string().ok())
+                    .filter(|name| name.ends_with(".md") && name != "README.md")
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            written.len(),
+            1,
+            "one document under {directory}: {written:?}"
+        );
+        format!("{directory}/{}", written[0])
+    }
+}
+
+impl Drop for Adopter {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.at);
+    }
+}
+
+/// The relative link from the document at `from` to the one at `to`, both
+/// repository paths.
+fn relative(from: &str, to: &str) -> String {
+    let up = from.matches('/').count();
+    format!("{}{to}", "../".repeat(up))
+}
+
+/// The decisive case of the guide. An adopter copies the guide's declaration
+/// and the guide's overlay block into a corpus that `headwater init` wrote, and
+/// gets a working corpus of two roots: it resolves, `new` places a document on
+/// a shelf of each root, the strict run passes with a link between the roots,
+/// the guide's `--path` pattern reports the second root alone, the navigation
+/// names both documents by their repository paths, and a broken link between
+/// the roots fails the strict run.
+#[test]
+fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
+    let guide = std::fs::read_to_string(repository().join(GUIDE))
+        .unwrap_or_else(|error| panic!("{GUIDE} reads: {error}"));
+    let declaration_block = block(&guide, "yaml", "declares `roots:`", |block| {
+        block.lines().any(|line| line == "  roots:")
+    });
+    let overlay_block = block(&guide, "yaml", "opens `add:`", |block| {
+        block.starts_with("add:\n")
+    });
+    let check_line = block(&guide, "sh", "runs `check --path`", |block| {
+        block.contains("--path")
+    });
+    let pattern = check_line
+        .split_whitespace()
+        .skip_while(|word| *word != "--path")
+        .nth(1)
+        .map(|word| word.trim_matches('\'').trim_matches('"').to_string())
+        .unwrap_or_else(|| panic!("the --path line names a pattern\n{check_line}"));
+    let publish = std::fs::read_to_string(repository().join(PUBLISH))
+        .unwrap_or_else(|error| panic!("{PUBLISH} reads: {error}"));
+    let navigation = block(&publish, "yaml", "opens `add_to:`", |block| {
+        block.starts_with("add_to:\n")
+    });
+
+    let adopter = Adopter::new("guide");
+
+    // The guide's declaration in place of the one root `init` proposed.
+    let roots = declaration_block
+        .strip_prefix("corpus:\n")
+        .unwrap_or_else(|| panic!("the declaration block opens `corpus:`\n{declaration_block}"));
+    let declared = adopter.read(".headwater/taxonomy.yml");
+    let proposed = declared
+        .lines()
+        .find(|line| line.starts_with("  root: "))
+        .unwrap_or_else(|| panic!("init proposes one root\n{declared}"));
+    std::fs::write(
+        adopter.at.join(".headwater/taxonomy.yml"),
+        declared.replacen(&format!("{proposed}\n"), roots, 1),
+    )
+    .expect("the declaration writes");
+
+    // The guide's overlay block in place of the empty one, and the publish
+    // guide's navigation after it.
+    let written = adopter.read(".headwater/overlay.yml");
+    assert!(
+        written.ends_with("add: {}\n"),
+        "init ends the overlay with `add: {{}}`"
+    );
+    std::fs::write(
+        adopter.at.join(".headwater/overlay.yml"),
+        written.replacen("add: {}\n", &format!("{overlay_block}{navigation}"), 1),
+    )
+    .expect("the overlay writes");
+
+    // 1. The taxonomy resolves.
+    let resolved = adopter.run(&["taxonomy", "resolve"]);
+    assert_eq!(
+        resolved.code,
+        Some(0),
+        "step 1, the guide's blocks resolve: {resolved:?}"
+    );
+
+    // 2. `new` places a document on the package's decision shelf and on the
+    // guide's shelf, and the strict run passes with a link between the roots.
+    let kind = overlay_block
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("kinds."))
+        .and_then(|rest| rest.strip_suffix(':'))
+        .unwrap_or_else(|| panic!("the overlay block declares a kind\n{overlay_block}"))
+        .to_string();
+    let shelf_path = value_of(&overlay_block, "path:");
+    let shelf_directory = shelf_path
+        .strip_suffix("/**")
+        .unwrap_or_else(|| panic!("the guide's shelf path ends `/**`: {shelf_path}"))
+        .to_string();
+    for (each, title) in [
+        ("decision", "Keep one ledger"),
+        (kind.as_str(), "Bill in arrears"),
+    ] {
+        let made = adopter.run(&[
+            "new",
+            each,
+            "--title",
+            title,
+            "--summary",
+            "One choice about one service.",
+            "--drafted-by",
+            "claude-opus-5-5",
+        ]);
+        assert_eq!(made.code, Some(0), "step 2, new {each} writes: {made:?}");
+    }
+    let here = adopter.only_under("docs/decisions");
+    let there = adopter.only_under(&shelf_directory);
+    let link = relative(&there, &here);
+    let text = adopter.read(&there);
+    std::fs::write(
+        adopter.at.join(&there),
+        format!("{text}\nSee [the ledger]({link}).\n"),
+    )
+    .expect("the link writes");
+    let strict = adopter.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(
+        strict.code,
+        Some(0),
+        "step 2, a corpus of two roots passes\n{}{}",
+        strict.out,
+        strict.err
+    );
+
+    // 3. The guide's `--path` pattern reports the second root alone: a broken
+    // link under the first root fails the whole run and is not printed under
+    // the pattern.
+    let first = adopter.read(&here);
+    std::fs::write(
+        adopter.at.join(&here),
+        format!("{first}\nSee [nothing](missing.md).\n"),
+    )
+    .expect("the broken link writes");
+    let whole = adopter.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(
+        whole.code,
+        Some(1),
+        "step 3, the whole run fails\n{}",
+        whole.out
+    );
+    let narrowed = adopter.run(&["check", "--strict", "--no-cache", "--path", &pattern]);
+    assert_eq!(
+        narrowed.code,
+        Some(0),
+        "step 3, `--path {pattern}` holds back the first root\n{}{}",
+        narrowed.out,
+        narrowed.err
+    );
+    // The run is not narrowed, so the graph block of the report still lists
+    // the unresolved link. The findings are, so none is printed on it.
+    let on_here = |ran: &Ran| {
+        ran.of("link.path.unresolved")
+            .iter()
+            .any(|finding| finding.starts_with(&here))
+    };
+    assert!(
+        on_here(&whole),
+        "step 3, the whole run prints the finding on {here}\n{}",
+        whole.out
+    );
+    assert!(
+        !on_here(&narrowed),
+        "step 3, `--path {pattern}` prints no finding under the first root\n{}",
+        narrowed.out
+    );
+    std::fs::write(adopter.at.join(&here), first).expect("the first document is restored");
+
+    // 4. The navigation names both documents by their repository paths.
+    let generated = adopter.run(&["generate"]);
+    assert_eq!(
+        generated.code,
+        Some(0),
+        "step 4, generate writes: {generated:?}"
+    );
+    let nav = adopter.read(".headwater/nav.yml");
+    for path in [&here, &there] {
+        assert!(
+            nav.contains(&format!("\"{path}\"")),
+            "step 4, the navigation names {path}\n{nav}"
+        );
+    }
+
+    // 5. A broken link between the roots fails the strict run, on the
+    // document under the second root.
+    let text = adopter.read(&there);
+    std::fs::write(
+        adopter.at.join(&there),
+        text.replace(&link, &link.replace(".md", "-gone.md")),
+    )
+    .expect("the link breaks");
+    let broken = adopter.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(broken.code, Some(1), "step 5\n{}", broken.out);
+    assert!(
+        broken
+            .of("link.path.unresolved")
+            .iter()
+            .any(|finding| finding.starts_with(&there)),
+        "step 5, link.path.unresolved on {there}\n{}",
+        broken.out
+    );
+}
