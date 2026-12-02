@@ -241,17 +241,37 @@ pub enum Outcome {
 #[derive(Clone, Debug)]
 pub enum Untyped {
     /// No `---` block, on a path a shelf claims. An ordinary corpus state, and
-    /// never a defect on its own — but a shelf claimed it, so `headwater new`
-    /// already knows where this file belongs. `shelf` is that shelf's name,
-    /// and `kind` is the kind it would mint, where the shelf is homogeneous
-    /// enough to name one; a heterogeneous shelf leaves this `None`, because
-    /// no fact this census reads picks a kind for a document with no facets to
-    /// read one from.
-    NoFrontMatter { shelf: String, kind: Option<String> },
+    /// never a defect on its own — but a shelf claimed it, so the census
+    /// already knows what front matter would type the file where it stands.
+    /// `shelf` is that shelf's name, and `placement` is what the shelf says
+    /// about the kind (#1984).
+    NoFrontMatter { shelf: String, placement: Placement },
     /// Resolution ran and stopped, and it says where.
     Unresolved {
         reason: resolve::Untyped,
         derivation: Box<Resolution>,
+    },
+}
+
+/// What a shelf says about the kind of a file it claims that has no front
+/// matter, which is what the file must declare to be typed in place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// A homogeneous shelf types every file `kind`. `owed` is every facet a
+    /// document of that kind owes. The census does not read facet
+    /// declarations, so [`take`] leaves `owed` empty and [`Census::owe`] fills
+    /// it from the one reader of that contract,
+    /// `headwater_check::Shape::required_facets`. A second reader here would
+    /// be the drift
+    /// [principle 2](../../../../docs/spec/vision-and-scope.md#design-principles)
+    /// rules against.
+    Kind { kind: String, owed: Vec<String> },
+    /// A heterogeneous shelf admits each of `kinds`, and the facet
+    /// `discriminator` says which one a file is. No fact this census reads
+    /// picks one for a file with no facets.
+    Admits {
+        discriminator: String,
+        kinds: Vec<String>,
     },
 }
 
@@ -403,9 +423,18 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy) -> Read {
                 resolve::ShelfMatch::Matched { shelf, .. } => {
                     Outcome::Untyped(Untyped::NoFrontMatter {
                         shelf: shelf.name.clone(),
-                        kind: match &shelf.body {
-                            crate::shelves::ShelfBody::Homogeneous { kind } => Some(kind.clone()),
-                            crate::shelves::ShelfBody::Heterogeneous { .. } => None,
+                        placement: match &shelf.body {
+                            crate::shelves::ShelfBody::Homogeneous { kind } => Placement::Kind {
+                                kind: kind.clone(),
+                                owed: Vec::new(),
+                            },
+                            crate::shelves::ShelfBody::Heterogeneous {
+                                discriminator,
+                                kinds,
+                            } => Placement::Admits {
+                                discriminator: discriminator.clone(),
+                                kinds: kinds.clone(),
+                            },
                         },
                     })
                 }
@@ -581,8 +610,8 @@ impl Outcome {
                     (None, Some(kind)) => format!("resolved as `{kind}`, and {held}"),
                 }
             }
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, kind }) => {
-                no_front_matter_message(shelf, kind.as_deref())
+            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => {
+                no_front_matter_message(shelf, placement)
             }
             Outcome::Untyped(Untyped::Unresolved { reason, .. }) => reason.to_string(),
             Outcome::Unreadable(Unreadable::NotText) => "the bytes are not UTF-8".to_string(),
@@ -617,26 +646,71 @@ impl Outcome {
 /// The sentence for a file a shelf claims, but that carries no front matter.
 ///
 /// Shared between [`Outcome::detail`] and `headwater_conformance`'s
-/// `corpus_classified`, so that the shelf a file sits on and the kind
-/// `headwater new` would mint are named once rather than in two places that
-/// could drift. `kind` is `None` for a heterogeneous shelf, which does not
-/// pick a kind for a document with no facets to read one from, and the
-/// sentence then points at `headwater new` without one.
-pub fn no_front_matter_message(shelf: &str, kind: Option<&str>) -> String {
-    match kind {
-        Some(kind) => format!(
-            "no front matter, so nobody has typed this file. It sits on the `{shelf}` shelf, \
-             which types every file `{kind}`. Run `headwater new {kind} --title \"<title>\"` \
-             instead"
-        ),
-        None => format!(
-            "no front matter, so nobody has typed this file. It sits on the `{shelf}` shelf. \
-             Run `headwater new <kind> --title \"<title>\"` instead"
+/// `corpus_classified`, so that the shelf a file sits on and the front matter
+/// that would type it are named once rather than in two places that could
+/// drift.
+///
+/// It names the front matter to add, because the file already exists and an
+/// author types it where it stands (#1984). It does not send the author to
+/// `headwater new`, which writes a new file and never overwrites one, so the
+/// file it names would stay untyped. The last clause says that much, because
+/// a reader who knows the verb would otherwise reach for it.
+pub fn no_front_matter_message(shelf: &str, placement: &Placement) -> String {
+    let opening = "no front matter, so nobody has typed this file";
+    match placement {
+        Placement::Kind { kind, owed } => {
+            let block = match owed.is_empty() {
+                true => "a `---` front matter block".to_string(),
+                false => format!("a `---` block that gives {}", listed(owed)),
+            };
+            format!(
+                "{opening}. It sits on the `{shelf}` shelf, which types every file `{kind}`. \
+                 Type it in place: open it with {block}. `headwater new {kind}` writes a new \
+                 file and never overwrites this one"
+            )
+        }
+        Placement::Admits {
+            discriminator,
+            kinds,
+        } => format!(
+            "{opening}. It sits on the `{shelf}` shelf, which admits {}. Type it in place: \
+             open it with a `---` block whose `{discriminator}` facet names one of those \
+             kinds, and give the facets that kind requires. `headwater new <kind>` writes a \
+             new file and never overwrites this one",
+            listed(kinds)
         ),
     }
 }
 
+/// `` `a` ``, `` `a` and `b` `` or `` `a`, `b` and `c` ``.
+fn listed(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    match quoted.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 impl Census {
+    /// Fill the facets each untyped row on a homogeneous shelf owes, from the
+    /// caller's reader of the facet contract.
+    ///
+    /// The census sits below `headwater-check`, which owns
+    /// `Shape::required_facets`, so the census cannot call it. The caller that
+    /// holds both calls this once, after [`take`] (#1984).
+    pub fn owe(&mut self, owed: impl Fn(&str) -> Vec<String>) {
+        for row in &mut self.rows {
+            if let Outcome::Untyped(Untyped::NoFrontMatter {
+                placement: Placement::Kind { kind, owed: facets },
+                ..
+            }) = &mut row.outcome
+            {
+                *facets = owed(kind);
+            }
+        }
+    }
+
     /// The corpus tree: one digest over every row of this census, in census
     /// order, which is path order.
     ///
@@ -1016,32 +1090,68 @@ mod tests {
             .find(|row| row.path == "walk/spec/no-front-matter.md")
             .expect("the fixture");
         match &row.outcome {
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, kind }) => {
+            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => {
                 assert_eq!(shelf, "spec_series");
-                assert_eq!(kind, &None);
+                assert!(
+                    matches!(placement, Placement::Admits { .. }),
+                    "{placement:?}"
+                );
             }
             other => panic!("{other:?}"),
         }
     }
 
     #[test]
-    fn a_shelf_claimed_file_on_a_homogeneous_shelf_names_the_kind_headwater_new_would_mint() {
+    fn a_shelf_claimed_file_on_a_homogeneous_shelf_names_the_kind_and_the_facets_it_owes() {
         // `walk/evaluations/no-front-matter.md` sits on `evaluations`, a
         // homogeneous shelf that declares exactly one kind, so the census can
-        // name it: it is the kind `headwater new` would mint for this path.
-        let census = take(&corpus(), &taxonomy());
+        // name it, and the caller's facet reader fills what that kind owes.
+        let mut census = take(&corpus(), &taxonomy());
+        census.owe(|kind| match kind {
+            "evaluation" => vec!["id".to_string(), "title".to_string()],
+            _ => Vec::new(),
+        });
         let row = census
             .rows
             .iter()
             .find(|row| row.path == "walk/evaluations/no-front-matter.md")
             .expect("the fixture");
         match &row.outcome {
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, kind }) => {
+            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => {
                 assert_eq!(shelf, "evaluations");
-                assert_eq!(kind.as_deref(), Some("evaluation"));
+                assert_eq!(
+                    placement,
+                    &Placement::Kind {
+                        kind: "evaluation".to_string(),
+                        owed: vec!["id".to_string(), "title".to_string()],
+                    }
+                );
             }
             other => panic!("{other:?}"),
         }
+        let detail = row.outcome.detail();
+        assert!(
+            detail.contains("open it with a `---` block that gives `id` and `title`"),
+            "{detail}"
+        );
+        assert!(!detail.contains("instead"), "{detail}");
+    }
+
+    #[test]
+    fn a_file_on_a_heterogeneous_shelf_is_told_the_discriminator_and_the_kinds() {
+        let message = no_front_matter_message(
+            "spec_series",
+            &Placement::Admits {
+                discriminator: "type".to_string(),
+                kinds: vec!["spec".to_string(), "rationale".to_string()],
+            },
+        );
+        assert!(
+            message.contains("which admits `spec` and `rationale`")
+                && message.contains("whose `type` facet names one of those kinds"),
+            "{message}"
+        );
+        assert!(!message.contains("instead"), "{message}");
     }
 
     #[test]

@@ -237,6 +237,12 @@ pub enum LockError {
     /// The file is not there. Every downstream verb needs one, and the message
     /// names the verb that writes it.
     Absent(PathBuf),
+    /// The root carries no `.headwater/` directory at all, so nobody has
+    /// started a corpus here. The message names `headwater init` before
+    /// `headwater taxonomy resolve`, because a resolve on such a tree has no
+    /// consumer declaration and no overlay to read (#1984). The path is the
+    /// directory that is not there.
+    Uninitialized(PathBuf),
     Unreadable(String),
     Malformed(String),
     /// The declared `format` token is not the one this engine writes. `read`
@@ -288,6 +294,13 @@ impl std::fmt::Display for LockError {
                 f,
                 "{} is not there. Everything downstream reads the lock and never the sources, \
                  so run `headwater taxonomy resolve` to write one",
+                path.display()
+            ),
+            LockError::Uninitialized(path) => write!(
+                f,
+                "{} is not there, so nobody has started a corpus in this tree. Run \
+                 `headwater init` to write a consumer declaration and an overlay, then \
+                 `headwater taxonomy resolve` to write the lock that every other verb reads",
                 path.display()
             ),
             LockError::Unreadable(why) => write!(f, "the lock cannot be read: {why}"),
@@ -656,7 +669,15 @@ pub fn at(root: &Path) -> Result<Lock, LockError> {
     let path = root.join(LOCK);
     match lock_text(&path)? {
         Some(text) => read(&text),
-        None => Err(LockError::Absent(path)),
+        // Read only once no lock is there, so a lock that reads never pays
+        // for the second look. `LOCK` names a file inside `.headwater/`, so
+        // its parent is that directory.
+        None => match path.parent() {
+            Some(directory) if !directory.is_dir() => {
+                Err(LockError::Uninitialized(directory.to_path_buf()))
+            }
+            _ => Err(LockError::Absent(path)),
+        },
     }
 }
 
@@ -1025,6 +1046,21 @@ mod tests {
         std::fs::remove_file(&lock).expect("the link goes");
         assert!(matches!(at(&root), Err(LockError::Absent(_))));
         assert!(matches!(authored_at(&root), Authored::NoLock));
+
+        // No `.headwater/` at all is a tree nobody initialized, and the
+        // refusal says so before it names the resolve (#1984).
+        std::fs::remove_dir_all(root.join(".headwater")).expect("the directory goes");
+        match at(&root) {
+            Err(why @ LockError::Uninitialized(_)) => {
+                let message = why.to_string();
+                let init = message.find("`headwater init`").expect("names init");
+                let resolve = message
+                    .find("`headwater taxonomy resolve`")
+                    .expect("names the resolve");
+                assert!(init < resolve, "init comes first: {message}");
+            }
+            other => panic!("a tree with no .headwater is uninitialized: {other:?}"),
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

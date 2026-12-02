@@ -45,6 +45,10 @@ The verb takes no operand. A word after `check` is refused, and the message name
 
 **No format splits or drops a file name.** A path can hold a space, open with a space, or hold a `|` or a backtick. `text` writes the location line of each finding whole, on one line, and never folds it at the width. So a path with spaces stays one path, and a leading space stays in it. `markdown` writes each path and each `--path` pattern as a code span. The fence is one backtick longer than the longest run of backticks in the value. Inside a table row, `markdown` also writes `|` as `\|`, so the row keeps its cells.
 
+**An untyped file that a shelf claims is named with the front matter that types it in place.** Its census row names the shelf. On a homogeneous shelf, it names the kind and each facet that the kind requires. On a heterogeneous shelf, it names the discriminator facet and the kinds that the shelf admits. The row does not tell the author to run `headwater new`. That verb writes a new file and never overwrites one, so the file on the row would stay untyped.
+
+**The `suppressions` block names where the directive form is shown when no directive applied.** At zero, it prints one line after the count that names `headwater help check`. That page shows the directive and its `scope`, `until` and `reason` fields. A count above zero prints no such line.
+
 **The run is advisory unless `--strict` is passed.** A finding of any severity leaves the exit status at 0, which [the engine architecture](../spec/engine-architecture.md#cli) fixes as the default and gives the reason for.
 
 **Two streams carry two different facts, and a caller that merges them reads a correct report as a broken one.** The report goes to standard output. The cache accounting goes to standard error, because it is a fact about the disk of one machine rather than about the corpus. `--fix` puts its account of what it wrote on standard error for the same reason. A cached run and a `--no-cache` run write the same bytes to standard output. A line about the cache on that stream is the one thing that would make the two differ.
@@ -87,7 +91,7 @@ The program exclusion applies only to a whole bare token, so `mkdocs/build.sh` c
 
 ## Preconditions
 
-**`.headwater/taxonomy.lock` is there.** `headwater taxonomy resolve` writes it, and it is written only when the taxonomy validates, so a lock is a validated taxonomy. Without one the verb prints the path it looked at, names the verb that writes it, and exits 1. Everything downstream of the load reads the lock, so this is the precondition every other one sits behind.
+**`.headwater/taxonomy.lock` is there.** `headwater taxonomy resolve` writes it, and it is written only when the taxonomy validates, so a lock is a validated taxonomy. Without one the verb prints the path it looked at, names the verb that writes it, and exits 1. On a tree with no `.headwater/` directory, the message names `headwater init` first and then `headwater taxonomy resolve`. Everything downstream of the load reads the lock, so this is the precondition every other one sits behind.
 
 **`.headwater/taxonomy.yml` reads, and it names the corpus root and the exclusions.** A corpus root that no directory answers is an empty census rather than a refusal.
 

@@ -27,7 +27,7 @@ walk/directory.md/inside.md
 walk/empty.md
   untyped: no shelf pattern claims this path
 walk/evaluations/no-front-matter.md
-  untyped: no front matter, so nobody has typed this file. It sits on the `evaluations` shelf, which types every file `evaluation`. Run `headwater new evaluation --title "<title>"` instead
+  untyped: no front matter, so nobody has typed this file. It sits on the `evaluations` shelf, which types every file `evaluation`. Type it in place: open it with a `---` front matter block. `headwater new evaluation` writes a new file and never overwrites this one
 walk/evaluations/typed-by-placement.md
   typed: evaluation
 walk/excluded/unterminated.md
@@ -63,7 +63,7 @@ walk/spec/generated-register.md
 walk/spec/no-discriminator.md
   untyped: the shelf is heterogeneous and the document declares no `doc_type`
 walk/spec/no-front-matter.md
-  untyped: no front matter, so nobody has typed this file. It sits on the `spec_series` shelf. Run `headwater new <kind> --title "<title>"` instead
+  untyped: no front matter, so nobody has typed this file. It sits on the `spec_series` shelf, which admits `design_spec` and `decision_register`. Type it in place: open it with a `---` block whose `doc_type` facet names one of those kinds, and give the facets that kind requires. `headwater new <kind>` writes a new file and never overwrites this one
 walk/spec/not-a-mapping.md
   unreadable: 2:1: front matter is a sequence, and a facet has a name, so the block is a mapping
 walk/spec/quotes-the-marker.md
