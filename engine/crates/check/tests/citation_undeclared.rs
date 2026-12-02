@@ -192,8 +192,9 @@ fn each_cited_file_in_the_scope_is_one_warning_on_the_cited_document_with_the_ed
 }
 
 /// A pair an edge already asserts, an identifier the claim store does not
-/// hold, a file outside every scope pattern and a file that cites nothing are
-/// each silent, in the same run as the decisive case.
+/// hold, a file outside every scope pattern, a file that cites nothing and a
+/// file that holds the identifier only in a string literal are each silent,
+/// in the same run as the decisive case.
 #[test]
 fn an_asserted_pair_an_unminted_identifier_and_a_file_outside_the_scope_are_silent() {
     let run = run(&fixture_taxonomy(), &at());
@@ -202,7 +203,12 @@ fn an_asserted_pair_an_unminted_identifier_and_a_file_outside_the_scope_are_sile
         found.iter().all(|finding| finding.path != DECLARED),
         "the pair `X-VER-0002` already asserts: {found:#?}"
     );
-    for silent in ["X-VER-9999", "code/other/e.rs", "code/tests/f_test.rs"] {
+    for silent in [
+        "X-VER-9999",
+        "code/other/e.rs",
+        "code/tests/f_test.rs",
+        "code/tests/g_test.py",
+    ] {
         assert!(
             found
                 .iter()
@@ -254,4 +260,29 @@ fn a_file_added_under_a_citation_scope_is_owed_no_governance_edge() {
     let run = run(&fixture_taxonomy(), &at().scoped_to(change));
     let ungoverned = of(&run, UNGOVERNED);
     assert!(ungoverned.is_empty(), "{ungoverned:#?}");
+}
+
+/// A relation from the verification kind onto a document kind, and a relation
+/// from another kind onto the anchor kind, do not admit the pair. So the one
+/// relation that does is the patch, and neither of the others is named.
+#[test]
+fn a_relation_with_another_endpoint_does_not_admit_the_pair() {
+    let others = "  reviews:\n    family: evidence\n    from: [verification]\n    to:   \
+                  [verification]\n    cardinality: many\n    created_by: author\n  noted_in:\n    \
+                  family: evidence\n    from: [note]\n    to:   [test_site]\n    cardinality: \
+                  many\n    created_by: agent";
+    let run = run(&variant("a second relation", others), &at());
+    let found = of(&run, RULE);
+    assert_eq!(found.len(), 2, "{found:#?}");
+    for finding in &found {
+        assert!(
+            matches!(&finding.patch, Some(Patch::Half { relation, .. }) if relation == "cited_in"),
+            "{finding:#?}"
+        );
+        assert!(
+            !finding.message.contains("reviews") && !finding.message.contains("noted_in"),
+            "{}",
+            finding.message
+        );
+    }
 }
