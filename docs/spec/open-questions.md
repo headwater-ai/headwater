@@ -515,3 +515,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh
 
 [HW-DR-0123](../decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) — Every answer of a long-lived headwater mcp names its walk. A stale walk that the server can see says so and names refresh. A write or a refresh ends the walk, and not the server. (asserted, and no human has accepted it)
+
+## A governs edge can end at a region of a file that the engine's own headwater:region markers bound
+
+[HW-DR-0126](../decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md) — TODO one sentence: what a reader learns here, which is what routing reads (asserted, and no human has accepted it)
