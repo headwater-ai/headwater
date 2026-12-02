@@ -320,8 +320,8 @@ fn a_change_the_flag_named_reaches_the_verdict_and_not_only_the_parser() {
     let produced_manifest = out.join("manifest");
     assert_eq!(
         produced.out.trim(),
-        produced_manifest.display().to_string(),
-        "the verb prints the manifest's own path"
+        headwater_resolve::spelling::slash(&produced_manifest),
+        "the verb prints the manifest's own path, with `/` on every host"
     );
 
     // Held against a hand-recorded manifest, field by field. The prior file's

@@ -85,6 +85,18 @@ hw_resolve_root() {
     printf '%s' "$_top"
 }
 
+# A path that opens with a drive, such as `C:\a\b`, with `/` between its
+# parts. On Windows, Claude Code names a file `C:\a\b` and git names its work
+# tree `C:/a`, so without this a hook never finds the file under the
+# repository (#1601). Any other path prints as it came, so a POSIX name that
+# holds a backslash keeps it.
+hw_slash() {
+    case $1 in
+        [A-Za-z]:[\\/]*) printf '%s' "$1" | tr '\\' '/' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 # How many elements the array or the object at that path holds. An empty
 # array and an absent member are different facts, and `hw_field` gives the
 # same nothing for both.
@@ -394,4 +406,4 @@ hw_touched_file() {
 if [ -r "$hw_hooks/lib.local.sh" ]; then
     . "$hw_hooks/lib.local.sh"
 fi
-# installed by headwater init --harness, digest sha256:2d182e88370a618e9f15fddbb09a9a4b2335352a59dd21e4b0f2cca755bbb78c
+# installed by headwater init --harness, digest sha256:fed90249755cf8e919dbb4c4ed420a2c8d38d38df50db0c5918a46aac5013454

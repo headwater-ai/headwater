@@ -85,6 +85,18 @@ hw_resolve_root() {
     printf '%s' "$_top"
 }
 
+# A path that opens with a drive, such as `C:\a\b`, with `/` between its
+# parts. On Windows, Claude Code names a file `C:\a\b` and git names its work
+# tree `C:/a`, so without this a hook never finds the file under the
+# repository (#1601). Any other path prints as it came, so a POSIX name that
+# holds a backslash keeps it.
+hw_slash() {
+    case $1 in
+        [A-Za-z]:[\\/]*) printf '%s' "$1" | tr '\\' '/' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 # How many elements the array or the object at that path holds. An empty
 # array and an absent member are different facts, and `hw_field` gives the
 # same nothing for both.

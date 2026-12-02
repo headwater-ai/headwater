@@ -24,11 +24,12 @@ path=$(hw_field "$input" tool_input file_path) \
     || exit 0
 [ -n "$path" ] || exit 0
 
-hw_root=$(hw_resolve_root "$input")
+hw_root=$(hw_slash "$(hw_resolve_root "$input")")
+path=$(hw_slash "$path")
 
 case $path in
     "$hw_root"/*) rel=${path#"$hw_root"/} ;;
-    /*) exit 0 ;;
+    /* | [A-Za-z]:/*) exit 0 ;;
     *) rel=$path ;;
 esac
 
@@ -42,4 +43,4 @@ Read the ones that bear on your task before you change this file. This is contex
 quoted=$(hw_quote "$advisory") || exit 0
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$quoted"
 exit 0
-# installed by headwater init --harness, digest sha256:fa4ac1596337207024790bfa5fa9efda39cf34392f9220062a70e19e65170f0f
+# installed by headwater init --harness, digest sha256:0acfd01d1c4c3c09e70e235cf424cbaf112e36462f4b4813e00c9b50dacf6486
