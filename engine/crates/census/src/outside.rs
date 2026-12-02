@@ -378,4 +378,28 @@ mod tests {
         assert!(leaves_the_repository("README.md").is_none());
         assert!(leaves_the_repository(".github/*.md").is_none());
     }
+
+    /// A listed path under the second of two corpus roots is refused as one
+    /// under the first is, and the refusal names the root that holds it
+    /// (#2105).
+    #[test]
+    fn a_path_under_any_root_is_refused_and_names_that_root() {
+        let base = std::env::temp_dir().join(format!(
+            "hw-outside-roots-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("svc/docs")).expect("made");
+        std::fs::write(base.join("svc/docs/a.md"), "# A\n").expect("written");
+        std::fs::write(base.join("README.md"), "# R\n").expect("written");
+        let corpus = Corpus::rooted(&base, &["docs", "svc/docs"]);
+        let refused = match resolve(&corpus, "svc/docs/a.md") {
+            Resolved::Refused(why) => why,
+            _ => panic!("a path under the second root is refused"),
+        };
+        assert!(refused.contains("`svc/docs`"), "{refused}");
+        assert!(matches!(resolve(&corpus, "README.md"), Resolved::Paths(_)));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

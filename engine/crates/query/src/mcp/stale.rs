@@ -358,4 +358,20 @@ mod tests {
         assert!(set.is_beside(".headwater/taxonomy.yml"));
         assert!(set.in_corpus("docs/a.md"));
     }
+
+    /// A file under the second of two corpus roots is content of the walk, and
+    /// a file between the roots is not (#2105).
+    #[test]
+    fn a_file_under_any_root_is_in_the_read_set() {
+        let roots = vec!["docs".to_string(), "svc/b/docs".to_string()];
+        let set = ReadSet {
+            corpus_roots: roots.clone(),
+            corpus: Corpus::declared(".", &roots, &[]),
+            beside: &[],
+        };
+        assert!(set.in_corpus("docs/a.md"));
+        assert!(set.in_corpus("svc/b/docs/b.md"));
+        assert!(!set.in_corpus("svc/b/src/lib.rs"));
+        assert_eq!(set.roots(), roots);
+    }
 }

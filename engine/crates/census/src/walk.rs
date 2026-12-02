@@ -628,6 +628,25 @@ mod tests {
         );
     }
 
+    /// Two roots give the entries of both, merged in path order, and a missing
+    /// root gives its own row beside them. Two roots that overlap still give
+    /// each file one entry, whichever caller built the corpus (#2105).
+    #[test]
+    fn each_root_is_walked_once_and_merged_in_path_order() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+        let one = walk(&fixture_corpus());
+        let both = walk(&Corpus::rooted(&base, &["walk", "missing-root"]));
+        assert_eq!(both.len(), one.len() + 1, "one row for the missing root");
+        assert!(both.iter().any(|entry| entry.path == "missing-root"
+            && matches!(entry.kind, EntryKind::UnreadableDirectory { .. })));
+        let paths: Vec<&str> = both.iter().map(|e| e.path.as_str()).collect();
+        let mut sorted = paths.clone();
+        sorted.sort_unstable();
+        assert_eq!(paths, sorted);
+        let overlapping = walk(&Corpus::rooted(&base, &["walk", "walk"]));
+        assert_eq!(overlapping.len(), one.len(), "no file yields two entries");
+    }
+
     #[test]
     fn a_symlink_is_an_entry_and_is_never_followed() {
         let entries = walk(&fixture_corpus());
@@ -780,6 +799,14 @@ mod tests {
             .expect("a linked corpus root");
         std::os::unix::fs::symlink(&elsewhere, elsewhere.join("corpus/out"))
             .expect("a link out below the corpus root");
+        // The linked root may be the second of two roots, and the walk follows
+        // it all the same; a list that does not name it leaves the path out
+        // (#2105).
+        assert_eq!(
+            within(&root, &["docs", "linked"], "linked/shelf/new.md").as_deref(),
+            Some("linked/shelf/new.md")
+        );
+        assert_eq!(within(&root, &["docs"], "linked/shelf/new.md"), None);
         // #1367: a link that dangles still leads somewhere. One that leads out
         // of the root makes the path outside, although nothing is at its
         // target, and one that leads to a place under the root that is not

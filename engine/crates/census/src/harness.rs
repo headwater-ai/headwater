@@ -162,6 +162,10 @@ mod tests {
         scratch.write(".github/instructions/a.instructions.md", &marked());
         assert!(take(&Corpus::new(&scratch.0, ".")).is_empty());
         assert!(take(&Corpus::new(&scratch.0, ".github")).is_empty());
+        // A rule directory under the second of two roots is inside the corpus
+        // as well (#2105).
+        assert!(take(&Corpus::rooted(&scratch.0, &["docs", ".github"])).is_empty());
+        assert_eq!(take(&Corpus::rooted(&scratch.0, &["docs", "svc"])).len(), 1);
     }
 
     #[cfg(unix)]
