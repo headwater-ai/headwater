@@ -46,7 +46,9 @@ pub(crate) fn outside_base() -> Option<PathBuf> {
 pub(crate) fn clean_base(candidates: &[PathBuf]) -> Result<PathBuf, String> {
     let mut refused = Vec::new();
     for candidate in candidates {
-        let at = match candidate.canonicalize() {
+        // Canonical without the `\\?\` prefix Windows gives it: git cannot
+        // read a configuration file or spawn a hook by that spelling (#1601).
+        let at = match headwater_census::walk::canonical(candidate) {
             Ok(at) if at.is_dir() => at,
             Ok(_) => {
                 refused.push(format!("{} is not a directory", candidate.display()));
@@ -90,9 +92,7 @@ pub(crate) fn scratch_base() -> PathBuf {
 /// still found, because git reads a ceiling directory's children.
 pub(crate) fn fence(command: &mut Command, root: &Path) {
     let parent = root.parent().expect("a scratch root has a parent");
-    let parent = parent
-        .canonicalize()
-        .unwrap_or_else(|_| parent.to_path_buf());
+    let parent = headwater_census::walk::canonical(parent).unwrap_or_else(|_| parent.to_path_buf());
     command.env("GIT_CEILING_DIRECTORIES", parent);
 }
 

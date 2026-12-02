@@ -716,10 +716,6 @@ fn reresolve(tree: &str) {
     );
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: git refuses the `\\\\?\\` path the line sets as its global config, so `git init` fails"
-)]
 #[test]
 fn every_command_line_prints_what_its_blessed_files_hold() {
     let lines = manifest();
@@ -1321,10 +1317,6 @@ fn a_blessed_file_no_line_names_is_a_complaint_and_a_bless_removes_it() {
     assert!(at.0.join("x.out").is_file(), "and nothing a line names");
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: the planted environment carries `\\\\?\\` paths, and the expected environment does not"
-)]
 #[test]
 fn a_line_runs_under_the_stated_environment_and_nothing_else() {
     let scratch = planted("environment", &[]);
@@ -1333,9 +1325,14 @@ fn a_line_runs_under_the_stated_environment_and_nothing_else() {
         .expect("`env` runs");
     assert!(output.status.success());
     let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    // On Windows `env` is the MSYS2 program that Git for Windows ships, and
+    // its runtime sets `TERM` in every process it starts where the
+    // environment has none (#1601). The command did not pass it, so it is
+    // not a name this list holds.
     let mut names: Vec<&str> = printed
         .lines()
         .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+        .filter(|name| !(cfg!(windows) && *name == "TERM"))
         .collect();
     names.sort_unstable();
     // Cargo exports `CARGO_MANIFEST_DIR` and more to this process, so a

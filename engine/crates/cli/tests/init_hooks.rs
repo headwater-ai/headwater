@@ -38,7 +38,9 @@ impl Scratch {
         ));
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the scratch directory is made");
-        Scratch(at.canonicalize().expect("the scratch directory resolves"))
+        // Without the `\\?\` prefix Windows gives a canonical path: `sh`
+        // reads its `?` as a pattern and finds no hook by it (#1601).
+        Scratch(headwater_census::walk::canonical(&at).expect("the scratch directory resolves"))
     }
 }
 
@@ -320,10 +322,6 @@ fn the_harness(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_second_run_writes_nothing(
 ) {
@@ -521,10 +519,6 @@ fn the_shipped_configuration_calls_the_shipped_scripts_and_the_binary_on_the_pat
     }
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_read_hook_speaks_on_a_governed_path_and_is_silent_on_another() {
     let scratch = an_adopter("read");
@@ -549,10 +543,6 @@ fn the_shipped_read_hook_speaks_on_a_governed_path_and_is_silent_on_another() {
     assert!(ungoverned.stdout.is_empty(), "{}", text(&ungoverned.stdout));
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_write_hook_refuses_a_raw_document_and_names_what_an_edit_affects() {
     let scratch = an_adopter("write");
@@ -607,10 +597,6 @@ fn the_shipped_write_hook_refuses_a_raw_document_and_names_what_an_edit_affects(
 /// An edit to a source of the lock names the resolve and the skill, and
 /// counts the documents that govern the file rather than listing them, so the
 /// author reads what the edit needs and not a list of decisions (#1975).
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_write_hook_names_the_resolve_on_a_source_of_the_lock() {
     let scratch = an_adopter("write-lock-source");
@@ -663,10 +649,6 @@ fn the_shipped_write_hook_names_the_resolve_on_a_source_of_the_lock() {
     );
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_intent_hook_routes_a_task_and_is_silent_on_a_notification() {
     let scratch = an_adopter("intent");
@@ -697,10 +679,6 @@ fn the_shipped_intent_hook_routes_a_task_and_is_silent_on_a_notification() {
 /// An engine outside the range the corpus asks for says so on standard error,
 /// and the intent hook carries that line into the agent's context ahead of the
 /// pointers, rather than discarding it with the rest of standard error (#1600).
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
     let scratch = an_adopter("intent-engine");
@@ -764,10 +742,6 @@ fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
     );
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn a_hook_with_no_binary_on_the_path_does_nothing() {
     let scratch = an_adopter("no-binary");

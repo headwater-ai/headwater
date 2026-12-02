@@ -1704,10 +1704,6 @@ fn strings_under(value: &Value, at: &str, found: &mut Vec<(String, String)>) {
 /// eighty columns put the tail of the summary on a line indented as evidence
 /// is, which a client then read as evidence. The summary is written so that
 /// the fold at eighty columns would begin its continuation with `governs`.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: governing_docs_for_path reads a relative path under the root as outside the repository"
-)]
 #[test]
 fn a_route_answer_carries_its_pointers_as_structured_content() {
     let path = PAREN_PATH;
@@ -1775,10 +1771,6 @@ fn a_route_answer_carries_its_pointers_as_structured_content() {
 /// longer than the fold width (#1248). A fold inside a structured member is a
 /// newline a client reads as a second line, and `route --json` folds its
 /// `text` at eighty columns, so that member stays out of the MCP answer.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: governing_docs_for_path reads a relative path under the root as outside the repository"
-)]
 #[test]
 fn no_string_under_structured_content_is_folded() {
     let name = "Quota notes at the edge, and why each retry of a tenant answers to one rule and never to two";

@@ -571,10 +571,6 @@ fn every_path_route_refuses_a_path_outside_the_repository_in_one_sentence() {
 /// the file `HW-DR-0001` at the root, and no document is written there, so it
 /// is refused as a path outside every corpus root, which is what `main` said
 /// before #1227. Only the path of a document answers a retried spelling.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: explain reads `./HW-DR-0001` under an absolute root as outside the repository"
-)]
 #[test]
 fn a_dot_slash_spelling_of_an_identifier_is_a_path_and_is_refused_as_one() {
     let root = Root::new("dot-identifier");
@@ -602,10 +598,6 @@ fn a_dot_slash_spelling_of_an_identifier_is_a_path_and_is_refused_as_one() {
 /// root made absolute can strip it. Without that, the path reads as outside
 /// the repository, and a hook that asks where a new document may go is told
 /// the wrong thing.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: explain reads an absolute path under a relative root as outside the repository"
-)]
 #[test]
 fn an_absolute_path_with_no_file_under_a_relative_root_is_a_path_of_this_corpus() {
     let root = Root::new("absolute-missing");
