@@ -170,6 +170,7 @@ pub(crate) fn emit(
         kind: Kind::CorpusDescriptor,
         committed: true,
         bytes: value.render_pretty(),
+        declared: None,
     });
 }
 

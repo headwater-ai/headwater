@@ -507,3 +507,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 121 — The compatibility measurement keeps six dimensions, and a path an adopter's tree carries is the engine's to state
 
 [HW-DR-0121](../decisions/0121-the-compatibility-measurement-keeps-six-dimensions-and-a-path-an-adopter-s-tree-carries-is-the-engine-s-to-state.md) — `headwater taxonomy diff` keeps its six dimensions and adds no seventh for a path in an adopter's tree, because a package artifact declares no install path. Its compatible verdict now says that it does not ask the question. (asserted, and no human has accepted it)
+
+## 123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh
+
+[HW-DR-0123](../decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) — Every answer of a long-lived headwater mcp names its walk. A stale walk that the server can see says so and names refresh. A write or a refresh ends the walk, and not the server. (asserted, and no human has accepted it)

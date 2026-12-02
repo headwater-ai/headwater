@@ -172,6 +172,10 @@ checks
       edge scope, one relation instance and both endpoints, and the version of
         the declaring document that stood before the change, where the run
         carries one
+    relation.source.body_changed
+      edge scope, one relation instance and both endpoints, and the version of
+        the declaring document that stood before the change, where the run
+        carries one
     relation.reciprocity.missing
       edge scope, one relation instance and both endpoints
     relation.attribute.diverged
@@ -330,6 +334,7 @@ checks
     facet.value.not_of_type reaches no obligation, so it names none
     shelf.bound_facet.disagrees reaches no obligation, so it names none
     relation.key.outside_block reaches no obligation, so it names none
+    relation.source.body_changed reaches no obligation, so it names none
     relation.attribute.diverged reaches no obligation, so it names none
     relation.endpoint.not_permitted reaches OB-FIX-5, OB-FIX-17, and a finding
       names one obligation, so it names none
@@ -811,6 +816,7 @@ read set
   version relation.target.unresolved 3
   version relation.target.is_source 3
   version relation.target.suspect 13
+  version relation.source.body_changed 1
   version relation.reciprocity.missing 4
   version relation.attribute.diverged 1
   version relation.endpoint.not_permitted 1

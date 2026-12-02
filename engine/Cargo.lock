@@ -624,6 +624,7 @@ dependencies = [
 name = "headwater-doc"
 version = "0.8.5"
 dependencies = [
+ "headwater-hash",
  "headwater-yaml",
  "pulldown-cmark",
 ]
@@ -745,6 +746,7 @@ dependencies = [
  "headwater-check",
  "headwater-doc",
  "headwater-graph",
+ "headwater-hash",
  "headwater-lock",
  "headwater-resolve",
  "headwater-yaml",

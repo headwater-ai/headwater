@@ -256,6 +256,8 @@ docs/decisions/0121-the-compatibility-measurement-keeps-six-dimensions-and-a-pat
   typed: decision
 docs/decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md
   typed: decision
+docs/decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md
+  typed: decision
 docs/decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md
   typed: decision
 docs/decisions/README.md
@@ -340,6 +342,8 @@ docs/explanations/how-a-headwater-release-reaches-an-adopter.md
   typed: explanation
 docs/how-to/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
+docs/how-to/bring-an-existing-docs-tree-under-headwater.md
+  typed: how_to
 docs/how-to/publish-your-corpus-as-a-site.md
   typed: how_to
 docs/how-to/record-a-verification-from-ci.md

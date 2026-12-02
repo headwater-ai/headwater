@@ -1147,10 +1147,10 @@ fn joined<E: ToString>(errors: &[E]) -> String {
 /// is an account, and this rule reads the rows that carry none.
 ///
 /// A shelf-claimed file with no front matter is not the same gap as a path no
-/// shelf claims: a shelf already fixes where the file belongs, so its entry in
-/// the list names that shelf, and the kind `headwater new` would mint where
-/// the shelf picks exactly one, rather than leaving a reader to reopen the
-/// corpus to place the fix. [`no_front_matter_message`] is that sentence, and
+/// shelf claims: a shelf already fixes what the file must declare, so its
+/// entry in the list names that shelf and the front matter that types the
+/// file in place, rather than leaving a reader to reopen the corpus to place
+/// the fix. [`no_front_matter_message`] is that sentence, and
 /// [`Outcome::detail`](headwater_census::census::Outcome::detail) writes the
 /// same one for the census's own per-row report.
 pub fn corpus_classified(census: &Census) -> Verdict {
@@ -1159,15 +1159,15 @@ pub fn corpus_classified(census: &Census) -> Verdict {
         .iter()
         .filter(|row| matches!(row.outcome, Outcome::Untyped(_) | Outcome::Unreadable(_)))
         .map(|row| match &row.outcome {
-            // A shelf claimed this path, so `headwater new` already knows
-            // where the file belongs; name the shelf, and the kind where the
-            // shelf picks exactly one, rather than leaving the path bare. The
-            // no-shelf-claims-this-path case, and every unreadable file, keep
-            // the plain path: nothing here has decided a placement for either.
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, kind }) => format!(
+            // A shelf claimed this path, so the front matter that types it
+            // is known; name the shelf and that front matter rather than
+            // leaving the path bare. The no-shelf-claims-this-path case, and
+            // every unreadable file, keep the plain path: nothing here has
+            // decided a placement for either.
+            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => format!(
                 "{} ({})",
                 row.path,
-                no_front_matter_message(shelf, kind.as_deref())
+                no_front_matter_message(shelf, placement)
             ),
             _ => row.path.clone(),
         })

@@ -438,6 +438,7 @@ pub(crate) fn emit(
                     path: candidate.path.clone(),
                     kind: Kind::AgentRules,
                     committed: true,
+                    declared: Some(declaration.output.clone()),
                 });
                 continue;
             }

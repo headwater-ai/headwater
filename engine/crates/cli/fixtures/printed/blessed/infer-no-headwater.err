@@ -1,0 +1,1 @@
+headwater: ./.headwater is not there, so nobody has started a corpus in this tree. Run `headwater init` to write a consumer declaration and an overlay, then `headwater taxonomy resolve` to write the lock that every other verb reads

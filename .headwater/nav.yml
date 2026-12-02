@@ -8,6 +8,7 @@ nav:
               - "Your first governed corpus": "tutorials/your-first-governed-corpus.md"
           - "How-to guides":
               - "How-to guides": "how-to/README.md"
+              - "Bring an existing docs tree under Headwater": "how-to/bring-an-existing-docs-tree-under-headwater.md"
               - "Publish your corpus as a site": "how-to/publish-your-corpus-as-a-site.md"
               - "Record a verification from CI": "how-to/record-a-verification-from-ci.md"
               - "Relocate a shelf": "how-to/relocate-a-shelf.md"
@@ -234,6 +235,7 @@ nav:
               - "120 — An overrides edge carries its scope, and the base enables it": "decisions/0120-an-overrides-edge-carries-its-scope-and-the-base-enables-it.md"
               - "121 — The compatibility measurement keeps six dimensions, and a path an adopter's tree carries is the engine's to state": "decisions/0121-the-compatibility-measurement-keeps-six-dimensions-and-a-path-an-adopter-s-tree-carries-is-the-engine-s-to-state.md"
               - "122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look": "decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md"
+              - "123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh": "decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md"
               - "124 — A Claude Code rule file is the agent rules pointer under .claude/rules with a translated paths list": "decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"

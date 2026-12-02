@@ -450,6 +450,10 @@ impl Session {
         }
 
         let mut census = census::take(&corpus, &taxonomy);
+        // An untyped file on a homogeneous shelf names the facets its kind
+        // owes, so an author types it in place (#1984). The shape is the one
+        // reader of that contract, and the census sits below it.
+        census.owe(|kind| shape.required_facets(kind));
         // HW-DR-0084: the paths a language regime lists outside the corpus root,
         // read into a list beside the rows and never into them.
         census.outside = headwater_census::outside::take(&corpus, &shape.outside_root());
@@ -750,5 +754,89 @@ impl Session {
             ),
             Err(_) => ctx,
         }
+    }
+}
+
+/// One walk of the corpus for `headwater mcp`, owned, so that a refresh can
+/// replace it whole (#2195).
+///
+/// [`headwater_query::mcp::Server`] borrows what a load produced, and a session
+/// that walks again needs something that owns the load. This is that owner:
+/// the load, the check context taken over it, and the paths beside the corpus
+/// root that the load read. The clock and the write class arrive from the
+/// caller, because they are decided once for the life of the server and not
+/// once for each walk.
+pub struct McpWalk<'w> {
+    loaded: Session,
+    root: &'w Path,
+    now: Context,
+    writing: Option<headwater_query::mcp::Writing<'w>>,
+    /// `.headwater`, each pinned export and each imports snapshot, which the
+    /// load read beside the corpus root.
+    beside: Vec<String>,
+}
+
+impl<'w> McpWalk<'w> {
+    /// A new load of `root`, at the server's clock.
+    pub fn open(
+        root: &'w Path,
+        ctx: &Context,
+        writing: Option<headwater_query::mcp::Writing<'w>>,
+    ) -> Result<McpWalk<'w>, LoadError> {
+        let loaded = Session::open(root)?;
+        Ok(McpWalk::over(loaded, root, ctx, writing))
+    }
+
+    /// The walk over a load the caller already holds, which is how the first
+    /// walk arrives: the binary prints a refused start-up load itself.
+    pub fn over(
+        loaded: Session,
+        root: &'w Path,
+        ctx: &Context,
+        writing: Option<headwater_query::mcp::Writing<'w>>,
+    ) -> McpWalk<'w> {
+        // The `check` tool runs the check layer over this context, so it takes
+        // the orphans the plan names on the terms every verb does (#1137).
+        let now = loaded.check_context(ctx.clone(), root);
+        let mut beside = vec![".headwater".to_string()];
+        beside.extend(loaded.harvests.iter().map(|harvest| harvest.at.clone()));
+        beside.extend(loaded.imported.iter().map(|import| import.at.clone()));
+        McpWalk {
+            loaded,
+            root,
+            now,
+            writing,
+            beside,
+        }
+    }
+}
+
+impl headwater_query::mcp::Walk for McpWalk<'_> {
+    fn view(&self, answer: &mut dyn FnMut(&headwater_query::mcp::Server<'_>)) {
+        let loaded = &self.loaded;
+        let root = self.root;
+        // The `route` tool drops what git ignores, as `headwater route` does,
+        // and over the same base, so the tool and the verb answer the same
+        // bytes for one task (#1161).
+        let ignoring = || headwater_graph::scope::Ignored::read(root);
+        answer(&headwater_query::mcp::Server {
+            surface: loaded.surface(),
+            census: &loaded.census,
+            graph: &loaded.graph,
+            root,
+            corpus_root: &loaded.consumer.corpus_root,
+            declared: loaded.declared(),
+            claims: &loaded.claims,
+            ignored: &ignoring,
+            package: &loaded.bound.package,
+            version: &loaded.bound.version,
+            now: self.now.clone(),
+            writing: self.writing,
+            rerun: headwater_query::mcp::Rerun::Executable,
+            watched: headwater_query::mcp::Watched {
+                exclusions: &loaded.consumer.exclusions,
+                beside: &self.beside,
+            },
+        });
     }
 }

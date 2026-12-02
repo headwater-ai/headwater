@@ -48,6 +48,7 @@ adoption
       1 instances of relation.scope.ungoverned
 suppressions
   0 findings hidden by 0 directives
+  `headwater help check` shows the directive that hides a finding
 rules, and for each the scope that binds it
   facet.required.missing
     document scope, one document and its front matter
@@ -70,6 +71,8 @@ rules, and for each the scope that binds it
   relation.target.is_source
     edge scope, one relation instance and both endpoints
   relation.target.suspect
+    edge scope, one relation instance and both endpoints, and the version of the declaring document that stood before the change, where the run carries one
+  relation.source.body_changed
     edge scope, one relation instance and both endpoints, and the version of the declaring document that stood before the change, where the run carries one
   relation.reciprocity.missing
     edge scope, one relation instance and both endpoints
@@ -197,6 +200,7 @@ register
   relation.target.unresolved reaches no obligation, so it names none
   relation.target.is_source reaches no obligation, so it names none
   relation.target.suspect reaches no obligation, so it names none
+  relation.source.body_changed reaches no obligation, so it names none
   relation.reciprocity.missing reaches no obligation, so it names none
   relation.attribute.diverged reaches no obligation, so it names none
   relation.endpoint.not_permitted reaches no obligation, so it names none

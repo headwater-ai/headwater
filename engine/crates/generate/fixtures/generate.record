@@ -1006,7 +1006,7 @@ fails the run: true
 --- write where an authored file is ---
 projections
   shelf_index generate/decisions/README.md
-    a file is there and it carries no generated-file marker, so this engine will not overwrite it
+    a file is there and it carries no generated-file marker, so this engine will not overwrite it. The `shelf_index` declaration with output `{shelf}/README.md` owns this path: change that `output`, or move the authored file
   shelf_index generate/guides/README.md
     not written, because the run refused before it wrote this file
   shelf_sections generate/decisions/SECTIONS.md

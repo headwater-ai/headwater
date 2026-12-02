@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.4.0
+version: 5.5.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1765,6 +1765,12 @@ obligations:
     class: cohesion
     prevents: process.traceability
     severity: medium
+  OB-REL-15:
+    statement: "A reading stamp on an edge vouches for the text of the document that declares it as that text stands, or a finding names the edge in the change that moved the text"
+    rationale: "A `verified_revision` stamp says that a person read the document against what the edge reaches. An edit to the body of the document does not state a re-reading, so it must not stamp the edge, and it does not remove the stamp either. The stamp then vouches for a reading of text that no longer stands, and the drift rule cannot see it, because the target did not move. The author of the edit is the one person who can re-read the document against its target, and the change is the one moment that author is present"
+    class: cohesion
+    prevents: content.inconsistent
+    severity: medium
   OB-PIN-1:
     statement: "A pin that the corpus commits reads as the bytes it pins, or a finding names the pin"
     rationale: "A digest pin, an imports snapshot and a harvested export each tell a reader what the corpus rests on. A pin that no longer reads as what it names, and that no anchor happens to cite, reaches nobody, so a corpus that rests on a moved or edited artifact reads the same as one that rests on the artifact it pinned"
@@ -2403,6 +2409,18 @@ controls:
         window: "one release of the taxonomy over an adopting corpus"
         threshold: "no false positive, because the rule compares the value on the back-link with the value its source end writes for an attribute the relation declares source-owned, so a finding is a back-link that states a value its source does not"
         sample: "every finding of one run over the adopting corpus, adjudicated once"
+  CT-REL-15:
+    mechanism: "check:relation.source.body_changed"
+    discharges:
+      - OB-REL-15
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: "one release of the taxonomy over an adopting corpus"
+        threshold: "no false positive, because the rule compares two digests of the body that the change already holds, after white space is taken out and with the front matter excluded, and stays silent on every statement of a re-reading that the change can make"
+        sample: "every finding of one run over an adopting corpus under `--change`, adjudicated once"
   CT-PIN-1:
     mechanism: "check:taxonomy.pin.diverged"
     discharges:
@@ -2505,6 +2523,7 @@ surface:
     - docs/how-to/wire-headwater-check-into-your-own-workflow.md
     - docs/how-to/publish-your-corpus-as-a-site.md
     - docs/how-to/take-the-requirement-verification-entry.md
+    - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
   archive:
     - headwater
     - LICENSE

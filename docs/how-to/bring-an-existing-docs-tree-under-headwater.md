@@ -1,0 +1,194 @@
+---
+id: HW-HOW-bring-an-existing-docs-tree-under-headwater
+status: current
+status_since: 2026-12-01
+summary: "You type an existing page in place, with front matter that you add by hand, because the headwater new verb never overwrites a file."
+last_verified: 2026-12-01
+title: "Bring an existing docs tree under Headwater"
+provenance:
+  warrant: asserted
+  agency: agent
+  drafted_by: claude-opus-5-5
+  activity: measure+draft
+  evidence_basis: evidenced
+relations:
+  traces_to:
+    - HW-DR-0012
+    - HW-SPEC-distribution-and-federation
+    - HW-IFACE-headwater-init
+    - HW-IFACE-headwater-infer
+    - HW-IFACE-headwater-generate
+---
+
+# Bring an existing docs tree under Headwater
+
+**Audience:** an adopter of Headwater, in a repository of their own that already holds Markdown pages. The consumer surface in `.headwater/overlay.yml` lists this guide, and `headwater check` holds it to that list.
+
+[The tutorial](../tutorials/your-first-governed-corpus.md) starts from an empty directory, and every document in it starts at `headwater new`. This guide starts from a tree that already has pages. Most of those pages have no front matter, so nothing types them yet. [HW-DR-0012](../decisions/0012-migration-path-for-an-existing-corpus.md) states the route: the engine reports what it cannot type, and you type each page where it stands. No verb writes front matter into an existing page. Each step below names what you add by hand.
+
+## Before you start
+
+- The `headwater` binary on your path. [The tutorial](../tutorials/your-first-governed-corpus.md#before-you-start) says how to install it.
+- A repository with a directory of Markdown pages, such as `docs/`.
+- A taxonomy package that you can vendor. [Step 3 of the tutorial](../tutorials/your-first-governed-corpus.md#step-3--fetch-the-package-into-your-tree) vendors `headwater/standard`, and this guide uses the same package.
+
+Two facts decide most of the work.
+
+- **`headwater new` writes a new file and never overwrites one.** It is the right verb for a page that you have not written yet. It is the wrong verb for a page that exists, because the page that it writes sits beside yours and yours stays untyped.
+- **A page is typed when a shelf claims its path and its front matter gives the facets that its kind requires.** A shelf is a path pattern in the taxonomy. The engine reads the kind from the shelf, and the page supplies the rest.
+
+## Steps
+
+### Start the corpus in the right order
+
+Run three verbs, in this order:
+
+```sh
+headwater init
+headwater taxonomy resolve
+headwater infer
+```
+
+`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It proposes the corpus root from the directory with the most Markdown files. Vendor the package that it names before you resolve, as the tutorial shows. `headwater taxonomy resolve` then writes `.headwater/taxonomy.lock`, and every other verb reads that lock.
+
+On a tree with no `.headwater/` directory, each verb that reads the lock refuses and names the first step:
+
+```text
+headwater: ./.headwater is not there, so nobody has started a corpus in this tree. Run `headwater init` to write a consumer declaration and an overlay, then `headwater taxonomy resolve` to write the lock that every other verb reads
+```
+
+### Declare a shelf and a kind from the fragment
+
+`headwater infer` prints a section, `what this taxonomy does not explain`. It proposes an overlay fragment: one shelf, one kind and one purpose for each directory that holds two or more pages with front matter. Each line of the fragment goes under the `add:` key of `.headwater/overlay.yml` without an edit.
+
+Read the fragment before you paste it. The purpose is a first draft, because a tree does not say what a page is for. The kind requires each front-matter key that every page of the directory writes, so remove a requirement that you do not mean.
+
+The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So each page of a proposed kind that writes no single `id` value gets one `identifier.unusable` finding after the resolve. A second `#` comment in the fragment gives that count. Do these three things in order:
+
+1. Put the fragment under `add:` in `.headwater/overlay.yml`.
+2. Run `headwater taxonomy resolve`.
+3. Run `headwater infer --write --owner <name>` again. That run reads the resolved taxonomy, so it records each finding that the fragment causes as an adoption task.
+
+**A directory of pages with no front matter gets no fragment.** The fragment reads front matter as its evidence, and such a directory has none. `infer` names each of its pages with the reason `no front matter`. Declare a purpose, a kind and a shelf for it yourself, in the shape that the fragment writes. Keep the shelf homogeneous, so that the path alone names the kind. These lines declare a `guides` shelf for `docs/guides/`:
+
+```yaml
+add:
+  purposes.guides:
+    intent: "tell a reader how to do one task"
+    answers: ["guides"]
+  kinds.guides:
+    is_a: governed_document
+    purpose: guides
+    facets:
+      require: [title]
+  shelves.guides:
+    title: "Guides"
+    path: "docs/guides/*.md"
+    homogeneous: true
+    kind: guides
+```
+
+Run `headwater taxonomy resolve` again. A kind that `is_a: governed_document` also requires the facets that `governed_document` requires, so the next step names more facets than this block does.
+
+### Add front matter to each existing page
+
+`headwater check` names each page that a shelf claims and that has no front matter. The line names the facets that the kind requires:
+
+```text
+  docs/guides/install.md
+    untyped: no front matter, so nobody has typed this file. It sits on the
+      `guides` shelf, which types every file `guides`. Type it in place: open it
+      with a `---` block that gives `status`, `status_since`, `summary`,
+      `last_verified` and `title`. `headwater new guides` writes a new file and
+      never overwrites this one
+```
+
+`headwater explain <path>` prints the same line for one page. Open the page and write that block at the top, before the first heading:
+
+```markdown
+---
+title: "Install"
+status: draft
+status_since: 2026-01-15
+summary: "How to install the service on one host."
+last_verified: 2026-01-15
+---
+
+# Install
+```
+
+Give each facet that the line names. A facet with a closed set of values, such as `status`, takes a value from its set, and `headwater check` reports a value outside it. Once a page is typed, `headwater explain <path>` prints its kind, its required facets and its required sections. A page that writes no `id` gets one `identifier.unusable` finding, because no edge can name it. Write an `id`, or record the finding as adoption debt below. Run `headwater check` again after each page or each directory.
+
+A shelf that admits more than one kind names a discriminator facet instead. The line then names that facet and the kinds that the shelf admits. Write the facet with the kind that the page is, and then the facets of that kind.
+
+### Exclude what is not a document
+
+Some Markdown files are not documents of your corpus. Examples are a changelog that a release tool writes and a copy of the pages of another project. Exclude each one in `.headwater/taxonomy.yml`, with the reason:
+
+```yaml
+corpus:
+  root: docs
+  exclude:
+    - path: docs/vendor/**
+      reason: >-
+        a copy of another project's pages, which that project governs
+```
+
+The census still prints a row for each excluded file, with its pattern, and it prints each reason once. An exclusion changes what a row says, and never whether there is a row.
+
+### Record the rest as adoption debt
+
+A tree that has run for years has more findings than one change can fix. `headwater infer --write --owner <name>` records each finding that no task accounts for as a pending task, in the `adoption` block of `.headwater/taxonomy.lock`. A pending task does not fail `headwater check --strict`. A second run with the same inputs records no new task.
+
+The block holds advisory findings as well as errors. A finding that would only print as a warning is recorded the same way. Read the tasks that a run wrote before you commit them, and fix the ones that are cheap now.
+
+### Mark a deliberate exception in the page
+
+Where a rule is wrong for one block, or right and the text stands anyway, write a directive in the page:
+
+```markdown
+The term the cited authors use. <!-- headwater allow=language.retired_term.used scope=block until=2027-12-31 reason=false_positive note=quoting the source -->
+```
+
+`until` is required, so no exception is permanent. `reason` takes one of two values: `false_positive` where the rule is wrong, and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `block` or `file`. `headwater help check` shows the same form. When no directive applied, the `suppressions` block of the report names that page:
+
+```text
+suppressions
+  0 findings hidden by 0 directives
+  `headwater help check` shows the directive that hides a finding
+```
+
+### See which code no document governs
+
+A document that states the code it describes declares a `governs` edge to that code. To learn which code no document reaches, declare the part of the tree that you expect a document to govern, under `add:` in the overlay:
+
+```yaml
+add:
+  anchors.code_path.scope:
+    - src/**
+    - scripts/**
+```
+
+`headwater taxonomy validate` refuses a pattern that matches no entry. `headwater taxonomy audit` prints the share of the in-scope entries that a `governs` edge reaches, for each pattern and in total.
+
+### Require a facet that only a person reads
+
+You can declare a facet that no rule reads, such as an `owner` that a person reads to know who to ask. `headwater taxonomy resolve` then refuses it, with a line that starts `relevance: nothing reads it`. A facet that nothing reads is a facet that nobody keeps true. Make a kind require it, under `facets.require` of that kind, and the refusal stops. The requirement is what makes `headwater check` report a page that omits it.
+
+### Move an authored file off a generated path
+
+A projection writes a file at the path that its declaration gives in `output`. A shelf index, for example, can write `{shelf}/README.md` on each shelf. If your tree already has an authored `README.md` on that shelf, `headwater generate` does not overwrite it and refuses the run. The line names the declaration that owns the path:
+
+```text
+  graph_export exports/control.json
+    a file is there and it carries no generated-file marker, so this engine will not overwrite it. The `graph_export` declaration with output `exports/control.json` owns this path: change that `output`, or move the authored file
+```
+
+There are two ways out. Change the `output` of that declaration in the overlay, so that the projection writes somewhere else. Or move the authored file, and let the projection write the path.
+
+## How to know it worked
+
+- `headwater check` prints no untyped row for a page that you meant to type. Each remaining untyped row is a page that you chose to leave, and `headwater infer` names it under `what this taxonomy does not explain`.
+- `headwater check --strict` exits 0. Each finding that remains is a pending adoption task or a directive with a date.
+- `headwater generate --check` exits 0, so no projection is blocked by an authored file.
+- `headwater taxonomy audit` prints a share for `anchors.code_path.scope`, and you know which part of the tree no document governs.
