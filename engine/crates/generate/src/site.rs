@@ -98,14 +98,18 @@ fn count(how_many: usize, noun: &str) -> String {
 /// Hold the site at `site` against the corpus the plan was built from.
 ///
 /// `Err` is a refusal, one sentence, for a directory that is not a site and
-/// for a taxonomy whose navigation names nothing.
+/// for a taxonomy whose navigation names nothing. Every page is read under the
+/// site root, which [`crate::Identity::site_root`] picks from every corpus
+/// root (#2105).
 pub fn hold(
     site: &Path,
     surface: &Surface<'_>,
     projections: &Projections,
     plan: &Plan,
-    corpus_root: &str,
+    identity: &crate::Identity,
 ) -> Result<Report, String> {
+    let site_root = identity.site_root();
+    let site_root = site_root.as_str();
     if !projections
         .declared
         .iter()
@@ -134,7 +138,7 @@ pub fn hold(
     // 1. A page the navigation names and the site does not hold.
     report
         .findings
-        .extend(missing(&plan.navigation, corpus_root, &files));
+        .extend(missing(&plan.navigation, site_root, &files));
 
     // 2. A page under a shelf's directory that answers to no source.
     let accounted: BTreeSet<String> = surface
@@ -142,11 +146,11 @@ pub fn hold(
         .iter()
         .map(|document| document.path.to_string())
         .chain(plan.outputs.iter().map(|output| output.path.clone()))
-        .filter_map(|path| under(corpus_root, &path).map(pages_of))
+        .filter_map(|path| under(site_root, &path).map(pages_of))
         .flatten()
         .collect();
     let shelves = scopes(
-        corpus_root,
+        site_root,
         surface
             .taxonomy()
             .shelves
@@ -218,16 +222,16 @@ fn order(rule: &str) -> usize {
 }
 
 /// A `site.page.missing` for each navigation path the site serves no page
-/// for. A path outside the corpus root is one: no generator that reads the
-/// corpus root serves it, so a reader who follows the entry lands nowhere.
-fn missing(navigation: &[String], corpus_root: &str, files: &BTreeSet<String>) -> Vec<Finding> {
+/// for. A path outside the site root is one: no generator that reads the
+/// site root serves it, so a reader who follows the entry lands nowhere.
+fn missing(navigation: &[String], site_root: &str, files: &BTreeSet<String>) -> Vec<Finding> {
     let mut out = Vec::new();
     for path in navigation {
-        let Some(source) = under(corpus_root, path) else {
+        let Some(source) = under(site_root, path) else {
             out.push(Finding {
                 rule: PAGE_MISSING,
                 at: path.clone(),
-                detail: "the navigation names it, and it is outside the corpus root, so no page of the site serves it".to_string(),
+                detail: "the navigation names it, and it is outside the site root, so no page of the site serves it".to_string(),
             });
             continue;
         };
@@ -247,13 +251,13 @@ fn missing(navigation: &[String], corpus_root: &str, files: &BTreeSet<String>) -
 }
 
 /// The site directories a stale page is looked for under: each shelf's
-/// directory, as a path under the corpus root. A shelf outside the corpus
-/// root has no page in the site, and a shelf whose directory is the corpus
-/// root itself would put the home page, `404.html` and every theme page in
-/// scope, so neither gives one.
-fn scopes(corpus_root: &str, directories: impl Iterator<Item = String>) -> BTreeSet<String> {
+/// directory, as a path under the site root. A shelf outside the site root
+/// has no page in the site, and a shelf whose directory is the site root
+/// itself would put the home page, `404.html` and every theme page in scope,
+/// so neither gives one.
+fn scopes(site_root: &str, directories: impl Iterator<Item = String>) -> BTreeSet<String> {
     directories
-        .filter_map(|directory| under(corpus_root, &directory).map(str::to_string))
+        .filter_map(|directory| under(site_root, &directory).map(str::to_string))
         .filter(|directory| !directory.is_empty())
         .collect()
 }
@@ -279,9 +283,9 @@ fn is_page(path: &str) -> bool {
     path.ends_with(".html")
 }
 
-/// A repository path as a path under the corpus root, or `None` outside it.
-fn under<'a>(corpus_root: &str, path: &'a str) -> Option<&'a str> {
-    let root = corpus_root.trim_end_matches('/');
+/// A repository path as a path under the site root, or `None` outside it.
+fn under<'a>(site_root: &str, path: &'a str) -> Option<&'a str> {
+    let root = site_root.trim_end_matches('/');
     if root.is_empty() || root == "." {
         return Some(path);
     }
@@ -291,7 +295,7 @@ fn under<'a>(corpus_root: &str, path: &'a str) -> Option<&'a str> {
     path.strip_prefix(root)?.strip_prefix('/')
 }
 
-/// The pages a source under the corpus root is served at. Empty for a file
+/// The pages a source under the site root is served at. Empty for a file
 /// that is not Markdown, which a generator copies rather than renders.
 pub fn pages_of(source: &str) -> Vec<String> {
     let Some(stem) = source.strip_suffix(".md") else {
@@ -629,7 +633,7 @@ mod tests {
     }
 
     #[test]
-    fn a_navigation_path_outside_the_corpus_root_is_missing() {
+    fn a_navigation_path_outside_the_site_root_is_missing() {
         let files: BTreeSet<String> = ["a/index.html"].iter().map(|s| s.to_string()).collect();
         let found = missing(
             &["docs/a.md".to_string(), "elsewhere/b.md".to_string()],
@@ -642,7 +646,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shelf_at_the_corpus_root_or_outside_it_gives_no_scope() {
+    fn a_shelf_at_the_site_root_or_outside_it_gives_no_scope() {
         let found = scopes(
             "docs",
             ["docs", "docs/decisions", "elsewhere/notes"]

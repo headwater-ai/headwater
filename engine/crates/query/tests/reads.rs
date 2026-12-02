@@ -163,7 +163,7 @@ fn this_repository() -> Built {
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
     let corpus = Corpus::declared(
         &root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     );
     Built::over(&corpus, &resolved.resolution.taxonomy)
@@ -1470,6 +1470,7 @@ fn a_pointer_to_a_warrant_outside_the_closed_set_reads_no_acceptance() {
 }
 
 /// How the anchor resolver and the path tools read one spelling of a path.
+#[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Reading {
     /// Both refuse it, or both accept it as the same path.
@@ -1488,6 +1489,13 @@ enum Reading {
 /// where they differ is a divergence that the Discharge names. A row whose two
 /// readings differ and that the table marks `Agree` fails, and so does a
 /// `Stated` row whose phrase the Discharge does not carry.
+///
+/// The rows are the POSIX reading: `/etc/passwd` is absolute, a `\` is a
+/// character of a file name, and the link out is a Unix symlink. On Windows
+/// `Path::components` splits on `\` and `/etc/passwd` has no drive, so no row
+/// means there what it means here, and HW-OBL-0061 records that the Windows
+/// reading is not stated yet.
+#[cfg(unix)]
 #[test]
 fn the_anchor_resolver_and_the_path_tools_agree_on_every_spelling_both_accept() {
     let scratch = Scratch(std::env::temp_dir().join(format!(
@@ -1566,7 +1574,7 @@ fn the_anchor_resolver_and_the_path_tools_agree_on_every_spelling_both_accept() 
 
     for (spelling, anchor, tool, reading) in rows {
         let anchored = headwater_graph::anchors::normalize(spelling).ok();
-        let typed = headwater_census::walk::within(&root, "docs", spelling);
+        let typed = headwater_census::walk::within(&root, &["docs"], spelling);
         assert_eq!(
             anchored.as_deref(),
             anchor,

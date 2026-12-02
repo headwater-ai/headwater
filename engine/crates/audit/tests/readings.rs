@@ -155,7 +155,7 @@ fn this_repository() -> Built {
     let root = repository_root();
     let lock = headwater_lock::at(&root).expect("the committed lock");
     let consumer = headwater_resolve::package::consumer(&root).expect("the consumer declaration");
-    let corpus = Corpus::declared(&root, &consumer.corpus_root, &consumer.exclusions);
+    let corpus = Corpus::declared(&root, &consumer.corpus_roots, &consumer.exclusions);
     Built::over(&corpus, &lock.taxonomy)
 }
 

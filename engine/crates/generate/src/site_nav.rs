@@ -56,16 +56,18 @@
 //! writes, the shelf name, the title, and the path alike, is written as a
 //! double-quoted scalar, never as a bare one.
 //!
-//! # Every path is relative to the corpus root
+//! # Every path is relative to the site root
 //!
 //! MkDocs resolves a `nav:` path against `docs_dir` and never against the
 //! repository root. HW-DR-0036's third reason already reads `docs_dir` as this
 //! corpus's root, so a pointer's repository-relative path is not the value
 //! MkDocs reads: under `docs_dir: docs`, `docs/decisions/0001-a.md` resolves to
 //! `docs/docs/decisions/0001-a.md`, which is nothing. Each entry therefore
-//! carries [`crate::shelf_index::relative`] of the corpus root and the
-//! pointer's path. A corpus rooted at the repository root is unmoved by this,
-//! because the two forms coincide there.
+//! carries [`crate::shelf_index::relative`] of the site root and the pointer's
+//! path. The site root is [`crate::Identity::site_root`]: the one corpus root
+//! where there is one, and the deepest directory that holds every root where
+//! there are several (#2105). A corpus rooted at the repository root is
+//! unmoved by this, because the two forms coincide there.
 //!
 //! # A group opens with its shelf's generated index, which is no node
 //!
@@ -136,6 +138,8 @@ pub(crate) fn emit(
     pages: &[(String, &str)],
     plan: &mut Plan,
 ) {
+    let site_root = identity.site_root();
+    let site_root = site_root.as_str();
     let taxonomy = surface.taxonomy();
     // An empty `for` covers every shelf, the same reading `shelf_index` gives
     // it.
@@ -275,7 +279,7 @@ pub(crate) fn emit(
     };
 
     // The directory of every shelf a `noindex` section names, relative to the
-    // corpus root as a `nav:` path is. Read from the declaration and not from
+    // site root as a `nav:` path is. Read from the declaration and not from
     // the documents, so an empty shelf keeps its place on the list and a page
     // that later lands on it is not indexed in the meantime.
     let noindex: Vec<String> = declaration
@@ -284,19 +288,14 @@ pub(crate) fn emit(
         .filter(|section| section.noindex)
         .flat_map(|section| section.shelves())
         .filter_map(|name| taxonomy.shelves.iter().find(|shelf| shelf.name == name))
-        .map(|shelf| prefix_of(shelf.pattern.source(), &identity.corpus_root))
+        .map(|shelf| prefix_of(shelf.pattern.source(), site_root))
         .collect();
 
     for entry in &entries {
         entry.paths(&mut plan.navigation);
     }
     plan.outputs.push(Output {
-        bytes: render(
-            &declaration.output,
-            &entries,
-            &noindex,
-            &identity.corpus_root,
-        ),
+        bytes: render(&declaration.output, &entries, &noindex, site_root),
         path: declaration.output.clone(),
         kind: Kind::SiteNav,
         committed: true,
@@ -330,7 +329,7 @@ impl Entry {
 }
 
 /// The path prefix that every page of a shelf starts with, relative to the
-/// corpus root, as a site template compares it against a page's source path.
+/// site root, as a site template compares it against a page's source path.
 ///
 /// The prefix is the literal text of the pattern before its first glob
 /// character, so every path the pattern admits starts with it. A shelf
@@ -342,17 +341,17 @@ impl Entry {
 /// than the shelf. That is the safe direction for `noindex`: it can hide a
 /// page that is not on the shelf, and it never leaves a page of the shelf
 /// indexed.
-fn prefix_of(pattern: &str, corpus_root: &str) -> String {
+fn prefix_of(pattern: &str, site_root: &str) -> String {
     let stop = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
     let literal = &pattern[..stop];
-    if corpus_root.is_empty() {
+    if site_root.is_empty() {
         return literal.to_string();
     }
-    if literal == corpus_root {
+    if literal == site_root {
         return String::new();
     }
     literal
-        .strip_prefix(&format!("{corpus_root}/"))
+        .strip_prefix(&format!("{site_root}/"))
         .unwrap_or(literal)
         .to_string()
 }
@@ -430,7 +429,7 @@ fn quoted(scalar: &str) -> String {
     out
 }
 
-fn render(output: &str, entries: &[Entry], noindex: &[String], corpus_root: &str) -> String {
+fn render(output: &str, entries: &[Entry], noindex: &[String], site_root: &str) -> String {
     let mut out = String::new();
     let mark = headwater_mark::marker(Kind::SiteNav.name(), output)
         .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
@@ -438,10 +437,10 @@ fn render(output: &str, entries: &[Entry], noindex: &[String], corpus_root: &str
     out.push_str("\n\n");
     out.push_str("nav:\n");
     for entry in entries {
-        render_entry(&mut out, entry, "  ", corpus_root);
+        render_entry(&mut out, entry, "  ", site_root);
     }
     // The pages a site template marks `noindex`, as path prefixes relative to
-    // the corpus root. MkDocs merges an `extra` mapping of an `INHERIT`ed file
+    // the site root. MkDocs merges an `extra` mapping of an `INHERIT`ed file
     // into the parent's, so a template reads this as `config.extra`. Written
     // only where a section asks for it, so a declaration with none writes the
     // file it wrote before (#1681).
@@ -456,13 +455,13 @@ fn render(output: &str, entries: &[Entry], noindex: &[String], corpus_root: &str
 
 /// One entry at one depth. `pad` is the indentation of its own `- ` line, and
 /// every child sits four spaces deeper, the shape the flat file always had.
-fn render_entry(out: &mut String, entry: &Entry, pad: &str, corpus_root: &str) {
+fn render_entry(out: &mut String, entry: &Entry, pad: &str, site_root: &str) {
     let inner = format!("{pad}    ");
     match entry {
         Entry::Labeled { title, children } => {
             out.push_str(&format!("{pad}- {}:\n", quoted(title)));
             for child in children {
-                render_entry(out, child, &inner, corpus_root);
+                render_entry(out, child, &inner, site_root);
             }
         }
         Entry::Shelf(Group {
@@ -479,21 +478,21 @@ fn render_entry(out: &mut String, entry: &Entry, pad: &str, corpus_root: &str) {
                 out.push_str(&format!(
                     "{inner}- {}: {}\n",
                     quoted(shelf),
-                    quoted(&crate::shelf_index::relative(corpus_root, path))
+                    quoted(&crate::shelf_index::relative(site_root, path))
                 ));
             }
             for (path, label) in pages {
                 out.push_str(&format!(
                     "{inner}- {}: {}\n",
                     quoted(label),
-                    quoted(&crate::shelf_index::relative(corpus_root, path))
+                    quoted(&crate::shelf_index::relative(site_root, path))
                 ));
             }
             for pointer in ordered {
                 out.push_str(&format!(
                     "{inner}- {}: {}\n",
                     quoted(&crate::label(pointer)),
-                    quoted(&crate::shelf_index::relative(corpus_root, &pointer.path))
+                    quoted(&crate::shelf_index::relative(site_root, &pointer.path))
                 ));
             }
         }

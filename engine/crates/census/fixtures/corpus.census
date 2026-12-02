@@ -258,6 +258,10 @@ docs/decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-f
   typed: decision
 docs/decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md
   typed: decision
+docs/decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md
+  typed: decision
+docs/decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
@@ -341,6 +345,8 @@ docs/explanations/how-a-headwater-release-reaches-an-adopter.md
 docs/how-to/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/how-to/bring-an-existing-docs-tree-under-headwater.md
+  typed: how_to
+docs/how-to/govern-a-monorepo-as-one-corpus.md
   typed: how_to
 docs/how-to/publish-your-corpus-as-a-site.md
   typed: how_to
@@ -877,6 +883,8 @@ docs/obligations/0271-four-invariants-mentions-and-copies-that-the-engine-change
 docs/obligations/0272-a-governed-scope-pattern-whose-only-matches-git-ignores-passes-check-and-fails-taxonomy-validate.md
   typed: obligation_record
 docs/obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-scaffolder-knows-neither.md
+  typed: obligation_record
+docs/obligations/0275-tests-that-fail-on-windows-are-ignored-by-class-and-each-class-names-a-path-defect-to-fix.md
   typed: obligation_record
 docs/obligations/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census

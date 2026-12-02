@@ -1321,6 +1321,8 @@ mod tests {
 
     /// A path a manifest line cannot carry is refused before anything is
     /// written, the same way the shell script refused it.
+    // Windows refuses a tab in a file name, so the path this case refuses cannot be made.
+    #[cfg(unix)]
     #[test]
     fn a_path_holding_a_tab_is_refused() {
         let repo = Repo::new("tab-path");

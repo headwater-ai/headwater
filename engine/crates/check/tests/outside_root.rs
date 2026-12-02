@@ -340,10 +340,15 @@ fn a_dot_segment_does_not_carry_a_path_under_the_root_past_the_refusal() {
 /// symlink out of the tree and a symlink into the corpus root. Keyed on the
 /// case name as well as the pid, because cargo runs cases as threads of one
 /// process.
+// The symlinks are made with `std::os::unix::fs::symlink`. Windows has a
+// symlink of its own, with a file and a directory form, and slice 2b of #1601
+// owes the case that makes them; the Windows ignore ledger names it.
+#[cfg(unix)]
 struct Scratch {
     top: PathBuf,
 }
 
+#[cfg(unix)]
 impl Scratch {
     fn new(case: &str) -> Scratch {
         let top = std::env::temp_dir().join(format!(
@@ -380,12 +385,14 @@ impl Scratch {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.top);
     }
 }
 
+#[cfg(unix)]
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the scratch directory");
     for entry in std::fs::read_dir(from).expect("the fixture tree").flatten() {
@@ -402,6 +409,7 @@ fn copy(from: &Path, to: &Path) {
 /// A symlink is never followed, in either direction and whatever the pattern:
 /// each is refused as an error, reads nothing, and leaves `check --fix`
 /// nothing to write through the link.
+#[cfg(unix)]
 #[test]
 fn a_symlink_is_refused_in_both_directions_and_nothing_is_read_or_written_through_it() {
     let scratch = Scratch::new("symlink");

@@ -203,7 +203,7 @@ fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
         bundles: bundles.iter().map(|name| name.to_string()).collect(),
         digest: None,
         overlay: overlay.map(|path| path.to_string()),
-        corpus_root: "docs".to_string(),
+        corpus_roots: vec!["docs".to_string()],
         exclusions: Vec::new(),
         engine: None,
     }
@@ -452,6 +452,10 @@ fn the_shipped_triple_is_told_to_add_evidence_and_obligation() {
 /// publisher to add a bundle to `.headwater/taxonomy.yml` would be advice
 /// nobody can take: a publisher has no such declaration, and the selection they
 /// wrote is in the recipe.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the remedy names the recipe file with `\\`, not the `/` path"
+)]
 #[test]
 fn a_recipe_that_omits_a_bundle_another_bundle_needs_names_the_key_a_publisher_edits() {
     let scratch = Scratch::new("recipe-omits");

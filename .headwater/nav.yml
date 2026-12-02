@@ -9,6 +9,7 @@ nav:
           - "How-to guides":
               - "How-to guides": "how-to/README.md"
               - "Bring an existing docs tree under Headwater": "how-to/bring-an-existing-docs-tree-under-headwater.md"
+              - "Govern a monorepo as one corpus": "how-to/govern-a-monorepo-as-one-corpus.md"
               - "Publish your corpus as a site": "how-to/publish-your-corpus-as-a-site.md"
               - "Record a verification from CI": "how-to/record-a-verification-from-ci.md"
               - "Relocate a shelf": "how-to/relocate-a-shelf.md"
@@ -236,6 +237,8 @@ nav:
               - "121 — The compatibility measurement keeps six dimensions, and a path an adopter's tree carries is the engine's to state": "decisions/0121-the-compatibility-measurement-keeps-six-dimensions-and-a-path-an-adopter-s-tree-carries-is-the-engine-s-to-state.md"
               - "122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look": "decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md"
               - "123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh": "decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md"
+              - "124 — A Claude Code rule file is the agent rules pointer under .claude/rules with a translated paths list": "decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md"
+              - "125 — A monorepo is one corpus whose declaration lists several roots under one lock": "decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
@@ -509,6 +512,7 @@ nav:
               - "Four Invariants, mentions and copies that the engine changes of run 20261122-0114 left out": "obligations/0271-four-invariants-mentions-and-copies-that-the-engine-changes-of-run-20261122-0114-left-out.md"
               - "A governed scope pattern whose only matches git ignores passes check and fails taxonomy validate": "obligations/0272-a-governed-scope-pattern-whose-only-matches-git-ignores-passes-check-and-fails-taxonomy-validate.md"
               - "The asserted row requires drafted_by and activity, and the scaffolder knows neither": "obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-scaffolder-knows-neither.md"
+              - "Tests that fail on Windows are ignored by class, and each class names a path defect to fix": "obligations/0275-tests-that-fail-on-windows-are-ignored-by-class-and-each-class-names-a-path-defect-to-fix.md"
           - "Review records":
               - "Review records": "reviews/README.md"
               - "Assessment of the existing core-concepts findings": "reviews/core-concepts-findings-assessment.md"

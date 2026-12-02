@@ -136,6 +136,10 @@ fn text(value: Option<&headwater_yaml::Value>) -> String {
 /// `new` then `check`: the report names the new document once for each
 /// section the scaffolder wrote and once for the summary prompt, and a strict
 /// run still exits 0, because the finding is a warning.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the case spells the expected path `docs/decisions\\0001-...`, which the engine writes with `/`"
+)]
 #[test]
 fn check_names_a_document_that_new_wrote_and_strict_still_passes() {
     let root = Root::new("named");

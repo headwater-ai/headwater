@@ -88,6 +88,43 @@ pub struct Member {
     pub pattern: Result<Pattern, String>,
 }
 
+/// The resolver whose anchor kinds cite a document from inside a file rather
+/// than name the file from a document.
+pub const CITATION_RESOLVER: &str = "comment-scan";
+
+/// The resolver that walks the tree for a scope pattern of every resolver
+/// that is not [`CITATION_RESOLVER`], and for that one too.
+const SOURCE_TREE: &str = "source-tree";
+
+impl Member {
+    /// Whether this pattern says where to look for a citation rather than
+    /// what a governance edge owes to reach.
+    ///
+    /// [HW-DR-0122](../../../../docs/decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md)
+    /// rules that such a scope counts in no coverage reading, so
+    /// [`crate::Graph::build`] keeps its reach out of [`crate::Graph::scope`].
+    pub fn is_citation(&self) -> bool {
+        self.resolver == CITATION_RESOLVER
+    }
+
+    /// The resolver this pattern is walked with, which is the anchor kind's
+    /// own resolver except for a citation scope.
+    ///
+    /// `comment-scan` binds an anchor only for the document that asserts the
+    /// edge, so it refuses every pattern on its own. A citation scope names
+    /// files of the source tree, and the scan reads the files that walk
+    /// returns, so the walk is the source tree's (HW-DR-0122). The mapping is
+    /// here and not in the resolver, so `taxonomy validate`, which registers
+    /// no `comment-scan`, and `headwater check`, which does, bind the one
+    /// pattern to the one set of files.
+    pub fn walker(&self) -> &str {
+        match self.is_citation() {
+            true => SOURCE_TREE,
+            false => &self.resolver,
+        }
+    }
+}
+
 /// Every scope pattern the taxonomy declares, in declaration order.
 #[derive(Clone, Debug, Default)]
 pub struct Scope {
@@ -106,6 +143,17 @@ pub struct Reach {
     /// The files the pattern matched, sorted and with no duplicate. Empty
     /// where the resolver bound nothing, which `taxonomy validate` refuses.
     pub entries: Vec<String>,
+}
+
+/// One file of a citation scope that cites one minted identifier.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Citation {
+    /// The identifier the comment cites, which the claim store holds.
+    pub identifier: String,
+    /// The file, relative to the root the resolver's paths are relative to.
+    pub path: String,
+    /// The anchor kind whose scope admitted the file.
+    pub anchor_kind: String,
 }
 
 impl Scope {
@@ -147,7 +195,7 @@ impl Scope {
             && beside.is_empty()
             && !self.members.iter().any(|member| {
                 let (Ok(pattern), Some(resolver)) =
-                    (member.pattern.as_ref(), resolvers.get(&member.resolver))
+                    (member.pattern.as_ref(), resolvers.get(member.walker()))
                 else {
                     return false;
                 };
@@ -182,6 +230,49 @@ impl Scope {
                 .as_ref()
                 .is_ok_and(|pattern| pattern.matches(&path))
         })
+    }
+
+    /// The scope in two parts: the patterns of a citation scope, and every
+    /// other pattern, each in declaration order. Only the second part is a
+    /// governed scope, which every coverage reading counts (HW-DR-0122).
+    pub fn split_citations(self) -> (Scope, Scope) {
+        let (cited, governed) = self.members.into_iter().partition(Member::is_citation);
+        (
+            Scope {
+                members: cited,
+                ignored: self.ignored.clone(),
+            },
+            Scope {
+                members: governed,
+                ignored: self.ignored,
+            },
+        )
+    }
+
+    /// Each minted identifier that a file of a citation scope cites, once,
+    /// sorted by identifier and then by file.
+    ///
+    /// The files are the ones [`Member::walker`] walks, and the anchor kind's
+    /// own resolver reads them through [`crate::anchors::Resolver::citations`].
+    /// A corpus that registers no such resolver, because its anchor kind
+    /// declares no `pattern`, reads nothing, and neither does a pattern that
+    /// matches no file, which [`Scope::unmatched`] reports.
+    pub fn citations(&self, resolvers: &Resolvers) -> Vec<Citation> {
+        let mut out = std::collections::BTreeSet::new();
+        for member in self.members.iter().filter(|member| member.is_citation()) {
+            let Some(reader) = resolvers.get(&member.resolver) else {
+                continue;
+            };
+            let files = bind(member, resolvers, &self.ignored).unwrap_or_default();
+            for (identifier, path) in reader.citations(&files) {
+                out.insert(Citation {
+                    identifier,
+                    path,
+                    anchor_kind: member.anchor_kind.clone(),
+                });
+            }
+        }
+        out.into_iter().collect()
     }
 
     /// Each pattern with the files its anchor kind's resolver matched.
@@ -377,7 +468,7 @@ impl Reach {
 
 fn bind(member: &Member, resolvers: &Resolvers, ignored: &Ignored) -> Result<Vec<String>, String> {
     let pattern = member.pattern.as_ref().map_err(Clone::clone)?;
-    let Some(resolver) = resolvers.get(&member.resolver) else {
+    let Some(resolver) = resolvers.get(member.walker()) else {
         return Err(format!(
             "anchor kind `{}` names the resolver `{}`, and this engine carries none by that name",
             member.anchor_kind, member.resolver

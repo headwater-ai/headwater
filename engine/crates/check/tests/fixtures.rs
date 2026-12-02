@@ -290,7 +290,7 @@ fn repository(root: &Path) -> headwater_resolve::Repository {
 fn corpus_of(root: &Path, resolved: &headwater_resolve::Repository) -> Corpus {
     Corpus::declared(
         root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     )
 }
@@ -2062,6 +2062,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             Grain::Taxonomy,
             // `relation.scope.unmatched`, on the same terms: the governed
             // scope read against the tree beside the taxonomy (#2099).
+            Grain::Taxonomy,
+            // `relation.citation.undeclared`, on the same terms: the
+            // citations the graph build read in a citation scope, against
+            // the edges (#2023).
             Grain::Taxonomy,
         ]
     );

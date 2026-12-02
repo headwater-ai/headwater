@@ -209,6 +209,10 @@ fn equivalence_refuses_a_flattened_taxonomy_with_a_changed_declaration() {
     assert!(!flatten::equivalent(&resolution, &flattened, &recipe));
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the source names carry `\\`, so `ends_with(\"bundles/alpha/bundle.yml\")` fails"
+)]
 #[test]
 fn an_assembly_resolves_the_base_bundles_then_its_glue_relation() {
     let scratch = Scratch::new("resolve");

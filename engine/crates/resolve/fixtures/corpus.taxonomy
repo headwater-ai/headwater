@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.5.0
+version: 5.6.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1771,6 +1771,12 @@ obligations:
     class: cohesion
     prevents: content.inconsistent
     severity: medium
+  OB-REL-16:
+    statement: "A file in a citation scope that cites a minted identifier is reached by an edge from the document of that identifier, or a finding names the pair"
+    rationale: "A comment that cites a verification says which document the file proves, and the edge from that document is what every graph reader follows. A citation that no edge records is a link the author typed once and the corpus never reads, so the graph misses evidence that the tree already states. The check reads the citation in the comment syntax of the file and proposes the edge, so the author reviews one proposal rather than types each link by hand"
+    class: cohesion
+    prevents: process.traceability
+    severity: medium
   OB-PIN-1:
     statement: "A pin that the corpus commits reads as the bytes it pins, or a finding names the pin"
     rationale: "A digest pin, an imports snapshot and a harvested export each tell a reader what the corpus rests on. A pin that no longer reads as what it names, and that no anchor happens to cite, reaches nobody, so a corpus that rests on a moved or edited artifact reads the same as one that rests on the artifact it pinned"
@@ -2421,6 +2427,18 @@ controls:
         window: "one release of the taxonomy over an adopting corpus"
         threshold: "no false positive, because the rule compares two digests of the body that the change already holds, after white space is taken out and with the front matter excluded, and stays silent on every statement of a re-reading that the change can make"
         sample: "every finding of one run over an adopting corpus under `--change`, adjudicated once"
+  CT-REL-16:
+    mechanism: "check:relation.citation.undeclared"
+    discharges:
+      - OB-REL-16
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: "one release of the taxonomy over an adopting corpus"
+        threshold: "no false positive, because the rule reports only a minted identifier that a comment of a file in the declared scope cites, read in the comment syntax of the file, where no edge from its document names the file"
+        sample: "every finding of one run over an adopting corpus that declares a citation scope, adjudicated once"
   CT-PIN-1:
     mechanism: "check:taxonomy.pin.diverged"
     discharges:
@@ -2524,6 +2542,7 @@ surface:
     - docs/how-to/publish-your-corpus-as-a-site.md
     - docs/how-to/take-the-requirement-verification-entry.md
     - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
+    - docs/how-to/govern-a-monorepo-as-one-corpus.md
   archive:
     - headwater
     - LICENSE
@@ -2544,6 +2563,7 @@ surface:
     - uname
     - python3
     - mkdocs
+    - ln
     - apt-get
     - sudo
     - install
@@ -2574,6 +2594,7 @@ surface:
       depends_on:
         - mkdocs
         - python3
+        - ln
   local_roots:
     - tools/
     - ".githooks/"

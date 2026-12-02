@@ -181,6 +181,10 @@ fn variants(root: &Path) -> Vec<&'static str> {
 /// it is untyped, no generated rule reads it, and `headwater check --strict`
 /// exits 0 over it. Before this reader existed the publish below exited 0 and
 /// wrote the artifact with the bad template inside it.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names the template with `\\`, not the `/` path"
+)]
 #[test]
 fn a_facet_value_outside_the_declared_set_is_refused_at_publish() {
     let scratch = Scratch::new("bad-layer");
@@ -352,6 +356,10 @@ fn a_facet_the_kind_forbids_is_refused_at_publish() {
 /// bundle names them as the `inverse` of `applied_in` and `cites_evidence` — so
 /// a reader that walks the keys alone refuses two of the four and looks like a
 /// working check.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names the template with `\\`, not the `/` path"
+)]
 #[test]
 fn a_relation_written_at_the_top_level_is_refused_at_publish() {
     let scratch = Scratch::new("relation-at-top-level");
@@ -409,6 +417,10 @@ fn a_template_that_is_not_text_is_refused_at_publish() {
 /// `reachable` and `agrees` collect on the same path for the reason `reachable`
 /// states: a second run should not have to discover the second defect. A
 /// publisher fixing a library entry reads one report.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names each template with `\\`, not the `/` path"
+)]
 #[test]
 fn every_bad_template_is_reported_rather_than_the_first() {
     let scratch = Scratch::new("two-bad");

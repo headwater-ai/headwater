@@ -66,7 +66,7 @@
 //! ```no_run
 //! let repository = headwater_resolve::repository(std::path::Path::new(".."))
 //!     .expect("this repository resolves");
-//! assert_eq!(repository.consumer.corpus_root, "docs");
+//! assert_eq!(repository.consumer.corpus_roots, ["docs"]);
 //! ```
 
 pub mod assembly;
@@ -83,6 +83,7 @@ pub mod package;
 pub mod references;
 pub mod release;
 pub mod render;
+pub mod roots;
 pub mod rules;
 pub mod selection;
 pub mod source;

@@ -813,20 +813,110 @@ fn resolve_refuses_a_shelf_path_or_corpus_root_that_leaves_the_repository() {
     }
 }
 
+/// A declaration may list several corpus roots under `corpus.roots`, and one
+/// that the census cannot walk as one corpus is refused by name (#2105). Each
+/// row asserts its own sentence, because before `corpus.roots` existed every
+/// one of these was refused with the sentence for a missing `corpus.root`, so
+/// a row that asserted only the refusal would pass for the wrong reason. An
+/// overlap and a duplicate would walk one file twice, which breaks the census
+/// rule that every file under a root yields exactly one entry.
+#[test]
+fn resolve_refuses_a_corpus_roots_list_the_census_cannot_walk_once() {
+    let corpus = "  root: docs\n";
+    for (label, to, said) in [
+        (
+            "corpus-roots-overlap",
+            "  roots:\n    - docs\n    - docs/a\n",
+            "overlap",
+        ),
+        (
+            "corpus-roots-dot",
+            "  roots:\n    - .\n    - docs\n",
+            "overlap",
+        ),
+        (
+            "corpus-roots-duplicate",
+            "  roots:\n    - docs\n    - docs/\n",
+            "duplicate",
+        ),
+        ("corpus-roots-empty", "  roots: []\n", "empty"),
+        (
+            "corpus-roots-and-root",
+            "  root: docs\n  roots:\n    - docs\n",
+            "both",
+        ),
+        (
+            "corpus-roots-climbs",
+            "  roots:\n    - docs\n    - ../x\n",
+            "climbs above the repository root",
+        ),
+        (
+            "corpus-roots-wildcard",
+            "  roots:\n    - docs\n    - contexts/*/docs\n",
+            "wildcard",
+        ),
+        (
+            "corpus-roots-not-scalar",
+            "  roots:\n    - docs\n    - path: svc\n",
+            "not one directory path",
+        ),
+    ] {
+        let root = Root::new(label);
+        let first = root.run(&["taxonomy", "resolve"]);
+        assert_eq!(first.code, Some(0), "the fixture resolves: {first:?}");
+        let lock = root.at.join(".headwater/taxonomy.lock");
+        let written = std::fs::read(&lock).expect("the fixture resolved once");
+        rewrite_line(&root, ".headwater/taxonomy.yml", corpus, to);
+        let resolved = root.run(&["taxonomy", "resolve"]);
+        assert_eq!(resolved.code, Some(1), "{label}: {resolved:?}");
+        assert!(
+            resolved.err.contains("corpus.roots") && resolved.err.contains(said),
+            "{label}: the refusal names `corpus.roots` and says `{said}`: {resolved:?}"
+        );
+        assert_eq!(
+            std::fs::read(&lock).expect("the lock is still there"),
+            written,
+            "{label}: no lock is written"
+        );
+        let strict = root.run(&["check", "--strict"]);
+        assert_eq!(strict.code, Some(1), "{label}: {strict:?}");
+        assert!(strict.err.contains(said), "{label}: {strict:?}");
+    }
+}
+
+/// A declaration with neither key is refused, and the sentence names both
+/// keys, so an adopter who reads it learns that a list is a choice (#2105).
+#[test]
+fn a_declaration_with_no_corpus_root_names_both_keys() {
+    let root = Root::new("corpus-roots-neither");
+    rewrite_line(&root, ".headwater/taxonomy.yml", "  root: docs\n", "");
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(1), "{resolved:?}");
+    assert!(
+        resolved.err.contains("`corpus.root` or `corpus.roots`"),
+        "{resolved:?}"
+    );
+}
+
 /// The other direction of the same gate: a corpus root that stays inside the
 /// repository still resolves and checks, when it walks back with `..` to a
 /// place inside the root and when it is a symlink inside the repository to a
 /// directory inside it. The test is lexical, so the link is not followed to
-/// decide (#1967).
+/// decide (#1967). Two disjoint roots under `corpus.roots` resolve too (#2105).
 #[cfg(unix)]
 #[test]
 fn a_corpus_root_inside_the_repository_still_resolves() {
     for (label, to) in [
         ("corpus-root-walks-back", "  root: docs/../docs\n"),
         ("corpus-root-linked", "  root: linked\n"),
+        (
+            "corpus-roots-disjoint",
+            "  roots:\n    - docs\n    - other\n",
+        ),
     ] {
         let root = Root::new(label);
         std::os::unix::fs::symlink("docs", root.at.join("linked")).expect("the link is made");
+        std::fs::create_dir_all(root.at.join("other")).expect("the second root is made");
         rewrite_line(&root, ".headwater/taxonomy.yml", "  root: docs\n", to);
         let resolved = root.run(&["taxonomy", "resolve"]);
         assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
@@ -1156,6 +1246,10 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
 /// and not against the overlay that appends after it (#1758). The base's item
 /// is `projections.0`, so a replay that left the base's items out would name
 /// the overlay here.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names the base with `\\`, not the `/` path"
+)]
 #[test]
 fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
     let root = Root::new("base-projection-refused");

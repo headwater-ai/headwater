@@ -4,10 +4,10 @@
 #
 # A "The toolchain this build needs" step of `.github/workflows/` runs this
 # script when the job checks out the workflow's own commit: the three jobs of
-# `ci.yml` and `yank-crates.yml`. The five steps that check out a tag, an input
-# ref or a pull request's head carry their own inline install of current
-# stable, because that ref can predate this script, and they build a release
-# rather than judge a branch.
+# `ci.yml`, and the jobs of `yank-crates.yml` and `engine-windows.yml`. The five
+# steps that check out a tag, an input ref or a pull request's head carry their
+# own inline install of current stable, because that ref can predate this
+# script, and they build a release rather than judge a branch.
 #
 # Why a pin and not "current stable". The jobs that judge a branch used to
 # install current stable on every run. A new stable then changed the verdict of

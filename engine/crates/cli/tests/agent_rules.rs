@@ -543,6 +543,10 @@ fn a_rule_file_for_an_unaccepted_source_says_that_nobody_accepted_it() {
 /// it is escaped, or the front matter does not load. The `source-tree`
 /// resolver binds no pattern with a `\`, so the unit case in `agent_rules.rs`
 /// holds that escape.
+#[cfg_attr(
+    windows,
+    ignore = "windows file-name: Windows refuses a `\"` in a file name, so the case cannot make its rule file"
+)]
 #[test]
 fn an_apply_to_whose_pattern_holds_a_quote_loads_to_the_declared_pattern() {
     let root = Root::scratch("escape");
@@ -1031,4 +1035,307 @@ fn a_rule_file_a_stem_collision_declines_is_named_with_the_reason_and_not_the_de
     let refused = run(&consumer, &["generate"]);
     assert_ne!(refused.code, Some(0), "{refused:?}");
     assert!(consumer.join(RULE).exists(), "{refused:?}");
+}
+
+/// The projection of the Claude Code cases: rule files under `.claude/rules/`
+/// for the `standards` shelf (#2196).
+const CLAUDE_PROJECTION: &str = "    - kind: agent_rules\n      for: [standards]\n      output: \".claude/rules/{name}.md\"\n      budget: {per_file: 600, aggregate: 8192}\n";
+
+/// The Claude Code rule file the API design standard owns.
+const CLAUDE_RULE: &str = ".claude/rules/api-design.md";
+
+/// The overlay of [`beacon_declaring`] with `projections` in place of the one
+/// it was declared with.
+fn redeclare(consumer: &Path, projections: &str) {
+    write(
+        &consumer.join(".headwater/overlay.yml"),
+        &format!(
+            "add:\n  identifier_schemes.standard_id.namespace: SCR\n  identifier_schemes.functional_spec_id.namespace: SCR\n  identifier_schemes.technical_spec_id.namespace: SCR\n  identifier_schemes.decision_id.namespace: SCR\n{projections}"
+        ),
+    );
+    let resolved = run(consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+}
+
+/// The `paths` list of a Claude Code rule file, each item as YAML loads it.
+/// Panics when `paths` is not a sequence of strings, because Claude Code then
+/// reads no scope and loads the rule in every session.
+fn claude_paths(text: &str) -> Vec<String> {
+    let loaded = headwater_yaml::load(front_matter(text))
+        .unwrap_or_else(|errors| panic!("the front matter loads: {errors:?}\n{text}"))
+        .value;
+    let members = loaded.as_map().expect("the front matter is a mapping");
+    assert!(
+        members.get("applyTo").is_none(),
+        "a Claude Code rule has no `applyTo`, which Claude Code ignores\n{text}"
+    );
+    members
+        .get("paths")
+        .and_then(|node| node.value.as_seq())
+        .unwrap_or_else(|| panic!("`paths` is a sequence\n{text}"))
+        .iter()
+        .map(|item| {
+            item.value
+                .as_scalar()
+                .map(|scalar| scalar.text.clone())
+                .unwrap_or_else(|| panic!("each item of `paths` is a string\n{text}"))
+        })
+        .collect()
+}
+
+/// The decisive case of #2196. Claude Code reads `paths` from a rule under
+/// `.claude/rules/`, ignores `applyTo`, and loads a rule with no `paths` in
+/// every session (HW-DR-0124). So the file at that path is held byte for byte:
+/// a `paths` list of single-quoted patterns, the marker, and the same pointer
+/// body as the Copilot form.
+#[test]
+fn a_standard_that_governs_src_api_writes_one_claude_rule_file_whose_paths_list_is_the_governs_patterns_byte_for_byte(
+) {
+    let root = Root::scratch("claude");
+    let consumer = beacon_declaring(&root, CLAUDE_PROJECTION);
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let text = read(&consumer.join(CLAUDE_RULE));
+    let expected = format!(
+        "---\npaths:\n  - 'src/api/**'\n{}\n---\n\n[SCR-STD-api-design](../../docs/standards/api-design.md) (`docs/standards/api-design.md`) governs these files. The rules every Beacon component that exposes an HTTP interface answers to.\n\nRead that document before you edit these files.\n",
+        headwater_mark::marker_member("agent_rules")
+    );
+    assert_eq!(text, expected);
+    assert_eq!(claude_paths(&text), vec!["src/api/**".to_string()]);
+    assert!(
+        !consumer.join(RULE).exists(),
+        "no Copilot file is written when only the Claude Code form is declared"
+    );
+
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+
+    // The gate in its other directions: a hand edit of the rule, and an edit
+    // of the source's summary, each make the file stale and name it.
+    let rule = consumer.join(CLAUDE_RULE);
+    std::fs::write(&rule, text.replace("'src/api/**'", "'src/**'"))
+        .expect("the rule file is edited by hand");
+    let tampered = run(&consumer, &["generate", "--check"]);
+    assert_eq!(tampered.code, Some(1), "{tampered:?}");
+    assert!(tampered.out.contains(CLAUDE_RULE), "{tampered:?}");
+    let restored = run(&consumer, &["generate"]);
+    assert_eq!(restored.code, Some(0), "{restored:?}");
+    assert_eq!(read(&rule), expected);
+
+    let standard = consumer.join("docs/standards/api-design.md");
+    std::fs::write(
+        &standard,
+        read(&standard).replace(
+            "summary: The rules every Beacon component",
+            "summary: The rules each Beacon component",
+        ),
+    )
+    .expect("the summary is edited");
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert!(stale.out.contains(CLAUDE_RULE), "{stale:?}");
+}
+
+/// A Claude Code rule past `per_file` is withheld as a Copilot rule is: the
+/// measurement is of the Claude Code bytes, `check` names it, and `generate`
+/// then `generate --check` agree.
+#[test]
+fn a_claude_rule_past_per_file_is_not_written_and_check_names_it() {
+    let root = Root::scratch("claude-per-file");
+    let consumer = beacon_declaring(&root, CLAUDE_PROJECTION);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let size = read(&consumer.join(CLAUDE_RULE)).len() as u64;
+
+    let per_file = size - 1;
+    redeclare(
+        &consumer,
+        &format!(
+            "add_to:\n  projections:\n    - kind: agent_rules\n      for: [standards]\n      output: \".claude/rules/{{name}}.md\"\n      budget: {{per_file: {per_file}, aggregate: 8192}}\n"
+        ),
+    );
+
+    let checked = run(&consumer, &["check"]);
+    let found = budget_findings(&checked);
+    assert_eq!(found.len(), 1, "exactly one per-file finding\n{checked:?}");
+    for named in [
+        CLAUDE_RULE.to_string(),
+        format!("{size} bytes"),
+        format!(".budget.per_file` is {per_file}"),
+    ] {
+        assert!(
+            found[0].contains(&named),
+            "the per-file finding names `{named}`\n{checked:?}"
+        );
+    }
+
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(
+        stale.code,
+        Some(1),
+        "the copy the earlier run wrote is stale\n{stale:?}"
+    );
+    let withheld = run(&consumer, &["generate"]);
+    assert_eq!(withheld.code, Some(0), "{withheld:?}");
+    assert!(!consumer.join(CLAUDE_RULE).exists(), "{withheld:?}");
+    let current = run(&consumer, &["generate", "--check"]);
+    assert_eq!(current.code, Some(0), "{current:?}");
+}
+
+/// The two forms declared side by side, each with its own budget, which is
+/// the common case since #2111: each writes its own file at its own path, in
+/// its own form, and `generate --check` is clean.
+#[test]
+fn a_copilot_and_a_claude_declaration_side_by_side_each_write_their_own_form() {
+    let root = Root::scratch("both");
+    let consumer = beacon_declaring(&root, &format!("{PROJECTION}{CLAUDE_PROJECTION}"));
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+
+    let copilot = read(&consumer.join(RULE));
+    assert!(copilot.contains("applyTo: \"src/api/**\"\n"), "{copilot}");
+    assert!(!copilot.contains("paths:"), "{copilot}");
+    let claude = read(&consumer.join(CLAUDE_RULE));
+    assert_eq!(claude_paths(&claude), vec!["src/api/**".to_string()]);
+    assert_eq!(
+        copilot.split_once("\n---\n").map(|(_, body)| body),
+        claude.split_once("\n---\n").map(|(_, body)| body),
+        "both forms carry one pointer body"
+    );
+
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+}
+
+/// `.claude/rules/` is outside the corpus root, as `.github/instructions/` is,
+/// so a Claude Code rule whose declaration is removed is named by the orphan
+/// rule (#2091), and an unmarked file a person wrote there is not.
+#[test]
+fn a_claude_rule_whose_declaration_is_removed_is_named_by_generate_check() {
+    let root = Root::scratch("claude-orphan");
+    let consumer = beacon_declaring(&root, CLAUDE_PROJECTION);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let hand = ".claude/rules/hand.md";
+    let authored = "---\npaths:\n  - 'src/**'\n---\nWritten by a person.\n";
+    write(&consumer.join(hand), authored);
+
+    redeclare(&consumer, "");
+
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    let lines: Vec<&str> = checked.out.lines().collect();
+    assert!(
+        lines.windows(3).any(
+            |window| window[0] == "marked, and written by no declaration"
+                && window[1].trim() == CLAUDE_RULE
+                && window[2].contains("no declaration writes this path")
+        ),
+        "`--check` names the leftover Claude Code rule as an orphan\n{checked:?}"
+    );
+    assert!(
+        !checked.out.contains("hand.md"),
+        "`--check` names no unmarked file\n{checked:?}"
+    );
+
+    let refused = run(&consumer, &["generate"]);
+    assert_ne!(refused.code, Some(0), "{refused:?}");
+    assert!(consumer.join(CLAUDE_RULE).exists(), "{refused:?}");
+
+    std::fs::remove_file(consumer.join(CLAUDE_RULE)).expect("the leftover is deleted");
+    let written = run(&consumer, &["generate"]);
+    assert_eq!(written.code, Some(0), "{written:?}");
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+    assert_eq!(read(&consumer.join(hand)), authored);
+}
+
+/// Headwater anchors a pattern with no `/` at the root and reads `[` as a
+/// literal, and Claude Code floats the first to every depth and reads the
+/// second as a bracket expression (HW-DR-0124). So `Cargo.toml` is written
+/// `/Cargo.toml`, `[` is escaped `\[`, and a `'` doubles inside its single
+/// quotes, and each item loads back to that text.
+#[test]
+fn a_claude_rule_anchors_a_slashless_pattern_and_escapes_a_bracket_and_a_quote() {
+    let root = Root::scratch("claude-translate");
+    let consumer = beacon_declaring(&root, CLAUDE_PROJECTION);
+    let standard = consumer.join("docs/standards/api-design.md");
+    std::fs::write(
+        &standard,
+        read(&standard).replacen(
+            "  governs:\n    - src/api/**\n",
+            "  governs:\n    - Cargo.toml\n    - \"src/[v1]/**\"\n    - \"src/it's/**\"\n",
+            1,
+        ),
+    )
+    .expect("the standard is rewritten");
+    write(&consumer.join("Cargo.toml"), "[package]\n");
+    write(&consumer.join("src/[v1]/a.rs"), "fn a() {}\n");
+    write(&consumer.join("src/it's/a.rs"), "fn a() {}\n");
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let text = read(&consumer.join(CLAUDE_RULE));
+    assert!(
+        text.starts_with(
+            "---\npaths:\n  - '/Cargo.toml'\n  - 'src/\\[v1]/**'\n  - 'src/it''s/**'\n\"headwater:generated\""
+        ),
+        "{text}"
+    );
+    assert_eq!(
+        claude_paths(&text),
+        vec![
+            "/Cargo.toml".to_string(),
+            "src/\\[v1]/**".to_string(),
+            "src/it's/**".to_string(),
+        ]
+    );
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+}
+
+/// Claude Code expands `{a,b}` and documents no escape for a literal `{` or
+/// `\`, so a source whose pattern holds one is withheld, with the pattern
+/// named, rather than written as a rule that loads on files the source does
+/// not govern. Its path is pruned, so a copy an earlier run wrote is stale.
+#[test]
+fn a_claude_rule_whose_pattern_holds_a_brace_is_withheld_and_names_the_pattern() {
+    let root = Root::scratch("claude-brace");
+    let consumer = beacon_declaring(&root, CLAUDE_PROJECTION);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(consumer.join(CLAUDE_RULE).is_file());
+
+    let standard = consumer.join("docs/standards/api-design.md");
+    std::fs::write(
+        &standard,
+        read(&standard).replacen(
+            "  governs:\n    - src/api/**\n",
+            "  governs:\n    - src/api/**\n    - \"src/{a,b}/**\"\n",
+            1,
+        ),
+    )
+    .expect("the standard is rewritten");
+    write(&consumer.join("src/{a,b}/c.rs"), "fn c() {}\n");
+
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert!(stale.out.contains(CLAUDE_RULE), "{stale:?}");
+
+    let withheld = run(&consumer, &["generate"]);
+    assert_eq!(withheld.code, Some(0), "{withheld:?}");
+    assert!(
+        !consumer.join(CLAUDE_RULE).exists(),
+        "the copy the earlier run wrote is removed\n{withheld:?}"
+    );
+    let printed = format!("{}{}", withheld.out, withheld.err);
+    for named in [CLAUDE_RULE, "src/{a,b}/**", "HW-DR-0124"] {
+        assert!(
+            printed.contains(named),
+            "the refusal names `{named}`\n{withheld:?}"
+        );
+    }
+    let current = run(&consumer, &["generate", "--check"]);
+    assert_eq!(current.code, Some(0), "{current:?}");
 }

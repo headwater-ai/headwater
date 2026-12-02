@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The fixture taxonomy of `relation.citation.undeclared` (#2023, HW-DR-0122).
+# One verification kind, one `test_site` anchor kind that `comment-scan`
+# resolves, with a citation prefix and a scope, and one relation `cited_in`
+# from the first to the second.
+#
+# `engine/crates/check/tests/citation_undeclared.rs` reads this file and
+# derives its variants from it by text: the taxonomy with no `pattern`, the
+# one with no `scope`, and the one with a second relation that admits the same
+# pair. The lines those variants replace are marked below, so an edit here
+# keeps them whole.
+#
+# A second anchor kind, `code_site`, which the source tree resolves, and a
+# relation `exercised_by` onto it, give `X-VER-0004` an edge whose written
+# target names its cited file while no `test_site` pattern matched it.
+#
+# The tree `citation-undeclared/` beside this file holds four documents and nine
+# source files:
+#
+# | file | cites | in the scope | expected |
+# |---|---|---|---|
+# | `code/tests/a_test.rs` | `X-VER-0001` in `//` | yes | reported on `X-VER-0001` |
+# | `code/tests/b_test.py` | `X-VER-0001` in `#` | yes | reported on `X-VER-0001` |
+# | `code/tests/c_test.rs` | `X-VER-0002`, which declares the edge | yes | silent |
+# | `code/tests/d_test.rs` | `X-VER-9999`, never minted | yes | silent |
+# | `code/tests/f_test.rs` | nothing | yes | silent |
+# | `code/tests/g_test.py` | `X-VER-0001` inside a string literal only | yes | silent |
+# | `code/tests/h_test.rs` | `X-VER-0003`, a document with no claim | yes | silent |
+# | `code/tests/i_test.rs` | `X-VER-0004`, which names it under `exercised_by` | yes | silent |
+# | `code/other/e.rs` | `X-VER-0001` | no | silent |
+
+facets:
+  status:
+    role: state
+    required: true
+    values:
+      - {value: draft,   role: initial}
+      - {value: current, role: live}
+      - {value: retired, role: terminal-retained}
+  status_since:
+    role: state_entered
+    required: true
+  summary:
+    role: scent
+    required: true
+
+regimes:
+  lifecycle:
+    standard:
+      initial: draft
+      transitions: {draft: [current], current: [retired]}
+
+identifier_schemes:
+  verification_id: {pattern: "{namespace}-VER-{seq:04d}", namespace: X, allocation: minted-once}
+
+anchors:
+  test_site:
+    resolver: comment-scan
+    pattern: "X-VER-"        # variant: no pattern
+    scope: ["code/tests/**"]  # variant: no scope
+  code_site:
+    resolver: source-tree
+
+kinds:
+  verification:
+    identifier: {scheme: verification_id}
+    lifecycle: standard
+    facets: {require: [status, status_since, summary]}
+
+relations:
+  cited_in:
+    family: evidence
+    from: [verification]
+    to:   [test_site]
+    cardinality: many
+    created_by: agent
+  exercised_by:
+    family: evidence
+    from: [verification]
+    to:   [code_site]
+    cardinality: many
+    created_by: agent
+  # variant: a second relation
+
+shelves:
+  verifications:
+    path: docs/**
+    homogeneous: true
+    kind: verification
