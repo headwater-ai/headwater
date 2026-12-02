@@ -294,14 +294,14 @@ impl std::fmt::Display for LockError {
                 f,
                 "{} is not there. Everything downstream reads the lock and never the sources, \
                  so run `headwater taxonomy resolve` to write one",
-                path.display()
+                headwater_resolve::spelling::slash(path)
             ),
             LockError::Uninitialized(path) => write!(
                 f,
                 "{} is not there, so nobody has started a corpus in this tree. Run \
                  `headwater init` to write a consumer declaration and an overlay, then \
                  `headwater taxonomy resolve` to write the lock that every other verb reads",
-                path.display()
+                headwater_resolve::spelling::slash(path)
             ),
             LockError::Unreadable(why) => write!(f, "the lock cannot be read: {why}"),
             LockError::Malformed(what) => write!(f, "the lock is malformed: {what}"),

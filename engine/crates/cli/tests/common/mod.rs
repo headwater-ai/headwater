@@ -46,9 +46,7 @@ pub(crate) fn outside_base() -> Option<PathBuf> {
 pub(crate) fn clean_base(candidates: &[PathBuf]) -> Result<PathBuf, String> {
     let mut refused = Vec::new();
     for candidate in candidates {
-        // Canonical without the `\\?\` prefix Windows gives it: git cannot
-        // read a configuration file or spawn a hook by that spelling (#1601).
-        let at = match headwater_census::walk::canonical(candidate) {
+        let at = match candidate.canonicalize() {
             Ok(at) if at.is_dir() => at,
             Ok(_) => {
                 refused.push(format!("{} is not a directory", candidate.display()));

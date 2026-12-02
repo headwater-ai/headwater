@@ -240,14 +240,39 @@ fn path_with_the_binary() -> String {
     let directory = Path::new(binary())
         .parent()
         .expect("the binary has a directory");
-    format!("{}:/usr/bin:/bin", directory.display())
+    format!("{}:/usr/bin:/bin", posix(directory))
+}
+
+/// `path` with `/` between its parts. A hook finds `lib.sh` beside itself
+/// through `${0%/*}`, which cuts at the last `/`, so a hook run by a path
+/// that ends `\\hooks\\read.sh` looks for `lib.sh` one directory up (#1601).
+/// On a host that writes `/` already, this is the path.
+fn shell(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
+}
+
+/// `path` as one entry of the `PATH` that `sh` reads, where `:` separates
+/// entries: the MSYS2 shell of Git for Windows reads `D:\\a\\b` as `/d/a/b`
+/// (#1601). On a host whose paths open with `/`, this is the path.
+fn posix(path: &Path) -> String {
+    let spelled = shell(path);
+    match spelled.as_bytes() {
+        [drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => format!(
+            "/{}{}",
+            char::from(drive.to_ascii_lowercase()),
+            &spelled[2..]
+        ),
+        _ => spelled,
+    }
 }
 
 /// Run one hook that the step wrote, with `payload` on standard input, the way
 /// Claude Code runs it.
 fn hook(root: &Path, name: &str, payload: &str) -> Output {
     let mut child = Command::new("sh")
-        .arg(root.join(".claude/hooks").join(format!("{name}.sh")))
+        .arg(shell(
+            &root.join(".claude/hooks").join(format!("{name}.sh")),
+        ))
         .current_dir(root)
         .env_clear()
         .env("PATH", path_with_the_binary())
@@ -754,7 +779,7 @@ fn a_hook_with_no_binary_on_the_path_does_nothing() {
         ("review", stop_payload(root, "n1", false)),
     ] {
         let mut child = Command::new("sh")
-            .arg(root.join(format!(".claude/hooks/{name}.sh")))
+            .arg(shell(&root.join(format!(".claude/hooks/{name}.sh"))))
             .current_dir(root)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
