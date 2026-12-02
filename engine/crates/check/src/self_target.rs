@@ -234,6 +234,7 @@ mod tests {
                 .iter()
                 .map(|pattern| PatternMember {
                     pattern: pattern.to_string(),
+                    region: None,
                     matched: vec![pattern.to_string()],
                     revision: headwater_graph::anchors::Revision::known(None),
                 })

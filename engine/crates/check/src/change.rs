@@ -332,15 +332,43 @@ pub struct Digests {
     pub raw: String,
     /// Over [`normalized`] of the same bytes, by the same function.
     pub normalized: String,
+    /// The same two digests over the bytes of each region the bytes hold
+    /// well formed, by region name in name order, so that an edge onto a
+    /// region is classified and rebuilt over its region
+    /// ([HW-DR-0126](../../../../docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md)).
+    /// A region's own entry holds no regions.
+    pub regions: Vec<(String, Digests)>,
 }
 
 impl Digests {
-    /// Both digests of `bytes`.
+    /// Both digests of `bytes`, and of each region they hold.
     pub fn of(bytes: &[u8]) -> Digests {
+        Digests {
+            regions: headwater_graph::anchors::region_names(bytes)
+                .into_iter()
+                .filter_map(|name| {
+                    let region = headwater_graph::anchors::region_of(bytes, "", &name).ok()?;
+                    Some((name, Digests::flat(region)))
+                })
+                .collect(),
+            ..Digests::flat(bytes)
+        }
+    }
+
+    /// Both digests of `bytes`, with no region read.
+    fn flat(bytes: &[u8]) -> Digests {
         Digests {
             raw: headwater_hash::digest(bytes),
             normalized: headwater_hash::digest(&normalized(bytes)),
+            regions: Vec::new(),
         }
+    }
+
+    /// The digests of region `name`, where these bytes hold it well formed.
+    pub fn region(&self, name: &str) -> Option<&Digests> {
+        self.regions
+            .iter()
+            .find_map(|(known, digests)| (known == name).then_some(digests))
     }
 }
 
