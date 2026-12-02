@@ -11,7 +11,7 @@
 # pair. The lines those variants replace are marked below, so an edit here
 # keeps them whole.
 #
-# The tree `citation-undeclared/` beside this file holds two documents and seven
+# The tree `citation-undeclared/` beside this file holds three documents and eight
 # source files:
 #
 # | file | cites | in the scope | expected |
@@ -22,6 +22,7 @@
 # | `code/tests/d_test.rs` | `X-VER-9999`, never minted | yes | silent |
 # | `code/tests/f_test.rs` | nothing | yes | silent |
 # | `code/tests/g_test.py` | `X-VER-0001` inside a string literal only | yes | silent |
+# | `code/tests/h_test.rs` | `X-VER-0003`, a document with no claim | yes | silent |
 # | `code/other/e.rs` | `X-VER-0001` | no | silent |
 
 facets:

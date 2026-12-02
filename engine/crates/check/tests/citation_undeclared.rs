@@ -34,6 +34,7 @@ const UNGOVERNED: &str = headwater_check::scope_ratchet::RULE;
 
 const CITED: &str = "docs/0001-cited-and-undeclared.md";
 const DECLARED: &str = "docs/0002-cited-and-declared.md";
+const UNCLAIMED: &str = "docs/0003-cited-and-unclaimed.md";
 
 fn base() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/citation-undeclared")
@@ -62,8 +63,9 @@ fn variant(marker: &str, with: &str) -> String {
         .join("\n")
 }
 
-/// Every claim the resolver treats as minted: both documents, and not
-/// `X-VER-9999`, which `code/tests/d_test.rs` cites.
+/// Every claim the resolver treats as minted: the first two documents, and
+/// not `X-VER-0003`, whose document stands with no claim, or `X-VER-9999`,
+/// which `code/tests/d_test.rs` cites and no document holds.
 fn minted() -> BTreeSet<String> {
     ["X-VER-0001", "X-VER-0002"]
         .into_iter()
@@ -203,6 +205,10 @@ fn an_asserted_pair_an_unminted_identifier_and_a_file_outside_the_scope_are_sile
         found.iter().all(|finding| finding.path != DECLARED),
         "the pair `X-VER-0002` already asserts: {found:#?}"
     );
+    assert!(
+        found.iter().all(|finding| finding.path != UNCLAIMED),
+        "a document whose identifier the claim store does not hold: {found:#?}"
+    );
     for silent in [
         "X-VER-9999",
         "code/other/e.rs",
@@ -285,4 +291,20 @@ fn a_relation_with_another_endpoint_does_not_admit_the_pair() {
             finding.message
         );
     }
+}
+
+/// The walk does not wave a citation scope through: a pattern that matches no
+/// file of the tree is still refused, in the words the source tree gives, and
+/// the scope then reads no citation.
+#[test]
+fn a_citation_scope_pattern_that_matches_nothing_is_still_unmatched() {
+    let run = run(&variant("no scope", "    scope: [\"nowhere/**\"]"), &at());
+    let unmatched = of(&run, UNMATCHED);
+    assert_eq!(unmatched.len(), 1, "{unmatched:#?}");
+    assert!(
+        unmatched[0].message.contains("`nowhere/**`"),
+        "{}",
+        unmatched[0].message
+    );
+    assert!(of(&run, RULE).is_empty());
 }
