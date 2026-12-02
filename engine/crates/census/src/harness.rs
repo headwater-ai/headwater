@@ -3,8 +3,10 @@
 //!
 //! [HW-DR-0115](../../../../docs/decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md)
 //! fixes the output of an `agent_rules` projection at
-//! `.github/instructions/{name}.instructions.md`, which is outside the corpus
-//! root. When the declaration that wrote such a file is removed, nothing on disk
+//! `.github/instructions/{name}.instructions.md`, and
+//! [HW-DR-0124](../../../../docs/decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md)
+//! adds `.claude/rules/{name}.md`. Both are outside the corpus root. When the
+//! declaration that wrote such a file is removed, nothing on disk
 //! names the directory any more, and the harness keeps loading the leftover. So
 //! the census reads the marked files of each directory in [`RULE_DIRECTORIES`]
 //! as well, and the orphan rule of the generator reads this list beside the rows
@@ -21,8 +23,8 @@ use crate::walk::Corpus;
 use std::path::Path;
 
 /// The directories an agent harness loads glob-scoped rule files from,
-/// relative to the repository root.
-pub const RULE_DIRECTORIES: &[&str] = &[".github/instructions"];
+/// relative to the repository root: GitHub Copilot's and Claude Code's.
+pub const RULE_DIRECTORIES: &[&str] = &[".github/instructions", ".claude/rules"];
 
 /// One marked file in a rule directory, outside the corpus root.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,6 +152,29 @@ mod tests {
                     projection: Some("agent_rules".to_string()),
                 },
             ]
+        );
+    }
+
+    /// Claude Code reads `.claude/rules/` (HW-DR-0124), so a marked file
+    /// there is kept and an unmarked one is not, as under
+    /// `.github/instructions/`.
+    #[test]
+    fn a_marked_claude_rule_is_kept_and_an_unmarked_one_is_not() {
+        let scratch = Scratch::new("claude");
+        let marked = format!(
+            "---\npaths:\n  - 'src/**'\n{}\n---\nbody\n",
+            headwater_mark::marker_member("agent_rules")
+        );
+        scratch.write(".claude/rules/a.md", &marked);
+        scratch.write(".claude/rules/hand.md", "---\npaths:\n  - 'x'\n---\nbody\n");
+        scratch.write(".claude/elsewhere.md", &marked);
+        let found = take(&Corpus::new(&scratch.0, "docs"));
+        assert_eq!(
+            found,
+            vec![MarkedOutside {
+                path: ".claude/rules/a.md".to_string(),
+                projection: Some("agent_rules".to_string()),
+            }]
         );
     }
 
