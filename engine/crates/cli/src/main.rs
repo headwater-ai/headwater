@@ -1220,12 +1220,16 @@ fn validate(root: &Path) -> ExitCode {
 /// finding names the file once, so each reason is its own text, and where the
 /// loader wrote the manifest's path into it, the reason says `it` (#1123).
 fn unread_manifest(errors: &[headwater_resolve::ResolveError], at: &Path) -> String {
+    // The resolver names the manifest with `/` on every platform (HW-OBL-0275),
+    // so the path is matched in that spelling and in the host's.
+    let slashed = headwater_resolve::spelling::slash(at);
     let path = at.display().to_string();
     errors
         .iter()
         .flat_map(|error| {
             error
                 .to_string()
+                .replace(&slashed, "it")
                 .replace(&path, "it")
                 .lines()
                 .map(str::trim)
@@ -2406,9 +2410,14 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
             // A fetched artifact sits in a temporary directory that is gone
             // by the time a person reads this, so the refusal names the
             // location they typed rather than that directory.
+            // The resolver spells the directory with `/` (HW-OBL-0275), and
+            // a message of the file system spells it the host's way, so both
+            // spellings give way to the location.
             let mut text = render_errors(&errors);
             if from != Path::new(source) {
-                text = text.replace(&from.display().to_string(), source);
+                text = text
+                    .replace(&headwater_resolve::spelling::slash(from), source)
+                    .replace(&from.display().to_string(), source);
             }
             eprintln!("headwater: {}", err("nothing was vendored"));
             eprint!("{}", indent(&err(&text)));
