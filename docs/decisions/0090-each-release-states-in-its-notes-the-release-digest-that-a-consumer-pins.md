@@ -3,7 +3,7 @@ id: HW-DR-0090
 status: current
 status_since: 2026-09-27
 summary: "An engine release and a taxonomy release each print the headwater/standard release.digest in their notes, so an adopter pins it from the tag they downloaded."
-last_verified: 2026-12-01
+last_verified: 2026-12-02
 title: "90 — Each release states in its notes the release digest that a consumer pins"
 provenance:
   warrant: asserted
@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:3e0484b6dc5a18736a1229261448d41575b4abd22f4f82df266926c0c143a5f6
+      verified_revision: sha256:0b3b832861b67cabd97cda2ec787eb270ad5651895dcf971718e1feb4ae824d9
     - to: .github/workflows/release-taxonomy.yml
       verified_revision: sha256:cc62f8db1425466922c618475983155ec51572a77c846a4634a730e18a804ae4
 ---

@@ -3,7 +3,7 @@ id: HW-DR-0094
 status: current
 status_since: 2026-09-27
 summary: "Headwater ships one amd64 Debian package, taxonomy-free, through an APT repository on headwater.tools whose metadata a CI-held signing subkey signs"
-last_verified: 2026-12-01
+last_verified: 2026-12-02
 title: "94 — The APT repository is served from headwater.tools and signed by a subkey the owner's offline key certifies"
 provenance:
   warrant: asserted
@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:3e0484b6dc5a18736a1229261448d41575b4abd22f4f82df266926c0c143a5f6
+      verified_revision: sha256:0b3b832861b67cabd97cda2ec787eb270ad5651895dcf971718e1feb4ae824d9
     - to: tools/site/fetch-apt.sh
       verified_revision: sha256:cb44a3ed11960c738f0e4d9352565c03a0246544c35fa54fb805ef827a1dfd4c
 ---
