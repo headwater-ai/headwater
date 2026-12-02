@@ -39,9 +39,15 @@ After the findings, one line counts the findings, the navigation entries, the pa
 
 The verb builds the projection plan in memory, as `headwater generate` does, and it reads the paths that each `site_nav` projection names. It does not read the committed navigation file. A committed file that is stale is a finding of `headwater generate --check`, and this verb does not report it a second time.
 
+### The site root
+
+The site root is the deepest directory that holds every corpus root. All paths of the site are relative to it: the paths that `site_nav` writes, and the paths that this verb reads. With one root, the site root is that root, so a corpus with one root sees no change. With `docs` and `svc/b/docs`, the site root is the repository root. With `contexts/a/docs` and `contexts/b/docs`, it is `contexts`. The comparison is by whole directory name, so `docs` and `docs-b` give the repository root and never `docs`.
+
+A site generator such as MkDocs reads one source directory, so a site of several roots needs one directory that every path starts from ([HW-DR-0125](../decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md)). Another way is to serve each root at a URL prefix of its own. No document states such a mount rule, and MkDocs has no option for it. Open this choice again when an adopter must serve a root at a URL other than its path under the site root.
+
 ### The layout, which is all the verb knows about a generator
 
-For a source `a/b.md` under the corpus root, the page is `a/b/index.html` or `a/b.html`. For `a/README.md` and `a/index.md`, the page is `a/index.html`. A page is present if either form is present. MkDocs writes the first form with `use_directory_urls` and the second form without it. The verb names no generator, and it reads no configuration file of a generator.
+For a source `a/b.md` under the site root, the page is `a/b/index.html` or `a/b.html`. For `a/README.md` and `a/index.md`, the page is `a/index.html`. A page is present if either form is present. MkDocs writes the first form with `use_directory_urls` and the second form without it. The verb names no generator, and it reads no configuration file of a generator.
 
 A file that is not Markdown has no page, because a generator copies it and does not render it.
 
@@ -51,7 +57,7 @@ A page is stale when it is under the directory of a declared shelf and no source
 
 **No lifecycle state removes a page.** Every terminal state of the standard package is `terminal-retained`, so a superseded, deprecated or discharged document stays published. So to the verb, a page that is not published is a page whose source is not a document of the corpus.
 
-A page outside the directory of every shelf is not in scope. Examples are the home page, `404.html`, a search page and the assets of a theme. A shelf whose directory is the corpus root itself gives no scope, because every page of the site is under it.
+A page outside the directory of every shelf is not in scope. Examples are the home page, `404.html`, a search page and the assets of a theme. A shelf whose directory is the site root itself gives no scope, because every page of the site is under it.
 
 ### What is an in-site link
 
@@ -94,7 +100,7 @@ The verb takes no option of its own. `--format` and `--json` are not options of 
 
 **0** means that the run found no finding.
 
-**1** means one of two things. At least one finding is on standard output, or the verb refused and one sentence on standard error says why. The verb refuses in five cases. The `<site-dir>` argument is absent, the directory is not there, or the directory holds no `.html` file. The taxonomy declares no `site_nav` projection, or the declaration lists more than one corpus root. The site generators do not read several roots yet ([HW-DR-0125](../decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md)). A corpus that does not resolve is refused as it is for every verb that reads a corpus.
+**1** means one of two things. At least one finding is on standard output, or the verb refused and one sentence on standard error says why. The verb refuses in four cases. The `<site-dir>` argument is absent, the directory is not there, or the directory holds no `.html` file. The taxonomy declares no `site_nav` projection. A corpus that does not resolve is refused as it is for every verb that reads a corpus.
 
 ## Environment
 
