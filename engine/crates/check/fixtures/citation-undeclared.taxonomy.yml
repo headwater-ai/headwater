@@ -11,7 +11,11 @@
 # pair. The lines those variants replace are marked below, so an edit here
 # keeps them whole.
 #
-# The tree `citation-undeclared/` beside this file holds three documents and eight
+# A second anchor kind, `code_site`, which the source tree resolves, and a
+# relation `exercised_by` onto it, give `X-VER-0004` an edge whose written
+# target names its cited file while no `test_site` pattern matched it.
+#
+# The tree `citation-undeclared/` beside this file holds four documents and nine
 # source files:
 #
 # | file | cites | in the scope | expected |
@@ -23,6 +27,7 @@
 # | `code/tests/f_test.rs` | nothing | yes | silent |
 # | `code/tests/g_test.py` | `X-VER-0001` inside a string literal only | yes | silent |
 # | `code/tests/h_test.rs` | `X-VER-0003`, a document with no claim | yes | silent |
+# | `code/tests/i_test.rs` | `X-VER-0004`, which names it under `exercised_by` | yes | silent |
 # | `code/other/e.rs` | `X-VER-0001` | no | silent |
 
 facets:
@@ -54,6 +59,8 @@ anchors:
     resolver: comment-scan
     pattern: "X-VER-"        # variant: no pattern
     scope: ["code/tests/**"]  # variant: no scope
+  code_site:
+    resolver: source-tree
 
 kinds:
   verification:
@@ -66,6 +73,12 @@ relations:
     family: evidence
     from: [verification]
     to:   [test_site]
+    cardinality: many
+    created_by: agent
+  exercised_by:
+    family: evidence
+    from: [verification]
+    to:   [code_site]
     cardinality: many
     created_by: agent
   # variant: a second relation

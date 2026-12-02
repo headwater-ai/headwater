@@ -35,6 +35,8 @@ const UNGOVERNED: &str = headwater_check::scope_ratchet::RULE;
 const CITED: &str = "docs/0001-cited-and-undeclared.md";
 const DECLARED: &str = "docs/0002-cited-and-declared.md";
 const UNCLAIMED: &str = "docs/0003-cited-and-unclaimed.md";
+/// Names its cited file under `exercised_by`, onto the `code_site` anchor kind.
+const NAMED: &str = "docs/0004-cited-and-named-under-another-anchor-kind.md";
 
 fn base() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/citation-undeclared")
@@ -63,11 +65,11 @@ fn variant(marker: &str, with: &str) -> String {
         .join("\n")
 }
 
-/// Every claim the resolver treats as minted: the first two documents, and
+/// Every claim the resolver treats as minted: `X-VER-0001`, `0002` and `0004`, and
 /// not `X-VER-0003`, whose document stands with no claim, or `X-VER-9999`,
 /// which `code/tests/d_test.rs` cites and no document holds.
 fn minted() -> BTreeSet<String> {
-    ["X-VER-0001", "X-VER-0002"]
+    ["X-VER-0001", "X-VER-0002", "X-VER-0004"]
         .into_iter()
         .map(String::from)
         .collect()
@@ -208,6 +210,12 @@ fn an_asserted_pair_an_unminted_identifier_and_a_file_outside_the_scope_are_sile
     assert!(
         found.iter().all(|finding| finding.path != UNCLAIMED),
         "a document whose identifier the claim store does not hold: {found:#?}"
+    );
+    // The written target of an edge onto another anchor kind asserts the
+    // pair: no `test_site` pattern matched `code/tests/i_test.rs` for it.
+    assert!(
+        found.iter().all(|finding| finding.path != NAMED),
+        "a document that names the file it is cited in under another relation: {found:#?}"
     );
     for silent in [
         "X-VER-9999",
