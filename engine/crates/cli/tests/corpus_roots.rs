@@ -470,29 +470,52 @@ fn the_navigation_and_the_site_hold_read_every_root() {
     assert!(missing[0].contains(THERE), "it is {THERE}: {held:?}");
 }
 
-/// `headwater new` places a document of the shelf under the second root
-/// beneath that root, and the strict run over the result passes. Placement
-/// reads the shelf pattern, which is repository-relative, so this case held
-/// before the site generators read several roots. It is coverage.
+/// The kind and the shelf the `new` case adds. `review_record` sits on three
+/// shelves in the fixture, and `new` refuses a kind on more than one, so this
+/// case declares a kind that sits on one shelf alone, under the second root.
+const NOTE: &str = "
+  kinds.service_note:
+    is_a: governed_document
+    purpose: behavior
+    write_when: a service under the second root changed what it promises
+    voice: declarative
+    lifecycle: standard
+    identifier: {scheme: review_id}
+    facets:
+      require: [title]
+  shelves.service_notes:
+    path: svc/b/docs/notes/**
+    homogeneous: true
+    kind: service_note
+";
+
+/// `headwater new` places a document of a shelf under the second root beneath
+/// that root, and the strict run over the result passes. Placement reads the
+/// shelf pattern, which is repository-relative, so this case held before the
+/// site generators read several roots. It is coverage.
 #[test]
 fn new_places_a_document_under_the_second_root() {
     let root = Root::new("new");
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    std::fs::write(&overlay, text.replacen("\nadd:\n", &format!("\nadd:\n{NOTE}"), 1))
+        .expect("the overlay writes");
     root.resolve();
     let ran = root.run(&[
         "new",
-        "review_record",
+        "service_note",
         "--title",
-        "A review of the second service",
+        "A note on the second service",
         "--summary",
-        "One review of the second service.",
+        "One note on the second service.",
         "--drafted-by",
         "claude-opus-5-5",
     ]);
     assert_eq!(ran.code, Some(0), "new writes: {ran:?}");
-    let written: Vec<PathBuf> = std::fs::read_dir(root.at.join("svc/b/docs"))
+    let written: Vec<PathBuf> = std::fs::read_dir(root.at.join("svc/b/docs/notes"))
         .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
         .unwrap_or_default();
-    assert_eq!(written.len(), 1, "one file under svc/b/docs: {ran:?}");
+    assert_eq!(written.len(), 1, "one file under svc/b/docs/notes: {ran:?}");
     let strict = root.strict();
     assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
 }
