@@ -883,7 +883,11 @@ release_names_raw() {
                     while ((i = index(s, lit)) > 0)
                         s = substr(s, 1, i - 1) "headwater-<tag>-" substr(s, i + length(lit))
                 }
-                while (match(s, /headwater-[A-Za-z0-9._<>-]+\.tar\.gz(\.sha256)?/)) {
+                # #1601. The Windows archive is a zip, read by its tag prefix:
+                # `<tag>` or a literal `v…` tag. The taxonomy zip, which the
+                # page names as `headwater-standard-<version>.zip`, carries no
+                # tag, and `taxonomy_asset_name_of` reads it.
+                while (match(s, /headwater-[A-Za-z0-9._<>-]+\.tar\.gz(\.sha256)?|headwater-(<tag>|v[0-9][A-Za-z0-9.]*)-[A-Za-z0-9._-]+\.zip(\.sha256)?/)) {
                     print substr(s, RSTART, RLENGTH)
                     s = substr(s, RSTART + RLENGTH)
                 }
@@ -1097,7 +1101,8 @@ release_uploaded_names() {
                             gsub(/[${}]/, "", key)
                             t = (key in var) ? var[key] : "unresolved:" key
                         }
-                        if (t ~ /headwater-[A-Za-z0-9._<>-]+\.tar\.gz/ || t ~ /^unresolved:/)
+                        # The Windows zip by its tag prefix, as `release_names_raw` reads it.
+                        if (t ~ /headwater-[A-Za-z0-9._<>-]+\.tar\.gz/ || t ~ /headwater-(<tag>|v[0-9][A-Za-z0-9.]*)-[A-Za-z0-9._-]+\.zip/ || t ~ /^unresolved:/)
                             print t
                     }
                 }
@@ -1360,7 +1365,8 @@ release_build_targets() {
 # `name:` a `download-artifact` step asks for, `JOB asset TARGET` for the
 # target an `asset=` names as `headwater-${TAG}-TARGET.tar.gz`, and
 # `JOB creates` for the job that runs `gh release create`, and `JOB check` for
-# a line that starts the unpacked `./headwater check`, after an optional
+# a line that starts the unpacked `./headwater check` (or `./headwater.exe
+# check`, with the Windows zip's `.zip` read like `.tar.gz` above), after an optional
 # `env [-i] NAME=value ...`, with a `--root`. A line that holds `&`, `|` or
 # `;` is not one, because each can leave the exit status unread, and neither
 # is a line that opens with `echo`, `:` or anything else (#1601). A `deb=` that names
@@ -1411,7 +1417,7 @@ release_job_facts() {
             v = $0
             sub(/^ +asset=[ \t]*/, "", v)
             v = unquote(v)
-            if (sub(/^headwater-\$\{TAG\}-/, "", v) && sub(/\.tar\.gz$/, "", v))
+            if (sub(/^headwater-\$\{TAG\}-/, "", v) && (sub(/\.tar\.gz$/, "", v) || sub(/\.zip$/, "", v)))
                 printf "%s\tasset\t%s\n", job, v
             next
         }
@@ -1422,9 +1428,9 @@ release_job_facts() {
             next
         }
         index($0, "gh release create") { printf "%s\tcreates\n", job }
-        /\.\/headwater[ \t]+check([ \t]|$)/ {
+        /\.\/headwater(\.exe)?[ \t]+check([ \t]|$)/ {
             v = trim($0)
-            if (v ~ /^(env([ \t]+-i)?([ \t]+[A-Za-z_][A-Za-z0-9_]*=[^ \t]*)*[ \t]+)?\.\/headwater[ \t]+check([ \t]|$)/ && v ~ /[ \t]--root[ \t=]/ && v !~ /[&|;]/)
+            if (v ~ /^(env([ \t]+-i)?([ \t]+[A-Za-z_][A-Za-z0-9_]*=[^ \t]*)*[ \t]+)?\.\/headwater(\.exe)?[ \t]+check([ \t]|$)/ && v ~ /[ \t]--root[ \t=]/ && v !~ /[&|;]/)
                 printf "%s\tcheck\n", job
         }
     '
@@ -2821,6 +2827,7 @@ if [ -f "$release_wf" ]; then
     sed -e '/gh release create/s/ "\$gnu"//' -e '/gh release create/s/ "\$musl"//' \
         -e '/gh release create/s/ "\$darwin"//' \
         -e '/gh release create/s/ "\$musl_arm"//' -e '/gh release create/s/ "\$darwin_intel"//' \
+        -e '/gh release create/s/ "\$windows"//' \
         "$release_wf" >"$scratch/release/checksum-only.yml"
     if cmp -s "$release_wf" "$scratch/release/checksum-only.yml"; then
         fail "  a workflow that uploads the checksum and not the archive is refused" \
@@ -2991,6 +2998,51 @@ if [ -f "$release_wf" ]; then
         same "  a smoke job that runs an archive no build row makes is refused" \
             "smoke-linux-arm runs the aarch64-unknown-linux-musl archive, and no build row makes it" \
             "$(release_gate_judge "$scratch/release/no-arm-row.yml")"
+    fi
+
+    # #1601. The Windows archive is a zip, and a judge that reads `.tar.gz`
+    # alone sees a page that omits it as agreement. The taxonomy zip the page
+    # also names, `headwater-standard-<version>.zip`, is not an engine asset,
+    # so the zip is read by its `<tag>` prefix and never by its suffix alone.
+    win_zip='headwater-<tag>-x86_64-pc-windows-msvc.zip'
+    sed 's/`headwater-<tag>-x86_64-pc-windows-msvc\.zip[^`]*`//g' \
+        "$readme" >"$scratch/release/no-zip.md"
+    if cmp -s "$readme" "$scratch/release/no-zip.md"; then
+        fail "  a page that offers no Windows zip is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        nz_page=$(release_archives_of "$scratch/release/no-zip.md" page)
+        same "  a page that offers no Windows zip is refused" \
+            "the page names $(oneline "$nz_page") and the workflow uploads $(oneline "$(printf '%s\n%s\n' "$nz_page" "$win_zip" | LC_ALL=C sort -u)")" \
+            "$(release_asset_judge "$scratch/release/no-zip.md" "$release_wf")"
+    fi
+    same "  and the taxonomy zip the page names is not read as an engine asset" "" \
+        "$(release_archives_of "$readme" page | grep 'headwater-standard')"
+
+    # #1601. The Windows row runs on no host but its builder unless a smoke
+    # job downloads its zip.
+    sed '/^  smoke-windows:/,/^  [A-Za-z]/{/^  [A-Za-z]/!d;/^  smoke-windows:/d;}' \
+        "$release_wf" >"$scratch/release/no-smoke-windows.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-smoke-windows.yml"; then
+        fail "  a Windows row that no smoke job runs is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  a Windows row that no smoke job runs is refused" \
+            "no smoke job runs the x86_64-pc-windows-msvc archive" \
+            "$(release_gate_judge "$scratch/release/no-smoke-windows.yml")"
+    fi
+
+    # #1601. The Windows binary is `headwater.exe`, and its check line is read
+    # like `./headwater check`: removing it is refused like removing that.
+    sed '/^  smoke-windows:/,/^  [A-Za-z]/{/\.\/headwater\.exe check/d;}' \
+        "$release_wf" >"$scratch/release/no-windows-check.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-windows-check.yml"; then
+        fail "  a Windows smoke job that runs no \`headwater.exe check\` is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  a Windows smoke job that runs no \`headwater.exe check\` is refused" \
+            "smoke-windows runs no \`headwater check\` over a corpus, so an archive that cannot read one still ships" \
+            "$(release_gate_judge "$scratch/release/no-windows-check.yml")"
     fi
 
     # A check whose status `|| true` swallows holds nothing, and neither does
