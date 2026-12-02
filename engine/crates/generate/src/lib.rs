@@ -231,7 +231,10 @@ mod site_root_tests {
 
     #[test]
     fn two_roots_under_one_directory_give_that_directory() {
-        assert_eq!(site_root(&["contexts/a/docs", "contexts/b/docs"]), "contexts");
+        assert_eq!(
+            site_root(&["contexts/a/docs", "contexts/b/docs"]),
+            "contexts"
+        );
     }
 
     /// The comparison is by whole directory name: `docs` is a prefix of

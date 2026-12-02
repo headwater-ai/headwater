@@ -507,8 +507,11 @@ fn new_places_a_document_under_the_second_root() {
     let root = Root::new("new");
     let overlay = root.at.join(".headwater/overlay.yml");
     let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
-    std::fs::write(&overlay, text.replacen("\nadd:\n", &format!("\nadd:\n{NOTE}"), 1))
-        .expect("the overlay writes");
+    std::fs::write(
+        &overlay,
+        text.replacen("\nadd:\n", &format!("\nadd:\n{NOTE}"), 1),
+    )
+    .expect("the overlay writes");
     root.resolve();
     let ran = root.run(&[
         "new",
