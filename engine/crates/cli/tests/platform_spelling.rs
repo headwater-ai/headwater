@@ -8,9 +8,12 @@
 //! with either. A checkout on Windows can write a file with CRLF line ends, and
 //! a Windows path separates its components with `\` and can carry a `\\?\`
 //! prefix after `canonicalize`. So these cases hold today's behavior with LF
-//! and `/` as the reference, on every platform: Linux CI and the host hold the
-//! shape, and the Windows job of `.github/workflows/engine-windows.yml` is
-//! where the separator case can catch a defect.
+//! and `/` as the reference, on every platform. On Linux the separator case
+//! goes red when a join that names a document or an entry of the read set
+//! writes `\`: the document walk in `census/src/walk.rs` and the read set in
+//! `adapter/src/json.rs`. A path that `Path::display()` spells the platform's
+//! way is the same text as `/` on Linux, so only the Windows job of
+//! `.github/workflows/engine-windows.yml` can show that defect.
 //!
 //! - A CRLF copy of a governed document gets the findings of its LF copy: the
 //!   same rules, at the same document, line and column.
@@ -155,8 +158,8 @@ fn a_crlf_copy_of_a_document_gets_the_findings_of_its_lf_copy() {
 
 /// Every path the JSON report names is relative to the root and spelled with
 /// `/`: no `\`, no `\\?\` prefix, no drive, no leading `/`, and no `.` or `..`
-/// component. On Linux this holds the shape; on Windows it is the case that
-/// names a path the engine spelled the platform's way.
+/// component. On Linux this holds the joins that write `/` themselves; on
+/// Windows it also names a path the engine spelled with `Path::display()`.
 #[cfg_attr(
     windows,
     ignore = "windows separator: the read set names the 5 taxonomy sources with `\\`"
