@@ -1396,8 +1396,7 @@ fn command(server: &Server<'_>) -> String {
     let Ok(exe) = std::env::current_exe() else {
         return "headwater".to_string();
     };
-    let root = headwater_census::walk::canonical(server.root)
-        .unwrap_or_else(|_| server.root.to_path_buf());
+    let root = std::fs::canonicalize(server.root).unwrap_or_else(|_| server.root.to_path_buf());
     match exe.strip_prefix(&root) {
         Ok(relative) => format!("./{}", relative.display()),
         Err(_) => exe.display().to_string(),
