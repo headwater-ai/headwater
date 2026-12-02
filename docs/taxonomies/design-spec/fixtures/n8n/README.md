@@ -2,7 +2,7 @@
 
 Four real architecture documents from [`n8n-io/n8n`](https://github.com/n8n-io/n8n), typed against this entry. Nothing here is invented. The [other fixtures of this entry](../README.md) hold a miniature corpus for an imaginary system called Beacon, which is what criterion 4 calls a *realistic* corpus. This one is what criterion 4 calls a *real* one.
 
-The [standards-spec fixture](../../../standards-spec/fixtures/n8n/README.md) types a second corpus of the same repository at the same pin: the rule files n8n's AI code reviewer loads. It is a separate tree rather than a wider one, because `corpus.root` is a single scalar string and one root cannot reach both `packages/` and `.agents/`. Several results below read differently beside it, and that README says which.
+The [standards-spec fixture](../../../standards-spec/fixtures/n8n/README.md) types a second corpus of the same repository at the same pin: the rule files n8n's AI code reviewer loads. It is a separate tree rather than a wider one, because `corpus.root` is a single scalar string and one root cannot reach both `packages/` and `.agents/`. Several results below read differently beside it, and that README says which. Since 2026-12-02, a declaration can list several roots under `corpus.roots` ([HW-DR-0125](../../../../decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md)). The two fixtures stay two corpora because each takes a different bundle, design-spec or standards-spec, and all the roots of one corpus share one taxonomy.
 
 Every number below came from the run this file quotes. Nothing here is predicted.
 

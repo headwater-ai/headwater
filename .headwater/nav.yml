@@ -9,6 +9,7 @@ nav:
           - "How-to guides":
               - "How-to guides": "how-to/README.md"
               - "Bring an existing docs tree under Headwater": "how-to/bring-an-existing-docs-tree-under-headwater.md"
+              - "Govern a monorepo as one corpus": "how-to/govern-a-monorepo-as-one-corpus.md"
               - "Publish your corpus as a site": "how-to/publish-your-corpus-as-a-site.md"
               - "Record a verification from CI": "how-to/record-a-verification-from-ci.md"
               - "Relocate a shelf": "how-to/relocate-a-shelf.md"

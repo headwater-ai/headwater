@@ -31,7 +31,7 @@ The places where an adopter connects the binary, and what each one needs beyond 
 | `ci_forge` | nothing |
 | `git` | `git`, `sh` |
 | `shell` | `sh` |
-| `site_generator` | `mkdocs`, `python3` |
+| `site_generator` | `mkdocs`, `python3`, `ln` |
 
 ## Prerequisites
 
@@ -70,6 +70,7 @@ The first word of every command that a page for an adopter may tell a reader to 
 - `uname`
 - `python3`
 - `mkdocs`
+- `ln`
 - `apt-get`
 - `sudo`
 - `install`
