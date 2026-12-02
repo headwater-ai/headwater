@@ -2993,6 +2993,38 @@ if [ -f "$release_wf" ]; then
             "$(release_gate_judge "$scratch/release/no-arm-row.yml")"
     fi
 
+    # #1601. The Windows archive is a zip, and a judge that reads `.tar.gz`
+    # alone sees a page that omits it as agreement. The taxonomy zip the page
+    # also names, `headwater-standard-<version>.zip`, is not an engine asset,
+    # so the zip is read by its `<tag>` prefix and never by its suffix alone.
+    win_zip='headwater-<tag>-x86_64-pc-windows-msvc.zip'
+    sed 's/`headwater-<tag>-x86_64-pc-windows-msvc\.zip[^`]*`//g' \
+        "$readme" >"$scratch/release/no-zip.md"
+    if cmp -s "$readme" "$scratch/release/no-zip.md"; then
+        fail "  a page that offers no Windows zip is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        nz_page=$(release_archives_of "$scratch/release/no-zip.md" page)
+        same "  a page that offers no Windows zip is refused" \
+            "the page names $(oneline "$nz_page") and the workflow uploads $(oneline "$(printf '%s\n%s\n' "$nz_page" "$win_zip" | LC_ALL=C sort -u)")" \
+            "$(release_asset_judge "$scratch/release/no-zip.md" "$release_wf")"
+    fi
+    same "  and the taxonomy zip the page names is not read as an engine asset" "" \
+        "$(release_archives_of "$readme" page | grep 'headwater-standard')"
+
+    # #1601. The Windows row runs on no host but its builder unless a smoke
+    # job downloads its zip.
+    sed '/^  smoke-windows:/,/^  [A-Za-z]/{/^  [A-Za-z]/!d;/^  smoke-windows:/d;}' \
+        "$release_wf" >"$scratch/release/no-smoke-windows.yml"
+    if cmp -s "$release_wf" "$scratch/release/no-smoke-windows.yml"; then
+        fail "  a Windows row that no smoke job runs is refused" \
+            "the planted edit changed nothing, so this case measured nothing"
+    else
+        same "  a Windows row that no smoke job runs is refused" \
+            "no smoke job runs the x86_64-pc-windows-msvc archive" \
+            "$(release_gate_judge "$scratch/release/no-smoke-windows.yml")"
+    fi
+
     # A check whose status `|| true` swallows holds nothing, and neither does
     # one that names no corpus.
     sed '/^  smoke-linux:/,/^  [A-Za-z]/s/\(\.\/headwater check .*\)$/\1 || true/' \
