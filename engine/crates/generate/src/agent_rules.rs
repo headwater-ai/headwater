@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Agent rules: one Copilot path-scoped instructions file for each document
-//! that governs code.
+//! Agent rules: one path-scoped rule file for each document that governs
+//! code, in the GitHub Copilot form or the Claude Code form.
 //!
 //! [HW-DR-0115](../../../../docs/decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md)
-//! states the form, and this module implements it and restates none of it. A
-//! change to the form, the body or the budget figures is a change to that
-//! record before it is a change here.
+//! states the Copilot form, the body and the budget, and
+//! [HW-DR-0124](../../../../docs/decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md)
+//! states the Claude Code form. This module implements both and restates
+//! neither. A change to a form, the body or the budget figures is a change to
+//! the record before it is a change here.
+//!
+//! # Which form
+//!
+//! An output that opens with `.claude/rules/` writes `paths`, a block list of
+//! single-quoted patterns, each translated to the glob Claude Code reads. A
+//! pattern with no `/` gains a leading `/`, and `[` is escaped `\[`. A
+//! source with a pattern that holds `{` or `\` is withheld, and its path
+//! joins [`Plan::pruned`], because Claude Code documents no escape for either.
+//! Every other output writes `applyTo`, as the rest of this header says.
 //!
 //! # Which documents are sources
 //!
@@ -73,6 +84,31 @@ pub(crate) const NAME: &str = "{name}";
 /// The relation a source governs code by.
 const GOVERNS: &str = "governs";
 
+/// The directory Claude Code reads path-scoped rules from, relative to the
+/// repository root. An output under it is written in the Claude Code form
+/// (HW-DR-0124).
+pub(crate) const CLAUDE_RULES: &str = ".claude/rules/";
+
+/// The front-matter form of one rule file, chosen by the directory of its
+/// output, because a harness reads a rule file by its directory (HW-DR-0124).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    /// `applyTo`, the patterns joined by `,`, which GitHub Copilot reads.
+    Copilot,
+    /// `paths`, a list of translated patterns, which Claude Code reads.
+    Claude,
+}
+
+impl Form {
+    fn of(output: &str) -> Form {
+        if output.starts_with(CLAUDE_RULES) {
+            Form::Claude
+        } else {
+            Form::Copilot
+        }
+    }
+}
+
 /// What becomes of one rule under the declaration's budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fate {
@@ -117,6 +153,11 @@ pub struct Measured {
     /// The paths two sources share, which neither writes. Not measured,
     /// because neither is a rule.
     pub collisions: Vec<Unwritten>,
+    /// The paths of the sources whose patterns the output's form cannot
+    /// state, which are not written and are pruned: a Claude Code rule over a
+    /// pattern that holds `{` or `\` (HW-DR-0124). Not measured, because
+    /// neither is a rule.
+    pub untranslatable: Vec<Unwritten>,
     /// The bytes of every candidate that is not past `per_file`, together.
     pub total: u64,
     pub budget: Option<Budget>,
@@ -167,15 +208,31 @@ pub fn measure(surface: &Surface<'_>, declaration: &Declaration) -> Result<Measu
         by_path.entry(path).or_default().push((document, patterns));
     }
 
+    let form = Form::of(&declaration.output);
     let mut collisions = Vec::new();
+    let mut untranslatable = Vec::new();
     let mut pointers = Vec::new();
     let mut rendered: BTreeMap<String, (String, String)> = BTreeMap::new();
     for (path, owners) in by_path {
         if let [(document, patterns)] = owners.as_slice() {
+            if let Some(refused) = untranslated(form, patterns) {
+                untranslatable.push(Unwritten {
+                    at: path,
+                    kind: Kind::AgentRules,
+                    reason: format!(
+                        "`{}` governs `{refused}`, and Claude Code documents no escape for a \
+                         literal `{{` or `\\` in a rule's `paths`, so the rule would load on \
+                         files the document does not govern. HW-DR-0124 withholds it. \
+                         Write the pattern without the character, or declare a Copilot output",
+                        document.path
+                    ),
+                });
+                continue;
+            }
             let pointer = surface.pointer(document);
             rendered.insert(
                 pointer.path.clone(),
-                (path.clone(), render(&path, &pointer, patterns)),
+                (path.clone(), render(form, &path, &pointer, patterns)),
             );
             pointers.push(pointer);
             continue;
@@ -237,6 +294,7 @@ pub fn measure(surface: &Surface<'_>, declaration: &Declaration) -> Result<Measu
     Ok(Measured {
         candidates,
         collisions,
+        untranslatable,
         total,
         budget: declaration.budget,
     })
@@ -413,6 +471,10 @@ pub(crate) fn emit(
     plan.outputs.extend(written);
     plan.unwritten.extend(withheld);
     plan.unwritten.extend(measured.collisions);
+    for refused in measured.untranslatable {
+        plan.pruned.push(refused.at.clone());
+        plan.unwritten.push(refused);
+    }
 }
 
 /// The `governs` patterns the document at `path` declares, in declared order
@@ -449,9 +511,61 @@ fn apply_to(patterns: &[String]) -> String {
     )
 }
 
-fn render(path: &str, pointer: &headwater_query::Pointer, patterns: &[String]) -> String {
+/// The first pattern of a Claude Code rule that holds a character Claude
+/// Code's glob reads as syntax and documents no escape for: `{` opens a brace
+/// expansion, and `\` is an escape. A Copilot rule translates nothing, so it
+/// refuses nothing.
+fn untranslated(form: Form, patterns: &[String]) -> Option<&str> {
+    match form {
+        Form::Copilot => None,
+        Form::Claude => patterns
+            .iter()
+            .find(|pattern| pattern.contains(['{', '\\']))
+            .map(String::as_str),
+    }
+}
+
+/// One Headwater `governs` pattern as Claude Code's glob reads the same
+/// paths, before quoting. A pattern with no `/` matches at the root alone in
+/// Headwater and at every depth in Claude Code, so it gains a leading `/`. A
+/// `[` is literal in Headwater and opens a bracket expression in Claude Code,
+/// so it is escaped `\[`, the form the vendor page documents inside single
+/// quotes. The caller has already refused `{` and `\`.
+fn claude_pattern(pattern: &str) -> String {
+    let escaped = pattern.replace('[', "\\[");
+    if pattern.contains('/') {
+        escaped
+    } else {
+        format!("/{escaped}")
+    }
+}
+
+/// The `paths` member: one block-list item for each pattern, translated, in
+/// a single-quoted YAML scalar with each `'` doubled. Single quotes, because
+/// the vendor's `\[` is literal only inside them, and because a plain `*`
+/// reads as an alias, which fails the parse and loads the rule everywhere.
+fn paths(patterns: &[String]) -> String {
+    let mut out = String::from("paths:\n");
+    for pattern in patterns {
+        out.push_str(&format!(
+            "  - '{}'\n",
+            claude_pattern(pattern).replace('\'', "''")
+        ));
+    }
+    out
+}
+
+fn render(
+    form: Form,
+    path: &str,
+    pointer: &headwater_query::Pointer,
+    patterns: &[String],
+) -> String {
     let mut out = String::from("---\n");
-    out.push_str(&apply_to(patterns));
+    out.push_str(&match form {
+        Form::Copilot => apply_to(patterns),
+        Form::Claude => paths(patterns),
+    });
     out.push_str(&headwater_mark::marker_member(Kind::AgentRules.name()));
     out.push_str("\n---\n\n");
     let link = shelf_index::relative(&shelf_index::parent_of(path), &pointer.path);
@@ -472,7 +586,64 @@ fn render(path: &str, pointer: &headwater_query::Pointer, patterns: &[String]) -
 
 #[cfg(test)]
 mod tests {
-    use super::apply_to;
+    use super::{apply_to, paths, untranslated, Form};
+
+    /// Each item of the `paths` member loads back as a string, translated: a
+    /// slash-less pattern anchored with `/`, a `[` escaped `\[`, and a `'`
+    /// kept inside its doubled quote. A plain `*` would be a YAML alias.
+    #[test]
+    fn a_paths_member_loads_back_to_the_translated_patterns() {
+        let patterns = vec![
+            "*.toml".to_string(),
+            "src/[v1]/**".to_string(),
+            "src/it's/**".to_string(),
+            "@generated/**".to_string(),
+        ];
+        let member = paths(&patterns);
+        let loaded = headwater_yaml::load(&member)
+            .unwrap_or_else(|errors| panic!("{member} does not load: {errors:?}"))
+            .value;
+        let items: Vec<String> = loaded
+            .as_map()
+            .and_then(|members| members.get("paths"))
+            .and_then(|node| node.value.as_seq())
+            .unwrap_or_else(|| panic!("{member} holds no `paths` list"))
+            .iter()
+            .map(|item| {
+                item.value
+                    .as_scalar()
+                    .map(|scalar| scalar.text.clone())
+                    .unwrap_or_else(|| panic!("{member} holds an item that is not a string"))
+            })
+            .collect();
+        assert_eq!(
+            items,
+            vec!["/*.toml", "src/\\[v1]/**", "src/it's/**", "@generated/**"],
+            "{member}"
+        );
+    }
+
+    /// A Claude Code rule refuses a brace and a backslash, and a Copilot rule
+    /// refuses neither.
+    #[test]
+    fn a_brace_or_a_backslash_is_untranslatable_for_claude_code_alone() {
+        let brace = vec!["src/api/**".to_string(), "src/{a,b}/**".to_string()];
+        let backslash = vec!["src/back\\slash/**".to_string()];
+        let plain = vec!["src/[v1]/**".to_string(), "Cargo.toml".to_string()];
+        assert_eq!(untranslated(Form::Claude, &brace), Some("src/{a,b}/**"));
+        assert_eq!(
+            untranslated(Form::Claude, &backslash),
+            Some("src/back\\slash/**")
+        );
+        assert_eq!(untranslated(Form::Claude, &plain), None);
+        assert_eq!(untranslated(Form::Copilot, &brace), None);
+        assert_eq!(untranslated(Form::Copilot, &backslash), None);
+        assert_eq!(Form::of(".claude/rules/{name}.md"), Form::Claude);
+        assert_eq!(
+            Form::of(".github/instructions/{name}.instructions.md"),
+            Form::Copilot
+        );
+    }
 
     /// Each pattern loads back from the line as the source declared it. The
     /// `source-tree` resolver binds a path with a `"` and the CLI case holds
