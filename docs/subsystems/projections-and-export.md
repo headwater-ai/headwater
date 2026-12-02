@@ -67,7 +67,7 @@ The format decides where the marker is. A format with comments carries it on the
 
 `plan` builds a `Plan` from the query surface, the census, the declared `Projections`, the corpus identity, the committed probe runs and the verb list. It reads no file of its own, so two plans over one tree hold the same bytes. A plan holds each output with its bytes, each declaration that this engine does not write with its reason, and each refusal. A `site_nav` declaration reads the outputs of every other declaration, so `plan` runs it last.
 
-`orphaned` reads the census beside the plan. A marked file inside the corpus root that no output claims is `Orphaned`. It is a file from a declaration that was removed or moved, or a marker that a person typed. Without this test, the marker is an exemption that any author can add, because the census excuses a generated file from every document check. The files that `unclaimed` returns are a subset of the orphans on every tree, and the fixtures assert that.
+`orphaned` reads the census beside the plan. A marked file that no output claims is `Orphaned`. The census gives it the marked files inside the corpus root and the marked files under `.github/instructions/`, which an agent harness loads (#2091). A path that an `agent_rules` budget prunes is not an orphan, because the write removes it. It is a file from a declaration that was removed or moved, or a marker that a person typed. Without this test, the marker is an exemption that any author can add, because the census excuses a generated file from every document check. The files that `unclaimed` returns are a subset of the orphans on every tree, and the fixtures assert that.
 
 `write`, `publish` and `check` each call one function, `run`, in a different mode:
 

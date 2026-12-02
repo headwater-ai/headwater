@@ -146,11 +146,12 @@ impl Root {
             .split("\"structuredContent\":")
             .nth(1)
             .unwrap_or_else(|| panic!("the answer carries structuredContent\n{line}"));
-        // The structured member is an object, and the response closes after
-        // it with the one brace of the result and the one of the message.
+        // The structured member is an object, and `_meta`, which names the
+        // walk behind every read answer (#2195), is the one member after it.
         structured
-            .strip_suffix("}}")
-            .unwrap_or_else(|| panic!("structuredContent is the last member\n{line}"))
+            .split_once(",\"_meta\":")
+            .map(|(object, _)| object)
+            .unwrap_or_else(|| panic!("the answer names its walk in `_meta`\n{line}"))
             .to_string()
     }
 }

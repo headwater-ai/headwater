@@ -122,6 +122,8 @@ A file can be several things at once, and a row has one outcome. So the module c
 
 `outside.rs` keeps the paths outside the corpus root that a language regime lists ([HW-DR-0084](../decisions/0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md)). They are not census rows. A row is a member of the denominator, and a file that no kind binds would count against OB-COV-1 as a document that nothing checked. So the census keeps a second list, and its report prints the list on a line of its own. A pattern that matches nothing stays in the list and is reported by name.
 
+`harness.rs` keeps a third list: the marked files under `.github/instructions/`, which is the directory that an agent harness loads rule files from. These files are not rows either. The orphan rule of the generator reads this list beside the rows, so a rule file that outlives its declaration is reported. The census report does not print the list.
+
 ### The derived population
 
 `derived.rs` computes which files of a tree a producer writes, from four producers and the rule of each. It holds no list, because each hand statement of that population was wrong ([HW-DR-0049](../decisions/0049-a-corpus-wide-fold-is-derived-and-never-stored.md)). It is in the census crate because it reads the walk and the generated-file marker. The [`headwater derived`](../interfaces/headwater-derived.md) contract states the population and its treatments, and this spec does not repeat them.

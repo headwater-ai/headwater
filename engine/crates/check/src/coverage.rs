@@ -409,6 +409,7 @@ mod tests {
             &Census {
                 rows,
                 outside: Default::default(),
+                marked_outside: Vec::new(),
             },
             &instances,
         )

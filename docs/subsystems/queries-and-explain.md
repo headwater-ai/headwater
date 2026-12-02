@@ -18,6 +18,7 @@ relations:
   traces_to:
     - HW-SPEC-engine-architecture
     - HW-SPEC-ai-integration
+    - HW-DR-0123
     - HW-SPEC-check-layer
     - HW-SPEC-taxonomy-model
     - HW-IFACE-headwater-route
@@ -107,11 +108,13 @@ The [`headwater show`](../interfaces/headwater-show.md) verb finds a document th
 
 `mcp.rs` is the server of [the engine architecture](../spec/engine-architecture.md#mcp-server). Its tools call the reads beside them and render with the functions of the CLI. Thus a client and a terminal read the same text.
 
-`QUERY_CLASS` holds the six read tools, and `WRITE_CLASS` holds `new` and `fix`. `registered` decides which tools exist. A server with no write switch registers the six reads only, and no table holds a landed write. [AI integration](../spec/ai-integration.md#what-the-server-may-do-and-the-axis-that-decides-it) states why the registration carries the property and the `readOnlyHint` annotation does not. [HW-OBL-0004](../obligations/0004-working-tree-write-tools-have-no-measured-effect.md) records that nobody has measured the effect of the write tools.
+`QUERY_CLASS` holds the eight read tools, and `WRITE_CLASS` holds `new` and `fix`. `registered` decides which tools exist. A server with no write switch registers the eight reads only, and no table holds a landed write. [AI integration](../spec/ai-integration.md#what-the-server-may-do-and-the-axis-that-decides-it) states why the registration carries the property and the `readOnlyHint` annotation does not. [HW-OBL-0004](../obligations/0004-working-tree-write-tools-have-no-measured-effect.md) records that nobody has measured the effect of the write tools.
 
-The server walks the corpus once, before it accepts a message, and each tool answers from that walk. `Server` does not change after it starts. `Session` holds the one bit that changes: whether a call moved a byte of the checkout. After such a call, `respond` refuses each later `tools/call` by name with the reason. A `fix` that wrote no patch, or a `new` that the scaffolder refused, is not a write, and the session stays open.
+The server walks the corpus once for each refresh, and each tool answers from the walk that it holds ([HW-DR-0123](../decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md)). A `Walk` owns one load, and `Server` is the view of it that one call reads. `headwater mcp` builds its walk in `headwater_api::McpWalk`. `Session` holds the walk and a loader that takes the next one. The `refresh` tool and the call after a landed write replace the walk. A load that fails leaves the session with no walk, and `respond` then refuses each `tools/call` except `refresh`.
 
-`check` gets its three inputs and chooses none of them. The clock is the one that the server read when it started. The run uses no cache, because a cache write is a write. The corpus is the walk that the server already holds. The format is a required argument with no default, so the answer is byte-identical to `headwater check --format <name>`.
+`mcp/stale.rs` records the metadata of each file before a load begins. On each read call it compares the read set with that record, and `respond` names the walk and any stale paths in `_meta.headwater`. A `fix` that wrote no patch, or a `new` that the scaffolder refused, is not a write, and the walk stays.
+
+`check` gets its three inputs and chooses none of them. The clock is the one that the server read when it started. The run uses no cache, because a cache write is a write. In-process, the corpus is the walk that the server holds. When the run uses the server's own executable, the corpus is the tree as it is now. The format is a required argument with no default, so the answer is byte-identical to `headwater check --format <name>`.
 
 `Writing` holds the two write verbs as functions that the caller supplies, so a tool call runs the same verb as the terminal. `serve` reads one JSON object per line and writes one per line, which is the MCP stdio framing. `respond` takes the text of one request and gives the text of one response, so a test needs no process.
 
@@ -138,7 +141,9 @@ A change to these crates must keep each of these. A test holds each one that nam
 - **The anchor resolver and the path tools agree on each spelling that both accept** (`the_anchor_resolver_and_the_path_tools_agree_on_every_spelling_both_accept`).
 - **A session runs to the recorded transcript** (`the_session_runs_to_the_recorded_transcript` in `engine/crates/query/tests/mcp.rs`). The other cases of that file hold the registration, the tool arguments, the check tool and the path tools.
 - **No tool outside the query class is registered without the switch** (`no_tool_outside_the_query_class_is_registered_without_the_switch`), **and the switch registers no landed write** (`the_switch_registers_two_tools_and_no_landed_write`).
-- **A call that moved a byte ends the session** (`a_call_that_moved_a_byte_ends_the_session`), **and a session writes nothing to the corpus that it reads** (`a_session_writes_nothing_to_the_corpus_it_reads`).
+- **A call that moved a byte ends the walk, and the next call walks again** (`a_call_that_moved_a_byte_walks_again_before_the_next_call`).
+- **A session writes nothing to the corpus that it reads** (`a_session_writes_nothing_to_the_corpus_it_reads`).
+- **A read after an outside edit names its stale walk, and `refresh` answers the new tree** (`a_read_after_an_edit_outside_the_protocol_names_its_stale_walk_and_refresh_answers_the_new_tree`). The cases beside it hold an edit, a delete, an exclusion, a taxonomy edit and a refresh that does not load.
 - **The check tool gives the bytes that the CLI gives** (`the_check_tool_answers_the_bytes_the_cli_answers`).
 - **A file that is not the pinned bytes is refused before anything loads** (`a_file_that_is_not_the_pinned_bytes_is_refused_before_anything_loads` in `engine/crates/embed/src/lib.rs`).
 - **The model digest moves with a file digest and not with a URL** (`the_model_digest_moves_with_a_file_digest_and_not_with_a_url`). The other unit tests of that file hold the pin, the stamp and the cache.

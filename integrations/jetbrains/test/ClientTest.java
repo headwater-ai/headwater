@@ -147,11 +147,15 @@ public class ClientTest {
             Options options = Options.of(REPO, bin);
 
             List<Pointer> governed = Client.governing("engine/crates/query/src/mcp.rs", options);
-            // Two documents govern the file: the contract of the verb, and the
-            // subsystem spec that governs `engine/crates/query/src/**` (#1288).
-            equal(paths(governed), List.of("docs/interfaces/headwater-mcp.md", "docs/subsystems/queries-and-explain.md"));
-            equal(governed.get(0).name(), "headwater mcp");
-            equal(governed.get(0).kind(), "interface_contract");
+            // Three documents govern the file: the decision on how the server
+            // keeps its walk (#2195), the contract of the verb, and the subsystem
+            // spec that governs `engine/crates/query/src/**` (#1288).
+            equal(paths(governed), List.of(
+                "docs/decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md",
+                "docs/interfaces/headwater-mcp.md",
+                "docs/subsystems/queries-and-explain.md"));
+            equal(governed.get(1).name(), "headwater mcp");
+            equal(governed.get(1).kind(), "interface_contract");
 
             // The server answers the sentence `no document governs <path>`, and a
             // sentence is not a pointer: it is never shown as a guess.

@@ -54,7 +54,7 @@
 //! count, which belongs there because it is a fact about a disk.
 
 use headwater_adapter::{Format, Subject};
-use headwater_api::{plan_of, Bound, LoadError, Session};
+use headwater_api::{plan_of, Bound, LoadError, McpWalk, Session};
 use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::paint::visible;
@@ -62,7 +62,7 @@ use headwater_check::{Cache, Context, Date, Shape};
 use headwater_cli::{JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb};
 use headwater_graph::declarations::Declarations;
 use headwater_query::explain::{classification_text, identifier_text, Answer};
-use headwater_query::mcp::Written;
+use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
 use headwater_query::Budget;
 use headwater_resolve::render_errors;
 // The graph reads have a `Surface` of their own, and this one is the entry
@@ -5546,82 +5546,44 @@ fn mcp(root: &Path, now: Option<Date>, writing: bool) -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
-    let loaded = match opened(root) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
     // The two verbs of the write class, as this file runs them. Each closure
     // takes the arguments its tool declares and nothing else: the root and the
-    // clock are the server's, and no tool may name either.
-    // The clock alone, because the two closures below outlive the borrow of
-    // the context and a context is no longer a `Copy` value: it may carry the
-    // change a run is scoped to. No tool of this server names either one.
+    // clock are the server's, and no tool may name either. The clock alone is
+    // captured, because a context is not a `Copy` value.
     let now = ctx.now();
     let scaffolding = move |kind: &str, title: &str, relates: &[(String, String)]| {
+        // No summary, facet values, directory or `drafted_by`: the write tool
+        // declares a kind, a title and relations, and nothing else
+        // ([Q7](../../../../docs/spec/decisions.md#q7--scope-of-the-mcp-surface),
+        // HW-DR-0118).
+        let entry = EntryPoint::Protocol;
         scaffold(
             root,
             kind,
             title,
-            // No summary, no facet values and no directory. The write tool
-            // declares a kind, a title and relations, and nothing else, so a
-            // kind that requires a facet no declaration determines, or whose
-            // shelf fixes the file name under a glob, is refused over the
-            // protocol and written from a terminal. Widening the tool is a
-            // change to the write class that [Q7](../../../../docs/spec/decisions.md#q7--scope-of-the-mcp-surface)
-            // fixed, and not a change to this call.
             None,
             relates,
             &[],
             None,
-            // No `drafted_by`. The caller over the protocol is a client agent,
-            // and the root's git identity would record the person whose
-            // checkout it runs in. The tool declares no argument to state one,
-            // for the reason above (HW-DR-0118).
             None,
             Some(now),
-            EntryPoint::Protocol,
+            entry,
         )
     };
     let fixing = move |format: Format| fix_over(root, &Context::at(now), format);
-    // The `route` tool drops what git ignores, as `headwater route` does, and
-    // over the same base, so the tool and the verb answer the same bytes for
-    // one task (#1161).
-    let corpus = Corpus::declared(
-        root,
-        &loaded.consumer.corpus_root,
-        &loaded.consumer.exclusions,
-    );
-    let ignoring = || headwater_graph::scope::Ignored::read(&corpus.base);
-    // The corpus is read once, at startup, and every tool answers from it.
-    // That is the same posture every other verb takes, and it is what makes two
-    // reads in one session answer the same bytes. A write ends the session,
-    // because it ends the tree that walk described.
-    let server = headwater_query::mcp::Server {
-        surface: loaded.surface(),
-        census: &loaded.census,
-        graph: &loaded.graph,
-        root,
-        corpus_root: &loaded.consumer.corpus_root,
-        declared: loaded.declared(),
-        claims: &loaded.claims,
-        ignored: &ignoring,
-        package: &loaded.bound.package,
-        version: &loaded.bound.version,
-        // The `check` tool runs the check layer over this context, so it takes
-        // the orphans the plan names on the terms every verb does (#1137).
-        now: loaded.check_context(ctx, root),
-        writing: match writing {
-            false => None,
-            true => Some(headwater_query::mcp::Writing {
-                scaffold: &scaffolding,
-                fix: &fixing,
-            }),
-        },
-        rerun: headwater_query::mcp::Rerun::Executable,
+    let writing = writing.then_some(headwater_query::mcp::Writing {
+        scaffold: &scaffolding,
+        fix: &fixing,
+    });
+    // Each walk is one load, owned in `headwater-api`. A refused start-up load
+    // is printed and exits 1, and a refused refresh is an answer (#2195).
+    let walk = |loaded| Box::new(McpWalk::over(loaded, root, &ctx, writing)) as Box<dyn Walk>;
+    let load = || McpWalk::open(root, &ctx, writing).map_err(|error| error.to_string());
+    let reload = Box::new(move || load().map(|w| Box::new(w) as Box<dyn Walk>));
+    let Ok(session) = McpSession::open(root, reload, || opened(root).map(walk)) else {
+        return ExitCode::FAILURE;
     };
-    if let Err(error) =
-        headwater_query::mcp::serve(&server, std::io::stdin().lock(), std::io::stdout().lock())
-    {
+    if let Err(error) = mcp_serve(session, std::io::stdin().lock(), std::io::stdout().lock()) {
         unwritten(&error);
     }
     ExitCode::SUCCESS
