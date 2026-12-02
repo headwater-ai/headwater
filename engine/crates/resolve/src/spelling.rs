@@ -33,9 +33,20 @@ pub fn slash(path: &Path) -> String {
     out
 }
 
+/// `text` with every mention of `path` replaced by `with`.
+///
+/// A message can name one path in two spellings: the resolver writes it with
+/// [`slash`], and a message of the file system writes it the host's way. A
+/// caller that puts a name a person typed in place of a path it made replaces
+/// both, so neither one is left on Windows.
+pub fn replace_path(text: &str, path: &Path, with: &str) -> String {
+    text.replace(&slash(path), with)
+        .replace(&path.display().to_string(), with)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::slash;
+    use super::{replace_path, slash};
     use std::path::{Path, PathBuf};
 
     /// A path built by `push` carries the host's separator between its parts,
@@ -65,11 +76,29 @@ mod tests {
         assert_eq!(slash(Path::new("")), "");
     }
 
+    /// Both spellings give way. The `.` makes them differ on every platform:
+    /// [`slash`] drops it and `display()` keeps it, as `\` and `/` differ on
+    /// Windows.
+    #[test]
+    fn a_path_is_replaced_in_the_resolver_spelling_and_the_host_one() {
+        let path = Path::new("tmp/./fetched");
+        let text = "tmp/fetched: refused; cannot read tmp/./fetched";
+        assert_eq!(
+            replace_path(text, path, "the location"),
+            "the location: refused; cannot read the location"
+        );
+    }
+
     /// The Windows forms, which only a Windows run can parse into a prefix.
     #[cfg(windows)]
     #[test]
     fn a_drive_is_kept_and_its_separators_become_slashes() {
         assert_eq!(slash(Path::new(r"C:\x\y")), "C:/x/y");
         assert_eq!(slash(Path::new(r"x\y\z.yml")), "x/y/z.yml");
+        let text = r"cannot read C:\x\y: denied, and C:/x/y is named";
+        assert_eq!(
+            replace_path(text, Path::new(r"C:\x\y"), "it"),
+            "cannot read it: denied, and it is named"
+        );
     }
 }
