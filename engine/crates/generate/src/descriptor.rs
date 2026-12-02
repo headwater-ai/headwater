@@ -126,7 +126,12 @@ fn root(identity: &Identity) -> (&'static str, Json) {
         [one] => ("root", Json::string(one.as_str())),
         several => (
             "roots",
-            Json::Array(several.iter().map(|root| Json::string(root.as_str())).collect()),
+            Json::Array(
+                several
+                    .iter()
+                    .map(|root| Json::string(root.as_str()))
+                    .collect(),
+            ),
         ),
     }
 }
