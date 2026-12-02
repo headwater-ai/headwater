@@ -394,9 +394,8 @@ mod tests {
         std::fs::write(base.join("svc/docs/a.md"), "# A\n").expect("written");
         std::fs::write(base.join("README.md"), "# R\n").expect("written");
         let corpus = Corpus::rooted(&base, &["docs", "svc/docs"]);
-        let refused = match resolve(&corpus, "svc/docs/a.md") {
-            Resolved::Refused(why) => why,
-            _ => panic!("a path under the second root is refused"),
+        let Resolved::Refused(refused) = resolve(&corpus, "svc/docs/a.md") else {
+            panic!("a path under the second root is refused")
         };
         assert!(refused.contains("`svc/docs`"), "{refused}");
         assert!(matches!(resolve(&corpus, "README.md"), Resolved::Paths(_)));
