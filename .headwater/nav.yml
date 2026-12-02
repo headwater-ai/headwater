@@ -235,6 +235,7 @@ nav:
               - "121 — The compatibility measurement keeps six dimensions, and a path an adopter's tree carries is the engine's to state": "decisions/0121-the-compatibility-measurement-keeps-six-dimensions-and-a-path-an-adopter-s-tree-carries-is-the-engine-s-to-state.md"
               - "122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look": "decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md"
               - "123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh": "decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md"
+              - "125 — A monorepo is one corpus whose declaration lists several roots under one lock": "decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
