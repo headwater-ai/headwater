@@ -179,6 +179,32 @@ const NO_BANNER_TEXT: &str = "suppress the masthead: the line naming this binary
     every verb's own page, the same posture `--no-color` already takes for a flag that changes \
     nothing there";
 
+/// The form of a suppression directive, printed below the flags of `headwater
+/// help check`.
+///
+/// The `suppressions` block of the report names this page when no directive
+/// applied, because an adopter has no other place in the engine to read the
+/// form (#1984). It is laid out by hand, inside 80 columns, because
+/// [`paint::painted`] folds an `about` and a `help` and never an `after_help`,
+/// and a fold would break the example across lines. The fields are the ones
+/// `headwater_check::suppression` reads, and the assurance model states why
+/// `until` and `reason` are required.
+const CHECK_AFTER_HELP: &str = "\
+Directives:
+  An author marks a deliberate exception with a directive: an HTML comment
+  in the document that holds the finding.
+
+    <!-- headwater allow=RULE scope=block until=DATE reason=REASON note=WHY -->
+
+  RULE is the rule the finding names. scope=block covers the block the
+  comment is in, or the block after it when the comment stands alone, and
+  scope=file covers the whole document. until is a date, YYYY-MM-DD, and it
+  is required: once it passes, the directive hides nothing and the finding
+  is reported again. REASON is false_positive where the rule is wrong, or
+  accepted_deviation where the rule is right and the text stands anyway.
+  note is optional prose for the next reader. The suppressions block of the
+  report counts the findings each directive hides.";
+
 /// One global flag, as the first screen prints it and as a verb page prints it.
 ///
 /// The summary and the description are declared together, at the flag, which is
@@ -371,6 +397,7 @@ pub struct Cli {
 // screen prints and the order the generated verb index carries.
 #[derive(Subcommand, Debug)]
 pub enum Verb {
+    #[command(after_help = CHECK_AFTER_HELP)]
     Check {
         #[arg(
             long,

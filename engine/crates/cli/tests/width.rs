@@ -599,7 +599,10 @@ fn no_escape_byte_reaches_a_refusal_that_is_not_fail_or_the_bare_invocation() {
     let at =
         Scratch(std::env::temp_dir().join(format!("headwater-refusal-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&at);
-    std::fs::create_dir_all(&at).expect("the directory is there");
+    // A `.headwater/` with no lock in it, so the refusal is the one that names
+    // the lock. A tree with no `.headwater/` at all names `headwater init`
+    // first (#1984), and `tests/printed.rs` holds that one.
+    std::fs::create_dir_all(at.join(".headwater")).expect("the directory is there");
     let output = Process::new(env!("CARGO_BIN_EXE_headwater"))
         .arg("check")
         .current_dir(&at)

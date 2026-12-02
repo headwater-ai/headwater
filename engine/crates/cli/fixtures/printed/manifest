@@ -53,6 +53,17 @@ tree = base
 setup = write docs/answers/broken.md "---\nstatus: nosuch\ntitle: Broken\n---\n\n# Broken\n"
 run = check --root . --now 2026-01-15 --strict
 
+# A page that exists and carries no front matter, on a shelf that types it
+# (#1984). The line names the front matter to add, and never sends the reader
+# to `headwater new`, which writes a new file and never touches this one.
+# `tests/printed.rs` holds the words as well as the bytes.
+[check-untyped-existing]
+row = headwater check
+outcome = pass
+tree = base
+setup = write docs/answers/plain.md "# Plain\n\nText.\n"
+run = check --root . --now 2026-01-15
+
 [check-no-lock]
 row = headwater check
 outcome = refuse
@@ -399,6 +410,15 @@ tree = base
 setup = remove .headwater/taxonomy.lock
 run = infer --root . --now 2026-01-15
 
+# No `.headwater/` at all, which is a tree nobody has initialized: the
+# refusal names `headwater init` before `taxonomy resolve` (#1984).
+[infer-no-headwater]
+row = headwater infer
+outcome = refuse
+tree = base
+setup = remove .headwater
+run = infer --root . --now 2026-01-15
+
 [infer-write-without-owner]
 row = headwater infer
 outcome = refuse
@@ -411,6 +431,15 @@ run = infer --root . --now 2026-01-15 --write
 row = headwater generate
 outcome = pass
 tree = base
+run = generate --root .
+
+# An authored file at a declared output path. The refusal names the
+# declaration that owns the path and its `output` (#1984).
+[generate-occupied]
+row = headwater generate
+outcome = refuse
+tree = base
+setup = write exports/control.json "{}\n"
 run = generate --root .
 
 [generate-check-stale]

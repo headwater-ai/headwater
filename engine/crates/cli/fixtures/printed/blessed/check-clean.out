@@ -62,4 +62,5 @@ checks
         1 instances of relation.scope.ungoverned
   suppressions
     0 findings hidden by 0 directives
+    `headwater help check` shows the directive that hides a finding
   0 findings

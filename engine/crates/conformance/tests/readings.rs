@@ -14,7 +14,7 @@
 //! the failing one. A reading tested only where it says "met" is a reading whose
 //! green answer is the only one anybody measured.
 
-use headwater_census::census::{Census, Outcome, Row, Unreadable, Untyped};
+use headwater_census::census::{Census, Outcome, Placement, Row, Unreadable, Untyped};
 use headwater_conformance::{
     corpus_classified, lock_current, pin_current, projections_current, Verdict,
 };
@@ -817,7 +817,10 @@ fn the_reading_counts_a_file_with_no_kind_and_no_stated_reason_and_no_other() {
             "docs/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
                 shelf: "decisions".to_string(),
-                kind: Some("decision".to_string()),
+                placement: Placement::Kind {
+                    kind: "decision".to_string(),
+                    owed: vec!["id".to_string()],
+                },
             }),
         )],
     };
@@ -836,14 +839,15 @@ fn the_reading_counts_a_file_with_no_kind_and_no_stated_reason_and_no_other() {
     assert!(gap(&corpus_classified(&unreadable)).contains("docs/bytes.md"));
 }
 
-/// A shelf-claimed file with no front matter names the shelf `headwater new`
-/// would write into, and the kind where that shelf picks exactly one, so a
-/// reader of the conformance report does not have to reopen the corpus to
-/// place the fix. The no-shelf-claims-this-path case names neither, because
-/// nothing decided a placement for it: that is a legitimate declared-exclusion
-/// candidate, not an unfinished pointer.
+/// A shelf-claimed file with no front matter names its shelf and the front
+/// matter that types it in place: the facets its kind owes on a homogeneous
+/// shelf, and the discriminator and the kinds on a heterogeneous one (#1984).
+/// It never sends the reader to run `headwater new` instead, which writes a
+/// new file and leaves this one untyped. The no-shelf-claims-this-path case
+/// names neither, because nothing decided a placement for it: that is a
+/// legitimate declared-exclusion candidate, not an unfinished pointer.
 #[test]
-fn a_shelf_claimed_gap_names_the_shelf_and_kind_and_points_at_headwater_new() {
+fn a_shelf_claimed_gap_names_the_shelf_and_the_front_matter_that_types_it_in_place() {
     let homogeneous = Census {
         outside: Default::default(),
         marked_outside: Vec::new(),
@@ -851,13 +855,21 @@ fn a_shelf_claimed_gap_names_the_shelf_and_kind_and_points_at_headwater_new() {
             "docs/decisions/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
                 shelf: "decisions".to_string(),
-                kind: Some("decision".to_string()),
+                placement: Placement::Kind {
+                    kind: "decision".to_string(),
+                    owed: vec!["id".to_string(), "status".to_string()],
+                },
             }),
         )],
     };
     let detail = gap(&corpus_classified(&homogeneous));
     assert!(detail.contains("decisions"), "{detail}");
-    assert!(detail.contains("headwater new decision"), "{detail}");
+    assert!(
+        detail.contains("which types every file `decision`"),
+        "{detail}"
+    );
+    assert!(detail.contains("gives `id` and `status`"), "{detail}");
+    assert!(!detail.contains("instead"), "{detail}");
 
     let heterogeneous = Census {
         outside: Default::default(),
@@ -866,13 +878,21 @@ fn a_shelf_claimed_gap_names_the_shelf_and_kind_and_points_at_headwater_new() {
             "walk/spec/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
                 shelf: "spec_series".to_string(),
-                kind: None,
+                placement: Placement::Admits {
+                    discriminator: "type".to_string(),
+                    kinds: vec!["spec".to_string(), "rationale".to_string()],
+                },
             }),
         )],
     };
     let detail = gap(&corpus_classified(&heterogeneous));
     assert!(detail.contains("spec_series"), "{detail}");
-    assert!(detail.contains("headwater new"), "{detail}");
+    assert!(
+        detail.contains("admits `spec` and `rationale`")
+            && detail.contains("`type` facet names one of those kinds"),
+        "{detail}"
+    );
+    assert!(!detail.contains("instead"), "{detail}");
 
     let no_shelf_claim = Census {
         outside: Default::default(),
@@ -915,6 +935,7 @@ fn a_projection_that_is_not_what_the_plan_produces_is_a_gap() {
             path: "index.md".to_string(),
             kind: headwater_generate::Kind::ShelfIndex,
             committed: true,
+            declared: None,
             bytes: "<!-- headwater:generated shelf_index -->\nwhat the plan produces\n".to_string(),
         }],
         ..Default::default()

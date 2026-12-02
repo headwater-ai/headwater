@@ -4,6 +4,7 @@
 
 The documents on this shelf, in the reading order this corpus derives.
 
+- [Bring an existing docs tree under Headwater](bring-an-existing-docs-tree-under-headwater.md) — You type an existing page in place, with front matter that you add by hand, because the headwater new verb never overwrites a file. (asserted, and no human has accepted it)
 - [Publish your corpus as a site](publish-your-corpus-as-a-site.md) — MkDocs builds a site from the navigation that headwater generate writes, and headwater site then holds the built site against the corpus. (asserted, and no human has accepted it)
 - [Record a verification from CI](record-a-verification-from-ci.md) — After the pytest or JUnit step passes, one headwater observe call with the verification identifiers and --commit records them. The job calculates no digest. (asserted, and no human has accepted it)
 - [Relocate a shelf](relocate-a-shelf.md) — An overlay relocates a shelf with one override key, and the move breaks every relative link into the old path until you repair them.

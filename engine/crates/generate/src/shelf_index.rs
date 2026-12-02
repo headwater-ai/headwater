@@ -219,6 +219,7 @@ pub(crate) fn emit(
             path,
             kind: Kind::ShelfIndex,
             committed: true,
+            declared: Some(declaration.output.clone()),
         });
     }
 }

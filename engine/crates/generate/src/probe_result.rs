@@ -386,6 +386,7 @@ pub(crate) fn emit(
             kind: Kind::ProbeResult,
             committed: true,
             bytes,
+            declared: Some(declaration.output.clone()),
         });
     }
 }

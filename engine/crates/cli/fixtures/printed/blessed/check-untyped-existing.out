@@ -1,0 +1,73 @@
+taxonomy
+  acme/printed 1.0.0
+  sha256:f7b59451cdd1886258a459d887aad5bfda131ebe2fb7747321712eecdbcb8b51
+
+clock
+  2026-01-15
+
+tree
+  sha256:2bbe231771ef8b16f16aca38b83d8f3e3b51806f6c7c633bf2849db6e570d61a
+
+census
+  3 files under the corpus root
+        2 typed
+        1 untyped
+        2 typed answer
+
+  docs/answers/plain.md
+    untyped: no front matter, so nobody has typed this file. It sits on the
+      `answers` shelf, which types every file `answer`. Type it in place: open
+      it with a `---` block that gives `status`, `summary` and `title`.
+      `headwater new answer` writes a new file and never overwrites this one
+
+graph
+  0 nodes, 0 declared edge halves
+  0 prose links that did not resolve
+
+  docs/answers/context.md:1:1
+    identifier: a typed `answer` that declares no identifier, so no edge can
+      name it
+  docs/answers/recovery.md:1:1
+    identifier: a typed `answer` that declares no identifier, so no edge can
+      name it
+
+checks
+  3 seen, 2 classified, 2 checked, 33 check instances
+        4 skipped: this document declares no warrant, and an absent warrant is
+          not a value outside the closed set
+        2 skipped: this document writes no provenance block, and an absent block
+          has no shape to read
+        2 skipped: this document declares no warrant, so there is no acceptance
+          to read beside the state
+        6 skipped: change-scoped-only: the prior version is available only in
+          change-scoped evaluation, and this run carries no change
+  adoption
+    0 pairs open, 0 closed, holding 0 findings, in 0 tasks
+  7 documents in the read set, and 11 barriers that no gate carries across a
+    merge
+        2 instances of facet.required.missing
+        2 instances of facet.value.not_permitted
+        2 instances of shelf.placement_is_primary
+        1 instances of identifier.claimed_twice
+        1 instances of shelf.discriminator.unresolved
+        1 instances of generated.marker.unclaimed
+        1 instances of identifier.claim.missing
+        1 instances of identifier.claim.stale
+        2 instances of scaffold.placeholder.unwritten
+        1 instances of link.fragment.unresolved
+        1 instances of link.path.unresolved
+        1 instances of link.identifier.mismatch
+        1 instances of relation.mention.undeclared
+        2 instances of warrant.promoted
+        2 instances of lifecycle.transition.not_permitted
+        2 instances of lifecycle.state.not_admitted
+        2 instances of warrant.value.not_permitted
+        2 instances of warrant.acceptance.unpaired
+        2 instances of provenance.shape.invalid
+        2 instances of warrant.acceptance.at_initial
+        1 instances of lifecycle.deletion.not_permitted
+        1 instances of relation.scope.ungoverned
+  suppressions
+    0 findings hidden by 0 directives
+    `headwater help check` shows the directive that hides a finding
+  0 findings

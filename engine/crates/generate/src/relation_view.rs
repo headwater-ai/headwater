@@ -476,6 +476,7 @@ pub(crate) fn emit(
         path,
         kind: Kind::RelationView,
         committed: true,
+        declared: Some(declaration.output.clone()),
     });
 }
 

@@ -61,6 +61,7 @@ fn an_output_that_climbs_out_is_refused_and_nothing_is_written() {
         kind: Kind::ShelfIndex,
         committed: true,
         bytes: marked(path),
+        declared: None,
     };
     let plan = Plan {
         outputs: vec![output("../escaped.md"), output("inside.md")],
