@@ -2542,6 +2542,7 @@ surface:
     - docs/how-to/publish-your-corpus-as-a-site.md
     - docs/how-to/take-the-requirement-verification-entry.md
     - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
+    - docs/how-to/govern-a-monorepo-as-one-corpus.md
   archive:
     - headwater
     - LICENSE
@@ -2562,6 +2563,7 @@ surface:
     - uname
     - python3
     - mkdocs
+    - ln
     - apt-get
     - sudo
     - install
@@ -2592,6 +2594,7 @@ surface:
       depends_on:
         - mkdocs
         - python3
+        - ln
   local_roots:
     - tools/
     - ".githooks/"

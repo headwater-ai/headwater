@@ -74,9 +74,9 @@ headwater taxonomy resolve
 headwater generate
 ```
 
-3. Copy the configuration [`integrations/site-generator/mkdocs.yml`](https://github.com/headwater-ai/headwater/blob/main/integrations/site-generator/mkdocs.yml) from `headwater-ai/headwater` to the root of your repository, next to `.headwater/`. Set `site_name` to the name of your site. Set `docs_dir` to the `corpus.root` value in `.headwater/taxonomy.yml`. MkDocs refuses a `docs_dir` that is the directory of `mkdocs.yml`, so this recipe needs a corpus root below the repository root, for example `docs`. The file has no `nav:` of its own, because `INHERIT` reads it from `.headwater/nav.yml`.
+3. Copy the configuration [`integrations/site-generator/mkdocs.yml`](https://github.com/headwater-ai/headwater/blob/main/integrations/site-generator/mkdocs.yml) from `headwater-ai/headwater` to the root of your repository, next to `.headwater/`. Set `site_name` to the name of your site. Set `docs_dir` to the site root, which is the deepest directory that holds every corpus root ([the site root](../interfaces/headwater-site.md#the-site-root)). With one root, such as `docs`, the site root is that root. MkDocs refuses a `docs_dir` that is the directory of `mkdocs.yml`. So when several roots give the repository root as the site root, stage the roots first, as [Govern a monorepo as one corpus](govern-a-monorepo-as-one-corpus.md#publish-the-roots-as-one-site) says. The file has no `nav:` of its own, because `INHERIT` reads it from `.headwater/nav.yml`.
 
-4. Add a home page, if your corpus root has no `index.md`. MkDocs makes `index.md` in `docs_dir` the home page, and each page of the site links to the home page. Without the home page, each of these links goes to a page that the build did not write, and step 8 shows each one. The command below writes a home page in `docs`. Use your corpus root in place of `docs`, and replace the text with your own.
+4. Add a home page, if your `docs_dir` has no `index.md`. MkDocs makes `index.md` in `docs_dir` the home page, and each page of the site links to the home page. Without the home page, each of these links goes to a page that the build did not write, and step 8 shows each one. The command below writes a home page in `docs`. Use your `docs_dir` in place of `docs`, and replace the text with your own.
 
 ```sh
 printf '# My corpus\n' > docs/index.md
