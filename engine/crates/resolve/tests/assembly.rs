@@ -236,6 +236,44 @@ fn an_assembly_resolves_the_base_bundles_then_its_glue_relation() {
     assert!(resolved.taxonomy.get("relations").is_some());
 }
 
+/// The name of every source is root-relative and spelled with `/`, on every
+/// platform (HW-OBL-0275, the `separator` class). The bundles sit two
+/// directories below the package, so a name built with the host's separator
+/// carries `\` on Windows, and a lock written there reads as stale against the
+/// one committed from Linux. On Linux this case holds the exact names; the
+/// Windows run of `engine-windows.yml` is what holds the separator.
+#[test]
+fn every_source_name_is_root_relative_and_slash_separated() {
+    let scratch = Scratch::new("slash-names");
+    publisher(&scratch);
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+
+    let sources = assembly::sources(&scratch.0, &directory, &manifest, &recipe)
+        .expect("the selected sources read");
+    let names: Vec<&str> = sources.iter().map(|source| source.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            ".headwater/packages/acme-fixture/taxonomy.yml",
+            ".headwater/packages/acme-fixture/bundles/alpha/bundle.yml",
+            ".headwater/packages/acme-fixture/bundles/beta/bundle.yml",
+        ]
+    );
+
+    let resolved = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
+        .expect("the assembly resolves");
+    for name in &resolved.sources {
+        assert!(!name.contains('\\'), "a resolved source is named with `\\`: {name}");
+    }
+    assert_eq!(
+        resolved.sources[3],
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml"
+    );
+}
+
 #[test]
 fn an_assembly_overlay_cannot_restate_a_source_declaration() {
     let scratch = Scratch::new("restate");

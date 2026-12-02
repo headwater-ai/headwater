@@ -477,9 +477,11 @@ fn shape_finding(path: &str, source: &str) -> Option<String> {
         return None;
     }
     let examines = examines_of(&document);
+    // An `examines` entry is written with `/`, so the target is spelled that
+    // way on Windows too (HW-OBL-0275, `separator`).
     let relative = target
         .strip_prefix(&home)
-        .map(|it| it.to_string_lossy().into_owned())
+        .map(|it| it.to_string_lossy().replace('\\', "/"))
         .unwrap_or_default();
     let id = std::fs::read_to_string(&target)
         .ok()

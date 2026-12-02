@@ -131,7 +131,7 @@ impl Source {
 /// for ever. This is the one reader under the consumer declaration, the
 /// overlay and every package source (#1366).
 fn read_text(path: &Path) -> Result<String, Vec<ResolveError>> {
-    let name = path.display().to_string();
+    let name = crate::spelling::slash(path);
     let refused = |why: String| {
         vec![ResolveError::new(
             ResolveErrorKind::SourceRefused(format!("cannot read {name}: {why}")),
@@ -148,7 +148,7 @@ fn read_text(path: &Path) -> Result<String, Vec<ResolveError>> {
 
 /// Load one YAML file on the taxonomy dialect.
 pub fn load(path: &Path) -> Result<Spanned<Value>, Vec<ResolveError>> {
-    let name = path.display().to_string();
+    let name = crate::spelling::slash(path);
     let source = read_text(path)?;
     headwater_yaml::load(&source).map_err(|errors| {
         vec![ResolveError::new(

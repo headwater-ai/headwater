@@ -123,11 +123,7 @@ fn assembly_sources(
 ) -> Result<Vec<Source>, Vec<ResolveError>> {
     let mut sources = assembly::sources(root, directory, source_manifest, recipe)?;
     if let Some(path) = &recipe.overlay {
-        let name = path
-            .strip_prefix(root)
-            .unwrap_or(path)
-            .display()
-            .to_string();
+        let name = crate::spelling::slash(path.strip_prefix(root).unwrap_or(path));
         sources.push(Source::read(path, &name, crate::source::Role::Overlay)?);
     }
     Ok(sources)
@@ -585,7 +581,7 @@ fn read(path: &Path) -> Result<Vec<u8>, Vec<ResolveError>> {
 fn refusal(path: &Path, message: &str) -> Vec<ResolveError> {
     vec![ResolveError::new(
         ResolveErrorKind::SourceRefused(message.to_string()),
-        &path.display().to_string(),
+        &crate::spelling::slash(path),
         "",
         Span::default(),
     )]
