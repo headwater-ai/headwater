@@ -66,7 +66,7 @@ use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::{
-    adoption, agent_budget, attribute_diverged, basis, body_changed, command, coverage, dependency,
+    adoption, agent_budget, attribute_diverged, basis, body_changed, citation, command, coverage, dependency,
     endpoint, generated_unclaimed, harvest, import_pin, initial_dependency, lock_stale,
     outside_root, pin, reciprocity, register, scope_unmatched, surface, suspect, target,
     verification, Cache, Context, Date, Declared, Observation, Observations, Outcome, Register,
@@ -147,6 +147,12 @@ const UNCOVERED: &[(&str, &str)] = &[
         "the runner reaches it from the governed scope reading the caller took against the \
          tree, outside any instance, so no cache entry holds its verdict; its cases are unit \
          tests in src/scope_unmatched.rs and the CLI cases in cli/tests/scope_unmatched.rs",
+    ),
+    (
+        citation::RULE,
+        "the runner reaches it from the citations the graph build read in the files of a \
+         citation scope, outside any instance, so no cache entry holds its verdict; its cases \
+         are in tests/citation_undeclared.rs and the CLI cases in cli/tests/citation_fix.rs",
     ),
     (
         harvest::RULE,
