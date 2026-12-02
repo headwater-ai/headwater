@@ -65,7 +65,7 @@ Where every file classified, the section prints one line that says that there is
 
 ## Preconditions
 
-The repository must load through its committed taxonomy lock and corpus. On a tree with no `.headwater/` directory, run `headwater init` and `headwater taxonomy resolve` first. The host date must exist unless `--now` supplies one. `--until` cannot be before the evaluation date.
+The repository must load through its committed taxonomy lock and corpus. On a tree with no `.headwater/` directory, run `headwater init` and `headwater taxonomy resolve` first. The command refuses such a tree with a message that names `headwater init` and then `headwater taxonomy resolve`, in that order. A tree that has `.headwater/` and no lock gets a message that names `headwater taxonomy resolve` alone. The host date must exist unless `--now` supplies one. `--until` cannot be before the evaluation date.
 
 `--write` requires `--owner`. The lock's adoption block must be readable if it exists.
 

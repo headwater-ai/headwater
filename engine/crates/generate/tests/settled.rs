@@ -247,12 +247,14 @@ fn chain(root: &Path) -> Plan {
                 path: LIST.to_string(),
                 kind: Kind::ShelfIndex,
                 committed: true,
+                declared: None,
                 bytes: list,
             },
             Output {
                 path: COPY.to_string(),
                 kind: Kind::ShelfIndex,
                 committed: true,
+                declared: None,
                 bytes: copy,
             },
         ],
@@ -378,6 +380,7 @@ fn a_run_that_never_settles_says_so_and_fails() {
                 path: "chained/flip.md".to_string(),
                 kind: Kind::ShelfIndex,
                 committed: true,
+                declared: None,
                 bytes: format!(
                     "{}\n\npass {turn}\n",
                     headwater_mark::marker(Kind::ShelfIndex.name(), "chained/flip.md")

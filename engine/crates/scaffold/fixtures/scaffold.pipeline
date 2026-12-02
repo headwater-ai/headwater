@@ -48,6 +48,7 @@ adoption
       1 instances of relation.scope.ungoverned
 suppressions
   0 findings hidden by 0 directives
+  `headwater help check` shows the directive that hides a finding
 rules, and for each the scope that binds it
   facet.required.missing
     document scope, one document and its front matter

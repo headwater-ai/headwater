@@ -22,7 +22,7 @@
       "taxonomy": {
         "package": "headwater/standard",
         "version": "5.5.0",
-        "lock": "sha256:32fb0d4eb75dc33de1f8eab9de0ef45090830a0e93ca31caf7875421f6ad47a7"
+        "lock": "sha256:12bbf5c380b2f25f178b7e13b3cc7b5d15d21453b8f18a77a203863a5d032fb9"
       },
       "entry_points": [
         {
@@ -47,8 +47,8 @@
         },
         {
           "shelf": "how_to",
-          "path": "docs/how-to/publish-your-corpus-as-a-site.md",
-          "id": "HW-HOW-publish-your-corpus-as-a-site"
+          "path": "docs/how-to/bring-an-existing-docs-tree-under-headwater.md",
+          "id": "HW-HOW-bring-an-existing-docs-tree-under-headwater"
         },
         {
           "shelf": "interfaces",

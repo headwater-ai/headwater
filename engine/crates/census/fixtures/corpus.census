@@ -342,6 +342,8 @@ docs/explanations/how-a-headwater-release-reaches-an-adopter.md
   typed: explanation
 docs/how-to/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
+docs/how-to/bring-an-existing-docs-tree-under-headwater.md
+  typed: how_to
 docs/how-to/publish-your-corpus-as-a-site.md
   typed: how_to
 docs/how-to/record-a-verification-from-ci.md

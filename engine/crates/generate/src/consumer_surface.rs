@@ -109,6 +109,7 @@ pub(crate) fn emit(declared: Option<&Declared>, declaration: &Declaration, plan:
         path,
         kind: Kind::ConsumerSurface,
         committed: true,
+        declared: Some(declaration.output.clone()),
     });
 }
 

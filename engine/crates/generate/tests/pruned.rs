@@ -76,6 +76,7 @@ fn refusing() -> Plan {
             path: "../escaped.md".to_string(),
             kind: Kind::ShelfIndex,
             committed: true,
+            declared: None,
             bytes: marked("../escaped.md", Kind::ShelfIndex),
         }],
         pruned: vec![PRUNED.to_string()],

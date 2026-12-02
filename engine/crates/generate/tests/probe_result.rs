@@ -2273,7 +2273,7 @@ fn every_refusal_known_before_the_first_write_leaves_the_tree_unchanged() {
                 report
                     .wrote
                     .iter()
-                    .any(|wrote| wrote.verdict == Verdict::Occupied)
+                    .any(|wrote| matches!(wrote.verdict, Verdict::Occupied { .. }))
             },
         ),
         (

@@ -1001,6 +1001,12 @@ pub struct Output {
     /// its path as claimed. [`write`](fn@write) and [`check`] skip it, and [`publish`]
     /// writes it.
     pub committed: bool,
+    /// The `output` of the declaration that produced this file, as the
+    /// taxonomy wrote it, template and all. `None` for the corpus descriptor,
+    /// which the engine writes at a fixed path and no declaration names. A
+    /// refusal over an authored file reads it, so that the reader learns which
+    /// declaration owns the path and what to change (#1984).
+    pub declared: Option<String>,
 }
 
 /// A projection that produced no file, and why.
@@ -1819,6 +1825,7 @@ fn graph_export(
             kind: Kind::GraphExport,
             bytes: emission.bytes,
             committed: declaration.committed,
+            declared: Some(declaration.output.clone()),
         }),
         Err(refusal) => plan.unwritten.push(Unwritten {
             at: declaration.output.clone(),
@@ -1883,8 +1890,13 @@ pub enum Verdict {
     /// Already exactly these bytes.
     Unchanged,
     /// A file is there, it carries no marker, and this engine will not destroy
-    /// it.
-    Occupied,
+    /// it. `kind` and `declared` name the declaration that owns the path, so
+    /// the line can say which `output` to change (#1984). `declared` is `None`
+    /// for the corpus descriptor, whose path no declaration names.
+    Occupied {
+        kind: Kind,
+        declared: Option<String>,
+    },
     /// `--check` only: committed bytes differ from what this corpus produces.
     Differs,
     /// `--check` only: nothing is committed at the path.
@@ -1925,7 +1937,7 @@ impl Verdict {
     pub fn is_error(&self) -> bool {
         matches!(
             self,
-            Verdict::Occupied
+            Verdict::Occupied { .. }
                 | Verdict::Differs
                 | Verdict::Missing
                 | Verdict::MarkerUnread
@@ -1940,10 +1952,20 @@ impl Verdict {
             Verdict::Written => "written".to_string(),
             Verdict::Rewritten => "rewritten".to_string(),
             Verdict::Unchanged => "unchanged".to_string(),
-            Verdict::Occupied => {
-                "a file is there and it carries no generated-file marker, so this engine will \
-                 not overwrite it"
-                    .to_string()
+            Verdict::Occupied { kind, declared } => {
+                let held = "a file is there and it carries no generated-file marker, so this \
+                            engine will not overwrite it";
+                match declared {
+                    Some(declared) => format!(
+                        "{held}. The `{}` declaration with output `{declared}` owns this path: \
+                         change that `output`, or move the authored file",
+                        kind.name()
+                    ),
+                    None => format!(
+                        "{held}. The engine defines this path itself, and no \
+                         declaration names it: move the authored file"
+                    ),
+                }
             }
             Verdict::Differs => {
                 "committed, and it is not what this corpus and this lock produce".to_string()
@@ -2089,7 +2111,7 @@ impl Report {
             || self.wrote.iter().any(|wrote| {
                 matches!(
                     wrote.verdict,
-                    Verdict::Occupied | Verdict::MarkerUnread | Verdict::Escapes
+                    Verdict::Occupied { .. } | Verdict::MarkerUnread | Verdict::Escapes
                 )
             })
     }
@@ -2606,7 +2628,10 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             // there and unmarked is authored, and reporting it as drift would
             // tell a reader to run the verb that destroys it.
             (Some(text), _) if !headwater_mark::carries_marker(&output.path, text) => {
-                Verdict::Occupied
+                Verdict::Occupied {
+                    kind: output.kind,
+                    declared: output.declared.clone(),
+                }
             }
             (Some(_), true) => Verdict::Differs,
             (None, true) => Verdict::Missing,
