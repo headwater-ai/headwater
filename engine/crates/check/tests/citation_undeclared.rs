@@ -204,7 +204,9 @@ fn an_asserted_pair_an_unminted_identifier_and_a_file_outside_the_scope_are_sile
     );
     for silent in ["X-VER-9999", "code/other/e.rs", "code/tests/f_test.rs"] {
         assert!(
-            found.iter().all(|finding| !finding.message.contains(silent)),
+            found
+                .iter()
+                .all(|finding| !finding.message.contains(silent)),
             "`{silent}` raises nothing: {found:#?}"
         );
     }

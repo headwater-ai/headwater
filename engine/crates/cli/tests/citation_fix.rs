@@ -91,7 +91,10 @@ impl Root {
         let overlay = root.at.join(".headwater/overlay.yml");
         let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
         let anchor = "  anchors.test_site.pattern: \"HW-VER-\"\n";
-        assert!(text.contains(anchor), "the overlay declares the citation prefix");
+        assert!(
+            text.contains(anchor),
+            "the overlay declares the citation prefix"
+        );
         std::fs::write(
             &overlay,
             text.replacen(
@@ -118,7 +121,10 @@ impl Root {
             made.out.contains("HW-VER-0001"),
             "the first verification is HW-VER-0001: {made:?}"
         );
-        root.write("tests/a_test.rs", "// HW-VER-0001: the replay test.\nfn a() {}\n");
+        root.write(
+            "tests/a_test.rs",
+            "// HW-VER-0001: the replay test.\nfn a() {}\n",
+        );
         root.write(
             "tests/b_test.py",
             "# HW-VER-0001: the replay test.\ndef b():\n    pass\n",
@@ -208,7 +214,10 @@ fn check_fix_writes_each_cited_file_under_cited_in_and_a_second_check_is_clean()
         "the fix wrote both edges:\n{text}"
     );
     let (after, ran) = root.findings(false);
-    assert!(after.is_empty(), "the second run is clean of {RULE}: {ran:?}");
+    assert!(
+        after.is_empty(),
+        "the second run is clean of {RULE}: {ran:?}"
+    );
 }
 
 #[test]
@@ -216,7 +225,10 @@ fn a_cached_run_reports_a_citation_added_after_the_cache_was_written() {
     let root = Root::new("cache");
     let (first, ran) = root.findings(true);
     assert_eq!(first.len(), 2, "{ran:?}");
-    root.write("tests/c_test.rs", "// HW-VER-0001: a third citation.\nfn c() {}\n");
+    root.write(
+        "tests/c_test.rs",
+        "// HW-VER-0001: a third citation.\nfn c() {}\n",
+    );
     let (second, ran) = root.findings(true);
     assert_eq!(
         second,
