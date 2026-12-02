@@ -2,7 +2,7 @@
 id: HW-DR-0122
 status: current
 status_since: 2026-12-01
-summary: "`comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. A later rule proposes the edge for a citation inside the declared `test_site` scope."
+summary: "`comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. The rule `relation.citation.undeclared` proposes the edge for a citation inside the declared `test_site` scope."
 last_verified: 2026-12-01
 title: "122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look"
 provenance:
@@ -15,6 +15,8 @@ relations:
     - engine/crates/graph/src/comments.rs
     - engine/crates/graph/src/anchors.rs
     - engine/crates/scaffold/src/lib.rs
+    - engine/crates/graph/src/scope.rs
+    - engine/crates/check/src/citation.rs
 ---
 
 # 122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look
@@ -47,6 +49,8 @@ The owner also ruled that milestone order does not hold this work back.
 **`headwater new` writes `cited_in` onto a `#` file.** The report names the comment that the file still owes as "a `#` comment in it". It names a Rust comment for a `.rs` file and a `//` or `/* */` comment for every other file.
 
 **A citation inside the declared scope creates an edge.** For an anchor kind whose resolver is `comment-scan`, and that declares a `pattern` and a `scope`, a check reads every file that the scope admits. A minted identifier that a comment in such a file cites, with no `cited_in` edge from its document onto that file, gets one advisory finding. The finding carries a patch, so `headwater check --fix` writes the edge. #2023 builds this rule in its second change. This record states the ruling that the rule implements.
+
+**The scope binds as a walk of the source tree, and the rule names the relation from the taxonomy.** `comment-scan` binds a file only for the document that asserts the edge, so it binds no scope pattern on its own. Each verb therefore walks a `comment-scan` scope with the `source-tree` resolver, also `headwater taxonomy validate`, which registers no `comment-scan`. The rule `relation.citation.undeclared` takes the relation from the declarations, and it names no relation in code. Where exactly one relation admits the kind of the document and the anchor kind, the finding carries the patch. Where two or more admit the pair, the finding names each of them and carries no patch, because the author chooses the relation.
 
 **The coverage readings do not count a `comment-scan` scope.** The two readings of scope coverage count `governance` edges only, and `cited_in` is of the family `evidence`. So no edge can cover a `test_site` scope. The two readings leave out every anchor kind whose resolver is `comment-scan`. A `test_site` scope says where to look for citations. It does not say that every file there owes an edge, because not every test proves a verification.
 

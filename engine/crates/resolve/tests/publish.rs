@@ -4307,7 +4307,7 @@ fn hand_editing_the_vendored_taxonomy_source_moves_the_digest_a_lock_would_hold(
         bundles: Vec::new(),
         digest: Some(digest.clone()),
         overlay: None,
-        corpus_root: "docs".to_string(),
+        corpus_roots: vec!["docs".to_string()],
         exclusions: Vec::new(),
         engine: None,
     };
@@ -4784,7 +4784,7 @@ fn two_directories_declaring_one_name_are_caught_by_sources_too() {
         bundles: Vec::new(),
         digest: None,
         overlay: None,
-        corpus_root: "docs".to_string(),
+        corpus_roots: vec!["docs".to_string()],
         exclusions: Vec::new(),
         engine: None,
     };

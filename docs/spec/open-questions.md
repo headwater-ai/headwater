@@ -56,6 +56,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0008](../decisions/0008-probe-cost-and-cadence.md) — A probe is a document with a declared expectation, and cadence follows the purpose of the run.
 
+## 125 — A monorepo is one corpus whose declaration lists several roots under one lock
+
+[HW-DR-0125](../decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md) — A monorepo with one documentation set per service is one corpus, with one lock and one graph. Its declaration lists the roots under corpus.roots. A link between two roots is an ordinary link, and one claim store keeps identifiers unique. Separate corpora with separate locks still meet only through harvests. (asserted, and no human has accepted it)
+
 ## 99 — A namespace does not keep two corpora apart, and no rule compares identifier schemes across two locks
 
 [HW-DR-0099](../decisions/0099-a-namespace-does-not-keep-two-corpora-apart-and-no-rule-compares-identifier-schemes-across-two-locks.md) — Two corpora in one tree, or a vendored corpus beside its host, can mint one identifier, because one namespace plus a literal can spell another. The engine loads one root and one lock, so no rule compares schemes across two locks. An adopter picks namespaces that no pattern can spell from another, or resolves a scratch overlay that declares both corpora's schemes. (asserted, and no human has accepted it)
@@ -390,7 +394,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 ## 122 — comment-scan reads a citation in the comment syntax of its file, and a test_site scope says where to look
 
-[HW-DR-0122](../decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md) — `comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. A later rule proposes the edge for a citation inside the declared `test_site` scope. (asserted, and no human has accepted it)
+[HW-DR-0122](../decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md) — `comment-scan` reads a `#` comment in a shell, Python or YAML file, and `headwater new` writes `cited_in` onto such a file. The rule `relation.citation.undeclared` proposes the edge for a citation inside the declared `test_site` scope. (asserted, and no human has accepted it)
 
 ## 104 — An agent writes governs, traces_to and cited_in through the verb, and the review of its pull request is the acceptance
 

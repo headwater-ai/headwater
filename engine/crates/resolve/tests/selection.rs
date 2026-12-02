@@ -203,7 +203,7 @@ fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
         bundles: bundles.iter().map(|name| name.to_string()).collect(),
         digest: None,
         overlay: overlay.map(|path| path.to_string()),
-        corpus_root: "docs".to_string(),
+        corpus_roots: vec!["docs".to_string()],
         exclusions: Vec::new(),
         engine: None,
     }

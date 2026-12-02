@@ -157,7 +157,7 @@ fn fixture_tree() -> (Built, Mapping) {
 /// move every time somebody re-resolved the taxonomy.
 fn fixture_identity() -> Identity {
     Identity {
-        corpus_root: "generate".to_string(),
+        corpus_roots: vec!["generate".to_string()],
         exclusions: vec![(
             "generate/drafts/**".to_string(),
             "drafts, and not governed content".to_string(),
@@ -718,7 +718,7 @@ fn this_repository_generates_its_one_hundred_and_forty_six_artifacts_and_account
     let lock = headwater_lock::at(&root).expect("the lock reads");
     let corpus = Corpus::declared(
         &root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     );
     let built = Built::over(&corpus, &resolved.resolution.taxonomy);
@@ -726,7 +726,7 @@ fn this_repository_generates_its_one_hundred_and_forty_six_artifacts_and_account
     let projections =
         Projections::read(&resolved.resolution.taxonomy).expect("the projections read");
     let identity = Identity {
-        corpus_root: resolved.consumer.corpus_root.clone(),
+        corpus_roots: resolved.consumer.corpus_roots.clone(),
         exclusions: resolved.consumer.exclusions.clone(),
         package: lock.package.clone(),
         version: lock.version.clone(),
@@ -1022,7 +1022,7 @@ fn the_redirect_map_keeps_every_anchor_that_this_corpus_cites_into_it() {
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
     let corpus = Corpus::declared(
         &root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     );
     let built = Built::over(&corpus, &resolved.resolution.taxonomy);
@@ -3247,7 +3247,7 @@ fn no_label_a_generating_emitter_writes_is_identifier_shaped() {
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
     let corpus = Corpus::declared(
         &root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     );
     let built = Built::over(&corpus, &resolved.resolution.taxonomy);

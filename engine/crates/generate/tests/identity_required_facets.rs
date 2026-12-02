@@ -167,7 +167,7 @@ fn load_map(path: &Path) -> Mapping {
 
 fn identity() -> Identity {
     Identity {
-        corpus_root: "generate".to_string(),
+        corpus_roots: vec!["generate".to_string()],
         exclusions: Vec::new(),
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),
@@ -342,7 +342,7 @@ fn every_identity_this_repository_declares_supplies_what_this_refusal_reads() {
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
     let corpus = Corpus::declared(
         &root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     );
     let built = Built::over(&corpus, &resolved.resolution.taxonomy);

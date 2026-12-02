@@ -1,6 +1,6 @@
 {
   "headwater:generated": "corpus_descriptor. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file.",
-  "descriptor_version": "1.1",
+  "descriptor_version": "1.2",
   "emitter_set": 1,
   "corpora": [
     {
@@ -21,8 +21,8 @@
       ],
       "taxonomy": {
         "package": "headwater/standard",
-        "version": "5.5.0",
-        "lock": "sha256:12bbf5c380b2f25f178b7e13b3cc7b5d15d21453b8f18a77a203863a5d032fb9"
+        "version": "5.6.0",
+        "lock": "sha256:e915ebce88add691443a134f13a26fdcf33f3b5bed26a806ea26c742ea043a06"
       },
       "entry_points": [
         {

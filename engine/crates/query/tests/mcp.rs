@@ -35,6 +35,11 @@ use headwater_query::Surface;
 use headwater_yaml::{Spanned, Value};
 use std::path::{Path, PathBuf};
 
+/// The one corpus root of the fixture tree, which a server borrows for as long
+/// as it runs.
+static QUERY_ROOTS: std::sync::LazyLock<[String; 1]> =
+    std::sync::LazyLock::new(|| ["query".to_string()]);
+
 /// The date the recorded session is answered at.
 ///
 /// Stated rather than read, because the report a `check` call returns names the
@@ -128,7 +133,7 @@ fn fixture_tree_at(at: &Path) -> Built {
 /// The lock is the digest of the fixture taxonomy's bytes, so a case that
 /// edits the taxonomy sees the lock move as a resolved repository would.
 fn loaded_from(at: &Path, exclusions: &[(String, String)]) -> Result<Built, String> {
-    let corpus = Corpus::declared(at, "query", exclusions);
+    let corpus = Corpus::declared(at, &*QUERY_ROOTS, exclusions);
     let source = std::fs::read_to_string(at.join("query.taxonomy.yml"))
         .map_err(|error| format!("the fixture taxonomy did not read: {error}"))?;
     let root = headwater_yaml::load(&source)
@@ -211,7 +216,7 @@ impl Built {
             census: &self.census,
             graph: &self.graph,
             root: &self.root,
-            corpus_root: "query",
+            corpus_roots: &*QUERY_ROOTS,
             declared: self.declared(),
             claims: &self.claims,
             // The fixture tree is read as one git ignores nothing under, so

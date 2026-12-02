@@ -153,35 +153,43 @@ fn scan(root: &Path, from: &str, into: &mut BTreeMap<String, Seen>) {
 
 /// What one walk read, as paths from the root.
 struct ReadSet<'s> {
-    /// The corpus root, empty where it is the repository root.
-    corpus_root: String,
+    /// The corpus roots, each one empty where it is the repository root
+    /// (#2105).
+    corpus_roots: Vec<String>,
     corpus: Corpus,
     beside: &'s [String],
 }
 
 impl<'s> ReadSet<'s> {
     fn of(server: &'s Server<'s>) -> ReadSet<'s> {
-        let corpus_root = match server.corpus_root.trim_end_matches('/') {
-            "." => String::new(),
-            other => other.to_string(),
-        };
+        let corpus_roots: Vec<String> = server
+            .corpus_roots
+            .iter()
+            .map(|root| match root.trim_end_matches('/') {
+                "." => String::new(),
+                other => other.to_string(),
+            })
+            .collect();
         ReadSet {
-            corpus: Corpus::declared(server.root, &corpus_root, server.watched.exclusions),
-            corpus_root,
+            corpus: Corpus::declared(server.root, &corpus_roots, server.watched.exclusions),
+            corpus_roots,
             beside: server.watched.beside,
         }
     }
 
     /// Where a scan of this set starts.
     fn roots(&self) -> Vec<String> {
-        let mut out = vec![self.corpus_root.clone()];
+        let mut out = self.corpus_roots.clone();
         out.extend(self.beside.iter().cloned());
         out
     }
 
     /// Whether the walk read the file at `path` as content.
     fn in_corpus(&self, path: &str) -> bool {
-        let inside = self.corpus_root.is_empty() || under(path, &self.corpus_root);
+        let inside = self
+            .corpus_roots
+            .iter()
+            .any(|root| root.is_empty() || under(path, root));
         let excluded = self
             .corpus
             .exclusions
@@ -330,8 +338,8 @@ mod tests {
     /// the repository root and whose `.headwater/` is read beside it.
     fn repository(beside: &[String]) -> ReadSet<'_> {
         ReadSet {
-            corpus_root: String::new(),
-            corpus: Corpus::declared(".", "", &[]),
+            corpus_roots: vec![String::new()],
+            corpus: Corpus::declared(".", &[String::new()], &[]),
             beside,
         }
     }
@@ -349,5 +357,21 @@ mod tests {
         assert!(!set.holds(cached));
         assert!(set.is_beside(".headwater/taxonomy.yml"));
         assert!(set.in_corpus("docs/a.md"));
+    }
+
+    /// A file under the second of two corpus roots is content of the walk, and
+    /// a file between the roots is not (#2105).
+    #[test]
+    fn a_file_under_any_root_is_in_the_read_set() {
+        let roots = vec!["docs".to_string(), "svc/b/docs".to_string()];
+        let set = ReadSet {
+            corpus_roots: roots.clone(),
+            corpus: Corpus::declared(".", &roots, &[]),
+            beside: &[],
+        };
+        assert!(set.in_corpus("docs/a.md"));
+        assert!(set.in_corpus("svc/b/docs/b.md"));
+        assert!(!set.in_corpus("svc/b/src/lib.rs"));
+        assert_eq!(set.roots(), roots);
     }
 }

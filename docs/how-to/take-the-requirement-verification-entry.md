@@ -57,7 +57,7 @@ add:
   anchors.test_site.pattern: "ACME-VER-"
 ```
 
-A bundle declares no namespace, because every adopter would mint under it. `anchors.test_site.pattern` is the prefix that a test comment opens with when it cites a verification. Without it, a `cited_in` edge binds nothing.
+A bundle declares no namespace, because every adopter would mint under it. `anchors.test_site.pattern` is the prefix that a test comment opens with when it cites a verification. Without it, a `cited_in` edge binds nothing. You can also add `anchors.test_site.scope`, a list of patterns such as `tests/**` that names where your tests are. With it, the check proposes each `cited_in` edge that a test comment states.
 
 You declare no kind, relation, shelf or purpose. The entry carries all of them.
 
@@ -91,7 +91,7 @@ The verb refuses to guess the method, so `--facet` names it. The four values are
 headwater new verification --title "The replay latency test" --relates proves=ACME-AC-0001
 ```
 
-It writes `ACME-VER-0001` with `proves: ACME-AC-0001`. If a test file cites the verification, add `--relates cited_in=<path to the test>`. Then put a comment in that file that holds `ACME-VER-0001`.
+It writes `ACME-VER-0001` with `proves: ACME-AC-0001`. If a test file cites the verification, add `--relates cited_in=<path to the test>`. Then put a comment in that file that holds `ACME-VER-0001`. When the overlay declares `anchors.test_site.scope` and the test is inside it, you can put the comment first. Then `headwater check --fix` writes the `cited_in` edge for you.
 
 ### Fill the sections and settle the documents
 

@@ -67,7 +67,7 @@ fn consumer(version: &str, digest: Option<&str>) -> Consumer {
         bundles: Vec::new(),
         digest: digest.map(str::to_string),
         overlay: None,
-        corpus_root: "docs".to_string(),
+        corpus_roots: vec!["docs".to_string()],
         exclusions: Vec::new(),
         engine: None,
     }

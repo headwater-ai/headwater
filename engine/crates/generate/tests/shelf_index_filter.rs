@@ -78,7 +78,7 @@ fn load_map(path: &Path) -> Mapping {
 
 fn identity() -> Identity {
     Identity {
-        corpus_root: "generate".to_string(),
+        corpus_roots: vec!["generate".to_string()],
         exclusions: Vec::new(),
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),

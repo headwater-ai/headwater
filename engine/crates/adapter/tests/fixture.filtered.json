@@ -1383,6 +1383,12 @@
       "scope": "taxonomy",
       "version": 1,
       "obligations": []
+    },
+    {
+      "rule": "relation.citation.undeclared",
+      "scope": "taxonomy",
+      "version": 1,
+      "obligations": []
     }
   ],
   "findings": [

@@ -278,6 +278,10 @@ anchors
     cited by HW-VER-0002
   code_path `engine/crates/check/src/**` via source-tree
     cited by HW-SPEC-checks-and-cache
+  code_path `engine/crates/check/src/citation.rs` via source-tree
+    cited by HW-DR-0122
+  code_path `engine/crates/check/src/citation.rs` via source-tree
+    cited by HW-IFACE-headwater-check
   code_path `engine/crates/check/src/claim.rs` via source-tree
     cited by HW-IFACE-headwater-check
   code_path `engine/crates/check/src/dependency.rs` via source-tree
@@ -312,6 +316,8 @@ anchors
     cited by HW-DR-0026
   code_path `engine/crates/check/src/link_identifier.rs` via source-tree
     cited by HW-SPEC-check-layer
+  code_path `engine/crates/check/src/lock_stale.rs` via source-tree
+    cited by HW-IFACE-headwater-check
   code_path `engine/crates/check/src/observation.rs` via source-tree
     cited by HW-IFACE-headwater-observe
   code_path `engine/crates/check/src/pin.rs` via source-tree
@@ -539,6 +545,8 @@ anchors
   code_path `engine/crates/graph/src/lib.rs` via source-tree
     cited by HW-DR-0068
   code_path `engine/crates/graph/src/scope.rs` via source-tree
+    cited by HW-DR-0122
+  code_path `engine/crates/graph/src/scope.rs` via source-tree
     cited by HW-OBL-0272
   code_path `engine/crates/hash/src/**` via source-tree
     cited by HW-SPEC-taxonomy-resolution
@@ -646,6 +654,8 @@ anchors
     cited by HW-DR-0095
   code_path `engine/crates/resolve/src/package.rs` via source-tree
     cited by HW-DR-0067
+  code_path `engine/crates/resolve/src/roots.rs` via source-tree
+    cited by HW-DR-0125
   code_path `engine/crates/resolve/src/rules.rs` via source-tree
     cited by HW-DR-0025
   code_path `engine/crates/resolve/src/rules.rs` via source-tree
