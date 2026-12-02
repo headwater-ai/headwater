@@ -93,7 +93,11 @@ fn root(label: &str, promote: bool, spare: &'static str) -> Root {
     let stamped = root.run(&["check", "--fix", "--baseline"]);
     assert_eq!(stamped.code, Some(0), "{}{}", stamped.out, stamped.err);
     for path in [A, B, C] {
-        assert!(stamp(&root, path).is_some(), "{path} has no stamp\n{}", stamped.out);
+        assert!(
+            stamp(&root, path).is_some(),
+            "{path} has no stamp\n{}",
+            stamped.out
+        );
     }
     root
 }
@@ -143,6 +147,42 @@ fn suspects(out: &str) -> String {
         }
     }
     found
+}
+
+/// The lines of the report section that opens with the line `heading`, up
+/// to the next blank line.
+fn section<'a>(out: &'a str, heading: &str) -> Vec<&'a str> {
+    out.lines()
+        .skip_while(|line| *line != heading)
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .collect()
+}
+
+/// Which of A, B and C the `blocks a strict run` section names, as letters.
+fn blocked(out: &str) -> String {
+    let lines = section(out, "blocks a strict run");
+    let mut found = String::new();
+    for (letter, path) in [("A", A), ("B", B), ("C", C)] {
+        if lines.iter().any(|line| line.trim_start().starts_with(path)) {
+            found.push_str(letter);
+        }
+    }
+    found
+}
+
+/// The lines of the `touched by the change` section that stand under the
+/// finding on the document at `path`, joined.
+fn touched(out: &str, path: &str) -> String {
+    let lines = section(out, "touched by the change");
+    lines
+        .iter()
+        .skip_while(|line| !line.trim_start().starts_with(path))
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with("docs/"))
+        .map(|line| line.trim())
+        .collect::<Vec<&str>>()
+        .join(" ")
 }
 
 /// The overlay with `entries`, each a line indented two spaces, in its
@@ -268,11 +308,20 @@ fn a_region_that_is_not_there_or_not_well_formed_is_unresolved() {
     for (label, target, file, message) in cases {
         let root = unstamped(label, [target, "tools/f.sh", "tools/f.sh"], file, false, "");
         let checked = root.run(&["check", "--strict"]);
-        assert_eq!(checked.code, Some(1), "{label}\n{}{}", checked.out, checked.err);
+        assert_eq!(
+            checked.code,
+            Some(1),
+            "{label}\n{}{}",
+            checked.out,
+            checked.err
+        );
         let block = finding(&checked.out, "relation.target.unresolved", A)
             .unwrap_or_else(|| panic!("{label}: no unresolved finding on A\n{}", checked.out));
         assert!(block.contains("error"), "{label}\n{block}");
-        assert!(block.contains(message), "{label}: wants `{message}`\n{block}");
+        assert!(
+            block.contains(message),
+            "{label}: wants `{message}`\n{block}"
+        );
     }
 }
 
@@ -314,8 +363,8 @@ fn a_path_query_reaches_each_region_edge_on_the_file() {
     let root = root("region-route", false, "");
     let routed = root.run(&["route", "--budget", "10", "change", "tools/f.sh"]);
     assert_eq!(routed.code, Some(0), "{}{}", routed.out, routed.err);
-    for id in ["HW-DR-0002", "HW-DR-0003", "HW-DR-0004"] {
-        assert!(routed.out.contains(id), "{id} missing\n{}", routed.out);
+    for path in [A, B, C] {
+        assert!(routed.out.contains(path), "{path} missing\n{}", routed.out);
     }
 }
 
@@ -328,8 +377,41 @@ fn a_white_space_edit_inside_a_region_is_spared() {
     let manifest = change(&root, FILE, &after);
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(0), "{}{}", checked.out, checked.err);
-    assert!(!checked.out.contains("blocked by CT-REL-6"), "{}", checked.out);
+    assert_eq!(blocked(&checked.out), "", "{}", checked.out);
     assert_eq!(suspects(&checked.out), "AC", "{}", checked.out);
+    let spared = touched(&checked.out, A);
+    assert!(
+        spared.contains("tools/f.sh white_space") && spared.contains("spared by CT-REL-6"),
+        "{}",
+        checked.out
+    );
+}
+
+/// The edit that tells a region apart from its file: white space inside `a`
+/// and a change of content outside both regions, in one change. The file is
+/// `content` for C, which blocks, and `white_space` for A, which is spared,
+/// because A is classified over its region alone.
+#[test]
+fn a_region_is_classified_over_its_region_and_not_over_its_file() {
+    let root = root("region-ws-mixed", true, SPARE);
+    let after = FILE
+        .replace("echo in a\n", "echo in a  \r\n")
+        .replace("echo middle\n", "echo changed in the middle\n");
+    let manifest = change(&root, FILE, &after);
+    let checked = root.run(&["check", "--strict", "--change", &manifest]);
+    assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
+    assert_eq!(suspects(&checked.out), "AC", "{}", checked.out);
+    assert_eq!(blocked(&checked.out), "C", "{}", checked.out);
+    assert!(
+        touched(&checked.out, A).contains("tools/f.sh white_space"),
+        "{}",
+        checked.out
+    );
+    assert!(
+        touched(&checked.out, C).contains("tools/f.sh content"),
+        "{}",
+        checked.out
+    );
 }
 
 /// A one-word edit inside `a` blocks.
@@ -340,7 +422,7 @@ fn a_content_edit_inside_a_region_blocks() {
     let manifest = change(&root, FILE, &after);
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
-    assert!(checked.out.contains("blocked by CT-REL-6"), "{}", checked.out);
+    assert_eq!(blocked(&checked.out), "AC", "{}", checked.out);
 }
 
 /// The region form of arm 3: a content edit inside `a` lands unread, and
@@ -355,9 +437,13 @@ fn a_white_space_edit_after_an_unread_content_edit_inside_a_region_blocks() {
     let manifest = change(&root, &drifted, &after);
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
-    let blocked = finding(&checked.out, "relation.target.suspect", A)
-        .is_some_and(|block| block.contains("blocked by CT-REL-6"));
-    assert!(blocked, "{}", checked.out);
+    assert_eq!(blocked(&checked.out), "AC", "{}", checked.out);
+    let drifted = touched(&checked.out, A);
+    assert!(
+        drifted.contains("tools/f.sh white_space") && !drifted.contains("spared by"),
+        "{}",
+        checked.out
+    );
 }
 
 /// A prior version that holds no region `a` classifies the file `content`
@@ -373,8 +459,9 @@ fn a_prior_version_without_the_region_is_content() {
     let manifest = change(&root, &before, &after);
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
+    assert!(blocked(&checked.out).contains('A'), "{}", checked.out);
     assert!(
-        checked.out.contains("tools/f.sh content"),
+        touched(&checked.out, A).contains("tools/f.sh content"),
         "{}",
         checked.out
     );

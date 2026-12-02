@@ -203,8 +203,15 @@ pub enum Target {
 /// One pattern of an anchor, with what it reached.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatternMember {
-    /// The pattern as the resolver normalized it.
+    /// The pattern as the resolver normalized it. For a target that names a
+    /// region, the path part alone, so that a query about a path reaches the
+    /// edge through [`Target::reaches`] with no rule of its own
+    /// ([HW-DR-0126](../../../../docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md)).
     pub pattern: String,
+    /// The region of the file at `pattern` that the edge ends at, where the
+    /// target named one with `#<name>`, and `None` for a whole entry. See
+    /// [`crate::anchors::split_region`].
+    pub region: Option<String>,
     /// The tree entries this one pattern matched, sorted and with no
     /// duplicate, straight from [`crate::anchors::Binding::Resolved::matched`].
     pub matched: Vec<String>,
@@ -530,8 +537,11 @@ impl Target {
         Some(
             patterns
                 .iter()
-                .map(|member| member.pattern.as_str())
-                .collect::<Vec<&str>>()
+                .map(|member| match &member.region {
+                    Some(name) => crate::anchors::region_identity(&member.pattern, name),
+                    None => member.pattern.clone(),
+                })
+                .collect::<Vec<String>>()
                 .join(", "),
         )
     }
@@ -1040,6 +1050,39 @@ pub fn bind(
         // patterns, sorted." One list written in two orders is one node.
         resolved.sort_by(|a, b| a.normalized.cmp(&b.normalized));
 
+        // The region each member names, read from its normalized identity
+        // by the one grammar the resolver bound it with (HW-DR-0126). Only
+        // `source-tree` has regions: another resolver's identity may hold a
+        // `#` that means something else.
+        let tree_resolver = declarations
+            .anchor(anchor_kind)
+            .is_some_and(|anchor| anchor.resolver == SOURCE_TREE);
+        let region_of = |normalized: &str| -> (String, Option<String>) {
+            match crate::anchors::split_region(normalized) {
+                (path, Some(name)) if tree_resolver => (path.to_string(), Some(name.to_string())),
+                _ => (normalized.to_string(), None),
+            }
+        };
+        // A list carries one digest over the union of its members' files,
+        // which is a whole-file manifest, so a region member would be dropped
+        // from it with no message. HW-DR-0126 refuses it instead, until an
+        // adopter asks for a list of regions.
+        if resolved.len() > 1 {
+            if let Some(member) = resolved
+                .iter()
+                .find(|member| region_of(&member.normalized).1.is_some())
+            {
+                return Target::Unbound(Unbound::AnchorUnresolved {
+                    anchor_kind: anchor_kind.to_string(),
+                    why: format!(
+                        "`{}` names a region, and a region goes on a target of one path, not \
+                         on a list",
+                        member.normalized
+                    ),
+                });
+            }
+        }
+
         // A single pattern's identity is the pattern itself, unchanged: every
         // edge this corpus already declares keeps the identity it has. A list
         // needs an identity that tells two different lists apart, which a
@@ -1107,10 +1150,13 @@ pub fn bind(
         // leaves the tree, or a broken link, reaches nothing.
         if admits_a_document && resolver == SOURCE_TREE {
             if let [only] = resolved.as_slice() {
-                let node = index.typed_at(&only.normalized).or_else(|| {
+                // A region of a document is still the document's file, so the
+                // path part is what is compared (HW-DR-0126).
+                let (path, _) = region_of(&only.normalized);
+                let node = index.typed_at(&path).or_else(|| {
                     resolvers
                         .get(SOURCE_TREE)
-                        .and_then(|tree| tree.real_path(&only.normalized))
+                        .and_then(|tree| tree.real_path(&path))
                         .and_then(|real| index.typed_at(&real))
                 });
                 if let Some(node) = node {
@@ -1124,10 +1170,14 @@ pub fn bind(
 
         let patterns = resolved
             .into_iter()
-            .map(|member| PatternMember {
-                pattern: member.normalized,
-                matched: member.matched,
-                revision: member.revision,
+            .map(|member| {
+                let (pattern, region) = region_of(&member.normalized);
+                PatternMember {
+                    pattern,
+                    region,
+                    matched: member.matched,
+                    revision: member.revision,
+                }
             })
             .collect();
 
@@ -1249,6 +1299,7 @@ mod tests {
             excluded_by: None,
             revision: None.into(),
             patterns: vec![PatternMember {
+                region: None,
                 pattern: ".claude/hooks/lib.sh".to_string(),
                 matched: vec![".claude/hooks/lib.sh".to_string()],
                 revision: None.into(),
@@ -1267,6 +1318,7 @@ mod tests {
             excluded_by: None,
             revision: Some(revision.to_string()).into(),
             patterns: vec![PatternMember {
+                region: None,
                 pattern: "12345".to_string(),
                 matched: vec!["12345".to_string()],
                 revision: Some(revision.to_string()).into(),
@@ -1321,6 +1373,7 @@ mod tests {
             excluded_by: Some("engine/**".to_string()),
             revision: None.into(),
             patterns: vec![PatternMember {
+                region: None,
                 pattern: ".claude/hooks/lib.sh".to_string(),
                 matched: vec![".claude/hooks/lib.sh".to_string()],
                 revision: None.into(),

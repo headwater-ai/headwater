@@ -131,6 +131,16 @@ fn one(
         return None;
     }
     let (verified, _) = edge.suspect_revisions()?;
+    // An edge onto a region is classified and rebuilt over that region, and
+    // the graph refuses a region inside a list, so it is the one member
+    // (HW-DR-0126).
+    let region = match patterns.as_slice() {
+        [member] => member
+            .region
+            .as_deref()
+            .map(|name| (member.pattern.as_str(), name)),
+        _ => None,
+    };
     let mut union: Vec<String> = patterns
         .iter()
         .flat_map(|member| member.matched.iter().cloned())
@@ -144,11 +154,21 @@ fn one(
         .collect();
     let classes: Vec<(String, Class)> = reached
         .iter()
-        .map(|(path, line)| ((*path).to_string(), class(base, path, *line)))
+        .map(|(path, line)| {
+            let class = match region {
+                Some((_, name)) => region_class(base, path, *line, name),
+                None => class(base, path, *line),
+            };
+            ((*path).to_string(), class)
+        })
         .collect();
+    let prior = match region {
+        Some((path, name)) => rebuilt_region(path, name, &reached),
+        None => rebuilt(base, &union, &reached),
+    };
     let white_space = !classes.is_empty()
         && classes.iter().all(|(_, class)| *class == Class::WhiteSpace)
-        && rebuilt(base, &union, &reached).as_deref() == Some(verified);
+        && prior.as_deref() == Some(verified);
     Some(Classified {
         path: finding.path.clone(),
         line: finding.line,
@@ -181,6 +201,49 @@ fn class(base: &Path, path: &str, line: Touched<'_>) -> Class {
         }
         _ => Class::Content,
     }
+}
+
+/// The class of the file at `path` for an edge onto its region `name`: read
+/// as [`class`] reads the file, over the region's bytes. A prior version or a
+/// current file that holds no region `name` well formed is `content`.
+fn region_class(base: &Path, path: &str, line: Touched<'_>, name: &str) -> Class {
+    let prior = match line {
+        Touched::Added => return Class::Added,
+        Touched::Prior(prior) => prior,
+    };
+    let bytes = match std::fs::read(base.join(path)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return match prior {
+                Some(_) => Class::Removed,
+                None => Class::Content,
+            }
+        }
+        Err(_) => return Class::Content,
+    };
+    let Ok(region) = headwater_graph::anchors::region_of(&bytes, path, name) else {
+        return Class::Content;
+    };
+    let current = Digests::of(region);
+    match prior.and_then(|prior| prior.region(name)) {
+        Some(prior) if prior.raw != current.raw && prior.normalized == current.normalized => {
+            Class::WhiteSpace
+        }
+        _ => Class::Content,
+    }
+}
+
+/// The value an edge onto region `name` of `path` had before this change:
+/// the region manifest over the prior version's region digest. `None` where
+/// the change carries no prior version of `path` that holds the region.
+fn rebuilt_region(path: &str, name: &str, reached: &[(&str, Touched<'_>)]) -> Option<String> {
+    let prior = reached.iter().find_map(|(known, line)| match line {
+        Touched::Prior(Some(prior)) if *known == path => prior.region(name),
+        _ => None,
+    })?;
+    Some(headwater_graph::anchors::region_manifest(
+        path, name, &prior.raw,
+    ))
 }
 
 /// The value the edge had before this change: the manifest digest over its
