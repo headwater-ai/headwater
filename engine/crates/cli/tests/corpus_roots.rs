@@ -376,9 +376,18 @@ fn generate_names_every_root_and_writes_one_navigation() {
         ran.out,
         ran.err
     );
-    assert!(
-        !ran.out.contains("site_nav") && !ran.err.contains("site_nav"),
-        "nothing is unwritten against `site_nav`\n{}{}",
+    // The report prints each projection, then what became of it on the next
+    // line, so the line after `site_nav` is `written` and no reason.
+    let lines: Vec<&str> = ran.out.lines().map(str::trim).collect();
+    let after: Vec<&str> = lines
+        .windows(2)
+        .filter(|pair| pair[0].starts_with("site_nav "))
+        .map(|pair| pair[1])
+        .collect();
+    assert_eq!(
+        after,
+        vec!["written"],
+        "the navigation is written, and no reason is printed against it\n{}{}",
         ran.out,
         ran.err
     );
