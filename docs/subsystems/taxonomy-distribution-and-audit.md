@@ -120,7 +120,7 @@ A `Caveat` is a fact about one comparison that the run cannot settle. It is neve
 A finding needs a declared input. The `Finding` type has two arms, and each one reads a declaration of the taxonomy:
 
 - `Stale` reads `stale_after_days` on the facet in the `freshness` role. It is a relation with a half on a document past that window.
-- `Ungoverned` reads a scope pattern that the taxonomy declares for an anchor kind. It is one pattern with at least one entry that no `governance` edge reaches, and it lists the entries.
+- `Ungoverned` reads a scope pattern that the taxonomy declares for an anchor kind. It is one pattern with at least one entry that no `governance` edge reaches, and it lists the entries. The reach test is `headwater_graph::scope::governed`, the one function that `relation.scope.ungoverned` also calls, so the figure and the rule agree about each path (#1573). The scope readings take `Graph::scope` and nothing else. That field leaves out a scope on an anchor kind whose resolver is `comment-scan`, so the audit names no row for it ([HW-DR-0122](../decisions/0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md)).
 
 Every other reading is a distribution, printed with its population and with no verdict. Nothing declares how narrow a facet can be, or how low a capture rate can fall. A bar that this crate invented would be a verdict that no corpus declared. [HW-OBL-0119](../obligations/0119-an-audit-reading-carries-no-declared-bar-so-a-distribution-cannot-become-a-finding.md) holds that gap.
 
