@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:e915ebce88add691443a134f13a26fdcf33f3b5bed26a806ea26c742ea043a06
+  digest: sha256:bc9d8e14e0a751e3b1e503f6837ea74f3b2f22070c615e69c9033bffb7d346ff
   rules: 4
   package: headwater/standard
   version: 5.6.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:665c5266e590bddad506e62103084a9d75a8b75a6a60c1906326d4ca13ab50d4
+      digest: sha256:fc8f1f803f41848060158dfd07d99031ef3ba208b710024914e41021b90f1150
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -2634,6 +2634,7 @@ resolved:
       - docs/how-to/publish-your-corpus-as-a-site.md
       - docs/how-to/take-the-requirement-verification-entry.md
       - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
+      - docs/how-to/govern-a-monorepo-as-one-corpus.md
     archive:
       - headwater
       - LICENSE
@@ -2654,6 +2655,7 @@ resolved:
       - uname
       - python3
       - mkdocs
+      - ln
       - apt-get
       - sudo
       - install
@@ -2684,6 +2686,7 @@ resolved:
         depends_on:
           - mkdocs
           - python3
+          - ln
     local_roots:
       - tools/
       - ".githooks/"

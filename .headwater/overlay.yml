@@ -1400,7 +1400,7 @@ add:
       shell:
         depends_on: [sh]
       site_generator:
-        depends_on: [mkdocs, python3]
+        depends_on: [mkdocs, python3, ln]
     prerequisites: [git, sh, curl, tar]
     companions:
       - headwater probe
@@ -1421,6 +1421,7 @@ add:
       - docs/how-to/publish-your-corpus-as-a-site.md
       - docs/how-to/take-the-requirement-verification-entry.md
       - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
+      - docs/how-to/govern-a-monorepo-as-one-corpus.md
     local_roots: [tools/, .githooks/, .claude/, .github/, site/, mkdocs/]
     # The names after `tar` are declared because the tutorial and the
     # relocation how-to tell an adopter to run them, and
@@ -1438,6 +1439,11 @@ add:
     # page for that point, `docs/how-to/publish-your-corpus-as-a-site.md`, may
     # instruct them. They are not prerequisites: no other page runs them, and
     # no conformance level asks for them (#977).
+    # `ln` is the third dependency of `site_generator`. The staging step of
+    # `docs/how-to/govern-a-monorepo-as-one-corpus.md` runs it to link each
+    # corpus root into one MkDocs source directory, when the site root is the
+    # repository root (#2105). That step hands back to the publish guide for
+    # `python3` and `mkdocs`, so no other page runs those two.
     # `apt-get`, `sudo`, `install` and `tee` are the APT route's programs, and
     # the README's apt block runs each one (#1230). HW-DR-0077 clause 1 names
     # them by the owner's ruling of 2026-09-29, as the operating system's
@@ -1448,7 +1454,7 @@ add:
     # and `tar`: `curl -fsSL https://headwater.tools/install.sh | sh` asks it
     # which archive the machine takes. HW-DR-0077 clause 1 names it, and that
     # URL, by the owner's ruling of 2026-10-01 (#1545).
-    commands: [headwater, git, sh, curl, tar, cd, echo, grep, mkdir, printf, rm, wc, xargs, uname, python3, mkdocs, apt-get, sudo, install, tee]
+    commands: [headwater, git, sh, curl, tar, cd, echo, grep, mkdir, printf, rm, wc, xargs, uname, python3, mkdocs, ln, apt-get, sudo, install, tee]
 
 # --- projections ------------------------------------------------------------
 # `projections` is a list in the base, so an `add` cannot reach it, and this is
