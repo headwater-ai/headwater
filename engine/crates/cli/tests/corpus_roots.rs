@@ -346,10 +346,10 @@ fn a_path_filter_reports_one_root_alone() {
     assert_eq!(other.code, Some(0), "{}{}", other.out, other.err);
 }
 
-/// `generate` writes the descriptor with every root, and the site navigation,
-/// which reads one root, is not written and says why.
+/// `generate` writes the descriptor with every root, and one site navigation
+/// over both roots, with no reason against `site_nav`.
 #[test]
-fn generate_names_every_root_and_the_navigation_refuses_several() {
+fn generate_names_every_root_and_writes_one_navigation() {
     let root = Root::new("generate");
     root.resolve();
     root.write(HERE, &record("here", ""));
@@ -369,13 +369,16 @@ fn generate_names_every_root_and_the_navigation_refuses_several() {
         !descriptor.contains("\"root\":"),
         "a descriptor of several roots writes no `root`\n{descriptor}"
     );
+    assert_eq!(ran.code, Some(0), "generate writes: {ran:?}");
     assert!(
-        ran.out.contains("site_nav")
-            && ran
-                .out
-                .contains("this declaration lists `docs`, `svc/b/docs`")
-            && ran.out.contains("#2105"),
-        "the navigation names the roots it does not read\n{}{}",
+        root.at.join(".headwater/nav.yml").is_file(),
+        "the navigation is written\n{}{}",
+        ran.out,
+        ran.err
+    );
+    assert!(
+        !ran.out.contains("site_nav") && !ran.err.contains("site_nav"),
+        "nothing is unwritten against `site_nav`\n{}{}",
         ran.out,
         ran.err
     );
@@ -398,14 +401,100 @@ fn generate_names_every_root_and_the_navigation_refuses_several() {
             || stale.err.contains(".headwater/corpus.json"),
         "the stale file is named: {stale:?}"
     );
-    std::fs::write(&declaration, text).expect("it writes");
+}
+
+/// The decisive case. With two roots the site root is the repository root, so
+/// the navigation names each document by its repository path, and the site
+/// hold reads a page under each root. A generator that read the first root
+/// alone would name no page of the second, and the hold would read the site
+/// as complete. So the last step deletes the page of the second root, and the
+/// hold names it.
+#[test]
+fn the_navigation_and_the_site_hold_read_every_root() {
+    let root = Root::new("site");
     root.resolve();
-    let held = root.run(&["site", root.at.join("site").to_str().expect("a UTF-8 path")]);
+    root.write(HERE, &record("here", ""));
+    root.write(THERE, &record("there", ""));
+    let ran = root.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "generate writes: {ran:?}");
+    let nav = std::fs::read_to_string(root.at.join(".headwater/nav.yml"))
+        .unwrap_or_else(|error| panic!("the navigation is written: {error}\n{ran:?}"));
+    for path in [HERE, THERE] {
+        assert!(
+            nav.contains(&format!("\"{path}\"")),
+            "the navigation names {path} by its repository path\n{nav}"
+        );
+    }
+
+    // A built site with a page for every path the navigation names.
+    let site = root.at.join("built");
+    let mut pages = Vec::new();
+    for line in nav.lines() {
+        let Some(path) = line
+            .trim()
+            .rsplit_once(": \"")
+            .and_then(|(_, path)| path.strip_suffix('"'))
+            .filter(|path| path.ends_with(".md"))
+        else {
+            continue;
+        };
+        let page = headwater_generate::site::pages_of(path)
+            .into_iter()
+            .next()
+            .expect("a Markdown path has a page");
+        pages.push((path.to_string(), page));
+    }
+    for (_, page) in &pages {
+        write(&site, page, "<html></html>\n");
+    }
+    let dir = site.to_str().expect("a UTF-8 path");
+    let held = root.run(&["site", dir]);
+    assert_eq!(held.code, Some(0), "every page is there: {held:?}");
+    assert!(!held.out.contains("site.page.missing"), "{held:?}");
+
+    // The page of the second root goes, and the hold names its source.
+    let there = &pages
+        .iter()
+        .find(|(path, _)| path == THERE)
+        .unwrap_or_else(|| panic!("the page list holds {THERE}\n{nav}"))
+        .1;
+    std::fs::remove_file(site.join(there)).expect("the page is removed");
+    let held = root.run(&["site", dir]);
     assert_eq!(held.code, Some(1), "{held:?}");
-    assert!(
-        held.err.contains("the site hold reads one corpus root"),
-        "the site hold names the roots it does not read: {held:?}"
-    );
+    let missing: Vec<&str> = held
+        .out
+        .lines()
+        .filter(|line| line.contains("site.page.missing"))
+        .collect();
+    assert_eq!(missing.len(), 1, "one page is missing: {held:?}");
+    assert!(missing[0].contains(THERE), "it is {THERE}: {held:?}");
+}
+
+/// `headwater new` places a document of the shelf under the second root
+/// beneath that root, and the strict run over the result passes. Placement
+/// reads the shelf pattern, which is repository-relative, so this case held
+/// before the site generators read several roots. It is coverage.
+#[test]
+fn new_places_a_document_under_the_second_root() {
+    let root = Root::new("new");
+    root.resolve();
+    let ran = root.run(&[
+        "new",
+        "review_record",
+        "--title",
+        "A review of the second service",
+        "--summary",
+        "One review of the second service.",
+        "--drafted-by",
+        "claude-opus-5-5",
+    ]);
+    assert_eq!(ran.code, Some(0), "new writes: {ran:?}");
+    let written: Vec<PathBuf> = std::fs::read_dir(root.at.join("svc/b/docs"))
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default();
+    assert_eq!(written.len(), 1, "one file under svc/b/docs: {ran:?}");
+    let strict = root.strict();
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
 }
 
 /// `explain` reads a path under the second root as a path of the corpus, and a

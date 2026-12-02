@@ -167,6 +167,61 @@ impl Identity {
             )),
         }
     }
+
+    /// STUB for the measured red: the first root.
+    pub fn site_root(&self) -> String {
+        self.corpus_roots.first().cloned().unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod site_root_tests {
+    use super::Identity;
+
+    fn site_root(roots: &[&str]) -> String {
+        Identity {
+            corpus_roots: roots.iter().map(|root| root.to_string()).collect(),
+            ..Identity::default()
+        }
+        .site_root()
+    }
+
+    /// No root is the repository root, as an empty `corpus_root` was before.
+    #[test]
+    fn no_root_is_the_repository_root() {
+        assert_eq!(site_root(&[]), "");
+    }
+
+    /// One root is the site root byte for byte as declared, so a corpus with
+    /// one root writes the navigation it wrote before.
+    #[test]
+    fn one_root_is_the_site_root_as_declared() {
+        assert_eq!(site_root(&["docs"]), "docs");
+    }
+
+    #[test]
+    fn a_root_and_a_root_deeper_elsewhere_give_the_repository_root() {
+        assert_eq!(site_root(&["docs", "svc/b/docs"]), "");
+    }
+
+    #[test]
+    fn two_roots_under_one_directory_give_that_directory() {
+        assert_eq!(site_root(&["contexts/a/docs", "contexts/b/docs"]), "contexts");
+    }
+
+    /// The comparison is by whole directory name: `docs` is a prefix of
+    /// `docs-b` as text, and it is not a directory that holds it.
+    #[test]
+    fn a_shared_prefix_of_characters_is_no_common_directory() {
+        assert_eq!(site_root(&["docs", "docs-b"]), "");
+    }
+
+    /// Roots arrive as declared, so a `.` segment and a trailing slash are
+    /// read away before the comparison.
+    #[test]
+    fn roots_are_compared_after_their_spelling_is_read_away() {
+        assert_eq!(site_root(&["./a/x/", "a/y"]), "a");
+    }
 }
 
 /// What a probe result is generated from, supplied by the caller for the reason
