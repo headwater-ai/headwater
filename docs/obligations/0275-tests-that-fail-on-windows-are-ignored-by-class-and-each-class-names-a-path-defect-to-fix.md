@@ -35,7 +35,7 @@ An adopter on Windows gets an engine that compiles and passes 3,225 of these tes
 | class | count | what fails | where the defect is |
 |---|---|---|---|
 | `separator` | 31 | A relative path is written with `\` where the reader expects `/`. The lock's source names, a file name in a refusal, the read set of `check --format json`, and the file of a comment-link finding all carry it. | The engine, for at least 28 of them. Two are the test: `placeholder_unwritten.rs` and `role_reading.rs` spell a path with `\` themselves. The walk in `doc/tests/fixtures.rs` can be a third. |
-| `canonical-prefix` | 27 | A verbatim path, `\\?\C:\...`, from `canonicalize` reaches a comparison, a message or a child process. `explain` and the MCP tool `governing_docs_for_path` then read a path under the root as outside the repository, and `git` and `sh` cannot use the path. | The engine for `explain`, `show`, the MCP path tools and the cache message. The test for the hooks paths and the environments it hands to `git` and `sh`. |
+| `canonical-prefix` | 28 | A verbatim path, `\\?\C:\...`, from `canonicalize` reaches a comparison, a message or a child process. `explain` and the MCP tool `governing_docs_for_path` then read a path under the root as outside the repository, and `git` and `sh` cannot use the path. | The engine for `explain`, `show`, the MCP path tools and the cache message. The test for the hooks paths and the environments it hands to `git` and `sh`. |
 | `file-name` | 5 | The case writes a file name that Windows refuses: `?`, `*` or `"`. In `fetch`, a member named `ab:c.bin` writes an NTFS stream of the file `ab`, so the member unpacks to 0 bytes. | The test for four of them. The `fetch` case is an engine defect. The unpack refuses a drive and a root, and it does not refuse a colon that opens a stream. |
 | `json-escape` | 4 | The case puts a Windows path into a JSON request and does not escape its `\`. So the request is not JSON, and the server sends no response. | The test. |
 | `posix-shell` | 3 | The case hands a Windows path to `sh` or `bash`, or plants a shell script where Windows runs only a program. | The test. |
@@ -44,7 +44,7 @@ An adopter on Windows gets an engine that compiles and passes 3,225 of these tes
 | `crlf` | 1 | The export differential arrives with CRLF line ends. | Not known yet: the export, or the program that writes the differential. |
 | `exe-suffix` | 1 | A refusal names `headwater.exe nosuch`, and the case expects `headwater nosuch`. | The test. |
 
-The total is 77. One more test failed in run 1: the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. Six of the 77 are in `engine/crates/query/tests/mcp.rs`, and they carry the `json-escape` and `canonical-prefix` classes.
+The total is 78. One more test failed in run 1: the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. One of the 78 came after run 1: the `explain` case in `engine/crates/cli/tests/corpus_roots.rs`, which [#2211](https://github.com/headwater-ai/headwater/pull/2211) added. It reads `explain` as the three `classify.rs` cases do, so it carries their class, and no run has shown it fail. Six of the 78 are in `engine/crates/query/tests/mcp.rs`, and they carry the `json-escape` and `canonical-prefix` classes.
 
 `engine/crates/cli/tests/platform_spelling.rs` holds the two spellings on every platform. Its CRLF case passed on Windows. Its separator case failed there, on the five taxonomy sources that the read set names with `\`. It is one of the `separator` rows below.
 
@@ -99,6 +99,7 @@ The tests, by class:
 | `canonical-prefix` | `cli/tests/classify.rs` | `a_path_four_segments_deep_is_corpus_content_under_the_segment_aware_matcher` | explain reads a path under the root as outside the repository |
 | `canonical-prefix` | `cli/tests/classify.rs` | `a_path_one_segment_deep_is_excluded_under_either_matcher` | explain reads a path under the root as outside the repository |
 | `canonical-prefix` | `cli/tests/classify.rs` | `a_path_shaped_target_with_no_document_still_reads_the_path_states` | explain reads a path under the root as outside the repository |
+| `canonical-prefix` | `cli/tests/corpus_roots.rs` | `explain_classifies_a_path_under_each_root` | explain reads a path under the root as outside the repository |
 | `canonical-prefix` | `cli/tests/explain_code_path.rs` | `a_code_file_that_a_document_governs_is_explained_by_naming_that_document` | explain reads a code file under the root as outside the repository |
 | `canonical-prefix` | `cli/tests/explain_code_path.rs` | `a_code_file_that_nothing_governs_keeps_its_refusal` | explain reads a code file under the root as outside the repository |
 | `canonical-prefix` | `cli/tests/explain_code_path.rs` | `a_path_with_no_file_keeps_its_refusal_even_where_a_pattern_reaches_it` | explain reads a code file under the root as outside the repository |
