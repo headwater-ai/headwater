@@ -2471,6 +2471,15 @@ mod tests {
             .unwrap_err()
             .contains("holds no region `a`"));
         assert_eq!(region_of(prefix, "f", "ab"), Ok(&b"x\n"[..]));
+        // An underscore before the token makes it part of a longer
+        // identifier too, so the real region still binds alone, and a file
+        // with only the underscored marker holds no region.
+        let underscored = b"x_headwater:region a\nheadwater:region a\ny\nheadwater:endregion a\n";
+        assert_eq!(region_of(underscored, "f", "a"), Ok(&b"y\n"[..]));
+        let underscored_only = b"x_headwater:region a\ny\n";
+        assert!(region_of(underscored_only, "f", "a")
+            .unwrap_err()
+            .contains("holds no region `a`"));
         let glued = b"headwater:regiona\nx\nheadwater:endregion a\n";
         assert!(region_of(glued, "f", "a").is_err());
         // A tab is white space, and a marker may follow other text.
