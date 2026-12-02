@@ -26,7 +26,7 @@ release:
   package: headwater/standard
   version: 5.6.0
   requires_engine: ">=0.8.5 <2"
-  digest: sha256:58eb536370af3d517e33e6a84ee9133aa4e7aeaaf6fb99649775a0ec870242b7
+  digest: sha256:b45277c64e89a310bc743ba49d7fe976f2f490dc053e1047b8a522d295a260af
   members:
     - path: assemblies/starter/assembly.yml
       digest: sha256:c64e9fd879a5de8c9bd3337e8308d834a6c88073223313b056ece257f2e36c62
@@ -87,7 +87,7 @@ release:
     - path: bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: bundles/requirement-verification/doctrine.md
-      digest: sha256:ac890bb42331bc22ab8b0cfee1b82e60a6739f7a4d7e8e3ac88604b6fe3a7e76
+      digest: sha256:537fb14044cc03928998aef8c4dfe3f59f822372524b6a1ea065ba4026031e6d
     - path: bundles/requirement-verification/templates/acceptance_criterion.md
       digest: sha256:8881a3b6f8a89a17415ad5f461d219e0abf26e8b0b5a7bb78e6f58934153c313
     - path: bundles/requirement-verification/templates/requirement.md

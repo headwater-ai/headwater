@@ -188,6 +188,8 @@ rules, and for each the scope that binds it
     taxonomy scope, the resolved taxonomy, and no document
   relation.scope.unmatched
     taxonomy scope, the resolved taxonomy, and no document
+  relation.citation.undeclared
+    taxonomy scope, the resolved taxonomy, and no document
 register
   29 obligations: 23 verified, 2 gap, 1 unverifiable, 3 with no disposition
      10 high, 9 verified
@@ -259,6 +261,7 @@ register
   relation.target.verification.suspect reaches no obligation, so it names none
   projection.budget.exceeded reaches no obligation, so it names none
   relation.scope.unmatched reaches no obligation, so it names none
+  relation.citation.undeclared reaches no obligation, so it names none
 pattern set voice.forbidden_construction future_intent: 1 of 14 patterns produced a finding
 pattern set voice.forbidden_construction change_narration: 2 of 23 patterns produced a finding
 pattern set voice.forbidden_construction phased_rollout: 1 of 13 patterns produced a finding
