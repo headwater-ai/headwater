@@ -389,7 +389,7 @@ fn resolved_taxonomy(root: &Path) -> Taxonomy {
 
 fn corpus_of(root: &Path) -> Corpus {
     let consumer = repository(root).consumer;
-    Corpus::declared(root, &consumer.corpus_root, &consumer.exclusions)
+    Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions)
 }
 
 // --- the whole derived-artifact population ------------------------------------

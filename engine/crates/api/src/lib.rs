@@ -383,7 +383,7 @@ impl Session {
             why,
             engine_unmet: unmet.clone(),
         };
-        let corpus = Corpus::declared(root, &consumer.corpus_root, &consumer.exclusions);
+        let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions);
         let resolved = &bound.taxonomy;
         let taxonomy =
             Taxonomy::read(resolved).map_err(|errors| declaration("the taxonomy", errors))?;
@@ -651,7 +651,7 @@ impl Session {
 
     pub fn identity(&self) -> headwater_generate::Identity {
         headwater_generate::Identity {
-            corpus_root: self.consumer.corpus_root.clone(),
+            corpus_roots: self.consumer.corpus_roots.clone(),
             exclusions: self.consumer.exclusions.clone(),
             package: self.bound.package.clone(),
             version: self.bound.version.clone(),
@@ -824,7 +824,7 @@ impl headwater_query::mcp::Walk for McpWalk<'_> {
             census: &loaded.census,
             graph: &loaded.graph,
             root,
-            corpus_root: &loaded.consumer.corpus_root,
+            corpus_roots: &loaded.consumer.corpus_roots,
             declared: loaded.declared(),
             claims: &loaded.claims,
             ignored: &ignoring,

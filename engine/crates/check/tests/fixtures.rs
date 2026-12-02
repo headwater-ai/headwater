@@ -290,7 +290,7 @@ fn repository(root: &Path) -> headwater_resolve::Repository {
 fn corpus_of(root: &Path, resolved: &headwater_resolve::Repository) -> Corpus {
     Corpus::declared(
         root,
-        &resolved.consumer.corpus_root,
+        &resolved.consumer.corpus_roots,
         &resolved.consumer.exclusions,
     )
 }

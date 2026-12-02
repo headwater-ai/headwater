@@ -209,7 +209,7 @@ The semantics that an overlay may extend but never remove or redefine. It constr
 
 ### Corpus
 
-The set of documents that one taxonomy governs, rooted at one directory. One taxonomy and one root make a corpus, and a repository holds one or more. A path resolves to exactly one of them. See [the conceptual model](conceptual-model.md#the-corpus).
+The set of documents that one taxonomy governs, rooted at one or more directories that one declaration lists. One taxonomy and one declaration make a corpus, and a repository holds one or more. A path resolves to exactly one of them. See [the conceptual model](conceptual-model.md#the-corpus).
 
 ### Corpus descriptor
 

@@ -35,15 +35,18 @@
 use headwater_meta::pattern::Pattern;
 use std::path::{Path, PathBuf};
 
-/// The corpus root, and what it declares outside itself.
+/// The corpus roots, and what the corpus declares outside itself.
 #[derive(Clone, Debug)]
 pub struct Corpus {
     /// The repository root on disk. Every path a census reports is relative to
     /// it, because a shelf pattern is written that way and a finding is read
     /// that way.
     pub base: PathBuf,
-    /// The corpus root, relative to `base`, with `/` separators.
-    pub root: String,
+    /// The corpus roots, relative to `base`, with `/` separators. A repository
+    /// is one corpus, and its declaration may list several roots that do not
+    /// overlap (#2105). The walk reads each one, and every rule reads the one
+    /// census it yields.
+    pub roots: Vec<String>,
     pub exclusions: Vec<Exclusion>,
 }
 
@@ -67,10 +70,20 @@ impl Exclusion {
 }
 
 impl Corpus {
+    /// The corpus under one root, which is what a scoped walk of one
+    /// directory reads as well.
     pub fn new(base: impl Into<PathBuf>, root: &str) -> Self {
+        Self::rooted(base, &[root])
+    }
+
+    /// The corpus under each of `roots`.
+    pub fn rooted(base: impl Into<PathBuf>, roots: &[impl AsRef<str>]) -> Self {
         Self {
             base: base.into(),
-            root: root.trim_end_matches('/').to_string(),
+            roots: roots
+                .iter()
+                .map(|root| root.as_ref().trim_end_matches('/').to_string())
+                .collect(),
             exclusions: Vec::new(),
         }
     }
@@ -80,16 +93,20 @@ impl Corpus {
         self
     }
 
-    /// The corpus a consumer declaration describes: a root, and each exclusion
-    /// with the reason it states.
+    /// The corpus a consumer declaration describes: its roots, and each
+    /// exclusion with the reason it states.
     ///
     /// The pairs come from `headwater_resolve::Consumer`, and they arrive as
     /// pairs rather than as a type so that the walker keeps no dependency on
     /// the resolver. What the census needs from a consumer declaration is two
     /// strings per exclusion, and the reason is not optional: an exclusion with
     /// none is a silent pass with a configuration file in front of it.
-    pub fn declared(base: impl Into<PathBuf>, root: &str, exclusions: &[(String, String)]) -> Self {
-        Self::new(base, root).excluding(
+    pub fn declared(
+        base: impl Into<PathBuf>,
+        roots: &[String],
+        exclusions: &[(String, String)],
+    ) -> Self {
+        Self::rooted(base, roots).excluding(
             exclusions
                 .iter()
                 .map(|(path, reason)| Exclusion::new(path, reason))
@@ -120,7 +137,10 @@ impl Corpus {
         let Some(relative) = self.locate(path) else {
             return Classification::Unclassifiable;
         };
-        let under_root = relative == self.root || relative.starts_with(&format!("{}/", self.root));
+        let under_root = self
+            .roots
+            .iter()
+            .any(|root| relative == *root || relative.starts_with(&format!("{root}/")));
         if !under_root {
             return Classification::Outside;
         }
@@ -239,9 +259,9 @@ pub fn typed(root: &Path, target: &str) -> Option<String> {
 /// reads [`typed`] and not this, so a document row that is itself a symlink
 /// still answers as the row the walk recorded.
 ///
-/// The corpus root is the one symlink the walk follows: [`walk`] reads the
-/// directory `corpus_root` names, wherever it leads. So a path under
-/// `corpus_root` stays inside when it lands under where the corpus root leads,
+/// A corpus root is the one symlink the walk follows: [`walk`] reads the
+/// directory each of `corpus_roots` names, wherever it leads. So a path under
+/// a corpus root stays inside when it lands under where that root leads,
 /// and a new document under a linked corpus root is a path of the corpus, as
 /// it will be once the walk reads it. A symlink below the corpus root is not
 /// followed, and one that leads out still makes the path outside.
@@ -255,9 +275,9 @@ pub fn typed(root: &Path, target: &str) -> Option<String> {
 /// links is outside, because it is not a path a reader can read. A path with
 /// no link along it keeps the lexical answer, and so does a root that cannot
 /// be made canonical.
-pub fn within(root: &Path, corpus_root: &str, target: &str) -> Option<String> {
+pub fn within(root: &Path, corpus_roots: &[impl AsRef<str>], target: &str) -> Option<String> {
     let relative = typed(root, target)?;
-    match escapes(root, corpus_root, &relative) {
+    match escapes(root, corpus_roots, &relative) {
         true => None,
         false => Some(relative),
     }
@@ -285,8 +305,8 @@ pub fn real_within(root: &Path, relative: &str) -> Option<String> {
 }
 
 /// Whether `relative` under `root` resolves, through a symlink, to a place
-/// that is neither under `root` nor, for a path under `corpus_root`, under
-/// where the corpus root leads. `relative` is what [`typed`] returned, so it
+/// that is neither under `root` nor, for a path under one of `corpus_roots`,
+/// under where that corpus root leads. `relative` is what [`typed`] returned, so it
 /// holds no `..`.
 ///
 /// A symlink that dangles is followed to where it leads, as [`physical`]
@@ -295,14 +315,15 @@ pub fn real_within(root: &Path, relative: &str) -> Option<String> {
 /// yet does not ([#1367](https://github.com/headwater-ai/headwater/issues/1367)).
 /// A path that [`physical`] cannot resolve, a loop of links or a chain longer
 /// than [`LINK_HOPS`], is outside, because it is not a path a reader can read.
-fn escapes(root: &Path, corpus_root: &str, relative: &str) -> bool {
+fn escapes(root: &Path, corpus_roots: &[impl AsRef<str>], relative: &str) -> bool {
     let Ok(canonical_root) = root.canonicalize() else {
         return false;
     };
-    let linked_corpus = match Path::new(relative).starts_with(corpus_root) {
-        true => root.join(corpus_root).canonicalize().ok(),
-        false => None,
-    };
+    let linked_corpus = corpus_roots
+        .iter()
+        .map(AsRef::as_ref)
+        .find(|corpus_root| Path::new(relative).starts_with(corpus_root))
+        .and_then(|corpus_root| root.join(corpus_root).canonicalize().ok());
     let Ok(start) = std::path::absolute(root.join(relative)) else {
         return false;
     };
@@ -422,26 +443,32 @@ pub enum EntryKind {
     UnreadableName,
 }
 
-/// Walk the corpus root, in path order.
+/// Walk each corpus root, and merge what each one yields in path order.
 ///
-/// Missing root: one entry, so that a misconfigured root is a visible row rather
-/// than an empty census that reads as a clean corpus.
+/// Missing root: one entry for that root, so that a misconfigured root is a
+/// visible row rather than an empty census that reads as a clean corpus. The
+/// other roots are still walked. The declaration refuses two roots that
+/// overlap (#2105), and a path that two roots still yield is kept once, so no
+/// file yields two entries whichever caller built the corpus.
 pub fn walk(corpus: &Corpus) -> Vec<Entry> {
     let mut found = Vec::new();
-    let root = corpus.base.join(&corpus.root);
-    if !root.is_dir() {
-        found.push(Entry {
-            path: corpus.root.clone(),
-            on_disk: root,
-            kind: EntryKind::UnreadableDirectory {
-                error: "the corpus root is not a directory".to_string(),
-            },
-            excluded_by: None,
-        });
-        return found;
+    for at in &corpus.roots {
+        let root = corpus.base.join(at);
+        if !root.is_dir() {
+            found.push(Entry {
+                path: at.clone(),
+                on_disk: root,
+                kind: EntryKind::UnreadableDirectory {
+                    error: "the corpus root is not a directory".to_string(),
+                },
+                excluded_by: None,
+            });
+            continue;
+        }
+        descend(corpus, &root, at, &mut found);
     }
-    descend(corpus, &root, &corpus.root, &mut found);
     found.sort_by(|a, b| a.path.cmp(&b.path));
+    found.dedup_by(|a, b| a.path == b.path);
     found
 }
 
@@ -601,6 +628,25 @@ mod tests {
         );
     }
 
+    /// Two roots give the entries of both, merged in path order, and a missing
+    /// root gives its own row beside them. Two roots that overlap still give
+    /// each file one entry, whichever caller built the corpus (#2105).
+    #[test]
+    fn each_root_is_walked_once_and_merged_in_path_order() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+        let one = walk(&fixture_corpus());
+        let both = walk(&Corpus::rooted(&base, &["walk", "missing-root"]));
+        assert_eq!(both.len(), one.len() + 1, "one row for the missing root");
+        assert!(both.iter().any(|entry| entry.path == "missing-root"
+            && matches!(entry.kind, EntryKind::UnreadableDirectory { .. })));
+        let paths: Vec<&str> = both.iter().map(|e| e.path.as_str()).collect();
+        let mut sorted = paths.clone();
+        sorted.sort_unstable();
+        assert_eq!(paths, sorted);
+        let overlapping = walk(&Corpus::rooted(&base, &["walk", "walk"]));
+        assert_eq!(overlapping.len(), one.len(), "no file yields two entries");
+    }
+
     #[test]
     fn a_symlink_is_an_entry_and_is_never_followed() {
         let entries = walk(&fixture_corpus());
@@ -753,6 +799,14 @@ mod tests {
             .expect("a linked corpus root");
         std::os::unix::fs::symlink(&elsewhere, elsewhere.join("corpus/out"))
             .expect("a link out below the corpus root");
+        // The linked root may be the second of two roots, and the walk follows
+        // it all the same; a list that does not name it leaves the path out
+        // (#2105).
+        assert_eq!(
+            within(&root, &["docs", "linked"], "linked/shelf/new.md").as_deref(),
+            Some("linked/shelf/new.md")
+        );
+        assert_eq!(within(&root, &["docs"], "linked/shelf/new.md"), None);
         // #1367: a link that dangles still leads somewhere. One that leads out
         // of the root makes the path outside, although nothing is at its
         // target, and one that leads to a place under the root that is not
@@ -799,7 +853,7 @@ mod tests {
         ];
         let answers: Vec<(&str, Option<String>)> = cases
             .iter()
-            .map(|(target, _)| (*target, within(&root, "linked", target)))
+            .map(|(target, _)| (*target, within(&root, &["linked"], target)))
             .collect();
         // The same root reached through a symlink, as `/tmp` is on macOS or a
         // linked home directory is: `--root` is never made canonical before
@@ -809,7 +863,7 @@ mod tests {
         std::os::unix::fs::symlink(&root, &via).expect("a root reached by a link");
         let answers_via: Vec<Option<String>> = cases
             .iter()
-            .map(|(target, _)| within(&via, "linked", target))
+            .map(|(target, _)| within(&via, &["linked"], target))
             .collect();
         // #1334: each case again as an absolute path typed through the link,
         // against the root reached the other way, as a shell in a macOS
@@ -819,7 +873,7 @@ mod tests {
             .iter()
             .map(|(target, _)| {
                 let typed_through = via.join(target).display().to_string();
-                let answer = within(&root, "linked", &typed_through);
+                let answer = within(&root, &["linked"], &typed_through);
                 (typed_through, answer)
             })
             .collect();
@@ -831,13 +885,13 @@ mod tests {
             .iter()
             .map(|(target, _)| {
                 let typed_through = root.join(target).display().to_string();
-                let answer = within(&via, "linked", &typed_through);
+                let answer = within(&via, &["linked"], &typed_through);
                 (typed_through, answer)
             })
             .collect();
         let back_to_corpus = within(
             &root,
-            "linked",
+            &["linked"],
             &root
                 .join("..")
                 .join(root.file_name().expect("the root has a name"))
@@ -887,7 +941,7 @@ mod tests {
                 .flat_map(move |at| {
                     let target = target.clone();
                     let typed_answer = typed(&at, &target);
-                    let within_answer = within(&at, "linked", &target);
+                    let within_answer = within(&at, &["linked"], &target);
                     [
                         (
                             format!("typed {target} under {}", at.display()),
@@ -914,7 +968,7 @@ mod tests {
                 .map(|at| {
                     let target = links.join("into/dang/new.md").display().to_string();
                     let typed_answer = typed(&at, &target);
-                    let within_answer = within(&at, "linked", &target);
+                    let within_answer = within(&at, &["linked"], &target);
                     (
                         format!("{target} under {}", at.display()),
                         typed_answer,
