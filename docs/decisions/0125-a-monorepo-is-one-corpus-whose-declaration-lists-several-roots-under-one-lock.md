@@ -48,6 +48,6 @@ The owner ruled on the issue on 2026-12-01: "One corpus, many roots." A monorepo
 
 This record constrains HW-DR-0009. A monorepo with one taxonomy is one corpus with several roots, and not several corpora. HW-DR-0009 still holds for separate corpora in one tree, which keep their own locks and their own taxonomies. This record also constrains HW-DR-0099: for sets that share one taxonomy, one declaration with several roots removes the second lock that HW-DR-0099's remedy works around.
 
-The site generators read one root. `site_nav` is not written for a corpus with several roots, and `headwater site` refuses one, and each names the roots in one sentence. The second slice of #2105 removes both refusals. The corpus descriptor writes `roots` in place of `root` for several roots, and its version is `1.2`. A corpus with one root writes `root` and no `roots`.
+The site generators read every root through one site root, which is the deepest directory that holds every corpus root. With one root it is that root, so a corpus with one root sees no change ([the site root](../interfaces/headwater-site.md#the-site-root)). The corpus descriptor writes `roots` in place of `root` for several roots, and its version is `1.2`. A corpus with one root writes `root` and no `roots`.
 
 **What reopens this.** An adopter who needs a separate taxonomy for each context in one repository reopens it. Several roots share one taxonomy, so that adopter needs several corpora. The rule that a path resolves to exactly one corpus is still not implemented.
