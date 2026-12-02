@@ -512,7 +512,10 @@ jobs:
           sha256sum -c "$checksum"
           /c/Windows/System32/tar.exe -xf "$asset"
           llvm-objdump -p ./headwater.exe >imports.txt
-          dlls=$(grep 'DLL Name:' imports.txt | awk '{print $NF}')
+          # `tr` drops a carriage return a Windows tool may write, and `|| true`
+          # lets an empty listing reach the refusal below rather than stop here
+          # with no message.
+          dlls=$({ grep 'DLL Name:' imports.txt || true; } | tr -d '\r' | awk '{print $NF}')
           echo "$dlls"
           if ! printf '%s\n' "$dlls" | grep -qix 'kernel32.dll'; then
               echo "::error::llvm-objdump listed no KERNEL32.dll import, so this step read nothing" && exit 1
