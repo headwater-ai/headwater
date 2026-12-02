@@ -228,10 +228,11 @@ pub struct Server<'a> {
     /// what `x` answers (#1227, #1249). It is the root the server was started
     /// over and never a tool argument.
     pub root: &'a std::path::Path,
-    /// The corpus root under `root`, as the consumer declaration names it. The
-    /// walk follows it when it is a symlink, so a path tool reads a path under
-    /// it as inside the repository wherever it leads (#1249).
-    pub corpus_root: &'a str,
+    /// The corpus roots under `root`, as the consumer declaration names them
+    /// (#2105). The walk follows each one when it is a symlink, so a path tool
+    /// reads a path under it as inside the repository wherever it leads
+    /// (#1249).
+    pub corpus_roots: &'a [String],
     /// The declarations one run of the check layer reads, out of the committed
     /// lock.
     pub declared: Declared<'a>,
@@ -274,8 +275,8 @@ pub struct Server<'a> {
 
 /// What one walk read, as the stale detector stats it (#2195).
 ///
-/// The corpus root comes from [`Server::corpus_root`]. This holds the two
-/// things that root does not say: which paths under it the walk excluded, and
+/// The corpus roots come from [`Server::corpus_roots`]. This holds the two
+/// things those roots do not say: which paths under it the walk excluded, and
 /// which paths beside it the walk read.
 #[derive(Clone, Copy, Default)]
 pub struct Watched<'a> {
@@ -1290,7 +1291,7 @@ fn call(server: &Server<'_>, stamp: &stale::Stamp, message: &Mapping) -> Result<
         // #1248 never loses its member.
         "governing_docs_for_path" => {
             let reached =
-                headwater_census::walk::within(server.root, server.corpus_root, &argument);
+                headwater_census::walk::within(server.root, server.corpus_roots, &argument);
             // A path that reaches its file through a link inside the root is
             // answered for that file as well, as the verb answers it (#1433).
             // `within` stays lexical, so the refusal of #1249 is unchanged.
@@ -1381,7 +1382,7 @@ fn retried<T>(
 /// too ([`headwater_census::walk::within`]), and "not a document" where it
 /// stays inside.
 fn missing(server: &Server<'_>, argument: &str) -> String {
-    match headwater_census::walk::within(server.root, server.corpus_root, argument) {
+    match headwater_census::walk::within(server.root, server.corpus_roots, argument) {
         None => format!("{}\n", crate::outside_text(argument)),
         Some(_) => format!("{argument} is not a document of this corpus\n"),
     }

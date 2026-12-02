@@ -40,22 +40,24 @@ pub struct MarkedOutside {
 pub fn take(corpus: &Corpus) -> Vec<MarkedOutside> {
     let mut found = Vec::new();
     for directory in RULE_DIRECTORIES {
-        if within_root(&corpus.root, directory) {
+        if within_root(&corpus.roots, directory) {
             continue;
         }
-        visit(&corpus.base, directory, &corpus.root, &mut found);
+        visit(&corpus.base, directory, &corpus.roots, &mut found);
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
     found.dedup_by(|a, b| a.path == b.path);
     found
 }
 
-/// Whether `path`, relative to the repository root, is under the corpus root.
-fn within_root(root: &str, path: &str) -> bool {
-    root.is_empty() || root == "." || path == root || path.starts_with(&format!("{root}/"))
+/// Whether `path`, relative to the repository root, is under a corpus root.
+fn within_root(roots: &[String], path: &str) -> bool {
+    roots.iter().any(|root| {
+        root.is_empty() || root == "." || path == root || path.starts_with(&format!("{root}/"))
+    })
 }
 
-fn visit(base: &Path, relative: &str, root: &str, found: &mut Vec<MarkedOutside>) {
+fn visit(base: &Path, relative: &str, root: &[String], found: &mut Vec<MarkedOutside>) {
     let Ok(entries) = std::fs::read_dir(base.join(relative)) else {
         return;
     };
@@ -185,6 +187,10 @@ mod tests {
         scratch.write(".github/instructions/a.instructions.md", &marked());
         assert!(take(&Corpus::new(&scratch.0, ".")).is_empty());
         assert!(take(&Corpus::new(&scratch.0, ".github")).is_empty());
+        // A rule directory under the second of two roots is inside the corpus
+        // as well (#2105).
+        assert!(take(&Corpus::rooted(&scratch.0, &["docs", ".github"])).is_empty());
+        assert_eq!(take(&Corpus::rooted(&scratch.0, &["docs", "svc"])).len(), 1);
     }
 
     #[cfg(unix)]

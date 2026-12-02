@@ -210,9 +210,12 @@ fn resolve(corpus: &Corpus, source: &str) -> Resolved {
     }
     let normalized = normalize(source);
     let pattern = Pattern::new(&normalized);
-    let root = normalize(&corpus.root);
-    let inside =
-        |path: &str| root.is_empty() || path == root || path.starts_with(&format!("{root}/"));
+    let roots: Vec<String> = corpus.roots.iter().map(|root| normalize(root)).collect();
+    let inside = |path: &str| {
+        roots
+            .iter()
+            .find(|root| root.is_empty() || path == *root || path.starts_with(&format!("{root}/")))
+    };
     let matched: Vec<String> = if pattern.is_literal() {
         let path = pattern.literal_prefix();
         if let Some(link) = linked(&corpus.base, &path) {
@@ -265,7 +268,10 @@ fn resolve(corpus: &Corpus, source: &str) -> Resolved {
         }
         found
     };
-    if let Some(path) = matched.iter().find(|path| inside(path)) {
+    if let Some((path, root)) = matched
+        .iter()
+        .find_map(|path| inside(path).map(|root| (path, root)))
+    {
         return Resolved::Refused(format!(
             "the pattern matches `{path}`, which is under the corpus root `{root}`; a path there \
              gets its regime through the kind its placement gives it"
@@ -371,5 +377,35 @@ mod tests {
         assert!(leaves_the_repository("C:/x.md").is_some());
         assert!(leaves_the_repository("README.md").is_none());
         assert!(leaves_the_repository(".github/*.md").is_none());
+    }
+
+    /// A listed path under the second of two corpus roots is refused as one
+    /// under the first is, and the refusal names the root that holds it
+    /// (#2105).
+    #[test]
+    fn a_path_under_any_root_is_refused_and_names_that_root() {
+        /// Removes the scratch tree when the case ends, failed or not.
+        struct Scratch(std::path::PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let scratch = Scratch(std::env::temp_dir().join(format!(
+            "hw-outside-roots-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )));
+        let base = &scratch.0;
+        let _ = std::fs::remove_dir_all(base);
+        std::fs::create_dir_all(base.join("svc/docs")).expect("made");
+        std::fs::write(base.join("svc/docs/a.md"), "# A\n").expect("written");
+        std::fs::write(base.join("README.md"), "# R\n").expect("written");
+        let corpus = Corpus::rooted(base, &["docs", "svc/docs"]);
+        let Resolved::Refused(refused) = resolve(&corpus, "svc/docs/a.md") else {
+            panic!("a path under the second root is refused")
+        };
+        assert!(refused.contains("`svc/docs`"), "{refused}");
+        assert!(matches!(resolve(&corpus, "README.md"), Resolved::Paths(_)));
     }
 }

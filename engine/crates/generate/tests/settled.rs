@@ -72,7 +72,7 @@ fn taxonomy() -> Mapping {
 
 fn identity() -> Identity {
     Identity {
-        corpus_root: "chained".to_string(),
+        corpus_roots: vec!["chained".to_string()],
         exclusions: Vec::new(),
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),

@@ -121,8 +121,10 @@ pub struct Consumer {
     /// only where no pin is declared (#1063). See [`crate::release`].
     pub digest: Option<String>,
     pub overlay: Option<String>,
-    /// The corpus root, as written, relative to the repository root.
-    pub corpus_root: String,
+    /// The corpus roots, as written, relative to the repository root, in the
+    /// order the declaration lists them. One root is a list of one, whichever
+    /// key declared it, and no two of them overlap (#2105).
+    pub corpus_roots: Vec<String>,
     /// Each declared exclusion, with the reason it states. A reason is not
     /// optional: an exclusion with none is a silent pass with a configuration
     /// file in front of it.
@@ -245,19 +247,12 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         .get("corpus")
         .and_then(|node| node.value.as_map())
         .ok_or_else(|| refusal(name, "no `corpus` block, so nothing says what to walk"))?;
-    let corpus_root = text(corpus, "root")
-        .ok_or_else(|| refusal(name, "`corpus.root` names the directory the census walks"))?;
-    // `taxonomy resolve` and `check` both read the root here, and the census
-    // joins it to the repository root and walks it. One that is absolute or
-    // climbs out would walk a directory outside the repository (#1967). The
-    // test is lexical, so a root inside the repository that is a symlink still
-    // reads.
-    if let Some(escape) = crate::containment::escapes(&corpus_root) {
-        return Err(refusal(
-            name,
-            &format!("`corpus.root` is `{corpus_root}`, {}", escape.reason()),
-        ));
-    }
+    // `taxonomy resolve` and `check` both read the roots here, and the census
+    // joins each one to the repository root and walks it. One that is absolute
+    // or climbs out would walk a directory outside the repository (#1967), and
+    // two that overlap would walk one file twice (#2105). [`crate::roots`]
+    // holds every refusal.
+    let corpus_roots = crate::roots::read(corpus).map_err(|why| refusal(name, &why))?;
 
     let mut exclusions = Vec::new();
     if let Some(items) = corpus.get("exclude").and_then(|node| node.value.as_seq()) {
@@ -304,7 +299,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         bundles,
         digest: text(taxonomy, "digest"),
         overlay: text(taxonomy, "overlay"),
-        corpus_root,
+        corpus_roots,
         exclusions,
         engine,
     })

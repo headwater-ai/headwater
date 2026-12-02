@@ -644,6 +644,8 @@ anchors
     cited by HW-DR-0095
   code_path `engine/crates/resolve/src/package.rs` via source-tree
     cited by HW-DR-0067
+  code_path `engine/crates/resolve/src/roots.rs` via source-tree
+    cited by HW-DR-0125
   code_path `engine/crates/resolve/src/rules.rs` via source-tree
     cited by HW-DR-0025
   code_path `engine/crates/resolve/src/rules.rs` via source-tree
