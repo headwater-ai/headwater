@@ -143,7 +143,7 @@ The `adoption` block is the one authored part of the lock. `taxonomy resolve` ca
 
 ### One SHA-256
 
-`hash` is FIPS 180-4 SHA-256 in about eighty lines, with no dependency. The lock, the census and the check cache hash, and they must agree on the digest of one byte string. So one implementation exists, and no other crate carries a second. `digest` writes the `sha256:` prefix, so a later engine can change the function and name it. [Q22](../decisions/0022-q22-the-integrity-posture-of-a-published-package.md) records why the package digest uses this function and not a vetted crate.
+`hash` is FIPS 180-4 SHA-256 in about eighty lines, with no dependency. The lock, the census and the check cache hash, and they must agree on the digest of one byte string. So one implementation exists, and no other crate carries a second. The crate also carries `normalized`, which removes white space that changes no word. `doc` and `check` both apply it before they digest text, so the two crates agree on what a white-space edit is. `digest` writes the `sha256:` prefix, so a later engine can change the function and name it. [Q22](../decisions/0022-q22-the-integrity-posture-of-a-published-package.md) records why the package digest uses this function and not a vetted crate.
 
 ## Invariants
 

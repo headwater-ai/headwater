@@ -66,10 +66,11 @@ use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::{
-    adoption, agent_budget, attribute_diverged, basis, command, coverage, dependency, endpoint,
-    generated_unclaimed, harvest, import_pin, initial_dependency, lock_stale, outside_root, pin,
-    reciprocity, register, scope_unmatched, surface, suspect, target, verification, Cache, Context,
-    Date, Declared, Observation, Observations, Outcome, Register, Run, Shape, RULES,
+    adoption, agent_budget, attribute_diverged, basis, body_changed, command, coverage, dependency,
+    endpoint, generated_unclaimed, harvest, import_pin, initial_dependency, lock_stale,
+    outside_root, pin, reciprocity, register, scope_unmatched, surface, suspect, target,
+    verification, Cache, Context, Date, Declared, Observation, Observations, Outcome, Register,
+    Run, Shape, RULES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
@@ -81,9 +82,10 @@ use std::sync::OnceLock;
 
 /// The rules whose instance is an edge. The issue this ledger exists for is
 /// one of them, and each must pin at least one verdict.
-const EDGE_RULES: [&str; 9] = [
+const EDGE_RULES: [&str; 10] = [
     target::RULE,
     suspect::RULE,
+    body_changed::RULE,
     reciprocity::RULE,
     attribute_diverged::RULE,
     endpoint::RULE,

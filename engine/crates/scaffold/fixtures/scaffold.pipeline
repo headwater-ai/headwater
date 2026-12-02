@@ -72,6 +72,8 @@ rules, and for each the scope that binds it
     edge scope, one relation instance and both endpoints
   relation.target.suspect
     edge scope, one relation instance and both endpoints, and the version of the declaring document that stood before the change, where the run carries one
+  relation.source.body_changed
+    edge scope, one relation instance and both endpoints, and the version of the declaring document that stood before the change, where the run carries one
   relation.reciprocity.missing
     edge scope, one relation instance and both endpoints
   relation.attribute.diverged
@@ -198,6 +200,7 @@ register
   relation.target.unresolved reaches no obligation, so it names none
   relation.target.is_source reaches no obligation, so it names none
   relation.target.suspect reaches no obligation, so it names none
+  relation.source.body_changed reaches no obligation, so it names none
   relation.reciprocity.missing reaches no obligation, so it names none
   relation.attribute.diverged reaches no obligation, so it names none
   relation.endpoint.not_permitted reaches no obligation, so it names none
