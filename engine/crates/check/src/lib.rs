@@ -148,6 +148,7 @@ pub mod body_changed;
 pub mod bound_facet;
 pub mod cache;
 pub mod change;
+pub mod citation;
 pub mod claim;
 pub mod command;
 pub mod context;
@@ -257,7 +258,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 64] = [
+pub const RULES: [&str; 65] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -322,6 +323,7 @@ pub const RULES: [&str; 64] = [
     verification::RULE,
     agent_budget::RULE,
     scope_unmatched::RULE,
+    citation::RULE,
 ];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
@@ -897,6 +899,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope_unmatched::SCOPE,
             scope_unmatched::VERSION,
             scope_unmatched::EXPORTABLE_AS,
+        ),
+        (
+            citation::RULE,
+            citation::SCOPE,
+            citation::VERSION,
+            citation::EXPORTABLE_AS,
         ),
     ]
 }
@@ -1491,6 +1499,16 @@ pub fn run(
     findings.extend(scope_unmatched::findings(
         declared.scope_coverage,
         declared.source,
+    ));
+    // A file inside a citation scope that cites a minted identifier whose
+    // document declares no edge onto it, as a warning, for the same reason:
+    // the verdict depends on the bytes of files outside the corpus, which no
+    // read set holds, so the rule creates no instance and is never cached
+    // (#2023, HW-DR-0122).
+    findings.extend(citation::findings(
+        graph,
+        declared.relations,
+        declared.shape,
     ));
     // A pinned corpus export that did not read, as an error that names the
     // pin, for the same reason: distribution and federation (docs/spec/distribution-and-federation.md) owes the finding whether or not an
