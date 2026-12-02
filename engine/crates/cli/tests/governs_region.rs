@@ -357,7 +357,7 @@ fn a_region_inside_a_list_target_is_refused() {
 }
 
 /// A query about the path reaches every edge onto the file, a region edge
-/// included: `route` names A, B and C for `tools/f.sh`.
+/// included: `route` and `explain` name A, B and C for `tools/f.sh`.
 #[test]
 fn a_path_query_reaches_each_region_edge_on_the_file() {
     let root = root("region-route", false, "");
@@ -365,6 +365,20 @@ fn a_path_query_reaches_each_region_edge_on_the_file() {
     assert_eq!(routed.code, Some(0), "{}{}", routed.out, routed.err);
     for path in [A, B, C] {
         assert!(routed.out.contains(path), "{path} missing\n{}", routed.out);
+    }
+    // The write-time hook asks `explain` about the path, and reads the
+    // governing documents from its standard error.
+    let explained = root.run(&["explain", "tools/f.sh"]);
+    assert_eq!(
+        explained.code,
+        Some(0),
+        "{}{}",
+        explained.out,
+        explained.err
+    );
+    let account = format!("{}{}", explained.out, explained.err);
+    for path in [A, B, C] {
+        assert!(account.contains(path), "{path} missing\n{account}");
     }
 }
 
@@ -463,6 +477,57 @@ fn a_prior_version_without_the_region_is_content() {
     assert!(
         touched(&checked.out, A).contains("tools/f.sh content"),
         "{}",
+        checked.out
+    );
+}
+
+/// `explain` names the region in the target it prints, so a reader can tell
+/// the edge onto region `a` from the edge onto the whole file.
+#[test]
+fn explain_prints_the_region_of_a_region_target() {
+    let root = root("region-explain", false, "");
+    let explained = root.run(&["explain", A]);
+    assert_eq!(
+        explained.code,
+        Some(0),
+        "{}{}",
+        explained.out,
+        explained.err
+    );
+    assert!(explained.out.contains("tools/f.sh#a"), "{}", explained.out);
+}
+
+/// A region of a document's own file is still that document's path, so a
+/// relation that admits a document names it by its identifier: the finding
+/// compares the path part, not `<path>#<name>`.
+#[test]
+fn a_region_of_a_typed_document_is_the_document_by_path() {
+    let target: &'static str = "docs/decisions/0003-the-decision-that-governs-region-b.md#x";
+    let root = unstamped(
+        "region-document",
+        [target, "tools/f.sh", "tools/f.sh"],
+        FILE,
+        false,
+        "",
+    );
+    let source = std::fs::read_to_string(root.at.join(A)).expect("the decision reads");
+    std::fs::write(
+        root.at.join(A),
+        source.replace("  governs:\n", "  traces_to:\n"),
+    )
+    .expect("the decision writes");
+    let other = std::fs::read_to_string(root.at.join(B)).expect("the decision reads");
+    std::fs::write(
+        root.at.join(B),
+        format!("{other}\n<!-- headwater:region x -->\nA part.\n<!-- headwater:endregion x -->\n"),
+    )
+    .expect("the decision writes");
+    let checked = root.run(&["check"]);
+    let block = finding(&checked.out, "relation.target", A)
+        .unwrap_or_else(|| panic!("no relation finding on A\n{}", checked.out));
+    assert!(
+        block.contains("is the path of `HW-DR-0003`"),
+        "{block}\n{}",
         checked.out
     );
 }
