@@ -884,6 +884,8 @@ docs/obligations/0272-a-governed-scope-pattern-whose-only-matches-git-ignores-pa
   typed: obligation_record
 docs/obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-scaffolder-knows-neither.md
   typed: obligation_record
+docs/obligations/0275-tests-that-fail-on-windows-are-ignored-by-class-and-each-class-names-a-path-defect-to-fix.md
+  typed: obligation_record
 docs/obligations/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/probe-results/README.md

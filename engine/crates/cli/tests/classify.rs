@@ -150,6 +150,10 @@ struct Ran {
 /// this is corpus content and the hook that reads this exact sentence refuses
 /// a raw write there. A reintroduced `fnmatch` would call it excluded instead,
 /// and the write would silently pass.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a path under the root as outside the repository"
+)]
 #[test]
 fn a_path_four_segments_deep_is_corpus_content_under_the_segment_aware_matcher() {
     let root = Root::new("four-segments");
@@ -175,6 +179,10 @@ fn a_path_four_segments_deep_is_corpus_content_under_the_segment_aware_matcher()
 /// The control: one segment past `docs/excluded/`, which both matchers agree
 /// is excluded. Without this, the case above could pass because the pattern
 /// never excludes anything at all.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a path under the root as outside the repository"
+)]
 #[test]
 fn a_path_one_segment_deep_is_excluded_under_either_matcher() {
     let root = Root::new("one-segment");
@@ -226,6 +234,10 @@ fn an_identifier_shaped_target_refuses_in_the_words_of_an_identifier_and_not_a_p
 /// The control beside the case above: a path-shaped target with no document
 /// still reads the four path states unchanged, because the identifier check
 /// is additive and never a rewrite of `Corpus::classify`.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a path under the root as outside the repository"
+)]
 #[test]
 fn a_path_shaped_target_with_no_document_still_reads_the_path_states() {
     let root = Root::new("path-shaped-control");

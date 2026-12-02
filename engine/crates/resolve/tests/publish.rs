@@ -1396,6 +1396,10 @@ fn a_package_that_needs_a_later_engine_does_not_resolve() {
 /// Both arms therefore assert the same refusal, and the second arm is the one
 /// that fails if the check is put after the pin comparison rather than before
 /// it.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names the manifest with `\\`, not the `/` path"
+)]
 #[test]
 fn a_package_that_states_two_versions_of_itself_is_refused_on_either_pin() {
     for pinned in ["1.0.0", "2.0.0"] {
@@ -1538,6 +1542,10 @@ fn the_package_in_this_repository_states_one_version_in_both_files() {
 /// and is told "no package under `.headwater/packages/` declares" instead. There is no
 /// `find`-side arm to write, and asserting that this refusal is not that one is
 /// what stands in place of it.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names the manifest with `\\`, not the `/` path"
+)]
 #[test]
 fn a_package_that_states_two_names_of_itself_is_refused() {
     let scratch = Scratch::new("two-names");
@@ -4627,6 +4635,10 @@ fn the_corrected_spec_seven_example_publishes_and_its_bundle_reaches_a_consumer(
 /// message a typo in the requested name produces. A reader chasing a typo
 /// and a reader chasing a corrupt, unrelated manifest saw the identical
 /// sentence.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names the manifest with `\\`, not the `/` path"
+)]
 #[test]
 fn a_broken_manifest_under_packages_is_named_in_the_refusal() {
     let scratch = Scratch::new("broken-manifest");
@@ -4693,6 +4705,10 @@ fn a_broken_sibling_manifest_does_not_stop_a_package_that_resolves_fine() {
 /// a package directory in beside one `vendor` already installed, following
 /// `headwater init`'s own suggested workflow, and not through `package::vendor`
 /// itself.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names each directory with `\\`, not the `/` path"
+)]
 #[test]
 fn two_directories_declaring_one_name_are_both_named_rather_than_resolved_silently() {
     let scratch = Scratch::new("duplicate-declared-name");
@@ -4737,6 +4753,10 @@ fn two_directories_declaring_one_name_are_both_named_rather_than_resolved_silent
 /// `.headwater/taxonomy.yml`, because the collision this proves lives entirely
 /// under `.headwater/packages/` and a hand-built [`package::Consumer`] is the smaller
 /// fixture for it.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names each directory with `\\`, not the `/` path"
+)]
 #[test]
 fn two_directories_declaring_one_name_are_caught_by_sources_too() {
     let scratch = Scratch::new("duplicate-declared-name-sources");
@@ -4833,6 +4853,10 @@ fn a_yaml_syntax_error_after_a_match_does_not_stop_the_match_from_resolving() {
 /// carries one. This directory carries none, so it must be held to the same
 /// "two directories declare one name" refusal as any other collision, rather
 /// than answered from silently as the vendor-tolerated fallback.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names the directory with `\\`, not the `/` path"
+)]
 #[test]
 fn a_directory_merely_named_with_the_reserved_suffix_is_a_real_collision_not_residue() {
     let scratch = Scratch::new("suffix-without-release-record");

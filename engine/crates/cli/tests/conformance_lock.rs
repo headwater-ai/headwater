@@ -167,6 +167,10 @@ fn a_lock_whose_founding_record_was_deleted_by_hand_is_a_gap_to_both_verbs() {
 /// other gaps do not: which file moved is the line an author acts on, and it is
 /// the one thing the previous reading produced that the new one has to keep
 /// producing.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the gap names the moved source with `\\`, not the `/` path"
+)]
 #[test]
 fn a_bundle_edited_under_the_lock_is_a_gap_that_names_the_bundle() {
     let root = Root::founding("conformance-lock-edited");

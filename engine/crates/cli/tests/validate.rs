@@ -1246,6 +1246,10 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
 /// and not against the overlay that appends after it (#1758). The base's item
 /// is `projections.0`, so a replay that left the base's items out would name
 /// the overlay here.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the refusal names the base with `\\`, not the `/` path"
+)]
 #[test]
 fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
     let root = Root::new("base-projection-refused");

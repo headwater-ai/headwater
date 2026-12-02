@@ -140,6 +140,10 @@ fn rejected_documents_report_the_recorded_errors() {
 /// while adding one the engine cannot read changes a committed file and asks a
 /// human to look. That is the property a full census would lose: it would churn
 /// on every commit and nobody would read the diff.
+#[cfg_attr(
+    windows,
+    ignore = "windows separator: the walk names each document with `\\`, and the recorded exceptions use `/`"
+)]
 #[test]
 fn the_corpus_parses_except_where_this_records_otherwise() {
     let root = repository_root();

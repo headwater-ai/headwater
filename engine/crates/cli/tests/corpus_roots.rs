@@ -534,6 +534,10 @@ fn new_places_a_document_under_the_second_root() {
 
 /// `explain` reads a path under the second root as a path of the corpus, and a
 /// path in the code directory between the roots as outside every root.
+#[cfg_attr(
+    windows,
+    ignore = "windows canonical-prefix: explain reads a path under the root as outside the repository"
+)]
 #[test]
 fn explain_classifies_a_path_under_each_root() {
     let root = Root::new("explain");

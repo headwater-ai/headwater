@@ -1442,6 +1442,10 @@ fn outside_a_git_repository_the_root_gitattributes_alone_is_read() {
 /// `[`, `]`, `*` or `?` is legal, and a filter that reads such a path as a glob
 /// drops its `.gitattributes` from the report, so the verb states agreement
 /// for a file it did not read.
+#[cfg_attr(
+    windows,
+    ignore = "windows file-name: Windows refuses `?` and `*` in a file name, so two of the three directories cannot be made"
+)]
 #[test]
 fn outside_a_git_repository_a_nested_file_under_a_glob_character_is_named() {
     let Some(root) = TempTree::outside("glob-named-directories") else {
