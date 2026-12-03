@@ -4918,12 +4918,38 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&staging);
-        // The order a publish writes them in: the marker first, then the
-        // artifact.
         std::fs::create_dir_all(&staging).expect("the staging directory is made");
-        std::fs::write(staging.join(super::MARKER), super::MARKER_TEXT).expect("marked");
-        let held = staging.join(super::ASSEMBLY).join("held");
-        std::fs::create_dir_all(&held).expect("the artifact directory is made");
+        // A clear that removes entries in the order the directory lists them
+        // takes the marker first where the marker lists first, and NTFS lists
+        // it first. Each filesystem orders a listing its own way, so the case
+        // plants the marker and the artifact in both orders and under several
+        // names until the marker lists before the artifact.
+        let listed = |name: &str| {
+            std::fs::read_dir(&staging)
+                .expect("the staging directory lists")
+                .position(|entry| entry.expect("an entry reads").file_name() == name)
+        };
+        let held = (0..64)
+            .find_map(|attempt| {
+                let name = format!("{}-{attempt}", super::ASSEMBLY);
+                let held = staging.join(&name);
+                if attempt % 2 == 0 {
+                    std::fs::write(staging.join(super::MARKER), super::MARKER_TEXT)
+                        .expect("marked");
+                    std::fs::create_dir(&held).expect("the artifact directory is made");
+                } else {
+                    std::fs::create_dir(&held).expect("the artifact directory is made");
+                    std::fs::write(staging.join(super::MARKER), super::MARKER_TEXT)
+                        .expect("marked");
+                }
+                if listed(super::MARKER) < listed(&name) {
+                    return Some(held);
+                }
+                std::fs::remove_dir(&held).expect("the artifact directory goes");
+                std::fs::remove_file(staging.join(super::MARKER)).expect("the marker goes");
+                None
+            })
+            .expect("no name lists after the marker in 64 attempts");
         std::fs::write(held.join("member.yml"), "a: 1\n").expect("a member is written");
         std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o555))
             .expect("the directory is made read-only");
