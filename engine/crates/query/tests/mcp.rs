@@ -1019,7 +1019,7 @@ fn the_explain_tool_reads_every_spelling_of_a_path_and_refuses_one_outside_the_r
     let asked = |target: &str| {
         content(&once(
             &server,
-            &calling("explain", &format!(r#"{{"target":{}}}"#, string(&target))),
+            &calling("explain", &format!(r#"{{"target":{}}}"#, string(target))),
         ))
         .concat()
     };
@@ -1159,7 +1159,7 @@ fn the_related_and_governing_tools_read_every_spelling_of_a_path_as_explain_does
     let asked = |tool: &str, key: &str, target: &str| {
         let response = once(
             &server,
-            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(&target))),
+            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(target))),
         );
         let text = content(&response).concat();
         let structured = structured(&response).map(|answer| canonical(&answer.value));
@@ -1260,7 +1260,7 @@ fn the_governing_and_route_tools_read_a_link_inside_the_root_as_its_file() {
     let asked = |tool: &str, key: &str, target: &str| {
         let response = once(
             &server,
-            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(&target))),
+            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(target))),
         );
         let text = content(&response).concat();
         let structured = structured(&response).map(|answer| canonical(&answer.value));
@@ -1339,7 +1339,7 @@ fn every_path_tool_describes_each_spelling_it_answers() {
     let asked = |tool: &str, key: &str, target: &str| {
         let response = once(
             &server,
-            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(&target))),
+            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(target))),
         );
         let text = content(&response).concat();
         let structured = structured(&response).map(|answer| canonical(&answer.value));
@@ -1485,7 +1485,7 @@ fn the_explain_tool_reads_an_absolute_path_under_a_relative_root() {
     let asked = |target: &str| {
         content(&once(
             &server,
-            &calling("explain", &format!(r#"{{"target":{}}}"#, string(&target))),
+            &calling("explain", &format!(r#"{{"target":{}}}"#, string(target))),
         ))
         .concat()
     };
