@@ -67,10 +67,10 @@ use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::{
     adoption, agent_budget, attribute_diverged, basis, body_changed, citation, command, coverage,
-    dependency, endpoint, generated_unclaimed, harvest, harvest_live, import_pin, initial_dependency, lock_stale,
-    outside_root, pin, reciprocity, register, scope_unmatched, surface, suspect, target,
-    verification, Cache, Context, Date, Declared, Observation, Observations, Outcome, Register,
-    Run, Shape, RULES,
+    dependency, endpoint, generated_unclaimed, harvest, harvest_live, import_pin,
+    initial_dependency, lock_stale, outside_root, pin, reciprocity, register, scope_unmatched,
+    surface, suspect, target, verification, Cache, Context, Date, Declared, Observation,
+    Observations, Outcome, Register, Run, Shape, RULES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;

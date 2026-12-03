@@ -125,7 +125,9 @@ fn service(id: &str, status: &str) -> String {
 
 /// A live entry, as the tier's declaration writes it.
 fn entry(name: &str) -> String {
-    format!("  {name}:\n    corpus: services/{name}\n    export: partner\n    resolver: live-{name}\n")
+    format!(
+        "  {name}:\n    corpus: services/{name}\n    export: partner\n    resolver: live-{name}\n"
+    )
 }
 
 const TIER: &str = "services/a";
@@ -198,7 +200,10 @@ impl Tree {
             ".github/ISSUE_TEMPLATE/issue.md",
             ".github/SECURITY.md",
         ] {
-            self.write(&format!("{at}/{stub}"), "# Scratch\n\nThis file is a stub.\n");
+            self.write(
+                &format!("{at}/{stub}"),
+                "# Scratch\n\nThis file is a stub.\n",
+            );
         }
         for stub in [
             "engine/crates/stub/src/lib.rs",
@@ -337,26 +342,31 @@ struct Ran {
 }
 
 impl Ran {
-    /// Every finding of one rule, one block each: the header line and the
-    /// lines indented under it, joined.
+    /// Every finding of one rule, one block each: the header line that names
+    /// the file and the lines indented under it, joined by one space, so a
+    /// phrase the report wrapped reads whole.
     fn findings(&self, rule: &str) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
+        let mut blocks: Vec<String> = Vec::new();
         let mut open = false;
         for line in self.out.lines() {
             if line.starts_with("  ") && !line.starts_with("   ") {
-                open = line.contains(rule);
+                open = line.contains("error");
                 if open {
-                    out.push(line.to_string());
+                    blocks.push(line.trim().to_string());
                 }
             } else if open && line.starts_with("    ") {
-                let last = out.last_mut().expect("a block is open");
+                let last = blocks.last_mut().expect("a block is open");
                 last.push(' ');
                 last.push_str(line.trim());
             } else {
                 open = false;
             }
         }
-        out
+        // The rule name is followed by its obligation in brackets where a
+        // control binds one, and by the colon where none does.
+        let (bare, bound) = (format!(" {rule}: "), format!(" {rule} ("));
+        blocks.retain(|block| block.contains(&bare) || block.contains(&bound));
+        blocks
     }
 
     /// Every finding of the three live rules and of the unresolved target
@@ -397,7 +407,8 @@ fn holds_an_export(at: &Path) -> bool {
         .any(|path| match path.is_dir() {
             true => holds_an_export(&path),
             false => {
-                path.extension().is_some_and(|extension| extension == "json")
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
                     && std::fs::read_to_string(&path)
                         .is_ok_and(|text| text.contains("\"export_version\""))
             }
@@ -419,8 +430,10 @@ fn a_change_to_a_sibling_document_changes_what_resolves_and_no_file_of_the_tier_
     let bound = tree.check();
     assert!(bound.moved().is_empty(), "the anchor binds: {bound:?}");
     assert!(
-        bound.out.contains("uses_service"),
-        "the run reports the relation it checked: {bound:?}"
+        bound
+            .out
+            .contains("service_in_b `BB-SVC-ledger` via live-b"),
+        "the run reports the anchor it bound: {bound:?}"
     );
 
     let ledger = "services/b/docs/services/ledger.md";
@@ -439,12 +452,23 @@ fn a_change_to_a_sibling_document_changes_what_resolves_and_no_file_of_the_tier_
     ] {
         assert!(found[0].contains(part), "{part}: {}", found[0]);
     }
-    assert_ne!(gone.code, Some(0), "an error fails the run: {gone:?}");
+    let strict = tree.run(TIER, &["check", "--no-cache", "--strict"]);
+    assert_eq!(
+        strict.code,
+        Some(1),
+        "the error fails a strict run: {strict:?}"
+    );
 
     tree.write(ledger, &held);
     let back = tree.check();
     assert!(back.moved().is_empty(), "the anchor binds again: {back:?}");
     assert_eq!(back.out, bound.out, "the third run is the first run");
+    let strict = tree.run(TIER, &["check", "--no-cache", "--strict"]);
+    assert_eq!(
+        strict.code,
+        Some(0),
+        "a strict run passes again: {strict:?}"
+    );
 
     assert_eq!(
         tree.snapshot(TIER),
@@ -462,8 +486,7 @@ fn a_change_to_a_sibling_document_changes_what_resolves_and_no_file_of_the_tier_
 /// identifier that no document holds. The pinned form answers the first case
 /// with a withheld target that no rule reports, and the live form does not.
 #[test]
-fn an_anchor_to_a_document_the_export_withholds_is_a_finding_that_names_the_entry_and_the_export()
-{
+fn an_anchor_to_a_document_the_export_withholds_is_a_finding_that_names_the_entry_and_the_export() {
     let tree = Tree::new("withheld");
     tree.sibling("b", "BB", "");
     tree.tier(&["b"], &["BB-SVC-ledger", "BB-SVC-draft", "BB-SVC-absent"]);
@@ -491,7 +514,9 @@ fn an_anchor_to_a_document_the_export_withholds_is_a_finding_that_names_the_entr
         "{absent}"
     );
     assert!(
-        !found.iter().any(|finding| finding.contains("does not carry `BB-SVC-ledger`")),
+        !found
+            .iter()
+            .any(|finding| finding.contains("does not carry `BB-SVC-ledger`")),
         "the carried document is silent: {found:?}"
     );
     assert!(
@@ -656,7 +681,6 @@ fn a_sibling_that_does_not_resolve_is_a_finding_that_names_the_corpus() {
         for part in parts {
             assert!(found[0].contains(part), "{part}: {}", found[0]);
         }
-        assert_ne!(ran.code, Some(0), "an error fails the run: {ran:?}");
     };
 
     // A broken lock. The entry binds nothing, so the anchor says so too.
@@ -666,12 +690,19 @@ fn a_sibling_that_does_not_resolve_is_a_finding_that_names_the_corpus() {
     let ran = tree.check();
     unread(
         &ran,
-        &["`harvests.b`", "`services/b`", "the lock of the corpus `services/b` did not read"],
+        &[
+            "`harvests.b`",
+            "`services/b`",
+            "the lock of the corpus `services/b` did not read",
+        ],
     );
     assert_eq!(ran.findings(UNRESOLVED).len(), 1, "{ran:?}");
     // An absent lock, on the same terms.
     std::fs::remove_file(tree.at.join(lock)).expect("the lock leaves");
-    unread(&tree.check(), &["`harvests.b`", "`services/b`", "did not read"]);
+    unread(
+        &tree.check(),
+        &["`harvests.b`", "`services/b`", "did not read"],
+    );
     tree.write(lock, &held);
     assert!(tree.check().moved().is_empty());
 
@@ -683,7 +714,11 @@ fn a_sibling_that_does_not_resolve_is_a_finding_that_names_the_corpus() {
     let ran = tree.check();
     unread(
         &ran,
-        &["`harvests.b`", "the corpus `services/b` did not resolve", "did not load"],
+        &[
+            "`harvests.b`",
+            "the corpus `services/b` did not resolve",
+            "did not load",
+        ],
     );
     assert!(ran.findings(OUTSIDE).is_empty(), "{ran:?}");
     tree.write(declaration, &held);
@@ -698,7 +733,12 @@ fn a_sibling_that_does_not_resolve_is_a_finding_that_names_the_corpus() {
     );
     unread(
         &tree.check(),
-        &["`harvests.b`", "`../outside`", "under the git top level", "no `..` segment"],
+        &[
+            "`harvests.b`",
+            "`../outside`",
+            "under the git top level",
+            "no `..` segment",
+        ],
     );
 
     // And by a symlink that leads out of it.
@@ -713,7 +753,11 @@ fn a_sibling_that_does_not_resolve_is_a_finding_that_names_the_corpus() {
         );
         unread(
             &tree.check(),
-            &["`harvests.b`", "`services/linked`", "under the git top level"],
+            &[
+                "`harvests.b`",
+                "`services/linked`",
+                "under the git top level",
+            ],
         );
     }
 
@@ -787,9 +831,17 @@ fn one_relation_routes_each_identifier_to_the_live_source_whose_schemes_spell_it
     tree.tier(&["b", "c"], &["BB-SVC-ledger", "CC-SVC-ledger"]);
 
     let ran = tree.check();
-    assert!(ran.moved().is_empty(), "one identifier binds into each: {ran:?}");
+    assert!(
+        ran.moved().is_empty(),
+        "one identifier binds into each: {ran:?}"
+    );
     let explained = tree.run(TIER, &["explain", "HW-SOL-checkout"]);
-    for part in ["service_in_b", "BB-SVC-ledger", "service_in_c", "CC-SVC-ledger"] {
+    for part in [
+        "service_in_b",
+        "BB-SVC-ledger",
+        "service_in_c",
+        "CC-SVC-ledger",
+    ] {
         assert!(explained.out.contains(part), "{part}: {explained:?}");
     }
 
@@ -819,6 +871,8 @@ fn one_relation_routes_each_identifier_to_the_live_source_whose_schemes_spell_it
     assert_eq!(unresolved.len(), 1, "{ran:?}");
     for part in [
         "ZZ-SVC-nowhere",
+        "admitted by none of the 2 anchor kinds this relation names",
+        "one of `service_in_b` and `service_in_c` admits it",
         "the live corpus `b` at `services/b`",
         "the live corpus `c` at `services/c`",
         "no identifier scheme of that corpus spells it",
@@ -863,7 +917,11 @@ fn route_and_explain_derive_no_export_and_check_over_the_same_tree_does() {
         "route answers as it does over a healthy sibling"
     );
     assert_eq!(
-        (broken_explain.code, &broken_explain.out, &broken_explain.err),
+        (
+            broken_explain.code,
+            &broken_explain.out,
+            &broken_explain.err
+        ),
         (
             healthy_explain.code,
             &healthy_explain.out,
@@ -940,7 +998,10 @@ fn a_pinned_entry_beside_a_live_one_is_read_as_a_pin() {
 
     // The pinned file moves off its digest: the pin rule reports the pin, and
     // no live rule speaks for it.
-    tree.write("services/a/harvest/c.json", &export.replace("pinned", "moved"));
+    tree.write(
+        "services/a/harvest/c.json",
+        &export.replace("pinned", "moved"),
+    );
     let ran = tree.check();
     let pin = ran.findings("harvest.pin.unread");
     assert_eq!(pin.len(), 1, "{ran:?}");

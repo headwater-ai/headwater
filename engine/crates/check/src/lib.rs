@@ -171,6 +171,7 @@ pub mod frontmatter;
 pub mod gate;
 pub mod generated_unclaimed;
 pub mod harvest;
+pub mod harvest_live;
 pub mod identifier;
 pub mod identity;
 pub mod import_pin;
@@ -258,7 +259,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 65] = [
+pub const RULES: [&str; 68] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -324,6 +325,9 @@ pub const RULES: [&str; 65] = [
     agent_budget::RULE,
     scope_unmatched::RULE,
     citation::RULE,
+    harvest_live::UNREAD,
+    harvest_live::CYCLE,
+    harvest_live::OUTSIDE,
 ];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
@@ -905,6 +909,24 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             citation::SCOPE,
             citation::VERSION,
             citation::EXPORTABLE_AS,
+        ),
+        (
+            harvest_live::UNREAD,
+            harvest_live::SCOPE,
+            harvest_live::VERSION,
+            harvest_live::EXPORTABLE_AS,
+        ),
+        (
+            harvest_live::CYCLE,
+            harvest_live::SCOPE,
+            harvest_live::VERSION,
+            harvest_live::EXPORTABLE_AS,
+        ),
+        (
+            harvest_live::OUTSIDE,
+            harvest_live::SCOPE,
+            harvest_live::VERSION,
+            harvest_live::EXPORTABLE_AS,
         ),
     ]
 }
@@ -1514,6 +1536,11 @@ pub fn run(
     // pin, for the same reason: distribution and federation (docs/spec/distribution-and-federation.md) owes the finding whether or not an
     // anchor reaches the export.
     findings.extend(harvest::findings(declared.harvests));
+    // A live entry of the same block, on the same terms (HW-DR-0127). This
+    // call is the one place a sibling corpus is loaded and its named export
+    // derived, so a verb that runs no check derives nothing.
+    let live = harvest_live::read(declared.harvests, &graph.edges);
+    findings.extend(live.findings);
     // A committed imports snapshot that binds nothing, on the same terms: Q19
     // makes the snapshot a pin, and a pin no anchor names is still owed one.
     findings.extend(import_pin::findings(declared.imports));
@@ -1610,7 +1637,14 @@ pub fn run(
     // terms: they belong to no instance, and a gate over a later tree has to
     // see a hand edit to either.
     // Each pinned export, on the same terms, so a gate sees one move.
-    let harvested = declared.harvests.iter().map(harvest::Harvest::input);
+    let harvested = declared
+        .harvests
+        .iter()
+        .filter(|harvest| harvest.live.is_none())
+        .map(harvest::Harvest::input)
+        // Each live entry, with no digest, so a gate never carries a verdict
+        // across a sibling it cannot read again. See [`harvest_live`].
+        .chain(live.inputs);
     // Each file of each imports snapshot, on the same terms.
     let imported = declared.imports.iter().flat_map(import_pin::Import::inputs);
     for input in declared
