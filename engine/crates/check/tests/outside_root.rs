@@ -340,15 +340,42 @@ fn a_dot_segment_does_not_carry_a_path_under_the_root_past_the_refusal() {
 /// symlink out of the tree and a symlink into the corpus root. Keyed on the
 /// case name as well as the pid, because cargo runs cases as threads of one
 /// process.
-// The symlinks are made with `std::os::unix::fs::symlink`. Windows has a
-// symlink of its own, with a file and a directory form, and slice 2b of #1601
-// owes the case that makes them; the Windows ignore ledger names it.
-#[cfg(unix)]
+///
+/// Windows has a file symlink and a directory symlink, and [`link`] makes the
+/// form each target needs, so the case holds both forms there (#1601).
 struct Scratch {
     top: PathBuf,
 }
 
-#[cfg(unix)]
+/// A symlink at `at` to `target`, a path relative to the link's directory and
+/// spelled with `/`. `directory` says which of the two Windows forms to make,
+/// and Unix has one form.
+fn link(target: &str, at: &Path, directory: bool) {
+    #[cfg(unix)]
+    let made = {
+        let _ = directory;
+        std::os::unix::fs::symlink(target, at)
+    };
+    // A Windows link stores its target as written, and Windows resolves a
+    // relative target by `\` alone.
+    #[cfg(windows)]
+    let made = {
+        let target = target.replace('/', "\\");
+        if directory {
+            std::os::windows::fs::symlink_dir(target, at)
+        } else {
+            std::os::windows::fs::symlink_file(target, at)
+        }
+    };
+    made.unwrap_or_else(|error| {
+        panic!(
+            "the link {} cannot be made: {error}. On Windows a symlink needs an administrator \
+             or Developer Mode",
+            at.display()
+        )
+    });
+}
+
 impl Scratch {
     fn new(case: &str) -> Scratch {
         let top = std::env::temp_dir().join(format!(
@@ -364,15 +391,15 @@ impl Scratch {
         )
         .expect("the outside file");
         let repo = top.join("repo");
-        std::os::unix::fs::symlink("../elsewhere/secret.md", repo.join("link-out.md"))
-            .expect("the link out");
-        std::os::unix::fs::symlink("docs/notes/plain.md", repo.join("link-in.md"))
-            .expect("the link in");
-        std::os::unix::fs::symlink("../elsewhere", repo.join("linked-dir"))
-            .expect("the linked directory");
+        link("../elsewhere/secret.md", &repo.join("link-out.md"), false);
+        link("docs/notes/plain.md", &repo.join("link-in.md"), false);
+        link("../elsewhere", &repo.join("linked-dir"), true);
         std::fs::create_dir_all(repo.join("front")).expect("a directory of front-door files");
-        std::os::unix::fs::symlink("../../elsewhere/secret.md", repo.join("front/out.md"))
-            .expect("a link a wildcard matches");
+        link(
+            "../../elsewhere/secret.md",
+            &repo.join("front/out.md"),
+            false,
+        );
         Scratch { top }
     }
 
@@ -385,14 +412,12 @@ impl Scratch {
     }
 }
 
-#[cfg(unix)]
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.top);
     }
 }
 
-#[cfg(unix)]
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the scratch directory");
     for entry in std::fs::read_dir(from).expect("the fixture tree").flatten() {
@@ -408,8 +433,8 @@ fn copy(from: &Path, to: &Path) {
 
 /// A symlink is never followed, in either direction and whatever the pattern:
 /// each is refused as an error, reads nothing, and leaves `check --fix`
-/// nothing to write through the link.
-#[cfg(unix)]
+/// nothing to write through the link. On Windows the three file links are the
+/// file form and `linked-dir` is the directory form.
 #[test]
 fn a_symlink_is_refused_in_both_directions_and_nothing_is_read_or_written_through_it() {
     let scratch = Scratch::new("symlink");

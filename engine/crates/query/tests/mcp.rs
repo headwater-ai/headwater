@@ -340,6 +340,27 @@ fn calling(tool: &str, arguments: &str) -> String {
     )
 }
 
+/// `text` as a JSON string, quotes included.
+///
+/// A path on Windows holds a `\` in each separator, and a JSON string holds a
+/// `\` only as `\\`. A request that writes the path as it is spelled is not
+/// JSON there, and takes no response.
+fn string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            character if u32::from(character) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", u32::from(character)));
+            }
+            character => out.push(character),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// Every content block a call returned, out of the JSON-RPC envelope.
 ///
 /// The envelope is JSON, and the text inside it is a report with newlines in
@@ -991,10 +1012,6 @@ fn resolve_identifier_over_the_wire_states_the_untyped_path_and_never_repeats_th
 /// absolute path under the root the server was started over explain the
 /// document `x` names, and a path that leaves the repository is refused as
 /// outside it rather than as a document this corpus lacks.
-#[cfg_attr(
-    windows,
-    ignore = "windows json-escape: the case puts a Windows path into a JSON string without escaping its `\\`, so the request is not JSON and takes no response"
-)]
 #[test]
 fn the_explain_tool_reads_every_spelling_of_a_path_and_refuses_one_outside_the_repository() {
     let built = fixture_tree();
@@ -1002,7 +1019,7 @@ fn the_explain_tool_reads_every_spelling_of_a_path_and_refuses_one_outside_the_r
     let asked = |target: &str| {
         content(&once(
             &server,
-            &calling("explain", &format!(r#"{{"target":"{target}"}}"#)),
+            &calling("explain", &format!(r#"{{"target":{}}}"#, string(target))),
         ))
         .concat()
     };
@@ -1135,10 +1152,6 @@ fn outside(target: &str) -> String {
 ///
 /// The `governing_docs_for_path` half of this test is the other half of the
 /// design HW-VER-0004 states, and this sentence binds its `cited_in` edge.
-#[cfg_attr(
-    windows,
-    ignore = "windows json-escape: the case puts a Windows path into a JSON string without escaping its `\\`, so the request is not JSON and takes no response"
-)]
 #[test]
 fn the_related_and_governing_tools_read_every_spelling_of_a_path_as_explain_does() {
     let built = fixture_tree();
@@ -1146,7 +1159,7 @@ fn the_related_and_governing_tools_read_every_spelling_of_a_path_as_explain_does
     let asked = |tool: &str, key: &str, target: &str| {
         let response = once(
             &server,
-            &calling(tool, &format!(r#"{{"{key}":"{target}"}}"#)),
+            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(target))),
         );
         let text = content(&response).concat();
         let structured = structured(&response).map(|answer| canonical(&answer.value));
@@ -1247,7 +1260,7 @@ fn the_governing_and_route_tools_read_a_link_inside_the_root_as_its_file() {
     let asked = |tool: &str, key: &str, target: &str| {
         let response = once(
             &server,
-            &calling(tool, &format!(r#"{{"{key}":"{target}"}}"#)),
+            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(target))),
         );
         let text = content(&response).concat();
         let structured = structured(&response).map(|answer| canonical(&answer.value));
@@ -1319,10 +1332,6 @@ fn the_governing_and_route_tools_read_a_link_inside_the_root_as_its_file() {
 /// path, this calls the tool with `./x`, `d/../x` and the absolute path under
 /// the root, asserts each answers what `x` answers, and asserts that the
 /// argument's description names that spelling and the outside refusal.
-#[cfg_attr(
-    windows,
-    ignore = "windows json-escape: the case puts a Windows path into a JSON string without escaping its `\\`, so the request is not JSON and takes no response"
-)]
 #[test]
 fn every_path_tool_describes_each_spelling_it_answers() {
     let built = fixture_tree();
@@ -1330,7 +1339,7 @@ fn every_path_tool_describes_each_spelling_it_answers() {
     let asked = |tool: &str, key: &str, target: &str| {
         let response = once(
             &server,
-            &calling(tool, &format!(r#"{{"{key}":"{target}"}}"#)),
+            &calling(tool, &format!(r#"{{"{key}":{}}}"#, string(target))),
         );
         let text = content(&response).concat();
         let structured = structured(&response).map(|answer| canonical(&answer.value));
@@ -1458,10 +1467,6 @@ fn every_path_tool_describes_each_spelling_it_answers() {
 /// directory, so `fixtures` is the fixture tree. An absolute argument is
 /// compared with that root made absolute, and a server that compared it
 /// with `fixtures` as written would refuse it as outside the repository.
-#[cfg_attr(
-    windows,
-    ignore = "windows json-escape: the case puts a Windows path into a JSON string without escaping its `\\`, so the request is not JSON and takes no response"
-)]
 #[test]
 fn the_explain_tool_reads_an_absolute_path_under_a_relative_root() {
     let built = fixture_tree();
@@ -1480,7 +1485,7 @@ fn the_explain_tool_reads_an_absolute_path_under_a_relative_root() {
     let asked = |target: &str| {
         content(&once(
             &server,
-            &calling("explain", &format!(r#"{{"target":"{target}"}}"#)),
+            &calling("explain", &format!(r#"{{"target":{}}}"#, string(target))),
         ))
         .concat()
     };

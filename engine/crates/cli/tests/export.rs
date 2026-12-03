@@ -73,10 +73,6 @@ fn export(root: &Path, profile: &str) -> std::process::Output {
         .expect("the binary runs")
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows crlf: the export differential arrives with CRLF line ends"
-)]
 #[test]
 fn stock_export_exposes_the_control_answer_and_the_filtered_tombstone() {
     let root = fixtures();
@@ -144,7 +140,12 @@ fn stock_export_exposes_the_control_answer_and_the_filtered_tombstone() {
         }
     };
 
-    let actual = String::from_utf8(parsed.stdout).expect("the parser writes UTF-8");
+    // Python writes its standard output in text mode, which ends each line
+    // with CRLF on Windows. The differential is the parser's words and not the
+    // export's bytes, so its line ends are read as LF on every platform.
+    let actual = String::from_utf8(parsed.stdout)
+        .expect("the parser writes UTF-8")
+        .replace("\r\n", "\n");
     let record = root.join("export.record");
     if std::env::var_os("HEADWATER_BLESS").is_some() {
         std::fs::write(&record, &actual).expect("the record writes");

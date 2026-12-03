@@ -22,10 +22,10 @@
 # - A test that cannot mean anything on Windows is compiled out with
 #   `#[cfg(unix)]`: it uses `std::os::unix`, a named pipe, `sh`, a Unix mode
 #   bit or a Unix symlink.
-# - A test that means something on Windows and fails there carries
-#   `#[cfg_attr(windows, ignore = "windows <class>: ...")]`. The obligation
-#   record of the Windows ignore ledger lists each one by class and count,
-#   and slice 2b of #1601 removes them class by class.
+# - No test of the engine carries a `windows` ignore. A test that means
+#   something on Windows runs here, and a failure is a defect to fix, not
+#   an ignore to add. HW-OBL-0275 records the three slices of #1601 that
+#   removed the last of them.
 # - None of the `HEADWATER_*: required` oracle variables of `ci.yml` is set
 #   here, and neither is `HEADWATER_MOUNT_REQUIRED`. Those oracles and the
 #   mount-point cases skip on Windows, and the Linux job of `ci.yml` holds

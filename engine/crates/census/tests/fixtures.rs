@@ -1442,34 +1442,31 @@ fn outside_a_git_repository_the_root_gitattributes_alone_is_read() {
 /// `[`, `]`, `*` or `?` is legal, and a filter that reads such a path as a glob
 /// drops its `.gitattributes` from the report, so the verb states agreement
 /// for a file it did not read.
-#[cfg_attr(
-    windows,
-    ignore = "windows file-name: Windows refuses `?` and `*` in a file name, so two of the three directories cannot be made"
-)]
+///
+/// Windows refuses `?` and `*` in a file name, so on Windows the case plants
+/// the `[1]` directory alone.
 #[test]
 fn outside_a_git_repository_a_nested_file_under_a_glob_character_is_named() {
     let Some(root) = TempTree::outside("glob-named-directories") else {
         return;
     };
-    for path in [
+    let planted: Vec<String> = [
         "br[1]/.gitattributes",
         "q?/x/.gitattributes",
         "star*/.gitattributes",
-    ] {
+    ]
+    .into_iter()
+    .filter(|path| cfg!(unix) || !path.contains(['?', '*']))
+    .map(String::from)
+    .collect();
+    for path in &planted {
         root.write(path, "gen.md merge=headwater-regenerate\n");
     }
 
     let population = headwater_census::derived::population(root.path());
     let report = population.render(headwater_paint::ColorMode::Plain);
     assert_eq!(
-        population.unreadable,
-        [
-            "br[1]/.gitattributes",
-            "q?/x/.gitattributes",
-            "star*/.gitattributes",
-        ]
-        .map(String::from)
-        .to_vec(),
+        population.unreadable, planted,
         "a nested file under a directory with a glob character was dropped:\n{report}"
     );
     assert!(!population.agrees(), "the report claims the tree agrees");

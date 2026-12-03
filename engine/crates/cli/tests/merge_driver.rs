@@ -1593,10 +1593,10 @@ fn below_the_top_of_the_repository_the_git_step_writes_each_store_line_it_owes()
 /// store as it is spelled. Spell it unquoted, and a space ends the pattern, a
 /// `[1]` matches `1`, and the probe matches nothing: the step fails closed and
 /// exits 1 on every run in such a tree.
-#[cfg_attr(
-    windows,
-    ignore = "windows file-name: Windows refuses a character of the special directory name"
-)]
+///
+/// Windows refuses `*`, `"` and a newline in a file name, and reads `\` as a
+/// separator, so a Windows tree holds none of those four names and the case
+/// runs the other four there.
 #[test]
 fn below_a_directory_with_a_special_name_the_git_step_probes_the_store_as_spelled() {
     let names = [
@@ -1609,6 +1609,9 @@ fn below_a_directory_with_a_special_name_the_git_step_probes_the_store_as_spelle
         ("backslash", "back\\slash"),
         ("newline", "new\nline"),
     ];
+    let names = names
+        .into_iter()
+        .filter(|(_, name)| cfg!(unix) || !name.contains(['*', '"', '\\', '\n']));
     let mut wrong: Vec<String> = Vec::new();
     for (label, name) in names {
         for owned in [false, true] {
@@ -1668,10 +1671,9 @@ fn below_a_directory_with_a_special_name_the_git_step_probes_the_store_as_spelle
 /// exist is a probe with no answer. Fall back to the root file in silence
 /// there, and the union lines appear and the exit is 0. Count an unanswered
 /// store as declared, and the second run says `.gitattributes` declares it.
-#[cfg_attr(
-    windows,
-    ignore = "windows posix-shell: the planted probe is a shell script, which Windows does not run as a program"
-)]
+///
+/// Windows names its temporary directory by `TMP` and `TEMP` and never reads
+/// `TMPDIR`, so the case sets all three.
 #[test]
 fn a_probe_with_no_answer_exits_1_writes_no_store_line_and_says_so_again() {
     let tree = Tree::adopted("no-answer");
@@ -1681,6 +1683,8 @@ fn a_probe_with_no_answer_exits_1_writes_no_store_line_and_says_so_again() {
             .args(["init", "--git", "--root"])
             .arg(&tree.at)
             .env("TMPDIR", &missing)
+            .env("TMP", &missing)
+            .env("TEMP", &missing)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env_remove("GIT_DIR")

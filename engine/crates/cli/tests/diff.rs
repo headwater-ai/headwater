@@ -1324,10 +1324,6 @@ fn a_scope_pattern_the_candidate_adds_and_nothing_matches_is_a_consequence() {
 /// took the skip and the candidate, which took no reading, reported every
 /// such path, so the candidate had four findings the baseline did not. Here
 /// no tree stands and no listed outside path exists, and nothing moves.
-#[cfg_attr(
-    windows,
-    ignore = "windows undiagnosed: the control run reports an outside path that matches no file where the case expects the skip"
-)]
 #[test]
 fn an_outside_root_path_where_no_tree_stands_is_not_a_movement() {
     let root = Root::shaped("outside-root-no-tree", |at| {
