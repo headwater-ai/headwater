@@ -75,7 +75,7 @@ else
     printf 'FAIL  figures: %s lines carry a number, and the case expects 11\n' "$figures"
     failed=1
 fi
-if grep -q -E 'typed documents, [0-9]+ bytes' "$scratch/engine.out" && grep -q -E '[0-9]+ nodes, [0-9]+ edges, [0-9]+ bytes' "$scratch/engine.out"; then
+if grep -q -E 'typed documents, [0-9]+ bytes of Markdown under docs/, [0-9]+ of them' "$scratch/engine.out" && grep -q -E '[0-9]+ nodes, [0-9]+ edges, [0-9]+ bytes' "$scratch/engine.out"; then
     printf 'ok    denominators: the corpus line and the export line carry their counts\n'
 else
     printf 'FAIL  denominators: a count is empty in the corpus line or the export line\n'

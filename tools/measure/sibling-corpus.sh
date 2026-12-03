@@ -142,6 +142,7 @@ fixture_nodes=$(awk '$2 == "nodes:" { print $1; exit }' "$scratch/fixture.err")
 fixture_bytes=$(wc -c < "$scratch/fixture.json" | tr -d ' ')
 tracked=$(git -C "$repo" ls-files | wc -l | tr -d ' ')
 markdown=$(find "$repo/docs" -type f -name '*.md' -exec cat {} + | wc -c | tr -d ' ')
+transcripts=$(find "$repo/docs/probe-runs" -type f -name '*.md' -exec cat {} + | wc -c | tr -d ' ')
 locks=$(sh "$scratch/find-git.sh" "$repo" || true)
 
 route_status=$(status "$engine" route "$task" --root "$repo")
@@ -161,7 +162,7 @@ walk_files=$(find "$repo" -type f | wc -l | tr -d ' ')
 walk_locks=$(sh "$scratch/find-walk.sh" "$repo" | tr -d ' ')
 
 printf 'engine            %s\n' "$engine"
-printf 'corpus            this repository: %s files under the corpus root, %s typed documents, %s bytes of Markdown under docs/\n' "$files" "$typed" "$markdown"
+printf 'corpus            this repository: %s files under the corpus root, %s typed documents, %s bytes of Markdown under docs/, %s of them under docs/probe-runs/\n' "$files" "$typed" "$markdown" "$transcripts"
 printf 'runs              median of %s warm samples, each the mean of %s runs, user+system CPU\n' "$runs" "$batch"
 printf 'route             %s ms, exit %s (budget 100 ms)\n' "$route_ms" "$route_status"
 printf 'check --strict    %s ms, exit %s (budget 1000 ms warm, 200 ms as the commit hook)\n' "$check_ms" "$check_status"
