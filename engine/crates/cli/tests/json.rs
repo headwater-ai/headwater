@@ -687,10 +687,6 @@ fn a_report_that_cannot_reach_standard_output_exits_1_and_says_so() {
 /// hold for every user, root included, where a mode bit does not. The
 /// contract calls a cache that cannot be read "not an error", and a cache that
 /// cannot be written is the same cost: one full run next time.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: standard error names the cache by a `\\\\?\\` path, not as `.headwater/cache`"
-)]
 #[test]
 fn an_unwritable_cache_is_reported_by_path_and_moves_no_verdict() {
     for (label, blocked, block) in [
@@ -720,8 +716,12 @@ fn an_unwritable_cache_is_reported_by_path_and_moves_no_verdict() {
             Some(0),
             "a cache that cannot be written at `{blocked}` is not an error: {cached:?}"
         );
+        // The line names the path as the host spells it, so on Windows the
+        // parts below the root are joined with `\` (#1601).
+        let native = blocked.replace('/', std::path::MAIN_SEPARATOR_STR);
         assert!(
-            cached.err.contains("cache not written") && cached.err.contains(blocked),
+            cached.err.contains("cache not written")
+                && (cached.err.contains(blocked) || cached.err.contains(&native)),
             "standard error names `{blocked}`, the path that could not be written: {}",
             cached.err
         );

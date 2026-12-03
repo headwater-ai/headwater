@@ -327,7 +327,7 @@ fn escapes(root: &Path, corpus_roots: &[impl AsRef<str>], relative: &str) -> boo
     let Ok(start) = std::path::absolute(root.join(relative)) else {
         return false;
     };
-    let Some(resolved) = physical(&start) else {
+    let Some(resolved) = physical(&start).map(|resolved| settled(&resolved)) else {
         return true;
     };
     let inside = resolved.starts_with(&canonical_root)
@@ -335,6 +335,56 @@ fn escapes(root: &Path, corpus_roots: &[impl AsRef<str>], relative: &str) -> boo
             .as_ref()
             .is_some_and(|corpus| resolved.starts_with(corpus));
     !inside
+}
+
+/// `path` with the longest leading part that exists made canonical and the
+/// rest joined back on by name, or `path` itself where no part of it exists.
+///
+/// [`physical`] follows every symlink but keeps each name as the path spelled
+/// it, and on Windows a name can differ from the canonical one with no link
+/// between them. `C:\Users\RUNNER~1` and `\\?\C:\Users\runneradmin` are one
+/// directory: the first is the short name that `std::env::temp_dir()` returns
+/// on a runner, and the second is what `canonicalize` returns for it. The
+/// verbatim `\\?\` prefix makes every non-canonical root differ as well, so
+/// before this a path under a root such as `.` was outside the repository on
+/// Windows (#1601). The part [`physical`] resolved has no link left in it, so
+/// on a host where a name has one spelling this changes nothing.
+fn settled(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|at| {
+            let canonical = at.canonicalize().ok()?;
+            Some(canonical.join(path.strip_prefix(at).ok()?))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// `path` made canonical, without the verbatim `\\?\` prefix that
+/// `canonicalize` puts on a drive path on Windows.
+///
+/// `git`, `sh` and the paths a person reads take `C:\x` and not `\\?\C:\x`:
+/// git cannot spawn a hook through the verbatim spelling, and `sh` reads its
+/// `?` as a pattern. The prefix is dropped only where the path without it is
+/// canonical as well and names the same file, so a name that only the
+/// verbatim spelling can reach, such as one that ends in a dot, keeps the
+/// prefix. Everywhere else, and on every host that is not Windows, this is
+/// `canonicalize` (#1601).
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    let canonical = path.canonicalize()?;
+    Ok(match unverbatim(&canonical) {
+        Some(plain) if plain.canonicalize().is_ok_and(|again| again == canonical) => plain,
+        _ => canonical,
+    })
+}
+
+/// The drive path that a verbatim `\\?\C:\x` spells, as `C:\x`, or `None`
+/// for any other path, a verbatim UNC path among them. It reads the text and
+/// not the host, so its cases run on every host.
+fn unverbatim(path: &Path) -> Option<PathBuf> {
+    let rest = path.to_str()?.strip_prefix(r"\\?\")?;
+    let bytes = rest.as_bytes();
+    let drive =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    drive.then(|| PathBuf::from(rest))
 }
 
 /// The most symlinks [`physical`] follows in one path, as `SYMLOOP_MAX` is
@@ -590,6 +640,98 @@ mod tests {
             tmp
         } else {
             std::path::PathBuf::from("/tmp")
+        }
+    }
+
+    /// #1601: the text of a verbatim drive path loses its `\\?\` prefix, and
+    /// the text of no other path changes.
+    #[test]
+    fn unverbatim_reads_a_verbatim_drive_path_and_no_other_path() {
+        assert_eq!(
+            unverbatim(Path::new(r"\\?\C:\x\y")),
+            Some(PathBuf::from(r"C:\x\y"))
+        );
+        assert_eq!(
+            unverbatim(Path::new(r"\\?\d:\")),
+            Some(PathBuf::from(r"d:\"))
+        );
+        for other in [
+            r"\\?\UNC\host\share\x",
+            r"\\?\C:",
+            r"\\?\1:\x",
+            r"\\?\Volume{0}\x",
+            r"\\.\C:\x",
+            r"C:\x",
+            "/tmp/x",
+        ] {
+            assert_eq!(unverbatim(Path::new(other)), None, "{other}");
+        }
+    }
+
+    /// #1601: `canonical` names the file `canonicalize` names, with no
+    /// verbatim prefix. Where a canonical path carries no prefix, as on every
+    /// host that is not Windows, the two are equal.
+    #[test]
+    fn canonical_names_the_file_canonicalize_names_with_no_verbatim_prefix() {
+        let at = Scratch(
+            std::env::temp_dir().join(format!("headwater-census-canonical-{}", std::process::id())),
+        );
+        std::fs::create_dir_all(at.join("sub")).expect("the scratch tree is made");
+        let spelled = at.join("sub").join("..").join("sub");
+        let plain = canonical(&spelled).expect("the path is canonical");
+        let full = spelled.canonicalize().expect("canonicalize reads it");
+        assert!(!plain.to_string_lossy().starts_with(r"\\?\"), "{plain:?}");
+        assert_eq!(plain.canonicalize().expect("it reads again"), full);
+        if !full.to_string_lossy().starts_with(r"\\?\") {
+            assert_eq!(plain, full);
+        }
+        assert!(canonical(&at.join("missing")).is_err());
+    }
+
+    /// #1601: on Windows a directory whose name ends in a dot can be reached
+    /// only by the verbatim spelling, because the plain one drops the dot.
+    /// So `canonical` keeps the `\\?\` prefix on it, and gives no path that
+    /// names a different file.
+    #[cfg(windows)]
+    #[test]
+    fn canonical_keeps_the_verbatim_prefix_where_the_plain_spelling_names_another_file() {
+        let at = Scratch(
+            std::env::temp_dir().join(format!("headwater-census-dot-{}", std::process::id())),
+        );
+        std::fs::create_dir_all(&at.0).expect("the scratch directory is made");
+        let verbatim = at.canonicalize().expect("it is canonical").join("dot.");
+        std::fs::create_dir(&verbatim).expect("the verbatim spelling makes `dot.`");
+        let answer = canonical(&verbatim);
+        let _ = std::fs::remove_dir(&verbatim);
+        let answer = answer.expect("`dot.` is canonical");
+        assert!(answer.to_string_lossy().starts_with(r"\\?\"), "{answer:?}");
+        assert!(answer.to_string_lossy().ends_with("dot."), "{answer:?}");
+    }
+
+    /// #1601: on Windows a root spelled as `std::env::temp_dir()` spells it,
+    /// which can be a short name such as `RUNNER~1` and has no `\\?\` prefix,
+    /// reads a path under it as inside, and so do the canonical spelling and
+    /// the verbatim one. Before the fix every spelling but the verbatim one
+    /// was outside, so `headwater explain src/lib.rs` refused a file it could
+    /// read.
+    #[cfg(windows)]
+    #[test]
+    fn within_reads_a_path_under_a_root_in_each_windows_spelling() {
+        let root = Scratch(
+            std::env::temp_dir().join(format!("headwater-census-spelling-{}", std::process::id())),
+        );
+        std::fs::create_dir_all(root.join("docs")).expect("the root is made");
+        std::fs::write(root.join("docs/x.md"), b"x\n").expect("it writes");
+        let verbatim = root.canonicalize().expect("the root is canonical");
+        let plain = canonical(&root).expect("the root is canonical");
+        for spelling in [root.0.clone(), plain, verbatim] {
+            for target in ["docs/x.md", "docs/new.md", "./docs/x.md"] {
+                assert_eq!(
+                    within(&spelling, &["docs"], target).as_deref(),
+                    Some(target.trim_start_matches("./")),
+                    "{target} under {spelling:?}"
+                );
+            }
         }
     }
 

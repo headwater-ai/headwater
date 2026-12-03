@@ -87,7 +87,8 @@ path=$(hw_field "$input" tool_input file_path) \
     || path=$(hw_patch_path "$input") \
     || path=
 
-hw_root=$(hw_resolve_root "$input")
+hw_root=$(hw_slash "$(hw_resolve_root "$input")")
+path=$(hw_slash "$path")
 file=$(hw_touched_file "$session") || exit 0
 mkdir -p "${file%/*}" 2>/dev/null || exit 0
 { : >> "$file"; } 2>/dev/null || exit 0
@@ -95,7 +96,7 @@ mkdir -p "${file%/*}" 2>/dev/null || exit 0
 case $path in
     "") exit 0 ;;
     "$hw_root"/*) rel=${path#"$hw_root"/} ;;
-    /*) exit 0 ;;
+    /* | [A-Za-z]:/*) exit 0 ;;
     *) rel=$path ;;
 esac
 grep -Fqx -- "$rel" "$file" 2>/dev/null && exit 0

@@ -87,7 +87,8 @@ path=$(hw_field "$input" tool_input file_path) \
     || path=$(hw_patch_path "$input") \
     || path=
 
-hw_root=$(hw_resolve_root "$input")
+hw_root=$(hw_slash "$(hw_resolve_root "$input")")
+path=$(hw_slash "$path")
 file=$(hw_touched_file "$session") || exit 0
 mkdir -p "${file%/*}" 2>/dev/null || exit 0
 { : >> "$file"; } 2>/dev/null || exit 0
@@ -95,10 +96,10 @@ mkdir -p "${file%/*}" 2>/dev/null || exit 0
 case $path in
     "") exit 0 ;;
     "$hw_root"/*) rel=${path#"$hw_root"/} ;;
-    /*) exit 0 ;;
+    /* | [A-Za-z]:/*) exit 0 ;;
     *) rel=$path ;;
 esac
 grep -Fqx -- "$rel" "$file" 2>/dev/null && exit 0
 { printf '%s\n' "$rel" >> "$file"; } 2>/dev/null
 exit 0
-# installed by headwater init --harness, digest sha256:2b6e4a5a8556f7e1b14dd98ed3d6033ea8e691dcbcab27b86fa555254eb276f7
+# installed by headwater init --harness, digest sha256:124b284e7388086e65d45067e6db9ea190d313c47859b56c02344ef9da6084d2

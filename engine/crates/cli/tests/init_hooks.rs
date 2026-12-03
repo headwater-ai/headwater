@@ -38,7 +38,9 @@ impl Scratch {
         ));
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the scratch directory is made");
-        Scratch(at.canonicalize().expect("the scratch directory resolves"))
+        // Without the `\\?\` prefix Windows gives a canonical path: `sh`
+        // reads its `?` as a pattern and finds no hook by it (#1601).
+        Scratch(headwater_census::walk::canonical(&at).expect("the scratch directory resolves"))
     }
 }
 
@@ -238,14 +240,59 @@ fn path_with_the_binary() -> String {
     let directory = Path::new(binary())
         .parent()
         .expect("the binary has a directory");
-    format!("{}:/usr/bin:/bin", directory.display())
+    match git_directory() {
+        Some(git) => format!("{}:{}:/usr/bin:/bin", posix(directory), posix(&git)),
+        None => format!("{}:/usr/bin:/bin", posix(directory)),
+    }
+}
+
+/// The directory of the `git` this test finds on its own `PATH`. Git for
+/// Windows keeps `git.exe` in `/mingw64/bin` and `/cmd` and not in
+/// `/usr/bin`, so a hook with only `/usr/bin:/bin` finds no `git`, and
+/// every hook that reads the git dir fails open and records nothing (#1601).
+fn git_directory() -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .find(|directory| directory.join("git").is_file() || directory.join("git.exe").is_file())
+}
+
+/// `path` with `/` between its parts. A hook finds `lib.sh` beside itself
+/// through `${0%/*}`, which cuts at the last `/`, so a hook run by a path
+/// that ends `\\hooks\\read.sh` looks for `lib.sh` one directory up (#1601).
+/// On a host that writes `/` already, this is the path.
+fn shell(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
+}
+
+/// `path` as one entry of the `PATH` that `sh` reads, where `:` separates
+/// entries: the MSYS2 shell of Git for Windows reads `D:\\a\\b` as `/d/a/b`
+/// (#1601). On a host whose paths open with `/`, this is the path.
+fn posix(path: &Path) -> String {
+    let spelled = shell(path);
+    match spelled.as_bytes() {
+        [drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => format!(
+            "/{}{}",
+            char::from(drive.to_ascii_lowercase()),
+            &spelled[2..]
+        ),
+        _ => spelled,
+    }
 }
 
 /// Run one hook that the step wrote, with `payload` on standard input, the way
 /// Claude Code runs it.
 fn hook(root: &Path, name: &str, payload: &str) -> Output {
+    run_hook(root, name, payload, &[])
+}
+
+/// [`hook`] with options for `sh` before the script, such as `-x`, so a case
+/// that fails on one host can print each line the hook ran.
+fn run_hook(root: &Path, name: &str, payload: &str, options: &[&str]) -> Output {
     let mut child = Command::new("sh")
-        .arg(root.join(".claude/hooks").join(format!("{name}.sh")))
+        .args(options)
+        .arg(shell(
+            &root.join(".claude/hooks").join(format!("{name}.sh")),
+        ))
         .current_dir(root)
         .env_clear()
         .env("PATH", path_with_the_binary())
@@ -320,10 +367,6 @@ fn the_harness(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_second_run_writes_nothing(
 ) {
@@ -344,12 +387,26 @@ fn the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_
 
     let review = hook(root, "review", &stop_payload(root, "s1", false));
     let stderr = text(&review.stderr);
-    assert_eq!(
-        review.status.code(),
-        Some(2),
-        "the review hook blocks the turn:\n{stderr}\n{}",
-        text(&review.stdout)
-    );
+    if review.status.code() != Some(2) {
+        // What the hook read: the session's list of touched paths and the
+        // report it filters, so a failure on one host names its own cause.
+        let touched = std::fs::read_to_string(root.join(".git/headwater-session/s1/touched"));
+        let trace = run_hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Write", "s9", "docs/answers/bad.md"),
+            &["-x"],
+        );
+        let report = headwater(root, &["check", "--strict", "--no-color"]);
+        panic!(
+            "the review hook blocks the turn: exit {:?}\n{stderr}\n{}\ntouched: {touched:?}\ncheck exit {:?}:\n{}\nthe touch hook under sh -x:\n{}",
+            review.status.code(),
+            text(&review.stdout),
+            report.status.code(),
+            text(&report.stdout),
+            text(&trace.stderr)
+        );
+    }
     assert!(
         stderr.contains("docs/answers/bad.md") && stderr.contains("facet.required.missing"),
         "the review hook prints the error on the file the session wrote:\n{stderr}"
@@ -521,10 +578,6 @@ fn the_shipped_configuration_calls_the_shipped_scripts_and_the_binary_on_the_pat
     }
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_read_hook_speaks_on_a_governed_path_and_is_silent_on_another() {
     let scratch = an_adopter("read");
@@ -549,10 +602,6 @@ fn the_shipped_read_hook_speaks_on_a_governed_path_and_is_silent_on_another() {
     assert!(ungoverned.stdout.is_empty(), "{}", text(&ungoverned.stdout));
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_write_hook_refuses_a_raw_document_and_names_what_an_edit_affects() {
     let scratch = an_adopter("write");
@@ -607,10 +656,6 @@ fn the_shipped_write_hook_refuses_a_raw_document_and_names_what_an_edit_affects(
 /// An edit to a source of the lock names the resolve and the skill, and
 /// counts the documents that govern the file rather than listing them, so the
 /// author reads what the edit needs and not a list of decisions (#1975).
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_write_hook_names_the_resolve_on_a_source_of_the_lock() {
     let scratch = an_adopter("write-lock-source");
@@ -663,10 +708,6 @@ fn the_shipped_write_hook_names_the_resolve_on_a_source_of_the_lock() {
     );
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_intent_hook_routes_a_task_and_is_silent_on_a_notification() {
     let scratch = an_adopter("intent");
@@ -697,10 +738,6 @@ fn the_shipped_intent_hook_routes_a_task_and_is_silent_on_a_notification() {
 /// An engine outside the range the corpus asks for says so on standard error,
 /// and the intent hook carries that line into the agent's context ahead of the
 /// pointers, rather than discarding it with the rest of standard error (#1600).
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
     let scratch = an_adopter("intent-engine");
@@ -764,10 +801,6 @@ fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
     );
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: `sh` gets the hook by a `\\\\?\\` path and finds no file"
-)]
 #[test]
 fn a_hook_with_no_binary_on_the_path_does_nothing() {
     let scratch = an_adopter("no-binary");
@@ -780,7 +813,7 @@ fn a_hook_with_no_binary_on_the_path_does_nothing() {
         ("review", stop_payload(root, "n1", false)),
     ] {
         let mut child = Command::new("sh")
-            .arg(root.join(format!(".claude/hooks/{name}.sh")))
+            .arg(shell(&root.join(format!(".claude/hooks/{name}.sh"))))
             .current_dir(root)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")

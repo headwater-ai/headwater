@@ -511,7 +511,7 @@ struct Ran {
 
 /// Copy the trees of a line into a fresh scratch root, in the order named.
 fn rooted(line: &Line) -> (Scratch, PathBuf) {
-    let scratch = Scratch(common::scratch_base().join(format!(
+    let scratch = Scratch(base().join(format!(
         "headwater-cli-printed-{}-{}",
         std::process::id(),
         line.label
@@ -592,6 +592,32 @@ fn prepare(line: &Line, scratch: &Path, root: &Path) {
     }
 }
 
+/// [`common::scratch_base`] without the `\\?\` prefix that Windows gives a
+/// canonical path. A line sets `GIT_CONFIG_GLOBAL` under it, and git cannot
+/// read a configuration file by the verbatim spelling, so `git init` fails
+/// (#1601). The other targets keep the verbatim base, because `route.rs`
+/// writes a name that ends in a dot, which only that spelling reaches.
+fn base() -> PathBuf {
+    let base = common::scratch_base();
+    headwater_census::walk::canonical(&base).unwrap_or(base)
+}
+
+/// `bytes` with the sentence Windows gives for a missing file written as
+/// Linux and macOS write it, so one blessed file holds every host. The engine
+/// prints the host's own words after `(os error 2)`'s number, and the number
+/// is the same on each (#1601).
+fn host_neutral(bytes: Vec<u8>) -> Vec<u8> {
+    if !cfg!(windows) {
+        return bytes;
+    }
+    String::from_utf8_lossy(&bytes)
+        .replace(
+            "The system cannot find the file specified. (os error 2)",
+            "No such file or directory (os error 2)",
+        )
+        .into_bytes()
+}
+
 fn ran(line: &Line, scratch: &Path, root: &Path) -> Ran {
     let mut child = command(env!("CARGO_BIN_EXE_headwater"), scratch, root)
         .args(&line.run)
@@ -612,7 +638,7 @@ fn ran(line: &Line, scratch: &Path, root: &Path) -> Ran {
     let output = child.wait_with_output().expect("the binary exits");
     Ran {
         out: output.stdout,
-        err: output.stderr,
+        err: host_neutral(output.stderr),
         status: match output.status.code() {
             Some(code) => format!("{code}\n"),
             None => "killed by a signal\n".to_string(),
@@ -716,10 +742,6 @@ fn reresolve(tree: &str) {
     );
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: git refuses the `\\\\?\\` path the line sets as its global config, so `git init` fails"
-)]
 #[test]
 fn every_command_line_prints_what_its_blessed_files_hold() {
     let lines = manifest();
@@ -1112,7 +1134,7 @@ fn a_stream_that_names_where_it_ran_is_found_and_a_difference_is_located() {
 
 /// A directory of blessed files for one case, removed when it is dropped.
 fn planted(label: &str, files: &[(&str, &str)]) -> Scratch {
-    let at = Scratch(common::scratch_base().join(format!(
+    let at = Scratch(base().join(format!(
         "headwater-cli-printed-{}-planted-{label}",
         std::process::id()
     )));
@@ -1321,10 +1343,6 @@ fn a_blessed_file_no_line_names_is_a_complaint_and_a_bless_removes_it() {
     assert!(at.0.join("x.out").is_file(), "and nothing a line names");
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: the planted environment carries `\\\\?\\` paths, and the expected environment does not"
-)]
 #[test]
 fn a_line_runs_under_the_stated_environment_and_nothing_else() {
     let scratch = planted("environment", &[]);
@@ -1333,9 +1351,14 @@ fn a_line_runs_under_the_stated_environment_and_nothing_else() {
         .expect("`env` runs");
     assert!(output.status.success());
     let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    // On Windows `env` is the MSYS2 program that Git for Windows ships, and
+    // its runtime sets `TERM` in every process it starts where the
+    // environment has none (#1601). The command did not pass it, so it is
+    // not a name this list holds.
     let mut names: Vec<&str> = printed
         .lines()
         .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+        .filter(|name| !(cfg!(windows) && *name == "TERM"))
         .collect();
     names.sort_unstable();
     // Cargo exports `CARGO_MANIFEST_DIR` and more to this process, so a

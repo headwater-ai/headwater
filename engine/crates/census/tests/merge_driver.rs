@@ -38,11 +38,19 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+/// This repository, canonical and without the `\\?\` prefix Windows gives a
+/// canonical path, because git cannot spawn a hook by that spelling (#1601).
 fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
+    headwater_census::walk::canonical(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
         .expect("the repository root")
+}
+
+/// `path` as a command line that git hands to `sh` reads it: with `/`
+/// between the parts, because `sh` reads a `\` as an escape and drops it
+/// (#1601). Git for Windows reads `D:/a/b` as `D:\a\b`, and on every other
+/// host the path holds no `\` to replace.
+fn shell(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
 }
 
 /// A directory under the temporary directory that is removed when this value
@@ -363,7 +371,7 @@ fn merge_two_branches_in(
             &[
                 "config",
                 "merge.headwater-regenerate.driver",
-                &format!("{} %O %A %B %P", driver.display()),
+                &format!("{} %O %A %B %P", shell(&driver)),
             ],
         );
     }
@@ -426,10 +434,7 @@ fn merge_two_branches_in(
         // `core.hooksPath` outside the working tree is honored, and without
         // this line the scratch repository runs `.git/hooks`, where there is
         // nothing, and every case below would pass with no hook run at all.
-        git_ok(
-            &repo,
-            &["config", "core.hooksPath", &hooks.display().to_string()],
-        );
+        git_ok(&repo, &["config", "core.hooksPath", &shell(&hooks)]);
         if gate != Gate::NoEngine {
             plant_producers(&repo, if gate == Gate::ProducersRefuse { 1 } else { 0 });
         }
@@ -630,10 +635,6 @@ fn a_clone_without_the_driver_config_conflicts_on_a_declared_page() {
 ///
 /// The attributes are copied out of the real `.gitattributes` rather than
 /// written here, so this is a function of what the repository ships.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: the driver command carries a `\\\\?\\` path, and `sh` reads its backslashes as escapes"
-)]
 #[test]
 fn a_declared_page_refuses_the_merge_and_names_the_command() {
     let a_decision = Figures {
@@ -746,10 +747,6 @@ fn a_driver_is_not_called_when_both_branches_wrote_one_byte_string() {
 /// printed, its call has to be in `producer-calls`, and `MERGE_HEAD` has to be
 /// there, which is what says git stopped at the commit rather than at the
 /// content.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: the hooks path is a `\\\\?\\` path, and git cannot spawn `.githooks/post-checkout` through it"
-)]
 #[test]
 fn a_merge_of_one_byte_string_is_refused_by_the_merged_tree_gate() {
     let same = Figures {
@@ -821,10 +818,6 @@ fn a_merge_of_one_byte_string_is_refused_by_the_merged_tree_gate() {
 /// `pre-merge-commit` runs, so the two positions had no shared name for the
 /// merge and no cheap way to hand off. The failure this count catches is a gate
 /// that works and costs double.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: the hooks path is a `\\\\?\\` path, and git cannot spawn `.githooks/post-checkout` through it"
-)]
 #[test]
 fn the_merged_tree_gate_is_silent_when_every_producer_agrees() {
     let same = Figures {
@@ -877,10 +870,6 @@ fn the_merged_tree_gate_is_silent_when_every_producer_agrees() {
 /// `pre-commit`, `prepare-commit-msg` and `commit-msg`, and `.githooks/pre-commit`
 /// runs none of the producers a fold answers to. This is the case that says the
 /// command git itself suggests does not walk past the gate.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: the hooks path is a `\\\\?\\` path, and git cannot spawn `.githooks/post-checkout` through it"
-)]
 #[test]
 fn completing_a_refused_merge_by_hand_is_refused_by_the_same_gate() {
     let same = Figures {
@@ -938,10 +927,6 @@ fn completing_a_refused_merge_by_hand_is_refused_by_the_same_gate() {
 /// It is here because the alternative reading of a passing merge is "the gate
 /// held", and on a fresh worktree that reading is wrong. The line the hook
 /// prints is the whole difference, so this case asserts the line.
-#[cfg_attr(
-    windows,
-    ignore = "windows canonical-prefix: the hooks path is a `\\\\?\\` path, and git cannot spawn `.githooks/post-checkout` through it"
-)]
 #[test]
 fn a_clone_with_no_built_engine_is_not_gated_and_says_so() {
     let same = Figures {
