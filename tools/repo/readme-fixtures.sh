@@ -4730,7 +4730,7 @@ ih="$scratch/install"
 mkdir -p "$ih/stub" "$ih/rel/$site_tag" "$ih/bin"
 printf '#!/bin/sh\necho 9.9.9-planted\n' >"$ih/bin/headwater"
 chmod +x "$ih/bin/headwater"
-for target in x86_64-unknown-linux-musl aarch64-apple-darwin; do
+for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin; do
     ih_archive="headwater-$site_tag-$target.tar.gz"
     tar -czf "$ih/rel/$site_tag/$ih_archive" -C "$ih/bin" headwater
     (cd "$ih/rel/$site_tag" && sha256sum "$ih_archive" >"$ih_archive.sha256")
@@ -4781,6 +4781,8 @@ install_run() {
 ih_base="https://github.com/headwater-ai/headwater/releases/download/$site_tag"
 ih_linux="$ih_base/headwater-$site_tag-x86_64-unknown-linux-musl.tar.gz"
 ih_mac="$ih_base/headwater-$site_tag-aarch64-apple-darwin.tar.gz"
+ih_arm="$ih_base/headwater-$site_tag-aarch64-unknown-linux-musl.tar.gz"
+ih_intel="$ih_base/headwater-$site_tag-x86_64-apple-darwin.tar.gz"
 
 r=$(install_run Linux x86_64)
 same "the install script on Linux x86_64 unpacks the musl archive into ~/.local/bin and runs it" \
@@ -4790,11 +4792,25 @@ same "  and it says which version it installed" yes \
 r=$(install_run Darwin arm64)
 same "  and on macOS arm64 it unpacks the Apple silicon archive" \
     "0|yes|0|$ih_mac $ih_mac.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+# ARM Linux and Intel macOS archives ship from v0.8.6 (#1601, slice 4).
 r=$(install_run Linux aarch64)
+same "  and on ARM Linux it unpacks the ARM musl archive" \
+    "0|yes|0|$ih_arm $ih_arm.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+r=$(install_run Darwin x86_64)
+same "  and on macOS on Intel it unpacks the Intel macOS archive" \
+    "0|yes|0|$ih_intel $ih_intel.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+r=$(install_run FreeBSD amd64)
 same "  and on a platform no archive is built for it downloads nothing and installs nothing" \
     "1|no|0|" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 same "  and names the platform and the page with every other route" yes \
-    "$(printf '%s' "$r" | grep -q 'no release archive is built for Linux aarch64.*headwater.tools/install/' && echo yes || echo no)"
+    "$(printf '%s' "$r" | grep -q 'no release archive is built for FreeBSD amd64.*headwater.tools/install/' && echo yes || echo no)"
+# The Windows release is a zip, which this script does not unpack, so Git Bash
+# gets the PowerShell lines of the install page rather than a tarball 404.
+r=$(install_run MINGW64_NT-10.0-26100 x86_64)
+same "  and in Git Bash on Windows it downloads nothing and installs nothing" \
+    "1|no|0|" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+same "  and names the PowerShell lines of the install page" yes \
+    "$(printf '%s' "$r" | grep -q 'headwater.tools/install/#windows' && echo yes || echo no)"
 r=$(install_run Linux x86_64 v0.0.1)
 same "  and HEADWATER_VERSION names the release, and one that does not exist installs nothing" \
     "1|no|0|https://github.com/headwater-ai/headwater/releases/download/v0.0.1/headwater-v0.0.1-x86_64-unknown-linux-musl.tar.gz" \

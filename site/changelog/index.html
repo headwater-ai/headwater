@@ -149,7 +149,7 @@
 
   <h2>v0.8.6</h2>
 
-  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.8.6">A patch release</a>, written on 2026-12-03, ships the engine for Windows, lets one corpus span several roots, and adds three rules. It comes with <code>headwater/standard</code> 5.4.0, 5.5.0 and 5.6.0.</p>
+  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.8.6">A patch release</a>, written on 2026-12-03, ships the engine for Windows, lets one corpus span several roots, and adds three rules. It comes with <code>headwater/standard</code> 5.6.1, the first tagged release that carries the controls of 5.4.0, 5.5.0 and 5.6.0.</p>
 
   <p>The release now carries a Windows archive, <code>headwater-v0.8.6-x86_64-pc-windows-msvc.zip</code>, with its <code>.sha256</code> file beside it. The binary is <code>headwater.exe</code>. It links the C runtime statically, so it needs no Visual C++ redistributable. Before the release is created, the release workflow runs the zip on a Windows host. It verifies the checksum, refuses a dynamic C runtime import, and runs <code>--version</code> and <code>headwater check</code> over a fixture corpus. The release also adds two archives, for ARM Linux (<code>aarch64-unknown-linux-musl</code>) and for Intel macOS (<code>x86_64-apple-darwin</code>). Every archive now runs <code>headwater check</code> in its smoke job, not only <code>--version</code>.</p>
 
@@ -181,7 +181,7 @@
 
   <p><code>headwater taxonomy diff --json</code> and <code>headwater taxonomy migrate --json</code> each write their report as one JSON document, so a bot reads the verdict that a person reads. The compatible verdict of <code>diff</code> now says that it does not ask whether a path in your tree moved. <code>headwater export</code> prints the <code>sha256:</code> digest that a <code>harvests</code> pin takes. A pinned export whose format is above major 1 is refused, and the message names both versions. At a corpus root in a subfolder, <code>headwater check --change</code> now lists a changed path outside the root under its own heading and in the new member <code>change.outside</code>, apart from <code>change.unmatched</code>. The check JSON shape moves from 1.10 to 1.11.</p>
 
-  <p>Upgrading: a reader of the check JSON must accept shape 1.11. On Windows, run <code>headwater init --harness</code> again to install the hooks that read a drive-letter path. To take the new controls, upgrade the engine first, then move your pin to <code>headwater/standard</code> 5.6.0. The <code>headwater-check</code> action can be pinned to <code>@v0.8.6</code>.</p>
+  <p>Upgrading: a reader of the check JSON must accept shape 1.11. On Windows, run <code>headwater init --harness</code> again to install the hooks that read a drive-letter path. To take the new controls, upgrade the engine first, then move your pin to <code>headwater/standard</code> 5.6.1. Version 5.6.1 requires engine 0.8.6 or later, because an engine at 0.8.5 installs the package and skips the rules that 5.4.0, 5.5.0 and 5.6.0 add. That engine now refuses 5.6.1 and names both versions. The <code>headwater-check</code> action can be pinned to <code>@v0.8.6</code>.</p>
 
   <h2>v0.8.5</h2>
 
