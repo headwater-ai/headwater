@@ -128,6 +128,21 @@ mod tests {
         );
     }
 
+    /// A live entry is no pin. Its reading is the three `harvest.live.*`
+    /// rules', so this rule passes it over whatever the reading carries.
+    #[test]
+    fn a_live_entry_is_not_a_pin_and_this_rule_does_not_report_it() {
+        let mut live = harvest("b", Some("it did not read"));
+        live.live = Some(crate::harvest_live::Live {
+            corpus: "services/b".to_string(),
+            export: "partner".to_string(),
+            resolver: "live-b".to_string(),
+            beside: None,
+            state: crate::harvest_live::State::Unread("it did not read".to_string()),
+        });
+        assert!(findings(&[live]).is_empty());
+    }
+
     #[test]
     fn no_pin_is_no_finding() {
         assert!(findings(&[]).is_empty());

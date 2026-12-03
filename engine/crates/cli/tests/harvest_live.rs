@@ -701,7 +701,15 @@ fn a_sibling_that_does_not_resolve_is_a_finding_that_names_the_corpus() {
             "the lock of the corpus `services/b` did not read",
         ],
     );
-    assert_eq!(ran.findings(UNRESOLVED).len(), 1, "{ran:?}");
+    let unresolved = ran.findings(UNRESOLVED);
+    assert_eq!(unresolved.len(), 1, "{ran:?}");
+    // The anchor carries the reason the entry binds nothing, and not the
+    // answer of a resolver that was asked and knew no such identifier.
+    assert!(
+        unresolved[0].contains("binds nothing: the lock of the corpus `services/b` did not read"),
+        "{}",
+        unresolved[0]
+    );
     // An absent lock, on the same terms.
     std::fs::remove_file(tree.at.join(lock)).expect("the lock leaves");
     unread(
@@ -771,14 +779,19 @@ fn a_sibling_that_does_not_resolve_is_a_finding_that_names_the_corpus() {
         tier,
         &entered.replace("export: partner\n", "export: nobody\n"),
     );
+    // The load refuses it, so the entry binds nothing and the anchor is
+    // unresolved. A load that bound the entry and left the refusal to the
+    // derivation would report the first line and not the other two.
+    let ran = tree.check();
     unread(
-        &tree.check(),
+        &ran,
         &[
             "`harvests.b`",
-            "`services/b`",
+            "the corpus `services/b` binds nothing",
             "declares no export called `nobody`",
         ],
     );
+    assert_eq!(ran.findings(UNRESOLVED).len(), 1, "{ran:?}");
 
     tree.write(tier, &entered);
     assert!(tree.check().moved().is_empty());
