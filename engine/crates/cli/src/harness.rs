@@ -204,6 +204,35 @@ pub enum Found {
     Foreign,
 }
 
+/// The bytes at `path` under `root`, `None` where no file is there, and a
+/// refusal where the path cannot be read for any other reason.
+///
+/// A path under a regular file is not absent. Linux answers a read of it with
+/// "not a directory". Windows answers with "path not found", which Rust reads
+/// as `NotFound`, the kind an absent file has. So where the read finds
+/// nothing, [`blocked`] asks whether a leading part of the path is a file.
+/// Without that, the step read `.agents/skills/…` as absent under a file
+/// `.agents`, wrote `.claude/` first, and then failed to make the directory.
+pub fn read(root: &std::path::Path, path: &str) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(root.join(path)) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => match blocked(root, path) {
+            Some(file) => Err(format!("cannot read {path}: {file} is not a directory")),
+            None => Ok(None),
+        },
+        Err(error) => Err(format!("cannot read {path}: {error}")),
+    }
+}
+
+/// The first leading part of `path`, which is spelled with `/`, that is there
+/// under `root` and is not a directory.
+pub fn blocked(root: &std::path::Path, path: &str) -> Option<String> {
+    path.match_indices('/')
+        .map(|(at, _)| &path[..at])
+        .find(|leading| std::fs::metadata(root.join(leading)).is_ok_and(|found| !found.is_dir()))
+        .map(str::to_string)
+}
+
 /// Decide one path from the bytes already there.
 ///
 /// A file is the step's own only where its last line is the record and the
@@ -594,6 +623,33 @@ pub fn foreign(text: &str) -> Vec<(&'static str, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A path under a regular file is refused on every platform, and an absent
+    /// path under a directory, or under nothing, is absent.
+    #[test]
+    fn a_path_under_a_file_is_blocked_and_a_path_under_nothing_is_absent() {
+        let root = std::env::temp_dir().join(format!(
+            "headwater-cli-harness-blocked-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".claude")).expect("the root is made");
+        std::fs::write(root.join(".agents"), "a file where a directory goes\n").expect("writes");
+
+        let under_a_file = ".agents/skills/a/SKILL.md";
+        assert_eq!(blocked(&root, under_a_file).as_deref(), Some(".agents"));
+        let refused = read(&root, under_a_file).expect_err("a path under a file is refused");
+        assert!(
+            refused.contains(".agents/skills/"),
+            "the refusal names the path: {refused}"
+        );
+
+        for absent in [".claude/agents/x.md", ".github/x/y.md", "x.md"] {
+            assert_eq!(blocked(&root, absent), None, "{absent}");
+            assert_eq!(read(&root, absent), Ok(None), "{absent}");
+        }
+        std::fs::remove_dir_all(&root).expect("the root goes");
+    }
 
     #[test]
     fn no_member_of_the_set_holds_a_name_of_the_corpus_that_maintains_this_engine() {

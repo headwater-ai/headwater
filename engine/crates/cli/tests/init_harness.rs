@@ -423,10 +423,6 @@ fn a_second_run_writes_nothing_and_an_edited_copy_is_refused_and_kept() {
 /// A path the step cannot read for a reason other than its absence is
 /// refused, and never read as absent. `.agents` as a regular file makes every
 /// read under it fail as not a directory, and the step writes no file.
-#[cfg_attr(
-    windows,
-    ignore = "windows undiagnosed: a refused run wrote a file of the set, and the log names no cause"
-)]
 #[test]
 fn a_path_that_cannot_be_read_is_refused_and_not_read_as_absent() {
     let scratch = a_repository_bound_to_another_taxonomy("unreadable");

@@ -7004,11 +7004,7 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
     }
     let files = files();
     let total = files.len() + CONFIGS.len();
-    let read = |path: &str| match std::fs::read(root.join(path)) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("cannot read {path}: {error}")),
-    };
+    let read = |path: &str| headwater_cli::harness::read(root, path);
     let mut writes: Vec<Planned> = Vec::new();
     let mut foreign: Vec<(String, Option<String>)> = Vec::new();
     for file in &files {

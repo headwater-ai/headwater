@@ -3573,7 +3573,7 @@ fn clear_staging(staging: &Path) -> Result<(), String> {
         Ok(held) => held,
     };
     if held.is_dir() && staging.join(MARKER).is_file() {
-        return std::fs::remove_dir_all(staging)
+        return remove_marked(staging)
             .map_err(|error| format!("a publish cannot clear its own staging directory: {error}"));
     }
     if held.is_dir() {
@@ -3595,6 +3595,33 @@ fn clear_staging(staging: &Path) -> Result<(), String> {
          its own `{MARKER}` file, so this one stays. Move it aside, or publish into a different \
          output path"
     ))
+}
+
+/// Remove a staging directory that carries [`MARKER`], and remove the marker
+/// last.
+///
+/// `remove_dir_all` removes entries in the order the directory lists them, and
+/// NTFS lists `.headwater-publish-staging` before `assembly`. So a publish
+/// killed while it cleared an earlier staging directory left that directory
+/// with the artifact in it and no marker. Every later publish into the same
+/// `--out` refused it as somebody else's. The kill sweep in
+/// `tests/killed_publish.rs` found this on Windows. Here every state a kill can
+/// leave carries the marker until the directory is empty, and
+/// [`clear_staging`] removes an empty directory.
+fn remove_marked(staging: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(staging)? {
+        let entry = entry?;
+        if entry.file_name() == MARKER {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    std::fs::remove_file(staging.join(MARKER))?;
+    std::fs::remove_dir(staging)
 }
 
 /// Write the staged set at `at`, then the release record that describes it.
@@ -4872,6 +4899,55 @@ pub(crate) fn refusal_at(source: &str, message: &str) -> ResolveError {
 mod tests {
     use super::names_a_package;
     use super::{carries_a_mount, Delivery, Direct};
+
+    /// A clear of a marked staging directory that stops part-way leaves the
+    /// marker, so the next publish still knows the directory as its own.
+    ///
+    /// A kill cannot be asked for here, so an entry that cannot be removed
+    /// stops the clear where a kill would. Unix alone: a directory without
+    /// write permission stops a delete there and not on Windows. The kill
+    /// sweep in `tests/killed_publish.rs` holds the same property on Windows,
+    /// with a real kill.
+    #[cfg(unix)]
+    #[test]
+    fn a_clear_that_stops_part_way_leaves_the_marker_and_the_next_clear_finishes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let staging = std::env::temp_dir().join(format!(
+            "headwater-resolve-marked-{}~staging",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&staging);
+        // The order a publish writes them in: the marker first, then the
+        // artifact.
+        std::fs::create_dir_all(&staging).expect("the staging directory is made");
+        std::fs::write(staging.join(super::MARKER), super::MARKER_TEXT).expect("marked");
+        let held = staging.join(super::ASSEMBLY).join("held");
+        std::fs::create_dir_all(&held).expect("the artifact directory is made");
+        std::fs::write(held.join("member.yml"), "a: 1\n").expect("a member is written");
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o555))
+            .expect("the directory is made read-only");
+
+        let stopped = super::clear_staging(&staging);
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o755))
+            .expect("the directory is made writable again");
+        assert!(
+            stopped.is_err(),
+            "the clear stops at the entry it cannot remove"
+        );
+        assert!(
+            staging.join(super::MARKER).is_file(),
+            "a clear that stopped part-way took the marker, so the next publish refuses \
+             the directory as somebody else's"
+        );
+
+        assert_eq!(
+            super::clear_staging(&staging),
+            Ok(()),
+            "the next clear finishes"
+        );
+        assert!(!staging.exists(), "and the directory is gone");
+    }
 
     /// Which rename failures say the output path is a mount, and which say the
     /// publish is broken.

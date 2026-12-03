@@ -411,7 +411,10 @@ fn names_a_root(raw: &[u8]) -> bool {
 /// A member whose name leaves `dir`, and a symbolic link, are refused: a
 /// published artifact has neither. A name that opens at a root or a drive is
 /// refused too, by [`names_a_root`], because zip 9 strips that root and would
-/// write the member inside `dir`. Whatever was written before a refusal is
+/// write the member inside `dir`. A name that holds a `:` anywhere else is
+/// refused on every platform. On NTFS, `ab:c.bin` names the stream `c.bin` of
+/// the file `ab`, so the member would write no file of its name, and an
+/// artifact unpacks to the same files on every host or it is refused. Whatever was written before a refusal is
 /// removed by the caller's [`Fetched`] when it drops.
 fn unpack<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
@@ -460,6 +463,13 @@ fn unpack<R: std::io::Read + std::io::Seek>(
                 String::from_utf8_lossy(member.name_raw())
             )));
         };
+        if member.name_raw().contains(&b':') {
+            return Err(broken(&format!(
+                "the member {} holds a `:`, which on Windows names a stream of a file and \
+                 not a file",
+                String::from_utf8_lossy(member.name_raw())
+            )));
+        }
         let path = dir.join(name);
         if member.is_symlink() {
             return Err(broken(&format!(
@@ -921,10 +931,6 @@ mod tests {
         assert_eq!(bytes_under(fetched.path()), 0);
     }
 
-    #[cfg_attr(
-        windows,
-        ignore = "windows file-name: a member named `ab:c.bin` writes a stream of `ab` on NTFS, so the two plain members unpack to 0 bytes"
-    )]
     #[test]
     fn a_member_that_names_a_root_or_a_drive_is_refused_and_not_written_inside() {
         // zip 9 strips a leading root, so without the check these would unpack
@@ -945,9 +951,24 @@ mod tests {
             );
             assert_eq!(bytes_under(fetched.path()), 0, "{name}");
         }
-        // A colon after more than one byte, or after a byte that is not a
-        // letter, opens no drive, so these members unpack.
-        let (result, fetched) = unpacked(members(&[("ab:c.bin", 3), ("1:x.bin", 3)]), 1024);
+    }
+
+    /// A colon that opens no drive is refused too, on every platform. On NTFS
+    /// `ab:c.bin` writes the stream `c.bin` of a file `ab`, so the member
+    /// would unpack to no file of its name (#1601).
+    #[test]
+    fn a_member_whose_name_holds_a_colon_is_refused_and_not_written_as_a_stream() {
+        for name in ["ab:c.bin", "1:x.bin", "dir/ab:c.bin", "ab.bin:"] {
+            let (result, fetched) = unpacked(members(&[(name, 3)]), 1024);
+            let refused = result.unwrap_err();
+            assert!(matches!(refused, Error::Archive(_)), "{name}: {refused}");
+            let message = refused.to_string();
+            assert!(message.contains(name), "{name}: {message}");
+            assert!(message.contains("holds a `:`"), "{name}: {message}");
+            assert_eq!(bytes_under(fetched.path()), 0, "{name}");
+        }
+        // The same members with no colon unpack.
+        let (result, fetched) = unpacked(members(&[("abc.bin", 3), ("1x.bin", 3)]), 1024);
         result.unwrap();
         assert_eq!(bytes_under(fetched.path()), 6);
     }

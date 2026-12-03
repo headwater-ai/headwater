@@ -128,10 +128,6 @@ const SHELLS: [&str; 4] = ["bash", "zsh", "fish", "powershell"];
 /// with "no completion specification" for a name nothing registered — which is
 /// what it does on a tree without this verb, and what it did on `9c9244e`
 /// before this branch.
-#[cfg_attr(
-    windows,
-    ignore = "windows posix-shell: bash sources the script by a Windows path, and reads its backslashes as escapes"
-)]
 #[test]
 fn the_command_line_the_clause_states_loads_a_completion_into_a_bash() {
     let script = scratch().join("f");
@@ -140,11 +136,14 @@ fn the_command_line_the_clause_states_loads_a_completion_into_a_bash() {
     std::fs::write(&script, &written.out).expect("the script writes");
 
     let required = std::env::var_os("HEADWATER_SHELL_ORACLE").is_some();
-    let line = format!(
-        ". {} && complete -p headwater",
-        script.to_str().expect("a path")
-    );
-    let read = match Command::new("bash").args(["-c", &line]).output() {
+    // The script is named relative to the directory bash runs in. A Windows
+    // path holds a `\` in each separator, and bash reads each one as an escape.
+    let line = ". ./f && complete -p headwater";
+    let read = match Command::new("bash")
+        .args(["-c", line])
+        .current_dir(script.parent().expect("the script has a directory"))
+        .output()
+    {
         Ok(output) => output,
         Err(error) => {
             assert!(
