@@ -409,15 +409,16 @@
           <button class="copy" type="button" aria-label="Copy the install command" title="Copy" hidden><svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="icon-done" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
           <!-- The release download leads, because HW-DR-0077 makes no Rust
                toolchain mandatory. site/install.sh is the script this line
-               fetches. It downloads the release archive for Linux x86_64 or
-               macOS arm64, checks its published checksum, and unpacks the
-               binary into ~/.local/bin. It was run piped from this line's
-               shape against the v0.8.5 release on 2026-11-30 and installed
-               a binary that printed 0.8.5. Group 11 of
+               fetches. It downloads the release archive for Linux or macOS,
+               on x86_64 or ARM, checks its published checksum, and unpacks
+               the binary into ~/.local/bin. On Windows it installs nothing
+               and names the PowerShell lines of /install/. It was run with sh
+               against the v0.8.6 release on 2026-12-03 on Linux x86_64 and
+               installed a binary that printed 0.8.6. Group 11 of
                tools/repo/readme-fixtures.sh holds this panel to that one
                line and the script to the README's release. Every other route
                lives on /install/. -->
-          <div class="note">Linux x86_64 and macOS on Apple silicon. <a href="/install/" style="white-space: nowrap">Other installs →</a></div>
+          <div class="note">Linux and macOS, on x86_64 or ARM. <a href="/install/" style="white-space: nowrap">Windows and other installs →</a></div>
         </div>
       </div>
       <div class="cards">

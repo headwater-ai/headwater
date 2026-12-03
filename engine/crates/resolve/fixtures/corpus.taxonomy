@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.6.0
+version: 5.6.1
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -2568,6 +2568,11 @@ surface:
     - sudo
     - install
     - tee
+    - New-Item
+    - Invoke-WebRequest
+    - Get-FileHash
+    - Get-Content
+    - Expand-Archive
   companions:
     - "headwater probe"
     - "headwater neighbors"
