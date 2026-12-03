@@ -67,7 +67,7 @@ use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::{
     adoption, agent_budget, attribute_diverged, basis, body_changed, citation, command, coverage,
-    dependency, endpoint, generated_unclaimed, harvest, import_pin, initial_dependency, lock_stale,
+    dependency, endpoint, generated_unclaimed, harvest, harvest_live, import_pin, initial_dependency, lock_stale,
     outside_root, pin, reciprocity, register, scope_unmatched, surface, suspect, target,
     verification, Cache, Context, Date, Declared, Observation, Observations, Outcome, Register,
     Run, Shape, RULES,
@@ -159,6 +159,24 @@ const UNCOVERED: &[(&str, &str)] = &[
         "the runner reaches it from the pinned exports the caller read, outside any instance, \
          so no cache entry holds its verdict; its cases are unit tests in src/harvest.rs and the \
          CLI cases in cli/tests/harvest.rs",
+    ),
+    (
+        harvest_live::UNREAD,
+        "the runner reaches it from the live harvests entries the caller read, outside any \
+         instance, so no cache entry holds its verdict; its cases are unit tests in \
+         src/harvest_live.rs and the CLI cases in cli/tests/harvest_live.rs",
+    ),
+    (
+        harvest_live::CYCLE,
+        "the runner reaches it from the live harvests entries the caller read, outside any \
+         instance, so no cache entry holds its verdict; its cases are unit tests in \
+         src/harvest_live.rs and the CLI cases in cli/tests/harvest_live.rs",
+    ),
+    (
+        harvest_live::OUTSIDE,
+        "the runner reaches it from the export the caller derives from the sibling corpus on \
+         each run, outside any instance, so no cache entry holds its verdict; its cases are \
+         unit tests in src/harvest_live.rs and the CLI cases in cli/tests/harvest_live.rs",
     ),
     (
         import_pin::RULE,
