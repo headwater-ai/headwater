@@ -143,6 +143,10 @@ struct RevisionCell {
     value: std::sync::OnceLock<Option<String>>,
     /// The tree and the entries to digest, where the value is not known yet.
     tree: Option<(PathBuf, Vec<String>)>,
+    /// The region of the one entry in `tree` that the value covers, where the
+    /// anchor named one ([HW-DR-0126](../../../../docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md)).
+    /// The value is then [`region_revision`] and not [`tree_revision`].
+    region: Option<String>,
     /// The file digests of the resolver that made this value, shared with
     /// every other value it made. See [`FileDigests`].
     digested: FileDigests,
@@ -192,6 +196,7 @@ impl Revision {
         Self(std::sync::Arc::new(RevisionCell {
             value: cell,
             tree: None,
+            region: None,
             digested: FileDigests::default(),
         }))
     }
@@ -208,7 +213,20 @@ impl Revision {
         Self(std::sync::Arc::new(RevisionCell {
             value: std::sync::OnceLock::new(),
             tree: Some((base.to_path_buf(), matched.to_vec())),
+            region: None,
             digested: digested.clone(),
+        }))
+    }
+
+    /// The [`region_revision`] of region `name` of the file `path` under
+    /// `base`, computed when it is first read, as [`Self::of_tree`] is. The
+    /// entry is `path`, so every reader of the entries reads the file.
+    pub fn of_region(base: &Path, path: &str, name: &str) -> Self {
+        Self(std::sync::Arc::new(RevisionCell {
+            value: std::sync::OnceLock::new(),
+            tree: Some((base.to_path_buf(), vec![path.to_string()])),
+            region: Some(name.to_string()),
+            digested: FileDigests::default(),
         }))
     }
 
@@ -283,12 +301,18 @@ impl Revision {
     }
 
     fn value(&self) -> &Option<String> {
-        self.0.value.get_or_init(|| match &self.0.tree {
-            Some((base, matched)) => {
-                tree_revision_in(base, matched, |path| self.0.digested.of(base, path))
-            }
-            None => None,
-        })
+        self.0
+            .value
+            .get_or_init(|| match (&self.0.tree, &self.0.region) {
+                (Some((base, matched)), Some(name)) => match matched.as_slice() {
+                    [path] => region_revision(base, path, name),
+                    _ => None,
+                },
+                (Some((base, matched)), None) => {
+                    tree_revision_in(base, matched, |path| self.0.digested.of(base, path))
+                }
+                (None, _) => None,
+            })
     }
 }
 
@@ -493,6 +517,54 @@ impl SourceTree {
             digested: FileDigests::default(),
         }
     }
+
+    /// Bind region `name` of the literal path `path`, which
+    /// [`normalize`] already wrote
+    /// ([HW-DR-0126](../../../../docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md)).
+    ///
+    /// The identity is `<path>#<name>`, so a region is a node apart from the
+    /// file and from every other region of it. The one matched entry is the
+    /// file, so a query about the path reaches the edge. The file is read
+    /// here, because whether the region is there and well formed is the
+    /// question of whether the anchor resolves. The digest is still read on
+    /// first use, as every revision of this resolver is.
+    fn resolve_region(&self, path: &str, name: &str) -> Binding {
+        if !Pattern::new(path).is_literal() {
+            return Binding::Unresolved(format!(
+                "`{path}#{name}` names region `{name}` on a pattern, and a region goes on a \
+                 literal path only"
+            ));
+        }
+        let at = self.base.join(path);
+        let Ok(kind) = std::fs::metadata(&at) else {
+            return Binding::Unresolved(format!("no `{path}` in the source tree"));
+        };
+        if !kind.is_file() {
+            return Binding::Unresolved(format!(
+                "`{path}` is not a regular file, and only a regular file holds region `{name}`"
+            ));
+        }
+        let bytes = match std::fs::read(&at) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return Binding::Unresolved(format!("`{path}` did not read: {error}"));
+            }
+        };
+        if let Err(why) = region_of(&bytes, path, name) {
+            return Binding::Unresolved(why);
+        }
+        let excluded_by = self
+            .exclusions
+            .iter()
+            .find(|exclusion| exclusion.pattern.matches(path))
+            .map(|exclusion| exclusion.pattern.source().to_string());
+        Binding::Resolved {
+            normalized: region_identity(path, name),
+            matched: vec![path.to_string()],
+            excluded_by,
+            revision: Revision::of_region(&self.base, path, name),
+        }
+    }
 }
 
 impl Resolver for SourceTree {
@@ -520,6 +592,9 @@ impl Resolver for SourceTree {
             Ok(normalized) => normalized,
             Err(why) => return Binding::Unresolved(why),
         };
+        if let (path, Some(name)) = split_region(&normalized) {
+            return self.resolve_region(path, name);
+        }
 
         let pattern = Pattern::new(&normalized);
         if pattern.is_literal() {
@@ -741,6 +816,211 @@ fn tree_revision_in(
     Some(manifest_digest(
         pairs.iter().map(|(path, digest)| (*path, digest.as_str())),
     ))
+}
+
+/// A `source-tree` target split into its path and the region it names, if
+/// it names one
+/// ([HW-DR-0126](../../../../docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md)).
+///
+/// The grammar is stated here and nowhere else. A target whose text ends in
+/// `#` and a region name names that region of the path before the `#`. A name
+/// opens with an ASCII letter or digit and holds only ASCII letters, digits,
+/// `_`, `.` and `-`, so it holds no `/`, and a `#` inside a directory name is
+/// never read as a region. Any other `#` is a literal character of the path,
+/// as it was before regions existed.
+///
+/// The resolver splits the [`normalize`]d text, and the graph splits the same
+/// normalized identity, so the two cannot read one target two ways. The name
+/// passes through [`normalize`] unchanged, because it holds no `/` and no
+/// `\`. [`normalize`] itself does not split, because
+/// `anchors.<kind>.scope` patterns read it and a region has no meaning there.
+pub fn split_region(target: &str) -> (&str, Option<&str>) {
+    match target.rsplit_once('#') {
+        Some((path, name)) if !path.is_empty() && is_region_name(name) => (path, Some(name)),
+        _ => (target, None),
+    }
+}
+
+/// The identity of region `name` of `path`: the path, `#` and the name. It is
+/// also the path of the one line of the region's manifest.
+pub fn region_identity(path: &str, name: &str) -> String {
+    format!("{path}#{name}")
+}
+
+/// Whether `name` is a region name. See [`split_region`].
+fn is_region_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric())
+        && bytes.all(is_name_byte)
+}
+
+fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
+}
+
+/// The token that opens a region, and the token that closes one.
+const OPEN: &[u8] = b"headwater:region";
+const CLOSE: &[u8] = b"headwater:endregion";
+
+/// One marker the reader found: the index of its line, whether it opens or
+/// closes, and the region name.
+struct Marker<'a> {
+    line: usize,
+    opens: bool,
+    name: &'a [u8],
+}
+
+/// Every region marker of `bytes`, in line order.
+///
+/// The reader is language-neutral. It splits the bytes on `\n` and loads no
+/// comment syntax, so a marker is found in any file of any language, and a
+/// file that is not UTF-8 is read as well. A marker is the token
+/// `headwater:region` or `headwater:endregion`, then at least one space or
+/// tab, then a region name, read to its last name byte. The token starts the
+/// line, or follows a byte that is not an ASCII letter, a digit or `_`, so a
+/// longer identifier that ends in the token is not a marker.
+fn markers(bytes: &[u8]) -> Vec<Marker<'_>> {
+    let mut found = Vec::new();
+    for (line, text) in bytes.split(|byte| *byte == b'\n').enumerate() {
+        let mut from = 0;
+        while let Some(at) = find(&text[from..], b"headwater:") {
+            let start = from + at;
+            from = start + 1;
+            let rest = &text[start..];
+            let (opens, token) = if rest.starts_with(OPEN) {
+                (true, OPEN)
+            } else if rest.starts_with(CLOSE) {
+                (false, CLOSE)
+            } else {
+                continue;
+            };
+            if start > 0 && (text[start - 1].is_ascii_alphanumeric() || text[start - 1] == b'_') {
+                continue;
+            }
+            let after = &rest[token.len()..];
+            let gap = after
+                .iter()
+                .take_while(|byte| matches!(byte, b' ' | b'\t'))
+                .count();
+            if gap == 0 {
+                continue;
+            }
+            let tail = &after[gap..];
+            if !tail.first().is_some_and(u8::is_ascii_alphanumeric) {
+                continue;
+            }
+            let length = tail.iter().take_while(|byte| is_name_byte(**byte)).count();
+            found.push(Marker {
+                line,
+                opens,
+                name: &tail[..length],
+            });
+        }
+    }
+    found
+}
+
+/// Where `needle` first occurs in `haystack`.
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+/// The bytes of region `name` of a file whose bytes are `bytes` and whose
+/// path is `path`, or why the file holds no such region. `path` is only for
+/// the message.
+///
+/// The region is the bytes after the newline of the line that opens it, up
+/// to the start of the line that closes it. So neither marker line is part of
+/// it, and an edit to the comment syntax of a marker line moves no digest.
+/// Regions of different names may nest or overlap. One name opens once and
+/// closes once, after it opens, or the file holds no region of that name.
+pub fn region_of<'a>(bytes: &'a [u8], path: &str, name: &str) -> Result<&'a [u8], String> {
+    let found = markers(bytes);
+    let lines = |opens: bool| -> Vec<usize> {
+        found
+            .iter()
+            .filter(|marker| marker.opens == opens && marker.name == name.as_bytes())
+            .map(|marker| marker.line)
+            .collect()
+    };
+    let (opens, closes) = (lines(true), lines(false));
+    let (open, close) = match (opens.as_slice(), closes.as_slice()) {
+        ([], []) => {
+            return Err(format!(
+                "`{path}` holds no region `{name}`: no line opens it with `headwater:region {name}`"
+            ))
+        }
+        ([_, _, ..], _) => return Err(format!("region `{name}` of `{path}` opens twice")),
+        (_, [_, _, ..]) => return Err(format!("region `{name}` of `{path}` closes twice")),
+        ([_], []) => {
+            return Err(format!(
+                "region `{name}` of `{path}` opens and never closes: no line holds \
+                 `headwater:endregion {name}`"
+            ))
+        }
+        ([], [_]) => {
+            return Err(format!(
+                "region `{name}` of `{path}` closes, and no line opens it with \
+                 `headwater:region {name}`"
+            ))
+        }
+        ([open], [close]) => (*open, *close),
+    };
+    if close <= open {
+        return Err(format!(
+            "region `{name}` of `{path}` closes before it opens"
+        ));
+    }
+    let start_of = |line: usize| -> usize {
+        bytes
+            .split(|byte| *byte == b'\n')
+            .take(line)
+            .map(|text| text.len() + 1)
+            .sum()
+    };
+    Ok(&bytes[start_of(open + 1)..start_of(close)])
+}
+
+/// The name of every region that `bytes` holds well formed, in name order
+/// and once each: what [`region_of`] would read without an error.
+pub fn region_names(bytes: &[u8]) -> Vec<String> {
+    let mut names: Vec<String> = markers(bytes)
+        .into_iter()
+        .filter(|marker| marker.opens)
+        .filter_map(|marker| std::str::from_utf8(marker.name).ok().map(str::to_string))
+        .collect();
+    names.sort();
+    names.dedup();
+    names.retain(|name| region_of(bytes, "", name).is_ok());
+    names
+}
+
+/// The digest of a region whose bytes have the digest `digest`: the
+/// [`manifest_digest`] of the one line whose path is [`region_identity`].
+///
+/// [`region_revision`] reads the region from the tree and ends here, and so
+/// does a run that rebuilds the value an edge had before a change from the
+/// prior bytes, so the two are one function of their inputs.
+pub fn region_manifest(path: &str, name: &str, digest: &str) -> String {
+    manifest_digest([(region_identity(path, name).as_str(), digest)])
+}
+
+/// What region `name` of the file `path` under `base` holds now:
+/// [`region_manifest`] over the digest of the region's bytes. `None` where the
+/// path is not a regular file, does not read, or no longer holds the region
+/// well formed.
+pub fn region_revision(base: &Path, path: &str, name: &str) -> Option<String> {
+    let at = base.join(path);
+    if !std::fs::metadata(&at).ok()?.is_file() {
+        return None;
+    }
+    let bytes = std::fs::read(&at).ok()?;
+    let region = region_of(&bytes, path, name).ok()?;
+    Some(region_manifest(path, name, &headwater_hash::digest(region)))
 }
 
 /// The `comment-scan` resolver: a path binds only where a comment inside it
@@ -1323,6 +1603,7 @@ mod tests {
         // serve the answer the tree gave before the file arrived.
         let member = |matched: &[String]| crate::edges::PatternMember {
             pattern: ".claude/hooks/**".to_string(),
+            region: None,
             matched: matched.to_vec(),
             revision: None.into(),
         };
@@ -2129,6 +2410,170 @@ mod tests {
             tree_revision_given(&dir, &matched, &|path| (path == "a.sh")
                 .then(|| before.clone())),
             Some(read)
+        );
+    }
+
+    /// The grammar of a region target (HW-DR-0126): `#` and a name at the
+    /// end of the text, and any other `#` a literal character of the path.
+    #[test]
+    fn a_target_names_a_region_only_with_a_name_after_its_last_hash() {
+        assert_eq!(split_region("tools/f.sh#a"), ("tools/f.sh", Some("a")));
+        assert_eq!(
+            split_region("tools/f.sh#setup.v2-b_c"),
+            ("tools/f.sh", Some("setup.v2-b_c"))
+        );
+        assert_eq!(split_region("tools/f.sh"), ("tools/f.sh", None));
+        // A `#` in a directory name is never a region: a name holds no `/`.
+        assert_eq!(split_region("a#b/f.sh"), ("a#b/f.sh", None));
+        // An empty name, a name that opens with `_` or `-`, or a name with a
+        // space, names no region.
+        assert_eq!(split_region("tools/f.sh#"), ("tools/f.sh#", None));
+        assert_eq!(split_region("tools/f.sh#_a"), ("tools/f.sh#_a", None));
+        assert_eq!(split_region("tools/f.sh#-a"), ("tools/f.sh#-a", None));
+        assert_eq!(split_region("tools/f.sh#a b"), ("tools/f.sh#a b", None));
+        // A region with no path is not one.
+        assert_eq!(split_region("#a"), ("#a", None));
+    }
+
+    /// The region is the lines between its two marker lines, and neither
+    /// marker line is part of it. Two names may nest or overlap.
+    #[test]
+    fn a_region_is_the_lines_between_its_markers_and_names_nest() {
+        let bytes = b"top\n// headwater:region outer\nx\n# headwater:region inner\ny\n\
+                      -- headwater:endregion outer\nz\n/* headwater:endregion inner */\nend\n";
+        assert_eq!(
+            region_of(bytes, "f", "outer"),
+            Ok(&b"x\n# headwater:region inner\ny\n"[..])
+        );
+        assert_eq!(
+            region_of(bytes, "f", "inner"),
+            Ok(&b"y\n-- headwater:endregion outer\nz\n"[..])
+        );
+        assert_eq!(region_names(bytes), vec!["inner", "outer"]);
+        // Two adjacent marker lines hold an empty region.
+        assert_eq!(
+            region_of(b"headwater:region e\nheadwater:endregion e\n", "f", "e"),
+            Ok(&b""[..])
+        );
+    }
+
+    /// The token inside a longer identifier is not a marker, a name is read
+    /// to its last name byte, and a token with no white space after it is
+    /// not a marker either.
+    #[test]
+    fn a_marker_is_the_token_alone_then_white_space_then_the_whole_name() {
+        let longer = b"myheadwater:region a\nx\nheadwater:endregion a\n";
+        assert!(region_of(longer, "f", "a")
+            .unwrap_err()
+            .contains("closes, and no line opens it"));
+        let prefix = b"headwater:region ab\nx\nheadwater:endregion ab\n";
+        assert!(region_of(prefix, "f", "a")
+            .unwrap_err()
+            .contains("holds no region `a`"));
+        assert_eq!(region_of(prefix, "f", "ab"), Ok(&b"x\n"[..]));
+        // An underscore before the token makes it part of a longer
+        // identifier too, so the real region still binds alone, and a file
+        // with only the underscored marker holds no region.
+        let underscored = b"x_headwater:region a\nheadwater:region a\ny\nheadwater:endregion a\n";
+        assert_eq!(region_of(underscored, "f", "a"), Ok(&b"y\n"[..]));
+        let underscored_only = b"x_headwater:region a\ny\n";
+        assert!(region_of(underscored_only, "f", "a")
+            .unwrap_err()
+            .contains("holds no region `a`"));
+        let glued = b"headwater:regiona\nx\nheadwater:endregion a\n";
+        assert!(region_of(glued, "f", "a").is_err());
+        // A tab is white space, and a marker may follow other text.
+        let tabbed = b"x = 1 # headwater:region\ta\ny\n# headwater:endregion a -->\n";
+        assert_eq!(region_of(tabbed, "f", "a"), Ok(&b"y\n"[..]));
+    }
+
+    /// CRLF line endings: the region holds its lines with their `\r\n`, and a
+    /// marker line's `\r` is not part of the name.
+    #[test]
+    fn a_crlf_file_holds_its_region_with_its_line_endings() {
+        let bytes = b"top\r\n# headwater:region a\r\nx\r\n# headwater:endregion a\r\n";
+        assert_eq!(region_of(bytes, "f", "a"), Ok(&b"x\r\n"[..]));
+    }
+
+    /// The reader reads bytes, so a file that is not UTF-8 holds a region.
+    #[test]
+    fn a_file_that_is_not_utf8_holds_a_region() {
+        let bytes = b"\xff\xfe\n# headwater:region a\n\x80\x81\n# headwater:endregion a\n";
+        assert_eq!(region_of(bytes, "f", "a"), Ok(&b"\x80\x81\n"[..]));
+    }
+
+    /// Each refusal names the region and the path.
+    #[test]
+    fn a_region_that_is_not_well_formed_is_refused_by_name() {
+        let refused = |bytes: &[u8]| region_of(bytes, "f.sh", "a").unwrap_err();
+        assert!(refused(b"headwater:region a\nx\n").contains("opens and never closes"));
+        assert!(
+            refused(b"headwater:region a\nheadwater:region a\nheadwater:endregion a\n")
+                .contains("region `a` of `f.sh` opens twice")
+        );
+        assert!(
+            refused(b"headwater:region a\nheadwater:endregion a\nheadwater:endregion a\n")
+                .contains("region `a` of `f.sh` closes twice")
+        );
+        assert!(refused(b"headwater:endregion a\nheadwater:region a\n")
+            .contains("region `a` of `f.sh` closes before it opens"));
+        assert!(refused(b"headwater:region a headwater:endregion a\n")
+            .contains("closes before it opens"));
+        assert!(refused(b"nothing\n").contains("`f.sh` holds no region `a`"));
+        assert!(region_names(b"headwater:region a\nx\n").is_empty());
+    }
+
+    /// A region binding: the identity holds the region, the one matched entry
+    /// is the file, and the revision is the region manifest, which an edit
+    /// outside the region does not move and an edit inside it does.
+    #[test]
+    fn a_region_target_binds_the_file_and_digests_the_region() {
+        let dir = scratch("region");
+        std::fs::write(
+            dir.join("f.sh"),
+            "a\n# headwater:region r\nin\n# headwater:endregion r\nb\n",
+        )
+        .expect("a file");
+        let digest = |dir: &Path| {
+            let resolver = SourceTree::over(&Corpus::new(dir.to_path_buf(), ""));
+            match resolver.resolve("./f.sh#r") {
+                Binding::Resolved {
+                    normalized,
+                    matched,
+                    revision,
+                    ..
+                } => {
+                    assert_eq!(normalized, "f.sh#r");
+                    assert_eq!(matched, vec!["f.sh".to_string()]);
+                    revision.get().map(str::to_string)
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        let before = digest(&dir);
+        assert_eq!(
+            before.as_deref(),
+            Some(region_manifest("f.sh", "r", &headwater_hash::digest(b"in\n")).as_str())
+        );
+        std::fs::write(
+            dir.join("f.sh"),
+            "changed\n#  headwater:region r\nin\n# headwater:endregion r\nb\n",
+        )
+        .expect("a file");
+        assert_eq!(digest(&dir), before);
+        std::fs::write(
+            dir.join("f.sh"),
+            "a\n# headwater:region r\nout\n# headwater:endregion r\nb\n",
+        )
+        .expect("a file");
+        assert_ne!(digest(&dir), before);
+        let resolver = SourceTree::over(&Corpus::new(dir.to_path_buf(), ""));
+        let Binding::Unresolved(why) = resolver.resolve("*.sh#r") else {
+            panic!("a region on a pattern is refused");
+        };
+        assert!(
+            why.contains("a region goes on a literal path only"),
+            "{why}"
         );
     }
 }
