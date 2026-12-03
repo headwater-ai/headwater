@@ -11,6 +11,7 @@ provenance:
 relations:
   governs:
     - tools/measure/sibling-corpus.sh
+    - tools/measure/sibling-corpus-fixtures.sh
   constrains:
     - HW-DR-0009
     - HW-DR-0125
@@ -73,26 +74,29 @@ The ten rulings do not settle four points, and each later change needs all four.
 
 ### The measurement
 
-`sh tools/measure/sibling-corpus.sh` measured the two new costs on 2026-12-03. The corpus is this repository on the branch of this record, which is `main` at `63a5fed4b` and this change. It holds 1,077 files under the corpus root and 755 typed documents. The engine is the `dev-release` build of version 0.8.5 from the same tree, on an 18-core host. Each figure is user and system CPU time, the median of 10 warm samples, and each sample is the mean of 10 runs. Two runs on that day agree within 9% on every figure of the engine. The live read does not exist yet, so the two new costs are proxies.
+`sh tools/measure/sibling-corpus.sh` measured the two new costs on 2026-12-03. The corpus is this repository on the branch of this record, which is `main` at `7a27564a9` and this change. It holds 1,077 files under the corpus root and 755 typed documents. Its Markdown under `docs/` is 72.1 MB. The engine is the `dev-release` build of version 0.8.6 from the same tree, on an 18-core host. Each figure is user and system CPU time, the median of 10 warm samples, and each sample is the mean of 10 runs. Three runs on that day, at host loads from 4 to 25, agree within 14% on every figure of the engine. The table states the run at the lowest load. The live read does not exist yet, so the two new costs are proxies.
 
 | What | CPU time | The row of [the performance targets](../spec/engine-architecture.md#performance-targets) |
 |---|---|---|
-| `headwater route`, with no sibling | 624 ms | route query, < 100 ms |
-| `headwater check --strict`, warm, with no sibling | 782 ms | warm check, < 1 s, and commit hook, < 200 ms |
-| `headwater explain --json --paths-at-most 20`, with no sibling | 637 ms | edit hook, < 200 ms |
-| `headwater export --format json` over this repository, as the proxy for one sibling of this size (1,191 nodes, 1,708 edges, 1,730,739 bytes) | 657 ms | added to each verb that derives |
-| the same verb over one profile of a fixture corpus of 2 nodes, as the floor | 2 ms | |
-| `git ls-files` for `.headwater/taxonomy.lock`, this repository (4,017 tracked files, 4 locks) | 8 ms | added to each verb that compares schemes |
-| the same over a scratch tree of 50,000 files, half of them ignored | 12 ms | |
-| `find` with no prune over the same scratch tree | 30 ms | |
+| `headwater route`, with no sibling | 595 ms | route query, < 100 ms |
+| `headwater check --strict`, warm, with no sibling | 734 ms | warm check, < 1 s, and commit hook, < 200 ms |
+| `headwater explain --json --paths-at-most 20`, with no sibling | 575 ms | edit hook, < 200 ms |
+| `headwater export --format json` over this repository, as the proxy for one sibling of this size (1,192 nodes, 1,712 edges, 1,733,052 bytes) | 577 ms | added to each verb that derives |
+| the same verb over one profile of a fixture corpus of 2 nodes, as the floor | 1 ms | |
+| `git ls-files` for `.headwater/taxonomy.lock`, this repository (4,020 tracked files, 4 locks) | 6 ms | added to each verb that compares schemes |
+| the same over a scratch tree of 50,000 files, half of them ignored | 8 ms | |
+| `find` with no prune over the same scratch tree | 26 ms | |
+| `find` over one cargo target directory of 38,009 files | 20 ms | |
 
-**The search for corpora fits every row.** It costs 12 ms at 50,000 files where it honors what git ignores, and 30 ms where it walks the ignored half too. Both are proxies: an external process does the search, and the engine does it inside one process. The scratch tree holds a third lock under its ignored directory, and only the walk finds it. No ruling says whether the search honors what git ignores. The change that builds the search states that, and the skip list covers a fixture that git tracks in both cases.
+**The search for corpora fits every row.** It costs 8 ms at 50,000 files where it honors what git ignores, and 26 ms where it walks the ignored half too. Both are proxies: an external process does the search, and the engine does it inside one process. The scratch tree holds a third lock under its ignored directory, and only the walk finds it. No ruling says whether the search honors what git ignores. The change that builds the search states that, and the skip list covers a fixture that git tracks in both cases.
 
-**The derivation does not fit, and the base figures are already past their rows.** The export proxy costs about as much as a whole run of `route` or of `explain`. Each of the three is a walk and a resolve of the corpus. It is an upper bound: it also starts a process and writes the artifact. With no sibling, `route` is at about six times its budget. The edit hook is at about three times its budget, and the commit hook is at about four. The performance targets still state 60 ms for `route` at 444 documents and 193 ms for a warm check at 501. This record states the base figures that it measured, and it does not correct those rows or find the cause.
+**The derivation does not fit, and the base figures are already past their rows.** The export proxy costs about as much as a whole run of `route` or of `explain`. Each of the three is a walk and a resolve of the corpus. It is an upper bound: it also starts a process and writes the artifact. At this size the proxy is 8 ms for each MB of Markdown. With no sibling, `route` is at about six times its budget. The edit hook is at about three times its budget, and the commit hook is at about 3.7 times. The performance targets still state 60 ms for `route` at 444 documents and 193 ms for a warm check at 501. This record states the base figures that it measured, and it does not correct those rows or find the cause.
 
-**So the engine derives on demand, and stores nothing.** A route query derives nothing, so a live entry leaves the route row where it is. A check binds anchors, so it derives each sibling that an entry names. At the size of this corpus, one sibling takes a warm check from 782 ms to about 1,440 ms, past the 1 s row. `headwater explain` loads through the same session as a check. So the edit hook pays the derivation only where its reader asks for a binding into a sibling.
+**A second reading says that the cost follows the bytes of a load, and not the document count.** A diagnosis of `route` on `main` at `7a27564a9` ran on the same day, and this record relays it and did not measure it. It measured 576 ms for `route` and 589 ms for the export, which agrees with the table. It found that the hash of each file, the digest of each body and the scan of each body take most of a load. `route` reads none of the three. With a load that reads front matter alone, it measured 105 ms for `route` and 113 ms for the export. So a repair can lower the base figures, and the proxy falls with them. A host and one sibling of this size are then still past 100 ms together. The rule below does not depend on that repair.
 
-**A stored export is the remedy that this record does not take, and it names the condition that reopens it.** The condition is a reading at a real tier where a warm check is past its row and the derivation is the larger part. Its key is then the lock digest and the tree digest of the sibling, which is the pair that [HW-DR-0123](0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) names a walk by. The documents of the sibling join the read set, so that a gate sees them move. A tree digest is a walk of its own, so a store does not remove the walk. That is why this record does not take it on a proxy.
+**So the engine derives on demand, and stores nothing.** A route query derives nothing, so a live entry leaves the route row where it is. A check binds anchors, so it derives each sibling that an entry names. At the size of this corpus, one sibling takes a warm check from 734 ms to about 1,310 ms, past the 1 s row. `headwater explain` loads through the same session as a check. So the edit hook pays the derivation only where its reader asks for a binding into a sibling.
+
+**A stored export is the remedy that this record does not take, and it names the condition that reopens it.** The condition is a reading at a real tier where a warm check is past its row and the derivation is the larger part. Its key is then the lock digest and the tree digest of the sibling, which is the pair that [HW-DR-0123](0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) names a walk by. The documents of the sibling join the read set, so that a gate sees them move. A tree digest is a walk of its own, so a store does not remove the walk. The diagnosis above names a cheaper key, which is a signature of the file metadata of the sibling. That is why this record does not take it on a proxy.
 
 ## Consequences
 
