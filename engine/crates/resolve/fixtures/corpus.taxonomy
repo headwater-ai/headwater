@@ -2568,6 +2568,11 @@ surface:
     - sudo
     - install
     - tee
+    - New-Item
+    - Invoke-WebRequest
+    - Get-FileHash
+    - Get-Content
+    - Expand-Archive
   companions:
     - "headwater probe"
     - "headwater neighbors"
