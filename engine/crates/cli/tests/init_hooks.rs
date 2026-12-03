@@ -367,12 +367,19 @@ fn the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_
 
     let review = hook(root, "review", &stop_payload(root, "s1", false));
     let stderr = text(&review.stderr);
-    assert_eq!(
-        review.status.code(),
-        Some(2),
-        "the review hook blocks the turn:\n{stderr}\n{}",
-        text(&review.stdout)
-    );
+    if review.status.code() != Some(2) {
+        // What the hook read: the session's list of touched paths and the
+        // report it filters, so a failure on one host names its own cause.
+        let touched = std::fs::read_to_string(root.join(".git/headwater-session/s1/touched"));
+        let report = headwater(root, &["check", "--strict", "--no-color"]);
+        panic!(
+            "the review hook blocks the turn: exit {:?}\n{stderr}\n{}\ntouched: {touched:?}\ncheck exit {:?}:\n{}",
+            review.status.code(),
+            text(&review.stdout),
+            report.status.code(),
+            text(&report.stdout)
+        );
+    }
     assert!(
         stderr.contains("docs/answers/bad.md") && stderr.contains("facet.required.missing"),
         "the review hook prints the error on the file the session wrote:\n{stderr}"
