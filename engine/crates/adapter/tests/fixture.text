@@ -297,6 +297,12 @@ checks
       taxonomy scope, the resolved taxonomy, and no document
     relation.citation.undeclared
       taxonomy scope, the resolved taxonomy, and no document
+    harvest.live.unread
+      taxonomy scope, the resolved taxonomy, and no document
+    harvest.live.cycle
+      taxonomy scope, the resolved taxonomy, and no document
+    harvest.live.outside_export
+      taxonomy scope, the resolved taxonomy, and no document
   register
     29 obligations: 23 verified, 2 gap, 1 unverifiable, 3 with no disposition
        10 high, 9 verified
@@ -378,6 +384,9 @@ checks
     projection.budget.exceeded reaches no obligation, so it names none
     relation.scope.unmatched reaches no obligation, so it names none
     relation.citation.undeclared reaches no obligation, so it names none
+    harvest.live.unread reaches no obligation, so it names none
+    harvest.live.cycle reaches no obligation, so it names none
+    harvest.live.outside_export reaches no obligation, so it names none
   pattern set voice.forbidden_construction future_intent: 1 of 14 patterns
     produced a finding
   pattern set voice.forbidden_construction change_narration: 2 of 23 patterns
@@ -816,7 +825,7 @@ read set
   version shelf.placement_is_primary 2
   version shelf.bound_facet.disagrees 1
   version relation.key.outside_block 1
-  version relation.target.unresolved 3
+  version relation.target.unresolved 4
   version relation.target.is_source 3
   version relation.target.suspect 13
   version relation.source.body_changed 1
@@ -873,6 +882,9 @@ read set
   version projection.budget.exceeded 1
   version relation.scope.unmatched 1
   version relation.citation.undeclared 1
+  version harvest.live.unread 1
+  version harvest.live.cycle 1
+  version harvest.live.outside_export 1
   input .headwater/ids sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
   input check/evaluations/alpha.md sha256:e651a58ed6489f388954343391d6321a708a2b7492bb4dc1386699a8bf65cc7b
   input check/evaluations/beta.md sha256:37e03d2c518cced7604d74dd38c1949cbc72186db9b4a4bd5bb8f3fe9503d31d
