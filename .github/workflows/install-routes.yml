@@ -3,9 +3,11 @@
 # Every install route of `README.md`, run as a reader runs it, every day
 # (#1490).
 #
-# `## Obtaining a named version` documents six routes: the static Linux
-# archive, the macOS archive, the APT block, the Debian package installed from
-# its file on Debian 11, `cargo install`, and a build from source at the tag.
+# `## Obtaining a named version` documents nine routes: the static Linux
+# archive, the same archive for ARM Linux, the macOS archives for Apple silicon
+# and for Intel, the Windows zip installed with PowerShell, the APT block, the
+# Debian package installed from its file on Debian 11, `cargo install`, and a
+# build from source at the tag.
 # Each job below runs one of them on a clean GitHub-hosted image, and each ends
 # in `headwater --version` and fails when the version printed is not the one
 # the route installs. A route breaks with no change here: a release asset
@@ -92,6 +94,122 @@ jobs:
               echo "::error::the block downloads $tag and the binary prints '$printed'" && exit 1
           fi
           echo "the macOS block installs $printed on $(sw_vers -productVersion) $(uname -m)"
+
+  archive-linux-arm:
+    name: The ARM Linux archive block installs headwater into an empty home
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Print the block the page shows, with the substitution it states
+        run: sh tools/repo/readme-install-block.sh README.md archive-linux-arm > route.sh
+      - name: Run the block, then the binary it installed
+        run: |
+          cat route.sh
+          release=$(sh tools/repo/readme-install-block.sh README.md release)
+          route="$PWD/route.sh"
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          cd "$RUNNER_TEMP"
+          sh -e "$route"
+          tag=${release##*/}
+          printed=$("$HOME/.local/bin/headwater" --version | awk '{print $NF}')
+          if [ "$printed" != "${tag#v}" ]; then
+              echo "::error::the block downloads $tag and the binary prints '$printed'" && exit 1
+          fi
+          echo "the ARM Linux block installs $printed on $(grep PRETTY_NAME /etc/os-release) $(uname -m)"
+
+  archive-macos-intel:
+    name: The Intel macOS archive block installs headwater into an empty home
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Print the block the page shows, with the substitution it states
+        run: sh tools/repo/readme-install-block.sh README.md archive-macos-intel > route.sh
+      - name: Run the block, then the binary it installed with only the system on its path
+        run: |
+          cat route.sh
+          release=$(sh tools/repo/readme-install-block.sh README.md release)
+          route="$PWD/route.sh"
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          cd "$RUNNER_TEMP"
+          sh -e "$route"
+          tag=${release##*/}
+          printed=$(env -i PATH=/usr/bin:/bin "$HOME/.local/bin/headwater" --version | awk '{print $NF}')
+          if [ "$printed" != "${tag#v}" ]; then
+              echo "::error::the block downloads $tag and the binary prints '$printed'" && exit 1
+          fi
+          echo "the Intel macOS block installs $printed on $(sw_vers -productVersion) $(uname -m)"
+
+  windows:
+    # The page's PowerShell block, run as a script by Windows PowerShell 5.1,
+    # the shell every Windows 10 and 11 install has, and then by PowerShell 7
+    # into a second empty directory. Each run gets its own LOCALAPPDATA, so
+    # the second cannot pass on what the first unpacked. The block's last line
+    # throws when Get-FileHash and the checksum file differ, and a throw ends
+    # `powershell -File` with a nonzero status. The steps that read the
+    # binary run in Git Bash, so the version comparison is the one every other
+    # job makes.
+    name: The Windows PowerShell block installs headwater.exe into an empty directory
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Print the block the page shows
+        run: sh tools/repo/readme-install-block.sh README.md windows > route.ps1
+      - name: Run the block in Windows PowerShell 5.1, in an empty directory with an empty LOCALAPPDATA
+        shell: powershell
+        run: |
+          Get-Content route.ps1
+          $route = (Resolve-Path route.ps1).Path
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'appdata-5'
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA, (Join-Path $env:RUNNER_TEMP 'work-5') | Out-Null
+          Set-Location (Join-Path $env:RUNNER_TEMP 'work-5')
+          powershell -NoProfile -ExecutionPolicy Bypass -File $route
+          if ($LASTEXITCODE -ne 0) { throw "the block exits $LASTEXITCODE in Windows PowerShell 5.1" }
+      - name: Run the block in PowerShell 7, in a second empty directory with its own LOCALAPPDATA
+        shell: pwsh
+        run: |
+          $route = (Resolve-Path route.ps1).Path
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'appdata-7'
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA, (Join-Path $env:RUNNER_TEMP 'work-7') | Out-Null
+          Set-Location (Join-Path $env:RUNNER_TEMP 'work-7')
+          pwsh -NoProfile -File $route
+          if ($LASTEXITCODE -ne 0) { throw "the block exits $LASTEXITCODE in PowerShell 7" }
+      - name: Run the binary each shell installed
+        run: |
+          release=$(sh tools/repo/readme-install-block.sh README.md release)
+          tag=${release##*/}
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          for shell in 5 7; do
+              dir="$temp/appdata-$shell/Programs/headwater"
+              printed=$("$dir/headwater" --version | awk '{print $NF}')
+              if [ "$printed" != "${tag#v}" ]; then
+                  echo "::error::the block downloads $tag and the binary PowerShell $shell unpacked prints '$printed'" && exit 1
+              fi
+              echo "the Windows block in PowerShell $shell installs $printed on $(uname -s)"
+          done
+      - name: A zip that does not match its checksum is not unpacked
+        # The block's own refusal, run on a planted mismatch: the checksum
+        # file is rewritten to another hash before the last line runs, and
+        # the run must fail and leave no headwater.exe behind.
+        shell: powershell
+        run: |
+          $lines = Get-Content route.ps1
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'appdata-bad'
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA, (Join-Path $env:RUNNER_TEMP 'work-bad') | Out-Null
+          Set-Location (Join-Path $env:RUNNER_TEMP 'work-bad')
+          $planted = @($lines[0..($lines.Count - 2)]) + @('Set-Content -Path (Get-ChildItem *.sha256).Name -Value (("0" * 64) + " *planted")') + @($lines[-1])
+          Set-Content -Path planted.ps1 -Value $planted
+          powershell -NoProfile -ExecutionPolicy Bypass -File planted.ps1
+          if ($LASTEXITCODE -eq 0) { throw "the block exits 0 on a zip that does not match its checksum" }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\headwater\headwater.exe')) { throw "the block unpacked a zip that does not match its checksum" }
+          Write-Output "the block refuses a zip whose checksum differs, and unpacks nothing"
 
   apt:
     name: The README APT block
@@ -210,7 +328,7 @@ jobs:
 
   report:
     name: A failed route opens or updates one issue labeled bug
-    needs: [archive, archive-macos, apt, deb-file, cargo, source, tutorial-site]
+    needs: [archive, archive-linux-arm, archive-macos, archive-macos-intel, windows, apt, deb-file, cargo, source, tutorial-site]
     if: failure()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -226,7 +344,10 @@ jobs:
           sh tools/repo/install-route-issue.sh
           "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           archive=${{ needs.archive.result }}
+          archive-linux-arm=${{ needs.archive-linux-arm.result }}
           archive-macos=${{ needs.archive-macos.result }}
+          archive-macos-intel=${{ needs.archive-macos-intel.result }}
+          windows=${{ needs.windows.result }}
           apt=${{ needs.apt.result }}
           deb-file=${{ needs.deb-file.result }}
           cargo=${{ needs.cargo.result }}

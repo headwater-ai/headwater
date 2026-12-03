@@ -2780,7 +2780,8 @@ if [ -f "$release_wf" ]; then
             "$(release_asset_judge "$readme" "$scratch/release/other-arch.yml")"
     fi
 
-    grep -v 'tar\.gz' "$readme" >"$scratch/release/no-download.md"
+    # The Windows fence downloads a zip, so the planted page drops it too.
+    grep -v -e 'tar\.gz' -e 'windows-msvc\.zip' "$readme" >"$scratch/release/no-download.md"
     same "  a page that offers no download is not agreement" \
         "the workflow uploads an asset and the page names none" \
         "$(release_asset_judge "$scratch/release/no-download.md" "$release_wf")"
@@ -3005,7 +3006,10 @@ if [ -f "$release_wf" ]; then
     # also names, `headwater-standard-<version>.zip`, is not an engine asset,
     # so the zip is read by its `<tag>` prefix and never by its suffix alone.
     win_zip='headwater-<tag>-x86_64-pc-windows-msvc.zip'
-    sed 's/`headwater-<tag>-x86_64-pc-windows-msvc\.zip[^`]*`//g' \
+    # The page names the zip in paragraph 63 and in the lines of its
+    # PowerShell fence (#1601, slice 4), so the planted page drops both.
+    sed -e 's/`headwater-<tag>-x86_64-pc-windows-msvc\.zip[^`]*`//g' \
+        -e '/^Invoke-WebRequest .*windows-msvc\.zip/d' -e '/^if ((Get-FileHash .*windows-msvc\.zip/d' \
         "$readme" >"$scratch/release/no-zip.md"
     if cmp -s "$readme" "$scratch/release/no-zip.md"; then
         fail "  a page that offers no Windows zip is refused" \
@@ -4568,6 +4572,58 @@ same "  and signed-by names the path it writes the keyring to" ok \
 same "  and it installs the package the release builds" ok \
     "$(apt_package_judge "$scratch/site/panel.md" "$release_wf")"
 
+# 11i (#1601, slice 4). The Windows panel, class `install windows` with a
+# `PS>` prompt, runs the README's PowerShell block line for line. The readers
+# above take only `$` lines, so nothing else holds this panel to the page.
+# site_windows_panel_of HTML — the commands of the `install windows` panel.
+site_windows_panel_of() {
+    awk '
+        index($0, "<div class=\"install windows\">") { on = 1; next }
+        on && /^[ \t]*<\/div>[ \t]*$/ { on = 0; next }
+        on && /<span class="dim">PS&gt;<\/span>/ {
+            s = $0
+            gsub(/<[^>]*>/, "", s)
+            gsub(/&quot;/, "\"", s)
+            gsub(/&lt;/, "<", s)
+            gsub(/&gt;/, ">", s)
+            gsub(/&amp;/, "\\&", s)
+            sub(/^[ \t]*PS>[ \t]*/, "", s)
+            sub(/[ \t]+$/, "", s)
+            print s
+        }
+    ' "$1"
+}
+# site_windows_judge HTML PAGE — `ok` when the panel's lines are the page's
+# Windows route, or the first line where they differ.
+site_windows_judge() {
+    swj_want=$(sh "$routes_extractor_11" "$2" windows 2>/dev/null)
+    swj_got=$(site_windows_panel_of "$1")
+    if [ -z "$swj_want" ]; then
+        echo "the page has no Windows route, so nothing says what the panel must run"
+    elif [ "$swj_got" = "$swj_want" ]; then
+        echo ok
+    else
+        printf '%s\n' "$swj_want" >"$scratch/site/win-want"
+        printf '%s\n' "$swj_got" >"$scratch/site/win-got"
+        awk 'NR == FNR { w[FNR] = $0; n = FNR; next }
+            $0 != w[FNR] { print "the Windows panel line " FNR " is `" $0 "` where the page has `" w[FNR] "`"; done = 1; exit }
+            END { if (!done) print "the Windows panel has " FNR " lines and the page has " n }' \
+            "$scratch/site/win-want" "$scratch/site/win-got"
+    fi
+}
+routes_extractor_11="$root/tools/repo/readme-install-block.sh"
+same "  and its Windows panel runs the page's PowerShell block, line for line" ok \
+    "$(site_windows_judge "$site_index" "$readme")"
+sed 's|).Hash -eq (Get-Content|).Hash -ne (Get-Content|' \
+    "$site_index" >"$scratch/site/win-flip.html"
+apt_planted "  a Windows panel whose checksum test is turned around is refused" "$site_index" "$scratch/site/win-flip.html" \
+    "the Windows panel line 4" \
+    "$(site_windows_judge "$scratch/site/win-flip.html" "$readme" | cut -c1-24)"
+grep -v 'PS&gt;</span> Invoke-WebRequest .*\.sha256 ' "$site_index" >"$scratch/site/win-nosum.html"
+apt_planted "  a Windows panel that skips the checksum download is refused" "$site_index" "$scratch/site/win-nosum.html" \
+    "the Windows panel line 3" \
+    "$(site_windows_judge "$scratch/site/win-nosum.html" "$readme" | cut -c1-24)"
+
 # Every judge provoked in a scratch copy, with `apt_planted` from group 10.
 # The tag is the page's own, read from the page, so the arms do not go stale
 # when the next release moves it.
@@ -5566,8 +5622,9 @@ echo "every install route the page documents runs on a schedule, and a failure o
 #
 #   - THE DECISIVE CASE: a route of the page that no job runs. The population
 #     comes from the page: every fence of the section, named by the paragraph
-#     before it, and the two routes the section states in prose, the macOS
-#     archive (`aarch64-apple-darwin`) and the Debian 11 file
+#     before it, and the routes the section states in prose: the archive for
+#     each other target (`aarch64-apple-darwin`, `aarch64-unknown-linux-musl`
+#     and `x86_64-apple-darwin`) and the Debian 11 file
 #     (`apt-get install ./headwater_<version>_...deb`). Each is a route of
 #     `tools/repo/readme-install-block.sh`, and a job calls the extractor for
 #     it, or calls `readme-apt.yml` for the APT fence.
@@ -5620,6 +5677,12 @@ install_routes_needed() {
     _section=$(awk '/^## / { s = ($0 == "## Obtaining a named version"); next } s' "$1")
     if printf '%s\n' "$_section" | grep -q 'aarch64-apple-darwin'; then
         echo archive-macos
+    fi
+    if printf '%s\n' "$_section" | grep -q 'aarch64-unknown-linux-musl'; then
+        echo archive-linux-arm
+    fi
+    if printf '%s\n' "$_section" | grep -q 'x86_64-apple-darwin'; then
+        echo archive-macos-intel
     fi
     if printf '%s\n' "$_section" | grep -q 'apt-get install \./headwater_<version>_'; then
         echo deb-file
@@ -5843,8 +5906,8 @@ same "every install route of the page is a job of install-routes.yml, and a fail
     "$(install_routes_judge "$readme" "$routes_job" "$routes_extractor" | routes_joined)"
 routes_count=$(install_routes_needed "$readme" "$routes_extractor" | grep -vc '^unmatched ')
 more_than "  the page documents more than four install routes" 4 "$routes_count"
-same "  the routes the page documents are the six the extractor reads" \
-    "apt archive archive-macos cargo deb-file source" \
+same "  the routes the page documents are the nine the extractor reads" \
+    "apt archive archive-linux-arm archive-macos archive-macos-intel cargo deb-file source windows" \
     "$(install_routes_needed "$readme" "$routes_extractor" | sort | tr '\n' ' ' | sed 's/ $//')"
 
 # 14b. THE DECISIVE CASE. A copy of the workflow with the cargo job deleted.
@@ -5887,6 +5950,19 @@ apt_planted "a workflow without the macOS and Debian 11 jobs is red, and names b
     "$routes_job" "$scratch/routes/no-prose.yml" \
     "the page's archive-macos route is run by no job of no-prose.yml|the page's deb-file route is run by no job of no-prose.yml" \
     "$(install_routes_judge "$readme" "$scratch/routes/no-prose.yml" "$routes_extractor" | routes_joined)"
+
+# 14b, the routes #1601 slice 4 adds: the ARM Linux and Intel macOS archives,
+# which the page states in prose, and the Windows PowerShell fence.
+if [ -f "$routes_job" ]; then
+    awk '/^  (archive-linux-arm|archive-macos-intel|windows):[ \t]*$/ { skip = 1; next } skip && /^  [A-Za-z0-9_-]+:[ \t]*$/ { skip = 0 } !skip' \
+        "$routes_job" >"$scratch/routes/no-new.yml"
+else
+    : >"$scratch/routes/no-new.yml"
+fi
+apt_planted "a workflow without the ARM Linux, Intel macOS and Windows jobs is red, and names the three routes" \
+    "$routes_job" "$scratch/routes/no-new.yml" \
+    "the page's archive-linux-arm route is run by no job of no-new.yml|the page's archive-macos-intel route is run by no job of no-new.yml|the page's windows route is run by no job of no-new.yml" \
+    "$(install_routes_judge "$readme" "$scratch/routes/no-new.yml" "$routes_extractor" | routes_joined)"
 
 # 14c. The report job, provoked. Each arm is one edit to a copy of the real
 # workflow, and each would leave a failed route with no issue.
@@ -6104,6 +6180,15 @@ same "  the archive route prints the page's three lines, ending in the tar line"
 same "  the macOS route is the archive route with aarch64-apple-darwin and no musl" \
     "3|0|2" \
     "$(sh "$routes_extractor" "$readme" archive-macos 2>/dev/null | awk '/x86_64-unknown-linux-musl/ { m++ } /aarch64-apple-darwin/ { a++ } END { print NR "|" m + 0 "|" a + 0 }')"
+same "  the ARM Linux route is the archive route with aarch64-unknown-linux-musl and no x86_64 musl" \
+    "3|0|2" \
+    "$(sh "$routes_extractor" "$readme" archive-linux-arm 2>/dev/null | awk '/x86_64-unknown-linux-musl/ { m++ } /aarch64-unknown-linux-musl/ { a++ } END { print NR "|" m + 0 "|" a + 0 }')"
+same "  the Intel macOS route is the archive route with x86_64-apple-darwin and no musl" \
+    "3|0|2" \
+    "$(sh "$routes_extractor" "$readme" archive-macos-intel 2>/dev/null | awk '/x86_64-unknown-linux-musl/ { m++ } /x86_64-apple-darwin/ { a++ } END { print NR "|" m + 0 "|" a + 0 }')"
+same "  the Windows route downloads the zip of the page's release and its checksum, compares Get-FileHash, and unpacks" \
+    "2|1|1" \
+    "$(sh "$routes_extractor" "$readme" windows 2>/dev/null | awk -v z="releases/download/$routes_tag/headwater-$routes_tag-x86_64-pc-windows-msvc.zip" 'index($0, "Invoke-WebRequest") && index($0, z) { d++ } /Get-FileHash -Algorithm SHA256/ { h++ } /Get-FileHash.*Expand-Archive/ { e++ } END { print d + 0 "|" h + 0 "|" e + 0 }')"
 same "  the Debian 11 route installs the file the release uploads, with no sudo" \
     "apt-get install ./headwater_${routes_tag#v}_amd64.deb" \
     "$(sh "$routes_extractor" "$readme" deb-file 2>/dev/null)"
@@ -6123,9 +6208,19 @@ routes_refused "  the archive route on a page with no archive paragraph prints n
 sed 's/put `aarch64-apple-darwin` where the block says/use `aarch64-apple-darwin` in place of/' "$readme" >"$scratch/routes/no-subst.md"
 routes_refused "  the macOS route on a page that states no substitution prints nothing and exits 1" \
     "$scratch/routes/no-subst.md" archive-macos
-sed 's/where the block says `x86_64-unknown-linux-musl`/where the block says `x86_64-unknown-linux-gnu`/' "$readme" >"$scratch/routes/wrong-subst.md"
+sed 's/where the block says `x86_64-unknown-linux-musl`/where the block says `x86_64-unknown-linux-gnu`/g' "$readme" >"$scratch/routes/wrong-subst.md"
 routes_refused "  the macOS route on a page whose substitution names no text of the fence prints nothing and exits 1" \
     "$scratch/routes/wrong-subst.md" archive-macos
+routes_refused "  the ARM Linux route on a page whose substitution names no text of the fence prints nothing and exits 1" \
+    "$scratch/routes/wrong-subst.md" archive-linux-arm
+sed 's/put `x86_64-apple-darwin` where the block says/use `x86_64-apple-darwin` in place of/' "$readme" >"$scratch/routes/no-intel.md"
+routes_refused "  the Intel macOS route on a page that states no substitution for it prints nothing and exits 1" \
+    "$scratch/routes/no-intel.md" archive-macos-intel
+same "  and the other two substitutions on that page still print their routes" "3|3" \
+    "$(sh "$routes_extractor" "$scratch/routes/no-intel.md" archive-macos 2>/dev/null | wc -l | tr -d ' ')|$(sh "$routes_extractor" "$scratch/routes/no-intel.md" archive-linux-arm 2>/dev/null | wc -l | tr -d ' ')"
+grep -v '^\*\*On Windows, download the zip' "$readme" >"$scratch/routes/no-windows.md"
+routes_refused "  the Windows route on a page with no Windows paragraph prints nothing and exits 1" \
+    "$scratch/routes/no-windows.md" windows
 # A paragraph with the archive opening words above the section, with a fence
 # of its own. The route reads the section, so it prints the section's fence.
 awk '/^## Obtaining a named version$/ { print "**Download the binary from a mirror.**"; print ""; print "```"; print "echo not the route"; print "```"; print "" } { print }' \
