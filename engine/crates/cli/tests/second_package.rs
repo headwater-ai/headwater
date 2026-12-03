@@ -323,6 +323,21 @@ fn republish(
     artifact
 }
 
+/// The version after `version` at one part: 0 is the major part, and 2 is the
+/// patch part. Every part after the one that moves is 0, as a release writes it.
+fn later(version: &str, part: usize) -> String {
+    let mut parts: Vec<u64> = version
+        .split('.')
+        .map(|part| part.parse().expect("each part of the version is a number"))
+        .collect();
+    assert_eq!(parts.len(), 3, "`{version}` has three parts");
+    parts[part] += 1;
+    for after in &mut parts[part + 1..] {
+        *after = 0;
+    }
+    format!("{}.{}.{}", parts[0], parts[1], parts[2])
+}
+
 /// `taxonomy diff --json` over `candidate`, as one parsed document.
 fn diff_json(consumer: &Path, candidate: &Path) -> Value {
     let ran = run(
@@ -439,6 +454,27 @@ fn a_second_package_runs_through_every_publisher_verb() {
     let declared = each(&rule_set, &["conformance", "rules"], &["name"]);
     assert!(!declared.is_empty(), "the rule set declares no rule");
     let levels = each(&rule_set, &["conformance", "levels"], &["name"]);
+    // A rule that no level names moves no level, so the report would read it
+    // and the level an adopter quotes would not.
+    let leveled: Vec<String> = at(&rule_set, &["conformance", "levels"])
+        .as_seq()
+        .expect("`levels` is a list")
+        .iter()
+        .flat_map(|level| {
+            at(&level.value, &["rules"])
+                .as_seq()
+                .expect("a level lists its rules")
+                .iter()
+                .map(|rule| word(&rule.value, &[]))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for rule in &declared {
+        assert!(
+            leveled.contains(rule),
+            "`{rule}` is declared and no level of the package names it: {leveled:?}"
+        );
+    }
     let report = run(&consumer, &["conformance", "--now", NOW]);
     assert_eq!(report.code, Some(0), "{report:?}");
     assert!(
@@ -466,9 +502,10 @@ fn a_second_package_runs_through_every_publisher_verb() {
     );
 
     // diff: a republish that moves only the version moves no dimension.
-    let next = "1.0.1";
-    assert_ne!(version, next);
-    let candidate = republish(&scratch, "version-only", &name, &version, next, |text| text);
+    let next = later(&version, 2);
+    let candidate = republish(&scratch, "version-only", &name, &version, &next, |text| {
+        text
+    });
     let document = diff_json(&consumer, &candidate);
     assert_eq!(word(&document, &["package"]), name);
     assert_eq!(word(&document, &["from"]), version);
@@ -479,6 +516,45 @@ fn a_second_package_runs_through_every_publisher_verb() {
             word(&document, &["dimensions", dimension, "outcome"]),
             "preserved",
             "`{dimension}`: {document:?}"
+        );
+    }
+
+    // The component after `diff` is the upgrade it measured. The consumer pins
+    // the candidate, vendors it over the installed copy and resolves, and the
+    // records and the rule set read as they did before.
+    let next_digest = word(
+        &yaml(&candidate.join("release.yml")),
+        &["release", "digest"],
+    );
+    assert_ne!(next_digest, digest, "a version is inside the digest");
+    let pin = consumer.join(".headwater/taxonomy.yml");
+    let pinned = read(&pin)
+        .replace(&format!("version: {version}"), &format!("version: {next}"))
+        .replace(&digest, &next_digest);
+    std::fs::write(&pin, pinned).expect("the pin is written");
+    let stale = run(&consumer, &["conformance", "--now", NOW]);
+    assert!(
+        !stale.out.contains("\n  pin.current met\n"),
+        "the pin names an artifact that is not installed, and `pin.current` passed it: {stale:?}"
+    );
+    for verb in [
+        &["taxonomy", "vendor", utf8(&candidate)][..],
+        &["taxonomy", "resolve"][..],
+        // The corpus descriptor states the lock, so an upgrade owes a regenerate.
+        &["generate"][..],
+        &["generate", "--check"][..],
+        &["check", "--strict", "--now", NOW][..],
+    ] {
+        let ran = run(&consumer, verb);
+        assert_eq!(ran.code, Some(0), "{verb:?}: {ran:?}");
+    }
+    let report = run(&consumer, &["conformance", "--now", NOW]);
+    assert_eq!(report.code, Some(0), "{report:?}");
+    assert!(report.out.contains(&format!("{name} {next}")), "{report:?}");
+    for rule in &declared {
+        assert!(
+            report.out.contains(&format!("\n  {rule} met\n")),
+            "`{rule}` is not met after the upgrade: {report:?}"
         );
     }
 }
@@ -495,7 +571,7 @@ fn a_status_the_second_package_removes_breaks_the_record_that_carries_it() {
         "no-deprecated",
         &name,
         &version,
-        "2.0.0",
+        &later(&version, 0),
         |text| {
             // `deprecated` leaves the vocabulary, the guidance and the lifecycle.
             let kept: Vec<&str> = text
@@ -566,9 +642,17 @@ fn a_status_the_second_package_removes_breaks_the_record_that_carries_it() {
     assert_eq!(word(&document, &["missing_payload", "documents"]), "1");
 }
 
+/// How `taxonomy diff` ends its refusal of an artifact of another package.
+const NOT_A_DIFF: &str = "none of the six dimensions is a question about them";
+
+/// How `taxonomy migrate` ends the same refusal.
+const NOT_A_MIGRATION: &str = "a migration between them is not a rename of anything";
+
 /// The refusal both verbs print for an artifact of another package: status 1,
-/// nothing on standard output, and both package names in the message.
-fn assert_refuses_another_package(ran: &Ran, takes: &str, publishes: &str) {
+/// nothing on standard output, both package names in the message, and the
+/// clause `why` that says which verb refused.
+fn assert_refuses_another_package(ran: &Ran, takes: &str, publishes: &str, why: &str) {
+    assert!(ran.err.contains(why), "{ran:?}");
     assert_eq!(ran.code, Some(1), "{ran:?}");
     assert!(
         ran.out.is_empty(),
@@ -612,13 +696,13 @@ fn an_artifact_of_another_package_is_refused_from_either_side() {
     for form in [&["--now", NOW][..], &["--now", NOW, "--json"][..]] {
         let mut arguments = vec!["taxonomy", "diff", utf8(&standard_artifact)];
         arguments.extend_from_slice(form);
-        assert_refuses_another_package(&run(&consumer, &arguments), &name, &standard);
+        assert_refuses_another_package(&run(&consumer, &arguments), &name, &standard, NOT_A_DIFF);
     }
     let migrated = run(
         &consumer,
         &["taxonomy", "migrate", utf8(&standard_artifact)],
     );
-    assert_refuses_another_package(&migrated, &name, &standard);
+    assert_refuses_another_package(&migrated, &name, &standard, NOT_A_MIGRATION);
 
     // The second package's artifact, from a repository that takes the standard
     // package, which is this one. Both verbs refuse before they write.
@@ -626,8 +710,61 @@ fn an_artifact_of_another_package_is_refused_from_either_side() {
     for form in [&["--now", NOW][..], &["--now", NOW, "--json"][..]] {
         let mut arguments = vec!["taxonomy", "diff", utf8(&artifact)];
         arguments.extend_from_slice(form);
-        assert_refuses_another_package(&run(&repository, &arguments), &standard, &name);
+        assert_refuses_another_package(&run(&repository, &arguments), &standard, &name, NOT_A_DIFF);
     }
     let migrated = run(&repository, &["taxonomy", "migrate", utf8(&artifact)]);
-    assert_refuses_another_package(&migrated, &standard, &name);
+    assert_refuses_another_package(&migrated, &standard, &name, NOT_A_MIGRATION);
+}
+
+/// The rules a consumer's records are held to are the second package's own. A
+/// record that stands at `draft`, which is a status of `headwater/standard` and
+/// not of this package, and that leaves out a section this package requires,
+/// fails a strict check on both counts, and the two findings name the record.
+#[test]
+fn a_record_that_breaks_the_second_package_is_reported_by_its_rules() {
+    let scratch = Scratch::new("broken-record");
+    let (consumer, _artifact, _name, _version, _digest) = adopted(&scratch);
+
+    let (path, text) = record(3, "ship-on-fridays", "draft", "Releases ship on Fridays");
+    let cut = text
+        .find("## Consequences")
+        .expect("the record has the section this case removes");
+    write(&consumer.join(&path), &text[..cut]);
+    write(
+        &consumer.join(".headwater/ids/adr_id/ACME-ADR-0003"),
+        &format!("{path}\n"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+
+    let checked = run(&consumer, &["check", "--strict", "--now", NOW]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    assert!(
+        checked.out.contains("3 typed decision_record"),
+        "{checked:?}"
+    );
+    let findings: Vec<&str> = checked
+        .out
+        .split("\n  doc/adr/")
+        .skip(1)
+        .filter(|finding| finding.starts_with("0003-ship-on-fridays.md"))
+        .collect();
+    for (rule, says) in [
+        ("facet.value.not_permitted: ", "`draft`"),
+        ("section.required.missing: ", "Consequences"),
+    ] {
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding.contains(rule) && finding.contains(says)),
+            "no finding on {path} is `{rule}` about {says}: {checked:?}"
+        );
+    }
+    // The two records that keep the rules draw no finding.
+    for kept in [ACCEPTED_RECORD, DEPRECATED_RECORD] {
+        assert!(
+            !checked.out.contains(&format!("\n  {kept}")),
+            "{kept} draws a finding: {checked:?}"
+        );
+    }
 }
