@@ -6,20 +6,27 @@
 # `sibling-corpus.sh` is worth its figures only if it does not print a fast
 # failure as a fast result (HW-DR-0127). Its batch loop discards each exit
 # status, so the script states the status of one run of each engine command
-# and exits 1 when one is not 0. This script runs it four ways, each with one
+# and exits 1 when one is not 0. This script runs it ten ways, each with one
 # sample of one run, and fails when any one ends with the wrong exit status:
 #
 #   - over the engine of this checkout, and it must print every figure and
 #     exit 0;
 #   - over a path that holds no engine, and it must exit 2;
 #   - over a stand-in that fails every command, and it must exit 1;
-#   - over a stand-in that fails `export` alone and runs the engine for every
-#     other verb, and it must exit 1. This case is the one that separates a
-#     gate on every command from a gate on the first.
+#   - over seven stand-ins, one for each engine command that the script
+#     measures. Each fails that one command and runs the engine for every
+#     other, and the script must exit 1 each time. A command is a verb and the
+#     root it reads, because the script runs `route` over two roots and
+#     `export` over three. These cases are the ones that separate a gate on
+#     every command from a gate on some of them.
+#
+# The run over the engine must also carry a number in every figure line and in
+# every count of the corpus, export and search lines, so a parse that finds
+# nothing fails a case.
 #
 # It needs the `dev-release` engine, and it names the build command when the
-# engine is absent. No hook and no CI job runs it, because it times the engine
-# over this repository five times.
+# engine is absent. No hook and no CI job runs it, because it runs the engine
+# over this repository about seventy times.
 set -eu
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -52,35 +59,62 @@ cat > "$scratch/fails-all" <<'EOF'
 #!/bin/sh
 exit 1
 EOF
-cat > "$scratch/fails-export" <<EOF
+chmod +x "$scratch/fails-all"
+
+# A stand-in that fails one verb over one root and runs the engine otherwise.
+# Every command of the script ends with `--root <path>`, so the last argument
+# is the root, and the pattern is a `case` pattern over `<verb>:<root>`.
+fails_one() {
+    cat > "$scratch/$1" <<EOF
 #!/bin/sh
-if [ "\${1:-}" = export ]; then
-    exit 1
-fi
+for last; do :; done
+case "\${1:-}:\$last" in
+    $2) exit 1 ;;
+esac
 exec '$engine' "\$@"
 EOF
-chmod +x "$scratch/fails-all" "$scratch/fails-export"
+    chmod +x "$scratch/$1"
+}
 
 expect engine 0 "$engine"
 expect absent 2 "$scratch/no-engine-here"
 expect fails-all 1 "$scratch/fails-all"
-expect fails-export 1 "$scratch/fails-export"
+for case in "route:$repo" "check:$repo" "explain:$repo" "export:$repo" 'export:*/answered-export' 'route:*/bare' 'export:*/bare'; do
+    name=fails-$(printf '%s' "$case" | sed -e "s|$repo|repository|" -e 's|\*/||' -e 's|:|-|')
+    fails_one "$name" "$case"
+    expect "$name" 1 "$scratch/$name"
+    if ! grep -q 'a measured command exited' "$scratch/$name.err"; then
+        printf 'FAIL  %s: the refusal does not say that a measured command failed\n' "$name"
+        failed=1
+    fi
+done
 
 # The run over the real engine prints every figure, and a figure line with no
 # number is a parse that found nothing.
 figures=$(grep -c -E '^(route|check --strict|explain bounded|export json|find corpora) +[0-9.]+ ms' "$scratch/engine.out" || true)
-if [ "$figures" = 11 ]; then
-    printf 'ok    figures: 11 lines carry a number\n'
+if [ "$figures" = 13 ]; then
+    printf 'ok    figures: 13 lines carry a number\n'
 else
-    printf 'FAIL  figures: %s lines carry a number, and the case expects 11\n' "$figures"
+    printf 'FAIL  figures: %s lines carry a number, and the case expects 13\n' "$figures"
     failed=1
 fi
-if grep -q -E 'typed documents, [0-9]+ bytes of Markdown under docs/, [0-9]+ of them' "$scratch/engine.out" && grep -q -E '[0-9]+ nodes, [0-9]+ edges, [0-9]+ bytes' "$scratch/engine.out"; then
-    printf 'ok    denominators: the corpus line and the export line carry their counts\n'
-else
-    printf 'FAIL  denominators: a count is empty in the corpus line or the export line\n'
-    failed=1
-fi
+
+# Every count that a line states is a number. A parse that reads the wrong
+# word prints an empty field, and the pattern for that line then finds nothing.
+denominator() {
+    if grep -q -E "$2" "$scratch/engine.out"; then
+        printf 'ok    denominators, %s\n' "$1"
+    else
+        printf 'FAIL  denominators, %s: a count is empty\n' "$1"
+        failed=1
+    fi
+}
+denominator 'the corpus line' '^corpus +this repository: [0-9]+ files under the corpus root, [0-9]+ typed documents, [0-9]+ bytes of Markdown under docs/, [0-9]+ of them under'
+denominator 'the proxy export' 'proxy for one sibling of this size: [0-9]+ nodes, [0-9]+ edges, [0-9]+ bytes\)'
+denominator 'the floor export' 'of a fixture corpus, [0-9]+ nodes, [0-9]+ bytes\)'
+denominator 'route without the transcripts' 'without docs/probe-runs/: [0-9]+ typed documents, [0-9]+ bytes of Markdown'
+denominator 'the export without the transcripts' 'without docs/probe-runs/: [0-9]+ nodes, [0-9]+ edges, [0-9]+ bytes\)'
+denominator 'the search of this repository' 'this repository: [0-9]+ tracked files, [0-9]+ locks\)'
 
 rm -rf "$scratch"
 exit "$failed"

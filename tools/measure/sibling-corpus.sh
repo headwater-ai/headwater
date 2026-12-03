@@ -16,8 +16,12 @@
 #   - The base figures: `headwater route`, `headwater check --strict` and the
 #     edit hook's `headwater explain --json --paths-at-most 20`, each over this
 #     repository. These are the rows a live read would add to. The corpus
-#     line states the Markdown bytes under `docs/` beside the document count,
-#     because the cost of a load follows the bytes it reads.
+#     line states the Markdown bytes under `docs/` beside the document count.
+#   - The same corpus without its probe transcripts: `route` and the export
+#     over a scratch copy of `.headwater/` and `docs/` that has no
+#     `docs/probe-runs/`. The transcripts are most of the bytes and a small
+#     part of the documents, so the pair of figures shows which of the two the
+#     cost of a load follows. One engine reads both corpora.
 #   - Deriving a sibling's export: `headwater export --format json` over this
 #     repository, as if it were the sibling. It is an upper bound on a
 #     derivation inside one process, because it also starts a process and
@@ -39,8 +43,8 @@
 # of runs, 10 by default and `HW_MEASURE_BATCH` otherwise. A figure is the
 # median of `runs` samples, 10 by default. The script warms each command once
 # before it measures. A figure under 1 ms prints with one decimal place. One
-# run of each engine command outside the batch states its exit status, and the
-# script exits 1 when one of them is not 0, because a command that fails fast
+# run of each of the seven engine commands outside the batch states its exit
+# status, and the script exits 1 when one of them is not 0, because a command that fails fast
 # reads as a fast result. `tools/measure/sibling-corpus-fixtures.sh` holds that
 # refusal and the refusal of an absent engine.
 #
@@ -133,6 +137,15 @@ grow() {
 "$engine" export --format json --root "$repo" > "$scratch/export.json" 2> "$scratch/export.err" || true
 "$engine" export --format json --profile "$profile" --root "$fixture" > "$scratch/fixture.json" 2> "$scratch/fixture.err" || true
 
+# The corpus without its transcripts. The copy holds the declaration and the
+# documents, which is all that `route` and `export` read.
+bare=$scratch/bare
+mkdir "$bare"
+cp -R "$repo/.headwater" "$repo/docs" "$bare/"
+rm -rf "$bare/docs/probe-runs"
+"$engine" check --strict --root "$bare" > "$scratch/bare-check.out" 2> /dev/null || true
+"$engine" export --format json --root "$bare" > "$scratch/bare.json" 2> "$scratch/bare.err" || true
+
 files=$(awk '$2 == "files" && $3 == "under" { print $1; exit }' "$scratch/check.out")
 typed=$(awk '$2 == "typed" && NF == 2 { print $1; exit }' "$scratch/check.out")
 nodes=$(awk '$2 == "nodes:" { print $1; exit }' "$scratch/export.err")
@@ -143,6 +156,11 @@ fixture_bytes=$(wc -c < "$scratch/fixture.json" | tr -d ' ')
 tracked=$(git -C "$repo" ls-files | wc -l | tr -d ' ')
 markdown=$(find "$repo/docs" -type f -name '*.md' -exec cat {} + | wc -c | tr -d ' ')
 transcripts=$(find "$repo/docs/probe-runs" -type f -name '*.md' -exec cat {} + | wc -c | tr -d ' ')
+bare_typed=$(awk '$2 == "typed" && NF == 2 { print $1; exit }' "$scratch/bare-check.out")
+bare_markdown=$(find "$bare/docs" -type f -name '*.md' -exec cat {} + | wc -c | tr -d ' ')
+bare_nodes=$(awk '$2 == "nodes:" { print $1; exit }' "$scratch/bare.err")
+bare_edges=$(awk '$2 == "edges:" { print $1; exit }' "$scratch/bare.err")
+bare_bytes=$(wc -c < "$scratch/bare.json" | tr -d ' ')
 locks=$(sh "$scratch/find-git.sh" "$repo" || true)
 
 route_status=$(status "$engine" route "$task" --root "$repo")
@@ -150,12 +168,16 @@ check_status=$(status "$engine" check --strict --root "$repo")
 explain_status=$(status "$engine" explain --json --paths-at-most 20 "$document" --root "$repo")
 export_status=$(status "$engine" export --format json --root "$repo")
 fixture_status=$(status "$engine" export --format json --profile "$profile" --root "$fixture")
+bare_route_status=$(status "$engine" route "$task" --root "$bare")
+bare_export_status=$(status "$engine" export --format json --root "$bare")
 
 route_ms=$(median "$engine" route "$task" --root "$repo")
 check_ms=$(median "$engine" check --strict --root "$repo")
 explain_ms=$(median "$engine" explain --json --paths-at-most 20 "$document" --root "$repo")
 export_ms=$(median "$engine" export --format json --root "$repo")
 fixture_ms=$(median "$engine" export --format json --profile "$profile" --root "$fixture")
+bare_route_ms=$(median "$engine" route "$task" --root "$bare")
+bare_export_ms=$(median "$engine" export --format json --root "$bare")
 git_ms=$(median sh "$scratch/find-git.sh" "$repo")
 walk_ms=$(median sh "$scratch/find-walk.sh" "$repo")
 walk_files=$(find "$repo" -type f | wc -l | tr -d ' ')
@@ -169,6 +191,8 @@ printf 'check --strict    %s ms, exit %s (budget 1000 ms warm, 200 ms as the com
 printf 'explain bounded   %s ms, exit %s (--paths-at-most 20, budget 200 ms as the edit hook)\n' "$explain_ms" "$explain_status"
 printf 'export json       %s ms, exit %s (proxy for one sibling of this size: %s nodes, %s edges, %s bytes)\n' "$export_ms" "$export_status" "$nodes" "$edges" "$bytes"
 printf 'export json       %s ms, exit %s (floor: the profile `%s` of a fixture corpus, %s nodes, %s bytes)\n' "$fixture_ms" "$fixture_status" "$profile" "$fixture_nodes" "$fixture_bytes"
+printf 'route             %s ms, exit %s (this corpus without docs/probe-runs/: %s typed documents, %s bytes of Markdown under docs/)\n' "$bare_route_ms" "$bare_route_status" "$bare_typed" "$bare_markdown"
+printf 'export json       %s ms, exit %s (this corpus without docs/probe-runs/: %s nodes, %s edges, %s bytes)\n' "$bare_export_ms" "$bare_export_status" "$bare_nodes" "$bare_edges" "$bare_bytes"
 printf 'find corpora      %s ms (git ls-files, this repository: %s tracked files, %s locks)\n' "$git_ms" "$tracked" "$locks"
 printf 'find corpora      %s ms (find, no prune, this repository: %s files, %s locks)\n' "$walk_ms" "$walk_files" "$walk_locks"
 
@@ -194,7 +218,7 @@ else
     rm -rf "$scratch"
 fi
 
-for code in "$route_status" "$check_status" "$explain_status" "$export_status" "$fixture_status"; do
+for code in "$route_status" "$check_status" "$explain_status" "$export_status" "$fixture_status" "$bare_route_status" "$bare_export_status"; do
     if [ "$code" != 0 ]; then
         printf 'sibling-corpus: a measured command exited %s, so its figure is not a measurement\n' "$code" >&2
         exit 1
