@@ -210,6 +210,9 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "the block exits 0 on a zip that does not match its checksum" }
           if (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\headwater\headwater.exe')) { throw "the block unpacked a zip that does not match its checksum" }
           Write-Output "the block refuses a zip whose checksum differs, and unpacks nothing"
+          # The runner ends a powershell step with the last $LASTEXITCODE,
+          # which is the planted run's own refusal, so the step exits 0 here.
+          exit 0
 
   apt:
     name: The README APT block
