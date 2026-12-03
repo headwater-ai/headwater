@@ -136,10 +136,10 @@ fn the_command_line_the_clause_states_loads_a_completion_into_a_bash() {
     std::fs::write(&script, &written.out).expect("the script writes");
 
     let required = std::env::var_os("HEADWATER_SHELL_ORACLE").is_some();
-    // The script is named relative to the directory bash runs in. A Windows
-    // path holds a `\` in each separator, and bash reads each one as an escape.
+    // The script is named relative to the directory bash runs in, so the
+    // line holds no path of the host.
     let line = ". ./f && complete -p headwater";
-    let read = match Command::new("bash")
+    let read = match Command::new(bash())
         .args(["-c", line])
         .current_dir(script.parent().expect("the script has a directory"))
         .output()
@@ -157,8 +157,9 @@ fn the_command_line_the_clause_states_loads_a_completion_into_a_bash() {
     };
     assert!(
         read.status.success(),
-        "`{line}` exited {}: {}",
+        "`{line}` exited {}: {}{}",
         read.status,
+        String::from_utf8_lossy(&read.stdout),
         String::from_utf8_lossy(&read.stderr)
     );
     // `complete -p` prints the specification it found. A `-F` naming a function
@@ -169,6 +170,23 @@ fn the_command_line_the_clause_states_loads_a_completion_into_a_bash() {
         printed.contains("-F _headwater") && printed.trim().ends_with("headwater"),
         "`complete -p headwater` printed {printed:?}"
     );
+}
+
+/// The `bash` that `PATH` names, or the bare name where `PATH` names none.
+///
+/// `Command::new("bash")` on Windows looks in the system directory before
+/// `PATH`, and finds `C:\Windows\System32\bash.exe` there. That is the WSL
+/// launcher and not the bash of Git for Windows. It exits 1 with its message on
+/// standard output, and that was the Windows failure of this case.
+fn bash() -> PathBuf {
+    let name = format!("bash{}", std::env::consts::EXE_SUFFIX);
+    std::env::var_os("PATH")
+        .and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|directory| directory.join(&name))
+                .find(|candidate| candidate.is_file())
+        })
+        .unwrap_or_else(|| PathBuf::from("bash"))
 }
 
 /// Every shell writes one script, on one stream, and says nothing on the other.
