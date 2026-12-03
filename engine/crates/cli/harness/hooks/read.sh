@@ -24,11 +24,12 @@ path=$(hw_field "$input" tool_input file_path) \
     || exit 0
 [ -n "$path" ] || exit 0
 
-hw_root=$(hw_resolve_root "$input")
+hw_root=$(hw_slash "$(hw_resolve_root "$input")")
+path=$(hw_slash "$path")
 
 case $path in
     "$hw_root"/*) rel=${path#"$hw_root"/} ;;
-    /*) exit 0 ;;
+    /* | [A-Za-z]:/*) exit 0 ;;
     *) rel=$path ;;
 esac
 

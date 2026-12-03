@@ -64,12 +64,13 @@ path=$(hw_field "$input" tool_input file_path) \
 
 # Every read below treats `hw_root` as the repository. `event` and `path` are
 # fields of the payload, so they are read before this correction.
-hw_root=$(hw_resolve_root "$input")
+hw_root=$(hw_slash "$(hw_resolve_root "$input")")
+path=$(hw_slash "$path")
 
 # The path as the corpus names it: relative to the repository root.
 case $path in
     "$hw_root"/*) rel=${path#"$hw_root"/} ;;
-    /*) exit 0 ;;
+    /* | [A-Za-z]:/*) exit 0 ;;
     *) rel=$path ;;
 esac
 

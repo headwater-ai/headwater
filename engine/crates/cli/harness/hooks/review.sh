@@ -38,7 +38,9 @@ fi
 
 session=$(hw_field "$input" session_id) || exit 0
 [ -n "$session" ] || exit 0
-hw_root=$(hw_resolve_root "$input")
+# With `/`, because `awk -v` below reads a backslash in the path of the
+# touched file as an escape, and on Windows the root can be `C:\a` (#1601).
+hw_root=$(hw_slash "$(hw_resolve_root "$input")")
 touched=$(hw_touched_file "$session") || exit 0
 [ -s "$touched" ] || exit 0
 

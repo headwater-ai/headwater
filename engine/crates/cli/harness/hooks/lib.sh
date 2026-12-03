@@ -85,6 +85,18 @@ hw_resolve_root() {
     printf '%s' "$_top"
 }
 
+# A path that opens with a drive, such as `C:\a\b`, with `/` between its
+# parts. On Windows, Claude Code names a file `C:\a\b` and git names its work
+# tree `C:/a`, so without this a hook never finds the file under the
+# repository (#1601). Any other path prints as it came, so a POSIX name that
+# holds a backslash keeps it.
+hw_slash() {
+    case $1 in
+        [A-Za-z]:[\\/]*) printf '%s' "$1" | tr '\\' '/' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 # How many elements the array or the object at that path holds. An empty
 # array and an absent member are different facts, and `hw_field` gives the
 # same nothing for both.
@@ -108,8 +120,10 @@ hw_quote() {
 hw_common_dir() {
     _common=$(git -C "$hw_root" rev-parse --git-common-dir 2>/dev/null) || return 1
     [ -n "$_common" ] || return 1
+    # Git for Windows names an absolute directory `C:/a`, and a join onto the
+    # root would name `C:/r/C:/a`, which no hook can make (#1601).
     case $_common in
-        /*) ;;
+        /* | [A-Za-z]:[\\/]*) ;;
         *) _common="$hw_root/$_common" ;;
     esac
     printf '%s' "$_common"
@@ -366,7 +380,7 @@ hw_merge_state() {
     _gitdir=$(git -C "$hw_root" rev-parse --git-dir 2>/dev/null) || return 1
     [ -n "$_gitdir" ] || return 1
     case $_gitdir in
-        /*) ;;
+        /* | [A-Za-z]:[\\/]*) ;;
         *) _gitdir="$hw_root/$_gitdir" ;;
     esac
     if [ -e "$_gitdir/MERGE_HEAD" ]; then printf 'merge'

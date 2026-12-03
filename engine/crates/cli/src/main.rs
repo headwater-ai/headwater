@@ -5606,7 +5606,7 @@ fn change(
 ) -> ExitCode {
     match headwater_vcs::produce_flat(root, base, out, verified, verified_edge, tracked_only) {
         Ok(manifest) => {
-            println!("{}", manifest.display());
+            println!("{}", headwater_resolve::spelling::slash(&manifest));
             ExitCode::SUCCESS
         }
         Err(message) => fail(&message),

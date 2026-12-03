@@ -2,7 +2,7 @@
 id: HW-OBL-0275
 status: current
 status_since: 2026-12-01
-summary: "On windows-2025 the engine passed 3,225 of 3,303 tests. Each test that still fails there carries a classed ignore, and most classes are a path the engine spells the Windows way."
+summary: "On windows-2025 the engine passed 3,225 of 3,303 tests. Each test that still fails there carries a classed ignore, and most of the classes left are a defect in the test."
 last_verified: 2026-12-03
 title: "Tests that fail on Windows are ignored by class, and each class names a path defect to fix"
 waiting_on: build
@@ -30,11 +30,10 @@ Count the ignores with `grep -rc 'ignore = "windows ' engine/crates` and add the
 
 ## Obligation
 
-An adopter on Windows gets an engine that compiles and passes 3,225 of these tests. The failing tests show that the engine spells some paths the Windows way, and that some tests do the same. Until each class is fixed, an adopter on Windows can meet one of these defects. A path that the engine reads through `canonicalize` can be read as outside the repository.
+An adopter on Windows gets an engine that compiles and passes 3,225 of these tests. The failing tests show that the engine spells some paths the Windows way, and that some tests do the same. Until each class is fixed, an adopter on Windows can meet one of these defects. In the `fetch` unpack, a member name with a colon writes an NTFS stream.
 
 | class | count | what fails | where the defect is |
 |---|---|---|---|
-| `canonical-prefix` | 28 | A verbatim path, `\\?\C:\...`, from `canonicalize` reaches a comparison, a message or a child process. `explain` and the MCP tool `governing_docs_for_path` then read a path under the root as outside the repository, and `git` and `sh` cannot use the path. | The engine for `explain`, `show`, the MCP path tools and the cache message. The test for the hooks paths and the environments it hands to `git` and `sh`. |
 | `file-name` | 5 | The case writes a file name that Windows refuses: `?`, `*` or `"`. In `fetch`, a member named `ab:c.bin` writes an NTFS stream of the file `ab`, so the member unpacks to 0 bytes. | The test for four of them. The `fetch` case is an engine defect. The unpack refuses a drive and a root, and it does not refuse a colon that opens a stream. |
 | `json-escape` | 4 | The case puts a Windows path into a JSON request and does not escape its `\`. So the request is not JSON, and the server sends no response. | The test. |
 | `posix-shell` | 3 | The case hands a Windows path to `sh` or `bash`, or plants a shell script where Windows runs only a program. | The test. |
@@ -43,7 +42,7 @@ An adopter on Windows gets an engine that compiles and passes 3,225 of these tes
 | `crlf` | 1 | The export differential arrives with CRLF line ends. | Not known yet: the export, or the program that writes the differential. |
 | `exe-suffix` | 1 | A refusal names `headwater.exe nosuch`, and the case expects `headwater nosuch`. | The test. |
 
-The total is 47. Run 1 failed on 78 tests, and the `separator` class held 31 of them. Slice 2b-1 fixed that class and removed its 31 ignores (see below). One more test failed in run 1: the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. One of the 47 came after run 1: the `explain` case in `engine/crates/cli/tests/corpus_roots.rs`, which [#2211](https://github.com/headwater-ai/headwater/pull/2211) added. It reads `explain` as the three `classify.rs` cases do, so it carries their class, and no run has shown it fail. Six of the 47 are in `engine/crates/query/tests/mcp.rs`, and they carry the `json-escape` and `canonical-prefix` classes.
+The total is 19. Run 1 failed on 78 tests. The `separator` class held 31 of them, and slice 2b-1 fixed that class and removed its 31 ignores. The `canonical-prefix` class held 28 ignores, and slice 2b-2 fixed it and removed them (see below). One more test failed in run 1: the tab-path case in `engine/crates/vcs/src/lib.rs`. Windows refuses a tab in a file name, so that case is compiled out. Four of the 19 are in `engine/crates/query/tests/mcp.rs`, and they carry the `json-escape` class.
 
 `engine/crates/cli/tests/platform_spelling.rs` holds the two spellings on every platform. Its CRLF case passed on Windows. Its separator case failed in run 1, on the five taxonomy sources that the read set named with `\`.
 
@@ -51,45 +50,18 @@ The `separator` class is fixed. The resolver wrote each name of a source, a mani
 
 Two cases reach the drop order of `Fetched` in `engine/crates/fetch/src/lib.rs`: the unit test at the end of that file and `engine/crates/fetch/tests/loopback.rs`. Each drops a `Fetched` and requires its directory to be gone, and both passed on Windows. No case exercises `File::lock` on Windows against a second process.
 
-Four items are owed and are not ignores:
+The `canonical-prefix` class is fixed. `canonicalize` on Windows writes a verbatim path such as `\\?\C:\Users\runneradmin\x`. On a runner, `std::env::temp_dir()` writes the short name `C:\Users\RUNNER~1\x` for the same directory. A root given as `--root .` has neither spelling. `walk::within` asks whether a path leads out of the root through a symlink. It followed each link and compared the result with the canonical root. So under a root not spelled the canonical way, each path read as outside. That was the cause of 13 of the 28 ignores, in `explain`, `show` and the MCP path tools. The cause is not in `walk::relative`. The check now makes the part of the result that exists canonical before it compares. A new function, `walk::canonical`, makes a path canonical without the `\\?\` prefix where the plain spelling names the same file. The tests now use it for each path that they give to `git` or `sh`. Git cannot spawn a hook through a verbatim path, and `sh` reads its `?` as a pattern. The removed ignores also hid three defects that a user on Windows meets. Claude Code names a file `C:\a\b`, and git names the work tree `C:/a`. So no shipped hook found a file under the repository. A hook now writes `/` in a path that opens with a drive. The lock's two refusals and the path that `headwater change` prints used the Windows separator, and now they use `/`. Two rows were not this defect. In `printed.rs`, `env` on Windows is the MSYS2 program, which adds `TERM` to the environment, so the case ignores that one name on Windows. In `json.rs`, the cache line names its path with the Windows separator, so the case accepts that spelling too.
+
+Three items are owed and are not ignores:
 
 - **A Windows symlink case.** `engine/crates/check/tests/outside_root.rs` makes its symlinks with `std::os::unix::fs::symlink`, so its symlink case is compiled out on Windows. Windows has a file symlink and a directory symlink, and nothing tests that the engine refuses either one.
 - **The Windows reading of a path that a reader types.** [HW-OBL-0061](0061-an-anchor-resolver-normalizes-and-nothing-states-how.md) states the POSIX reading, and its test runs on Unix only.
 - **A lock on a Windows clone with CRLF line ends.** Git for Windows checks a file out with `core.autocrlf=true` by default, so the vendored package and the overlay arrive with CRLF. `taxonomy.lock.stale` in `engine/crates/check/src/lock_stale.rs` hashes the raw bytes of each source. So the lock of such a clone reads as stale until its line ends are LF again. The Windows job and the release smoke job both set `core.autocrlf=false`, so neither of them sees this. The remedy is a product choice. The hash can read every line end as LF, or `headwater init` can write a `.gitattributes` with `eol=lf` for `.headwater/`.
-- **`walk::relative`** in `engine/crates/census/src/walk.rs` joins components with `/` and refuses a prefix. When one side is canonical and the other is not, it gives no path on Windows. It is the first place to look for the `canonical-prefix` class.
 
 The tests, by class:
 
 | class | file under `engine/crates/` | test | what run 1 showed |
 |---|---|---|---|
-| `canonical-prefix` | `census/tests/merge_driver.rs` | `a_clone_with_no_built_engine_is_not_gated_and_says_so` | the hooks path is a `\\?\` path, and git cannot spawn `.githooks/post-checkout` through it |
-| `canonical-prefix` | `census/tests/merge_driver.rs` | `a_declared_page_refuses_the_merge_and_names_the_command` | the driver command carries a `\\?\` path, and `sh` reads its backslashes as escapes |
-| `canonical-prefix` | `census/tests/merge_driver.rs` | `a_merge_of_one_byte_string_is_refused_by_the_merged_tree_gate` | the hooks path is a `\\?\` path, and git cannot spawn `.githooks/post-checkout` through it |
-| `canonical-prefix` | `census/tests/merge_driver.rs` | `completing_a_refused_merge_by_hand_is_refused_by_the_same_gate` | the hooks path is a `\\?\` path, and git cannot spawn `.githooks/post-checkout` through it |
-| `canonical-prefix` | `census/tests/merge_driver.rs` | `the_merged_tree_gate_is_silent_when_every_producer_agrees` | the hooks path is a `\\?\` path, and git cannot spawn `.githooks/post-checkout` through it |
-| `canonical-prefix` | `cli/tests/classify.rs` | `a_path_four_segments_deep_is_corpus_content_under_the_segment_aware_matcher` | explain reads a path under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/classify.rs` | `a_path_one_segment_deep_is_excluded_under_either_matcher` | explain reads a path under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/classify.rs` | `a_path_shaped_target_with_no_document_still_reads_the_path_states` | explain reads a path under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/corpus_roots.rs` | `explain_classifies_a_path_under_each_root` | explain reads a path under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/explain_code_path.rs` | `a_code_file_that_a_document_governs_is_explained_by_naming_that_document` | explain reads a code file under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/explain_code_path.rs` | `a_code_file_that_nothing_governs_keeps_its_refusal` | explain reads a code file under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/explain_code_path.rs` | `a_path_with_no_file_keeps_its_refusal_even_where_a_pattern_reaches_it` | explain reads a code file under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/explain_code_path.rs` | `show_still_refuses_a_governed_code_file` | explain reads a code file under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/explain_code_path.rs` | `the_json_answer_for_a_code_file_is_the_structured_content_of_the_mcp_tool` | explain reads a code file under the root as outside the repository |
-| `canonical-prefix` | `cli/tests/init_hooks.rs` | `a_hook_with_no_binary_on_the_path_does_nothing` | `sh` gets the hook by a `\\?\` path and finds no file |
-| `canonical-prefix` | `cli/tests/init_hooks.rs` | `the_shipped_intent_hook_names_an_engine_outside_the_corpus_range` | `sh` gets the hook by a `\\?\` path and finds no file |
-| `canonical-prefix` | `cli/tests/init_hooks.rs` | `the_shipped_intent_hook_routes_a_task_and_is_silent_on_a_notification` | `sh` gets the hook by a `\\?\` path and finds no file |
-| `canonical-prefix` | `cli/tests/init_hooks.rs` | `the_shipped_read_hook_speaks_on_a_governed_path_and_is_silent_on_another` | `sh` gets the hook by a `\\?\` path and finds no file |
-| `canonical-prefix` | `cli/tests/init_hooks.rs` | `the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_second_run_writes_nothing` | `sh` gets the hook by a `\\?\` path and finds no file |
-| `canonical-prefix` | `cli/tests/init_hooks.rs` | `the_shipped_write_hook_names_the_resolve_on_a_source_of_the_lock` | `sh` gets the hook by a `\\?\` path and finds no file |
-| `canonical-prefix` | `cli/tests/init_hooks.rs` | `the_shipped_write_hook_refuses_a_raw_document_and_names_what_an_edit_affects` | `sh` gets the hook by a `\\?\` path and finds no file |
-| `canonical-prefix` | `cli/tests/json.rs` | `an_unwritable_cache_is_reported_by_path_and_moves_no_verdict` | standard error names the cache by a `\\?\` path, not as `.headwater/cache` |
-| `canonical-prefix` | `cli/tests/printed.rs` | `a_line_runs_under_the_stated_environment_and_nothing_else` | the planted environment carries `\\?\` paths, and the expected environment does not |
-| `canonical-prefix` | `cli/tests/printed.rs` | `every_command_line_prints_what_its_blessed_files_hold` | git refuses the `\\?\` path the line sets as its global config, so `git init` fails |
-| `canonical-prefix` | `cli/tests/show.rs` | `a_dot_slash_spelling_of_an_identifier_is_a_path_and_is_refused_as_one` | explain reads `./HW-DR-0001` under an absolute root as outside the repository |
-| `canonical-prefix` | `cli/tests/show.rs` | `an_absolute_path_with_no_file_under_a_relative_root_is_a_path_of_this_corpus` | explain reads an absolute path under a relative root as outside the repository |
-| `canonical-prefix` | `query/tests/mcp.rs` | `a_route_answer_carries_its_pointers_as_structured_content` | `governing_docs_for_path` answers that `src/ingest/mod.rs` is outside this repository |
-| `canonical-prefix` | `query/tests/mcp.rs` | `no_string_under_structured_content_is_folded` | `governing_docs_for_path` answers that `src/ingest/mod.rs` is outside this repository |
 | `file-name` | `census/tests/fixtures.rs` | `outside_a_git_repository_a_nested_file_under_a_glob_character_is_named` | Windows refuses `?` and `*` in a file name, so two of the three directories cannot be made |
 | `file-name` | `cli/tests/agent_rules.rs` | `an_apply_to_whose_pattern_holds_a_quote_loads_to_the_declared_pattern` | Windows refuses a `"` in a file name, so the case cannot make its rule file |
 | `file-name` | `cli/tests/merge_driver.rs` | `below_a_directory_with_a_special_name_the_git_step_probes_the_store_as_spelled` | Windows refuses a character of the special directory name |

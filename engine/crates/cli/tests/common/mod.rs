@@ -90,9 +90,7 @@ pub(crate) fn scratch_base() -> PathBuf {
 /// still found, because git reads a ceiling directory's children.
 pub(crate) fn fence(command: &mut Command, root: &Path) {
     let parent = root.parent().expect("a scratch root has a parent");
-    let parent = parent
-        .canonicalize()
-        .unwrap_or_else(|_| parent.to_path_buf());
+    let parent = headwater_census::walk::canonical(parent).unwrap_or_else(|_| parent.to_path_buf());
     command.env("GIT_CEILING_DIRECTORIES", parent);
 }
 
