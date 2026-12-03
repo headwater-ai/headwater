@@ -1740,10 +1740,9 @@ fn a_refusal_the_consumer_declaration_caused_does_not_name_the_grammar() {
 /// So this drives the three routes rather than the helper. `--write` is what
 /// makes the case decisive: without it the payload is printed and never loaded,
 /// and the load is the step that used to fail.
-#[cfg_attr(
-    windows,
-    ignore = "windows file-name: Windows refuses a `\"` in a file name, so the quotation mark case cannot copy its document"
-)]
+///
+/// Windows refuses a `"` in a file name, so the quotation mark case runs on
+/// Unix alone, and the brace and the comma run everywhere.
 #[test]
 fn a_payload_this_verb_writes_loads_whatever_a_path_or_an_owner_holds() {
     let root = Root::over("change", "infer-quotes-every-scalar");
@@ -1764,7 +1763,10 @@ fn a_payload_this_verb_writes_loads_whatever_a_path_or_an_owner_holds() {
         ("a closing brace", "91-brace}here.md"),
         ("a comma", "91-comma,here.md"),
         ("a quotation mark", "91-quote\"here.md"),
-    ] {
+    ]
+    .into_iter()
+    .filter(|(_, name)| cfg!(unix) || !name.contains('"'))
+    {
         let from = root.path("docs/decisions/0001-the-warrant-a-person-set.md");
         let to = root.path(&format!("docs/decisions/{name}"));
         std::fs::copy(&from, &to).unwrap_or_else(|why| panic!("the {label} case copies: {why}"));
