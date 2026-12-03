@@ -1172,33 +1172,70 @@ def run_fence_regression_cases():
     return failed
 
 
-def main():
-    root = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.getcwd()
+def readme_failures(readme_text):
+    """Every undeclared command of a README, split by fence info string.
 
-    regression_failures = (run_regression_cases() + run_fence_regression_cases()
-                           + run_document_regression_cases()
-                           + run_powershell_regression_cases())
-
-    readme_text = open(os.path.join(root, README)).read()
+    A `powershell` fence goes to `undeclared_powershell` and every other fence
+    to `undeclared_in_document`, so a README whose PowerShell block runs a
+    cmdlet outside the five is refused by the same path `main` takes.
+    """
     readme_all = parse_fenced_blocks(readme_text)
     readme_infos = fence_infos(readme_text)
     readme_blocks = [b for b, i in zip(readme_all, readme_infos) if i != POWERSHELL_FENCE]
     readme_powershell = [b for b, i in zip(readme_all, readme_infos) if i == POWERSHELL_FENCE]
-    all_tutorial_blocks = fenced_blocks(os.path.join(root, TUTORIAL))
-    tutorial_blocks = [all_tutorial_blocks[i] for i in sorted(drive.COMMAND_BLOCK_INDICES)]
-
-    checked = len(readme_all) + len(tutorial_blocks)
     failures = []
     for block in readme_powershell:
         for line in undeclared_powershell(block):
             failures.append(f'{README}: undeclared PowerShell command: {line!r}')
     for piece in undeclared_in_document(readme_blocks, cargo_may_follow_download=True):
         failures.append(f'{README}: undeclared command: {piece!r}')
+    return len(readme_all), failures
+
+
+# A README read through `readme_failures`, the path `main` takes, so a check
+# that splits the fences but never reads the PowerShell ones is caught here and
+# not only by the cases above that call `undeclared_powershell` directly.
+README_REGRESSION_CASES = [
+    ('a README PowerShell fence that runs Remove-Item is refused through main\'s path',
+     'Install it.\n\n```powershell\nRemove-Item -Recurse C:\\\n```\n', 1),
+    ('a README PowerShell fence of the five cmdlets passes through main\'s path',
+     'Install it.\n\n```powershell\nNew-Item -ItemType Directory -Force -Path x\n```\n', 0),
+]
+
+
+def run_readme_regression_cases():
+    """Every case above, checked against `readme_failures`."""
+    failed = []
+    for label, text, expected in README_REGRESSION_CASES:
+        got = len(readme_failures(text)[1])
+        ok = got == expected
+        print(('ok   ' if ok else 'FAIL ') + 'readme regression: ' + label)
+        if not ok:
+            failed.append(label)
+            print(f'    expected {expected} finding(s), got {got}')
+    return failed
+
+
+def main():
+    root = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.getcwd()
+
+    regression_failures = (run_regression_cases() + run_fence_regression_cases()
+                           + run_document_regression_cases()
+                           + run_powershell_regression_cases()
+                           + run_readme_regression_cases())
+
+    readme_text = open(os.path.join(root, README)).read()
+    readme_count, failures = readme_failures(readme_text)
+    all_tutorial_blocks = fenced_blocks(os.path.join(root, TUTORIAL))
+    tutorial_blocks = [all_tutorial_blocks[i] for i in sorted(drive.COMMAND_BLOCK_INDICES)]
+
+    checked = readme_count + len(tutorial_blocks)
     for piece in undeclared_in_document(tutorial_blocks, cargo_may_follow_download=False):
         failures.append(f'{TUTORIAL}: undeclared command: {piece!r}')
 
     total_cases = (len(REGRESSION_CASES) + len(FENCE_REGRESSION_CASES)
-                   + len(DOCUMENT_REGRESSION_CASES) + len(POWERSHELL_REGRESSION_CASES))
+                   + len(DOCUMENT_REGRESSION_CASES) + len(POWERSHELL_REGRESSION_CASES)
+                   + len(README_REGRESSION_CASES))
     print(f'{total_cases} regression case(s), {len(regression_failures)} failed; '
           f'{checked} command block(s) checked across 2 documents, '
           f'{len(failures)} undeclared command(s)')
