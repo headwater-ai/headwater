@@ -46,7 +46,7 @@ Sleep 300ms
 Enter
 Sleep 3s
 
-Type "headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.3.0/headwater-standard-5.3.0.zip --expect sha256:86ba0ee3dc5e6f3dc725218dbcd2092bf3fde4fd3f4d054c7b557efedafaaa13"
+Type "headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.6.1/headwater-standard-5.6.1.zip --expect sha256:699b8d332f950277c0c52c29b65b80b0177cbc86ea53b972410b18fc0396475f"
 Sleep 300ms
 Enter
 Sleep 4s
@@ -55,7 +55,7 @@ Type "clear"
 Enter
 Type "# Steps 5 and 6: pin the version, and give the identifiers a namespace"
 Enter
-Type "sed -i 's/  version: 0.0.0/  version: 5.3.0/' .headwater/taxonomy.yml"
+Type "sed -i 's/  version: 0.0.0/  version: 5.6.1/' .headwater/taxonomy.yml"
 Enter
 Type "sed -i 's/^add: {}$/add:\n  identifier_schemes.decision_id.namespace: ACME/' .headwater/overlay.yml"
 Enter

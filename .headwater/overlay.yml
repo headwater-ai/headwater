@@ -1454,7 +1454,16 @@ add:
     # and `tar`: `curl -fsSL https://headwater.tools/install.sh | sh` asks it
     # which archive the machine takes. HW-DR-0077 clause 1 names it, and that
     # URL, by the owner's ruling of 2026-10-01 (#1545).
-    commands: [headwater, git, sh, curl, tar, cd, echo, grep, mkdir, printf, rm, wc, xargs, uname, python3, mkdocs, ln, apt-get, sudo, install, tee]
+    # `New-Item`, `Invoke-WebRequest`, `Get-FileHash`, `Get-Content` and
+    # `Expand-Archive` are the PowerShell cmdlets of the Windows route: the
+    # README's PowerShell block and the install page's Windows panel run them
+    # to download the zip and its checksum, compare the two, and unpack it
+    # (#1601, slice 4). HW-DR-0077 clause 1 names them for that route, by the
+    # owner's ruling of 2026-12-02 on #1601. This rule reads only a fence
+    # whose info string is `sh`, `shell`, `bash` or `console`, so it does not
+    # read a `powershell` fence. `.claude/tutorial/adopter_interface.py` holds
+    # the README's PowerShell block to these five instead.
+    commands: [headwater, git, sh, curl, tar, cd, echo, grep, mkdir, printf, rm, wc, xargs, uname, python3, mkdocs, ln, apt-get, sudo, install, tee, New-Item, Invoke-WebRequest, Get-FileHash, Get-Content, Expand-Archive]
 
 # --- projections ------------------------------------------------------------
 # `projections` is a list in the base, so an `add` cannot reach it, and this is
