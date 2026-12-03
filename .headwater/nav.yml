@@ -240,6 +240,7 @@ nav:
               - "124 — A Claude Code rule file is the agent rules pointer under .claude/rules with a translated paths list": "decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md"
               - "125 — A monorepo is one corpus whose declaration lists several roots under one lock": "decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md"
               - "A governs edge can end at a region of a file that the engine's own headwater:region markers bound": "decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md"
+              - "127 — A harvests entry reads a corpus in the same repository live, and every corpus in a repository is checked for an identifier clash": "decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
