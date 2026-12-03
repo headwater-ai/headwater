@@ -528,6 +528,24 @@ fn a_second_package_runs_through_every_publisher_verb() {
     );
     assert_ne!(next_digest, digest, "a version is inside the digest");
     let pin = consumer.join(".headwater/taxonomy.yml");
+    // First a pin that names a digest nobody published, with the lock still
+    // current. The package puts `pin.current` on its first level, so this
+    // repository reaches no level at all.
+    let installed = read(&pin);
+    let nobody = format!("sha256:{}", "0".repeat(64));
+    assert_ne!(nobody, digest);
+    std::fs::write(&pin, installed.replace(&digest, &nobody)).expect("the pin is written");
+    let unpinned = run(&consumer, &["conformance", "--now", NOW]);
+    assert!(
+        unpinned.out.contains("\n  pin.current gap\n")
+            && unpinned.out.contains("\n  lock.current met\n"),
+        "a pin nobody published is a gap of `pin.current` alone: {unpinned:?}"
+    );
+    assert!(
+        unpinned.out.contains("\nno level reached, against "),
+        "a repository whose pin names no installed artifact reached a level: {unpinned:?}"
+    );
+    std::fs::write(&pin, &installed).expect("the pin is restored");
     let pinned = read(&pin)
         .replace(&format!("version: {version}"), &format!("version: {next}"))
         .replace(&digest, &next_digest);
@@ -718,8 +736,9 @@ fn an_artifact_of_another_package_is_refused_from_either_side() {
 
 /// The rules a consumer's records are held to are the second package's own. A
 /// record that stands at `draft`, which is a status of `headwater/standard` and
-/// not of this package, and that leaves out a section this package requires,
-/// fails a strict check on both counts, and the two findings name the record.
+/// not of this package, and that leaves out every section this package
+/// requires, fails a strict check on each count, and each finding names the
+/// record.
 #[test]
 fn a_record_that_breaks_the_second_package_is_reported_by_its_rules() {
     let scratch = Scratch::new("broken-record");
@@ -727,8 +746,8 @@ fn a_record_that_breaks_the_second_package_is_reported_by_its_rules() {
 
     let (path, text) = record(3, "ship-on-fridays", "draft", "Releases ship on Fridays");
     let cut = text
-        .find("## Consequences")
-        .expect("the record has the section this case removes");
+        .find("## Context")
+        .expect("the record has the sections this case removes");
     write(&consumer.join(&path), &text[..cut]);
     write(
         &consumer.join(".headwater/ids/adr_id/ACME-ADR-0003"),
@@ -751,7 +770,9 @@ fn a_record_that_breaks_the_second_package_is_reported_by_its_rules() {
         .collect();
     for (rule, says) in [
         ("facet.value.not_permitted: ", "`draft`"),
-        ("section.required.missing: ", "Consequences"),
+        ("section.required.missing: ", "`Context`"),
+        ("section.required.missing: ", "`Decision`"),
+        ("section.required.missing: ", "`Consequences`"),
     ] {
         assert!(
             findings
@@ -767,4 +788,144 @@ fn a_record_that_breaks_the_second_package_is_reported_by_its_rules() {
             "{kept} draws a finding: {checked:?}"
         );
     }
+}
+
+/// One record of the consumer with `relations` added to its front matter.
+fn related(
+    number: u32,
+    slug: &str,
+    status: &str,
+    title: &str,
+    relations: &str,
+) -> (String, String) {
+    let (path, text) = record(number, slug, status, title);
+    let close = "\n---\n\n# ";
+    assert_eq!(
+        text.matches(close).count(),
+        1,
+        "the front matter closes once"
+    );
+    (
+        path,
+        text.replacen(close, &format!("\nrelations:\n{relations}---\n\n# "), 1),
+    )
+}
+
+/// The package declares `supersedes` with `reciprocal: required`. A record that
+/// supersedes another fails a strict check until the record it replaced names
+/// it back, and it passes once that record does.
+#[test]
+fn a_record_that_supersedes_another_owes_the_reciprocal_half() {
+    let scratch = Scratch::new("one-sided-edge");
+    let (consumer, _artifact, _name, _version, _digest) = adopted(&scratch);
+
+    let (old, old_text) = record(3, "deploy-by-hand", "superseded", "Deploys are run by hand");
+    let (new, new_text) = related(
+        4,
+        "deploy-from-the-pipeline",
+        "accepted",
+        "Deploys run from the pipeline",
+        "  supersedes:\n    - ACME-ADR-0003\n",
+    );
+    for (number, path, text) in [(3, &old, &old_text), (4, &new, &new_text)] {
+        write(&consumer.join(path), text);
+        write(
+            &consumer.join(format!(".headwater/ids/adr_id/ACME-ADR-{number:04}")),
+            &format!("{path}\n"),
+        );
+    }
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let checked = run(&consumer, &["check", "--strict", "--now", NOW]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    let finding = checked
+        .out
+        .split("\n  doc/adr/")
+        .skip(1)
+        .find(|finding| finding.contains("relation.reciprocity.missing: "))
+        .unwrap_or_else(|| panic!("no finding is `relation.reciprocity.missing`: {checked:?}"));
+    assert!(
+        finding.starts_with("0004-deploy-from-the-pipeline.md"),
+        "the finding is on the record that declares the edge: {finding}"
+    );
+    assert!(
+        finding.contains("`superseded_by`") && finding.contains("0003-deploy-by-hand.md"),
+        "the finding names the half that is owed and the record that owes it: {finding}"
+    );
+
+    // The record that was replaced names its successor, and the corpus is clean.
+    let (_, old_text) = related(
+        3,
+        "deploy-by-hand",
+        "superseded",
+        "Deploys are run by hand",
+        "  superseded_by:\n    - ACME-ADR-0004\n",
+    );
+    write(&consumer.join(&old), &old_text);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let checked = run(&consumer, &["check", "--strict", "--now", NOW]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+    assert!(checked.out.contains("\n  0 findings"), "{checked:?}");
+}
+
+/// The package's lifecycle declares `retain_terminal: true`. A change that
+/// deletes the record at `deprecated` is refused, and a change that deletes the
+/// record at `accepted`, which is no terminal status, is not.
+#[test]
+fn a_change_that_deletes_a_record_at_a_terminal_status_is_refused() {
+    let scratch = Scratch::new("deleted-record");
+    let (consumer, _artifact, _name, _version, _digest) = adopted(&scratch);
+
+    let refused = |deleted: &str, label: &str| {
+        let prior = scratch.path().join(format!("prior-{label}.md"));
+        let kept = read(&consumer.join(deleted));
+        write(&prior, &kept);
+        std::fs::remove_file(consumer.join(deleted)).expect("the record is deleted");
+        let generated = run(&consumer, &["generate"]);
+        assert_eq!(generated.code, Some(0), "{generated:?}");
+        let manifest = scratch.path().join(format!("change-{label}"));
+        write(
+            &manifest,
+            &format!("headwater change 1\nprior\t{deleted}\t{}\n", utf8(&prior)),
+        );
+        let checked = run(
+            &consumer,
+            &["check", "--now", NOW, "--change", utf8(&manifest)],
+        );
+        assert_eq!(
+            checked.code,
+            Some(0),
+            "an advisory run reports and exits 0: {checked:?}"
+        );
+        assert!(
+            checked.out.contains("a change was read: 1 documents named"),
+            "{checked:?}"
+        );
+        // The record goes back, so that the next deletion is the only change.
+        write(&consumer.join(deleted), &kept);
+        checked
+            .out
+            .split("\n  doc/adr/")
+            .skip(1)
+            .find(|finding| finding.contains("lifecycle.deletion.not_permitted: "))
+            .map(str::to_string)
+    };
+
+    let finding = refused(DEPRECATED_RECORD, "deprecated").expect(
+        "the deletion of a record at `deprecated` draws `lifecycle.deletion.not_permitted`",
+    );
+    assert!(
+        DEPRECATED_RECORD.ends_with(finding.split_whitespace().next().expect("a path")),
+        "the finding is on the deleted record: {finding}"
+    );
+    assert!(
+        finding.contains("`deprecated`") && finding.contains("`adr`"),
+        "the finding names the status and the regime: {finding}"
+    );
+    assert_eq!(
+        refused(ACCEPTED_RECORD, "accepted"),
+        None,
+        "`accepted` is not a terminal status, so its record may go"
+    );
 }
