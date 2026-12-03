@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The conformance rule set of headwater/decision-records.
+#
+# Each rule below is decided from the tree, and the engine holds a reading for
+# each name. This package declares no rule that an attestation decides: a
+# repository that keeps only decision records has no claim here that a person
+# must vouch for.
+
+conformance:
+  format: 1
+
+  rules:
+
+    - name: pin.current
+      title: The repository pins the decision-record package it installed
+      decided_by: tree
+      statement: >-
+        `.headwater/taxonomy.yml` names a version and a digest of this package,
+        and the copy under `.headwater/packages/` is the artifact with that
+        digest. A record is read by the rules of the package that was
+        installed, so the pin and the installed copy must be the same thing.
+      remediation: >-
+        Write the digest that the publisher printed into `taxonomy.digest`, and
+        run `headwater taxonomy vendor <artifact>` and then `headwater taxonomy
+        resolve`.
+
+    - name: lock.current
+      title: The lock is what the package and the overlay resolve to
+      decided_by: tree
+      statement: >-
+        `.headwater/taxonomy.lock` is the result of resolving this package with
+        the overlay of the repository. Every check reads the lock, so a lock
+        that is out of date holds the records to statuses and sections that
+        nobody committed.
+      remediation: >-
+        Run `headwater taxonomy resolve` and commit the lock.
+
+    - name: corpus.classified
+      title: Every file under the record directory is a decision record or is accounted for
+      decided_by: tree
+      statement: >-
+        No file that the record shelf claims is without a kind, and none is
+        unreadable. A file with no kind gets no check, and a decision that no
+        check reads can contradict an accepted record unseen.
+      remediation: >-
+        Make the file a decision record, move it out of the record directory,
+        or declare an exclusion for it with a reason.
+
+    - name: projections.current
+      title: The index of records is regenerated
+      decided_by: tree
+      statement: >-
+        The index of the record directory is what the records and the lock
+        produce now. A reader opens the index to learn which decisions are in
+        force, so an index that is out of date gives a wrong answer.
+      remediation: >-
+        Run `headwater generate` and commit the result.
+
+  levels:
+
+    - name: recorded
+      title: The package is installed and resolved
+      rules: [pin.current, lock.current]
+
+    - name: indexed
+      title: Every record is classified and the index is current
+      rules: [corpus.classified, projections.current]
