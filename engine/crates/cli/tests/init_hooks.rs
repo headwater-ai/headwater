@@ -269,7 +269,14 @@ fn posix(path: &Path) -> String {
 /// Run one hook that the step wrote, with `payload` on standard input, the way
 /// Claude Code runs it.
 fn hook(root: &Path, name: &str, payload: &str) -> Output {
+    run_hook(root, name, payload, &[])
+}
+
+/// [`hook`] with options for `sh` before the script, such as `-x`, so a case
+/// that fails on one host can print each line the hook ran.
+fn run_hook(root: &Path, name: &str, payload: &str, options: &[&str]) -> Output {
     let mut child = Command::new("sh")
+        .args(options)
         .arg(shell(
             &root.join(".claude/hooks").join(format!("{name}.sh")),
         ))
@@ -371,13 +378,20 @@ fn the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_
         // What the hook read: the session's list of touched paths and the
         // report it filters, so a failure on one host names its own cause.
         let touched = std::fs::read_to_string(root.join(".git/headwater-session/s1/touched"));
+        let trace = run_hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Write", "s9", "docs/answers/bad.md"),
+            &["-x"],
+        );
         let report = headwater(root, &["check", "--strict", "--no-color"]);
         panic!(
-            "the review hook blocks the turn: exit {:?}\n{stderr}\n{}\ntouched: {touched:?}\ncheck exit {:?}:\n{}",
+            "the review hook blocks the turn: exit {:?}\n{stderr}\n{}\ntouched: {touched:?}\ncheck exit {:?}:\n{}\nthe touch hook under sh -x:\n{}",
             review.status.code(),
             text(&review.stdout),
             report.status.code(),
-            text(&report.stdout)
+            text(&report.stdout),
+            text(&trace.stderr)
         );
     }
     assert!(
