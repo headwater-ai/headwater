@@ -633,6 +633,7 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
+        let _gone = Gone(root.clone());
         std::fs::create_dir_all(root.join(".claude")).expect("the root is made");
         std::fs::write(root.join(".agents"), "a file where a directory goes\n").expect("writes");
 
@@ -648,7 +649,16 @@ mod tests {
             assert_eq!(blocked(&root, absent), None, "{absent}");
             assert_eq!(read(&root, absent), Ok(None), "{absent}");
         }
-        std::fs::remove_dir_all(&root).expect("the root goes");
+    }
+
+    /// A scratch tree that removes itself, so a failed case leaves nothing in
+    /// the temporary directory.
+    struct Gone(std::path::PathBuf);
+
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 
     #[test]

@@ -4918,6 +4918,7 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&staging);
+        let _gone = Gone(staging.clone());
         std::fs::create_dir_all(&staging).expect("the staging directory is made");
         // A clear that removes entries in the order the directory lists them
         // takes the marker first where the marker lists first, and NTFS lists
@@ -4973,6 +4974,18 @@ mod tests {
             "the next clear finishes"
         );
         assert!(!staging.exists(), "and the directory is gone");
+    }
+
+    /// A scratch directory that removes itself, so a failed case leaves
+    /// nothing in the temporary directory.
+    #[cfg(unix)]
+    struct Gone(std::path::PathBuf);
+
+    #[cfg(unix)]
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 
     /// Which rename failures say the output path is a mount, and which say the
