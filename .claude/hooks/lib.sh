@@ -120,8 +120,10 @@ hw_quote() {
 hw_common_dir() {
     _common=$(git -C "$hw_root" rev-parse --git-common-dir 2>/dev/null) || return 1
     [ -n "$_common" ] || return 1
+    # Git for Windows names an absolute directory `C:/a`, and a join onto the
+    # root would name `C:/r/C:/a`, which no hook can make (#1601).
     case $_common in
-        /*) ;;
+        /* | [A-Za-z]:[\\/]*) ;;
         *) _common="$hw_root/$_common" ;;
     esac
     printf '%s' "$_common"
@@ -378,7 +380,7 @@ hw_merge_state() {
     _gitdir=$(git -C "$hw_root" rev-parse --git-dir 2>/dev/null) || return 1
     [ -n "$_gitdir" ] || return 1
     case $_gitdir in
-        /*) ;;
+        /* | [A-Za-z]:[\\/]*) ;;
         *) _gitdir="$hw_root/$_gitdir" ;;
     esac
     if [ -e "$_gitdir/MERGE_HEAD" ]; then printf 'merge'
@@ -406,4 +408,4 @@ hw_touched_file() {
 if [ -r "$hw_hooks/lib.local.sh" ]; then
     . "$hw_hooks/lib.local.sh"
 fi
-# installed by headwater init --harness, digest sha256:fed90249755cf8e919dbb4c4ed420a2c8d38d38df50db0c5918a46aac5013454
+# installed by headwater init --harness, digest sha256:edbaab8633cace965cc7593ead78a3959cc2bacdf81c5e051a4f1bd068b08231
