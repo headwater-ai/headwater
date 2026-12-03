@@ -240,7 +240,20 @@ fn path_with_the_binary() -> String {
     let directory = Path::new(binary())
         .parent()
         .expect("the binary has a directory");
-    format!("{}:/usr/bin:/bin", posix(directory))
+    match git_directory() {
+        Some(git) => format!("{}:{}:/usr/bin:/bin", posix(directory), posix(&git)),
+        None => format!("{}:/usr/bin:/bin", posix(directory)),
+    }
+}
+
+/// The directory of the `git` this test finds on its own `PATH`. Git for
+/// Windows keeps `git.exe` in `/mingw64/bin` and `/cmd` and not in
+/// `/usr/bin`, so a hook with only `/usr/bin:/bin` finds no `git`, and
+/// every hook that reads the git dir fails open and records nothing (#1601).
+fn git_directory() -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .find(|directory| directory.join("git").is_file() || directory.join("git.exe").is_file())
 }
 
 /// `path` with `/` between its parts. A hook finds `lib.sh` beside itself
