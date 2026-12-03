@@ -271,12 +271,12 @@ assembly: starter
 package: headwater/starter
 version: 0.1.0
 from:
-  package: headwater/standard@5.6.1
+  package: headwater/standard@5.7.0
   bundles: [design-spec, evidence-and-obligation, decision-record]
 ```
 
 ```text
-headwater/standard@5.6.1
+headwater/standard@5.7.0
 |-- base taxonomy
 |-- bundle: design-spec ---------------\
 |-- bundle: evidence-and-obligation ----+--> assembly: starter
@@ -673,7 +673,7 @@ A tier that answers questions across many corpora needs their content. Two archi
 
 So a pinned export that the tier cannot read is a **finding that names the pin**. It is never a narrower answer, delivered quietly. The metadata-harvesting aggregators of the digital-library world reached this architecture under the same pressure, and the [evaluation](../evaluations/graph-export-and-federation.md) records what they found.
 
-**A corpus in the same working tree is not an endpoint, and the tier reads it live.** The three arguments above are about another repository. The files of a corpus in the same repository are on the disk that the check already reads. So [HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md) decides a second form of a `harvests` entry. That form names a corpus in the same repository and one export that the corpus declares, and it carries no committed file and no digest. The engine derives the export from the tree when a reader asks for a binding into that source. This form is decided and not built: [#2219](https://github.com/headwater-ai/headwater/issues/2219) carries the build, and until it merges the engine reads a pinned export alone. A corpus in another repository keeps the pinned export.
+**A corpus in the same working tree is not an endpoint, and the tier reads it live.** The three arguments above are about another repository. The files of a corpus in the same repository are on the disk that the check already reads. So [HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md) decides a second form of a `harvests` entry. That form names a corpus in the same repository and one export that the corpus declares, and it carries no committed file and no digest. The load binds an anchor into that source from the identifier schemes of the sibling's lock, and it reads no document there. So a route query derives no export. `headwater check` loads the sibling, derives the named export in process, and reports each anchor that the export does not carry. The live read is built. The comparison of the identifier schemes of every corpus in one repository is decided and not built: [#2219](https://github.com/headwater-ai/headwater/issues/2219) carries it. A corpus in another repository keeps the pinned export.
 
 **A tier pins an export profile, and the publishing corpus decided what is in it.** A filter acts where the export runs and never where a tier reads. A tier that reads holds bytes that already crossed the boundary ([Q17](decisions.md#q17--governed-access-and-the-solution-layer)). So a tier never filters what it harvested, and it has nothing to filter: what arrived is what the publisher meant it to have. An anchor whose target the publisher withheld resolves to `withheld` rather than to a dangling reference ([the taxonomy model](taxonomy-model.md#behavior-at-the-limits)). The tier reports it at the profile's declared grain. Under `counted`, the resolver finds a withheld anchor by its digest in a tombstone. Under `sealed`, the export lists nothing, so a withheld anchor stays unresolved and the reason names the grain ([HW-DR-0100](../decisions/0100-a-counted-tombstone-lists-a-digest-of-each-withheld-identifier-and-a-sealed-one-lists-nothing.md)).
 

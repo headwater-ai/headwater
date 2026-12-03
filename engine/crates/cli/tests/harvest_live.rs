@@ -327,9 +327,14 @@ impl Tree {
     }
 }
 
+/// `HEADWATER_KEEP_LIVE_TREE`, set to any value, leaves each tree under the
+/// temporary directory, so that a person can run a verb over a tier with a
+/// live sibling by hand. The reading in HW-OBL-0006 was taken that way.
 impl Drop for Tree {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.at);
+        if std::env::var_os("HEADWATER_KEEP_LIVE_TREE").is_none() {
+            let _ = std::fs::remove_dir_all(&self.at);
+        }
     }
 }
 

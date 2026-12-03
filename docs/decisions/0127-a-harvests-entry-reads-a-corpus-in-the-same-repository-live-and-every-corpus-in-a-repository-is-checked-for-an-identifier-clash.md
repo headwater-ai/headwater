@@ -12,6 +12,8 @@ relations:
   governs:
     - tools/measure/sibling-corpus.sh
     - tools/measure/sibling-corpus-fixtures.sh
+    - engine/crates/api/src/live.rs
+    - engine/crates/check/src/harvest_live.rs
   constrains:
     - HW-DR-0009
     - HW-DR-0125
@@ -64,7 +66,7 @@ The ten rulings do not settle four points, and each later change needs all four.
 
 **The skip list is one file at the git top level.** The comment records the ruling of the owner in these words: "one repository-level file at the git top level, which every corpus reads. So every corpus sees the same answer, as ruling 8 requires." A list in the declaration of each corpus would give each corpus a different answer. The comment leaves the path and the key to the change that builds the search. Its examples are "a list in the top-level `.headwater/` declaration or a small `.headwater/corpora.yml`".
 
-**Nothing stores a derived export.** The engine derives the export of a sibling only when a reader asks for a binding into that source. `headwater route` does not ask, so a live entry adds nothing to a route query. Nothing is stored, so nothing can go stale, and there is no rule that invalidates. Each run that derives an export reads the tree as it is. *The measurement* below states what that costs.
+**Nothing stores a derived export.** The engine derives the export of a sibling only inside `headwater check`. Every other reader binds an anchor from the identifier schemes of the sibling's lock, and it reads no document of the sibling. So a live entry adds no derivation to `headwater route` or to `headwater explain`. The build of the live form fixed this on [#2219](https://github.com/headwater-ai/headwater/issues/2219) on 2026-12-04. Nothing is stored, so nothing can go stale, and there is no rule that invalidates. Each run that derives an export reads the tree as it is. *The measurement* below states what that costs.
 
 ### Two rulings of the same day
 
@@ -98,7 +100,7 @@ The ten rulings do not settle four points, and each later change needs all four.
 
 **The bytes are not the only cause, and this record does not find where in a load the time goes.** A bisect of `route` over `main` since 2026-09-24 ran on the same day. This record relays it and did not measure it. The bisect built the engine of each commit, and it read 96 ms where `docs/` held 10.5 MB of Markdown. The engine of this branch costs 192 ms at 9.6 MB, so the code is a second cause. A repair of either cause lowers the base figures, and the proxy falls with them. `route` is still past its row without the transcripts, and the rule below does not depend on a repair.
 
-**So the engine derives on demand, and stores nothing.** A route query derives nothing, so a live entry leaves the route row where it is. A check binds anchors, so it derives each sibling that an entry names. At the size of this corpus, one sibling takes a warm check from 764 ms to about 1,370 ms, past the 1 s row. `headwater explain` loads through the same session as a check. So the edit hook pays the derivation only where its reader asks for a binding into a sibling.
+**So the engine derives on demand, and stores nothing.** A route query derives nothing, so a live entry leaves the route row where it is. A check binds anchors, so it derives each sibling that an entry names. At the size of this corpus, one sibling takes a warm check from 764 ms to about 1,370 ms, past the 1 s row. `headwater explain` binds from the lock of the sibling, as a route query does. So the edit hook pays no derivation.
 
 **A stored export is the remedy that this record does not take, and it names the condition that reopens it.** The condition is a reading at a real tier where a warm check is past its row and the derivation is the larger part. Its key is then the lock digest and the tree digest of the sibling, which is the pair that [HW-DR-0123](0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) names a walk by. The documents of the sibling join the read set, so that a gate sees them move. A tree digest is a walk of its own, so a store does not remove the walk. That is why this record does not take it on a proxy.
 
