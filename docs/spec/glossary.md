@@ -81,7 +81,7 @@ A posture. The finding reports and does not block. Every new check starts here. 
 
 ### Aggregator
 
-The tier that answers questions across taxonomies which share no vocabulary. It is a solution corpus plus one anchor kind, and it holds no merged graph. It owns the [mappings](#mapping), normatively rather than conveniently. It harvests [pinned exports](#pinned-export) and never queries a live endpoint. See [distribution and federation](distribution-and-federation.md#the-tier-above-a-corpus-harvests-it).
+The tier that answers questions across taxonomies which share no vocabulary. It is a solution corpus plus one anchor kind for each harvested source, and it holds no merged graph. It owns the [mappings](#mapping), normatively rather than conveniently. It harvests [pinned exports](#pinned-export) and never queries a live endpoint. A corpus in the same repository is not an endpoint, and [HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md) decides that the tier reads it live. See [distribution and federation](distribution-and-federation.md#the-tier-above-a-corpus-harvests-it).
 
 ### Anchor
 

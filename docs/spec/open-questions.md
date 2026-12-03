@@ -56,6 +56,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0008](../decisions/0008-probe-cost-and-cadence.md) — A probe is a document with a declared expectation, and cadence follows the purpose of the run.
 
+## 127 — A harvests entry reads a corpus in the same repository live, and every corpus in a repository is checked for an identifier clash
+
+[HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md) — A harvests entry can name a corpus in the same repository and one of its exports. The engine reads that corpus live, with no committed file and no digest. One relation can point into several live sources, and the identifier picks the source. Every corpus under the git top level is compared for an identifier clash, which is an error. No derived export is stored. (asserted, and no human has accepted it)
+
 ## 125 — A monorepo is one corpus whose declaration lists several roots under one lock
 
 [HW-DR-0125](../decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md) — A monorepo with one documentation set per service is one corpus, with one lock and one graph. Its declaration lists the roots under corpus.roots. A link between two roots is an ordinary link, and one claim store keeps identifiers unique. Separate corpora with separate locks still meet only through harvests. (asserted, and no human has accepted it)
