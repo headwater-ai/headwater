@@ -17,7 +17,7 @@
 #     HEADWATER_VERSION       the release tag to install (default below)
 #     HEADWATER_INSTALL_DIR   where the binary goes (default ~/.local/bin)
 #
-#     curl -fsSL https://headwater.tools/install.sh | HEADWATER_VERSION=v0.8.5 sh
+#     curl -fsSL https://headwater.tools/install.sh | HEADWATER_VERSION=v0.8.6 sh
 #
 # Run inside a repository whose corpus states the engine it asks for, as a
 # range in the `engine:` line of `.headwater/taxonomy.yml`, it installs a
@@ -48,14 +48,24 @@
 set -eu
 
 main() {
-    version=${HEADWATER_VERSION:-v0.8.5}
+    version=${HEADWATER_VERSION:-v0.8.6}
     dir=${HEADWATER_INSTALL_DIR:-$HOME/.local/bin}
 
     os=$(uname -s)
     arch=$(uname -m)
     case "$os $arch" in
         "Linux x86_64" | "Linux amd64") target=x86_64-unknown-linux-musl ;;
+        "Linux aarch64" | "Linux arm64") target=aarch64-unknown-linux-musl ;;
         "Darwin arm64" | "Darwin aarch64") target=aarch64-apple-darwin ;;
+        "Darwin x86_64") target=x86_64-apple-darwin ;;
+        MINGW* | MSYS* | CYGWIN*)
+            # The Windows release is a zip of headwater.exe, and this script
+            # unpacks a tarball, so Git Bash and its kin get the PowerShell
+            # route rather than a second unpacker here.
+            say "the Windows release is a zip, and this script does not install it."
+            say "Use the PowerShell lines at https://headwater.tools/install/#windows."
+            exit 1
+            ;;
         *)
             say "no release archive is built for $os $arch."
             say "Every other route is at https://headwater.tools/install/."

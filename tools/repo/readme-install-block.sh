@@ -14,8 +14,13 @@
 # given, unless the line says otherwise:
 #
 #   archive        `**Download the binary`
-#   archive-macos  the archive fence, with the one substitution the archive
-#                  paragraph states: "put `A` where the block says `B`"
+#   archive-macos  the archive fence, with the substitution the archive
+#                  paragraph states for it: "put `aarch64-apple-darwin` where
+#                  the block says `B`"
+#   archive-linux-arm    the same, for `aarch64-unknown-linux-musl`
+#   archive-macos-intel  the same, for `x86_64-apple-darwin`
+#   windows        `**On Windows, download the zip with PowerShell`, a
+#                  PowerShell fence that the job runs with `powershell -File`
 #   apt            `**Install it with apt`, through `readme-apt-block.sh`,
 #                  which `.github/workflows/readme-apt.yml` runs
 #   deb-file       the Debian 11 command of the APT paragraph,
@@ -43,6 +48,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 routes() {
     printf '%s\n' \
         'archive **Download the binary' \
+        'windows **On Windows, download the zip with PowerShell' \
         'apt **Install it with apt' \
         'cargo **The alternative, if you already have a Rust toolchain' \
         'source **A fixed version built from source'
@@ -108,33 +114,43 @@ release() {
         head -n 1
 }
 
+# substituted TO — the archive fence with the one substitution the archive
+# paragraph states for the target TO: "put `TO` where the block says `B`".
+# Each target is named in its own sentence, so the sentence is found by TO.
+substituted() {
+    block=$(fence "$(opener_of archive)")
+    nonempty "$block" || refuse "no fence with commands after the paragraph that opens \`$(opener_of archive)\`"
+    line=$(paragraph "$(opener_of archive)")
+    from=$(printf '%s\n' "$line" | sed -n "s/.*put \`$1\` where the block says \`\([^\`]*\)\`.*/\1/p")
+    [ -n "$from" ] ||
+        refuse "the archive paragraph states no substitution of the form \"put \`$1\` where the block says \`B\`\""
+    out=$(printf '%s\n' "$block" | awk -v from="$from" -v to="$1" '
+        {
+            rest = $0; line = ""
+            while ((i = index(rest, from)) > 0) {
+                line = line substr(rest, 1, i - 1) to
+                rest = substr(rest, i + length(from))
+            }
+            print line rest
+        }')
+    [ "$out" != "$block" ] || refuse "the archive fence does not contain \`$from\`, so the substitution changes nothing"
+    printf '%s\n' "$out"
+}
+
 case $route in
-    archive | cargo | source)
+    archive | cargo | source | windows)
         block=$(fence "$(opener_of "$route")")
         nonempty "$block" || refuse "no fence with commands after the paragraph that opens \`$(opener_of "$route")\`"
         printf '%s\n' "$block"
         ;;
     archive-macos)
-        block=$(fence "$(opener_of archive)")
-        nonempty "$block" || refuse "no fence with commands after the paragraph that opens \`$(opener_of archive)\`"
-        line=$(paragraph "$(opener_of archive)")
-        to=$(printf '%s\n' "$line" | sed -n 's/.*put `\([^`]*\)` where the block says `\([^`]*\)`.*/\1/p')
-        from=$(printf '%s\n' "$line" | sed -n 's/.*put `\([^`]*\)` where the block says `\([^`]*\)`.*/\2/p')
-        [ -n "$to" ] && [ -n "$from" ] ||
-            refuse "the archive paragraph states no substitution of the form \"put \`A\` where the block says \`B\`\""
-        # An empty `from` would match everywhere and never end the loop.
-        out=$(printf '%s\n' "$block" | awk -v from="$from" -v to="$to" '
-            from == "" { print; next }
-            {
-                rest = $0; line = ""
-                while ((i = index(rest, from)) > 0) {
-                    line = line substr(rest, 1, i - 1) to
-                    rest = substr(rest, i + length(from))
-                }
-                print line rest
-            }')
-        [ "$out" != "$block" ] || refuse "the archive fence does not contain \`$from\`, so the substitution changes nothing"
-        printf '%s\n' "$out"
+        substituted aarch64-apple-darwin
+        ;;
+    archive-linux-arm)
+        substituted aarch64-unknown-linux-musl
+        ;;
+    archive-macos-intel)
+        substituted x86_64-apple-darwin
         ;;
     apt)
         exec sh "$here/readme-apt-block.sh" "$readme"
@@ -157,7 +173,7 @@ case $route in
         printf '%s\n' "$dir"
         ;;
     *)
-        echo "readme-install-block: no route \`$route\`; the routes are archive, archive-macos, apt, deb-file, cargo, source and release" >&2
+        echo "readme-install-block: no route \`$route\`; the routes are archive, archive-macos, archive-linux-arm, archive-macos-intel, windows, apt, deb-file, cargo, source and release" >&2
         exit 2
         ;;
 esac

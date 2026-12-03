@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:fd520546b1b64672b042f44bf995279c9e43cd965095eaac3abb183fcd48a7a9
+  digest: sha256:ab2b096d67499e864a57cfc1959f14cfba355c75d42b2a5e447f098faa4fb764
   rules: 4
   package: headwater/standard
   version: 5.6.1
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:fc8f1f803f41848060158dfd07d99031ef3ba208b710024914e41021b90f1150
+      digest: sha256:e9e90c573409145bac1942b0894f7d435f6d02ff332e2ffe10b84c7d0d6655a6
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -2660,6 +2660,11 @@ resolved:
       - sudo
       - install
       - tee
+      - New-Item
+      - Invoke-WebRequest
+      - Get-FileHash
+      - Get-Content
+      - Expand-Archive
     companions:
       - "headwater probe"
       - "headwater neighbors"
