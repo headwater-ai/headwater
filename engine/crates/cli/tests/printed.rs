@@ -1473,10 +1473,6 @@ fn a_stream_is_compared_as_bytes_and_not_as_the_text_it_decodes_to() {
     );
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "windows exe-suffix: the refusal names `headwater.exe nosuch`, and the case expects `headwater nosuch`"
-)]
 #[test]
 fn a_setup_step_that_does_not_exit_0_stops_the_line_and_names_itself() {
     let prepared = |label: &str, step: Step| {
@@ -1500,7 +1496,12 @@ fn a_setup_step_that_does_not_exit_0_stops_the_line_and_names_itself() {
         .expect_err("a `headwater` step that exits 1 stops the line");
     assert!(
         refused.starts_with("[setup-refused] (manifest line 7) the setup step `")
-            && refused.contains("headwater nosuch` did not exit 0:")
+            // The step names the binary it ran, which is `headwater.exe` on
+            // Windows.
+            && refused.contains(&format!(
+                "headwater{} nosuch` did not exit 0:",
+                std::env::consts::EXE_SUFFIX
+            ))
             && refused.contains("`nosuch` is not a verb"),
         "{refused}"
     );

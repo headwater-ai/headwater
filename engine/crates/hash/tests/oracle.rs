@@ -45,11 +45,16 @@ fn oracle(bytes: &[u8]) -> Result<String, String> {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("oracle");
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let call = CALLS.fetch_add(1, Ordering::Relaxed);
-    let path = dir.join(format!("subject-{}-{call}", std::process::id()));
+    let name = format!("subject-{}-{call}", std::process::id());
+    let path = dir.join(&name);
     std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
 
+    // The file is named relative to the directory that holds it. `sha256sum`
+    // escapes a name that holds a `\`, and it marks that by writing a `\`
+    // before the digest. A Windows path holds one in each separator.
     let ran = Command::new("sha256sum")
-        .arg(&path)
+        .arg(&name)
+        .current_dir(&dir)
         .output()
         .map_err(|error| format!("sha256sum did not run: {error}"))?;
     let _ = std::fs::remove_file(&path);
@@ -95,10 +100,6 @@ fn subjects() -> Vec<(String, Vec<u8>)> {
 
 /// Every subject hashes to the same sixty-four digits under both
 /// implementations.
-#[cfg_attr(
-    windows,
-    ignore = "windows oracle: the second implementation prefixes a `\\` to its digest, as `sha256sum` does for a name that holds a `\\`"
-)]
 #[test]
 fn a_second_implementation_agrees_on_every_subject() {
     let subjects = subjects();
@@ -116,10 +117,6 @@ fn a_second_implementation_agrees_on_every_subject() {
 /// a quarter of a megabyte, where a defect in the length field of the padding
 /// would show. The case is also the second caller of [`oracle`] in this
 /// process, which is what keys its file on the call as well as the process.
-#[cfg_attr(
-    windows,
-    ignore = "windows oracle: the second implementation prefixes a `\\` to its digest, as `sha256sum` does for a name that holds a `\\`"
-)]
 #[test]
 fn a_second_implementation_agrees_on_subjects_of_many_blocks() {
     let subjects: Vec<(String, Vec<u8>)> = [4095usize, 4096, 4097, 65_536, 262_145]

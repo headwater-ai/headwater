@@ -543,10 +543,10 @@ fn a_rule_file_for_an_unaccepted_source_says_that_nobody_accepted_it() {
 /// it is escaped, or the front matter does not load. The `source-tree`
 /// resolver binds no pattern with a `\`, so the unit case in `agent_rules.rs`
 /// holds that escape.
-#[cfg_attr(
-    windows,
-    ignore = "windows file-name: Windows refuses a `\"` in a file name, so the case cannot make its rule file"
-)]
+///
+/// Unix alone: Windows refuses a `"` in a file name, so no path on Windows
+/// holds one and the case cannot plant the file its pattern names.
+#[cfg(unix)]
 #[test]
 fn an_apply_to_whose_pattern_holds_a_quote_loads_to_the_declared_pattern() {
     let root = Root::scratch("escape");
