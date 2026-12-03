@@ -149,6 +149,14 @@ taxonomy: headwater/standard
 # on load where they differ, and it names both files and both numbers. A bump
 # moves both or neither. `package.yml` states why the value is declared twice.
 #
+# 5.6.1 changes no declaration in this file. `package.yml` beside it raises
+# `requires_engine` from `>=0.8.5 <2` to `>=0.8.6 <2`, because an engine at
+# 0.8.5 installs 5.4.0, 5.5.0 and 5.6.0 without refusal and skips the rule
+# that each one adds (#2023). With the new floor, that engine refuses the
+# package at install and names both versions. 5.4.0, 5.5.0 and 5.6.0 are
+# never tagged, so 5.6.1 is the first release that carries their controls.
+# Migration: upgrade the engine to 0.8.6 or later first.
+#
 # 5.6.0 adds one obligation, `OB-REL-16`, with one control, `CT-REL-16`,
 # which names the rule `relation.citation.undeclared` (#2023). A file inside
 # the declared scope of a `comment-scan` anchor kind that cites a minted
@@ -535,7 +543,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.6.0
+version: 5.6.1
 
 purposes:
   rationale:
