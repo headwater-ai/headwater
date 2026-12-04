@@ -3658,7 +3658,7 @@ fn route(root: &Path, task: &str, budget: Option<usize>, json: bool) -> ExitCode
     // reading every body grew with the corpus and not with the answer (#2225).
     // Every other verb, and the `route` tool of `headwater mcp`, which shares
     // its load with the `check` tool, reads at full depth.
-    let loaded = match Session::open(root) {
+    let loaded = match Session::open_front_matter(root) {
         Ok(loaded) => {
             report_engine(loaded.engine_unmet());
             loaded
@@ -3677,7 +3677,7 @@ fn route(root: &Path, task: &str, budget: Option<usize>, json: bool) -> ExitCode
         "{}",
         headwater_cli::route::answer(
             &loaded.surface(),
-            &loaded.consumer,
+            loaded.consumer(),
             root,
             task,
             budget,
