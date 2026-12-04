@@ -224,9 +224,14 @@ not_in_nav: |
 # repository pins 1.6.1, so this adds no pip dependency and nothing to the two
 # places that must stay identical, `.github/workflows/ci.yml` and
 # `tools/site/cloudflare-build.sh`.
+#
+# `mkdocs/hooks/probe_shelf_titles.py` gives the two probe shelf pages, which
+# `not_in_nav` serves outside the nav, the title of their own H1. Its docstring
+# says why MkDocs does not find that H1 itself.
 hooks:
   - mkdocs/hooks/site_tokens.py
   - mkdocs/hooks/search_scope.py
+  - mkdocs/hooks/probe_shelf_titles.py
 
 markdown_extensions:
   - toc:
