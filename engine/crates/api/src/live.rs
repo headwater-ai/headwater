@@ -155,6 +155,7 @@ pub fn over(root: &Path, entries: &[Declared]) -> Vec<(Sibling, Harvest)> {
                     at: entry.corpus.clone(),
                     digest: None,
                     unread: None,
+                    schemes: None,
                     live: Some(Live {
                         corpus: entry.corpus.clone(),
                         export: entry.export.clone(),
@@ -355,11 +356,19 @@ fn derive(root: &Path, corpus: &str, export: &str) -> Result<Derived, String> {
     let profile = projections
         .profile(export)
         .ok_or_else(|| format!("the corpus `{corpus}` declares no export called `{export}`"))?;
-    let emission = headwater_generate::export::emit(
+    let emission = headwater_generate::export::emit_from(
         &session.surface(),
         profile,
         headwater_generate::Emitter::Json,
         None,
+        &headwater_generate::export::Source::of_lock(
+            session.lock_file(),
+            headwater_generate::export::Stated::Absent(
+                "a live `harvests` entry derived this export in process, and it is stored \
+                 nowhere"
+                    .to_string(),
+            ),
+        ),
     )
     .map_err(|refusal| {
         format!(

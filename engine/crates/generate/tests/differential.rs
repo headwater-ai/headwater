@@ -637,7 +637,7 @@ fn the_emitted_schema_uses_only_keywords_this_file_reads() {
     /// The envelope, which every emitter writes and no validator reads. They
     /// sit beside the schema at the root, and a stock validator passes over
     /// them as unknown keywords.
-    const ENVELOPE: [&str; 7] = [
+    const ENVELOPE: [&str; 9] = [
         "headwater:generated",
         "version",
         "export_version",
@@ -645,6 +645,8 @@ fn the_emitted_schema_uses_only_keywords_this_file_reads() {
         "loss_set",
         "census",
         "tombstones",
+        "identifier_schemes",
+        "source",
     ];
     /// What `evaluate` and `constrain` between them read.
     const READ: [&str; 13] = [
@@ -704,6 +706,8 @@ fn keywords(schema: &Value, seen: &mut BTreeSet<String>, depth: usize) {
                     | "loss_set"
                     | "census"
                     | "tombstones"
+                    | "identifier_schemes"
+                    | "source"
             )
         {
             continue;

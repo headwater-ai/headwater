@@ -5420,6 +5420,7 @@ fn export(
             &projections,
             profile.as_deref(),
             generated_at.as_deref(),
+            &loaded.export_source(root),
         ) {
             Ok(plan) => plan,
             Err(message) => return fail(&message),
@@ -5503,7 +5504,8 @@ fn export(
         }
     };
 
-    match headwater_generate::export::emit(&surface, profile, emitter, generated_at.as_deref()) {
+    let (at, source) = (generated_at.as_deref(), loaded.export_source(root));
+    match headwater_generate::export::emit_from(&surface, profile, emitter, at, &source) {
         Ok(emission) => {
             print!("{}", emission.bytes);
             eprint!("{}", emission.render());
@@ -5713,13 +5715,7 @@ fn gate(root: &Path, read_set: Option<PathBuf>, now: Option<Date>, json: bool) -
     // whatever bytes it reaches: `check` refuses the same path at declaration,
     // so the gate reports it rather than hashing through it (#1345). The test
     // is the one `check` runs, so the two readers cannot disagree about a path.
-    // An input the repository search joined is read from the git top level,
-    // which is above the root for every corpus but the one at the top, so the
-    // containment test over the root is not asked about it. `rehash` applies
-    // the same test over the top level.
-    let escapes = |listed: &str| {
-        !headwater_api::corpora::joined(listed) && !headwater_import::contained(root, listed)
-    };
+    let escapes = |listed: &str| headwater_api::corpora::escapes(root, listed);
     let verdict =
         headwater_check::gate::decide_within(&recorded, &lock.digest, asked, escapes, |listed| {
             // The one input of a published read set that is not a file. The claim
@@ -5730,15 +5726,7 @@ fn gate(root: &Path, read_set: Option<PathBuf>, now: Option<Date>, json: bool) -
             if listed == headwater_check::claim::STORE {
                 return Some(headwater_check::claim::Claims::at(root).digest());
             }
-            // The set of corpora the repository holds, the repository file
-            // and the lock of each other corpus (HW-DR-0127). The set is not
-            // a file either: its digest is over the paths git lists now.
-            if headwater_api::corpora::joined(listed) {
-                return headwater_api::corpora::rehash(root, listed);
-            }
-            std::fs::read(root.join(listed))
-                .ok()
-                .map(|bytes| headwater_hash::digest(&bytes))
+            headwater_api::corpora::digest(root, listed)
         });
     // The sentence about what a read set cannot say is in both forms: the
     // report ends on it and the document carries it as `limit`, out of the one

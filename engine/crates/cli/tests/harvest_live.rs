@@ -388,7 +388,10 @@ impl Ran {
     fn findings(&self, rule: &str) -> Vec<String> {
         let mut blocks: Vec<String> = Vec::new();
         let mut open = false;
-        for line in self.out.lines() {
+        // A finding an `allow:` entry hides is listed after this line, and
+        // it is not a finding of the run.
+        let reported = self.out.split("\nnot reported\n").next().unwrap_or("");
+        for line in reported.lines() {
             if line.starts_with("  ") && !line.starts_with("   ") {
                 open = line.contains("error");
                 if open {
@@ -1166,4 +1169,135 @@ fn an_empty_lock_of_the_sibling_is_reported_in_one_sentence() {
         "no literal line break in the sentence: {}",
         found[0]
     );
+}
+
+/// A pinned export at version 1.4 that holds one service and states one
+/// identifier scheme.
+fn pinned(namespace: &str, pattern: &str, id: &str) -> String {
+    format!(
+        "{{\"version\":\"1.4\",\"export_version\":\"1.4\",\
+         \"profile\":{{\"name\":\"full\",\"target\":\"native\",\"filtered\":false}},\
+         \"identifier_schemes\":[{{\"name\":\"service_note_id\",\"pattern\":\"{pattern}\",\
+         \"namespace\":\"{namespace}\",\"spells\":\"{}\"}}],\
+         \"graph\":{{\"documents\":[{{\"path\":\"docs/services/ledger.md\",\"kind\":\"service_note\",\
+         \"id\":\"{id}\",\"facets\":{{}}}}],\"anchors\":[],\"edges\":[]}}}}\n",
+        pattern.replace("{namespace}", namespace)
+    )
+}
+
+/// One relation reaches a pinned export and a live source, and the identifier
+/// picks the source (#2221, the fourth Done-when).
+///
+/// The tier's one relation lists the anchor kind of the live sibling `b` and
+/// of the pin `p`. One identifier binds into each. An identifier that neither
+/// source spells is one finding that names both entries. An identifier that a
+/// scheme of the pin spells and the pin does not hold is reported against the
+/// pin. In the last step the pin's scheme also spells the identifiers of
+/// `b`, and the sibling holds the identifier: it is still the pin's miss and
+/// it does not bind to the sibling, and the two sources clash by name.
+#[test]
+fn one_relation_routes_into_a_pinned_export_and_a_live_source_and_a_miss_stays_with_the_pin() {
+    const CLASH: &str = "corpus.identifier.clash";
+    const PIN: &str = "services/a/harvest/p.json";
+    let tree = Tree::new("pinned-and-live");
+    tree.sibling("b", "BB", "");
+    let export = pinned("PP", "{namespace}-SVC-{slug}", "PP-SVC-ledger");
+    tree.write(PIN, &export);
+    let digest = |text: &str| headwater_hash::digest(text.as_bytes());
+    tree.tier_declaring(
+        &["b", "p"],
+        &format!(
+            "\nharvests:\n{}  p:\n    at: harvest/p.json\n    digest: {}\n    channel: the tier's nightly harvest job\n    resolver: live-p\n",
+            entry("b"),
+            digest(&export)
+        ),
+        &["BB-SVC-ledger", "PP-SVC-ledger"],
+    );
+
+    let ran = tree.check();
+    assert!(
+        ran.moved().is_empty() && ran.findings(CLASH).is_empty(),
+        "one identifier binds into each: {ran:?}"
+    );
+    let explained = tree.run(TIER, &["explain", "HW-SOL-checkout"]);
+    for part in [
+        "service_in_b",
+        "BB-SVC-ledger",
+        "service_in_p",
+        "PP-SVC-ledger",
+    ] {
+        assert!(explained.out.contains(part), "{part}: {explained:?}");
+    }
+
+    // An identifier that neither source spells names both entries.
+    tree.write(
+        NOTE,
+        &solution(&["BB-SVC-ledger", "PP-SVC-ledger", "ZZ-SVC-nowhere"]),
+    );
+    let ran = tree.check();
+    let unresolved = ran.findings(UNRESOLVED);
+    assert_eq!(unresolved.len(), 1, "{ran:?}");
+    for part in [
+        "ZZ-SVC-nowhere",
+        "one of `service_in_b` and `service_in_p` admits it",
+        "the live corpus `b` at `services/b`",
+        "the pinned export `p` at `harvest/p.json`",
+    ] {
+        assert!(unresolved[0].contains(part), "{part}: {}", unresolved[0]);
+    }
+
+    // An identifier the pin's scheme spells and the pin does not hold.
+    tree.write(NOTE, &solution(&["BB-SVC-ledger", "PP-SVC-missing"]));
+    let ran = tree.check();
+    let unresolved = ran.findings(UNRESOLVED);
+    assert_eq!(unresolved.len(), 1, "{ran:?}");
+    assert!(
+        unresolved[0].contains("the pinned export `p` at `harvest/p.json`")
+            && unresolved[0].contains("PP-SVC-missing")
+            && !unresolved[0].contains("service_in_b"),
+        "{}",
+        unresolved[0]
+    );
+    assert!(ran.findings(OUTSIDE).is_empty(), "{ran:?}");
+
+    // The pin's scheme now spells the identifiers of `b` too, and the pin
+    // does not hold the ledger of `b`.
+    let wide = pinned("B", "{namespace}B-SVC-{slug}", "BB-SVC-other");
+    tree.write(PIN, &wide);
+    let declaration = "services/a/.headwater/taxonomy.yml";
+    tree.write(
+        declaration,
+        &tree
+            .read(declaration)
+            .replace(&digest(&export), &digest(&wide)),
+    );
+    tree.write(NOTE, &solution(&["BB-SVC-ledger"]));
+    let ran = tree.check();
+    let unresolved = ran.findings(UNRESOLVED);
+    assert_eq!(
+        unresolved.len(),
+        1,
+        "the miss is the pin's, and the sibling does not bind it: {ran:?}"
+    );
+    for part in [
+        "BB-SVC-ledger",
+        "service_in_p",
+        "holds no document `BB-SVC-ledger`",
+    ] {
+        assert!(unresolved[0].contains(part), "{part}: {}", unresolved[0]);
+    }
+    let clashes = ran.findings(CLASH);
+    assert_eq!(
+        clashes.len(),
+        1,
+        "the pin and the live sibling clash: {ran:?}"
+    );
+    for part in [
+        "the pinned export `harvests.p` at `harvest/p.json`",
+        "the corpus `services/b`",
+        "`{namespace}B-SVC-{slug}` in namespace `B`",
+        "`{namespace}-SVC-{slug}` in namespace `BB`",
+    ] {
+        assert!(clashes[0].contains(part), "{part}: {}", clashes[0]);
+    }
 }

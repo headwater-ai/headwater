@@ -260,7 +260,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 70] = [
+pub const RULES: [&str; 71] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -331,6 +331,7 @@ pub const RULES: [&str; 70] = [
     harvest_live::OUTSIDE,
     corpora::CLASH,
     corpora::UNREAD,
+    harvest::UNSTATED,
 ];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
@@ -942,6 +943,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             corpora::SCOPE,
             corpora::VERSION,
             corpora::EXPORTABLE_AS,
+        ),
+        (
+            harvest::UNSTATED,
+            harvest::SCOPE,
+            harvest::VERSION,
+            harvest::EXPORTABLE_AS,
         ),
     ]
 }
@@ -1559,8 +1566,27 @@ pub fn run(
     // Every corpus of the repository, read against this one, on the same
     // terms (HW-DR-0127). The caller did the search, and a context that holds
     // none is a corpus the search does not list, which compares nothing.
-    let repository = corpora::read(ctx.corpora());
-    findings.extend(repository.findings);
+    let mut repository = corpora::read(ctx.corpora());
+    findings.extend(std::mem::take(&mut repository.findings));
+    // A pinned export, on the same terms (#2221): the schemes it states are
+    // compared with this corpus's own, with every other pin's and with every
+    // live sibling's. This half asks git nothing, so a tier in a repository
+    // of its own compares its pins too. A pin that states no schemes is an
+    // error of its own, because nothing compared it.
+    findings.extend(harvest::unstated(declared.harvests));
+    let own: Vec<corpora::Scheme> = declared
+        .shape
+        .identifier_schemes
+        .iter()
+        .map(|scheme| corpora::Scheme {
+            name: scheme.name.clone(),
+            pattern: scheme.pattern.clone(),
+            namespace: scheme.namespace.clone(),
+        })
+        .collect();
+    let (clashes, pairs) = corpora::pinned(ctx.corpora(), &own, declared.harvests);
+    findings.extend(clashes);
+    repository.pairs.extend(pairs);
     // A committed imports snapshot that binds nothing, on the same terms: Q19
     // makes the snapshot a pin, and a pin no anchor names is still owed one.
     findings.extend(import_pin::findings(declared.imports));

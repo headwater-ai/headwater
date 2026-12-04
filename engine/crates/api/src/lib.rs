@@ -152,6 +152,11 @@ impl Bound {
 
 pub struct Session {
     pub bound: Bound,
+    /// Where the lock this session bound sits, and `None` for a candidate,
+    /// which no lock file holds. An export states the digest of these bytes
+    /// as `source.lock` (#2221), and [`Session::lock_file`] reads them when a
+    /// caller asks, so a load that writes no export reads the file once.
+    pub lock_at: Option<std::path::PathBuf>,
     /// What this repository takes and what it walks. Held because the corpus
     /// descriptor states the root and the exclusions, and re-reading the
     /// declaration to build one would be a second read that a later edit can
@@ -518,6 +523,10 @@ impl Session {
             )
         });
         let mut session = Session {
+            lock_at: bound
+                .lock
+                .is_some()
+                .then(|| root.join(headwater_lock::LOCK)),
             bound,
             pin,
             lock_stale,
@@ -670,7 +679,30 @@ impl Session {
             package: self.bound.package.clone(),
             version: self.bound.version.clone(),
             lock: self.bound.digest.clone(),
+            lock_file: self.lock_file(),
         }
+    }
+
+    /// The digest of the bytes of the lock file this session bound, as
+    /// `sha256:<hex>`, which an export states as `source.lock` (#2221).
+    /// `None` for a candidate, and where the file no longer reads.
+    pub fn lock_file(&self) -> Option<String> {
+        let bytes = std::fs::read(self.lock_at.as_deref()?).ok()?;
+        Some(headwater_hash::digest(&bytes))
+    }
+
+    /// What `headwater export` states about the corpus it exports: the lock,
+    /// and the commit where the work tree under `root` is at one (#2221).
+    /// This is the one place a verb asks git for a commit.
+    pub fn export_source(&self, root: &Path) -> headwater_generate::export::Source {
+        use headwater_generate::export::{Source, Stated};
+        Source::of_lock(
+            self.lock_file(),
+            match headwater_vcs::head(root) {
+                Ok(commit) => Stated::Is(commit),
+                Err(why) => Stated::Absent(why),
+            },
+        )
     }
 
     /// The check cache of one run over this corpus, or none for

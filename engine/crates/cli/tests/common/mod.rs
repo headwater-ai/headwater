@@ -185,7 +185,11 @@ impl Root {
             &repository.join("engine/crates/cli/fixtures/change/docs"),
             &at.join("docs"),
         );
-        for name in ["taxonomy.yml", "overlay.yml"] {
+        // `corpora.yml` comes too: the copy carries `docs/taxonomies/`, whose
+        // three `n8n` fixtures each declare a corpus with no lock, and a case
+        // that runs `git init` at this root would otherwise report each of
+        // them under `corpus.search.unread` (HW-DR-0127).
+        for name in ["taxonomy.yml", "overlay.yml", "corpora.yml"] {
             let to = at.join(".headwater").join(name);
             std::fs::create_dir_all(to.parent().expect("it has a parent"))
                 .expect("the declaration directory is there");

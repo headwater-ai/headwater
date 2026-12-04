@@ -374,6 +374,18 @@ pub trait Resolver {
         self.resolve_for(raw, asserter)
     }
 
+    /// Whether a string is one this resolver's source can mint, whether or
+    /// not the source holds it. A pinned export that states its identifier
+    /// schemes answers from them (#2221), and every other resolver keeps the
+    /// default. `crate::edges::bind` asks it of a string this resolver did not
+    /// resolve: where the answer is yes the string is this source's, so the
+    /// miss is reported against it and no other anchor kind of the relation
+    /// binds the string.
+    fn spells(&self, raw: &str) -> bool {
+        let _ = raw;
+        false
+    }
+
     /// The revision of a set of entries this resolver matched, and `None`
     /// where it has no such notion.
     ///
