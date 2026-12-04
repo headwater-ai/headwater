@@ -97,7 +97,8 @@ pub fn inbound(top: &Path, here: &Path, beside: &[&str], id: &str) -> Vec<Siblin
 /// One sibling: `None` where it reads and does not point at `here`, or holds
 /// no edge to `id`.
 fn read(top: &Path, here: &Path, corpus: &Path, id: &str) -> Option<SiblingEdges> {
-    let under_top = |text: String| text.replace(&format!("{}/", top.display()), "");
+    let prefixes = top_prefixes(top);
+    let under_top = |text: String| under(&text, &prefixes);
     let entries = match headwater_import::harvest::entries(corpus) {
         Ok(entries) => entries.live,
         Err(why) => {
@@ -170,5 +171,99 @@ fn read(top: &Path, here: &Path, corpus: &Path, id: &str) -> Option<SiblingEdges
     match edges.is_empty() {
         true => None,
         false => Some(SiblingEdges::Read(edges)),
+    }
+}
+
+/// Each spelling of `top` that a message can name a path under, with the
+/// separator that follows it.
+///
+/// A message of the file system writes a path the host's way, which on
+/// Windows is `\\?\C:\x\` for a canonical path. A message of the resolver
+/// writes it with [`headwater_resolve::spelling::slash`]. On Linux all of
+/// them are `/x/`.
+fn top_prefixes(top: &Path) -> Vec<String> {
+    let host = format!("{}{}", top.display(), std::path::MAIN_SEPARATOR);
+    let mut prefixes = vec![host.clone()];
+    if let Some(drive) = host.strip_prefix(r"\\?\") {
+        prefixes.push(drive.to_string());
+    }
+    prefixes.push(format!("{}/", headwater_resolve::spelling::slash(top)));
+    prefixes
+}
+
+/// `text` with each path under one of `prefixes` named from the top level
+/// and spelled with `/` on every platform (#2217, HW-OBL-0275).
+///
+/// The name runs from the end of the prefix to the first `:` or white space,
+/// which no path under a canonical top level holds on Windows. In that run,
+/// the separator the prefix ends with is written `/`. The rest of the text,
+/// the parser's own message among it, stays as it is.
+fn under(text: &str, prefixes: &[String]) -> String {
+    let mut out = text.to_string();
+    for prefix in prefixes {
+        let Some(separator) = prefix.chars().last() else {
+            continue;
+        };
+        let mut rest = out.as_str();
+        let mut next = String::with_capacity(out.len());
+        while let Some(at) = rest.find(prefix.as_str()) {
+            next.push_str(&rest[..at]);
+            let tail = &rest[at + prefix.len()..];
+            let end = tail
+                .find(|c: char| c == ':' || c.is_whitespace())
+                .unwrap_or(tail.len());
+            next.push_str(&tail[..end].replace(separator, "/"));
+            rest = &tail[end..];
+        }
+        next.push_str(rest);
+        out = next;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::under;
+
+    /// #2220: on Windows the top level is a canonical `\\?\C:\…` path, and
+    /// the notice names the declaration from the top level with `/`. The
+    /// strings are built by hand, so Linux CI holds the Windows spelling.
+    #[test]
+    fn a_windows_path_under_the_top_level_is_named_from_it_with_a_slash() {
+        let prefixes = vec![
+            r"\\?\C:\Temp\tree\".to_string(),
+            r"C:\Temp\tree\".to_string(),
+            r"\\?\C:/Temp/tree/".to_string(),
+        ];
+        let text = r"\\?\C:\Temp\tree\services\a\.headwater\taxonomy.yml: 2:1: while parsing a flow sequence, expected ',' or ']'";
+        assert_eq!(
+            under(text, &prefixes),
+            "services/a/.headwater/taxonomy.yml: 2:1: while parsing a flow sequence, expected ',' or ']'"
+        );
+        assert_eq!(
+            under(r"C:\Temp\tree\services\a is not a mapping", &prefixes),
+            "services/a is not a mapping"
+        );
+        assert_eq!(
+            under(r"\\?\C:/Temp/tree/services/b: no", &prefixes),
+            "services/b: no"
+        );
+    }
+
+    /// On Linux the name loses the top level and is otherwise as it was.
+    #[test]
+    fn a_unix_path_under_the_top_level_loses_only_the_top_level() {
+        let prefixes = vec!["/tmp/tree/".to_string(), "/tmp/tree/".to_string()];
+        assert_eq!(
+            under(
+                "/tmp/tree/services/a/.headwater/taxonomy.yml: bad, at /tmp/tree/x",
+                &prefixes
+            ),
+            "services/a/.headwater/taxonomy.yml: bad, at x"
+        );
+        assert_eq!(
+            under("`harvests.b` is a list", &prefixes),
+            "`harvests.b` is a list"
+        );
     }
 }
