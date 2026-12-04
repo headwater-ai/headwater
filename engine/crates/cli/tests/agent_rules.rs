@@ -1473,6 +1473,16 @@ fn a_root_in_a_subfolder_writes_each_rule_where_its_harness_reads_it_and_its_pat
     let regenerated = run(&consumer, &["generate"]);
     assert_eq!(regenerated.code, Some(0), "{regenerated:?}");
 
+    // The gate's third direction: an edit of the source's body, which the
+    // pointer does not copy, leaves the files at the top level current.
+    std::fs::write(
+        &standard,
+        format!("{}\nOne more line of the standard.\n", read(&standard)),
+    )
+    .expect("the body is edited");
+    let unmoved = run(&consumer, &["generate", "--check"]);
+    assert_eq!(unmoved.code, Some(0), "{unmoved:?}");
+
     // The budget reads the bytes the plan writes, prefix included: a
     // `per_file` one byte under the written file withholds it, and `check`
     // names the same byte count.
