@@ -1005,3 +1005,50 @@ fn route_prints_the_same_bytes_with_every_body_removed() {
         assert_eq!(now.err, was.err, "{task}");
     }
 }
+
+/// Every file under `at` with the digest of its bytes, sorted, so two
+/// listings are equal only where no file was written, removed or changed.
+fn tree_listing(at: &std::path::Path) -> Vec<(String, u64, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![at.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the directory reads") {
+            let path = entry.expect("an entry").path();
+            let meta = std::fs::symlink_metadata(&path).expect("the entry stats");
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() {
+                let bytes = std::fs::read(&path).unwrap_or_default();
+                out.push((path.display().to_string(), meta.len(), bytes));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A route between a cold `check` and a warm one leaves the warm report
+/// equal to the report of `check --no-cache`, and it writes no file (#2225).
+/// A route at front-matter depth holds rows with no digest, and a cache it
+/// wrote, or a cache entry keyed on its rows, would serve a warm run a
+/// verdict about bytes that nobody read.
+#[test]
+fn a_route_between_two_checks_leaves_the_cache_and_the_tree_as_they_were() {
+    let root = depth_root("route-depth-cache", false);
+    let without = root.run(&["check", "--no-cache"]);
+    let cold = root.run(&["check"]);
+    let before = tree_listing(&root.at);
+    for &(task, _) in DEPTH_TASKS {
+        let ran = root.run(&["route", task]);
+        assert_eq!(ran.code, Some(0), "{task}: {ran:?}");
+    }
+    assert!(
+        before == tree_listing(&root.at),
+        "route wrote, removed or changed a file under the root"
+    );
+    let warm = root.run(&["check"]);
+    assert_eq!(cold.code, without.code, "{cold:?}");
+    assert_eq!(warm.code, without.code, "{warm:?}");
+    assert_eq!(cold.out, without.out, "the cold report differs");
+    assert_eq!(warm.out, without.out, "the warm report differs");
+}
