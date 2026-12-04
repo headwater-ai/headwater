@@ -1477,6 +1477,7 @@ mod tests {
         let document = Scope::document(false, false, false, false);
         let edge = Scope::edge(false, false, true, false);
         let facets = Mapping::default();
+        let body = headwater_doc::BodyDigest::known("sha256:body");
         let one = |path: &str, digest: &str| Input::new(path, Some(digest));
         let row = |rule, version, scope| Row {
             rule,
@@ -1512,7 +1513,7 @@ mod tests {
                 prior: Some(Prior::Committed {
                     digest: "sha256:before",
                     facets: &facets,
-                    body_digest: &headwater_doc::BodyDigest::known("sha256:body"),
+                    body_digest: &body,
                 }),
                 ..row("r", 1, Scope::document(false, false, false, true))
             },

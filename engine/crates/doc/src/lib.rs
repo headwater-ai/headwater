@@ -164,11 +164,6 @@ fn body_digest(body: &str) -> String {
 /// where the caller handed one, and a copy of the body where it handed a
 /// borrowed string.
 fn text_of(source: &str, shared: Option<&Arc<String>>, body_offset: usize) -> BodyDigest {
-    let eager = text_of_lazy(source, shared, body_offset);
-    eager.get();
-    eager
-}
-fn text_of_lazy(source: &str, shared: Option<&Arc<String>>, body_offset: usize) -> BodyDigest {
     match shared {
         Some(whole) => {
             debug_assert!(std::ptr::eq(whole.as_str(), source), "the shared source is the parsed one");
@@ -456,6 +451,26 @@ fn parse_prose_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A parse computes no body digest, the first read computes it, and a
+    /// parse over a shared source reads the same value as one over a borrowed
+    /// string, with and without front matter (#2226).
+    #[test]
+    fn the_body_digest_is_computed_on_the_first_read_and_not_at_parse() {
+        let source = "---\nid: X\n---\n\n# X\n\nA sentence.\n";
+        let eager = body_digest("\n# X\n\nA sentence.\n");
+        let borrowed = parse(source).expect("parses");
+        let shared = parse_shared(&Arc::new(source.to_string())).expect("parses");
+        assert!(!borrowed.body_digest_computed() && !shared.body_digest_computed());
+        assert_eq!(borrowed.body_digest(), eager);
+        assert_eq!(shared.body_digest(), eager);
+        assert!(borrowed.body_digest_computed() && shared.body_digest_computed());
+        let bare = "# X\n\nA sentence.\n";
+        let prose = parse_prose_shared(&Arc::new(bare.to_string())).expect("parses");
+        assert!(!prose.body_digest_computed());
+        assert_eq!(prose.body_digest(), body_digest(bare));
+        assert_eq!(parse_prose(bare).expect("parses").body_digest(), body_digest(bare));
+    }
 
     /// The body digest moves with the text of the body and with nothing else:
     /// not with the front matter, and not with white space a reader cannot see
