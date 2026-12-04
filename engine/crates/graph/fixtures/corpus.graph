@@ -784,6 +784,10 @@ anchors
     cited by HW-EVAL-one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it
   code_path `tools/hw-cargo` via source-tree
     cited by HW-PHOW-diagnose-an-isolation-failure
+  code_path `tools/measure/sibling-corpus-fixtures.sh` via source-tree
+    cited by HW-DR-0127
+  code_path `tools/measure/sibling-corpus.sh` via source-tree
+    cited by HW-DR-0127
   code_path `tools/measure/spec-count-sentences-fixtures.sh` via source-tree
     cited by HW-OBL-0143
   code_path `tools/measure/spec-count-sentences.py` via source-tree
