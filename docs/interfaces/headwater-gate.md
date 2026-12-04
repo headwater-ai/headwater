@@ -69,6 +69,8 @@ No environment variable reaches this verb. The repository, date and read-set pat
 | Path | How this verb treats it |
 |---|---|
 | `.headwater/taxonomy.lock` | Read for the current lock digest. |
+| `.headwater/corpora.yml` at the top level of the git work tree | Read and hashed where the read set names it as `repository:.headwater/corpora.yml`. A change to the skip list or to an exception voids the verdict. |
+| `.headwater/taxonomy.lock` of each other corpus in the git work tree | Read and hashed where the read set names it under `repository:`, by its path from the git top level. The verb also runs the search for corpora again and compares the set of paths with the input `repository.corpora`. A corpus that somebody added, removed or resolved voids the verdict, and the reason names the input. |
 | The `--read-set` path | Read as the recorded artifact. |
 | Each `input` path in the artifact | Read and hashed under `--root`. The verb reads each path back exactly, whatever characters it holds, a space and a control character included. |
 

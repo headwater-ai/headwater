@@ -219,6 +219,8 @@ Four more inputs are not about time, and no document digest covers any of them. 
 
 **The live harvest reading** is not an injected input either. A `harvests` entry can name a corpus in the same repository ([HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)). The caller passes each such entry with a function that loads that corpus and derives the export that the entry names. The check run calls the function once, and no verb that runs no check calls it. `harvest.live.unread`, `harvest.live.cycle` and `harvest.live.outside_export` read the result. The bytes of the sibling corpus are outside this corpus, and no digest in the read set covers them. So the three rules create no instance and write no cache entry, and each entry joins the read set with no digest. A gate therefore carries no verdict across a live entry.
 
+**The corpora of the repository** are not an injected input either. The caller searches the git work tree for every corpus and passes what it found ([HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)). `corpus.identifier.clash` and `corpus.search.unread` read the result, and `harvest.pin.schemes_unstated` reads the pinned exports that the caller already read. No instance reads those files, so the three rules create no instance and write no cache entry. The lock of each other corpus and the repository file join the read set with the digest of their bytes. The set of found paths joins it as one input. A gate hashes each one again from the git top level. So a gate carries a verdict across a repository in which no corpus moved, and it voids the verdict when one did.
+
 The corpus-scoped view carries four more `NEEDS_` constants that are not `Scope` flags. The [Checks and cache](../subsystems/checks-and-cache.md#the-four-corpus-view-constants-that-are-not-scope-flags) spec says which of them join the cache key.
 
 ## Instances, and why coverage needs them
@@ -315,6 +317,8 @@ This separation means that the same check serves an advisory deployment and a bl
 Checks know nothing about suppressions. The runner filters findings, records exactly what it filtered, and feeds the suppression inventory into the coverage report.
 
 A check that handled its own suppressions could hide them. A suppression that nobody can count is indistinguishable from a rule that never fires.
+
+A suppression has two hosts. The first is a directive in the document that the finding is on. The second is an `allow:` entry of `.headwater/corpora.yml` at the git top level, which holds the exception for one pair of corpora ([HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)). A finding of `corpus.identifier.clash` is about two corpora and is on no document, so no directive can name it. The entry carries the same `until` and `reason`, the runner filters by the pair, and the inventory counts the entry with the directives.
 
 ## Determinism, concretely
 
