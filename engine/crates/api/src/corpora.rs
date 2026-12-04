@@ -325,7 +325,7 @@ fn parse(text: &str) -> Result<(Vec<String>, Vec<Allow>), String> {
             loaded.value.kind_name()
         )
     })?;
-    for entry in map.iter() {
+    for entry in map {
         if !["skip", "allow"].contains(&entry.key.value.as_str()) {
             return Err(format!(
                 "`{}` is not a key of this file, which holds `skip` and `allow`",
@@ -372,7 +372,7 @@ fn parse(text: &str) -> Result<(Vec<String>, Vec<Allow>), String> {
             line: node.span.start.line,
             ..Allow::default()
         };
-        for field in body.iter() {
+        for field in body {
             let key = field.key.value.as_str();
             let scalar = || {
                 field

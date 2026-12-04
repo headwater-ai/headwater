@@ -1136,7 +1136,7 @@ mod tests {
             ),
         ];
         for (entry, why) in cases {
-            let (found, refused) = repository(&[entry.clone()], &RULES);
+            let (found, refused) = repository(std::slice::from_ref(&entry), &RULES);
             assert!(found.is_empty(), "{entry:?}");
             assert_eq!(refused.len(), 1, "{entry:?}");
             assert!(

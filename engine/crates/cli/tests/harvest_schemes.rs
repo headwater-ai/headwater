@@ -61,6 +61,7 @@ fn repository() -> PathBuf {
 struct Ran {
     code: Option<i32>,
     out: String,
+    #[expect(dead_code, reason = "a failed assertion prints it through `Debug`")]
     err: String,
 }
 
