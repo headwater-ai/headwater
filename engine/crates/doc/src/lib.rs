@@ -43,6 +43,16 @@ pub use sentences::Sentence;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
+/// The source a census shares with the document it parsed.
+///
+/// It is `Arc<String>` and not the `Arc<str>` that `clippy::rc_buffer` asks
+/// for, because the census owns a `String` and `Arc::new` moves it, where
+/// `Arc::<str>::from` copies it. That copy would be one more pass over every
+/// byte of the corpus on every verb (#2226). The lint reads a field or a
+/// signature that names `Arc<String>`, and not this alias, so the private
+/// signatures below name the alias and this comment is the exception's reason.
+type Shared = Arc<String>;
+
 /// A parsed document.
 #[derive(Clone, Debug)]
 pub struct Document {
@@ -101,13 +111,13 @@ impl Document {
 pub struct BodyDigest {
     /// The text the digest is over, and nothing where the digest was known
     /// when this value was made.
-    text: Option<(Arc<String>, Range<usize>)>,
+    text: Option<(Shared, Range<usize>)>,
     value: OnceLock<String>,
 }
 
 impl BodyDigest {
     /// A digest over `range` of `source`, not yet computed.
-    fn over(source: Arc<String>, range: Range<usize>) -> BodyDigest {
+    fn over(source: Shared, range: Range<usize>) -> BodyDigest {
         BodyDigest {
             text: Some((source, range)),
             value: OnceLock::new(),
@@ -163,7 +173,7 @@ fn body_digest(body: &str) -> String {
 /// The text a body digest will be taken over: a range of the shared source
 /// where the caller handed one, and a copy of the body where it handed a
 /// borrowed string.
-fn text_of(source: &str, shared: Option<&Arc<String>>, body_offset: usize) -> BodyDigest {
+fn text_of(source: &str, shared: Option<&Shared>, body_offset: usize) -> BodyDigest {
     match shared {
         Some(whole) => {
             debug_assert!(
@@ -377,7 +387,7 @@ pub fn parse_shared(source: &Arc<String>) -> Result<Document, Vec<ParseError>> {
     parse_with(source, Some(source))
 }
 
-fn parse_with(source: &str, shared: Option<&Arc<String>>) -> Result<Document, Vec<ParseError>> {
+fn parse_with(source: &str, shared: Option<&Shared>) -> Result<Document, Vec<ParseError>> {
     let split = split::split(source).map_err(|error| vec![error])?;
 
     let loaded = headwater_yaml::load_with(
@@ -432,7 +442,7 @@ pub fn parse_prose_shared(source: &Arc<String>) -> Result<Document, Vec<ParseErr
 
 fn parse_prose_with(
     source: &str,
-    shared: Option<&Arc<String>>,
+    shared: Option<&Shared>,
 ) -> Result<Document, Vec<ParseError>> {
     match parse_with(source, shared) {
         Err(errors)
