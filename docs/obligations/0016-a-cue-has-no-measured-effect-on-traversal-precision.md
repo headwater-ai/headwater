@@ -17,14 +17,14 @@ relations:
   traces_to:
     - to: HW-DR-0020
       cue: "The ruling that lets a hand-written cue exist at all, and the reason none has been authored to grade yet."
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-navigability
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-present-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-absent-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability.md
 ---
 
 # A cue has no measured effect on traversal precision

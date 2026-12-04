@@ -14,12 +14,12 @@ provenance:
 waiting_on: measurement
 relations:
   traces_to:
-    - HW-RUN-regression-probe-transcript-for-2026-09-16
-    - HW-RUN-regression-probe-transcript-for-2026-09-17
-    - HW-RUN-regression-probe-transcript-for-2026-09-17-after-the-probe-corrections
-    - HW-RUN-regression-of-2026-10-03-regression-tier-present-arm-discovery
-    - HW-RUN-regression-of-2026-10-03-regression-tier-present-arm-navigability
-    - HW-RUN-regression-of-2026-10-03-regression-tier-present-arm-sufficiency
+    - docs/probe-runs/regression-probe-transcript-for-2026-09-16.md
+    - docs/probe-runs/regression-probe-transcript-for-2026-09-17.md
+    - docs/probe-runs/regression-probe-transcript-for-2026-09-17-after-the-probe-corrections.md
+    - docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-discovery.md
+    - docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-navigability.md
+    - docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-sufficiency.md
 ---
 
 # Three graded regression runs are owed a fresh recording against a moved taxonomy lock

@@ -17,8 +17,8 @@ relations:
     - HW-SPEC-ai-integration
     - HW-OBL-0004
     - HW-OBL-0112
-    - HW-RUN-campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency
+    - docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md
 ---
 
 # No run measures whether the documents under docs change what an agent builds
