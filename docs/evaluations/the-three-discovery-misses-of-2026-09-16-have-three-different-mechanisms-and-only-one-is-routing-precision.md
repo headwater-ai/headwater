@@ -13,7 +13,7 @@ provenance:
   evidence_basis: evidenced
 relations:
   traces_to:
-    - HW-RUN-regression-probe-transcript-for-2026-09-16
+    - docs/probe-runs/regression-probe-transcript-for-2026-09-16.md
 ---
 
 # The three discovery misses of 2026-09-16 have three different mechanisms, and only one is routing precision

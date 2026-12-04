@@ -16,8 +16,8 @@ relations:
   traces_to:
     - HW-DR-0026
     - HW-DR-0062
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-navigability
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-navigability
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md
 ---
 
 # A superseded document claims no reliance, and nothing measures whether a session honors that

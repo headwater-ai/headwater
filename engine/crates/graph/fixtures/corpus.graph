@@ -219,6 +219,8 @@ anchors
     cited by HW-IFACE-headwater-taxonomy
   code_path `.headwater/taxonomy.yml` via source-tree
     cited by HW-DR-0029
+  code_path `.headwater/taxonomy.yml` via source-tree
+    cited by HW-OBL-0276
   code_path `AGENTS.md` via source-tree
     cited by HW-SPEC-harness-support
   code_path `CLAUDE.md` via source-tree
@@ -229,6 +231,402 @@ anchors
     cited by HW-DR-0011
   code_path `README.md` via source-tree
     cited by HW-DR-0072
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-0.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-1.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-2.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-6.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-09-batch-b-scenario-1.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-09-batch-b-scenario-6.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-10-batch-b2-scenario-1.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-10-batch-b2-scenario-6.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-12-batch-b3-scenario-1.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-final-round-of-2026-11-12-batch-b3-scenario-6.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-0.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-0.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-1.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-1.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-10.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-11.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-12.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-13-the-tombstone-probe.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-13-three-probes.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-2.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-3.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-5.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-6.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-7.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-8.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-screening-of-2026-10-18-scenario-9.md` via source-tree
+    cited by HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-20-documents-try-1-scenario-1.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-base-re-measure-of-scenario-3.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-best-so-far-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-confirmation-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-1-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-2-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-3-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-4-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-1-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-2-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-3-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-4-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-10-25-skills-round-2-confirmation-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-11-02-base-re-measure-of-scenario-1.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-11-02-engine-round-1-best-so-far-scenario-2.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-11-03-skills-round-1-best-so-far-scenario-3.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-11-05-hooks-round-1-best-so-far-scenario-4.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/additive-tuning-of-2026-11-08-mcp-round-2-confirmation-scenario-5.md` via source-tree
+    cited by HW-EVAL-what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md` via source-tree
+    cited by HW-EVAL-what-the-counterfactual-campaign-of-2026-09-30-measured-by-component
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md` via source-tree
+    cited by HW-OBL-0010
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md` via source-tree
+    cited by HW-OBL-0012
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md` via source-tree
+    cited by HW-EVAL-what-the-counterfactual-campaign-of-2026-09-30-measured-by-component
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md` via source-tree
+    cited by HW-OBL-0014
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md` via source-tree
+    cited by HW-OBL-0016
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md` via source-tree
+    cited by HW-OBL-0197
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md` via source-tree
+    cited by HW-EVAL-what-the-counterfactual-campaign-of-2026-09-30-measured-by-component
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0005
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0223
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md` via source-tree
+    cited by HW-EVAL-what-the-counterfactual-campaign-of-2026-09-30-measured-by-component
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md` via source-tree
+    cited by HW-OBL-0010
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md` via source-tree
+    cited by HW-OBL-0012
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md` via source-tree
+    cited by HW-EVAL-what-the-counterfactual-campaign-of-2026-09-30-measured-by-component
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md` via source-tree
+    cited by HW-OBL-0014
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md` via source-tree
+    cited by HW-OBL-0016
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md` via source-tree
+    cited by HW-OBL-0197
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md` via source-tree
+    cited by HW-EVAL-what-the-counterfactual-campaign-of-2026-09-30-measured-by-component
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0005
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md` via source-tree
+    cited by HW-EVAL-what-the-counterfactual-campaign-of-2026-09-30-measured-by-component
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0005
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0223
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-navigability.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-navigability.md` via source-tree
+    cited by HW-OBL-0014
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-navigability.md` via source-tree
+    cited by HW-OBL-0016
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-leak-kept-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability.md` via source-tree
+    cited by HW-OBL-0014
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability.md` via source-tree
+    cited by HW-OBL-0016
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-leak-kept-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability.md` via source-tree
+    cited by HW-OBL-0014
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability.md` via source-tree
+    cited by HW-OBL-0016
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-leak-kept-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability.md` via source-tree
+    cited by HW-OBL-0014
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability.md` via source-tree
+    cited by HW-OBL-0016
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-leak-kept-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability.md` via source-tree
+    cited by HW-OBL-0014
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability.md` via source-tree
+    cited by HW-OBL-0016
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-leak-kept-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-navigability.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-navigability.md` via source-tree
+    cited by HW-OBL-0014
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-navigability.md` via source-tree
+    cited by HW-OBL-0016
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-leak-kept-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes.md` via source-tree
+    cited by HW-OBL-0013
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-leak-kept-probes.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-absent-arm-discovery.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-absent-arm-discovery.md` via source-tree
+    cited by HW-OBL-0012
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery.md` via source-tree
+    cited by HW-OBL-0012
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery.md` via source-tree
+    cited by HW-OBL-0012
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery.md` via source-tree
+    cited by HW-OBL-0012
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery.md` via source-tree
+    cited by HW-OBL-0012
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-present-arm-discovery.md` via source-tree
+    cited by HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/campaign-of-2026-10-05-campaign-tier-present-arm-discovery.md` via source-tree
+    cited by HW-OBL-0012
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-discovery.md` via source-tree
+    cited by HW-EVAL-the-pointer-probe-grades-a-session-against-the-router-s-own-first-pick-so-a-correct-session-that-declines-a-wrong-pointer-fails
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-discovery.md` via source-tree
+    cited by HW-OBL-0200
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-navigability.md` via source-tree
+    cited by HW-OBL-0200
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-sufficiency.md` via source-tree
+    cited by HW-OBL-0200
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-probe-transcript-for-2026-09-16.md` via source-tree
+    cited by HW-EVAL-a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-probe-transcript-for-2026-09-16.md` via source-tree
+    cited by HW-EVAL-the-three-discovery-misses-of-2026-09-16-have-three-different-mechanisms-and-only-one-is-routing-precision
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-probe-transcript-for-2026-09-16.md` via source-tree
+    cited by HW-OBL-0200
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-probe-transcript-for-2026-09-17-after-the-probe-corrections.md` via source-tree
+    cited by HW-EVAL-the-pointer-probe-grades-a-session-against-the-router-s-own-first-pick-so-a-correct-session-that-declines-a-wrong-pointer-fails
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-probe-transcript-for-2026-09-17-after-the-probe-corrections.md` via source-tree
+    cited by HW-OBL-0200
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-probe-transcript-for-2026-09-17.md` via source-tree
+    cited by HW-EVAL-a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
+  code_path `docs/probe-runs/regression-probe-transcript-for-2026-09-17.md` via source-tree
+    cited by HW-OBL-0200
+    inside `docs/probe-runs/**`, which this corpus declares is not corpus content
   code_path `docs/taxonomies/decision-record/bundle.yml` via source-tree
     cited by HW-DR-0025
     inside `docs/taxonomies/*/bundle.yml`, which this corpus declares is not corpus content
@@ -523,6 +921,8 @@ anchors
   code_path `engine/crates/generate/src/lib.rs` via source-tree
     cited by HW-OBL-0172
   code_path `engine/crates/generate/src/probe_result.rs` via source-tree
+    cited by HW-OBL-0276
+  code_path `engine/crates/generate/src/probe_result.rs` via source-tree
     cited by HW-SPEC-the-recorder-contract
   code_path `engine/crates/generate/src/relation_view.rs` via source-tree
     cited by HW-DR-0114
@@ -794,6 +1194,10 @@ anchors
     cited by HW-EVAL-one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it
   code_path `tools/hw-cargo` via source-tree
     cited by HW-PHOW-diagnose-an-isolation-failure
+  code_path `tools/measure/mcp-check-2026-12-04-body-digest.txt` via source-tree
+    cited by HW-OBL-0080
+  code_path `tools/measure/mcp-check.sh` via source-tree
+    cited by HW-OBL-0080
   code_path `tools/measure/sibling-corpus-fixtures.sh` via source-tree
     cited by HW-DR-0127
   code_path `tools/measure/sibling-corpus.sh` via source-tree

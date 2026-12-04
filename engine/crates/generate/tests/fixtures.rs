@@ -641,67 +641,58 @@ fn every_output_carries_its_own_marker() {
     }
 }
 
-/// This repository generates its one hundred and forty-six artifacts, and it says
+/// This repository generates its twenty-five artifacts, and it says
 /// why for everything else.
 ///
 /// A property and not a recording, for the reason the query crate states about
 /// its own repository run: the corpus is prose somebody edits. What is asserted
 /// is what a prose edit must not change.
 ///
-/// **Twenty-one of the one hundred and forty-six are shelf indexes, one per shelf that holds a
+/// **Nineteen of the twenty-five are shelf indexes, one per shelf that holds a
 /// document.** The first is the decisions shelf, which the package has declared
 /// since the first-run walkthrough and which produced a reason rather than a
-/// file until #124 filled that shelf. The other twenty are the overlay's own
+/// file until #124 filled that shelf. The other eighteen are the overlay's own
 /// entry, in the order its `for` list names them, and the specification index
 /// leads it because that is the list the root README used to carry by hand.
 /// #528 is why the seven after it are there: each of those shelf roots answered
 /// 404 on the served site while every record under it was served, because a
 /// shelf with no index declaration writes no page for MkDocs to render. The
-/// twelfth, `how_to`, is the same story as the decisions shelf's own #124: the
+/// tenth, `how_to`, is the same story as the decisions shelf's own #124: the
 /// `for` list named it before #885 put a document on it, and until then it
 /// produced a reason rather than a file, the same way `specifications` still
-/// does below. The eighteenth, `process_explanations`, is on the list from the
+/// does below. The sixteenth, `process_explanations`, is on the list from the
 /// change that declared it (#1005), because that change put its first document
-/// on the shelf. Its sibling `explanations`, the seventeenth, gave a reason
+/// on the shelf. Its sibling `explanations`, the fifteenth, gave a reason
 /// rather than a file until #1231 put the account of how a release reaches
 /// an adopter on it. The three after `process_decisions`, which are
 /// `process_specs`, `process_evaluations` and `process_obligations`, are on the
 /// list from the change that declared them (#1286), because that change moved
-/// documents onto each of them. The nineteenth, `subsystems`, gave a reason
+/// documents onto each of them. The seventeenth, `subsystems`, gave a reason
 /// rather than a file until #1288 put the graph build subsystem spec on it.
 ///
-/// **Six of the other one hundred and twenty-five are one each, and one hundred and nineteen are one per
-/// committed transcript.** The count in the name of this test therefore moves when a
-/// transcript lands on `docs/probe-runs/`, and this paragraph is the only
-/// thing that says so. The traceability matrix of #2018 (HW-DR-0114), which
-/// the `requirement-verification` entry appends to the projections after the
-/// package's own decisions index, so it is planned second. The redirect map that the open-questions
-/// tombstone carries. The verb index #257 asked for, which reads the binary
-/// rather than the `interfaces` shelf and is why that shelf is absent from the
-/// index list above. The consumer surface page #1051 asked for, which reads
-/// the `surface` block of the taxonomy and no shelf. The site navigation
-/// HW-DR-0036 and #418 name: MkDocs's `nav:` over the reading order
-/// `by_precedence` derives. The descriptor, at the path Q14 fixes. And one
-/// probe result for each transcript the corpus holds, which is the
-/// one hundred and nineteen: five regression recordings of 2026-09-09 to 2026-09-17, the
-/// seven transcripts of each of the two #980 pilots of 2026-09-28, the five
-/// of the #980 campaign of the same day, the two of the #1294 pilot of
-/// 2026-09-29, the two of the #1384 pilot of the same day, and the seven of
-/// the #1384 full re-run of 2026-09-30, the three of the #1474 sealed
-/// regression recording of 2026-10-03, the twenty-six of the #1659 paid layer
-/// campaign of 2026-10-03 to 2026-10-05, and the fifteen of the #1775
-/// screening round of the additive campaign of 2026-10-18, and the thirteen of
-/// the #1777 tuning round of 2026-10-20 to 2026-10-25, and the
-/// two of the #1877 tuning round of 2026-10-31, and the three of 2026-11-02,
-/// and the one of the #1878 tuning round of 2026-11-03, and the one of the
-/// #1879 tuning round of 2026-11-05, and the six of the #1880 tuning round
-/// of 2026-11-06, and the three of 2026-11-07, and the one of 2026-11-08,
-/// and the ten of the #1881 final round of 2026-11-09 to 2026-11-12, which
-/// #1882 recorded.
+/// **The other six are one each.** The traceability matrix of #2018
+/// (HW-DR-0114), which the `requirement-verification` entry appends to the
+/// projections after the package's own decisions index, so it is planned
+/// second. The redirect map that the open-questions tombstone carries. The verb
+/// index #257 asked for, which reads the binary rather than the `interfaces`
+/// shelf and is why that shelf is absent from the index list above. The
+/// consumer surface page #1051 asked for, which reads the `surface` block of
+/// the taxonomy and no shelf. The site navigation HW-DR-0036 and #418 name:
+/// MkDocs's `nav:` over the reading order `by_precedence` derives. The
+/// descriptor, at the path Q14 fixes.
+///
+/// **No probe result is among them, and no index of the two probe shelves.**
+/// This list held one hundred and forty-six until #2227. The owner ruled on
+/// 2026-12-04 that `docs/probe-runs/` and `docs/probe-results/` leave the
+/// corpus, so the census types no transcript, the emitter grades none, and the
+/// one hundred and nineteen result pages and the two shelf indexes stay on disk
+/// as they were last written. HW-OBL-0276 records what stopped. A transcript
+/// that lands on `docs/probe-runs/` now moves nothing here.
 ///
 /// Two declarations produce a reason rather than a file. The package declares
 /// an index for one shelf this tree holds no document on, and the register is a
-/// function of the clock.
+/// function of the clock. Since #2227 three more do: the index of each probe
+/// shelf, and the `probe_result` projection, which has no transcript to grade.
 ///
 /// **The order is the plan's order, and it is asserted.** A declared projection
 /// is planned before the engine-defined descriptor, so a taxonomy that declares
@@ -712,7 +703,7 @@ fn every_output_carries_its_own_marker() {
 /// compares bytes, so a contributor who edits a `summary` and does not
 /// regenerate fails this test before CI runs.
 #[test]
-fn this_repository_generates_its_one_hundred_and_forty_six_artifacts_and_accounts_for_the_rest() {
+fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest() {
     let root = repository_root();
     let resolved = headwater_resolve::repository(&root)
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
@@ -789,8 +780,6 @@ fn this_repository_generates_its_one_hundred_and_forty_six_artifacts_and_account
             "docs/acceptance-criteria/README.md",
             "docs/verifications/README.md",
             "docs/probes/README.md",
-            "docs/probe-results/README.md",
-            "docs/probe-runs/README.md",
             "docs/reviews/README.md",
             "docs/tutorials/README.md",
             "docs/how-to/README.md",
@@ -803,132 +792,13 @@ fn this_repository_generates_its_one_hundred_and_forty_six_artifacts_and_account
             "docs/process/how-to/README.md",
             "docs/subsystems/README.md",
             "docs/spec/open-questions.md",
-            "docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-0.md",
-            "docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-1.md",
-            "docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-2.md",
-            "docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-6.md",
-            "docs/probe-results/additive-final-round-of-2026-11-09-batch-b-scenario-1.md",
-            "docs/probe-results/additive-final-round-of-2026-11-09-batch-b-scenario-6.md",
-            "docs/probe-results/additive-final-round-of-2026-11-10-batch-b2-scenario-1.md",
-            "docs/probe-results/additive-final-round-of-2026-11-10-batch-b2-scenario-6.md",
-            "docs/probe-results/additive-final-round-of-2026-11-12-batch-b3-scenario-1.md",
-            "docs/probe-results/additive-final-round-of-2026-11-12-batch-b3-scenario-6.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-0.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-1.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-10.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-11.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-12.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-13-the-tombstone-probe.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-13-three-probes.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-2.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-3.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-4.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-5.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-6.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-7.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-8.md",
-            "docs/probe-results/additive-screening-of-2026-10-18-scenario-9.md",
-            "docs/probe-results/additive-tuning-of-2026-10-20-documents-try-1-scenario-1.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-base-re-measure-of-scenario-3.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-best-so-far-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-confirmation-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-variant-1-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-variant-2-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-variant-3-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-variant-4-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-2-variant-1-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-2-variant-2-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-2-variant-3-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-24-skills-round-2-variant-4-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-25-skills-round-2-confirmation-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-10-31-base-re-measure-of-scenario-1.md",
-            "docs/probe-results/additive-tuning-of-2026-10-31-engine-round-1-best-so-far-scenario-2.md",
-            "docs/probe-results/additive-tuning-of-2026-11-02-base-re-measure-of-scenario-1.md",
-            "docs/probe-results/additive-tuning-of-2026-11-02-engine-round-1-best-so-far-scenario-2.md",
-            "docs/probe-results/additive-tuning-of-2026-11-02-engine-round-1-variant-1-scenario-2.md",
-            "docs/probe-results/additive-tuning-of-2026-11-03-skills-round-1-best-so-far-scenario-3.md",
-            "docs/probe-results/additive-tuning-of-2026-11-05-hooks-round-1-best-so-far-scenario-4.md",
-            "docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-best-so-far-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-confirmation-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-variant-1-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-variant-2-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-variant-3-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-variant-4-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-07-mcp-round-2-variant-1-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-07-mcp-round-2-variant-2-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-07-mcp-round-2-variant-4-scenario-5.md",
-            "docs/probe-results/additive-tuning-of-2026-11-08-mcp-round-2-confirmation-scenario-5.md",
-            "docs/probe-results/campaign-of-2026-09-28-campaign-tier-absent-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/campaign-of-2026-09-28-campaign-tier-present-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-09-28-campaign-tier-present-arm-sufficiency.md",
-            "docs/probe-results/campaign-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md",
-            "docs/probe-results/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md",
-            "docs/probe-results/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md",
-            "docs/probe-results/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-absent-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-leak-kept-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-leak-kept-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-leak-kept-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-leak-kept-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-leak-kept-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-present-arm-navigability.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-leak-kept-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes.md",
-            "docs/probe-results/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-leak-kept-probes.md",
-            "docs/probe-results/campaign-of-2026-10-05-campaign-tier-absent-arm-discovery.md",
-            "docs/probe-results/campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery.md",
-            "docs/probe-results/campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery.md",
-            "docs/probe-results/campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery.md",
-            "docs/probe-results/campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery.md",
-            "docs/probe-results/campaign-of-2026-10-05-campaign-tier-present-arm-discovery.md",
-            "docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-discovery.md",
-            "docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-navigability.md",
-            "docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-discovery.md",
-            "docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-navigability.md",
-            "docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-sufficiency.md",
-            "docs/probe-results/campaign-pilot-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/regression-of-2026-10-03-regression-tier-present-arm-discovery.md",
-            "docs/probe-results/regression-of-2026-10-03-regression-tier-present-arm-navigability.md",
-            "docs/probe-results/regression-of-2026-10-03-regression-tier-present-arm-sufficiency.md",
-            "docs/probe-results/regression-probe-transcript-for-2026-09-09.md",
-            "docs/probe-results/regression-probe-transcript-for-2026-09-11.md",
-            "docs/probe-results/regression-probe-transcript-for-2026-09-16.md",
-            "docs/probe-results/regression-probe-transcript-for-2026-09-17-after-the-probe-corrections.md",
-            "docs/probe-results/regression-probe-transcript-for-2026-09-17.md",
-            "docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-discovery.md",
-            "docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-navigability.md",
-            "docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-discovery.md",
-            "docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-navigability.md",
-            "docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-sufficiency.md",
-            "docs/probe-results/second-campaign-pilot-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/status-probe-pilot-of-2026-09-29-campaign-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/status-probe-pilot-of-2026-09-29-campaign-tier-present-arm-sufficiency.md",
-            "docs/probe-results/tombstone-probe-pilot-of-2026-09-29-campaign-tier-absent-arm-sufficiency.md",
-            "docs/probe-results/tombstone-probe-pilot-of-2026-09-29-campaign-tier-present-arm-sufficiency.md",
             "docs/interfaces/README.md",
             "docs/interfaces/consumer-surface.md",
             ".headwater/nav.yml",
             descriptor::PATH
         ],
         "this repository writes the decisions index, the traceability matrix, an index for \
-         each of its other twenty shelves that hold a document, then the redirect map, the verb index, the consumer surface page, the \
+         each of its other eighteen shelves that hold a document, then the redirect map, the verb index, the consumer surface page, the \
          site navigation and the descriptor, in that order"
     );
     // One declared shelf holds no document: `specifications`. `subsystems`
@@ -952,10 +822,13 @@ fn this_repository_generates_its_one_hundred_and_forty_six_artifacts_and_account
     // from 7 to 6. This corpus declares no `agent_rules`. The last two are the shelves no `shelf_index`
     // declaration names (#1988), which moved this literal from 6 to 8:
     // `interfaces`, which a `verb_index` indexes instead, and
-    // `library_doctrine`.
+    // `library_doctrine`. #2227 moved it from 6 to 9: the two probe shelves
+    // hold no document once their folders leave the corpus, so each index
+    // states a reason, and the `probe_result` projection states that the
+    // corpus holds no transcript (HW-OBL-0276).
     assert_eq!(
         plan.unwritten.len(),
-        6,
+        9,
         "a projection produced neither a file nor a reason"
     );
     let uncovered: Vec<&str> = plan

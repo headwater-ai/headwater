@@ -425,6 +425,19 @@ senses_its_terminal 'probe grade' "$engine probe grade $transcript --root ."
 stale_root="$scratch/stale-root"
 mkdir "$stale_root"
 if git archive HEAD | tar -x -C "$stale_root"; then
+    # This repository excludes `docs/probe-runs/**` and `docs/probe-results/**`
+    # from its corpus (HW-OBL-0276), so over the copy as committed `probe stale`
+    # reads no transcript and writes no section. The copy drops the two entries.
+    # The `corpus:` block is not a source of the lock, so the lock stays current.
+    awk '
+        /^ *- path:/ { skip = ($0 ~ /docs\/probe-(runs|results)\/\*\*$/) }
+        skip && !/^      / && !/^ *- path:/ { skip = 0 }
+        !skip { print }
+    ' .headwater/taxonomy.yml >"$stale_root/.headwater/taxonomy.yml"
+    if grep -q 'docs/probe-r' "$stale_root/.headwater/taxonomy.yml"; then
+        echo "FAIL probe stale — the copy still excludes a probe folder"
+        failed=$((failed + 1))
+    fi
     stale_identity=$("$engine" probe plan --root "$stale_root" 2>/dev/null)
     sed -e "s/^lock: sha256:.*/$(printf '%s\n' "$stale_identity" | grep '^lock: sha256:')/" \
         -e "s/^tree: sha256:.*/$(printf '%s\n' "$stale_identity" | grep '^tree: sha256:')/" \

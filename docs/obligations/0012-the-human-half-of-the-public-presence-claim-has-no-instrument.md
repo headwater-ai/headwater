@@ -16,14 +16,14 @@ provenance:
 relations:
   traces_to:
     - HW-DR-0016
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-discovery
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-present-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-absent-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-present-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-absent-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery.md
 ---
 
 # The human half of the public presence claim has no instrument at all
