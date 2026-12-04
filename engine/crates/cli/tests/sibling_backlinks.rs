@@ -763,3 +763,152 @@ fn a_tier_that_pins_an_export_of_b_gives_no_backlink() {
         json.text
     );
 }
+
+/// An edge counts only through the resolver of a live entry that names this
+/// corpus. The tier here declares that live entry, and it also holds B's
+/// export under a pin with a resolver of its own. Its one record points at
+/// `BBB-ADR-0001` through the pin alone. The tier is loaded, because its live
+/// entry names B, and the edge is in its graph, and it is no backlink.
+#[test]
+fn an_edge_through_another_resolver_of_a_tier_that_names_b_is_no_backlink() {
+    let tree = Tree::new("resolver");
+    tree.explained();
+    let export = tree.run(B, &["export", "--format", "json", "--profile", "partner"]);
+    assert_eq!(export.code, Some(0), "{export:?}");
+    tree.write("services/q/imports/b.json", &export.out);
+    let digest = headwater_hash::digest(export.out.as_bytes());
+    let overlay = format!(
+        "{}
+  anchors.copy_of_b: {{resolver: pin-b}}
+
+  relations.uses_copy:
+    family: association
+    from: [decision_record]
+    to:   [copy_of_b]
+    cardinality: many
+    created_by: author
+",
+        tier_overlay("QQQ").trim_end()
+    );
+    tree.corpus(
+        "services/q",
+        &overlay,
+        &format!(
+            "{ENTRY}  held:\n    at: imports/b.json\n    digest: {digest}\n    channel: copied by hand for this case\n    resolver: pin-b\n"
+        ),
+    );
+    let through = |relation: &str| {
+        tree.write(
+            &format!("services/q/{NOTE}"),
+            &record(
+                "QQQ-ADR-0001",
+                "The checkout path calls the service beside it",
+                &[LEDGER],
+            )
+            .replace("uses_service", relation),
+        );
+    };
+
+    through("uses_copy");
+    let tier = Document::parse(
+        &tree
+            .run("services/q", &["explain", "QQQ-ADR-0001", "--json"])
+            .out,
+    );
+    assert_eq!(
+        tier.text(&["related", "0", "target"]).as_deref(),
+        Some(LEDGER),
+        "the tier holds the edge: {}",
+        tier.text
+    );
+    let json = tree.explain_json();
+    assert_eq!(json.len(&["siblings"]), Some(0), "{}", json.text);
+
+    // The same record through the live entry is one, so the tier was read.
+    through("uses_service");
+    let json = tree.explain_json();
+    assert_eq!(json.len(&["siblings"]), Some(1), "{}", json.text);
+    assert_eq!(
+        json.text(&["siblings", "0", "corpus"]).as_deref(),
+        Some("services/q"),
+        "{}",
+        json.text
+    );
+}
+
+/// A live entry that names another corpus gives no backlink here. The tier
+/// `services/d` reads `services/a` live, under the resolver name that
+/// `services/a` uses for B, and its record names `BBB-ADR-0001`. Nothing of
+/// it names `services/b`, so it is not loaded: its lock is then cut short,
+/// and no notice names it.
+#[test]
+fn a_live_entry_that_names_another_corpus_gives_no_backlink() {
+    let tree = Tree::new("elsewhere");
+    tree.explained();
+    tree.tier("a", "AAA", &[LEDGER]);
+    tree.corpus(
+        "services/d",
+        &tier_overlay("DDD"),
+        "\nharvests:\n  a:\n    corpus: services/a\n    export: partner\n    resolver: live-b\n",
+    );
+    tree.note("d", "DDD", &[LEDGER]);
+
+    let listed = |when: &str| {
+        let json = tree.explain_json();
+        assert_eq!(json.len(&["siblings"]), Some(1), "{when}: {}", json.text);
+        assert_eq!(
+            json.text(&["siblings", "0", "corpus"]).as_deref(),
+            Some("services/a"),
+            "{when}: {}",
+            json.text
+        );
+        assert_eq!(
+            json.len(&["siblings", "0", "inbound"]),
+            Some(1),
+            "{when}: {}",
+            json.text
+        );
+    };
+    listed("the other tier reads");
+    let lock = tree.read("services/d/.headwater/taxonomy.lock");
+    tree.write(
+        "services/d/.headwater/taxonomy.lock",
+        &lock[..lock.len() / 2],
+    );
+    listed("the other tier does not load");
+}
+
+/// A document with no identifier is the target of no edge of a sibling, so
+/// the reader answers the empty list for it and starts no search. The sibling
+/// here does not read, and with an identifier the same call names it.
+#[test]
+fn a_document_with_no_identifier_starts_no_search_and_reads_no_sibling() {
+    let tree = Tree::new("unnamed");
+    tree.explained();
+    tree.tier("a", "AAA", &[LEDGER]);
+    tree.write("services/a/.headwater/taxonomy.yml", UNCLOSED);
+    let root = tree.at.join(B);
+    let session = headwater_api::Session::open(&root).expect("the corpus loads");
+
+    let before = headwater_api::corpora::searches();
+    let unnamed = headwater_api::backlinks::siblings(&root, &session.bound.taxonomy, None);
+    assert!(unnamed.is_empty(), "{unnamed:?}");
+    assert_eq!(
+        headwater_api::corpora::searches(),
+        before,
+        "no identifier, so no search"
+    );
+
+    let named = headwater_api::backlinks::siblings(&root, &session.bound.taxonomy, Some(LEDGER));
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert_eq!(named[0].corpus, "services/a");
+    assert!(
+        matches!(named[0].edges, headwater_query::SiblingEdges::Unread(_)),
+        "{named:?}"
+    );
+    assert_eq!(
+        headwater_api::corpora::searches(),
+        before + 1,
+        "one search for a document with an identifier"
+    );
+}
