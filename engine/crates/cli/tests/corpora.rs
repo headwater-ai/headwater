@@ -440,10 +440,7 @@ fn a_corpus_that_git_ignores_compares_nothing_and_is_compared_with_nothing() {
     tree.write("examples/x/.headwater/taxonomy.yml", "taxonomy: example\n");
     let from_ignored = tree.check("scratch/b");
     assert_eq!(from_ignored.code, Some(0), "{from_ignored:?}");
-    assert!(
-        from_ignored.findings(UNREAD).is_empty(),
-        "{from_ignored:?}"
-    );
+    assert!(from_ignored.findings(UNREAD).is_empty(), "{from_ignored:?}");
     let listed = tree.check("services/a");
     assert_eq!(listed.findings(UNREAD).len(), 1, "{listed:?}");
 }
@@ -835,5 +832,8 @@ fn a_gate_carries_a_verdict_until_another_lock_moves_or_a_corpus_appears() {
     );
     tree.write(".headwater/corpora.yml", "skip: [services/d]\n");
     let edited = gate();
-    assert!(edited.out.contains(file), "the gate names the file: {edited:?}");
+    assert!(
+        edited.out.contains(file),
+        "the gate names the file: {edited:?}"
+    );
 }
