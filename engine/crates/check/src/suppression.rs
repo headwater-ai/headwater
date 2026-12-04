@@ -59,6 +59,31 @@
 //! off than one who wrote no directive at all, because the belief is what stops
 //! them looking again.
 //!
+//! # The second host: the repository file
+//!
+//! A directive acts on a finding whose path is the document that carries it.
+//! `corpus.identifier.clash` is a finding about two corpora, and no document
+//! carries it, so no directive reaches it. Its exception is an entry of
+//! `allow:` in `.headwater/corpora.yml` at the git top level, which every
+//! corpus of the repository reads
+//! ([HW-DR-0127](../../../../docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)):
+//!
+//! ```text
+//! allow:
+//!   - rule: corpus.identifier.clash
+//!     between: [services/billing, services/legacy]
+//!     until: 2027-06-30
+//!     reason: accepted_deviation
+//!     note: both keep ACME until the legacy corpus is retired
+//! ```
+//!
+//! The fields are those of a directive, with `between` in the place of
+//! `scope`: the pair of corpora, each a path from the git top level. `until`
+//! and `reason` are required and read by the same code. [`repository`] turns
+//! each entry into a [`Suppression`] or a [`Refused`], and
+//! [`apply_between`] filters with them, so the inventory lists an entry
+//! beside every directive, in the same four states.
+//!
 //! **Scope.** `scope=file` covers the whole document. `scope=block` covers the
 //! block the comment sits in when it is written inside one, and the block that
 //! follows it when the comment stands alone. That is the same reach the trailing
@@ -193,6 +218,11 @@ pub struct Suppression {
     /// a directive that is unused or expired.
     pub hid: Vec<Finding>,
     pub state: State,
+    /// The pair of corpora an entry of the repository file covers, each as a
+    /// path from the git top level, and `None` for a directive. Such an entry
+    /// acts on a finding about that pair and on no document: `path` is the
+    /// repository file, and `extent` is not read.
+    pub between: Option<[String; 2]>,
 }
 
 /// A directive this engine could not read, and why.
@@ -284,6 +314,98 @@ fn scan(
     }
 }
 
+/// The rules an entry of the repository file may name: the ones whose
+/// finding is about a pair of corpora.
+pub const BETWEEN: [&str; 1] = [crate::corpora::CLASH];
+
+/// Every `allow:` entry of the repository file, read as a directive is.
+///
+/// An entry that does not read suppresses nothing and is refused with the
+/// sentence the inventory prints, for the reason the module comment gives
+/// for a directive.
+pub fn repository(
+    entries: &[crate::corpora::Allow],
+    rules: &[&'static str],
+) -> (Vec<Suppression>, Vec<Refused>) {
+    let mut found = Vec::new();
+    let mut refused = Vec::new();
+    for entry in entries {
+        match entry_read(entry, rules) {
+            Ok(suppression) => found.push(suppression),
+            Err(why) => refused.push(Refused {
+                path: crate::corpora::FILE.to_string(),
+                line: entry.line,
+                why,
+            }),
+        }
+    }
+    (found, refused)
+}
+
+fn entry_read(
+    entry: &crate::corpora::Allow,
+    rules: &[&'static str],
+) -> Result<Suppression, String> {
+    let rule = entry
+        .rule
+        .clone()
+        .ok_or("it names no rule, so `rule:` is missing")?;
+    if !rules.contains(&rule.as_str()) {
+        return Err(format!("no rule of this engine is named `{rule}`"));
+    }
+    if !BETWEEN.contains(&rule.as_str()) {
+        return Err(format!(
+            "`{rule}` reports no pair of corpora, and an entry of this file covers one pair. \
+             Write a directive in the document that carries the finding"
+        ));
+    }
+    let [one, other] = entry.between.as_slice() else {
+        return Err(format!(
+            "`between:` names {} corpora, and an entry covers one pair",
+            entry.between.len()
+        ));
+    };
+    let pair = sorted_pair(one, other);
+    if pair[0] == pair[1] {
+        return Err(format!("`between:` names `{}` twice", pair[0]));
+    }
+    let until = entry
+        .until
+        .clone()
+        .ok_or("it states no expiry, so `until:` is missing")?;
+    let until = Date::parse(&until)
+        .ok_or_else(|| format!("`until: {until}` is not a date written `YYYY-MM-DD`"))?;
+    let reason = entry
+        .reason
+        .clone()
+        .ok_or("it states no reason, so `reason:` is missing")?;
+    let reason = Reason::read(&reason).ok_or_else(|| {
+        format!("`reason: {reason}` is neither `false_positive` nor `accepted_deviation`")
+    })?;
+    Ok(Suppression {
+        path: crate::corpora::FILE.to_string(),
+        shelf: None,
+        rule,
+        extent: Extent::File,
+        line: entry.line,
+        until,
+        reason,
+        note: entry.note.clone(),
+        hid: Vec::new(),
+        state: State::Unused,
+        between: Some(pair),
+    })
+}
+
+/// A pair in the one order the comparison uses.
+fn sorted_pair(one: &str, other: &str) -> [String; 2] {
+    let (one, other) = (crate::corpora::normal(one), crate::corpora::normal(other));
+    match one <= other {
+        true => [one, other],
+        false => [other, one],
+    }
+}
+
 /// Apply every directive to the findings of one run.
 ///
 /// The findings that survive come back in the order they arrived, and the
@@ -291,9 +413,22 @@ fn scan(
 /// nothing here writes a cache: see the module comment for why both matter.
 pub fn apply(
     findings: Vec<Finding>,
+    suppressions: Vec<Suppression>,
+    refused: Vec<Refused>,
+    now: Date,
+) -> (Vec<Finding>, Inventory) {
+    apply_between(findings, suppressions, refused, now, &[])
+}
+
+/// [`apply`], with the pair of corpora each finding of a repository rule is
+/// about. An entry of the repository file hides a finding that `pairs` puts
+/// on the pair the entry names, and a directive never reads `pairs`.
+pub fn apply_between(
+    findings: Vec<Finding>,
     mut suppressions: Vec<Suppression>,
     refused: Vec<Refused>,
     now: Date,
+    pairs: &[crate::corpora::Pair],
 ) -> (Vec<Finding>, Inventory) {
     for suppression in &mut suppressions {
         // Expiry is decided once, against the injected clock, before any
@@ -308,8 +443,16 @@ pub fn apply(
         let hit = suppressions.iter_mut().find(|suppression| {
             suppression.state != State::Expired
                 && suppression.rule == finding.rule
-                && suppression.path == finding.path
-                && suppression.extent.covers(finding.line)
+                && match &suppression.between {
+                    None => {
+                        suppression.path == finding.path && suppression.extent.covers(finding.line)
+                    }
+                    Some(between) => pairs.iter().any(|pair| {
+                        pair.rule == finding.rule
+                            && pair.message == finding.message
+                            && sorted_pair(&pair.between[0], &pair.between[1]) == *between
+                    }),
+                }
         });
         match hit {
             Some(suppression) => {
@@ -615,6 +758,7 @@ fn read(
         note,
         hid: Vec::new(),
         state: State::Unused,
+        between: None,
     })
 }
 
@@ -845,5 +989,162 @@ mod tests {
         );
         assert_eq!(inventory.of(State::Unused).count(), 1);
         assert!(inventory.render().contains("1 matched no finding"));
+    }
+
+    fn allow(between: &[&str], until: &str) -> crate::corpora::Allow {
+        crate::corpora::Allow {
+            line: 4,
+            rule: Some(crate::corpora::CLASH.to_string()),
+            between: between.iter().map(|at| at.to_string()).collect(),
+            until: Some(until.to_string()),
+            reason: Some("accepted_deviation".to_string()),
+            note: "both keep the scheme".to_string(),
+        }
+    }
+
+    fn clash(one: &str, other: &str) -> (Finding, crate::corpora::Pair) {
+        let scheme = crate::corpora::Scheme {
+            name: "decision".to_string(),
+            pattern: "{namespace}-DR-{seq:04d}".to_string(),
+            namespace: "HW".to_string(),
+        };
+        crate::corpora::clash(
+            crate::corpora::Side {
+                at: one,
+                named: format!("the corpus `{one}`"),
+                scheme: &scheme,
+            },
+            crate::corpora::Side {
+                at: other,
+                named: format!("the corpus `{other}`"),
+                scheme: &scheme,
+            },
+        )
+    }
+
+    /// The case table of the repository file: an entry hides the pair it
+    /// names and no other pair, whichever way round either is written, and
+    /// the inventory lists it in each of the three states.
+    #[test]
+    fn an_entry_of_the_repository_file_hides_the_pair_it_names_and_no_other() {
+        let (ab, ab_pair) = clash("services/a", "services/b");
+        let (ac, ac_pair) = clash("services/a", "services/c");
+        let pairs = [ab_pair, ac_pair];
+        let (entries, refused) = repository(
+            &[
+                allow(&["services/b/", "./services/a"], "2027-01-01"),
+                allow(&["services/a", "services/c"], "2026-01-01"),
+                allow(&["services/a", "services/d"], "2027-01-01"),
+            ],
+            &RULES,
+        );
+        assert!(refused.is_empty(), "{refused:?}");
+        let (kept, inventory) = apply_between(
+            vec![ab.clone(), ac.clone()],
+            entries,
+            refused,
+            day("2026-06-01"),
+            &pairs,
+        );
+        assert_eq!(kept, vec![ac], "the expired entry returns its finding");
+        let states: Vec<State> = inventory
+            .suppressions
+            .iter()
+            .map(|suppression| suppression.state)
+            .collect();
+        assert_eq!(states, [State::Applied, State::Expired, State::Unused]);
+        assert_eq!(inventory.suppressions[0].hid, vec![ab]);
+        assert_eq!(inventory.suppressions[0].path, crate::corpora::FILE);
+    }
+
+    /// A directive in a document never hides a finding about a pair, and an
+    /// entry never hides a finding that no pair is recorded for.
+    #[test]
+    fn an_entry_reads_the_pairs_and_a_directive_does_not() {
+        let (ab, ab_pair) = clash("a", "b");
+        let (entries, _) = repository(&[allow(&["a", "b"], "2027-01-01")], &RULES);
+        let (kept, inventory) = apply_between(
+            vec![ab.clone()],
+            entries,
+            Vec::new(),
+            day("2026-06-01"),
+            &[],
+        );
+        assert_eq!(
+            kept,
+            vec![ab.clone()],
+            "no pair is recorded, so nothing is hidden"
+        );
+        assert_eq!(inventory.suppressions[0].state, State::Unused);
+
+        let mut directive = one(&format!(
+            "<!-- headwater allow={} scope=file until=2027-01-01 reason=false_positive -->",
+            crate::corpora::CLASH
+        ))
+        .expect("the directive reads");
+        directive.path = "docs/other.md".to_string();
+        let (kept, _) = apply_between(
+            vec![ab.clone()],
+            vec![directive],
+            Vec::new(),
+            day("2026-06-01"),
+            &[ab_pair],
+        );
+        assert_eq!(kept, vec![ab]);
+    }
+
+    #[test]
+    fn an_entry_this_engine_cannot_read_suppresses_nothing() {
+        let cases: Vec<(crate::corpora::Allow, &str)> = vec![
+            (
+                crate::corpora::Allow {
+                    rule: None,
+                    ..allow(&["a", "b"], "2027-01-01")
+                },
+                "`rule:` is missing",
+            ),
+            (
+                crate::corpora::Allow {
+                    rule: Some("corpus.identifier.clsh".to_string()),
+                    ..allow(&["a", "b"], "2027-01-01")
+                },
+                "no rule of this engine is named",
+            ),
+            (
+                crate::corpora::Allow {
+                    rule: Some(crate::retired::RULE.to_string()),
+                    ..allow(&["a", "b"], "2027-01-01")
+                },
+                "reports no pair of corpora",
+            ),
+            (allow(&["a"], "2027-01-01"), "names 1 corpora"),
+            (allow(&["a", "./a/"], "2027-01-01"), "twice"),
+            (
+                crate::corpora::Allow {
+                    until: None,
+                    ..allow(&["a", "b"], "2027-01-01")
+                },
+                "`until:` is missing",
+            ),
+            (allow(&["a", "b"], "next year"), "is not a date"),
+            (
+                crate::corpora::Allow {
+                    reason: Some("because".to_string()),
+                    ..allow(&["a", "b"], "2027-01-01")
+                },
+                "neither `false_positive` nor `accepted_deviation`",
+            ),
+        ];
+        for (entry, why) in cases {
+            let (found, refused) = repository(std::slice::from_ref(&entry), &RULES);
+            assert!(found.is_empty(), "{entry:?}");
+            assert_eq!(refused.len(), 1, "{entry:?}");
+            assert!(
+                refused[0].why.contains(why),
+                "{} lacks {why}",
+                refused[0].why
+            );
+            assert_eq!(refused[0].line, 4);
+        }
     }
 }

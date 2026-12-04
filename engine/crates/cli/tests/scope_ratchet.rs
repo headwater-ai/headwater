@@ -139,6 +139,16 @@ fn subfolder(label: &str) -> (Root, Scratch) {
     }
     let tool = sub.join("tools/ungoverned.sh");
     std::fs::remove_file(&tool).expect("the tool is set aside");
+    // The skip list is read at the git top level and nowhere else, so it moves
+    // up beside the new top, with each entry under `sub/` (HW-DR-0127).
+    let moved = sub.join(".headwater/corpora.yml");
+    let listed = std::fs::read_to_string(&moved).expect("the skip list reads");
+    std::fs::remove_file(&moved).expect("the skip list is set aside");
+    let prefixed = listed.replace("\n  - ", "\n  - sub/");
+    assert_ne!(prefixed, listed, "the skip list names an entry");
+    std::fs::create_dir_all(root.at.join(".headwater")).expect("the top directory is made");
+    std::fs::write(root.at.join(".headwater/corpora.yml"), prefixed)
+        .expect("the skip list writes at the top");
     git(&root, &["init", "-q"]);
     git(&root, &["add", "-A"]);
     git(

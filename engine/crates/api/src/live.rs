@@ -155,6 +155,7 @@ pub fn over(root: &Path, entries: &[Declared]) -> Vec<(Sibling, Harvest)> {
                     at: entry.corpus.clone(),
                     digest: None,
                     unread: None,
+                    schemes: None,
                     live: Some(Live {
                         corpus: entry.corpus.clone(),
                         export: entry.export.clone(),
@@ -200,9 +201,12 @@ fn open(top: &Path, here: &Path, entry: &Declared) -> (Vec<Template>, Option<Str
     let lock = match headwater_lock::at(&sibling) {
         Ok(lock) => lock,
         Err(error) => {
+            // On one line. The error of an empty lock ends in a line break,
+            // which the report would print inside the sentence.
             return unread(format!(
-                "the lock of the corpus `{}` did not read: {error}",
-                entry.corpus
+                "the lock of the corpus `{}` did not read: {}",
+                entry.corpus,
+                crate::corpora::one_line(&error.to_string())
             ));
         }
     };
@@ -260,29 +264,14 @@ fn undeclared(projections: &headwater_generate::Projections, entry: &Declared) -
 /// scheme whose pattern does not read is passed over: it admits nothing in
 /// the sibling either, and the sibling's own check reports it.
 fn schemes(taxonomy: &headwater_yaml::Mapping) -> Vec<Template> {
-    let Some(block) = taxonomy
-        .get("identifier_schemes")
-        .and_then(|node| node.value.as_map())
-    else {
-        return Vec::new();
-    };
-    block
+    crate::corpora::schemes(taxonomy)
         .iter()
-        .filter_map(|entry| {
-            let body = entry.value.value.as_map()?;
-            let text = |key: &str| {
-                body.get(key)
-                    .and_then(|node| node.value.as_scalar())
-                    .map(|scalar| scalar.text.clone())
-                    .unwrap_or_default()
-            };
-            Template::parse(&text("pattern"), &text("namespace")).ok()
-        })
+        .filter_map(|scheme| Template::parse(&scheme.pattern, &scheme.namespace).ok())
         .collect()
 }
 
 /// A path with `/` separators, as a declaration and a finding write one.
-fn spelled(path: &Path) -> String {
+pub(crate) fn spelled(path: &Path) -> String {
     path.components()
         .map(|component| component.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
@@ -291,7 +280,7 @@ fn spelled(path: &Path) -> String {
 
 /// A corpus root as a path from the git top level, and `.` for the top level
 /// itself.
-fn from_top(top: &Path, corpus: &Path) -> String {
+pub(crate) fn from_top(top: &Path, corpus: &Path) -> String {
     match corpus.strip_prefix(top) {
         Ok(under) if under.as_os_str().is_empty() => ".".to_string(),
         Ok(under) => spelled(under),
@@ -367,11 +356,19 @@ fn derive(root: &Path, corpus: &str, export: &str) -> Result<Derived, String> {
     let profile = projections
         .profile(export)
         .ok_or_else(|| format!("the corpus `{corpus}` declares no export called `{export}`"))?;
-    let emission = headwater_generate::export::emit(
+    let emission = headwater_generate::export::emit_from(
         &session.surface(),
         profile,
         headwater_generate::Emitter::Json,
         None,
+        &headwater_generate::export::Source::of_lock(
+            session.lock_file(),
+            headwater_generate::export::Stated::Absent(
+                "a live `harvests` entry derived this export in process, and it is stored \
+                 nowhere"
+                    .to_string(),
+            ),
+        ),
     )
     .map_err(|refusal| {
         format!(

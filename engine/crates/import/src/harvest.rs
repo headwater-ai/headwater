@@ -71,6 +71,18 @@
 //! stops on a major it does not understand: its pin is unread, and every anchor
 //! into it stays unresolved with the reason that names both majors.
 //!
+//! # The schemes an export states
+//!
+//! From export version 1.4 an export states every identifier scheme of the
+//! corpus that published it, as `identifier_schemes` (#2221). The reader keeps
+//! them for two uses. `headwater check` compares them with the schemes of the
+//! tier, of every other pin and of every live sibling, and a pair that can
+//! spell one identifier is `corpus.identifier.clash`. And a string that a
+//! scheme of the export spells and the export does not hold is this export's
+//! miss, so no other source of the same relation binds it. An export that
+//! states no schemes still reads and still binds, and the check reports it as
+//! `harvest.pin.schemes_unstated`, because nothing compared it.
+//!
 //! # No socket
 //!
 //! [`open`] takes a path under the repository root. Nothing here fetches, and a
@@ -165,6 +177,10 @@ pub struct Export {
     filtered: bool,
     /// What the export says about what its filter withheld.
     withheld: Withheld,
+    /// The identifier schemes the export states, and `None` where it states
+    /// none: an export below version 1.4, one that leaves the member out, and
+    /// one that did not read.
+    schemes: Option<Vec<headwater_check::corpora::Scheme>>,
     /// Why this resolver holds no documents. Every string is refused with it.
     unavailable: Option<String>,
 }
@@ -179,8 +195,15 @@ impl Export {
             ids: Vec::new(),
             filtered: false,
             withheld: Withheld::default(),
+            schemes: None,
             unavailable: Some(why),
         }
+    }
+
+    /// The identifier schemes the export states, and `None` where it states
+    /// none or did not read.
+    pub fn schemes(&self) -> Option<&[headwater_check::corpora::Scheme]> {
+        self.schemes.as_deref()
     }
 
     /// How many document identities this resolver can bind.
@@ -197,6 +220,15 @@ impl Export {
 impl Resolver for Export {
     fn name(&self) -> &str {
         &self.resolver
+    }
+
+    fn spells(&self, raw: &str) -> bool {
+        let id = raw.trim();
+        self.schemes.as_deref().is_some_and(|schemes| {
+            headwater_check::corpora::templates(schemes)
+                .iter()
+                .any(|(_, template)| template.admits(id))
+        })
     }
 
     fn resolve(&self, raw: &str) -> Binding {
@@ -293,22 +325,37 @@ pub fn open(root: &Path, pin: &Pin) -> Export {
         );
     }
     match documents(&bytes) {
-        Ok((ids, filtered, withheld)) => Export {
+        Ok(Read {
+            ids,
+            filtered,
+            withheld,
+            schemes,
+        }) => Export {
             resolver: pin.resolver.clone(),
             named: pin.named(),
             digest: actual,
             ids,
             filtered,
             withheld,
+            schemes,
             unavailable: None,
         },
         Err(why) => Export::unavailable(pin, format!("{} did not read: {why}", pin.named())),
     }
 }
 
+/// What one parse of a native export gives.
+struct Read {
+    ids: Vec<String>,
+    filtered: bool,
+    withheld: Withheld,
+    schemes: Option<Vec<headwater_check::corpora::Scheme>>,
+}
+
 /// Every document identity a native export holds, whether it declares a
-/// filter, and what it says about what the filter withheld.
-fn documents(bytes: &[u8]) -> Result<(Vec<String>, bool, Withheld), String> {
+/// filter, what it says about what the filter withheld, and the identifier
+/// schemes it states.
+fn documents(bytes: &[u8]) -> Result<Read, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8".to_string())?;
     let root =
         headwater_yaml::load(text).map_err(|errors| headwater_yaml::error::render(&errors))?;
@@ -392,7 +439,41 @@ fn documents(bytes: &[u8]) -> Result<(Vec<String>, bool, Withheld), String> {
         .filter_map(|id| id.value.as_scalar())
         .map(|id| id.text.clone())
         .collect();
-    Ok((ids, filtered, withheld))
+    // The schemes, from 1.4 on (#2221). A scheme is kept as the export
+    // states it, and one whose pattern does not read admits nothing.
+    let schemes = version
+        .is_some_and(states_schemes)
+        .then(|| {
+            map.get("identifier_schemes")
+                .and_then(|schemes| schemes.value.as_seq())
+        })
+        .flatten()
+        .map(|schemes| {
+            schemes
+                .iter()
+                .filter_map(|scheme| scheme.value.as_map())
+                .map(|scheme| {
+                    let text = |key: &str| {
+                        scheme
+                            .get(key)
+                            .and_then(|node| node.value.as_scalar())
+                            .map(|scalar| scalar.text.clone())
+                            .unwrap_or_default()
+                    };
+                    headwater_check::corpora::Scheme {
+                        name: text("name"),
+                        pattern: text("pattern"),
+                        namespace: text("namespace"),
+                    }
+                })
+                .collect()
+        });
+    Ok(Read {
+        ids,
+        filtered,
+        withheld,
+        schemes,
+    })
 }
 
 /// The digest of the bytes of a native export, and every document identity
@@ -402,7 +483,7 @@ fn documents(bytes: &[u8]) -> Result<(Vec<String>, bool, Withheld), String> {
 /// so a derived export and a pinned one are read by the one parser, digested
 /// the one way, and the refusal of a higher major covers both.
 pub fn carried(bytes: &[u8]) -> Result<(String, Vec<String>), String> {
-    documents(bytes).map(|(ids, _, _)| (headwater_hash::digest(bytes), ids))
+    documents(bytes).map(|read| (headwater_hash::digest(bytes), read.ids))
 }
 
 /// The major `export_version` this resolver understands. [The export
@@ -430,6 +511,13 @@ fn lists_identifiers((major, minor): (u64, u64)) -> bool {
     (major, minor) >= (1, 3)
 }
 
+/// Whether an export of this `(major, minor)` states the identifier schemes
+/// of its corpus as `identifier_schemes`: 1.4 and every later version this
+/// resolver reads (#2221).
+fn states_schemes((major, minor): (u64, u64)) -> bool {
+    (major, minor) >= (1, 4)
+}
+
 /// Every resolver this repository's pinned exports supply, in declaration
 /// order.
 pub fn over(root: &Path, pins: &[Pin]) -> Vec<Export> {
@@ -454,6 +542,7 @@ pub fn readings(
                 .ok()
                 .map(|bytes| headwater_hash::digest(&bytes)),
             unread: export.unread().map(str::to_string),
+            schemes: export.schemes().map(<[_]>::to_vec),
             live: None,
         })
         .collect()

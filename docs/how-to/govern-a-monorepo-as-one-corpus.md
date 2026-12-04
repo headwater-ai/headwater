@@ -147,9 +147,40 @@ To read two corpora through one relation, declare one entry and one anchor kind 
 
 Use the live form only for a corpus in the same repository. A corpus in another repository keeps the pinned form, with `at` and `digest`, because its files are not on the disk that the check reads. One entry cannot mix the two forms, and the run refuses an entry that does. Two corpora cannot read each other, and `harvest.live.cycle` reports each entry on such a ring.
 
+### Keep the identifiers of two corpora apart
+
+`headwater check` finds every corpus in the repository, whichever corpus you run it in, and it compares the identifier schemes of each pair. You do not have to link two corpora first. Two schemes that can spell one identifier are the error `corpus.identifier.clash`, and the message names both corpora and both schemes. A different namespace is not always sufficient: `ACME` with the pattern `{namespace}-SVC-{slug}` and `ACME-SVC` with the pattern `{namespace}-{slug}` spell the same strings.
+
+Do one of these steps for each finding:
+
+1. Change the namespace or the pattern of one scheme so that no string fits both. Then run `headwater taxonomy resolve` in that corpus.
+2. If one of the two is not a corpus that people read, such as a test fixture, add its path to the skip list.
+3. If both schemes must stay for a time, write a dated exception.
+
+The skip list and the exceptions are in one file, `.headwater/corpora.yml` at the top level of the git work tree. Every corpus of the repository reads the same file:
+
+```yaml
+skip:
+  - tests/fixtures/
+allow:
+  - rule: corpus.identifier.clash
+    between: [services/billing, services/legacy]
+    until: 2027-06-30
+    reason: accepted_deviation
+    note: both keep ACME until the legacy corpus is retired
+```
+
+A `skip:` entry is a path from the top level, and it excludes each corpus at that path or under it. It is not a glob. An `allow:` entry names the two corpora by their paths from the top level. The report lists the finding under `not reported` until the `until` date.
+
+A directory that holds `.headwater/taxonomy.yml` and no lock is the error `corpus.search.unread`, because the run cannot compare it. Run `headwater taxonomy resolve --root <that directory>`, or add the directory to the skip list.
+
+The same rule compares a pinned export. An export states the identifier schemes of its corpus from export version 1.4. `headwater check` compares them with the schemes of your corpus, of every other pin and of every corpus that a live entry reads. In an `allow:` entry, name a pin by the path of its file from the top level. A pin whose export states no schemes is the error `harvest.pin.schemes_unstated`. Export the source again with a current engine, commit the file and pin the new digest.
+
+When the schemes of your pins are apart, one relation can list the anchor kind of each pin under `to:`. It can list the anchor kind of a live entry there too. You then replace the one relation for each pinned source with one relation for all of them. The tagged form, with one relation for each pin, keeps working while you move. Move one pin at a time. Add its anchor kind under `to:` of the shared relation, and move the identifiers of your documents to that relation. Then remove the old relation. An identifier that a scheme of a pin spells belongs to that pin. If the pin does not hold it, the finding names the pin, and no other source binds the identifier.
+
 ## How to know it worked
 
-- `headwater check --strict` exits 0.
+- `headwater check --strict` exits 0, and it prints no `corpus.identifier.clash` and no `corpus.search.unread` finding.
 - `headwater check --strict --path 'services/billing/docs/**'` prints no finding on a path under `docs`.
 - `headwater generate --check` exits 0, and `.headwater/nav.yml` names documents of both roots, each by its path from the site root.
 - Step 8 of the publish guide, which compares the built site with the corpus, exits 0.

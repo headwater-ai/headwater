@@ -328,6 +328,7 @@ mod tests {
             at: format!("services/{name}"),
             digest: None,
             unread: None,
+            schemes: None,
             live: Some(Live {
                 corpus: format!("services/{name}"),
                 export: "public".to_string(),
@@ -416,6 +417,7 @@ mod tests {
             at: "harvest/repo-a.json".to_string(),
             digest: None,
             unread: Some("it did not read".to_string()),
+            schemes: None,
             live: None,
         };
         let read = read(&[pinned, entry("b", State::Bound(derive))], &empty());
