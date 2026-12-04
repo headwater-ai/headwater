@@ -433,6 +433,16 @@ fn a_corpus_that_git_ignores_compares_nothing_and_is_compared_with_nothing() {
     let listed = tree.check("services/a");
     assert_eq!(listed.code, Some(0), "{listed:?}");
     assert!(listed.moved().is_empty(), "{listed:?}");
+
+    // A declaration with no lock is a finding for a corpus the search lists
+    // and nothing for one it does not: the ignored corpus reads no part of
+    // the repository, not only no other lock.
+    tree.write("examples/x/.headwater/taxonomy.yml", "taxonomy: example\n");
+    let from_ignored = tree.check("scratch/b");
+    assert_eq!(from_ignored.code, Some(0), "{from_ignored:?}");
+    assert!(from_ignored.findings(UNREAD).is_empty(), "{from_ignored:?}");
+    let listed = tree.check("services/a");
+    assert_eq!(listed.findings(UNREAD).len(), 1, "{listed:?}");
 }
 
 /// Clause 5, the third case. Two corpora in no git work tree: nothing says
@@ -811,4 +821,31 @@ fn a_gate_carries_a_verdict_until_another_lock_moves_or_a_corpus_appears() {
     tree.write(".headwater/corpora.yml", "skip: [services/c]\n");
     let declared = gate();
     assert!(declared.out.contains("repository.corpora"), "{declared:?}");
+
+    // With the file there, a new read set lists it with a digest, a gate over
+    // the same tree carries, and an edit to the file names it.
+    let ran = headwater(
+        &root,
+        &["check", "--no-cache", "--now", NOW, "--read-set", read_set],
+    );
+    assert!(ran.moved().is_empty(), "{ran:?}");
+    let recorded = std::fs::read_to_string(read_set).expect("the read set reads");
+    let file = "repository:.headwater/corpora.yml";
+    assert!(
+        recorded
+            .lines()
+            .any(|line| line.contains(file) && line.contains("sha256:")),
+        "the read set lists `{file}` with a digest: {recorded}"
+    );
+    let same = gate();
+    assert!(
+        !same.out.contains("repository") && !same.out.contains("carried no hash"),
+        "over an unchanged tree no reason names the repository: {same:?}"
+    );
+    tree.write(".headwater/corpora.yml", "skip: [services/d]\n");
+    let edited = gate();
+    assert!(
+        edited.out.contains(file),
+        "the gate names the file: {edited:?}"
+    );
 }

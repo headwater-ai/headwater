@@ -61,6 +61,7 @@ fn repository() -> PathBuf {
 struct Ran {
     code: Option<i32>,
     out: String,
+    #[expect(dead_code, reason = "a failed assertion prints it through `Debug`")]
     err: String,
 }
 
@@ -577,14 +578,36 @@ fn a_gate_names_the_pinned_export_when_one_with_a_clashing_scheme_replaces_it() 
 }
 
 /// The overlay additions of a publishing corpus: the package's scheme under
-/// the namespace `PUB`, one more scheme, and one export profile.
+/// the namespace `PUB`, one more scheme, and two export profiles: `full`, and
+/// `partner`, which filters out every draft and counts what it withholds.
 fn publisher(committed: bool) -> (String, String) {
     (
         "  identifier_schemes.adr_id.namespace: PUB\n  identifier_schemes.decision_id:\n    pattern: \"{namespace}-DR-{seq:04d}\"\n    namespace: BETA\n    allocation: reconcile-first\n".to_string(),
         format!(
-            "add_to:\n  projections:\n    - kind: graph_export\n      profile: full\n      format: json\n      output: exports/full.json\n      committed: {committed}\n"
+            "add_to:\n  projections:\n    - kind: graph_export\n      profile: full\n      format: json\n      output: exports/full.json\n      committed: {committed}\n    - kind: graph_export\n      profile: partner\n      format: json\n      output: exports/partner.json\n      committed: false\n      filter: {{exclude: {{status: [draft]}}}}\n      tombstone: counted\n"
         ),
     )
+}
+
+/// The `name`, `pattern`, `namespace` and `spells` of each scheme an export
+/// states, in its order.
+fn stated_schemes(value: &headwater_yaml::Value) -> Vec<(String, String, String, String)> {
+    value
+        .as_map()
+        .and_then(|map| map.get("identifier_schemes"))
+        .and_then(|schemes| schemes.value.as_seq())
+        .expect("the export states `identifier_schemes`")
+        .iter()
+        .map(|scheme| {
+            let field = |key: &str| text_at(&scheme.value, &[key]).expect("the field is there");
+            (
+                field("name"),
+                field("pattern"),
+                field("namespace"),
+                field("spells"),
+            )
+        })
+        .collect()
 }
 
 fn parsed(text: &str) -> headwater_yaml::Value {
@@ -621,22 +644,7 @@ fn an_export_states_the_schemes_of_its_corpus_the_lock_digest_and_the_commit_or_
     let value = exported();
     assert_eq!(text_at(&value, &["export_version"]).as_deref(), Some("1.4"));
     assert_eq!(text_at(&value, &["version"]).as_deref(), Some("1.4"));
-    let stated: Vec<(String, String, String, String)> = value
-        .as_map()
-        .and_then(|map| map.get("identifier_schemes"))
-        .and_then(|schemes| schemes.value.as_seq())
-        .expect("the export states `identifier_schemes`")
-        .iter()
-        .map(|scheme| {
-            let field = |key: &str| text_at(&scheme.value, &[key]).expect("the field is there");
-            (
-                field("name"),
-                field("pattern"),
-                field("namespace"),
-                field("spells"),
-            )
-        })
-        .collect();
+    let stated = stated_schemes(&value);
     assert_eq!(
         stated,
         vec![
@@ -654,6 +662,24 @@ fn an_export_states_the_schemes_of_its_corpus_the_lock_digest_and_the_commit_or_
             ),
         ],
         "every scheme of the corpus, sorted by name"
+    );
+    // A filtered profile states every scheme too (owner, 2026-12-04, on
+    // #2221): a scheme it left out would be a clash that nothing reports.
+    let filtered = headwater(
+        &root,
+        &["export", "--format", "json", "--profile", "partner"],
+    );
+    assert_eq!(filtered.code, Some(0), "{filtered:?}");
+    let filtered = parsed(&filtered.out);
+    assert_eq!(
+        text_at(&filtered, &["profile", "filtered"]).as_deref(),
+        Some("true"),
+        "the second profile filters"
+    );
+    assert_eq!(
+        stated_schemes(&filtered),
+        stated,
+        "a filtered profile states the schemes the full one states"
     );
     let lock = headwater_lock::at(&root).expect("the lock reads");
     let declared = lock

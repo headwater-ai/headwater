@@ -254,8 +254,6 @@ anchors
     cited by HW-OBL-0172
   code_path `engine/crates/api/src/**` via source-tree
     cited by HW-SPEC-command-surface
-  code_path `engine/crates/api/src/backlinks.rs` via source-tree
-    cited by HW-IFACE-headwater-explain
   code_path `engine/crates/api/src/corpora.rs` via source-tree
     cited by HW-DR-0127
   code_path `engine/crates/api/src/live.rs` via source-tree
@@ -467,8 +465,6 @@ anchors
   code_path `engine/crates/cli/tests/publish_order.rs` via source-tree
     cited by HW-PHOW-cut-a-release
   code_path `engine/crates/cli/tests/show.rs` via source-tree
-    cited by HW-IFACE-headwater-explain
-  code_path `engine/crates/cli/tests/sibling_backlinks.rs` via source-tree
     cited by HW-IFACE-headwater-explain
   code_path `engine/crates/cli/tests/sweep.rs` via source-tree
     cited by HW-IFACE-headwater-sweep
@@ -798,10 +794,6 @@ anchors
     cited by HW-EVAL-one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it
   code_path `tools/hw-cargo` via source-tree
     cited by HW-PHOW-diagnose-an-isolation-failure
-  code_path `tools/measure/mcp-check-2026-12-04-body-digest.txt` via source-tree
-    cited by HW-OBL-0080
-  code_path `tools/measure/mcp-check.sh` via source-tree
-    cited by HW-OBL-0080
   code_path `tools/measure/sibling-corpus-fixtures.sh` via source-tree
     cited by HW-DR-0127
   code_path `tools/measure/sibling-corpus.sh` via source-tree

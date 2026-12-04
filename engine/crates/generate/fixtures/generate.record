@@ -91,7 +91,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
   ],
   "source": {
     "lock_absent": "no lock file holds the taxonomy this export was derived under",
-    "commit_absent": "`headwater generate` wrote this export into the tree, and a                              committed file cannot name the commit that holds it"
+    "commit_absent": "`headwater generate` wrote this export into the tree, and a committed file cannot name the commit that holds it"
   },
   "graph": {
     "documents": [
@@ -327,7 +327,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
   ],
   "source": {
     "lock_absent": "no lock file holds the taxonomy this export was derived under",
-    "commit_absent": "`headwater generate` wrote this export into the tree, and a                              committed file cannot name the commit that holds it"
+    "commit_absent": "`headwater generate` wrote this export into the tree, and a committed file cannot name the commit that holds it"
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
@@ -654,7 +654,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
   ],
   "source": {
     "lock_absent": "no lock file holds the taxonomy this export was derived under",
-    "commit_absent": "`headwater generate` wrote this export into the tree, and a                              committed file cannot name the commit that holds it"
+    "commit_absent": "`headwater generate` wrote this export into the tree, and a committed file cannot name the commit that holds it"
   },
   "tombstones": [
     {
