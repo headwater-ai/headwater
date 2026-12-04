@@ -920,3 +920,122 @@ fn a_document_with_no_identifier_starts_no_search_and_reads_no_sibling() {
         "one search for a document with an identifier"
     );
 }
+
+/// A record of a sibling can write the inverse name of a relation. Then it is
+/// the target of that relation, and the explained document is its source, so
+/// the line names the relation itself and not "`serves` of". The tier here
+/// declares `serves` from the anchor kind to its records, with the inverse
+/// `served_by`, and its one record writes `served_by`.
+#[test]
+fn a_sibling_record_that_writes_an_inverse_name_reads_as_the_relation_it_names() {
+    let tree = Tree::new("inverse");
+    tree.explained();
+    let overlay = format!(
+        "{}
+  relations.serves:
+    family: association
+    from: [service_in_b]
+    to:   [decision_record]
+    inverse: served_by
+    cardinality: many
+    created_by: author
+",
+        tier_overlay("AAA")
+    );
+    tree.corpus("services/a", &overlay, ENTRY);
+    tree.write(
+        &format!("services/a/{NOTE}"),
+        &record(
+            "AAA-ADR-0001",
+            "The checkout path calls the service beside it",
+            &[],
+        )
+        .replacen(
+            "---\n\n#",
+            &format!("relations:\n  served_by:\n    - {LEDGER}\n---\n\n#"),
+            1,
+        ),
+    );
+
+    let json = tree.explain_json();
+    assert_eq!(json.len(&["siblings"]), Some(1), "{}", json.text);
+    let edge = ["siblings", "0", "inbound", "0"];
+    assert_eq!(
+        json.text(&[edge.as_slice(), &["relation"]].concat())
+            .as_deref(),
+        Some("serves"),
+        "the explained document is the source of `serves`: {}",
+        json.text
+    );
+    assert_eq!(
+        json.text(&[edge.as_slice(), &["pointer", "id"]].concat())
+            .as_deref(),
+        Some("AAA-ADR-0001"),
+        "{}",
+        json.text
+    );
+}
+
+/// A record that names one identifier twice under one relation is one line
+/// of the answer, not two.
+#[test]
+fn a_sibling_record_that_names_one_identifier_twice_is_listed_once() {
+    let tree = Tree::new("twice");
+    tree.explained();
+    tree.tier("a", "AAA", &[LEDGER, LEDGER]);
+
+    let json = tree.explain_json();
+    assert_eq!(json.len(&["siblings"]), Some(1), "{}", json.text);
+    assert_eq!(
+        json.len(&["siblings", "0", "inbound"]),
+        Some(1),
+        "one document and one relation are one line: {}",
+        json.text
+    );
+}
+
+/// A live entry whose `corpus` climbs out of the git top level names no
+/// corpus of this repository, even where the path it spells comes back to
+/// the explained corpus. The tier here spells `../tree/services/b`, which
+/// is `services/b` by another road. The reader skips the entry before it
+/// loads anything, so the tier is not listed, either with an edge or as
+/// unread.
+#[test]
+fn a_live_entry_that_climbs_out_of_the_top_level_gives_no_backlink() {
+    let tree = Tree::new("climbs");
+    tree.explained();
+    tree.tier("a", "AAA", &[LEDGER]);
+    let declaration = tree.read("services/a/.headwater/taxonomy.yml");
+    let climbed = declaration.replace("corpus: services/b", "corpus: ../tree/services/b");
+    assert_ne!(climbed, declaration, "the entry is rewritten");
+    tree.write("services/a/.headwater/taxonomy.yml", &climbed);
+    assert!(
+        tree.at.join("../tree/services/b").canonicalize().ok()
+            == tree.at.join(B).canonicalize().ok(),
+        "the climbing path comes back to the explained corpus"
+    );
+
+    let json = tree.explain_json();
+    assert_eq!(
+        json.len(&["siblings"]),
+        Some(0),
+        "an entry outside the top level names no sibling: {}",
+        json.text
+    );
+
+    // The tier is not loaded either. A loaded tier binds no edge through
+    // such an entry, so the answer above cannot tell; a tier that does not
+    // load would be named as unread, and it is not.
+    let lock = tree.read("services/a/.headwater/taxonomy.lock");
+    tree.write(
+        "services/a/.headwater/taxonomy.lock",
+        &lock[..lock.len() / 2],
+    );
+    let json = tree.explain_json();
+    assert_eq!(
+        json.len(&["siblings"]),
+        Some(0),
+        "the tier is not loaded, so nothing names it: {}",
+        json.text
+    );
+}
