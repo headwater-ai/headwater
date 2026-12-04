@@ -967,6 +967,21 @@ fn route_prints_the_same_bytes_with_every_body_removed() {
 
     let loaded = headwater_api::Session::open_front_matter(&root.at).expect("it loads");
     let full = headwater_api::Session::open(&root.at).expect("it loads");
+    // Every task routed through the shallow load first, so that the digest
+    // check below covers what the answer reads.
+    for json in [false, true] {
+        for &(task, _) in DEPTH_TASKS {
+            headwater_cli::route::answer(
+                &loaded.surface(),
+                loaded.consumer(),
+                &root.at,
+                task,
+                headwater_query::Budget::default(),
+                json,
+                headwater_check::paint::ColorMode::Plain,
+            );
+        }
+    }
     let mut documents = 0;
     for row in &loaded.census().rows {
         assert_eq!(row.digest, None, "{} carries a digest", row.path);
@@ -975,6 +990,11 @@ fn route_prints_the_same_bytes_with_every_body_removed() {
             assert!(
                 document.body.blocks.is_empty() && document.body.links.is_empty(),
                 "{} carries a body",
+                row.path
+            );
+            assert!(
+                !document.body_digest_computed(),
+                "{} computed a body digest that no route reads",
                 row.path
             );
         }

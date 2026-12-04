@@ -529,27 +529,45 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
 /// The bytes of a Markdown file up to the end of its closing front-matter
 /// fence line, read line by line from `reader`.
 ///
-/// The rule for where the block ends is [`headwater_doc::split::split`]'s and
-/// is not restated here: after each line that could end the block, the bytes
-/// read so far are put to it, and the read stops when it finds a block or
-/// finds that the file has none. A first line that is not an opening fence is
-/// the second case, so such a file costs one line. A file whose block never
-/// closes, or whose block is not UTF-8, is read to its end, and the parse then
-/// reports it as the full read would.
-fn front_matter_of(mut reader: impl std::io::BufRead) -> std::io::Result<Vec<u8>> {
+/// The rule for where the block ends is [`headwater_doc::split`]'s and is not
+/// restated here. The first line, and after it each line that
+/// [`headwater_doc::split::closes_block`] says is a closing fence, is put to
+/// [`headwater_doc::split::split`] with the bytes read so far, and the read
+/// stops when it finds a block or finds that the file has none. A first line
+/// that is not an opening fence is the second case, so such a file costs one
+/// line. A file whose block never closes is read to its end, and the parse
+/// then reports it as the full read would.
+///
+/// `split` runs at most twice, once on the first line and once at the closing
+/// fence, so the cost is linear in the bytes of the block. A block of many
+/// lines that open with `---` and do not close it, such as `----`, costs no
+/// more than any other block (#2225).
+///
+/// A prefix that is not UTF-8 at the closing fence ends the read. The file is
+/// then not text at both depths, so reading on would change no outcome.
+fn front_matter_of(reader: impl std::io::BufRead) -> std::io::Result<Vec<u8>> {
+    front_matter_through(reader, headwater_doc::split::split)
+}
+
+/// [`front_matter_of`] with the split given, so that a test can count how
+/// often the read asks it.
+fn front_matter_through(
+    mut reader: impl std::io::BufRead,
+    mut split: impl FnMut(&str) -> Result<headwater_doc::split::Split<'_>, ParseError>,
+) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     loop {
         let start = bytes.len();
         if reader.read_until(b'\n', &mut bytes)? == 0 {
             return Ok(bytes);
         }
-        if start != 0 && !bytes[start..].starts_with(b"---") {
+        if start != 0 && !headwater_doc::split::closes_block(&bytes[start..]) {
             continue;
         }
         let Ok(text) = std::str::from_utf8(&bytes) else {
-            continue;
+            return Ok(bytes);
         };
-        match headwater_doc::split::split(text) {
+        match split(text) {
             Ok(_) => return Ok(bytes),
             Err(error) if error.reason == Reason::NoFrontMatter => return Ok(bytes),
             Err(_) => continue,
@@ -1174,6 +1192,38 @@ mod tests {
             unclosed.as_bytes(),
             "an unclosed block is read to its end"
         );
+    }
+
+    /// The front-matter read asks the split at most twice, once on the first
+    /// line and once at the closing fence, however many lines of the block
+    /// open with `---` (#2225). Asking it after each such line made the read
+    /// quadratic in them: 100,000 `---- c` lines cost 50 s of CPU.
+    #[test]
+    fn the_front_matter_read_asks_the_split_once_at_the_fence_and_not_per_dashed_line() {
+        let dashed = "  ---- c\n---- c\n----\n--- c\n".repeat(10_000);
+        let block = format!("---\nid: X\nnote: |\n{dashed}---\n");
+        let source = format!("{block}body\n");
+        let mut asked = 0usize;
+        let read = front_matter_through(source.as_bytes(), |text| {
+            asked += 1;
+            headwater_doc::split::split(text)
+        })
+        .expect("an in-memory read succeeds");
+        assert_eq!(read, block.as_bytes(), "the read ends at the closing fence");
+        assert!(asked <= 2, "the split was asked {asked} times");
+
+        let not_text = [b"---\nid: X\n\xff\n".as_slice(), b"---\n", dashed.as_bytes()].concat();
+        let mut asked = 0usize;
+        let read = front_matter_through(not_text.as_slice(), |text| {
+            asked += 1;
+            headwater_doc::split::split(text)
+        })
+        .expect("an in-memory read succeeds");
+        assert_eq!(
+            read, b"---\nid: X\n\xff\n---\n",
+            "a block that is not text ends the read at its fence"
+        );
+        assert!(asked <= 1, "the split was asked {asked} times");
     }
 
     fn taxonomy() -> Taxonomy {
