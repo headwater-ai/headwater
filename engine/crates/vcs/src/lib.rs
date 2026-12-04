@@ -230,6 +230,16 @@ enum Changed {
     Other { path: String },
 }
 
+/// The top level of the git work tree that holds `root`, as git prints it, or
+/// why there is none: git did not run, or `root` is in no work tree.
+///
+/// A live `harvests` entry names a sibling corpus by its path from here
+/// ([HW-DR-0127](../../../../docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)),
+/// so the reader of one asks this once per load.
+pub fn toplevel(root: &Path) -> Result<PathBuf, String> {
+    show_toplevel(root)
+}
+
 fn show_toplevel(root: &Path) -> Result<PathBuf, String> {
     let output = Command::new("git")
         .arg("-C")

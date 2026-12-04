@@ -149,6 +149,14 @@ taxonomy: headwater/standard
 # on load where they differ, and it names both files and both numbers. A bump
 # moves both or neither. `package.yml` states why the value is declared twice.
 #
+# 5.7.0 adds one obligation, `OB-HARV-1`, with three controls, `CT-HARV-1`,
+# `CT-HARV-2` and `CT-HARV-3`, over the rules `harvest.live.unread`,
+# `harvest.live.cycle` and `harvest.live.outside_export` (#2219). A `harvests`
+# entry that names `corpus` and `export` reads a corpus in the same
+# repository live, and the three rules report an entry that the run could not
+# read. Migration: none. A corpus that declares no live entry gets no finding
+# from any of the three, and the engine range does not move.
+#
 # 5.6.1 changes no declaration in this file. `package.yml` beside it raises
 # `requires_engine` from `>=0.8.5 <2` to `>=0.8.6 <2`, because an engine at
 # 0.8.5 installs 5.4.0, 5.5.0 and 5.6.0 without refusal and skips the rule
@@ -543,7 +551,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.6.1
+version: 5.7.0
 
 purposes:
   rationale:
@@ -1252,6 +1260,13 @@ obligations:
     prevents: process.traceability
     severity: high
 
+  OB-HARV-1:
+    statement: A corpus that a harvests entry reads live resolves, and every identifier an edge takes from it is one its export carries, or a finding names the entry
+    rationale: A live entry has no committed bytes and no digest, so nothing in the tier records what the tier rests on. A sibling that does not resolve, a ring of entries that read each other, and an identifier that the sibling withholds each leave an edge that reads as bound while no reader of the sibling's export finds its target, and the tier's report says nothing about it
+    class: cohesion
+    prevents: process.traceability
+    severity: high
+
   OB-LOCK-1:
     statement: A lock that the corpus commits is what its sources resolve to, or a finding names the source that moved
     rationale: Every check reads its declarations from the lock and never from the sources. An edit to an overlay, a vendored package file or the consumer declaration that nobody resolved changes no declaration a check sees, so the author reads a passing run over a taxonomy they have already changed, and the change they made reaches no document
@@ -1954,6 +1969,36 @@ controls:
     promotion:
       final_posture:
         reasoning: The reading CT-PIN-2 takes, over a pinned corpus export. The rule reports what the harvest reader already failed to read, so an advisory period would measure a false-positive rate that the construction fixes at zero. The remedy is mechanical and total, because committing the export at the path and digest the declaration names restores the pin, and the finding already stops a strict run
+
+  CT-HARV-1:
+    mechanism: check:harvest.live.unread
+    discharges: [OB-HARV-1]
+    trigger: pull_request
+    posture: blocking
+    acts: detective
+    promotion:
+      final_posture:
+        reasoning: The reading CT-PIN-3 takes, over a corpus that is read live. The rule reports what the load of the sibling already failed to read, and derives no second answer, so an advisory period would measure a false-positive rate that the construction fixes at zero. The remedy is mechanical and total, because resolving the sibling, or correcting the `corpus` or `export` the entry names, restores the reading, and the finding already stops a strict run
+
+  CT-HARV-2:
+    mechanism: check:harvest.live.cycle
+    discharges: [OB-HARV-1]
+    trigger: pull_request
+    posture: blocking
+    acts: detective
+    promotion:
+      final_posture:
+        reasoning: The rule reports a ring that the declarations state, and it reads no document to find it, so the finding is true whenever it is raised and an advisory period would measure a false-positive rate that the construction fixes at zero. The remedy is mechanical and total, because removing one live entry of the ring, or pinning it to a committed export, ends the ring, and the finding already stops a strict run
+
+  CT-HARV-3:
+    mechanism: check:harvest.live.outside_export
+    discharges: [OB-HARV-1]
+    trigger: pull_request
+    posture: blocking
+    acts: detective
+    promotion:
+      final_posture:
+        reasoning: The rule compares each identifier an edge takes from a live entry with the documents that the named export carries, through the one emitter that writes a committed export, so an advisory period would measure a false-positive rate that the construction fixes at zero. The remedy is mechanical and total, because the edge names an identifier the export carries, or the sibling's export profile admits the document, and the finding already stops a strict run
 
   CT-LOCK-1:
     mechanism: check:taxonomy.lock.stale

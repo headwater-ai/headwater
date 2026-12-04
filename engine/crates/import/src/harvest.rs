@@ -75,6 +75,19 @@
 //!
 //! [`open`] takes a path under the repository root. Nothing here fetches, and a
 //! scheduled job outside this engine is what commits a new copy.
+//!
+//! # The live form
+//!
+//! [HW-DR-0127](../../../../docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)
+//! decides a second form of an entry, for a corpus in the same repository. It
+//! names the corpus root from the git top level as `corpus`, and one export
+//! that the corpus declares as `export`, and it carries no `at`, `digest` or
+//! `channel`. [`entries`] parses both forms, and refuses an entry that mixes
+//! them by name. This crate does not read a live entry: loading a sibling
+//! corpus takes `headwater-api`, which depends on this crate, so the reader is
+//! `headwater_api::live`. What this module gives it is the declaration, as a
+//! [`Live`], and [`carried`], which reads the identities out of the export
+//! that reader derives through the one parser a pinned export goes through.
 
 use headwater_graph::anchors::{Binding, Resolver};
 use std::path::Path;
@@ -107,6 +120,33 @@ impl Pin {
             self.digest.as_deref().unwrap_or("no digest")
         )
     }
+}
+
+/// One live entry, as `.headwater/taxonomy.yml` declares it under
+/// `harvests.<name>`: a corpus in the same repository, read from the tree
+/// (HW-DR-0127).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Live {
+    /// The name the declaration is keyed by: which source corpus this is.
+    pub name: String,
+    /// The root of the sibling corpus, as a path from the git top level.
+    pub corpus: String,
+    /// The export of the sibling this entry reads, by the name its taxonomy
+    /// declares the profile under, which is the name `headwater export
+    /// --profile` takes.
+    pub export: String,
+    /// The anchor resolver this entry supplies, by the name the taxonomy's
+    /// `anchors` block gives it.
+    pub resolver: String,
+}
+
+/// Every entry of the `harvests` block, each in the form it declares.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Entries {
+    /// The pinned exports, in declaration order.
+    pub pins: Vec<Pin>,
+    /// The live entries, in declaration order.
+    pub live: Vec<Live>,
 }
 
 /// A resolver over the documents of one committed export.
@@ -355,6 +395,16 @@ fn documents(bytes: &[u8]) -> Result<(Vec<String>, bool, Withheld), String> {
     Ok((ids, filtered, withheld))
 }
 
+/// The digest of the bytes of a native export, and every document identity
+/// they carry, verbatim.
+///
+/// The live reader derives an export in process and asks this what it holds,
+/// so a derived export and a pinned one are read by the one parser, digested
+/// the one way, and the refusal of a higher major covers both.
+pub fn carried(bytes: &[u8]) -> Result<(String, Vec<String>), String> {
+    documents(bytes).map(|(ids, _, _)| (headwater_hash::digest(bytes), ids))
+}
+
 /// The major `export_version` this resolver understands. [The export
 /// interface](../../../../docs/interfaces/headwater-export.md) says that a
 /// reader that meets a higher major stops with a message, so an export above it
@@ -404,6 +454,7 @@ pub fn readings(
                 .ok()
                 .map(|bytes| headwater_hash::digest(&bytes)),
             unread: export.unread().map(str::to_string),
+            live: None,
         })
         .collect()
 }
@@ -417,10 +468,23 @@ pub fn readings(
 /// a stage. A pin with no `digest` is read, and its resolver refuses every
 /// string with a reason that says what to write.
 pub fn declared(root: &Path) -> Result<Vec<Pin>, String> {
+    entries(root).map(|entries| entries.pins)
+}
+
+/// Every entry this repository declares under `harvests`, pinned and live.
+///
+/// An entry is live where it names `corpus` or `export`, and pinned
+/// otherwise. A live entry names both and a `resolver`, and it carries no
+/// `at`, `digest` or `channel`: an entry that sets a field of each form is
+/// refused by name, because nothing says which of the two answers it wants
+/// (HW-DR-0127). Whether `corpus` stays under the git top level is not
+/// decided here. That is a fact about the tree, and the reader reports it as
+/// a finding that names the corpus.
+pub fn entries(root: &Path) -> Result<Entries, String> {
     let path = root.join(headwater_resolve::package::CONSUMER);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Entries::default()),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
     let loaded = headwater_yaml::load(&text)
@@ -431,10 +495,10 @@ pub fn declared(root: &Path) -> Result<Vec<Pin>, String> {
     };
     let Some(harvests) = crate::block(map, "harvests", "a mapping of pinned exports by name")?
     else {
-        return Ok(Vec::new());
+        return Ok(Entries::default());
     };
 
-    let mut out = Vec::new();
+    let mut out = Entries::default();
     for entry in harvests {
         let name = entry.key.value.clone();
         let Some(block) = entry.value.value.as_map() else {
@@ -450,6 +514,62 @@ pub fn declared(root: &Path) -> Result<Vec<Pin>, String> {
                 .map(|scalar| scalar.text.trim().to_string())
                 .filter(|text| !text.is_empty())
         };
+        // The form is read from which keys the entry writes, and not from
+        // which of them hold text, so an empty `corpus:` is a live entry with
+        // a field missing and never a pinned one.
+        let written = |keys: &[&'static str]| -> Vec<&'static str> {
+            keys.iter()
+                .copied()
+                .filter(|key| block.get(key).is_some())
+                .collect()
+        };
+        let live = written(&["corpus", "export"]);
+        if !live.is_empty() {
+            let pinned = written(&["at", "digest", "channel"]);
+            if !pinned.is_empty() {
+                let listed = |keys: &[&str]| {
+                    keys.iter()
+                        .map(|key| format!("`{key}`"))
+                        .collect::<Vec<_>>()
+                        .join(" and ")
+                };
+                return Err(format!(
+                    "`harvests.{name}` sets {} and also {}. An entry is one form or the other: \
+                     the live form names `corpus` and `export` and reads the corpus from the \
+                     tree, and the pinned form names `at` and `digest` and reads a committed \
+                     export. Remove the fields of one form",
+                    listed(&live),
+                    listed(&pinned)
+                ));
+            }
+            let corpus = text_of("corpus").ok_or_else(|| {
+                format!(
+                    "`harvests.{name}` names an `export` and no `corpus`, so nothing says which \
+                     corpus of this repository holds that export. Write the root of the corpus \
+                     as `corpus`, as a path from the git top level"
+                )
+            })?;
+            let export = text_of("export").ok_or_else(|| {
+                format!(
+                    "`harvests.{name}` names a `corpus` and no `export`, so nothing says which \
+                     of its documents this repository may bind. Write the name of an export \
+                     that the corpus declares as `export`"
+                )
+            })?;
+            let resolver = text_of("resolver").ok_or_else(|| {
+                format!(
+                    "`harvests.{name}` names no `resolver`, so no anchor kind can reach the \
+                     corpus it reads"
+                )
+            })?;
+            out.live.push(Live {
+                name,
+                corpus,
+                export,
+                resolver,
+            });
+            continue;
+        }
         let at = text_of("at").ok_or_else(|| {
             format!(
                 "`harvests.{name}` names no `at`, so nothing says where the committed export is"
@@ -470,7 +590,7 @@ pub fn declared(root: &Path) -> Result<Vec<Pin>, String> {
                  pins"
             )
         })?;
-        out.push(Pin {
+        out.pins.push(Pin {
             name,
             at,
             digest: text_of("digest"),

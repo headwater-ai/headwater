@@ -17,8 +17,8 @@
 
 taxonomy:
   package: headwater/standard
-  version: 5.6.1
-  digest: sha256:699b8d332f950277c0c52c29b65b80b0177cbc86ea53b972410b18fc0396475f
+  version: 5.7.0
+  digest: sha256:82357c6e996a2d724c09413c348b565099795db03705e00bc2dc3af23db22ba7
   bundles: [design-spec, evidence-and-obligation, decision-record, requirement-verification]
   overlay: .headwater/overlay.yml
 

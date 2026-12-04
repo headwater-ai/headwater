@@ -12,6 +12,8 @@ relations:
   governs:
     - tools/measure/sibling-corpus.sh
     - tools/measure/sibling-corpus-fixtures.sh
+    - engine/crates/api/src/live.rs
+    - engine/crates/check/src/harvest_live.rs
   constrains:
     - HW-DR-0009
     - HW-DR-0125
@@ -58,13 +60,13 @@ The owner ruled on [#2219](https://github.com/headwater-ai/headwater/issues/2219
 
 The ten rulings do not settle four points, and each later change needs all four. The owner ruled the third on 2026-12-03, and the session that ran the build of #2219 ruled the other three on the same day. [One comment on #2219](https://github.com/headwater-ai/headwater/issues/2219#issuecomment-7371212501) records all four.
 
-**The repository root is the git top level.** A live entry names its corpus by a path from the top level of the git work tree. So two sibling corpora, such as `services/a` and `services/b`, can name each other. The search of ruling 8 starts at the same directory for both. `harvests.<name>.at` of the pinned form stays relative to the root that the verb reads. No ruling says what the engine does where the root is in no git work tree. The change that builds the live form states that case before it builds.
+**The repository root is the git top level.** A live entry names its corpus by a path from the top level of the git work tree. So two sibling corpora, such as `services/a` and `services/b`, can name each other. The search of ruling 8 starts at the same directory for both. `harvests.<name>.at` of the pinned form stays relative to the root that the verb reads. No ruling says what the engine does where the root is in no git work tree. The change that builds the live form states that case before it builds. The parent of that build ruled the case on [#2219](https://github.com/headwater-ai/headwater/issues/2219#issuecomment-7384170812) on 2026-12-04. Such an entry binds nothing, and the check reports it by name. The engine does not read the corpus against the root of the verb.
 
 **A corpus is a directory that holds `.headwater/taxonomy.lock`.** Ruling 7 reads the schemes from the lock, so the lock is the mark. On 2026-12-03 this repository also held three `.headwater/taxonomy.yml` declarations with no lock, under `docs/taxonomies/`. Such a directory is not a corpus under this rule. [The assurance model](../spec/assurance-model.md#no-silent-passes-every-document-is-accounted-for) forbids a silent pass, so the change that builds the search states what it reports for one.
 
 **The skip list is one file at the git top level.** The comment records the ruling of the owner in these words: "one repository-level file at the git top level, which every corpus reads. So every corpus sees the same answer, as ruling 8 requires." A list in the declaration of each corpus would give each corpus a different answer. The comment leaves the path and the key to the change that builds the search. Its examples are "a list in the top-level `.headwater/` declaration or a small `.headwater/corpora.yml`".
 
-**Nothing stores a derived export.** The engine derives the export of a sibling only when a reader asks for a binding into that source. `headwater route` does not ask, so a live entry adds nothing to a route query. Nothing is stored, so nothing can go stale, and there is no rule that invalidates. Each run that derives an export reads the tree as it is. *The measurement* below states what that costs.
+**Nothing stores a derived export.** The engine derives the export of a sibling only inside `headwater check`. Every other reader binds an anchor from the identifier schemes of the sibling's lock, and it reads no document of the sibling. So a live entry adds no derivation to `headwater route` or to `headwater explain`. The build of the live form fixed this on [#2219](https://github.com/headwater-ai/headwater/issues/2219) on 2026-12-04. Nothing is stored, so nothing can go stale, and there is no rule that invalidates. Each run that derives an export reads the tree as it is. *The measurement* below states what that costs.
 
 ### Two rulings of the same day
 
@@ -98,13 +100,13 @@ The ten rulings do not settle four points, and each later change needs all four.
 
 **The bytes are not the only cause, and this record does not find where in a load the time goes.** A bisect of `route` over `main` since 2026-09-24 ran on the same day. This record relays it and did not measure it. The bisect built the engine of each commit, and it read 96 ms where `docs/` held 10.5 MB of Markdown. The engine of this branch costs 192 ms at 9.6 MB, so the code is a second cause. A repair of either cause lowers the base figures, and the proxy falls with them. `route` is still past its row without the transcripts, and the rule below does not depend on a repair.
 
-**So the engine derives on demand, and stores nothing.** A route query derives nothing, so a live entry leaves the route row where it is. A check binds anchors, so it derives each sibling that an entry names. At the size of this corpus, one sibling takes a warm check from 764 ms to about 1,370 ms, past the 1 s row. `headwater explain` loads through the same session as a check. So the edit hook pays the derivation only where its reader asks for a binding into a sibling.
+**So the engine derives on demand, and stores nothing.** A route query derives nothing, so a live entry leaves the route row where it is. A check binds anchors, so it derives each sibling that an entry names. At the size of this corpus, one sibling takes a warm check from 764 ms to about 1,370 ms, past the 1 s row. `headwater explain` binds from the lock of the sibling, as a route query does. So the edit hook pays no derivation.
 
 **A stored export is the remedy that this record does not take, and it names the condition that reopens it.** The condition is a reading at a real tier where a warm check is past its row and the derivation is the larger part. Its key is then the lock digest and the tree digest of the sibling, which is the pair that [HW-DR-0123](0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) names a walk by. The documents of the sibling join the read set, so that a gate sees them move. A tree digest is a walk of its own, so a store does not remove the walk. That is why this record does not take it on a proxy.
 
 ## Consequences
 
-**HW-DR-0009 gains an amendment, and its verdict stands.** The amendment states the live form for a corpus in the same repository, and one anchor kind for each harvested source. [Distribution and federation](../spec/distribution-and-federation.md#the-tier-above-a-corpus-harvests-it) and [the glossary](../spec/glossary.md) say the same. The specification marks the live form as decided and not built.
+**HW-DR-0009 gains an amendment, and its verdict stands.** The amendment states the live form for a corpus in the same repository, and one anchor kind for each harvested source. [Distribution and federation](../spec/distribution-and-federation.md#the-tier-above-a-corpus-harvests-it) and [the glossary](../spec/glossary.md) say the same. The specification marks the live read as built, and the comparison of identifier schemes as decided and not built.
 
 **This record closes one sentence of HW-DR-0099 for corpora in one repository.** The sentence is in its Consequences: "The question opens again when the engine gains a place to compare two locks." That record names two such places. This record takes the first, "an index of the corpora in one tree", which is the search of ruling 8. The second is "a harvest tier that reads two pinned exports". It stays open, and #2221 carries it by adding the identifier schemes to the export file. The Decision of HW-DR-0099 says that "no rule compares identifier schemes across two locks in one tree". That sentence stays true until the change that builds ruling 8 and ruling 9 merges. This record decides the rule and does not say that the rule exists.
 
