@@ -948,11 +948,13 @@ $out" ;;
     #
     # The third enforcement reads differently here than it does for the sweep,
     # and the assertion below says which half of it holds. No gate runs a probe.
-    # One gate does reach the grader: a probe result is a projection over a
-    # committed transcript, so `generate --check` grades in continuous
-    # integration. What that gate compares is bytes against a derivation of
-    # committed inputs, so a run in which the model answered every question
-    # wrongly passes it. No exit status carries a model's behavior either way.
+    # A probe result is a projection over a committed transcript, so in a corpus
+    # that types its transcripts `generate --check` reaches the grader. What
+    # that gate compares is bytes against a derivation of committed inputs, so
+    # a run in which the model answered every question wrongly passes it. No
+    # exit status carries a model's behavior either way. This repository keeps
+    # its transcripts outside its corpus since #2227 (HW-OBL-0276), so here the
+    # gate grades nothing, and the case below holds that it says so.
 
     name='no gate and no CI job runs a probe'
     callers=''
@@ -968,14 +970,17 @@ $out" ;;
         fail "$name" "these run it:$callers"
     fi
 
-    # The transcript in this corpus exercises the probe-result projection.
-    name='the probe-result projection accepts the recorded transcript'
+    # The transcripts of this repository are outside its corpus (#2227), so the
+    # probe-result projection has nothing to grade, and the run says so rather
+    # than passing the declaration over in silence.
+    name='the probe-result projection states that this corpus holds no transcript'
     "$engine" generate --check --root "$root" > "$scratch/generate.txt" 2>&1
-    if grep -q 'probe_result' "$scratch/generate.txt" &&
-        grep -q 'regression-probe-transcript-for-2026-09-09' "$scratch/generate.txt"; then
+    if grep -q '^  probe_result ' "$scratch/generate.txt" &&
+        grep -q 'this corpus holds no `probe_transcript` document' "$scratch/generate.txt" &&
+        ! grep -q 'regression-probe-transcript-for-2026-09-09' "$scratch/generate.txt"; then
         pass "$name"
     else
-        fail "$name" 'the run does not name the transcript it generated'
+        fail "$name" 'the run grades a transcript, or names no reason for grading none'
     fi
 
     # A run this repository refuses to pay for. It exits 0, because an exit

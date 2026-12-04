@@ -100,6 +100,7 @@ impl Root {
             )
             .expect("the declaration copies");
         }
+        without_probe_exclusions(&headwater.join("taxonomy.yml"));
         Root { at }
     }
 
@@ -138,6 +139,39 @@ impl Ran {
     fn says(&self, text: &str) -> bool {
         self.out.contains(text)
     }
+}
+
+/// The copied declaration, less this repository's own exclusion of its probe
+/// folders.
+///
+/// This repository keeps its transcripts and their results outside its corpus
+/// (#2227, HW-OBL-0276). A fixture corpus is not this repository, and the
+/// `probes` fixture types a transcript under `docs/probe-runs/`, so it keeps
+/// that folder in its corpus. Each entry is removed with the indented lines
+/// under it. The `corpus:` block is not a source of the lock, so the lock
+/// copied beside it stays current.
+fn without_probe_exclusions(declaration: &Path) {
+    let text = std::fs::read_to_string(declaration).expect("the declaration reads");
+    let mut kept = String::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        let entry = line.trim_start().starts_with("- path:");
+        if entry {
+            skipping = line.trim_end().ends_with("docs/probe-runs/**")
+                || line.trim_end().ends_with("docs/probe-results/**");
+        } else if skipping && !line.starts_with("      ") {
+            skipping = false;
+        }
+        if !skipping {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    assert!(
+        !kept.contains("docs/probe-runs/**"),
+        "the copied declaration keeps no exclusion of the probe folders"
+    );
+    std::fs::write(declaration, kept).expect("the declaration writes");
 }
 
 fn copy(from: &Path, to: &Path) {

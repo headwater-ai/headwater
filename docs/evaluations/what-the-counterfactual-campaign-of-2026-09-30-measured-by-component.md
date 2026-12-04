@@ -13,13 +13,13 @@ provenance:
   evidence_basis: evidenced
 relations:
   traces_to:
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency
-    - HW-RUN-campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-navigability
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-navigability
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-discovery
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-discovery
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md
 ---
 
 # What the counterfactual campaign of 2026-09-30 measured, by component

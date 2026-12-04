@@ -15,21 +15,21 @@ relations:
   traces_to:
     - HW-DR-0112
     - HW-EVAL-what-the-tuning-round-of-the-additive-campaign-measured-layer-by-layer
-    - HW-RUN-additive-final-round-of-2026-11-09-batch-a-scenario-0
-    - HW-RUN-additive-final-round-of-2026-11-09-batch-a-scenario-2
-    - HW-RUN-additive-final-round-of-2026-11-09-batch-a-scenario-1
-    - HW-RUN-additive-final-round-of-2026-11-09-batch-a-scenario-6
-    - HW-RUN-additive-final-round-of-2026-11-09-batch-b-scenario-1
-    - HW-RUN-additive-final-round-of-2026-11-09-batch-b-scenario-6
-    - HW-RUN-additive-final-round-of-2026-11-10-batch-b2-scenario-1
-    - HW-RUN-additive-final-round-of-2026-11-10-batch-b2-scenario-6
-    - HW-RUN-additive-final-round-of-2026-11-12-batch-b3-scenario-1
-    - HW-RUN-additive-final-round-of-2026-11-12-batch-b3-scenario-6
-    - HW-RUN-additive-tuning-of-2026-11-02-base-re-measure-of-scenario-1
-    - HW-RUN-additive-tuning-of-2026-11-02-engine-round-1-best-so-far-scenario-2
-    - HW-RUN-additive-tuning-of-2026-11-03-skills-round-1-best-so-far-scenario-3
-    - HW-RUN-additive-tuning-of-2026-11-05-hooks-round-1-best-so-far-scenario-4
-    - HW-RUN-additive-tuning-of-2026-11-08-mcp-round-2-confirmation-scenario-5
+    - docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-0.md
+    - docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-2.md
+    - docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-1.md
+    - docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-6.md
+    - docs/probe-runs/additive-final-round-of-2026-11-09-batch-b-scenario-1.md
+    - docs/probe-runs/additive-final-round-of-2026-11-09-batch-b-scenario-6.md
+    - docs/probe-runs/additive-final-round-of-2026-11-10-batch-b2-scenario-1.md
+    - docs/probe-runs/additive-final-round-of-2026-11-10-batch-b2-scenario-6.md
+    - docs/probe-runs/additive-final-round-of-2026-11-12-batch-b3-scenario-1.md
+    - docs/probe-runs/additive-final-round-of-2026-11-12-batch-b3-scenario-6.md
+    - docs/probe-runs/additive-tuning-of-2026-11-02-base-re-measure-of-scenario-1.md
+    - docs/probe-runs/additive-tuning-of-2026-11-02-engine-round-1-best-so-far-scenario-2.md
+    - docs/probe-runs/additive-tuning-of-2026-11-03-skills-round-1-best-so-far-scenario-3.md
+    - docs/probe-runs/additive-tuning-of-2026-11-05-hooks-round-1-best-so-far-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-11-08-mcp-round-2-confirmation-scenario-5.md
 ---
 
 # What the additive campaign measured for the eleven actions Headwater supports

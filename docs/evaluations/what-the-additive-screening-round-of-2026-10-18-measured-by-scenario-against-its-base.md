@@ -15,21 +15,21 @@ relations:
   traces_to:
     - HW-DR-0111
     - HW-EVAL-what-the-paid-layer-campaign-of-2026-10-03-measured-by-arm-and-by-probe-line
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-0
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-1
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-2
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-3
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-4
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-5
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-6
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-7
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-8
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-9
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-10
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-11
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-12
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-13-three-probes
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-13-the-tombstone-probe
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-0.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-1.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-2.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-3.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-4.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-5.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-6.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-7.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-8.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-9.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-10.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-11.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-12.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-13-three-probes.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-13-the-tombstone-probe.md
 ---
 
 # What the additive screening round of 2026-10-18 measured, by scenario against its base

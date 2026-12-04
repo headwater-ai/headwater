@@ -16,9 +16,9 @@ provenance:
 relations:
   traces_to:
     - HW-DR-0008
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency
-    - HW-RUN-campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md
 ---
 
 # A closed-set expectation has no reproducibility reading under grading

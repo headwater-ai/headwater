@@ -16,16 +16,16 @@ provenance:
 relations:
   traces_to:
     - HW-DR-0017
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency
-    - HW-RUN-campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes.md
 ---
 
 # No probe tests whether a counted tombstone stops a confident report of absence
