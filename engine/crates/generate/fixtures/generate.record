@@ -63,8 +63,8 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 === exports/native.json (graph_export) ===
 {
   "headwater:generated": "graph_export. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file.",
-  "version": "1.3",
-  "export_version": "1.3",
+  "version": "1.4",
+  "export_version": "1.4",
   "profile": {
     "name": "default",
     "target": "json",
@@ -74,6 +74,24 @@ The documents on this shelf, in the reading order this corpus derives. Each head
   "census": {
     "accounted for": [],
     "unaccounted for": []
+  },
+  "identifier_schemes": [
+    {
+      "name": "decision_id",
+      "pattern": "DR-{namespace}-{seq:04d}",
+      "namespace": "FIX",
+      "spells": "DR-FIX-{seq:04d}"
+    },
+    {
+      "name": "guide_id",
+      "pattern": "GD-{namespace}-{slug}",
+      "namespace": "FIX",
+      "spells": "GD-FIX-{slug}"
+    }
+  ],
+  "source": {
+    "lock_absent": "no lock file holds the taxonomy this export was derived under",
+    "commit_absent": "`headwater generate` wrote this export into the tree, and a                              committed file cannot name the commit that holds it"
   },
   "graph": {
     "documents": [
@@ -225,8 +243,8 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 === exports/front-matter.schema.json (graph_export) ===
 {
   "headwater:generated": "graph_export. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file.",
-  "version": "1.3",
-  "export_version": "1.3",
+  "version": "1.4",
+  "export_version": "1.4",
   "profile": {
     "name": "default",
     "target": "jsonschema",
@@ -292,6 +310,24 @@ The documents on this shelf, in the reading order this corpus derives. Each head
       }
     ],
     "unaccounted for": []
+  },
+  "identifier_schemes": [
+    {
+      "name": "decision_id",
+      "pattern": "DR-{namespace}-{seq:04d}",
+      "namespace": "FIX",
+      "spells": "DR-FIX-{seq:04d}"
+    },
+    {
+      "name": "guide_id",
+      "pattern": "GD-{namespace}-{slug}",
+      "namespace": "FIX",
+      "spells": "GD-FIX-{slug}"
+    }
+  ],
+  "source": {
+    "lock_absent": "no lock file holds the taxonomy this export was derived under",
+    "commit_absent": "`headwater generate` wrote this export into the tree, and a                              committed file cannot name the commit that holds it"
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
@@ -582,8 +618,8 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 === exports/partner.json (graph_export) ===
 {
   "headwater:generated": "graph_export. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file.",
-  "version": "1.3",
-  "export_version": "1.3",
+  "version": "1.4",
+  "export_version": "1.4",
   "profile": {
     "name": "partner",
     "target": "json",
@@ -601,6 +637,24 @@ The documents on this shelf, in the reading order this corpus derives. Each head
       }
     ],
     "unaccounted for": []
+  },
+  "identifier_schemes": [
+    {
+      "name": "decision_id",
+      "pattern": "DR-{namespace}-{seq:04d}",
+      "namespace": "FIX",
+      "spells": "DR-FIX-{seq:04d}"
+    },
+    {
+      "name": "guide_id",
+      "pattern": "GD-{namespace}-{slug}",
+      "namespace": "FIX",
+      "spells": "GD-FIX-{slug}"
+    }
+  ],
+  "source": {
+    "lock_absent": "no lock file holds the taxonomy this export was derived under",
+    "commit_absent": "`headwater generate` wrote this export into the tree, and a                              committed file cannot name the commit that holds it"
   },
   "tombstones": [
     {

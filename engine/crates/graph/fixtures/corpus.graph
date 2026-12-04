@@ -254,6 +254,10 @@ anchors
     cited by HW-OBL-0172
   code_path `engine/crates/api/src/**` via source-tree
     cited by HW-SPEC-command-surface
+  code_path `engine/crates/api/src/backlinks.rs` via source-tree
+    cited by HW-IFACE-headwater-explain
+  code_path `engine/crates/api/src/corpora.rs` via source-tree
+    cited by HW-DR-0127
   code_path `engine/crates/api/src/live.rs` via source-tree
     cited by HW-DR-0127
   code_path `engine/crates/audit/src/**` via source-tree
@@ -286,6 +290,8 @@ anchors
     cited by HW-IFACE-headwater-check
   code_path `engine/crates/check/src/claim.rs` via source-tree
     cited by HW-IFACE-headwater-check
+  code_path `engine/crates/check/src/corpora.rs` via source-tree
+    cited by HW-DR-0127
   code_path `engine/crates/check/src/dependency.rs` via source-tree
     cited by HW-DR-0026
   code_path `engine/crates/check/src/facet_blank.rs` via source-tree
@@ -461,6 +467,8 @@ anchors
   code_path `engine/crates/cli/tests/publish_order.rs` via source-tree
     cited by HW-PHOW-cut-a-release
   code_path `engine/crates/cli/tests/show.rs` via source-tree
+    cited by HW-IFACE-headwater-explain
+  code_path `engine/crates/cli/tests/sibling_backlinks.rs` via source-tree
     cited by HW-IFACE-headwater-explain
   code_path `engine/crates/cli/tests/sweep.rs` via source-tree
     cited by HW-IFACE-headwater-sweep
