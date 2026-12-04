@@ -18,6 +18,16 @@
 //! not followed, in either direction, as [`crate::outside`] refuses one. A
 //! marked file elsewhere outside the root is not read, because no harness loads
 //! it.
+//!
+//! # Roots in subfolders
+//!
+//! A corpus root below the top level of its work tree writes its rule files at
+//! that top level, under `<rule dir>/<prefix>` (HW-DR-0128). [`nested`] reads
+//! the marked files there for such a root, and [`take`] still reads the root's
+//! own rule directories, so a file an earlier engine wrote under the root is an
+//! orphan rather than a leftover. A scan skips a subdirectory `<rule dir>/<p>`
+//! wherever `<p>` holds a consumer declaration of its own, because those files
+//! are another root's, and that root reports them.
 
 use crate::walk::Corpus;
 use std::path::Path;
@@ -25,6 +35,12 @@ use std::path::Path;
 /// The directories an agent harness loads glob-scoped rule files from,
 /// relative to the repository root: GitHub Copilot's and Claude Code's.
 pub const RULE_DIRECTORIES: &[&str] = &[".github/instructions", ".claude/rules"];
+
+/// The consumer declaration, relative to a root, whose presence makes a
+/// directory a root of its own. The resolver names the same path, and a test
+/// of this module holds the two equal, because this crate does not depend on
+/// the resolver.
+const CONSUMER: &str = ".headwater/taxonomy.yml";
 
 /// One marked file in a rule directory, outside the corpus root.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +59,44 @@ pub fn take(corpus: &Corpus) -> Vec<MarkedOutside> {
         if within_root(&corpus.roots, directory) {
             continue;
         }
-        visit(&corpus.base, directory, &corpus.roots, &mut found);
+        let scan = Scan {
+            top: &corpus.base,
+            directory,
+            roots: &corpus.roots,
+        };
+        scan.visit(directory, &mut found);
+    }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found.dedup_by(|a, b| a.path == b.path);
+    found
+}
+
+/// Every marked file under `<rule dir>/<prefix>` at the top level of the work
+/// tree, for a root at `base` whose `git rev-parse --show-prefix` is
+/// `prefix`, in path order (HW-DR-0128). Each path is relative to `base`, so
+/// it opens with one `../` for each directory of the prefix, which is the path
+/// the generator's plan gives the same file. Empty for an empty prefix,
+/// because [`take`] already reads the rule directories of a root at the top
+/// level.
+pub fn nested(base: &Path, prefix: &str) -> Vec<MarkedOutside> {
+    let depth = prefix.split('/').filter(|part| !part.is_empty()).count();
+    if depth == 0 {
+        return Vec::new();
+    }
+    let above = "../".repeat(depth);
+    let top = base.join(&above);
+    let own = prefix.trim_end_matches('/');
+    let mut found = Vec::new();
+    for directory in RULE_DIRECTORIES {
+        let scan = Scan {
+            top: &top,
+            directory,
+            roots: &[],
+        };
+        scan.visit(&format!("{directory}/{own}"), &mut found);
+    }
+    for marked in &mut found {
+        marked.path = format!("{above}{}", marked.path);
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
     found.dedup_by(|a, b| a.path == b.path);
@@ -57,32 +110,64 @@ fn within_root(roots: &[String], path: &str) -> bool {
     })
 }
 
-fn visit(base: &Path, relative: &str, root: &[String], found: &mut Vec<MarkedOutside>) {
-    let Ok(entries) = std::fs::read_dir(base.join(relative)) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
-            continue;
+/// One walk of one rule directory, from the directory `top` that it and every
+/// path it reports are relative to.
+struct Scan<'a> {
+    top: &'a Path,
+    /// The rule directory, such as `.github/instructions`.
+    directory: &'a str,
+    /// The corpus roots relative to `top`, whose files are census rows.
+    roots: &'a [String],
+}
+
+impl Scan<'_> {
+    /// Whether `path`, a subdirectory of the rule directory, is another
+    /// root's: `<rule dir>/<p>` where `<p>` holds a consumer declaration.
+    fn another_root(&self, path: &str) -> bool {
+        path.strip_prefix(self.directory)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|sub| self.top.join(sub).join(CONSUMER).is_file())
+    }
+
+    fn visit(&self, relative: &str, found: &mut Vec<MarkedOutside>) {
+        let Ok(entries) = std::fs::read_dir(self.top.join(relative)) else {
+            return;
         };
-        let path = format!("{relative}/{name}");
-        if within_root(root, &path) {
-            continue;
+        for entry in entries.flatten() {
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let path = format!("{relative}/{name}");
+            if within_root(self.roots, &path) {
+                continue;
+            }
+            // Neither call follows a symlink, so a link is neither a directory
+            // nor a regular file here and is skipped.
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if metadata.is_dir() {
+                if !self.another_root(&path) {
+                    self.visit(&path, found);
+                }
+                continue;
+            }
+            self.keep(&entry, path, &metadata, found);
         }
-        // Neither call follows a symlink, so a link is neither a directory nor
-        // a regular file here and is skipped.
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        if metadata.is_dir() {
-            visit(base, &path, root, found);
-            continue;
-        }
+    }
+
+    fn keep(
+        &self,
+        entry: &std::fs::DirEntry,
+        path: String,
+        metadata: &std::fs::Metadata,
+        found: &mut Vec<MarkedOutside>,
+    ) {
         if !metadata.is_file() || !headwater_mark::marks_format(&path) {
-            continue;
+            return;
         }
         let Ok(text) = std::fs::read_to_string(entry.path()) else {
-            continue;
+            return;
         };
         if headwater_mark::carries_marker(&path, &text) {
             found.push(MarkedOutside {
@@ -191,6 +276,45 @@ mod tests {
         // as well (#2105).
         assert!(take(&Corpus::rooted(&scratch.0, &["docs", ".github"])).is_empty());
         assert_eq!(take(&Corpus::rooted(&scratch.0, &["docs", "svc"])).len(), 1);
+    }
+
+    /// A top-level root skips the subdirectory of a rule directory that a
+    /// root in a subfolder writes, and that root reads it with [`nested`], by
+    /// the path its plan gives it. A subdirectory with no consumer
+    /// declaration beside it is still the top root's (HW-DR-0128).
+    #[test]
+    fn a_top_root_skips_a_nested_roots_rules_and_the_nested_root_reads_them_from_the_top() {
+        let scratch = Scratch::new("nested");
+        scratch.write(".headwater/taxonomy.yml", "taxonomy: {}\n");
+        scratch.write("ctx/.headwater/taxonomy.yml", "taxonomy: {}\n");
+        scratch.write(".github/instructions/top.instructions.md", &marked());
+        scratch.write(".github/instructions/ctx/a.instructions.md", &marked());
+        scratch.write(".claude/rules/ctx/a.md", &marked());
+        scratch.write(".github/instructions/plain/b.instructions.md", &marked());
+        let top: Vec<String> = take(&Corpus::new(&scratch.0, "docs"))
+            .into_iter()
+            .map(|marked| marked.path)
+            .collect();
+        assert_eq!(
+            top,
+            vec![
+                ".github/instructions/plain/b.instructions.md".to_string(),
+                ".github/instructions/top.instructions.md".to_string(),
+            ]
+        );
+        let below: Vec<String> = nested(&scratch.0.join("ctx"), "ctx/")
+            .into_iter()
+            .map(|marked| marked.path)
+            .collect();
+        assert_eq!(
+            below,
+            vec![
+                "../.claude/rules/ctx/a.md".to_string(),
+                "../.github/instructions/ctx/a.instructions.md".to_string(),
+            ]
+        );
+        assert!(nested(&scratch.0, "").is_empty());
+        assert_eq!(CONSUMER, headwater_resolve::package::CONSUMER);
     }
 
     #[cfg(unix)]

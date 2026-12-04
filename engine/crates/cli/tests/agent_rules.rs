@@ -178,8 +178,16 @@ fn beacon(root: &Root) -> PathBuf {
 
 /// [`beacon`] with `projection` declared in place of [`PROJECTION`].
 fn beacon_declaring(root: &Root, projection: &str) -> PathBuf {
-    let (artifact, version, digest) = publish(root);
+    let published = publish(root);
     let consumer = root.path().join("consumer");
+    assemble(&published, &consumer, projection);
+    consumer
+}
+
+/// The Beacon corpus of [`beacon_declaring`], assembled and resolved at
+/// `consumer` against a release [`publish`] already made.
+fn assemble(published: &(PathBuf, String, String), consumer: &Path, projection: &str) {
+    let (artifact, version, digest) = published;
     copy_tree(&entry().join("corpus/docs"), &consumer.join("docs"));
     govern(&consumer.join("docs/standards/api-design.md"));
     write(&consumer.join("src/api/x.rs"), "fn main() {}\n");
@@ -196,7 +204,7 @@ fn beacon_declaring(root: &Root, projection: &str) -> PathBuf {
         ),
     );
     let vendored = run(
-        &consumer,
+        consumer,
         &[
             "taxonomy",
             "vendor",
@@ -204,9 +212,8 @@ fn beacon_declaring(root: &Root, projection: &str) -> PathBuf {
         ],
     );
     assert_eq!(vendored.code, Some(0), "{vendored:?}");
-    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    let resolved = run(consumer, &["taxonomy", "resolve"]);
     assert_eq!(resolved.code, Some(0), "{resolved:?}");
-    consumer
 }
 
 /// The front matter of a rule file, which must open on line 1.
@@ -1338,4 +1345,383 @@ fn a_claude_rule_whose_pattern_holds_a_brace_is_withheld_and_names_the_pattern()
     }
     let current = run(&consumer, &["generate", "--check"]);
     assert_eq!(current.code, Some(0), "{current:?}");
+}
+
+/// Both forms over the `standards` shelf, with a budget no rule of these cases
+/// reaches, so that a case reads where each file lands and not its fate.
+const BOTH_FORMS: &str = "    - kind: agent_rules\n      for: [standards]\n      output: \".github/instructions/{name}.instructions.md\"\n      budget: {per_file: 4096, aggregate: 65536}\n    - kind: agent_rules\n      for: [standards]\n      output: \".claude/rules/{name}.md\"\n      budget: {per_file: 4096, aggregate: 65536}\n";
+
+/// Makes `repo` the top level of a git work tree.
+fn git_init(repo: &Path) {
+    std::fs::create_dir_all(repo).expect("the repository directory is made");
+    let output = Command::new("git")
+        .args(["init", "-q"])
+        .arg(repo)
+        .output()
+        .expect("git runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The `applyTo` value of a Copilot rule file.
+fn apply_to(text: &str) -> String {
+    let loaded = headwater_yaml::load(front_matter(text))
+        .unwrap_or_else(|errors| panic!("the front matter loads: {errors:?}\n{text}"))
+        .value;
+    loaded
+        .as_map()
+        .and_then(|members| members.get("applyTo"))
+        .and_then(|node| node.value.as_scalar())
+        .map(|scalar| scalar.text.clone())
+        .unwrap_or_else(|| panic!("`applyTo` is a string\n{text}"))
+}
+
+/// The target of the one Markdown link in a rule body.
+fn link_of(text: &str) -> String {
+    let open = text.find("](").expect("the body holds a link") + 2;
+    let close = open + text[open..].find(')').expect("the link closes");
+    text[open..close].to_string()
+}
+
+/// The decisive case of #2238. A harness reads rule files from the top level
+/// of the repository and evaluates each pattern from there, so a root at
+/// `ctx/` writes each rule under `<rule dir>/ctx/` at the top level, with
+/// every pattern and the source path prefixed `ctx/`.
+#[test]
+fn a_root_in_a_subfolder_writes_each_rule_where_its_harness_reads_it_and_its_patterns_match_from_the_repository_root(
+) {
+    let root = Root::scratch("subfolder");
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    let consumer = repo.join("ctx");
+    assemble(&publish(&root), &consumer, BOTH_FORMS);
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+
+    let copilot = repo.join(".github/instructions/ctx/api-design.instructions.md");
+    let text = read(&copilot);
+    let applied = apply_to(&text);
+    assert_eq!(applied, "ctx/src/api/**", "{text}");
+    assert!(
+        Pattern::new(&applied).matches("ctx/src/api/x.rs"),
+        "`applyTo: {applied}` admits ctx/src/api/x.rs from the repository root\n{text}"
+    );
+    assert!(
+        !Pattern::new(&applied).matches("src/api/x.rs"),
+        "`applyTo: {applied}` admits no file outside the root\n{text}"
+    );
+    assert!(
+        text.contains("(`ctx/docs/standards/api-design.md`)"),
+        "the body names the source from the repository root\n{text}"
+    );
+    let link = link_of(&text);
+    let target = copilot
+        .parent()
+        .expect("the rule has a directory")
+        .join(&link);
+    assert_eq!(
+        target.canonicalize().ok(),
+        consumer
+            .join("docs/standards/api-design.md")
+            .canonicalize()
+            .ok(),
+        "the link `{link}` resolves from the rule file to the source\n{text}"
+    );
+
+    let claude = read(&repo.join(".claude/rules/ctx/api-design.md"));
+    assert_eq!(
+        claude_paths(&claude),
+        vec!["ctx/src/api/**".to_string()],
+        "{claude}"
+    );
+    assert!(claude.contains("\n  - 'ctx/src/api/**'\n"), "{claude}");
+
+    for unread in [".github", ".claude"] {
+        assert!(
+            !consumer.join(unread).exists(),
+            "nothing is written under the root's own `{unread}`, which no harness reads\n{generated:?}"
+        );
+    }
+
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+
+    let standard = consumer.join("docs/standards/api-design.md");
+    std::fs::write(
+        &standard,
+        read(&standard).replace(
+            "summary: The rules every Beacon component",
+            "summary: The rules each Beacon component",
+        ),
+    )
+    .expect("the summary is edited");
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    for named in [
+        ".github/instructions/ctx/api-design.instructions.md",
+        ".claude/rules/ctx/api-design.md",
+    ] {
+        assert!(
+            stale.out.contains(named),
+            "`--check` names `{named}`\n{stale:?}"
+        );
+    }
+    let regenerated = run(&consumer, &["generate"]);
+    assert_eq!(regenerated.code, Some(0), "{regenerated:?}");
+
+    // The gate's third direction: an edit of the source's body, which the
+    // pointer does not copy, leaves the files at the top level current.
+    std::fs::write(
+        &standard,
+        format!("{}\nOne more line of the standard.\n", read(&standard)),
+    )
+    .expect("the body is edited");
+    let unmoved = run(&consumer, &["generate", "--check"]);
+    assert_eq!(unmoved.code, Some(0), "{unmoved:?}");
+
+    // The budget reads the bytes the plan writes, prefix included: a
+    // `per_file` one byte under the written file withholds it, and `check`
+    // names the same byte count.
+    let bytes = read(&copilot).len() as u64;
+    rebudget(&consumer, bytes - 1, 65536);
+    let checked = run(&consumer, &["check"]);
+    let found: Vec<String> = budget_findings(&checked)
+        .into_iter()
+        .filter(|finding| finding.contains("ctx/api-design.instructions.md"))
+        .collect();
+    assert_eq!(found.len(), 1, "one per-file finding\n{checked:?}");
+    assert!(
+        found[0].contains(&format!("{bytes} bytes")),
+        "`check` measures the {bytes} bytes `generate` wrote\n{checked:?}"
+    );
+    let withheld = run(&consumer, &["generate"]);
+    assert_eq!(withheld.code, Some(0), "{withheld:?}");
+    assert!(!copilot.exists(), "{withheld:?}");
+    let agreed = run(&consumer, &["generate", "--check"]);
+    assert_eq!(agreed.code, Some(0), "{agreed:?}");
+}
+
+/// Two roots in one repository write two files for one stem, one under each
+/// root's own subdirectory, and neither root reads the other's file as an
+/// orphan.
+#[test]
+fn two_roots_in_one_repository_write_distinct_rule_files_and_neither_reports_the_other_orphaned() {
+    let root = Root::scratch("two-roots");
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    let published = publish(&root);
+    for sub in ["a", "b"] {
+        assemble(&published, &repo.join(sub), BOTH_FORMS);
+        let generated = run(&repo.join(sub), &["generate"]);
+        assert_eq!(generated.code, Some(0), "{generated:?}");
+    }
+    for sub in ["a", "b"] {
+        let text = read(&repo.join(format!(
+            ".github/instructions/{sub}/api-design.instructions.md"
+        )));
+        assert_eq!(apply_to(&text), format!("{sub}/src/api/**"), "{text}");
+        let claude = read(&repo.join(format!(".claude/rules/{sub}/api-design.md")));
+        assert_eq!(claude_paths(&claude), vec![format!("{sub}/src/api/**")]);
+        let clean = run(&repo.join(sub), &["generate", "--check"]);
+        assert_eq!(clean.code, Some(0), "{sub}: {clean:?}");
+    }
+}
+
+/// A root at the top level of a work tree writes the bytes it writes with no
+/// work tree at all, which are the bytes every case above this one holds. A
+/// root in a subfolder beside it writes under `<rule dir>/ctx/`, and the top
+/// root does not read those files as its orphans.
+#[test]
+fn a_root_at_the_top_level_writes_the_same_bytes_and_reads_a_nested_roots_rules_as_not_its_own() {
+    let root = Root::scratch("top-level");
+    let published = publish(&root);
+    let alone = root.path().join("alone");
+    assemble(&published, &alone, BOTH_FORMS);
+    let generated = run(&alone, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    assemble(&published, &repo, BOTH_FORMS);
+    assemble(&published, &repo.join("ctx"), BOTH_FORMS);
+    for at in [repo.join("ctx"), repo.clone()] {
+        let generated = run(&at, &["generate"]);
+        assert_eq!(generated.code, Some(0), "{generated:?}");
+    }
+    for rule in [RULE, CLAUDE_RULE] {
+        assert_eq!(
+            read(&repo.join(rule)),
+            read(&alone.join(rule)),
+            "a top-level root writes `{rule}` byte for byte as before"
+        );
+    }
+    assert!(repo
+        .join(".github/instructions/ctx/api-design.instructions.md")
+        .is_file());
+    assert!(repo.join(".claude/rules/ctx/api-design.md").is_file());
+    for at in [repo.clone(), repo.join("ctx")] {
+        let clean = run(&at, &["generate", "--check"]);
+        assert_eq!(clean.code, Some(0), "{}: {clean:?}", at.display());
+    }
+}
+
+/// A rule an earlier engine wrote under the subfolder root itself, where no
+/// harness reads it, is an orphan under `--check` once the root writes at the
+/// top level, so the upgrade leaves nothing behind.
+#[test]
+fn a_rule_an_earlier_engine_left_under_a_subfolder_root_is_orphaned_under_check() {
+    let root = Root::scratch("leftover");
+    let repo = root.path().join("repo");
+    let consumer = repo.join("ctx");
+    assemble(&publish(&root), &consumer, BOTH_FORMS);
+    // No work tree yet, so the root reads as the top level and writes the
+    // rule files under itself, as every engine before #2238 did.
+    let earlier = run(&consumer, &["generate"]);
+    assert_eq!(earlier.code, Some(0), "{earlier:?}");
+    assert!(consumer.join(RULE).is_file());
+    git_init(&repo);
+
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    for named in [RULE, CLAUDE_RULE] {
+        assert!(
+            checked.out.contains(named),
+            "`--check` names the leftover `{named}`\n{checked:?}"
+        );
+    }
+}
+
+/// A root in a subfolder whose last `agent_rules` declaration is removed still
+/// reads the rule files it wrote at the top level, so `--check` names each one
+/// as an orphan, as #2091 holds for a root at the top level (HW-DR-0128).
+#[test]
+fn a_subfolder_roots_rule_files_are_orphaned_when_its_declaration_is_removed() {
+    let root = Root::scratch("subfolder-removed");
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    let consumer = repo.join("ctx");
+    assemble(&publish(&root), &consumer, BOTH_FORMS);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+
+    redeclare(&consumer, "");
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    for named in [
+        ".github/instructions/ctx/api-design.instructions.md",
+        ".claude/rules/ctx/api-design.md",
+    ] {
+        assert!(
+            checked.out.contains(named),
+            "`--check` names the orphan `{named}`\n{checked:?}"
+        );
+    }
+}
+
+/// A prefix of three directories walks up three times, so a walk capped at
+/// one or two `../` fails. The rule files land under
+/// `<rule dir>/a/b/c/` at the top level, the link walks back down through all three,
+/// and the census reads every level, so the orphans are found after the
+/// declaration goes.
+#[test]
+fn a_root_three_directories_down_writes_its_rules_under_all_three_and_finds_them_orphaned_after() {
+    let root = Root::scratch("subfolder-deep");
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    let consumer = repo.join("a/b/c");
+    assemble(&publish(&root), &consumer, BOTH_FORMS);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+
+    let copilot = repo.join(".github/instructions/a/b/c/api-design.instructions.md");
+    let text = read(&copilot);
+    assert_eq!(apply_to(&text), "a/b/c/src/api/**", "{text}");
+    let link = link_of(&text);
+    assert!(link.starts_with("../../../../../a/b/c/"), "{link}\n{text}");
+    assert_eq!(
+        copilot
+            .parent()
+            .expect("the rule has a directory")
+            .join(&link)
+            .canonicalize()
+            .ok(),
+        consumer
+            .join("docs/standards/api-design.md")
+            .canonicalize()
+            .ok(),
+        "the link `{link}` resolves from the rule file to the source\n{text}"
+    );
+    let claude = repo.join(".claude/rules/a/b/c/api-design.md");
+    assert_eq!(
+        claude_paths(&read(&claude)),
+        vec!["a/b/c/src/api/**".to_string()]
+    );
+    assert!(!repo.join("a/.github").exists() && !repo.join("a/.claude").exists());
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+
+    redeclare(&consumer, "");
+    let orphaned = run(&consumer, &["generate", "--check"]);
+    assert_eq!(orphaned.code, Some(1), "{orphaned:?}");
+    for named in [
+        ".github/instructions/a/b/c/api-design.instructions.md",
+        ".claude/rules/a/b/c/api-design.md",
+    ] {
+        assert!(
+            orphaned.out.contains(named),
+            "`--check` names the orphan `{named}`\n{orphaned:?}"
+        );
+    }
+}
+
+/// A root in a subfolder whose corpus root is `.` reads a rule file an earlier
+/// engine wrote under it as a census row. No declaration writes that path any
+/// more, because the file moved to the top level, so `check` names it as a
+/// marker nothing claims, without building the plan.
+#[test]
+fn a_leftover_rule_inside_a_subfolder_roots_corpus_is_a_marker_no_declaration_claims() {
+    let root = Root::scratch("subfolder-unclaimed");
+    let repo = root.path().join("repo");
+    let consumer = repo.join("ctx");
+    assemble(&publish(&root), &consumer, BOTH_FORMS);
+    let declaration = consumer.join(".headwater/taxonomy.yml");
+    write(
+        &declaration,
+        &read(&declaration).replace(
+            "corpus:\n  root: docs\n",
+            "corpus:\n  roots:\n    - docs\n    - .github\n",
+        ),
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let earlier = run(&consumer, &["generate"]);
+    assert_eq!(earlier.code, Some(0), "{earlier:?}");
+    assert!(consumer.join(RULE).is_file(), "{earlier:?}");
+
+    // A finding opens on the rule name. The summary's `N instances of` line
+    // names the rule as well, so it does not count.
+    let unclaimed = |ran: &Ran| -> usize {
+        ran.out
+            .lines()
+            .filter(|line| line.trim().starts_with("generated.marker.unclaimed"))
+            .count()
+    };
+    let unmoved = run(&consumer, &["check"]);
+    assert_eq!(
+        unclaimed(&unmoved),
+        0,
+        "with no work tree the file is where the plan writes it\n{unmoved:?}"
+    );
+    git_init(&repo);
+    let checked = run(&consumer, &["check"]);
+    assert_eq!(
+        unclaimed(&checked),
+        1,
+        "`check` names the leftover `{RULE}` as a marker no declaration claims\n{checked:?}"
+    );
+    assert!(checked.out.contains(RULE), "{checked:?}");
 }

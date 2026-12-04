@@ -56,7 +56,9 @@
 //! - `{name}` over the file stem of every document on the declaration's
 //!   shelves. The emitter writes one rule for each of those that governs a
 //!   path, so this is a superset of what it can write, which errs toward
-//!   claiming a path rather than reporting it.
+//!   claiming a path rather than reporting it. Each path is placed as the
+//!   emitter places it, at the top level for a root in a subfolder
+//!   (HW-DR-0128).
 //!
 //! Every other kind writes its output as written, and so does
 //! [`crate::descriptor::PATH`]. A `graph_export` declared `committed: false`
@@ -138,8 +140,8 @@ pub fn claimed(
                     })
                     .map(|document| {
                         let name = shelf_index::file_name(document.path);
-                        let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
-                        output.replace(agent_rules::NAME, &stem)
+                        let stem = name.strip_suffix(".md").unwrap_or(&name);
+                        agent_rules::placed(output, stem, &projections.prefix).path
                     }),
             ),
             _ => {}

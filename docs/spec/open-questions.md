@@ -496,6 +496,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0114](../decisions/0114-a-relation-view-follows-an-ordered-chain-of-relations-from-every-document-of-one-shelf.md) — A relation view is a matrix with one row per path from each document of one shelf through an ordered chain of relations. A missing link is an empty cell, and a cell states the status, the stamp or freshness, and the observation of its document (asserted, and no human has accepted it)
 
+## 128 — A corpus root in a subfolder writes its agent rules under the harness directory at the top level
+
+[HW-DR-0128](../decisions/0128-a-corpus-root-in-a-subfolder-writes-its-agent-rules-under-the-harness-directory-at-the-top-level.md) — A corpus root in a subfolder writes each agent rule under the top-level harness directory, in a folder named for its path. Every pattern and the source path get that path. A root at the top level writes the same bytes (asserted, and no human has accepted it)
+
 ## 124 — A Claude Code rule file is the agent rules pointer under .claude/rules with a translated paths list
 
 [HW-DR-0124](../decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md) — An agent_rules output under .claude/rules/ writes a Claude Code rule. Its paths list holds the governs patterns, single-quoted and translated to Claude Code's glob. Every other output keeps applyTo (asserted, and no human has accepted it)
