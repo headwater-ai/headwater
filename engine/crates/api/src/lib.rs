@@ -795,6 +795,25 @@ impl Session {
 /// read. The session it holds is private for that reason: no caller outside
 /// this crate can reach [`Session::check_context`] or [`Session::declared`]
 /// through it.
+///
+/// The failing fixture of that rule is a program that must not compile, as in
+/// `headwater_check::scope`. Stable rustdoc does not check the error code, so
+/// the block has a twin that compiles, and the two differ only in the line
+/// that reaches for the check context:
+///
+/// ```compile_fail
+/// fn run(root: &std::path::Path, ctx: headwater_check::Context) {
+///     let loaded = headwater_api::Session::open_front_matter(root).expect("it loads");
+///     let _ = loaded.session.check_context(ctx, root);
+/// }
+/// ```
+///
+/// ```
+/// fn run(root: &std::path::Path, ctx: headwater_check::Context) {
+///     let loaded = headwater_api::Session::open_front_matter(root).expect("it loads");
+///     let _ = (loaded.surface(), ctx);
+/// }
+/// ```
 pub struct FrontMatterSession {
     session: Session,
 }
