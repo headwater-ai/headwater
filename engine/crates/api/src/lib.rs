@@ -362,12 +362,38 @@ impl Session {
         Session::against(root, Bound::of(lock))
     }
 
+    /// The same load, reading each Markdown file only to the end of its front
+    /// matter, for `headwater route` (#2225).
+    ///
+    /// The walk, the exclusions, the classification and the graph build are
+    /// the ones [`Session::open`] runs, for the reason it gives: a route about
+    /// a different tree would answer about a corpus no run evaluated. What
+    /// differs is what is read. No body is read, no row records a digest, and
+    /// the readings that only the checks take are not taken. See
+    /// [`census::Depth::FrontMatter`] for the one outcome that differs.
+    ///
+    /// It returns a [`FrontMatterSession`] and not a [`Session`], because a
+    /// row with no digest under a check run would put no content hash in a
+    /// cache key or a read set, and the type is what keeps one out.
+    pub fn open_front_matter(root: &Path) -> Result<FrontMatterSession, LoadError> {
+        let lock = headwater_lock::at(root).map_err(LoadError::Lock)?;
+        Session::load(root, Bound::of(lock), census::Depth::FrontMatter)
+            .map(|session| FrontMatterSession { session })
+    }
+
     /// The same load, against a taxonomy the caller already holds.
     ///
     /// One function rather than one per source of a taxonomy. `taxonomy diff` runs
     /// this twice over one tree, and a second walker built for the candidate would
     /// answer about a corpus that no run of `headwater check` evaluates.
     pub fn against(root: &Path, bound: Bound) -> Result<Session, LoadError> {
+        Session::load(root, bound, census::Depth::Full)
+    }
+
+    /// The one load, at a depth. Private, because a session at front-matter
+    /// depth leaves the API only as a [`FrontMatterSession`].
+    fn load(root: &Path, bound: Bound, depth: census::Depth) -> Result<Session, LoadError> {
+        let full = depth == census::Depth::Full;
         let consumer = headwater_resolve::package::consumer(root).map_err(LoadError::Consumer)?;
         // Read here, on every open, and carried by every refusal below. The
         // binary says it once per process, and a caller that opens many
@@ -449,7 +475,7 @@ impl Session {
                 .map_err(ambiguous)?;
         }
 
-        let mut census = census::take(&corpus, &taxonomy);
+        let mut census = census::take_at(&corpus, &taxonomy, depth);
         // An untyped file on a homogeneous shelf names the facets its kind
         // owes, so an author types it in place (#1984). The shape is the one
         // reader of that contract, and the census sits below it.
@@ -474,22 +500,23 @@ impl Session {
         // here, because `taxonomy validate` refuses it. Nothing is ignored,
         // because the check layer (docs/spec/check-layer.md) keeps every
         // version control command off the check loop.
-        let scope_coverage = {
+        // This reading, the lock against its sources and the agent budgets
+        // below are read by the checks alone, so a front-matter session,
+        // which runs none, takes none of them (#2225).
+        let scope_coverage = full.then(|| {
             let own = headwater_resolve::package::manifest_at(&corpus.base)
                 .map(|manifest| headwater_resolve::package::content_roots(&manifest))
                 .unwrap_or_default();
-            Some(
-                headwater_graph::scope::Scope::declared(&relations).coverage(
-                    &resolvers,
-                    &corpus.base,
-                    &bound.sources,
-                    &own,
-                    headwater_graph::scope::Ignored::default(),
-                ),
+            headwater_graph::scope::Scope::declared(&relations).coverage(
+                &resolvers,
+                &corpus.base,
+                &bound.sources,
+                &own,
+                headwater_graph::scope::Ignored::default(),
             )
-        };
+        });
         let pin = headwater_check::pin::Pin::read(root, &consumer);
-        let lock_stale = bound.lock.as_ref().and_then(|lock| {
+        let lock_stale = bound.lock.as_ref().filter(|_| full).and_then(|lock| {
             let recorded: Vec<(String, String)> = lock
                 .sources
                 .iter()
@@ -526,13 +553,15 @@ impl Session {
         // The emitter measures a rule file against the surface, so the reading
         // waits for the graph. The check crate cannot take it, because the
         // generator depends on it (#2090).
-        session.agent_budgets = match headwater_generate::Projections::read(&session.bound.taxonomy)
-        {
-            Ok(projections) => {
-                headwater_generate::agent_rules::readings(&session.surface(), &projections)
-            }
-            Err(_) => Vec::new(),
-        };
+        if full {
+            session.agent_budgets =
+                match headwater_generate::Projections::read(&session.bound.taxonomy) {
+                    Ok(projections) => {
+                        headwater_generate::agent_rules::readings(&session.surface(), &projections)
+                    }
+                    Err(_) => Vec::new(),
+                };
+        }
         Ok(session)
     }
 
@@ -754,6 +783,41 @@ impl Session {
             ),
             Err(_) => ctx,
         }
+    }
+}
+
+/// A load of a corpus at front-matter depth, for `headwater route` (#2225).
+///
+/// It offers what a route reads, the query surface and the consumer
+/// declaration, and nothing a check run reads. Its rows carry no digest and
+/// its documents carry no body, so a check over it would key its cache and
+/// record its read set on nothing, and report a verdict about bytes it never
+/// read. The session it holds is private for that reason: no caller outside
+/// this crate can reach [`Session::check_context`] or [`Session::declared`]
+/// through it.
+pub struct FrontMatterSession {
+    session: Session,
+}
+
+impl FrontMatterSession {
+    /// The query surface over this load, as [`Session::surface`] gives it.
+    pub fn surface(&self) -> Surface<'_> {
+        self.session.surface()
+    }
+
+    /// What this repository takes and what it walks.
+    pub fn consumer(&self) -> &headwater_resolve::package::Consumer {
+        &self.session.consumer
+    }
+
+    /// The census this load took, with no digest on any row.
+    pub fn census(&self) -> &census::Census {
+        &self.session.census
+    }
+
+    /// See [`Session::engine_unmet`].
+    pub fn engine_unmet(&self) -> Option<&str> {
+        self.session.engine_unmet()
     }
 }
 

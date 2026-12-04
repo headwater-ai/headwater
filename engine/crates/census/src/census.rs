@@ -312,12 +312,43 @@ pub enum Detail {
     Exceptions,
 }
 
-/// Take the census.
+/// How much of each Markdown file one census reads.
+///
+/// One walk, one set of exclusions and one classification at either depth, so
+/// that a reader at the shallower depth answers about the corpus `check` walks
+/// and not about a second tree (#2225). Only the number of bytes read differs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Depth {
+    /// Every byte of every Markdown file, its digest, and the scan of its body.
+    /// Every verb reads at this depth except `headwater route`.
+    Full,
+    /// Each Markdown file up to the end of its closing front-matter fence and
+    /// no further. A row records no digest, and a document's body is empty,
+    /// because neither was read. A file with no closing fence is read to its
+    /// end, because that is the only way to know it has none.
+    ///
+    /// A digest is the cache key and the read set of a check run, so a census
+    /// at this depth must never reach the checks. `headwater_api` holds that
+    /// by type: the session it opens at this depth offers no check context.
+    ///
+    /// One outcome differs between the depths. A file whose front matter is
+    /// UTF-8 and whose body is not is `Unreadable::NotText` at full depth, and
+    /// at this depth it resolves as its front matter says, because the bytes
+    /// that are not text are never read. Deciding it would need the body.
+    FrontMatter,
+}
+
+/// Take the census, reading every byte of every Markdown file.
 pub fn take(corpus: &Corpus, taxonomy: &Taxonomy) -> Census {
+    take_at(corpus, taxonomy, Depth::Full)
+}
+
+/// Take the census at a depth. See [`Depth`].
+pub fn take_at(corpus: &Corpus, taxonomy: &Taxonomy, depth: Depth) -> Census {
     let rows = walk::walk(corpus)
         .into_iter()
         .map(|entry| {
-            let read = outcome_of(&entry, taxonomy);
+            let read = outcome_of(&entry, taxonomy, depth);
             Row {
                 outcome: read.outcome,
                 document: read.document,
@@ -341,7 +372,7 @@ struct Read {
     digest: Option<String>,
 }
 
-fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy) -> Read {
+fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
     match &entry.kind {
         EntryKind::Symlink { target } => {
             return unread(Outcome::Unwalkable(Unwalkable::Symlink {
@@ -378,13 +409,23 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy) -> Read {
         return not_a_document(entry);
     }
 
-    let bytes = match std::fs::read(&entry.on_disk) {
+    let read = match depth {
+        Depth::Full => std::fs::read(&entry.on_disk),
+        Depth::FrontMatter => std::fs::File::open(&entry.on_disk)
+            .and_then(|file| front_matter_of(std::io::BufReader::new(file))),
+    };
+    let bytes = match read {
         Ok(bytes) => bytes,
         Err(error) => return unread(Outcome::Unreadable(Unreadable::Io(error.to_string()))),
     };
     // One read of the file, and the digest of exactly those bytes. Everything
-    // after this line works on what is already in hand.
-    let digest = headwater_hash::digest(&bytes);
+    // after this line works on what is already in hand. At front-matter depth
+    // the bytes are a prefix of the file, and a digest of a prefix would be a
+    // cache key for a file that no run read, so there is none.
+    let digest = match depth {
+        Depth::Full => Some(headwater_hash::digest(&bytes)),
+        Depth::FrontMatter => None,
+    };
     let Ok(source) = String::from_utf8(bytes) else {
         return hashed(Outcome::Unreadable(Unreadable::NotText), digest);
     };
@@ -474,7 +515,38 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy) -> Read {
     Read {
         outcome,
         document: Some(Box::new(document)),
-        digest: Some(digest),
+        digest,
+    }
+}
+
+/// The bytes of a Markdown file up to the end of its closing front-matter
+/// fence line, read line by line from `reader`.
+///
+/// The rule for where the block ends is [`headwater_doc::split::split`]'s and
+/// is not restated here: after each line that could end the block, the bytes
+/// read so far are put to it, and the read stops when it finds a block or
+/// finds that the file has none. A first line that is not an opening fence is
+/// the second case, so such a file costs one line. A file whose block never
+/// closes, or whose block is not UTF-8, is read to its end, and the parse then
+/// reports it as the full read would.
+fn front_matter_of(mut reader: impl std::io::BufRead) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    loop {
+        let start = bytes.len();
+        if reader.read_until(b'\n', &mut bytes)? == 0 {
+            return Ok(bytes);
+        }
+        if start != 0 && !bytes[start..].starts_with(b"---") {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        match headwater_doc::split::split(text) {
+            Ok(_) => return Ok(bytes),
+            Err(error) if error.reason == Reason::NoFrontMatter => return Ok(bytes),
+            Err(_) => continue,
+        }
     }
 }
 
@@ -519,7 +591,7 @@ fn not_a_document(entry: &walk::Entry) -> Read {
                 kind: None,
                 derivation: None,
             },
-            digest,
+            Some(digest),
         ),
         _ => unread(Outcome::NotADocument),
     }
@@ -534,12 +606,13 @@ fn unread(outcome: Outcome) -> Read {
     }
 }
 
-/// An outcome over bytes that were read and did not become a document.
-fn hashed(outcome: Outcome, digest: String) -> Read {
+/// An outcome over bytes that were read and did not become a document. The
+/// digest is `None` where the census read only the front matter.
+fn hashed(outcome: Outcome, digest: Option<String>) -> Read {
     Read {
         outcome,
         document: None,
-        digest: Some(digest),
+        digest,
     }
 }
 
@@ -991,6 +1064,99 @@ mod tests {
 
     fn fixtures() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
+    }
+
+    /// A reader that counts the bytes its caller took from it, in buffers of
+    /// a fixed size, as a `BufReader` over a file hands them out.
+    struct Counted<'a> {
+        bytes: &'a [u8],
+        at: usize,
+        taken: usize,
+    }
+
+    impl Counted<'_> {
+        const BUFFER: usize = 64;
+    }
+
+    impl std::io::Read for Counted<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let buffer = std::io::BufRead::fill_buf(self)?;
+            let n = buffer.len().min(out.len());
+            out[..n].copy_from_slice(&buffer[..n]);
+            std::io::BufRead::consume(self, n);
+            Ok(n)
+        }
+    }
+
+    impl std::io::BufRead for Counted<'_> {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            let end = (self.at + Self::BUFFER).min(self.bytes.len());
+            self.taken = self.taken.max(end);
+            Ok(&self.bytes[self.at..end])
+        }
+        fn consume(&mut self, amount: usize) {
+            self.at += amount;
+        }
+    }
+
+    fn front_matter_read(source: &[u8]) -> (Vec<u8>, usize) {
+        let mut reader = Counted {
+            bytes: source,
+            at: 0,
+            taken: 0,
+        };
+        let read = front_matter_of(&mut reader).expect("an in-memory read succeeds");
+        (read, reader.taken)
+    }
+
+    /// The front-matter read stops at the end of the closing fence line, and
+    /// the bytes it takes from the file stop at that line plus one buffer, on
+    /// a file whose body is a thousand times longer than its block (#2225).
+    /// A body line that opens with `---`, a `----` line inside the block, and
+    /// a first line that is not a fence each end the read where the split
+    /// rule says, and an unclosed block is read to its end.
+    #[test]
+    fn the_front_matter_read_takes_the_block_and_one_buffer_and_no_more() {
+        let block = "---\nid: X\nnote: |\n  ----\n  text\n---\n";
+        let body = "\n# X\n\n---\n\nA sentence.\n".repeat(4_000);
+        let source = format!("{block}{body}");
+        let (read, taken) = front_matter_read(source.as_bytes());
+        assert_eq!(read, block.as_bytes(), "the read ends at the closing fence");
+        assert!(
+            taken <= block.len() + Counted::BUFFER,
+            "took {taken} bytes of {} for a block of {}",
+            source.len(),
+            block.len()
+        );
+        assert_eq!(
+            headwater_doc::split::split(&source).expect("splits").block,
+            headwater_doc::split::split(std::str::from_utf8(&read).expect("text"))
+                .expect("splits")
+                .block,
+            "the prefix splits to the block the whole file splits to"
+        );
+
+        let crlf = "---\r\nid: X\r\n---\r\nbody\r\n";
+        assert_eq!(front_matter_read(crlf.as_bytes()).0, b"---\r\nid: X\r\n---\r\n");
+        let bom = "\u{feff}---\nid: X\n---\nbody\n";
+        assert_eq!(
+            front_matter_read(bom.as_bytes()).0,
+            "\u{feff}---\nid: X\n---\n".as_bytes()
+        );
+        let empty = "---\n---\nbody\n";
+        assert_eq!(front_matter_read(empty.as_bytes()).0, b"---\n---\n");
+
+        let bare = format!("# No block\n{body}");
+        let (read, taken) = front_matter_read(bare.as_bytes());
+        assert_eq!(read, b"# No block\n", "a file with no block costs one line");
+        assert!(taken <= "# No block\n".len() + Counted::BUFFER);
+
+        let unclosed = format!("---\nid: X\n{}", "A sentence.\n".repeat(4_000));
+        assert_eq!(
+            front_matter_read(unclosed.as_bytes()).0,
+            unclosed.as_bytes(),
+            "an unclosed block is read to its end"
+        );
     }
 
     fn taxonomy() -> Taxonomy {

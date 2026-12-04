@@ -72,6 +72,7 @@
 pub mod harness;
 pub mod paint;
 pub mod propose;
+pub mod route;
 pub mod scaffolding;
 pub mod taxonomy_graph;
 

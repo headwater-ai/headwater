@@ -3654,47 +3654,37 @@ fn print_refusal(error: &LoadError) {
 /// result: "below the threshold it says nothing", and a non-zero exit would
 /// make an agent's shell treat a considered silence as a failure.
 fn route(root: &Path, task: &str, budget: Option<usize>, json: bool) -> ExitCode {
-    let loaded = match opened(root) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
+    // At front-matter depth, because the answer reads no body and the cost of
+    // reading every body grew with the corpus and not with the answer (#2225).
+    // Every other verb, and the `route` tool of `headwater mcp`, which shares
+    // its load with the `check` tool, reads at full depth.
+    let loaded = match Session::open(root) {
+        Ok(loaded) => {
+            report_engine(loaded.engine_unmet());
+            loaded
+        }
+        Err(error) => {
+            report_engine(error.engine_unmet());
+            print_refusal(&error);
+            return ExitCode::FAILURE;
+        }
     };
     let budget = match budget {
         Some(pointers) => Budget { pointers },
         None => Budget::default(),
     };
-    let corpus = Corpus::declared(
-        root,
-        &loaded.consumer.corpus_roots,
-        &loaded.consumer.exclusions,
+    print!(
+        "{}",
+        headwater_cli::route::answer(
+            &loaded.surface(),
+            &loaded.consumer,
+            root,
+            task,
+            budget,
+            json,
+            headwater_cli::paint::stdout_color(),
+        )
     );
-    // The route asks the tree whether a word of the task names a path as
-    // written, so `tools/a:b.sh` is read as that file wherever it exists
-    // (#953). It costs at most one metadata call per reading of a word, and a
-    // task holds a few dozen words.
-    let tree = |path: &str| match std::fs::metadata(corpus.base.join(path)) {
-        Ok(metadata) if metadata.is_dir() => headwater_query::Entry::Directory,
-        Ok(_) => headwater_query::Entry::File,
-        Err(_) => headwater_query::Entry::Absent,
-    };
-    // A path that reaches its file through a symlink inside the root is read as
-    // that file too, so an edit through the link names the documents that
-    // govern the file (#1433). A link that dangles, loops or leaves the root
-    // gives nothing, and the path is read as written.
-    let real = |path: &str| headwater_census::walk::real_within(&corpus.base, path);
-    let mut route = loaded.surface().route_through(task, budget, &tree, &real);
-    // Git is read only where the route named an ungoverned path, so a route
-    // that named none runs no version control command (#953).
-    if !route.ungoverned.is_empty() {
-        route.retain_unignored(&headwater_graph::scope::Ignored::read(&corpus.base));
-    }
-    // One route, rendered two ways, and the JSON document carries the text form
-    // inside it. `.claude/hooks/intent.sh` is the caller that needs both out of
-    // one run: it decides on the pointer set and then puts the report a person
-    // reads into an agent's context.
-    match json {
-        true => print!("{}", headwater_query::json::route(&route)),
-        false => print!("{}", route.render(headwater_cli::paint::stdout_color())),
-    }
     ExitCode::SUCCESS
 }
 

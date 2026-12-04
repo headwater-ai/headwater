@@ -777,3 +777,222 @@ fn an_edit_through_a_symlink_onto_a_governed_file_names_the_governing_document()
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A decision for the depth fixture, with `body` after its block.
+fn depth_decision(id: &str, title: &str, summary: &str, governs: &str, body: &str) -> String {
+    format!(
+        "---\nid: {id}\ntitle: {title}\nstatus: current\nstatus_since: 2026-08-01\n\
+         last_verified: 2026-08-01\nsummary: {summary}\nprovenance:\n  warrant: asserted\n  \
+         agency: human\n  evidence_basis: unevidenced\nrelations:\n  governs:\n{governs}---\n{body}"
+    )
+}
+
+/// A body that carries every thing a body can carry and a front matter cannot:
+/// inline links to another document and to a governed path, the identifiers of
+/// other documents, a thematic break, a line that names the generated-file
+/// marker, and words that a purpose and a name would match. A route that read
+/// it could answer differently.
+const LOUD_BODY: &str = "\n# The decision that governs a tool\n\n## Context\n\nIt cites \
+     [the stale one](0003-the-decision-whose-edge-went-stale.md), HW-DR-0003, HW-DR-0004 and \
+     [a tool](../../tools/stale.sh), and it governs tools/ungoverned.sh in prose only.\n\n---\n\n\
+     <!-- headwater:generated shelf_index. Do not edit. -->\n\n## Decision\n\nWhat does a check \
+     know about the front matter of a document. The decision that recorded nothing.\n\n## \
+     Consequences\n\nThe route names it.\n";
+
+/// The depth fixture: a stub root whose documents carry long, loud bodies, a
+/// `governs` edge whose recorded revision moved, and a document whose block
+/// never closes (#2225). With `not_text`, it also holds a document whose body
+/// is not UTF-8.
+fn depth_root(label: &str, not_text: bool) -> Root {
+    Root::shaped(label, |at| {
+        std::fs::write(at.join("tools/governed.sh"), "").expect("the governed file writes");
+        std::fs::write(at.join("tools/stale.sh"), "echo moved\n").expect("the stale file writes");
+        let decisions = at.join("docs/decisions");
+        let write = |file: &str, text: &[u8]| {
+            std::fs::write(decisions.join(file), text).expect("the decision writes");
+        };
+        write(
+            "0002-the-decision-that-governs-a-tool.md",
+            depth_decision(
+                "HW-DR-0002",
+                "The decision that governs a tool",
+                "One decision that governs one file under the tools directory.",
+                "    - tools/governed.sh\n",
+                &LOUD_BODY.repeat(200),
+            )
+            .as_bytes(),
+        );
+        write(
+            "0003-the-decision-whose-edge-went-stale.md",
+            depth_decision(
+                "HW-DR-0003",
+                "The decision whose edge went stale",
+                "One decision whose governing edge records a revision its file no longer has.",
+                "    - to: tools/stale.sh\n      verified_revision: sha256:0000\n",
+                LOUD_BODY,
+            )
+            .as_bytes(),
+        );
+        write(
+            "0004-the-decision-about-front-matter.md",
+            depth_decision(
+                "HW-DR-0004",
+                "The decision about front matter",
+                "What a check knows about the front matter of a document and its facets.",
+                "    - tools/stub\n",
+                LOUD_BODY,
+            )
+            .as_bytes(),
+        );
+        write(
+            "0006-the-decision-whose-block-never-closes.md",
+            b"---\nid: HW-DR-0006\ntitle: The decision whose block never closes\n\n# A body\n\nThe \
+              decision that governs a tool.\n",
+        );
+        if !not_text {
+            return;
+        }
+        let mut not_text = depth_decision(
+            "HW-DR-0005",
+            "The decision whose body is not text",
+            "One decision whose body holds bytes that are not UTF-8.",
+            "    - tools/stub\n",
+            "\n# The decision whose body is not text\n\n",
+        )
+        .into_bytes();
+        not_text.extend_from_slice(b"\xff\xfe not text\n");
+        write("0005-the-decision-whose-body-is-not-text.md", &not_text);
+    })
+}
+
+/// The tasks of the depth fixture: one for each branch of the route, and the
+/// branch each one must reach, as a member its JSON document carries.
+const DEPTH_TASKS: &[(&str, &str)] = &[
+    ("edit tools/governed.sh", "\"by\": \"anchor\""),
+    ("edit tools/stale.sh", "\"current\": \"sha256:"),
+    ("what does HW-DR-0004 decide", "\"by\": \"identifier\""),
+    ("reread The decision that governs a tool", "\"by\": \"name\""),
+    (
+        "what does a check know about the front matter of a document",
+        "\"by\": \"terms\"",
+    ),
+    ("edit tools/ungoverned.sh", "\"path\": \"tools/ungoverned.sh\""),
+    ("xyzzy plugh frobnicate quuxbar", "\"pointers\": []"),
+];
+
+/// The answer at full depth, through the function the binary prints.
+fn full_depth_answer(root: &Root, task: &str, json: bool) -> String {
+    let loaded = headwater_api::Session::open(&root.at).expect("the fixture loads at full depth");
+    headwater_cli::route::answer(
+        &loaded.surface(),
+        &loaded.consumer,
+        &root.at,
+        task,
+        headwater_query::Budget::default(),
+        json,
+        headwater_check::paint::ColorMode::Plain,
+    )
+}
+
+/// `headwater route` reads front matter only, and its answer is the answer a
+/// full read gives, byte for byte, for one task on each branch of the route,
+/// as text and as JSON (#2225). The bodies here would change the answer if
+/// the verb read them. Standard error is compared on its own, and it is empty.
+#[test]
+fn route_at_front_matter_depth_answers_what_a_full_read_answers() {
+    let root = depth_root("route-depth", false);
+    for &(task, branch) in DEPTH_TASKS {
+        for json in [false, true] {
+            let mut arguments = vec!["route", task];
+            if json {
+                arguments.push("--json");
+            }
+            let ran = root.run(&arguments);
+            assert_eq!(ran.code, Some(0), "{task}: {ran:?}");
+            assert_eq!(ran.err, "", "{task}: standard error is empty");
+            assert_eq!(
+                ran.out,
+                full_depth_answer(&root, task, json),
+                "{task}, json {json}: the front-matter answer differs from the full one"
+            );
+            if json {
+                assert!(ran.out.contains(branch), "{task} reached {branch}: {}", ran.out);
+            }
+        }
+    }
+}
+
+/// The one place the depths differ, decided and not left out of the table
+/// above (#2225). A document whose body is not UTF-8 is not text to a full
+/// read, so it is no node, and `HW-DR-0005` names nothing. The verb never
+/// reads those bytes, so it resolves the document from its front matter and
+/// offers it, here by its identifier, and wherever else its front matter
+/// would rank it. Deciding it the other way would need every body read. This
+/// is also the proof, from outside the process, that the verb read no body.
+#[test]
+fn a_document_whose_body_is_not_text_is_the_one_answer_the_depths_differ_on() {
+    let root = depth_root("route-depth-not-text", true);
+    let task = "what does HW-DR-0005 decide";
+    let full = full_depth_answer(&root, task, true);
+    assert!(!full.contains("\"id\": \"HW-DR-0005\""), "{full}");
+    let ran = root.run(&["route", task, "--json"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(
+        ran.out.contains("\"id\": \"HW-DR-0005\"") && ran.out.contains("\"by\": \"identifier\""),
+        "the verb read the body that is not text: {}",
+        ran.out
+    );
+}
+
+/// A copy of the depth fixture with every body cut off after its closing
+/// fence routes to the same bytes, and the census of a front-matter load
+/// holds no digest and no body (#2225).
+#[test]
+fn route_prints_the_same_bytes_with_every_body_removed() {
+    let root = depth_root("route-depth-cut", true);
+    let mut before = Vec::new();
+    for &(task, _) in DEPTH_TASKS {
+        before.push(root.run(&["route", task, "--json"]));
+    }
+
+    let loaded = headwater_api::Session::open_front_matter(&root.at).expect("it loads");
+    let full = headwater_api::Session::open(&root.at).expect("it loads");
+    let mut documents = 0;
+    for row in &loaded.census().rows {
+        assert_eq!(row.digest, None, "{} carries a digest", row.path);
+        if let Some(document) = &row.document {
+            documents += 1;
+            assert!(
+                document.body.blocks.is_empty() && document.body.links.is_empty(),
+                "{} carries a body",
+                row.path
+            );
+        }
+    }
+    assert!(documents >= 4, "the fixture parses its documents");
+    assert!(
+        full.census
+            .rows
+            .iter()
+            .any(|row| row.path.ends_with("0002-the-decision-that-governs-a-tool.md")
+                && row.digest.is_some()),
+        "a full load keeps its digests"
+    );
+
+    let decisions = root.at.join("docs/decisions");
+    for entry in std::fs::read_dir(&decisions).expect("the shelf reads") {
+        let path = entry.expect("an entry").path();
+        let bytes = std::fs::read(&path).expect("the decision reads");
+        // The first `\n---\n` after the opening fence closes each block here,
+        // and the one document with no closing fence keeps its bytes.
+        if let Some(close) = bytes[3..].windows(5).position(|w| w == b"\n---\n") {
+            std::fs::write(&path, &bytes[..3 + close + 5]).expect("the cut writes");
+        }
+    }
+    for (&(task, _), was) in DEPTH_TASKS.iter().zip(before) {
+        let now = root.run(&["route", task, "--json"]);
+        assert_eq!(now.code, was.code, "{task}");
+        assert_eq!(now.out, was.out, "{task}: a body moved the answer");
+        assert_eq!(now.err, was.err, "{task}");
+    }
+}
