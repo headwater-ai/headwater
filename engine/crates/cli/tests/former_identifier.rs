@@ -275,7 +275,7 @@ fn route_names_a_document_by_its_live_or_former_identifier() {
             "{task}\n{stdout}\n{}",
             String::from_utf8_lossy(&routed.stderr)
         );
-        assert!(stdout.contains("\"version\": \"1.3\""), "{task}\n{stdout}");
+        assert!(stdout.contains("\"version\": \"1.4\""), "{task}\n{stdout}");
         let pointer = pointer_at(&stdout, RENAMED)
             .unwrap_or_else(|| panic!("{task}: the renamed decision is offered\n{stdout}"));
         assert!(

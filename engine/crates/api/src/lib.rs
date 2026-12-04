@@ -15,6 +15,8 @@
 //! them on each session it opens (#1959). `tests/verbs.rs` in `headwater-cli`
 //! holds that no file under `src/` names a print macro or an exit code.
 
+pub mod backlinks;
+pub mod corpora;
 pub mod live;
 
 use headwater_census::census;
@@ -168,6 +170,11 @@ impl Bound {
 
 pub struct Session {
     pub bound: Bound,
+    /// Where the lock this session bound sits, and `None` for a candidate,
+    /// which no lock file holds. An export states the digest of these bytes
+    /// as `source.lock` (#2221), and [`Session::lock_file`] reads them when a
+    /// caller asks, so a load that writes no export reads the file once.
+    pub lock_at: Option<std::path::PathBuf>,
     /// What this repository takes and what it walks. Held because the corpus
     /// descriptor states the root and the exclusions, and re-reading the
     /// declaration to build one would be a second read that a later edit can
@@ -540,6 +547,10 @@ impl Session {
             )
         });
         let mut session = Session {
+            lock_at: bound
+                .lock
+                .is_some()
+                .then(|| root.join(headwater_lock::LOCK)),
             bound,
             pin,
             lock_stale,
@@ -717,7 +728,30 @@ impl Session {
             package: self.bound.package.clone(),
             version: self.bound.version.clone(),
             lock: self.bound.digest.clone(),
+            lock_file: self.lock_file(),
         }
+    }
+
+    /// The digest of the bytes of the lock file this session bound, as
+    /// `sha256:<hex>`, which an export states as `source.lock` (#2221).
+    /// `None` for a candidate, and where the file no longer reads.
+    pub fn lock_file(&self) -> Option<String> {
+        let bytes = std::fs::read(self.lock_at.as_deref()?).ok()?;
+        Some(headwater_hash::digest(&bytes))
+    }
+
+    /// What `headwater export` states about the corpus it exports: the lock,
+    /// and the commit where the work tree under `root` is at one (#2221).
+    /// This is the one place a verb asks git for a commit.
+    pub fn export_source(&self, root: &Path) -> headwater_generate::export::Source {
+        use headwater_generate::export::{Source, Stated};
+        Source::of_lock(
+            self.lock_file(),
+            match headwater_vcs::head(root) {
+                Ok(commit) => Stated::Is(commit),
+                Err(why) => Stated::Absent(why),
+            },
+        )
     }
 
     /// The check cache of one run over this corpus, or none for
@@ -792,6 +826,13 @@ impl Session {
     /// A lock whose projections do not read reaches no other verb, because
     /// `taxonomy resolve` refuses to write one.
     pub fn check_context(&self, ctx: Context, root: &Path) -> Context {
+        // Every corpus of the repository, for the two rules that compare
+        // them (HW-DR-0127). This is the one caller of the search on the way
+        // to a check, so `route` and `explain` run none.
+        let ctx = match corpora::search(root, &self.bound.taxonomy) {
+            Some(found) => ctx.with_corpora(found),
+            None => ctx,
+        };
         let Ok(projections) = self.projections() else {
             return ctx.with_unclaimed(std::collections::BTreeMap::new());
         };
@@ -860,6 +901,20 @@ impl<'w> McpWalk<'w> {
         // the orphans the plan names on the terms every verb does (#1137).
         let now = loaded.check_context(ctx.clone(), root);
         let mut beside = vec![".headwater".to_string()];
+        // Each other corpus of the repository is watched at its `.headwater`
+        // directory, where its root is under this one. The stamp is taken
+        // over this root, so a corpus beside it, and a repository file above
+        // it, are read again at the next walk and not before.
+        if let Some(found) = now.corpora() {
+            let under = format!("{}/", found.here);
+            beside.extend(found.siblings().filter_map(|sibling| {
+                match found.here.as_str() {
+                    "." => Some(sibling.path.as_str()),
+                    _ => sibling.path.strip_prefix(&under),
+                }
+                .map(|path| format!("{path}/.headwater"))
+            }));
+        }
         // A pinned export is watched at its path. A live entry is watched at
         // the root of its sibling, where that root is under this one: the
         // stamp is taken over this root, so it cannot see a sibling beside it,

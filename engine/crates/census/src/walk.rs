@@ -304,6 +304,28 @@ pub fn real_within(root: &Path, relative: &str) -> Option<String> {
     Some(parts?.join("/"))
 }
 
+/// The first component of `relative`, joined onto `root` one at a time, that is
+/// a symlink, as the path from `root` down to it. `None` when no component is
+/// one, and also when a component cannot be read: the read that follows then
+/// reports the failure itself. `headwater show` reads it before it reads a
+/// byte, because the walk follows no link and neither does that read.
+pub fn symlink_under(root: &Path, relative: &str) -> Option<String> {
+    let mut at = root.to_path_buf();
+    let mut walked = PathBuf::new();
+    for component in Path::new(relative).components() {
+        at.push(component);
+        walked.push(component);
+        match std::fs::symlink_metadata(&at) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Some(walked.display().to_string());
+            }
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
 /// Whether `relative` under `root` resolves, through a symlink, to a place
 /// that is neither under `root` nor, for a path under one of `corpus_roots`,
 /// under where that corpus root leads. `relative` is what [`typed`] returned, so it

@@ -170,6 +170,7 @@ fn identity() -> Identity {
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),
         lock: LOCK.to_string(),
+        lock_file: None,
     }
 }
 

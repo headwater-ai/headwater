@@ -53,7 +53,7 @@ The public Rust API of the crates is not in this spec ([HW-DR-0098](../decisions
 
 `check/src/lib.rs` holds the runner. `run` takes the census and the graph as arguments, and it does not build them. Two passes over one corpus can disagree, and the pair that must agree here is the denominator and the thing that is measured against it.
 
-`RULES` lists every rule template in the order that a report lists them. On this branch the array has 58 entries, and the length of the array is the count. The `//!` header of `lib.rs` and a comment in `run` state older counts, and the array is the one that the compiler holds. `run` names each rule once, and that is the whole of registration.
+`RULES` lists every rule template in the order that a report lists them. On this branch the array has 71 entries, and the length of the array is the count. The `//!` header of `lib.rs` and a comment in `run` state older counts, and the array is the one that the compiler holds. `run` names each rule once, and that is the whole of registration.
 
 A rule is a template, and the runner instantiates it for each target. The generation step reads the taxonomy and never a document. It asks about a kind or a relation name, so a check cannot select its own targets from the corpus.
 
@@ -137,7 +137,7 @@ A `verified` line states that the author read a document again in this change. A
 
 ### Suppression and adoption are the runner's
 
-`suppression.rs` reads each `headwater allow` directive and filters the findings after each instance has its outcome. So a cache holds what a check decided, and never what a reader saw. A suppression is not a skip, and coverage does not move. A directive that names an unknown rule, an unknown reason or a bad date suppresses nothing and is reported as refused. The inventory reports four states, `applied`, `expired`, `unused` and `refused`, by rule and by shelf.
+`suppression.rs` reads each `headwater allow` directive, and each `allow:` entry of `.headwater/corpora.yml` for one pair of corpora. It filters the findings after each instance has its outcome. So a cache holds what a check decided, and never what a reader saw. A suppression is not a skip, and coverage does not move. A directive that names an unknown rule, an unknown reason or a bad date suppresses nothing and is reported as refused. The inventory reports four states, `applied`, `expired`, `unused` and `refused`, by rule and by shelf.
 
 `adoption.rs` reads the `adoption` block of the lock as `(document, rule)` pairs. A pair holds every finding of its rule on its document, and a path with a `*` is refused. A finding that a pair holds is pending, and it does not fail a strict run.
 
@@ -211,7 +211,7 @@ SARIF has two values for `suppression.kind`, and [the assurance model](../spec/a
 
 | Escape class | Where it is written | SARIF `suppression.kind` |
 |---|---|---|
-| `suppression` | A directive in the document that it hides | `inSource` |
+| `suppression` | A directive in the document that it hides, or an `allow:` entry of the repository file for one pair of corpora | `inSource` |
 | `migration-pending` | A task of the adoption payload, in the lock | `external` |
 | `waiver` | A record of a publisher, when a waiver mechanism exists | `external` |
 

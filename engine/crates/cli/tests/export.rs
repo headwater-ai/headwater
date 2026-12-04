@@ -916,6 +916,10 @@ const UNREACHED: &[(&str, &str)] = &[
         "graph.edges[].target.rule",
         "no resolver here withholds an anchor",
     ),
+    // `headwater export` binds a lock file before it writes, so it always
+    // states the digest. The absence is what a library caller with no lock
+    // file gets, and `generate/src/export.rs` holds that.
+    ("source.lock_absent", "the verb always reads a lock file"),
 ];
 
 /// Every member path of one JSON value, with `[]` for an element of an array.
@@ -1017,6 +1021,23 @@ fn every_member_the_graph_export_writes_is_named_on_its_page() {
                 .map(str::to_string)
                 .expect("the export writes a `version`"),
         );
+    }
+
+    // An export states exactly one of `source.commit` and
+    // `source.commit_absent`, and which one depends on whether the work tree
+    // this test runs in has a change. So one written counts for both here,
+    // and `harvest_schemes.rs` holds each of the two in a tree it controls.
+    let commit = ["source.commit", "source.commit_absent"];
+    assert!(
+        commit
+            .iter()
+            .any(|member| written.iter().any(|one| one == member)),
+        "every export states a commit or why it states none: {written:?}"
+    );
+    for member in commit {
+        if !written.iter().any(|one| one == member) {
+            written.push(member.to_string());
+        }
     }
 
     let path = repository.join("docs/interfaces/headwater-export.md");

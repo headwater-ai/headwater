@@ -90,6 +90,7 @@ The command reads no environment variable.
 | the path each `harvests.<name>.at` names | Read where `.headwater/taxonomy.yml` declares a pinned corpus export, for the anchors that export supplies. A `harvests` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. A pin with no digest binds no anchor. An absent file binds no anchor, and neither does a file that fails the pinned digest or is not an export. |
 | the lock of the corpus each `harvests.<name>.corpus` names | Read where `.headwater/taxonomy.yml` declares a live entry. A live entry names a corpus in the same repository and one export of that corpus. The path is from the top level of the git work tree. The verb reads `.headwater/taxonomy.lock` of that corpus, and it binds an anchor that one identifier scheme of that lock admits. To find a cycle, it also reads `.headwater/taxonomy.yml` of each corpus that a chain of live entries reaches. It reads no document of that corpus, unless it runs the rules of [`headwater check`](headwater-check.md#files), which read them. An entry that also names `at`, `digest` or `channel` stops the verb with exit 1. So does an entry that names `corpus` or `export` alone. A corpus that does not resolve binds no anchor, and neither does an entry outside a git work tree. |
 | `.headwater/corpus.json` | Read under `--check` for the emitter set it records, before any declared export is compared. This verb never writes it. |
+| the git repository that holds the corpus root | Asked with `--format`, and for an export that declares `committed: false`, for the commit that `source.commit` states. The verb asks for the commit at `HEAD`, whether git ignores the corpus root, and whether the work tree has a change under it. It writes nothing there. Where `git` is absent or the root is in no work tree, the export states `source.commit_absent` and the verb does not fail. |
 | Declared export paths | Written without `--format` and `--check`, and an export that declares `committed: false` too. Under `--at`, only an export that declares `committed: false` is written, and it states the date. Under `--check`, an export that declares `committed: false` is not read. |
 | Standard output | Receives a stream artifact with `--format`. Without `--format`, receives the report, which prints `digest sha256:<hex>` under the verdict of each declared export that the run wrote, rewrote or found unchanged. |
 | Standard error | Receives the stream projection census with `--format`, and then the line `digest sha256:<hex>` of the bytes on standard output. That value is the form `harvests.<name>.digest` takes. |
@@ -123,6 +124,16 @@ The command reads no environment variable.
 | `census.unaccounted for[].class` | In each element | `node`, `edge` or `attribute`. |
 | `census.unaccounted for[].name` | In each element | The name of the omitted item. |
 | `census.unaccounted for[].at` | In each element | Where the omitted item is. |
+| `identifier_schemes` | Always, from `1.4` | One element for each identifier scheme of the corpus, sorted by name. Every scheme is here under every profile and both grains, also a scheme whose documents the profile withholds. A scheme says what the corpus can mint, and a reader compares it with its own schemes. A corpus with no scheme writes an empty list. |
+| `identifier_schemes[].name` | In each element | The name of the scheme, as the lock declares it. |
+| `identifier_schemes[].pattern` | In each element | The pattern of the scheme, as the lock declares it, with the `{namespace}` placeholder not filled. |
+| `identifier_schemes[].namespace` | In each element | The namespace of the scheme. A reader with an engine builds its template from `pattern` and `namespace`, and that template is the one the lock gives. |
+| `identifier_schemes[].spells` | In each element | The pattern with the namespace written in, for a reader with no engine. |
+| `source` | Always, from `1.4` | The state of the corpus that the export was taken at. It holds exactly one of `lock` and `lock_absent`, and exactly one of `commit` and `commit_absent`. A reader never infers an absence from a missing member. |
+| `source.lock` | When a lock file holds the taxonomy | The digest of the bytes of `.headwater/taxonomy.lock`, as `sha256:<hex>`. A reader with no engine checks it with `sha256sum`. |
+| `source.lock_absent` | When no lock file holds the taxonomy | The sentence that says why. This verb always reads a lock file, so it never writes this member. A caller of the engine library that derives an export from no lock file writes it. |
+| `source.commit` | With `--format`, and for an export that declares `committed: false`, when git holds the corpus root at one commit | The full hash of the commit. The verb writes it only where the work tree has no change under the corpus root, counting an untracked file that git does not ignore. |
+| `source.commit_absent` | In every other case | The sentence that says why the export names no commit. There are four cases. The corpus root is in no git work tree, or git ignores it. The repository has no commit. The work tree has a change under the corpus root. The export is a committed file. A committed file cannot name the commit that holds it, and `--check` compares it byte for byte. |
 | `tombstones` | When the profile is filtered and its grain is `counted` | One element for each filter rule that withheld at least one document. |
 | `tombstones[].rule` | In each element | The filter rule. |
 | `tombstones[].documents` | In each element | How many documents the rule withheld, as a number. |
@@ -167,7 +178,7 @@ The command reads no environment variable.
 
 ### Raising the version
 
-The current version is `1.3`. `version` and `export_version` carry this one value, from one constant in the engine. Read `version`. `export_version` stays because its removal is a major change, and that change costs every reader more than the duplicate costs.
+The current version is `1.4`. `version` and `export_version` carry this one value, from one constant in the engine. Read `version`. `export_version` stays because its removal is a major change, and that change costs every reader more than the duplicate costs.
 
 These rules decide how a change to the members moves the version. This section is the one statement of them.
 
@@ -175,7 +186,9 @@ These rules decide how a change to the members moves the version. This section i
 - **A member removed or renamed moves the major.** A change to the type or the meaning of a member also moves the major. So does a member that becomes conditional where it was always present, because a reader that relied on it then fails.
 - **A reader that meets a major above the one it understands stops with a message.** A reader that meets a different minor warns and continues.
 
-The history: `1.0` to `1.1` added `version` ([#343](https://github.com/headwater-ai/headwater/issues/343)). `1.1` to `1.2` added `patterns` to a list anchor and to an edge onto one ([#1247](https://github.com/headwater-ai/headwater/issues/1247)). `1.2` to `1.3` added `identifiers` to each `counted` tombstone ([#1309](https://github.com/headwater-ai/headwater/issues/1309)).
+The history: `1.0` to `1.1` added `version` ([#343](https://github.com/headwater-ai/headwater/issues/343)). `1.1` to `1.2` added `patterns` to a list anchor and to an edge onto one ([#1247](https://github.com/headwater-ai/headwater/issues/1247)). `1.2` to `1.3` added `identifiers` to each `counted` tombstone ([#1309](https://github.com/headwater-ai/headwater/issues/1309)). `1.3` to `1.4` added `identifier_schemes` and `source` ([#2221](https://github.com/headwater-ai/headwater/issues/2221)).
+
+**An export below `1.4` states no identifier schemes, and a tier that pins one gets an error.** [`headwater check`](headwater-check.md) reports the pin as `harvest.pin.schemes_unstated`, because nothing compared its schemes with those of the tier. The remedy is an export of the source from an engine that writes `1.4`, and a pin of the new digest. `source.commit` changes the digest of a stream export at each commit of the source, and it changes no committed export.
 
 ## See also
 

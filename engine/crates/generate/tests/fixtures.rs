@@ -165,6 +165,7 @@ fn fixture_identity() -> Identity {
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),
         lock: "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+        lock_file: None,
     }
 }
 
@@ -722,6 +723,7 @@ fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest
         package: lock.package.clone(),
         version: lock.version.clone(),
         lock: lock.digest.clone(),
+        lock_file: None,
     };
     let mut runs = Runs::default();
     for row in &built.census.rows {
@@ -1863,8 +1865,14 @@ projections:
     );
 
     // (d) `headwater export` writes it, because that is the publish step.
-    let exported = headwater_generate::export_plan(&before.surface(), &projections, None, None)
-        .expect("the export plan");
+    let exported = headwater_generate::export_plan(
+        &before.surface(),
+        &projections,
+        None,
+        None,
+        &headwater_generate::export::Source::unstated(),
+    )
+    .expect("the export plan");
     let published = publish(&tree, &exported);
     assert!(
         !published.has_errors(),
@@ -1905,8 +1913,14 @@ projections:
         "a stale local copy of an uncommitted graph_export fails the gate: {}",
         stale.render(ColorMode::Plain)
     );
-    let exported = headwater_generate::export_plan(&after.surface(), &projections, None, None)
-        .expect("the export plan");
+    let exported = headwater_generate::export_plan(
+        &after.surface(),
+        &projections,
+        None,
+        None,
+        &headwater_generate::export::Source::unstated(),
+    )
+    .expect("the export plan");
     let export_check = check(&tree, &exported);
     assert!(
         !export_check.has_errors(),

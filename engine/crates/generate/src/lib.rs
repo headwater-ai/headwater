@@ -142,6 +142,11 @@ pub struct Identity {
     /// that a run reports beside its findings
     /// ([checks and cache](../../../../docs/subsystems/checks-and-cache.md)).
     pub lock: String,
+    /// The digest of the bytes of the lock file, which an export states as
+    /// `source.lock` (#2221). `None` where no lock file holds the taxonomy:
+    /// a candidate of `taxonomy diff`, and a test that builds an identity by
+    /// hand.
+    pub lock_file: Option<String>,
 }
 
 impl Identity {
@@ -1699,7 +1704,17 @@ pub fn plan(
         match declaration.kind {
             Kind::ShelfIndex => shelf_index::emit(surface, census, declaration, &mut plan),
             Kind::ShelfSections => shelf_sections::emit(surface, census, declaration, &mut plan),
-            Kind::GraphExport => graph_export(surface, projections, declaration, None, &mut plan),
+            Kind::GraphExport => graph_export(
+                surface,
+                projections,
+                declaration,
+                None,
+                &export::Source::of_lock(
+                    identity.lock_file.clone(),
+                    export::Stated::Absent(export::COMMITTED.to_string()),
+                ),
+                &mut plan,
+            ),
             Kind::ProbeResult => {
                 probe_result::emit(surface, census, declaration, runs, identity, &mut plan);
             }
@@ -1836,6 +1851,7 @@ pub fn export_plan(
     projections: &Projections,
     selected: Option<&str>,
     generated_at: Option<&str>,
+    source: &export::Source,
 ) -> Result<Plan, String> {
     if let Some(name) = selected {
         if projections.profile(name).is_none() {
@@ -1880,7 +1896,14 @@ pub fn export_plan(
     }
     let mut plan = Plan::default();
     for declaration in chosen {
-        graph_export(surface, projections, declaration, generated_at, &mut plan);
+        graph_export(
+            surface,
+            projections,
+            declaration,
+            generated_at,
+            source,
+            &mut plan,
+        );
     }
     Ok(plan)
 }
@@ -1910,6 +1933,7 @@ fn graph_export(
     projections: &Projections,
     declaration: &Declaration,
     generated_at: Option<&str>,
+    source: &export::Source,
     plan: &mut Plan,
 ) {
     let name = declaration.membership.name.clone();
@@ -1921,11 +1945,25 @@ fn graph_export(
         });
         return;
     };
-    let (generated_at, built) = match declaration.committed {
-        true => (None, export::Built::ByGenerate),
-        false => (generated_at, export::Built::AtPublish),
+    // A committed export states no commit, for the reason it states no date:
+    // `generate --check` holds the file by byte, and a file cannot name the
+    // commit that holds it (#2221).
+    let (generated_at, built, source) = match declaration.committed {
+        true => (
+            None,
+            export::Built::ByGenerate,
+            source.without_commit(export::COMMITTED),
+        ),
+        false => (generated_at, export::Built::AtPublish, source.clone()),
     };
-    match export::emit_marked(surface, profile, declaration.emitter(), generated_at, built) {
+    match export::emit_marked(
+        surface,
+        profile,
+        declaration.emitter(),
+        generated_at,
+        built,
+        &source,
+    ) {
         Ok(emission) if emission.census.is_defective() => plan.unwritten.push(Unwritten {
             at: declaration.output.clone(),
             kind: Kind::GraphExport,

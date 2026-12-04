@@ -72,8 +72,76 @@ use headwater_yaml::value::Value;
 /// `1.2` added `patterns` ([#1247](https://github.com/headwater-ai/headwater/issues/1247),
 /// see [`list_members`]), and `1.2` to `1.3` added `identifiers` to each
 /// `counted` tombstone ([#1309](https://github.com/headwater-ai/headwater/issues/1309),
-/// see [HW-DR-0100](../../../../docs/decisions/0100-a-counted-tombstone-lists-a-digest-of-each-withheld-identifier-and-a-sealed-one-lists-nothing.md)).
-pub const VERSION: &str = "1.3";
+/// see [HW-DR-0100](../../../../docs/decisions/0100-a-counted-tombstone-lists-a-digest-of-each-withheld-identifier-and-a-sealed-one-lists-nothing.md)),
+/// and `1.3` to `1.4` added `identifier_schemes` and `source`
+/// ([#2221](https://github.com/headwater-ai/headwater/issues/2221), see
+/// [`Source`]).
+pub const VERSION: &str = "1.4";
+
+/// One fact about the corpus an export was taken at: the value, or the
+/// sentence that says why the export states none. `Json` has no null, so an
+/// absence is a member of its own, and a reader never infers one from a
+/// missing key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stated {
+    Is(String),
+    Absent(String),
+}
+
+/// The state of the corpus an export was taken at, which the `source` member
+/// states ([#2221](https://github.com/headwater-ai/headwater/issues/2221)).
+///
+/// The caller supplies both facts, because this crate opens no file and calls
+/// no git: one plan over one tree holds one set of bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    /// The digest of the bytes of `.headwater/taxonomy.lock`, as
+    /// `sha256:<hex>`, so a reader with no engine checks it with `sha256sum`.
+    /// Absent only where no lock file holds the taxonomy.
+    pub lock: Stated,
+    /// The commit the corpus was at. `headwater export` alone states one, and
+    /// only for a work tree with no change under the corpus root.
+    pub commit: Stated,
+}
+
+impl Source {
+    /// What [`emit`] states: the caller named neither fact.
+    pub fn unstated() -> Self {
+        Source {
+            lock: Stated::Absent(
+                "the caller that derived this export named no lock file".to_string(),
+            ),
+            commit: Stated::Absent(
+                "the caller that derived this export named no commit".to_string(),
+            ),
+        }
+    }
+
+    /// The same lock, and the stated absence of a commit.
+    pub fn without_commit(&self, why: &str) -> Self {
+        Source {
+            lock: self.lock.clone(),
+            commit: Stated::Absent(why.to_string()),
+        }
+    }
+
+    /// A source from the digest of a lock file, where one was read.
+    pub fn of_lock(lock: Option<String>, commit: Stated) -> Self {
+        Source {
+            lock: match lock {
+                Some(digest) => Stated::Is(digest),
+                None => Stated::Absent(
+                    "no lock file holds the taxonomy this export was derived under".to_string(),
+                ),
+            },
+            commit,
+        }
+    }
+}
+
+/// Why an export that `headwater generate` wrote states no commit.
+pub const COMMITTED: &str = "`headwater generate` wrote this export into the tree, and a \
+                             committed file cannot name the commit that holds it";
 
 /// What a loss is about.
 ///
@@ -321,13 +389,34 @@ struct Body {
 /// profile withholds. The emitter runs second and reports what it carried. The
 /// census runs last, over the graph rather than over the emitter's own account
 /// of itself.
+///
+/// This entry point states no corpus state: see [`Source::unstated`]. A
+/// caller that holds a lock file calls [`emit_from`].
 pub fn emit(
     surface: &Surface<'_>,
     profile: &Profile,
     emitter: Emitter,
     generated_at: Option<&str>,
 ) -> Result<Emission, Refusal> {
-    emit_marked(surface, profile, emitter, generated_at, Built::ByGenerate)
+    emit_from(surface, profile, emitter, generated_at, &Source::unstated())
+}
+
+/// [`emit`], with the state of the corpus the export is taken at.
+pub fn emit_from(
+    surface: &Surface<'_>,
+    profile: &Profile,
+    emitter: Emitter,
+    generated_at: Option<&str>,
+    source: &Source,
+) -> Result<Emission, Refusal> {
+    emit_marked(
+        surface,
+        profile,
+        emitter,
+        generated_at,
+        Built::ByGenerate,
+        source,
+    )
 }
 
 /// Which verb builds the artifact, and so which sentence its marker states.
@@ -347,6 +436,7 @@ pub(crate) fn emit_marked(
     emitter: Emitter,
     generated_at: Option<&str>,
     built: Built,
+    source: &Source,
 ) -> Result<Emission, Refusal> {
     if !emitter.is_built() {
         return Err(Refusal::NotBuilt(emitter));
@@ -375,6 +465,8 @@ pub(crate) fn emit_marked(
         built,
         &withholding,
         &census,
+        &schemes(surface),
+        source,
         body,
     );
     Ok(Emission {
@@ -1164,6 +1256,49 @@ fn withholding(rule: &str) -> String {
 /// report. A consumer who copies the export copies its limits with it, and one
 /// who reads a copy that arrived without the report is the reader this rule is
 /// written for.
+/// Every identifier scheme of the publishing corpus, sorted by name.
+///
+/// Written under every profile and both grains (owner, 2026-12-04, #2221): a
+/// clash is about what a corpus can mint, and a scheme left out is a clash
+/// that nothing reports. `pattern` and `namespace` are as declared, so a
+/// reader with an engine builds the template the lock gives. `spells` is the
+/// pattern with the namespace written in, for a reader that has none.
+fn schemes(surface: &Surface<'_>) -> Json {
+    let mut declared: Vec<&headwater_check::shape::IdentifierScheme> =
+        surface.shape().identifier_schemes.iter().collect();
+    declared.sort_by(|a, b| a.name.cmp(&b.name));
+    Json::Array(
+        declared
+            .into_iter()
+            .map(|scheme| {
+                Json::object([
+                    ("name", Json::string(scheme.name.as_str())),
+                    ("pattern", Json::string(scheme.pattern.as_str())),
+                    ("namespace", Json::string(scheme.namespace.as_str())),
+                    (
+                        "spells",
+                        Json::string(scheme.pattern.replace("{namespace}", &scheme.namespace)),
+                    ),
+                ])
+            })
+            .collect(),
+    )
+}
+
+/// The `source` member: exactly one of `lock` and `lock_absent`, and exactly
+/// one of `commit` and `commit_absent`.
+fn of_source(source: &Source) -> Json {
+    let stated = |key: &str, fact: &Stated| match fact {
+        Stated::Is(value) => (key.to_string(), Json::string(value.as_str())),
+        Stated::Absent(why) => (format!("{key}_absent"), Json::string(why.as_str())),
+    };
+    Json::Object(vec![
+        stated("lock", &source.lock),
+        stated("commit", &source.commit),
+    ])
+}
+
+#[allow(clippy::too_many_arguments)]
 fn envelope(
     profile: &Profile,
     emitter: Emitter,
@@ -1171,6 +1306,8 @@ fn envelope(
     built: Built,
     withholding: &Withholding,
     census: &Census,
+    schemes: &Json,
+    source: &Source,
     body: Body,
 ) -> Json {
     let (withheld, identifiers) = withholding;
@@ -1228,6 +1365,8 @@ fn envelope(
             ),
         ),
         ("census".to_string(), of_census(census)),
+        ("identifier_schemes".to_string(), schemes.clone()),
+        ("source".to_string(), of_source(source)),
     ];
 
     if filtered && profile.tombstone == Grain::Counted {
