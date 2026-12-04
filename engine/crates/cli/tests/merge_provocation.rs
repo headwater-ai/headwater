@@ -835,8 +835,24 @@ fn every_member_of_the_derived_population_merges_as_its_shape_promises() {
     // Every member the pair reaches moves. A producer output of another kind,
     // such as a probe-result page, moves only with what its producer reads
     // from a transcript, and is counted below rather than passed in silence.
+    // A marked file under a declared exclusion is one the census never opens,
+    // so `generate` writes nothing there and the file stays as it was last
+    // written: this repository's probe pages since #2227 (HW-OBL-0276).
+    let consumer = headwater_resolve::package::consumer(&pair.copy.at)
+        .expect("the scratch copy's declaration reads");
+    let corpus = headwater_census::walk::Corpus::declared(
+        &pair.copy.at,
+        &consumer.corpus_roots,
+        &consumer.exclusions,
+    );
     let must_move = |member: &Member| -> bool {
         if pair.unprovokable.contains(&member.path) {
+            return false;
+        }
+        if matches!(
+            corpus.classify(Path::new(&member.path)),
+            headwater_census::walk::Classification::Excluded(_)
+        ) {
             return false;
         }
         match producer_of(population, member) {

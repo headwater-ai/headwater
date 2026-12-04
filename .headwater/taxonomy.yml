@@ -77,3 +77,18 @@ corpus:
       reason: >-
         package content, and a declaration rather than a document. The
         resolver reads it, and `headwater taxonomy validate` holds it.
+    # The owner ruled on 2026-12-04 (#2227) that the probe transcripts stay in
+    # the repository and leave the corpus, and the results they grade leave
+    # with them. Every verb read about 60 MB of recorded sessions that no rule
+    # of this corpus reads.
+    - path: docs/probe-runs/**
+      reason: >-
+        evidence, and not corpus content. Each file is a recorded session. An
+        evaluation or an obligation cites one by its path, and no rule of this
+        corpus reads what is in one.
+    - path: docs/probe-results/**
+      reason: >-
+        the grades of the excluded transcripts. The emitter reads its
+        transcripts from the census, so nothing regenerates these pages here,
+        and they stay on disk as they were last written. HW-OBL-0276 records
+        what stopped and what reopens it.

@@ -170,6 +170,19 @@ exclude_docs: |
   w3id/
   LICENSE
 
+# THE PAGES THE SITE SERVES AND THE NAV DOES NOT NAME
+#
+# The probe transcripts and their results left the corpus on 2026-12-04, by the
+# owner's ruling on #2227, and `.headwater/taxonomy.yml` says why under
+# `corpus.exclude`. The nav is generated from the corpus, so it names neither
+# folder now. The pages stay on the site, because evaluations and obligations
+# link to them as evidence. So they are listed here, and not in `exclude_docs`
+# above, which would drop each one and break each link to it.
+# `omitted_files: warn` below fails the strict build on an unlisted page.
+not_in_nav: |
+  probe-runs/
+  probe-results/
+
 # THE HEADING ANCHOR, AND WHICH OF THE THREE RULES MOVED
 #
 # This corpus's prose writes in-repo fragment links: `decisions.md#q10--naming`.
@@ -196,7 +209,7 @@ exclude_docs: |
 # `pymdown-extensions` is pinned in the CI step beside `mkdocs==1.6.1`, as
 # #431's Done-when requires of any new pip dependency.
 
-# One hook, and the reason it is a hook rather than a copied file.
+# Three hooks, and the reason the first is a hook rather than a copied file.
 #
 # HW-DR-0050 rules that `tools/site/site-tokens.css` is the one copy of this site's
 # visual register that a person edits. The hand-built half inlines it, because
@@ -211,9 +224,14 @@ exclude_docs: |
 # repository pins 1.6.1, so this adds no pip dependency and nothing to the two
 # places that must stay identical, `.github/workflows/ci.yml` and
 # `tools/site/cloudflare-build.sh`.
+#
+# `mkdocs/hooks/probe_shelf_titles.py` gives the two probe shelf pages, which
+# `not_in_nav` serves outside the nav, the title of their own H1. Its docstring
+# says why MkDocs does not find that H1 itself.
 hooks:
   - mkdocs/hooks/site_tokens.py
   - mkdocs/hooks/search_scope.py
+  - mkdocs/hooks/probe_shelf_titles.py
 
 markdown_extensions:
   - toc:
