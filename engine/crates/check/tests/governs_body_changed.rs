@@ -144,6 +144,12 @@ fn at() -> Context {
 }
 
 fn run_in(root: &Path, ctx: &Context, cache: &mut Cache) -> Run {
+    run_over(root, ctx, cache).1
+}
+
+/// [`run_in`], and the census the run read, so that a case can ask what the
+/// run left computed on each document.
+fn run_over(root: &Path, ctx: &Context, cache: &mut Cache) -> (census::Census, Run) {
     let corpus = Corpus::new(root, "governs-suspect");
     let source = taxonomy();
     let value = headwater_yaml::load(&source)
@@ -165,7 +171,7 @@ fn run_in(root: &Path, ctx: &Context, cache: &mut Cache) -> Run {
         &corpus,
         &config,
     );
-    headwater_check::run(
+    let run = headwater_check::run(
         &taken,
         &graph,
         &Declared {
@@ -188,7 +194,8 @@ fn run_in(root: &Path, ctx: &Context, cache: &mut Cache) -> Run {
         &headwater_check::claim::Claims::empty(),
         ctx,
         cache,
-    )
+    );
+    (taken, run)
 }
 
 fn of<'r>(run: &'r Run, rule: &str) -> Vec<&'r Finding> {
@@ -464,4 +471,70 @@ fn a_change_that_only_names_the_target_is_not_a_re_reading() {
         ..A
     });
     assert_eq!(of(&run, RULE).len(), 1, "{:?}", of(&run, RULE));
+}
+
+/// A document of the corpus that declares no edge, written beside the one that
+/// does, so that "no other document" in the case below has something to be
+/// true of.
+const OTHER: &str = "governs-suspect/other.md";
+
+/// The paths of the documents of a census whose body digest a run computed.
+fn digested(taken: &census::Census) -> Vec<&str> {
+    taken
+        .rows
+        .iter()
+        .filter(|row| {
+            row.document
+                .as_deref()
+                .is_some_and(headwater_doc::Document::body_digest_computed)
+        })
+        .map(|row| row.path.as_str())
+        .collect()
+}
+
+/// #2226: a run computes the body digest of a document only when this rule
+/// compares it. A run with no change compares none, and leaves no document of
+/// the corpus with a computed digest. The run that reports case A leaves one
+/// on the declaring document and on no other.
+#[test]
+fn a_run_computes_the_body_digest_of_only_the_document_it_compares() {
+    for (label, with_change) in [("lazy-silent", false), ("lazy-reported", true)] {
+        let root = scratch(label);
+        let stamp = entry(&root, false, false);
+        let prior = text_of(YESTERDAY, SUMMARY, &stamp, BODY);
+        write(
+            &root,
+            DOCUMENT,
+            &text_of(YESTERDAY, SUMMARY, &stamp, EDITED),
+        );
+        write(
+            &root,
+            OTHER,
+            "---\nid: GS-FIX-other\nstatus: current\nstatus_since: 2026-01-05\nlast_verified: \
+             2026-11-30\nsummary: declares no edge\n---\n\n# Another document\n\nIt declares \
+             nothing.\n",
+        );
+        let ctx = match with_change {
+            true => at().scoped_to(change(&prior, &[], &[])),
+            false => at(),
+        };
+        let (taken, run) = run_over(&root, &ctx, &mut Cache::disabled());
+        let read: Vec<&str> = taken
+            .rows
+            .iter()
+            .filter(|row| row.document.is_some())
+            .map(|row| row.path.as_str())
+            .collect();
+        assert!(read.contains(&OTHER), "{label}: the census read {read:?}");
+        match with_change {
+            false => {
+                assert!(of(&run, RULE).is_empty(), "{:?}", of(&run, RULE));
+                assert_eq!(digested(&taken), Vec::<&str>::new(), "{label}");
+            }
+            true => {
+                assert_eq!(of(&run, RULE).len(), 1, "{:?}", of(&run, RULE));
+                assert_eq!(digested(&taken), vec![DOCUMENT], "{label}");
+            }
+        }
+    }
 }

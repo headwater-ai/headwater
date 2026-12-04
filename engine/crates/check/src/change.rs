@@ -276,7 +276,7 @@ pub enum Prior<'a> {
         /// The digest of the body after [`normalized`], which is
         /// `headwater_doc::Document::body_digest`. The raw `digest` already
         /// covers it, so the key needs nothing more (#2020).
-        body_digest: &'a str,
+        body_digest: &'a headwater_doc::BodyDigest,
     },
 }
 
@@ -998,7 +998,7 @@ impl Change {
             Held::Committed { digest, document } => Ok(Prior::Committed {
                 digest,
                 facets: &document.facets,
-                body_digest: &document.body_digest,
+                body_digest: document.lazy_body_digest(),
             }),
             Held::Unreadable { why, .. } => Err(why),
             // Unreachable: the census holds no row at this path, so no instance
@@ -1254,13 +1254,13 @@ mod tests {
             Prior::Committed {
                 digest: "sha256:one",
                 facets: &Mapping::default(),
-                body_digest: "sha256:body",
+                body_digest: &headwater_doc::BodyDigest::known("sha256:body"),
             }
             .key(),
             Prior::Committed {
                 digest: "sha256:two",
                 facets: &Mapping::default(),
-                body_digest: "sha256:body",
+                body_digest: &headwater_doc::BodyDigest::known("sha256:body"),
             }
             .key(),
         ];
