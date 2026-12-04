@@ -1584,3 +1584,78 @@ fn a_rule_an_earlier_engine_left_under_a_subfolder_root_is_orphaned_under_check(
         );
     }
 }
+
+/// A root in a subfolder whose last `agent_rules` declaration is removed still
+/// reads the rule files it wrote at the top level, so `--check` names each one
+/// as an orphan, as #2091 holds for a root at the top level (HW-DR-0128).
+#[test]
+fn a_subfolder_roots_rule_files_are_orphaned_when_its_declaration_is_removed() {
+    let root = Root::scratch("subfolder-removed");
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    let consumer = repo.join("ctx");
+    assemble(&publish(&root), &consumer, BOTH_FORMS);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+
+    redeclare(&consumer, "");
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    for named in [
+        ".github/instructions/ctx/api-design.instructions.md",
+        ".claude/rules/ctx/api-design.md",
+    ] {
+        assert!(
+            checked.out.contains(named),
+            "`--check` names the orphan `{named}`\n{checked:?}"
+        );
+    }
+}
+
+/// A root in a subfolder whose corpus root is `.` reads a rule file an earlier
+/// engine wrote under it as a census row. No declaration writes that path any
+/// more, because the file moved to the top level, so `check` names it as a
+/// marker nothing claims, without building the plan.
+#[test]
+fn a_leftover_rule_inside_a_subfolder_roots_corpus_is_a_marker_no_declaration_claims() {
+    let root = Root::scratch("subfolder-unclaimed");
+    let repo = root.path().join("repo");
+    let consumer = repo.join("ctx");
+    assemble(&publish(&root), &consumer, BOTH_FORMS);
+    let declaration = consumer.join(".headwater/taxonomy.yml");
+    write(
+        &declaration,
+        &read(&declaration).replace(
+            "corpus:\n  root: docs\n",
+            "corpus:\n  roots:\n    - docs\n    - .github\n",
+        ),
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let earlier = run(&consumer, &["generate"]);
+    assert_eq!(earlier.code, Some(0), "{earlier:?}");
+    assert!(consumer.join(RULE).is_file(), "{earlier:?}");
+
+    // A finding opens on the rule name. The summary's `N instances of` line
+    // names the rule as well, so it does not count.
+    let unclaimed = |ran: &Ran| -> usize {
+        ran.out
+            .lines()
+            .filter(|line| line.trim().starts_with("generated.marker.unclaimed"))
+            .count()
+    };
+    let unmoved = run(&consumer, &["check"]);
+    assert_eq!(
+        unclaimed(&unmoved),
+        0,
+        "with no work tree the file is where the plan writes it\n{unmoved:?}"
+    );
+    git_init(&repo);
+    let checked = run(&consumer, &["check"]);
+    assert_eq!(
+        unclaimed(&checked),
+        1,
+        "`check` names the leftover `{RULE}` as a marker no declaration claims\n{checked:?}"
+    );
+    assert!(checked.out.contains(RULE), "{checked:?}");
+}

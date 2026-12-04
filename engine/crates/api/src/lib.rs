@@ -56,6 +56,25 @@ pub fn plan_of(
     ))
 }
 
+/// Whether `root` holds no `.git` and a directory above it does: a root in a
+/// subfolder of a work tree, by two file tests and no git process. A root
+/// that declares no `agent_rules` still asks git for its prefix then, because
+/// the rule files its last declaration wrote at the top level are orphans
+/// that only the prefix finds (HW-DR-0128). A root at the top level asks
+/// nothing.
+fn below_a_work_tree(root: &Path) -> bool {
+    if root.join(".git").exists() {
+        return false;
+    }
+    let Ok(resolved) = root.canonicalize() else {
+        return false;
+    };
+    resolved
+        .ancestors()
+        .skip(1)
+        .any(|above| above.join(".git").exists())
+}
+
 /// The taxonomy one load runs against, and where it came from.
 ///
 /// Every verb but one takes this from `.headwater/taxonomy.lock`, which [the engine architecture](../../../../docs/spec/engine-architecture.md)
@@ -551,7 +570,7 @@ impl Session {
         session.agent_budgets = match headwater_generate::Projections::read(&session.bound.taxonomy)
         {
             Ok(projections) => {
-                if projections.declares_agent_rules() {
+                if projections.declares_agent_rules() || below_a_work_tree(root) {
                     session.prefix = headwater_vcs::show_prefix(root).unwrap_or_default();
                     let nested = headwater_census::harness::nested(root, &session.prefix);
                     let outside = &mut session.census.marked_outside;
