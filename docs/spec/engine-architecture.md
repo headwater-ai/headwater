@@ -252,7 +252,7 @@ The engine emits findings. Adapters translate them to the native vocabulary of a
 | Full check, warm cache: `check --strict` | < 1 s | 583 ms at 755 typed documents, 2026-12-04. |
 | Commit hook: the full warm `check --strict --change`, because no mode narrows a check to a change ([HW-OBL-0080](../obligations/0080-changed-only-is-the-content-addressed-cache-under-another-name.md)) | < 200 ms | 583 ms at 755 typed documents, 2026-12-04: 383 ms over. |
 | Edit hook: `explain --json --paths-at-most 20` and the `headwater json` reads of its document | < 200 ms | 90 ms for a document that governs one glob over 50,000 files, 2026-09-30. |
-| Route query: `route` | < 100 ms | 51 ms at 755 typed documents, 2026-12-04. |
+| Route query: `route` | < 100 ms | 52 ms at 755 typed documents, 2026-12-05. |
 
 Every value in this table is user and system CPU time, which host load moves less than wall time. Each value is a median over warm runs of the `dev-release` engine on an 18-core host. `sh tools/measure/mcp-check.sh` measured the three full-check rows, and `sh tools/measure/large-governs.sh` measured the edit hook. [AI integration](ai-integration.md#review-time-checks) states the route measurement. [HW-OBL-0080](../obligations/0080-changed-only-is-the-content-addressed-cache-under-another-name.md) records where the time of a warm check goes and what would change the position.
 
