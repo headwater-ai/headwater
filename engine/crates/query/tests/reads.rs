@@ -1004,14 +1004,18 @@ fn named_pointers_are_offered_in_reading_precedence() {
 /// `headwater-generate.md` stood 9th, rank 174 of 373. The first sentence's
 /// target, `taxonomy-resolution.md`, and the third's `headwater-export.md` are
 /// now offered first by name.
+///
+/// The third miss left this case with #2227. The probe transcripts left the
+/// corpus, so they no longer compete for the third sentence's `evidence` turns,
+/// and `headwater-generate.md` is offered in the default five. So two misses
+/// stand, and both are of the second sentence.
 #[test]
 fn three_sentence_queries_miss_by_the_purpose_gate_and_not_by_the_name_step() {
     let built = this_repository();
     let surface = built.surface();
-    let misses: [(&str, &str); 3] = [
+    let misses: [(&str, &str); 2] = [
         (NAMED[1].0, "docs/decisions/0102-"),
         (NAMED[1].0, "docs/spec/engine-architecture.md"),
-        (NAMED[2].0, "docs/interfaces/headwater-generate.md"),
     ];
     for (task, target) in misses {
         let route = surface.route(task, Budget::default());
