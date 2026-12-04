@@ -1039,3 +1039,120 @@ fn a_live_entry_that_climbs_out_of_the_top_level_gives_no_backlink() {
         json.text
     );
 }
+
+/// Where the sibling's relation declares an inverse, the far end reads as
+/// that name and not as "`uses_service` of". The tier here gives
+/// `uses_service` the inverse `used_by_tier`, and its record writes
+/// `uses_service` as before.
+#[test]
+fn a_sibling_relation_that_declares_an_inverse_reads_as_that_inverse() {
+    let tree = Tree::new("declared-inverse");
+    tree.explained();
+    let overlay = tier_overlay("AAA").replace(
+        "    created_by: author\n",
+        "    inverse: used_by_tier\n    created_by: author\n",
+    );
+    assert_ne!(overlay, tier_overlay("AAA"), "the inverse is declared");
+    tree.corpus("services/a", &overlay, ENTRY);
+    tree.note("a", "AAA", &[LEDGER]);
+
+    let json = tree.explain_json();
+    assert_eq!(json.len(&["siblings"]), Some(1), "{}", json.text);
+    assert_eq!(
+        json.text(&["siblings", "0", "inbound", "0", "relation"])
+            .as_deref(),
+        Some("used_by_tier"),
+        "the declared inverse names the far end: {}",
+        json.text
+    );
+}
+
+/// The edges of one sibling are in the order of the document path, and the
+/// relation orders only the edges of one document. The tier here has two
+/// records: `0001` reads as `uses_service of`, and `0002` reads as
+/// `serves`, which sorts first by relation. So the path order and the
+/// relation order disagree, and the answer follows the path.
+#[test]
+fn the_edges_of_one_sibling_are_in_the_order_of_the_document_path() {
+    let tree = Tree::new("edge-order");
+    tree.explained();
+    let overlay = format!(
+        "{}
+  relations.serves:
+    family: association
+    from: [service_in_b]
+    to:   [decision_record]
+    inverse: served_by
+    cardinality: many
+    created_by: author
+",
+        tier_overlay("AAA")
+    );
+    tree.corpus("services/a", &overlay, ENTRY);
+    tree.note("a", "AAA", &[LEDGER]);
+    tree.write(
+        "services/a/doc/adr/0002-the-payment-path.md",
+        &record("AAA-ADR-0002", "The payment path is served by the ledger", &[]).replacen(
+            "---\n\n#",
+            &format!("relations:\n  served_by:\n    - {LEDGER}\n---\n\n#"),
+            1,
+        ),
+    );
+
+    let json = tree.explain_json();
+    assert_eq!(json.len(&["siblings", "0", "inbound"]), Some(2), "{}", json.text);
+    for (at, id, relation) in [
+        ("0", "AAA-ADR-0001", "uses_service of"),
+        ("1", "AAA-ADR-0002", "serves"),
+    ] {
+        let edge = ["siblings", "0", "inbound", at];
+        assert_eq!(
+            json.text(&[edge.as_slice(), &["pointer", "id"]].concat())
+                .as_deref(),
+            Some(id),
+            "edge {at} is the record of the lower path: {}",
+            json.text
+        );
+        assert_eq!(
+            json.text(&[edge.as_slice(), &["relation"]].concat())
+                .as_deref(),
+            Some(relation),
+            "{}",
+            json.text
+        );
+    }
+}
+
+/// A sibling corpus at the git top level itself is a sibling like any
+/// other, named `.`. The tier here is the corpus of the whole repository,
+/// with its documents under `doc`, and `services/b` is beside them.
+#[test]
+fn a_sibling_at_the_top_level_is_named_dot_and_read() {
+    let tree = Tree::new("top-level");
+    tree.explained();
+    tree.corpus(".", &tier_overlay("AAA"), ENTRY);
+    tree.write(
+        NOTE,
+        &record(
+            "AAA-ADR-0001",
+            "The checkout path calls the service beside it",
+            &[LEDGER],
+        ),
+    );
+
+    let json = tree.explain_json();
+    assert_eq!(json.len(&["siblings"]), Some(1), "{}", json.text);
+    assert_eq!(
+        json.text(&["siblings", "0", "corpus"]).as_deref(),
+        Some("."),
+        "{}",
+        json.text
+    );
+    assert_eq!(
+        json.text(&["siblings", "0", "inbound", "0", "pointer", "id"])
+            .as_deref(),
+        Some("AAA-ADR-0001"),
+        "{}",
+        json.text
+    );
+}
