@@ -3851,11 +3851,9 @@ fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) 
         eprintln!("headwater: {}", err(&refusal));
         return ExitCode::FAILURE;
     }
-    // What each sibling corpus of the same repository points at this document
-    // with, for display only (#2220, HW-DR-0127). Asked for a document and
-    // never for a code file or a refusal, and written on every such answer,
-    // empty or not, so that a reader can tell "nobody points here" from an
-    // engine that never looked. No check reads it.
+    // What each sibling corpus points at this document with, for display only
+    // and on every document answer, so "nobody points here" is not "never
+    // looked" (#2220, HW-DR-0127). No check reads it.
     explanation.siblings = Some(headwater_api::backlinks::siblings(
         root,
         &loaded.bound.taxonomy,
@@ -3905,7 +3903,7 @@ fn show(root: &Path, target: &str) -> ExitCode {
     // The walk does not follow a symlink, and neither does this read: a link
     // anywhere between the root and the file could name any file on the host,
     // outside `--root`. So each component is tested before a byte is read.
-    if let Some(link) = symlink_under(root, &explanation.path) {
+    if let Some(link) = headwater_census::walk::symlink_under(root, &explanation.path) {
         eprintln!(
             "headwater: {}",
             err(&format!(
@@ -3948,27 +3946,6 @@ fn show(root: &Path, target: &str) -> ExitCode {
     }
 }
 
-/// The first component of `relative`, joined onto `root` one at a time, that is
-/// a symlink, as the path from `root` down to it. `None` when no component is
-/// one, and also when a component cannot be read: the read that follows then
-/// reports the failure itself.
-fn symlink_under(root: &Path, relative: &str) -> Option<String> {
-    let mut at = root.to_path_buf();
-    let mut walked = PathBuf::new();
-    for component in Path::new(relative).components() {
-        at.push(component);
-        walked.push(component);
-        match std::fs::symlink_metadata(&at) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Some(walked.display().to_string());
-            }
-            Ok(_) => {}
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
 /// Find the document a target names, by path or by identifier, or refuse it.
 ///
 /// `explain` and `show` both call this, so there is one resolver and one set
@@ -3991,9 +3968,8 @@ fn find_document(root: &Path, target: &str, code: bool) -> Result<Answer, ExitCo
     find_document_in(&loaded, root, target, code)
 }
 
-/// [`find_document`] over a session the caller holds. `explain` keeps the
-/// session, because the search for sibling corpora takes its resolved
-/// taxonomy (#2220).
+/// [`find_document`] over a session the caller holds: `explain` keeps it for
+/// the sibling search, which takes its resolved taxonomy (#2220).
 fn find_document_in(
     loaded: &Session,
     root: &Path,
