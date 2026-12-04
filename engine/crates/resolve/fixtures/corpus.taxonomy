@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.7.0
+version: 5.8.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1543,6 +1543,12 @@ obligations:
     class: cohesion
     prevents: content.inconsistent
     severity: medium
+  OB-ID-6:
+    statement: "No two corpora that one reader reads together can spell one identifier, or a finding names both corpora and both schemes"
+    rationale: "A namespace does not keep two corpora apart, because a scheme admits a string through its whole pattern and two namespaces that differ can still spell one identifier. A reader that holds both corpora, a tier that harvests them or a person in one repository, then meets one identifier with two records behind it, and each corpus's own check passes because each one is unique inside itself"
+    class: cohesion
+    prevents: content.inconsistent
+    severity: high
   OB-REL-2:
     statement: "Both ends of a relation instance are kinds that the relation permits"
     rationale: "An edge between kinds a relation forbids is an assertion that the taxonomy never sanctioned, and every query over that relation inherits it"
@@ -2063,6 +2069,36 @@ controls:
         window: "one release of the taxonomy over an adopting corpus"
         threshold: "no false positive. The rule reads a claim whose path the corpus no longer holds, and it counts the typed documents of a kind that mints under the claim's scheme and hold the identifier. With none, the document was deleted and keeps its claim, and the rule reports nothing. With exactly one, the claim names a path that is not the path of its one holding document, which follows a rename or a claim edited by hand, and the rule reports one warning that names both paths. With two or more, the rule reports nothing and identifier.claimed_twice reports the pair. The one false positive left is a document that takes the identifier of a deleted document by hand, which the never-reuse rule of authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) forbids"
         sample: "every finding of one run over the adopting corpus, adjudicated once"
+  CT-ID-6:
+    mechanism: "check:corpus.identifier.clash"
+    discharges:
+      - OB-ID-6
+    trigger: pull_request
+    posture: blocking
+    acts: detective
+    promotion:
+      final_posture:
+        reasoning: "The rule asks the comparison that `taxonomy validate` asks of two schemes inside one taxonomy, over the schemes of two corpora of one repository and over the schemes a pinned export states. It reads declarations and no document, so the finding is true whenever it is raised and an advisory period would measure a false-positive rate that the construction fixes at zero. The remedy is mechanical and total, because a changed namespace or pattern, a skip entry or a dated exception ends the finding, and the owner ruled the clash an error"
+  CT-ID-7:
+    mechanism: "check:corpus.search.unread"
+    discharges:
+      - OB-ID-6
+    trigger: pull_request
+    posture: blocking
+    acts: detective
+    promotion:
+      final_posture:
+        reasoning: "The rule reports a lock, a declaration with no lock or a repository file that the search found and could not read, and it derives no second answer, so an advisory period would measure a false-positive rate that the construction fixes at zero. The remedy is mechanical and total, because resolving the corpus, listing its path under `skip:` or correcting the file restores the comparison, and a comparison that did not run is never reported as a pass"
+  CT-ID-8:
+    mechanism: "check:harvest.pin.schemes_unstated"
+    discharges:
+      - OB-ID-6
+    trigger: pull_request
+    posture: blocking
+    acts: detective
+    promotion:
+      final_posture:
+        reasoning: "The rule reports a pinned export that read and that states no identifier schemes, which is a fact of the file, so an advisory period would measure a false-positive rate that the construction fixes at zero. The remedy is mechanical and total, because an export of the source from an engine that writes export version 1.4 states the schemes. The owner ruled it an error on 2026-12-04, because a pin that nothing compared is a clash check that did not run"
   CT-REL-2:
     mechanism: "check:relation.endpoint.not_permitted"
     discharges:

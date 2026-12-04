@@ -200,6 +200,8 @@ rules, and for each the scope that binds it
     taxonomy scope, the resolved taxonomy, and no document
   corpus.search.unread
     taxonomy scope, the resolved taxonomy, and no document
+  harvest.pin.schemes_unstated
+    taxonomy scope, the resolved taxonomy, and no document
 register
   29 obligations: 23 verified, 2 gap, 1 unverifiable, 3 with no disposition
      10 high, 9 verified
@@ -277,6 +279,7 @@ register
   harvest.live.outside_export reaches no obligation, so it names none
   corpus.identifier.clash reaches no obligation, so it names none
   corpus.search.unread reaches no obligation, so it names none
+  harvest.pin.schemes_unstated reaches no obligation, so it names none
 pattern set voice.forbidden_construction future_intent: 1 of 14 patterns produced a finding
 pattern set voice.forbidden_construction change_narration: 2 of 23 patterns produced a finding
 pattern set voice.forbidden_construction phased_rollout: 1 of 13 patterns produced a finding

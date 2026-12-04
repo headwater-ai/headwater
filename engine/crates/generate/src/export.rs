@@ -140,7 +140,8 @@ impl Source {
 }
 
 /// Why an export that `headwater generate` wrote states no commit.
-pub const COMMITTED: &str = "`headwater generate` wrote this export into the tree, and a                              committed file cannot name the commit that holds it";
+pub const COMMITTED: &str = "`headwater generate` wrote this export into the tree, and a \
+                             committed file cannot name the commit that holds it";
 
 /// What a loss is about.
 ///
