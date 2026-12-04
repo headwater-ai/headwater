@@ -1212,7 +1212,12 @@ mod tests {
         assert_eq!(read, block.as_bytes(), "the read ends at the closing fence");
         assert!(asked <= 2, "the split was asked {asked} times");
 
-        let not_text = [b"---\nid: X\n\xff\n".as_slice(), b"---\n", dashed.as_bytes()].concat();
+        let not_text = [
+            b"---\nid: X\n\xff\n".as_slice(),
+            b"---\n",
+            dashed.as_bytes(),
+        ]
+        .concat();
         let mut asked = 0usize;
         let read = front_matter_through(not_text.as_slice(), |text| {
             asked += 1;
