@@ -448,3 +448,46 @@ fn every_verb_that_runs_a_check_names_the_repository_file_and_the_other_locks() 
         owed.join("\n")
     );
 }
+
+/// `headwater explain` lists what each sibling corpus points at a document
+/// with (#2220), so it runs the repository search and reads past it. Its page
+/// owes the two rows of a verb that searches, and two more: the declaration
+/// of each other corpus, which says whether that corpus points here, and the
+/// corpus itself where it does. `route` runs no search and owes none of the
+/// four.
+#[test]
+fn the_explain_page_names_the_files_the_sibling_list_reads() {
+    let repository = repository();
+    let main = std::fs::read_to_string(repository.join("engine/crates/cli/src/main.rs"))
+        .expect("the binary's source reads");
+    assert_eq!(
+        main.matches("backlinks::siblings(").count(),
+        1,
+        "the binary reads the sibling list from a different number of places. The page of each \
+         verb that does owes the four rows"
+    );
+    let rows = |page: &str| {
+        files(
+            &std::fs::read_to_string(repository.join("docs/interfaces").join(page))
+                .unwrap_or_else(|e| panic!("{page} reads: {e}")),
+        )
+    };
+    let explain = rows("headwater-explain.md");
+    let route = rows("headwater-route.md");
+    for row in [
+        "`.headwater/corpora.yml`",
+        "`.headwater/taxonomy.lock` of each other corpus",
+        "`.headwater/taxonomy.yml` of each other corpus",
+        "each other corpus with a live entry that names this corpus",
+    ] {
+        assert!(
+            explain.iter().any(|known| known.contains(row)),
+            "docs/interfaces/headwater-explain.md names no row for {row}"
+        );
+        assert!(
+            !route.iter().any(|known| known.contains(row)),
+            "docs/interfaces/headwater-route.md names a row for {row}, and `route` reads no \
+             sibling for a backlink"
+        );
+    }
+}

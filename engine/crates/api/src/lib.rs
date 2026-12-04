@@ -15,6 +15,7 @@
 //! them on each session it opens (#1959). `tests/verbs.rs` in `headwater-cli`
 //! holds that no file under `src/` names a print macro or an exit code.
 
+pub mod backlinks;
 pub mod corpora;
 pub mod live;
 

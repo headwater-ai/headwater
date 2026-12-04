@@ -31,7 +31,7 @@
 //! membership is the claim, and a read holds one value whose *fields* are the
 //! claim. A field is a thing the compiler can count and a set member is not.
 
-use crate::explain::Permitted;
+use crate::explain::{Permitted, Sibling, SiblingEdge, SiblingEdges};
 use crate::route::{Evidence, Matched, Route, Silence, Ungoverned};
 use crate::{Explanation, Neighbour, Pointer};
 use headwater_graph::declarations::Governs;
@@ -69,7 +69,16 @@ use headwater_yaml::json::Json;
 /// The `digest` member of a related edge, with `current`, `recorded` and
 /// `baseline` (#2016), is a member added to an element, as `reach` was, so it
 /// moved nothing.
-pub const VERSION: &str = "1.3";
+///
+/// `1.4` added `siblings` to the explain document: what each sibling corpus
+/// of the same repository points at the document with (#2220). It is a member
+/// added, and it moved the version all the same, because its absence is an
+/// answer of its own. `headwater explain` at `1.4` writes `siblings` on every
+/// document it explains, so an empty list says that no sibling points here. A
+/// `1.3` document never writes it, and a reader that took the missing member
+/// for "none" would tell an author that nothing depends on a document that a
+/// sibling does depend on. The route document did not change.
+pub const VERSION: &str = "1.4";
 
 /// One route as JSON.
 pub fn route(route: &Route) -> String {
@@ -358,6 +367,7 @@ fn of_explanation(explanation: &Explanation, paths_at_most: Option<usize>) -> Js
         // A caller refuses an unwalkable row before it asks for JSON, and a
         // refusal under `--json` writes nothing (HW-DR-0043, #1366).
         unwalkable: _,
+        siblings,
     } = explanation;
     let mut members: Vec<(&'static str, Json)> = vec![
         ("version", Json::string(VERSION)),
@@ -402,6 +412,40 @@ fn of_explanation(explanation: &Explanation, paths_at_most: Option<usize>) -> Js
     ]);
     if let Some(entries) = governed_entries(related) {
         members.push(("governed_entries", number(entries)));
+    }
+    // Written whenever a caller looked, empty or not, and never where nobody
+    // did: an absent member says "not looked", and `[]` says "none" (#2220).
+    if let Some(siblings) = siblings {
+        members.push((
+            "siblings",
+            Json::Array(siblings.iter().map(of_sibling).collect()),
+        ));
+    }
+    Json::object(members)
+}
+
+/// One sibling corpus: `corpus`, and then `inbound` where it was read or
+/// `unread` with the reason where it was not. Never both and never neither,
+/// because this module writes no `null`.
+fn of_sibling(sibling: &Sibling) -> Json {
+    let Sibling { corpus, edges } = sibling;
+    let mut members: Vec<(&'static str, Json)> = vec![("corpus", Json::string(corpus.clone()))];
+    match edges {
+        SiblingEdges::Read(edges) => members.push((
+            "inbound",
+            Json::Array(
+                edges
+                    .iter()
+                    .map(|SiblingEdge { relation, pointer }| {
+                        Json::object([
+                            ("relation", Json::string(relation.clone())),
+                            ("pointer", of_pointer(pointer)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        )),
+        SiblingEdges::Unread(reason) => members.push(("unread", Json::string(reason.clone()))),
     }
     Json::object(members)
 }

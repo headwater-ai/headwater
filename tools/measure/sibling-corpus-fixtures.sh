@@ -6,18 +6,18 @@
 # `sibling-corpus.sh` is worth its figures only if it does not print a fast
 # failure as a fast result (HW-DR-0127). Its batch loop discards each exit
 # status, so the script states the status of one run of each engine command
-# and exits 1 when one is not 0. This script runs it ten ways, each with one
+# and exits 1 when one is not 0. This script runs it twelve ways, each with one
 # sample of one run, and fails when any one ends with the wrong exit status:
 #
 #   - over the engine of this checkout, and it must print every figure and
 #     exit 0;
 #   - over a path that holds no engine, and it must exit 2;
 #   - over a stand-in that fails every command, and it must exit 1;
-#   - over seven stand-ins, one for each engine command that the script
+#   - over nine stand-ins, one for each engine command that the script
 #     measures. Each fails that one command and runs the engine for every
 #     other, and the script must exit 1 each time. A command is a verb and the
-#     root it reads, because the script runs `route` over two roots and
-#     `export` over three. These cases are the ones that separate a gate on
+#     root it reads, because the script runs `route` over two roots, and
+#     `export` and `explain` over three each. These cases are the ones that separate a gate on
 #     every command from a gate on some of them.
 #
 # The run over the engine must also carry a number in every figure line and in
@@ -26,7 +26,7 @@
 #
 # It needs the `dev-release` engine, and it names the build command when the
 # engine is absent. No hook and no CI job runs it, because it runs the engine
-# over this repository about seventy times.
+# over this repository about ninety times.
 set -eu
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -79,8 +79,8 @@ EOF
 expect engine 0 "$engine"
 expect absent 2 "$scratch/no-engine-here"
 expect fails-all 1 "$scratch/fails-all"
-for case in "route:$repo" "check:$repo" "explain:$repo" "export:$repo" 'export:*/answered-export' 'route:*/bare' 'export:*/bare'; do
-    name=fails-$(printf '%s' "$case" | sed -e "s|$repo|repository|" -e 's|\*/||' -e 's|:|-|')
+for case in "route:$repo" "check:$repo" "explain:$repo" "export:$repo" 'export:*/answered-export' 'route:*/bare' 'export:*/bare' 'explain:*/alone/services/b' 'explain:*/pointed/services/b'; do
+    name=fails-$(printf '%s' "$case" | sed -e "s|$repo|repository|" -e 's|\*/||' -e 's|:|-|' -e 's|/|-|g')
     fails_one "$name" "$case"
     expect "$name" 1 "$scratch/$name"
     if ! grep -q 'a measured command exited' "$scratch/$name.err"; then
@@ -92,10 +92,10 @@ done
 # The run over the real engine prints every figure, and a figure line with no
 # number is a parse that found nothing.
 figures=$(grep -c -E '^(route|check --strict|explain bounded|export json|find corpora) +[0-9.]+ ms' "$scratch/engine.out" || true)
-if [ "$figures" = 13 ]; then
-    printf 'ok    figures: 13 lines carry a number\n'
+if [ "$figures" = 15 ]; then
+    printf 'ok    figures: 15 lines carry a number\n'
 else
-    printf 'FAIL  figures: %s lines carry a number, and the case expects 13\n' "$figures"
+    printf 'FAIL  figures: %s lines carry a number, and the case expects 15\n' "$figures"
     failed=1
 fi
 
@@ -114,6 +114,8 @@ denominator 'the proxy export' 'proxy for one sibling of this size: [0-9]+ nodes
 denominator 'the floor export' 'of a fixture corpus, [0-9]+ nodes, [0-9]+ bytes\)'
 denominator 'route without the transcripts' 'without docs/probe-runs/: [0-9]+ typed documents, [0-9]+ bytes of Markdown'
 denominator 'the export without the transcripts' 'without docs/probe-runs/: [0-9]+ nodes, [0-9]+ edges, [0-9]+ bytes\)'
+denominator 'explain with no sibling that points' 'at services/b, [0-9]+ typed documents, with [0-9]+ corpora in its work tree and no live entry that names it: 0 siblings listed, 0 unread\)'
+denominator 'explain with a sibling that points' 'so that copy is loaded: [0-9]+ siblings listed, 0 unread\)'
 denominator 'the search of this repository' 'this repository: [0-9]+ tracked files, [0-9]+ locks\)'
 
 rm -rf "$scratch"

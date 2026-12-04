@@ -3825,7 +3825,11 @@ fn neighbors(root: &Path, task: &str, model: Option<PathBuf>, top: usize, json: 
 fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) -> ExitCode {
     // A code file that a document governs is answered with those documents,
     // never with a census derivation it does not have (#1968).
-    let explanation = match find_document(root, target, true) {
+    let loaded = match opened(root) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    let mut explanation = match find_document_in(&loaded, root, target, true) {
         Ok(Answer::Document(explanation)) => explanation,
         Ok(Answer::Governed(governed)) => {
             print!(
@@ -3847,6 +3851,14 @@ fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) 
         eprintln!("headwater: {}", err(&refusal));
         return ExitCode::FAILURE;
     }
+    // What each sibling corpus points at this document with, for display only
+    // and on every document answer, so "nobody points here" is not "never
+    // looked" (#2220, HW-DR-0127). No check reads it.
+    explanation.siblings = Some(headwater_api::backlinks::siblings(
+        root,
+        &loaded.bound.taxonomy,
+        explanation.id.as_deref(),
+    ));
     // A target that names no document was refused in [`find_document`], on standard
     // error and with the same exit status either way. `--json` selects the
     // artifact and never the status: a refusal is not a document with a member
@@ -3891,7 +3903,7 @@ fn show(root: &Path, target: &str) -> ExitCode {
     // The walk does not follow a symlink, and neither does this read: a link
     // anywhere between the root and the file could name any file on the host,
     // outside `--root`. So each component is tested before a byte is read.
-    if let Some(link) = symlink_under(root, &explanation.path) {
+    if let Some(link) = headwater_census::walk::symlink_under(root, &explanation.path) {
         eprintln!(
             "headwater: {}",
             err(&format!(
@@ -3934,27 +3946,6 @@ fn show(root: &Path, target: &str) -> ExitCode {
     }
 }
 
-/// The first component of `relative`, joined onto `root` one at a time, that is
-/// a symlink, as the path from `root` down to it. `None` when no component is
-/// one, and also when a component cannot be read: the read that follows then
-/// reports the failure itself.
-fn symlink_under(root: &Path, relative: &str) -> Option<String> {
-    let mut at = root.to_path_buf();
-    let mut walked = PathBuf::new();
-    for component in Path::new(relative).components() {
-        at.push(component);
-        walked.push(component);
-        match std::fs::symlink_metadata(&at) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Some(walked.display().to_string());
-            }
-            Ok(_) => {}
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
 /// Find the document a target names, by path or by identifier, or refuse it.
 ///
 /// `explain` and `show` both call this, so there is one resolver and one set
@@ -3974,6 +3965,17 @@ fn symlink_under(root: &Path, relative: &str) -> Option<String> {
 /// `show` passes `false`, because a code file has no document bytes.
 fn find_document(root: &Path, target: &str, code: bool) -> Result<Answer, ExitCode> {
     let loaded = opened(root)?;
+    find_document_in(&loaded, root, target, code)
+}
+
+/// [`find_document`] over a session the caller holds: `explain` keeps it for
+/// the sibling search, which takes its resolved taxonomy (#2220).
+fn find_document_in(
+    loaded: &Session,
+    root: &Path,
+    target: &str,
+    code: bool,
+) -> Result<Answer, ExitCode> {
     let surface = loaded.surface();
     if let Some(explanation) = surface.explain(target) {
         return Ok(Answer::Document(Box::new(explanation)));
