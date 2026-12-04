@@ -428,6 +428,8 @@ anchors
     cited by HW-DR-0045
   code_path `engine/crates/cli/src/paint.rs` via source-tree
     cited by HW-IFACE-headwater-help
+  code_path `engine/crates/cli/src/route.rs` via source-tree
+    cited by HW-IFACE-headwater-route
   code_path `engine/crates/cli/src/scaffolding.rs` via source-tree
     cited by HW-IFACE-headwater-new
   code_path `engine/crates/cli/src/taxonomy_graph.rs` via source-tree
@@ -790,6 +792,8 @@ anchors
     cited by HW-EVAL-one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it
   code_path `tools/hw-cargo` via source-tree
     cited by HW-PHOW-diagnose-an-isolation-failure
+  code_path `tools/measure/route-depth-fixtures.sh, tools/measure/route-depth.sh` via source-tree
+    cited by HW-SPEC-ai-integration
   code_path `tools/measure/sibling-corpus-fixtures.sh` via source-tree
     cited by HW-DR-0127
   code_path `tools/measure/sibling-corpus.sh` via source-tree
