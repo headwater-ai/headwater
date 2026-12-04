@@ -11,11 +11,14 @@
 //!
 //! # What is read, and when
 //!
-//! [`inbound`] takes the corpora the search found and reads, for each one
-//! that is not the asking corpus, its `.headwater/taxonomy.yml` alone. A
-//! sibling is loaded as a [`crate::Session`] only where that declaration
-//! holds a live entry whose `corpus` is the asking corpus. So a corpus that
-//! nobody points at pays one small file for each sibling and loads none.
+//! [`siblings`] calls [`crate::corpora::search`], which is the one search of
+//! a repository and the only reader of its skip list. So a corpus that the
+//! repository skips is never read here, and this module never opens
+//! `.headwater/corpora.yml`. For each found corpus that is not the asking
+//! one, [`inbound`] reads its `.headwater/taxonomy.yml`. A sibling is loaded
+//! as a [`crate::Session`] only where that declaration holds a live entry
+//! whose `corpus` is the asking corpus. So a corpus that nobody points at
+//! pays the search and one declaration for each sibling, and loads none.
 //!
 //! A pinned entry gives no backlink. An `at` entry names a file and not a
 //! corpus, and nothing says that the file is this corpus's export.
@@ -31,43 +34,58 @@
 use headwater_graph::declarations::Direction;
 use headwater_graph::Target;
 use headwater_query::{Sibling, SiblingEdge, SiblingEdges};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What every corpus beside `root` points at the document `id` with.
 ///
-/// Empty where `root` is not one of the found corpora: it is in no git work
-/// tree, or git ignores it, or the search skips it. Such a corpus has no
+/// `taxonomy` is the resolved taxonomy of the corpus at `root`, which the
+/// search takes so that it does not read that lock a second time.
+///
+/// Empty where the search does not list `root`: it is in no git work tree,
+/// or git ignores it, or the repository skips it. Such a corpus has no
 /// siblings, and nothing outside it is read.
-pub fn siblings(root: &Path, id: Option<&str>) -> Vec<Sibling> {
+pub fn siblings(root: &Path, taxonomy: &headwater_yaml::Mapping, id: Option<&str>) -> Vec<Sibling> {
     // A document with no identifier is no anchor of any sibling, so nothing
     // is searched and nothing is read.
     let Some(id) = id else {
         return Vec::new();
     };
-    let Some((top, found)) = search(root) else {
+    let Some(found) = crate::corpora::search(root, taxonomy) else {
         return Vec::new();
     };
     let Ok(here) = root.canonicalize() else {
         return Vec::new();
     };
-    if !found.contains(&here) {
-        return Vec::new();
+    // The top level is the root less the path the search places it at.
+    let mut top = here.clone();
+    if found.here != "." {
+        for _ in Path::new(&found.here).components() {
+            top.pop();
+        }
     }
-    inbound(&top, &here, &found, id)
+    let beside: Vec<&str> = found
+        .siblings()
+        .map(|corpus| corpus.path.as_str())
+        .collect();
+    inbound(&top, &here, &beside, id)
 }
 
-/// The inbound edges of each corpus of `found` other than `here`, in the
-/// order of the corpus paths.
+/// The inbound edges of each corpus of `beside`, in the order of the corpus
+/// paths.
 ///
-/// `top`, `here` and every member of `found` are canonical paths.
-pub fn inbound(top: &Path, here: &Path, found: &[PathBuf], id: &str) -> Vec<Sibling> {
-    let mut siblings: Vec<Sibling> = found
+/// `top` and `here` are canonical paths, and each member of `beside` is the
+/// root of one other corpus as a path from `top`.
+pub fn inbound(top: &Path, here: &Path, beside: &[&str], id: &str) -> Vec<Sibling> {
+    let mut siblings: Vec<Sibling> = beside
         .iter()
-        .filter(|corpus| corpus.as_path() != here)
-        .filter_map(|corpus| {
-            let edges = read(top, here, corpus, id)?;
+        .filter_map(|path| {
+            let corpus = match *path {
+                "." => top.to_path_buf(),
+                path => top.join(path),
+            };
+            let edges = read(top, here, &corpus, id)?;
             Some(Sibling {
-                corpus: crate::live::from_top(top, corpus),
+                corpus: path.to_string(),
                 edges,
             })
         })
@@ -153,40 +171,4 @@ fn read(top: &Path, here: &Path, corpus: &Path, id: &str) -> Option<SiblingEdges
         true => None,
         false => Some(SiblingEdges::Read(edges)),
     }
-}
-
-/// INTERIM (#2220, until slice 3 of #2219 lands `crate::corpora`): the git
-/// top level and every corpus under it, a corpus being a directory that holds
-/// a `.headwater/taxonomy.lock` git does not ignore. Slice 3 owns the search
-/// and the skip list, and this function is replaced by a call to it before
-/// this change merges, so that the repository holds one search.
-fn search(root: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
-    let top = headwater_vcs::toplevel(root).ok()?.canonicalize().ok()?;
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(&top)
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "--",
-            ".headwater/taxonomy.lock",
-            "*/.headwater/taxonomy.lock",
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let found = String::from_utf8_lossy(&output.stdout)
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .filter_map(|path| {
-            let corpus = top.join(path).parent()?.parent()?.to_path_buf();
-            corpus.canonicalize().ok()
-        })
-        .collect();
-    Some((top, found))
 }

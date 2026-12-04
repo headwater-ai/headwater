@@ -5,13 +5,18 @@
 //! [HW-DR-0127](../../../../docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)).
 //!
 //! Each case builds one scratch git work tree. The corpus that is explained
-//! is at `services/b`, in the namespace `BB`. A tier at `services/<x>`
+//! is at `services/b`, in the namespace `BBB`. A tier at `services/<x>`
 //! declares one live entry that names `services/b` and holds one document
-//! with an edge to `BB-SVC-ledger`. The edge is the tier's. `services/b`
+//! with an edge to `BBB-ADR-0001`. The edge is the tier's. `services/b`
 //! declares nothing about the tier, and its check reads nothing of it.
 //!
-//! The tree helpers are copied from `harvest_live.rs`, which holds the other
-//! direction of the same entry and which this change leaves as it was.
+//! Each corpus takes the second package of this repository,
+//! `headwater/decision-records`, with its one identifier scheme in a
+//! namespace of its own, as the cases of `corpora.rs` do and for their
+//! reason. So no two corpora here admit one identifier. The comparison of
+//! every corpus in a repository for a clash is another reading with its own
+//! rule (#2219), and a case here that held a clash would move the check of
+//! `services/b` for a reason that is not the tier's edge.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,36 +28,26 @@ fn repository() -> PathBuf {
         .expect("the repository root resolves")
 }
 
-/// What a tier's overlay adds: a kind on one shelf in the tier's own
-/// namespace, one anchor kind for the live source, and one relation to it.
-/// The relation declares no inverse, so the far end reads `uses_service of`.
-fn tier_declared(namespace: &str) -> String {
+/// Where the package every corpus takes is authored.
+const SOURCE: &str = "taxonomy-source/headwater-decision-records";
+
+/// A date that every check of a case runs at, so no case moves with the
+/// calendar.
+const NOW: &str = "2026-12-04";
+
+/// What a tier's overlay adds: its namespace, one anchor kind for the live
+/// source, and one relation to it. The relation declares no inverse, so the
+/// far end reads `uses_service of`.
+fn tier_overlay(namespace: &str) -> String {
     format!(
-        "
-  identifier_schemes.solution_note_id:
-    pattern: \"{{namespace}}-SOL-{{slug}}\"
-    namespace: {namespace}
-    allocation: minted-once
-
-  kinds.solution_note:
-    is_a: governed_document
-    purpose: rationale
-    voice: declarative
-    lifecycle: standard
-    language: ste_house
-    identifier: {{scheme: solution_note_id}}
-
-  shelves.solution_notes:
-    title: The solution notes
-    path: docs/solution/*.md
-    homogeneous: true
-    kind: solution_note
+        "add:
+  identifier_schemes.adr_id.namespace: {namespace}
 
   anchors.service_in_b: {{resolver: live-b}}
 
   relations.uses_service:
     family: association
-    from: [solution_note]
+    from: [decision_record]
     to:   [service_in_b]
     cardinality: many
     created_by: author
@@ -60,38 +55,28 @@ fn tier_declared(namespace: &str) -> String {
     )
 }
 
-/// What the explained corpus's overlay adds: one scheme in its own namespace
-/// and a kind on one shelf.
-const B_DECLARED: &str = "
-  identifier_schemes.service_note_id:
-    pattern: \"{namespace}-SVC-{slug}\"
-    namespace: BB
-    allocation: minted-once
+/// What the explained corpus's overlay adds: its namespace, and the export
+/// that a live entry names.
+const B_OVERLAY: &str = "add:
+  identifier_schemes.adr_id.namespace: BBB
 
-  kinds.service_note:
-    is_a: governed_document
-    purpose: rationale
-    voice: declarative
-    lifecycle: standard
-    language: ste_house
-    identifier: {scheme: service_note_id}
+add_to:
 
-  shelves.service_notes:
-    title: The service notes
-    path: docs/services/*.md
-    homogeneous: true
-    kind: service_note
+  projections:
+    - kind: graph_export
+      profile: partner
+      format: json
+      output: exports/partner.json
+      committed: false
+      tombstone: counted
 ";
-
-/// The export the explained corpus declares, which a live entry names.
-const PARTNER: &str = "    - kind: graph_export\n      profile: partner\n      format: json\n      output: exports/partner.json\n      committed: false\n      filter: {exclude: {status: [draft]}}\n      tombstone: counted\n\n";
 
 /// The live entry every tier declares.
 const ENTRY: &str =
     "\nharvests:\n  b:\n    corpus: services/b\n    export: partner\n    resolver: live-b\n";
 
-/// One document of a tier, with one `uses_service` entry for each target.
-fn solution(namespace: &str, targets: &[&str]) -> String {
+/// One decision record, with one `uses_service` entry for each target.
+fn record(id: &str, title: &str, targets: &[&str]) -> String {
     let relations = match targets {
         [] => String::new(),
         targets => format!(
@@ -103,29 +88,31 @@ fn solution(namespace: &str, targets: &[&str]) -> String {
         ),
     };
     format!(
-        "---\nid: {namespace}-SOL-checkout\ntitle: The checkout path\nsummary: The checkout path calls the services of the corpus beside it.\nstatus: current\nstatus_since: 2026-09-01\nlast_verified: 2026-09-01\n{relations}---\n\n# The checkout path\n\nThe checkout path calls each service.\n"
-    )
-}
-
-/// One document of the explained corpus.
-fn service(id: &str) -> String {
-    format!(
-        "---\nid: {id}\ntitle: The service {id}\nsummary: The service {id} answers one call.\nstatus: current\nstatus_since: 2026-09-01\nlast_verified: 2026-09-01\n---\n\n# The service {id}\n\nThis service answers one call.\n"
+        "---\nid: {id}\nstatus: accepted\ndate: 2026-01-15\nsummary: {title}\n{relations}---\n\n# {title}\n\n## Context\n\nThe team needs one answer.\n\n## Decision\n\n{title}.\n\n## Consequences\n\nThe team operates one more service.\n"
     )
 }
 
 const B: &str = "services/b";
-const LEDGER: &str = "BB-SVC-ledger";
+/// The document of the explained corpus that the tiers point at.
+const LEDGER: &str = "BBB-ADR-0001";
+/// A second document of it.
+const OTHER: &str = "BBB-ADR-0002";
+/// The one document of a tier, as a path under the tier's root.
+const NOTE: &str = "doc/adr/0001-the-checkout-path.md";
 
 /// A declaration that does not parse. The lock beside it is left as it was.
-const UNCLOSED: &str = "package: [unclosed\n";
+const UNCLOSED: &str = "taxonomy: [unclosed\n";
 
-/// One scratch git work tree.
+/// One scratch tree, with the published package every corpus vendors.
 struct Tree {
     at: PathBuf,
+    /// The scratch directory that holds the tree and the published package.
+    base: PathBuf,
+    package: (String, String, String),
 }
 
 impl Tree {
+    /// A scratch git work tree.
     fn new(label: &str) -> Tree {
         let tree = Tree::bare(label);
         let made = Command::new("git")
@@ -140,106 +127,122 @@ impl Tree {
 
     /// A scratch directory in no git work tree.
     fn bare(label: &str) -> Tree {
-        let at = std::env::temp_dir().join(format!(
+        let base = std::env::temp_dir().join(format!(
             "headwater-cli-sibling-backlinks-{}-{label}",
             std::process::id()
         ));
-        let _ = std::fs::remove_dir_all(&at);
-        std::fs::create_dir_all(&at).expect("the tree is made");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("tree")).expect("the tree is made");
+        let base = base.canonicalize().expect("the tree resolves");
+
+        let source = repository().join(SOURCE);
+        let manifest = std::fs::read_to_string(source.join("package.yml"))
+            .expect("the package manifest reads");
+        let field = |key: &str| {
+            manifest
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{key}: ")))
+                .unwrap_or_else(|| panic!("the manifest states `{key}`"))
+                .trim()
+                .to_string()
+        };
+        let release = base.join("release");
+        let published = headwater(
+            &repository(),
+            &[
+                "taxonomy",
+                "publish",
+                "--from",
+                source.to_str().expect("UTF-8"),
+                "--out",
+                release.to_str().expect("UTF-8"),
+            ],
+        );
+        assert_eq!(published.code, Some(0), "{published:?}");
+        let record =
+            std::fs::read_to_string(release.join("release.yml")).expect("the release reads");
+        let digest = record
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("digest: "))
+            .expect("the release states its digest")
+            .trim()
+            .to_string();
         Tree {
-            at: at.canonicalize().expect("the tree resolves"),
+            at: base.join("tree"),
+            base,
+            package: (field("package"), field("version"), digest),
         }
     }
 
-    /// One corpus under the tree: this repository's package and overlay, what
-    /// `declared` adds to the overlay, what `projections` appends to its
-    /// projections, and what `consumer` appends to the declaration. Resolved
-    /// by the binary under test.
-    fn corpus(&self, at: &str, declared: &str, projections: &str, consumer: &str) {
-        let repository = repository();
-        copy(
-            &repository.join(headwater_resolve::package::PACKAGES),
-            &self.at.join(at).join(headwater_resolve::package::PACKAGES),
-        );
-        copy(
-            &repository.join("docs/taxonomies"),
-            &self.at.join(at).join("docs/taxonomies"),
-        );
-        let overlay = std::fs::read_to_string(repository.join(".headwater/overlay.yml"))
-            .expect("the overlay reads");
-        let appended = "\nadd_to:\n\n  projections:\n";
-        assert!(
-            overlay.contains("\nadd:\n") && overlay.matches(appended).count() == 1,
-            "the overlay opens its additions with `add:` and appends to its projections once"
-        );
-        self.write(
-            &format!("{at}/.headwater/overlay.yml"),
-            &overlay
-                .replacen("\nadd:\n", &format!("\nadd:\n{declared}\n"), 1)
-                .replacen(appended, &format!("{appended}{projections}"), 1),
-        );
-        // The files this repository's language regime names outside the corpus
-        // root, and one entry under each pattern of its governed scope, for
-        // the reasons `harvest.rs` gives.
-        for stub in [
-            "README.md",
-            ".github/CONTRIBUTING.md",
-            ".github/ISSUE_TEMPLATE/issue.md",
-            ".github/SECURITY.md",
-        ] {
-            self.write(
-                &format!("{at}/{stub}"),
-                "# Scratch\n\nThis file is a stub.\n",
-            );
-        }
-        for stub in [
-            "engine/crates/stub/src/lib.rs",
-            "engine/crates/cli/harness/stub",
-            ".githooks/stub",
-            ".claude/hooks/stub",
-            ".claude/agents/stub",
-            ".claude/skills/stub",
-            "tools/stub",
-            "site/stub",
-        ] {
-            self.write(&format!("{at}/{stub}"), "");
-        }
-        let declaration = std::fs::read_to_string(repository.join(".headwater/taxonomy.yml"))
-            .expect("the declaration reads");
+    /// One corpus at `at`, with `overlay` as its overlay and `consumer`
+    /// appended to its declaration. Vendored and resolved by the binary under
+    /// test.
+    fn corpus(&self, at: &str, overlay: &str, consumer: &str) {
+        let (name, version, digest) = &self.package;
+        let root = self.at.join(at);
         self.write(
             &format!("{at}/.headwater/taxonomy.yml"),
-            &format!("{declaration}{consumer}"),
+            &format!(
+                "taxonomy:\n  package: {name}\n  version: {version}\n  digest: {digest}\n  overlay: .headwater/overlay.yml\ncorpus:\n  root: doc\n{consumer}"
+            ),
         );
-        let resolved = self.run(at, &["taxonomy", "resolve"]);
-        assert_eq!(
-            resolved.code,
-            Some(0),
-            "the corpus `{at}` resolves\n{}{}",
-            resolved.out,
-            resolved.err
+        self.write(&format!("{at}/.headwater/overlay.yml"), overlay);
+        std::fs::create_dir_all(root.join("doc")).expect("the corpus root is made");
+        let vendored = headwater(
+            &root,
+            &[
+                "taxonomy",
+                "vendor",
+                self.base.join("release").to_str().expect("UTF-8"),
+            ],
         );
+        assert_eq!(vendored.code, Some(0), "{vendored:?}");
+        let resolved = headwater(&root, &["taxonomy", "resolve"]);
+        assert_eq!(resolved.code, Some(0), "`{at}` resolves: {resolved:?}");
     }
 
     /// The explained corpus at `services/b`, with the `partner` export and
-    /// one settled service.
+    /// two records.
     fn explained(&self) {
-        self.corpus(B, B_DECLARED, PARTNER, "");
-        self.write(&format!("{B}/docs/services/ledger.md"), &service(LEDGER));
+        self.corpus(B, B_OVERLAY, "");
+        // The claim of each identifier, so that the check of this corpus is
+        // clean and a case can hold it at exit 0.
+        for (id, path) in [
+            (LEDGER, "doc/adr/0001-the-ledger.md"),
+            (OTHER, "doc/adr/0002-the-other.md"),
+        ] {
+            self.write(
+                &format!("{B}/.headwater/ids/adr_id/{id}"),
+                &format!("{path}\n"),
+            );
+        }
+        self.write(
+            &format!("{B}/doc/adr/0001-the-ledger.md"),
+            &record(LEDGER, "The ledger is one service", &[]),
+        );
+        self.write(
+            &format!("{B}/doc/adr/0002-the-other.md"),
+            &record(OTHER, "The other service stands alone", &[]),
+        );
     }
 
     /// A tier at `services/<name>` in the namespace `namespace`, with the
-    /// live entry that names `services/b` and one document that names
+    /// live entry that names `services/b` and one record that names
     /// `targets`.
     fn tier(&self, name: &str, namespace: &str, targets: &[&str]) {
-        self.corpus(
-            &format!("services/{name}"),
-            &tier_declared(namespace),
-            "",
-            ENTRY,
-        );
+        self.corpus(&format!("services/{name}"), &tier_overlay(namespace), ENTRY);
+        self.note(name, namespace, targets);
+    }
+
+    /// Write the one record of a tier again, with other targets.
+    fn note(&self, name: &str, namespace: &str, targets: &[&str]) {
         self.write(
-            &format!("services/{name}/docs/solution/checkout.md"),
-            &solution(namespace, targets),
+            &format!("services/{name}/{NOTE}"),
+            &record(
+                &format!("{namespace}-ADR-0001"),
+                "The checkout path calls the service beside it",
+                targets,
+            ),
         );
     }
 
@@ -256,20 +259,10 @@ impl Tree {
 
     /// Run the binary over one corpus of the tree.
     fn run(&self, corpus: &str, arguments: &[&str]) -> Ran {
-        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
-            .args(arguments)
-            .arg("--root")
-            .arg(self.at.join(corpus))
-            .output()
-            .expect("the binary runs");
-        Ran {
-            code: output.status.code(),
-            out: String::from_utf8_lossy(&output.stdout).into_owned(),
-            err: String::from_utf8_lossy(&output.stderr).into_owned(),
-        }
+        headwater(&self.at.join(corpus), arguments)
     }
 
-    /// `headwater explain BB-SVC-ledger` over the explained corpus, as text.
+    /// `headwater explain BBB-ADR-0001` over the explained corpus, as text.
     fn explain(&self) -> Ran {
         self.run(B, &["explain", LEDGER])
     }
@@ -285,7 +278,7 @@ impl Tree {
 impl Drop for Tree {
     fn drop(&mut self) {
         if std::env::var_os("HEADWATER_KEEP_LIVE_TREE").is_none() {
-            let _ = std::fs::remove_dir_all(&self.at);
+            let _ = std::fs::remove_dir_all(&self.base);
         }
     }
 }
@@ -342,17 +335,18 @@ impl Document {
     }
 }
 
-fn copy(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).expect("the directory is there");
-    for entry in std::fs::read_dir(from).expect("the fixture directory reads") {
-        let entry = entry.expect("the entry reads");
-        let target = to.join(entry.file_name());
-        match entry.file_type().expect("the file type reads").is_dir() {
-            true => copy(&entry.path(), &target),
-            false => {
-                std::fs::copy(entry.path(), &target).expect("the fixture copies");
-            }
-        }
+/// Run the binary over one root.
+fn headwater(root: &Path, arguments: &[&str]) -> Ran {
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(arguments)
+        .arg("--root")
+        .arg(root)
+        .output()
+        .expect("the binary runs");
+    Ran {
+        code: output.status.code(),
+        out: String::from_utf8_lossy(&output.stdout).into_owned(),
+        err: String::from_utf8_lossy(&output.stderr).into_owned(),
     }
 }
 
@@ -368,7 +362,7 @@ fn copy(from: &Path, to: &Path) {
 fn explain_in_b_names_the_document_of_a_that_points_at_it_and_says_so_when_a_does_not_read() {
     let tree = Tree::new("decisive");
     tree.explained();
-    tree.tier("a", "AA", &[LEDGER]);
+    tree.tier("a", "AAA", &[LEDGER]);
 
     // Step 1: the backlink is shown, as text and as JSON.
     let text = tree.explain();
@@ -379,7 +373,7 @@ fn explain_in_b_names_the_document_of_a_that_points_at_it_and_says_so_when_a_doe
     );
     assert!(
         text.out
-            .contains("    from docs/solution/checkout.md (AA-SOL-checkout) uses_service of"),
+            .contains("    from doc/adr/0001-the-checkout-path.md (AAA-ADR-0001) uses_service of"),
         "the document of the sibling, by path and identifier: {text:?}"
     );
     let json = tree.explain_json();
@@ -413,14 +407,14 @@ fn explain_in_b_names_the_document_of_a_that_points_at_it_and_says_so_when_a_doe
     assert_eq!(
         json.text(&[edge.as_slice(), &["pointer", "path"]].concat())
             .as_deref(),
-        Some("docs/solution/checkout.md"),
+        Some(NOTE),
         "{}",
         json.text
     );
     assert_eq!(
         json.text(&[edge.as_slice(), &["pointer", "id"]].concat())
             .as_deref(),
-        Some("AA-SOL-checkout"),
+        Some("AAA-ADR-0001"),
         "{}",
         json.text
     );
@@ -444,7 +438,7 @@ fn explain_in_b_names_the_document_of_a_that_points_at_it_and_says_so_when_a_doe
         ),
         "{text:?}"
     );
-    assert!(!text.out.contains("checkout.md"), "{text:?}");
+    assert!(!text.out.contains("checkout-path.md"), "{text:?}");
     let json = tree.explain_json();
     assert_eq!(
         json.len(&["siblings"]),
@@ -511,14 +505,10 @@ fn explain_in_b_names_the_document_of_a_that_points_at_it_and_says_so_when_a_doe
 fn each_sibling_answers_for_itself_and_a_sibling_with_no_edge_here_is_not_listed() {
     let tree = Tree::new("several");
     tree.explained();
-    tree.write(
-        &format!("{B}/docs/services/other.md"),
-        &service("BB-SVC-other"),
-    );
-    tree.tier("a", "AA", &[LEDGER]);
-    tree.tier("c", "CC", &[LEDGER]);
-    tree.tier("d", "DD", &["BB-SVC-other"]);
-    tree.tier("e", "EE", &[]);
+    tree.tier("a", "AAA", &[LEDGER]);
+    tree.tier("c", "CCC", &[LEDGER]);
+    tree.tier("d", "DDD", &[OTHER]);
+    tree.tier("e", "EEE", &[]);
 
     let json = tree.explain_json();
     assert_eq!(json.len(&["siblings"]), Some(2), "{}", json.text);
@@ -533,13 +523,13 @@ fn each_sibling_answers_for_itself_and_a_sibling_with_no_edge_here_is_not_listed
     assert_eq!(
         json.text(&["siblings", "1", "inbound", "0", "pointer", "id"])
             .as_deref(),
-        Some("CC-SOL-checkout"),
+        Some("CCC-ADR-0001"),
         "{}",
         json.text
     );
 
     // The other document of B is pointed at by `services/d` alone.
-    let other = Document::parse(&tree.run(B, &["explain", "BB-SVC-other", "--json"]).out);
+    let other = Document::parse(&tree.run(B, &["explain", OTHER, "--json"]).out);
     assert_eq!(other.len(&["siblings"]), Some(1), "{}", other.text);
     assert_eq!(
         other.text(&["siblings", "0", "corpus"]).as_deref(),
@@ -578,19 +568,28 @@ fn each_sibling_answers_for_itself_and_a_sibling_with_no_edge_here_is_not_listed
 fn check_in_b_gives_one_result_whatever_the_sibling_is() {
     let tree = Tree::new("check");
     tree.explained();
-    tree.tier("a", "AA", &[LEDGER]);
+    tree.tier("a", "AAA", &[LEDGER]);
+    // One member of the report moves with the sibling and is no finding: the
+    // count of documents in the read set, because the search of #2219 joins
+    // the lock of each other corpus to it. So that count is 10 with the
+    // sibling and 9 without it, and the comparison leaves the line out.
     let check = || {
-        let ran = tree.run(B, &["check", "--no-cache"]);
-        (ran.code, ran.out)
+        let ran = tree.run(B, &["check", "--strict", "--no-cache", "--now", NOW]);
+        let (kept, read_set): (Vec<&str>, Vec<&str>) = ran
+            .out
+            .lines()
+            .partition(|line| !line.contains(" documents in the read set"));
+        assert_eq!(read_set.len(), 1, "{ran:?}");
+        (ran.code, kept.join("\n"))
     };
 
     let healthy = check();
-    assert!(healthy.0.is_some(), "the check ran: {healthy:?}");
+    assert_eq!(healthy.0, Some(0), "the check of B is clean: {}", healthy.1);
     // The state is the one `explain` reports a backlink in, so the comparison
     // below is over a sibling that does point here.
     assert_eq!(tree.explain_json().len(&["siblings"]), Some(1));
 
-    tree.write("services/a/docs/solution/checkout.md", &solution("AA", &[]));
+    tree.note("a", "AAA", &[]);
     assert_eq!(tree.explain_json().len(&["siblings"]), Some(0));
     assert_eq!(check(), healthy, "with the edge removed");
 
@@ -610,11 +609,11 @@ fn check_in_b_gives_one_result_whatever_the_sibling_is() {
 fn a_corpus_git_ignores_or_in_no_work_tree_has_no_siblings_and_reads_none() {
     let ignored = Tree::new("ignored");
     ignored.explained();
-    ignored.tier("a", "AA", &[LEDGER]);
+    ignored.tier("a", "AAA", &[LEDGER]);
     ignored.write(".gitignore", "/services/b/\n");
     let bare = Tree::bare("bare");
     bare.explained();
-    bare.tier("a", "AA", &[LEDGER]);
+    bare.tier("a", "AAA", &[LEDGER]);
 
     for tree in [&ignored, &bare] {
         for broken in [false, true] {
@@ -655,4 +654,49 @@ fn siblings_is_on_every_document_answer_and_never_on_the_code_file_answer() {
     let code = run(&["explain", "engine/crates/query/src/explain.rs", "--json"]);
     assert!(code.at(&["pointers"]).is_some(), "{}", code.text);
     assert!(code.at(&["siblings"]).is_none(), "{}", code.text);
+}
+
+/// A corpus that the repository skips is never read for backlinks. The skip
+/// list is the one in `.headwater/corpora.yml` at the git top level, which
+/// the search of #2219 reads and this verb does not. The sibling here does
+/// not read, so a read of it would name it as unread, as the first half of
+/// the case shows. With the sibling skipped, the answer is the empty list and
+/// no notice. A skip entry that only opens the sibling's name skips nothing.
+#[test]
+fn a_sibling_that_the_repository_skips_is_never_read() {
+    let tree = Tree::new("skipped");
+    tree.explained();
+    tree.tier("a", "AAA", &[LEDGER]);
+    tree.write("services/a/.headwater/taxonomy.yml", UNCLOSED);
+
+    let read = tree.explain_json();
+    assert!(
+        read.text(&["siblings", "0", "unread"]).is_some(),
+        "with no skip list the sibling is read, and named: {}",
+        read.text
+    );
+
+    tree.write(".headwater/corpora.yml", "skip:\n  - services/a\n");
+    let skipped = tree.explain_json();
+    assert_eq!(skipped.len(&["siblings"]), Some(0), "{}", skipped.text);
+    let text = tree.explain();
+    assert_eq!(text.code, Some(0), "{text:?}");
+    assert!(!text.out.contains("sibling corpus"), "{text:?}");
+
+    tree.write(
+        ".headwater/corpora.yml",
+        "skip:\n  - services/ab\n  - service\n",
+    );
+    let near = tree.explain_json();
+    assert!(
+        near.text(&["siblings", "0", "unread"]).is_some(),
+        "an entry that names another path skips nothing: {}",
+        near.text
+    );
+
+    // The explained corpus is skipped itself: it has no siblings, and the
+    // sibling that does not read is not named.
+    tree.write(".headwater/corpora.yml", "skip:\n  - services/b\n");
+    let outside = tree.explain_json();
+    assert_eq!(outside.len(&["siblings"]), Some(0), "{}", outside.text);
 }

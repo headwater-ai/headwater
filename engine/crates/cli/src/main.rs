@@ -3825,7 +3825,11 @@ fn neighbors(root: &Path, task: &str, model: Option<PathBuf>, top: usize, json: 
 fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) -> ExitCode {
     // A code file that a document governs is answered with those documents,
     // never with a census derivation it does not have (#1968).
-    let mut explanation = match find_document(root, target, true) {
+    let loaded = match opened(root) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    let mut explanation = match find_document_in(&loaded, root, target, true) {
         Ok(Answer::Document(explanation)) => explanation,
         Ok(Answer::Governed(governed)) => {
             print!(
@@ -3854,6 +3858,7 @@ fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) 
     // engine that never looked. No check reads it.
     explanation.siblings = Some(headwater_api::backlinks::siblings(
         root,
+        &loaded.bound.taxonomy,
         explanation.id.as_deref(),
     ));
     // A target that names no document was refused in [`find_document`], on standard
@@ -3983,6 +3988,18 @@ fn symlink_under(root: &Path, relative: &str) -> Option<String> {
 /// `show` passes `false`, because a code file has no document bytes.
 fn find_document(root: &Path, target: &str, code: bool) -> Result<Answer, ExitCode> {
     let loaded = opened(root)?;
+    find_document_in(&loaded, root, target, code)
+}
+
+/// [`find_document`] over a session the caller holds. `explain` keeps the
+/// session, because the search for sibling corpora takes its resolved
+/// taxonomy (#2220).
+fn find_document_in(
+    loaded: &Session,
+    root: &Path,
+    target: &str,
+    code: bool,
+) -> Result<Answer, ExitCode> {
     let surface = loaded.surface();
     if let Some(explanation) = surface.explain(target) {
         return Ok(Answer::Document(Box::new(explanation)));
