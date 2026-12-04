@@ -39,6 +39,8 @@ Three things stopped in this repository when the two exclusions merged.
 - **Nothing regrades a transcript.** `generate --check` derives no result from a transcript of this repository, so it compares no page with its transcript. The `probe stale` section of `generate --check` reads no transcript, so it names no result. [The check layer](../spec/check-layer.md#the-correctness-roots) names the probe grader as a correctness root. Its standing test over this corpus stopped, and its fixture tests under `engine/crates/generate/tests/` still run.
 - **A new transcript gets no result page.** A transcript recorded after the exclusion is a file in an excluded folder. `generate` writes no page for it, and a reader gets its grade only from `headwater probe grade`.
 
+One reader still names the frozen pages as output. `population` in `engine/crates/census/src/derived.rs` reads the generated marker of each file and not the corpus exclusions. So it names each frozen page as an output of `generate`, which writes nothing there. `engine/crates/cli/tests/merge_provocation.rs` asks the census which members a declared exclusion holds, and it does not require those members to move.
+
 This reopens, in this repository only, what HW-OBL-0124 discharged. HW-OBL-0124 stays discharged, because the projection still works for a corpus that types its transcripts.
 
 `.headwater/overlay.yml` still declares the `probe_result` kind, the `probe_runs` and `probe_results` shelves, the `probe_result` projection and the site navigation that names those shelves. Each declaration has no input now. A strict check passes with them in place. They stay until a change that moves the overlay removes them or gives them an input again.
