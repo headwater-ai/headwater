@@ -388,11 +388,11 @@ The sentence above names three inputs, and a rate is citable when a reader can f
 
 | input | where it is | who writes it |
 |---|---|---|
-| the transcript | a `probe_transcript` document on `docs/probe-runs/` | the recorder, mechanically |
+| the transcript | a `probe_transcript` document on `docs/probe-runs/`. This repository keeps that folder outside its corpus ([HW-OBL-0276](../obligations/0276-the-probe-transcripts-and-results-of-this-repository-are-outside-its-corpus-so-nothing-regrades-a-transcript-or-writes-a-new-result-here.md)) | the recorder, mechanically |
 | the expectations | a `probe` document on `docs/probes/` | a person |
 | the grader version | the version of the code that evaluated them | the grader's own version constant, which a grading change moves and a release does not |
 
-That placement separates a probe result from the [capture-cost store](authoring-and-lifecycle.md#capture-cost-is-a-tracked-metric), which sits outside the corpus root. The test is whether anything regenerates the artifact from a committed source. A capture-cost reading is a fact about a run that ended, and nothing recomputes it. A probe result is recomputed on every run of `generate --check`. So a result is corpus content, and the transcript under it is too.
+That placement separates a probe result from the [capture-cost store](authoring-and-lifecycle.md#capture-cost-is-a-tracked-metric), which sits outside the corpus root. The test is whether anything regenerates the artifact from a committed source. A capture-cost reading is a fact about a run that ended, and nothing recomputes it. In a corpus that holds its transcript, every run of `generate --check` recomputes a probe result. So there a result is corpus content, and the transcript under it is too. This repository keeps both outside its corpus, so nothing here recomputes a result ([HW-OBL-0276](../obligations/0276-the-probe-transcripts-and-results-of-this-repository-are-outside-its-corpus-so-nothing-regrades-a-transcript-or-writes-a-new-result-here.md)).
 
 A number that no reader can recompute is the failure this table prevents. A result with an uncommitted transcript carries the `asserted` warrant. An asserted document discharges no evidence obligation, so the measurement layer would produce content that this corpus refuses as evidence.
 

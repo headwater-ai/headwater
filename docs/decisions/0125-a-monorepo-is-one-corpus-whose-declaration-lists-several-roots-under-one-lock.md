@@ -40,7 +40,7 @@ The owner ruled on the issue on 2026-12-01: "One corpus, many roots." A monorepo
 
 **`headwater check --path <root>/**` is the report for one root.** It narrows the report and not the run ([#2101](https://github.com/headwater-ai/headwater/issues/2101)). So a CI step for one team reads its own root, and the run still reads every link and every identifier.
 
-**Roots are not corpora, and `harvests` is unchanged.** Corpora with separate locks still meet only through `harvests`: another repository, or a vendored corpus beside its host. A reference between two such corpora still runs upward and never to a sibling ([distribution and federation](../spec/distribution-and-federation.md#the-tier-above-a-corpus-harvests-it)). The gap that HW-DR-0099 records stays open for them.
+**Roots are not corpora, and `harvests` is unchanged.** Corpora with separate locks still meet only through `harvests`: another repository, or a vendored corpus beside its host. A reference between two such corpora still runs upward and never to a sibling ([distribution and federation](../spec/distribution-and-federation.md#the-tier-above-a-corpus-harvests-it)). The gap that HW-DR-0099 records stays open for corpora in two repositories. For corpora in one repository, `corpus.identifier.clash` closes it ([HW-DR-0127](0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)).
 
 **The test of [HW-DR-0029](0029-q29-whether-a-corpus-root-may-contain-code-and-what-an-interface-contract-may-reach.md) applies to each root.** No root holds code. A code directory between two roots is in neither root, and the census has no row for it.
 

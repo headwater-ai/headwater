@@ -15,21 +15,21 @@ relations:
   traces_to:
     - HW-DR-0111
     - HW-EVAL-what-the-additive-screening-round-of-2026-10-18-measured-by-scenario-against-its-base
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-0
-    - HW-RUN-additive-screening-of-2026-10-18-scenario-1
-    - HW-RUN-additive-tuning-of-2026-10-20-documents-try-1-scenario-1
-    - HW-RUN-additive-tuning-of-2026-10-24-base-re-measure-of-scenario-3
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-1-best-so-far-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-1-variant-1-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-1-variant-2-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-1-variant-3-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-1-variant-4-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-1-confirmation-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-2-variant-1-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-2-variant-2-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-2-variant-3-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-24-skills-round-2-variant-4-scenario-4
-    - HW-RUN-additive-tuning-of-2026-10-25-skills-round-2-confirmation-scenario-4
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-0.md
+    - docs/probe-runs/additive-screening-of-2026-10-18-scenario-1.md
+    - docs/probe-runs/additive-tuning-of-2026-10-20-documents-try-1-scenario-1.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-base-re-measure-of-scenario-3.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-best-so-far-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-1-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-2-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-3-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-4-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-confirmation-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-1-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-2-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-3-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-4-scenario-4.md
+    - docs/probe-runs/additive-tuning-of-2026-10-25-skills-round-2-confirmation-scenario-4.md
 ---
 
 # What the tuning round of the additive campaign measured, layer by layer

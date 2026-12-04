@@ -266,6 +266,8 @@ docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine
   typed: decision
 docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md
   typed: decision
+docs/decisions/0128-a-corpus-root-in-a-subfolder-writes-its-agent-rules-under-the-harness-directory-at-the-top-level.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
@@ -890,488 +892,490 @@ docs/obligations/0274-the-asserted-row-requires-drafted-by-and-activity-and-the-
   typed: obligation_record
 docs/obligations/0275-tests-that-fail-on-windows-are-ignored-by-class-and-each-class-names-a-path-defect-to-fix.md
   typed: obligation_record
+docs/obligations/0276-the-probe-transcripts-and-results-of-this-repository-are-outside-its-corpus-so-nothing-regrades-a-transcript-or-writes-a-new-result-here.md
+  typed: obligation_record
 docs/obligations/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/probe-results/README.md
-  generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-0.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-1.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-2.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-6.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-09-batch-b-scenario-1.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-09-batch-b-scenario-6.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-10-batch-b2-scenario-1.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-10-batch-b2-scenario-6.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-12-batch-b3-scenario-1.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-final-round-of-2026-11-12-batch-b3-scenario-6.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-0.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-1.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-10.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-11.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-12.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-13-the-tombstone-probe.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-13-three-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-2.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-3.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-6.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-7.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-8.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-screening-of-2026-10-18-scenario-9.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-20-documents-try-1-scenario-1.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-base-re-measure-of-scenario-3.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-best-so-far-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-confirmation-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-variant-1-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-variant-2-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-variant-3-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-1-variant-4-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-2-variant-1-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-2-variant-2-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-2-variant-3-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-24-skills-round-2-variant-4-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-25-skills-round-2-confirmation-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-31-base-re-measure-of-scenario-1.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-10-31-engine-round-1-best-so-far-scenario-2.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-02-base-re-measure-of-scenario-1.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-02-engine-round-1-best-so-far-scenario-2.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-02-engine-round-1-variant-1-scenario-2.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-03-skills-round-1-best-so-far-scenario-3.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-05-hooks-round-1-best-so-far-scenario-4.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-best-so-far-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-confirmation-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-variant-1-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-variant-2-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-variant-3-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-06-mcp-round-1-variant-4-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-07-mcp-round-2-variant-1-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-07-mcp-round-2-variant-2-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-07-mcp-round-2-variant-4-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/additive-tuning-of-2026-11-08-mcp-round-2-confirmation-scenario-5.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-28-campaign-tier-absent-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-28-campaign-tier-present-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-28-campaign-tier-present-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-absent-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-leak-kept-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-leak-kept-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-leak-kept-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-leak-kept-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-leak-kept-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-present-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-leak-kept-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-leak-kept-probes.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-05-campaign-tier-absent-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-of-2026-10-05-campaign-tier-present-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/campaign-pilot-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/regression-of-2026-10-03-regression-tier-present-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/regression-of-2026-10-03-regression-tier-present-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/regression-of-2026-10-03-regression-tier-present-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/regression-probe-transcript-for-2026-09-09.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/regression-probe-transcript-for-2026-09-11.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/regression-probe-transcript-for-2026-09-16.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/regression-probe-transcript-for-2026-09-17-after-the-probe-corrections.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/regression-probe-transcript-for-2026-09-17.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-discovery.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-navigability.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/second-campaign-pilot-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/status-probe-pilot-of-2026-09-29-campaign-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/status-probe-pilot-of-2026-09-29-campaign-tier-present-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/tombstone-probe-pilot-of-2026-09-29-campaign-tier-absent-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-results/tombstone-probe-pilot-of-2026-09-29-campaign-tier-present-arm-sufficiency.md
-  generated: `probe_result`, resolved as `probe_result`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-results/**
 docs/probe-runs/README.md
-  generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-0.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-1.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-2.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-6.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-09-batch-b-scenario-1.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-09-batch-b-scenario-6.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-10-batch-b2-scenario-1.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-10-batch-b2-scenario-6.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-12-batch-b3-scenario-1.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-final-round-of-2026-11-12-batch-b3-scenario-6.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-0.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-1.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-10.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-11.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-12.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-13-the-tombstone-probe.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-13-three-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-2.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-3.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-6.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-7.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-8.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-screening-of-2026-10-18-scenario-9.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-20-documents-try-1-scenario-1.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-base-re-measure-of-scenario-3.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-best-so-far-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-confirmation-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-1-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-2-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-3-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-1-variant-4-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-1-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-2-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-3-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-24-skills-round-2-variant-4-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-25-skills-round-2-confirmation-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-31-base-re-measure-of-scenario-1.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-10-31-engine-round-1-best-so-far-scenario-2.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-02-base-re-measure-of-scenario-1.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-02-engine-round-1-best-so-far-scenario-2.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-02-engine-round-1-variant-1-scenario-2.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-03-skills-round-1-best-so-far-scenario-3.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-05-hooks-round-1-best-so-far-scenario-4.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-06-mcp-round-1-best-so-far-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-06-mcp-round-1-confirmation-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-06-mcp-round-1-variant-1-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-06-mcp-round-1-variant-2-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-06-mcp-round-1-variant-3-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-06-mcp-round-1-variant-4-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-07-mcp-round-2-variant-1-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-07-mcp-round-2-variant-2-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-07-mcp-round-2-variant-4-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/additive-tuning-of-2026-11-08-mcp-round-2-confirmation-scenario-5.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-28-campaign-tier-absent-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-28-campaign-tier-present-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-28-campaign-tier-present-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-09-30-documentation-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-leak-kept-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-leak-kept-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-leak-kept-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-leak-kept-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-leak-kept-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-leak-kept-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-leak-kept-probes.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-05-campaign-tier-absent-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-of-2026-10-05-campaign-tier-present-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-pilot-of-2026-09-28-campaign-tier-present-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/campaign-pilot-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/regression-probe-transcript-for-2026-09-09.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/regression-probe-transcript-for-2026-09-11.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/regression-probe-transcript-for-2026-09-16.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/regression-probe-transcript-for-2026-09-17-after-the-probe-corrections.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/regression-probe-transcript-for-2026-09-17.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/second-campaign-pilot-of-2026-09-28-campaign-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-discovery.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-navigability.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/second-campaign-pilot-of-2026-09-28-campaign-tier-present-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/second-campaign-pilot-of-2026-09-28-documentation-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/status-probe-pilot-of-2026-09-29-campaign-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/status-probe-pilot-of-2026-09-29-campaign-tier-present-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/tombstone-probe-pilot-of-2026-09-29-campaign-tier-absent-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probe-runs/tombstone-probe-pilot-of-2026-09-29-campaign-tier-present-arm-sufficiency.md
-  typed: probe_transcript
+  excluded: docs/probe-runs/**
 docs/probes/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/probes/a-cold-agent-reaches-the-governing-document-through-the-corpus-descriptor.md

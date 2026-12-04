@@ -13,8 +13,8 @@ provenance:
   evidence_basis: evidenced
 relations:
   traces_to:
-    - HW-RUN-regression-probe-transcript-for-2026-09-16
-    - HW-RUN-regression-probe-transcript-for-2026-09-17
+    - docs/probe-runs/regression-probe-transcript-for-2026-09-16.md
+    - docs/probe-runs/regression-probe-transcript-for-2026-09-17.md
 ---
 
 # A probe task section is the prompt, so commentary under that heading is prompt

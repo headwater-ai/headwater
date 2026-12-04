@@ -142,6 +142,11 @@ pub struct Identity {
     /// that a run reports beside its findings
     /// ([checks and cache](../../../../docs/subsystems/checks-and-cache.md)).
     pub lock: String,
+    /// The digest of the bytes of the lock file, which an export states as
+    /// `source.lock` (#2221). `None` where no lock file holds the taxonomy:
+    /// a candidate of `taxonomy diff`, and a test that builds an identity by
+    /// hand.
+    pub lock_file: Option<String>,
 }
 
 impl Identity {
@@ -594,9 +599,31 @@ pub struct Projections {
     /// The `surface` block, which a `consumer_surface` projection renders.
     /// `None` for a taxonomy that declares no block.
     pub surface: Option<consumer_surface::Declared>,
+    /// The corpus root's path below the top level of its git work tree, as
+    /// `git rev-parse --show-prefix` prints it, such as `ctx/`. Empty at the
+    /// top level and outside a work tree. Not read from the lock: the caller
+    /// that opens the corpus fills it with [`Projections::under`], and only
+    /// where an `agent_rules` is declared, because that is the one kind that
+    /// writes outside the root (HW-DR-0128). [`agent_rules`] says what it
+    /// moves.
+    pub prefix: String,
 }
 
 impl Projections {
+    /// These projections, for a root whose `git rev-parse --show-prefix` is
+    /// `prefix`.
+    pub fn under(self, prefix: String) -> Self {
+        Projections { prefix, ..self }
+    }
+
+    /// Whether any declaration is an `agent_rules`, which is the one kind
+    /// [`Projections::prefix`] moves, so that a caller asks git only then.
+    pub fn declares_agent_rules(&self) -> bool {
+        self.declared
+            .iter()
+            .any(|declaration| declaration.kind == Kind::AgentRules)
+    }
+
     /// The profile of a name, which is what `--profile` selects.
     pub fn profile(&self, name: &str) -> Option<&Profile> {
         self.profiles.iter().find(|one| one.name == name)
@@ -1075,6 +1102,9 @@ fn names(kinds: &[Kind]) -> String {
 #[derive(Clone, Debug)]
 pub struct Output {
     /// Relative to the repository root, in the form the declaration wrote it.
+    /// An `agent_rules` file of a root in a subfolder opens with
+    /// [`Plan::above`], because it is written at the top level of the work
+    /// tree (HW-DR-0128).
     pub path: String,
     pub kind: Kind,
     /// The whole file, marker included.
@@ -1577,6 +1607,13 @@ pub struct Plan {
     /// the YAML a nav writes, so the verb and the file hold one list. Empty for
     /// a plan with no `site_nav` declaration.
     pub navigation: Vec<String>,
+    /// The walk from the corpus root up to the top level of its work tree,
+    /// one `../` for each directory of [`Projections::prefix`]. An
+    /// `agent_rules` output of a root in a subfolder opens with it, because
+    /// it is written at the top level (HW-DR-0128). The containment guard of
+    /// a write strips exactly this from such a path and holds the rest, so no
+    /// other kind and no longer walk passes it. Empty at the top level.
+    pub above: String,
 }
 
 /// What the engine writes with no declaration at all.
@@ -1654,6 +1691,7 @@ pub fn plan(
 ) -> Plan {
     let mut plan = Plan {
         unreadable: UnreadableDocument::of(census),
+        above: agent_rules::above(&projections.prefix),
         ..Plan::default()
     };
     // A `site_nav` reads the outputs of every other declaration, so it runs
@@ -1666,7 +1704,17 @@ pub fn plan(
         match declaration.kind {
             Kind::ShelfIndex => shelf_index::emit(surface, census, declaration, &mut plan),
             Kind::ShelfSections => shelf_sections::emit(surface, census, declaration, &mut plan),
-            Kind::GraphExport => graph_export(surface, projections, declaration, None, &mut plan),
+            Kind::GraphExport => graph_export(
+                surface,
+                projections,
+                declaration,
+                None,
+                &export::Source::of_lock(
+                    identity.lock_file.clone(),
+                    export::Stated::Absent(export::COMMITTED.to_string()),
+                ),
+                &mut plan,
+            ),
             Kind::ProbeResult => {
                 probe_result::emit(surface, census, declaration, runs, identity, &mut plan);
             }
@@ -1803,6 +1851,7 @@ pub fn export_plan(
     projections: &Projections,
     selected: Option<&str>,
     generated_at: Option<&str>,
+    source: &export::Source,
 ) -> Result<Plan, String> {
     if let Some(name) = selected {
         if projections.profile(name).is_none() {
@@ -1847,7 +1896,14 @@ pub fn export_plan(
     }
     let mut plan = Plan::default();
     for declaration in chosen {
-        graph_export(surface, projections, declaration, generated_at, &mut plan);
+        graph_export(
+            surface,
+            projections,
+            declaration,
+            generated_at,
+            source,
+            &mut plan,
+        );
     }
     Ok(plan)
 }
@@ -1877,6 +1933,7 @@ fn graph_export(
     projections: &Projections,
     declaration: &Declaration,
     generated_at: Option<&str>,
+    source: &export::Source,
     plan: &mut Plan,
 ) {
     let name = declaration.membership.name.clone();
@@ -1888,11 +1945,25 @@ fn graph_export(
         });
         return;
     };
-    let (generated_at, built) = match declaration.committed {
-        true => (None, export::Built::ByGenerate),
-        false => (generated_at, export::Built::AtPublish),
+    // A committed export states no commit, for the reason it states no date:
+    // `generate --check` holds the file by byte, and a file cannot name the
+    // commit that holds it (#2221).
+    let (generated_at, built, source) = match declaration.committed {
+        true => (
+            None,
+            export::Built::ByGenerate,
+            source.without_commit(export::COMMITTED),
+        ),
+        false => (generated_at, export::Built::AtPublish, source.clone()),
     };
-    match export::emit_marked(surface, profile, declaration.emitter(), generated_at, built) {
+    match export::emit_marked(
+        surface,
+        profile,
+        declaration.emitter(),
+        generated_at,
+        built,
+        &source,
+    ) {
         Ok(emission) if emission.census.is_defective() => plan.unwritten.push(Unwritten {
             at: declaration.output.clone(),
             kind: Kind::GraphExport,
@@ -2629,6 +2700,19 @@ pub fn check(root: &Path, plan: &Plan) -> Report {
     run(root, plan, Mode::Check)
 }
 
+/// Whether a join of `path` onto the root would land outside the repository
+/// (#1967). An `agent_rules` path of a root in a subfolder opens with
+/// [`Plan::above`], the walk to the top level that the emitter added, so that
+/// walk is stripped once and the rest is held as any other path is. A path of
+/// any other kind is held whole.
+fn escapes(plan: &Plan, kind: Kind, path: &str) -> bool {
+    let held = match kind {
+        Kind::AgentRules => path.strip_prefix(plan.above.as_str()).unwrap_or(path),
+        _ => path,
+    };
+    headwater_resolve::containment::escapes(held).is_some()
+}
+
 fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     let checking = mode == Mode::Check;
     // Before any artifact's bytes are compared, and only under `--check`: a
@@ -2694,7 +2778,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         // The lock reader refuses a declared path that leaves the repository,
         // and this is the second guard: whatever the declaration, a join that
         // lands outside the root is neither read nor written (#1967).
-        if headwater_resolve::containment::escapes(&output.path).is_some() {
+        if escapes(plan, output.kind, &output.path) {
             report.wrote.push(Wrote {
                 path: output.path.clone(),
                 kind: output.kind,
@@ -2741,7 +2825,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     // authored, and nothing here reads or removes it.
     let mut removals: Vec<(usize, std::path::PathBuf)> = Vec::new();
     for pruned in &plan.pruned {
-        if headwater_resolve::containment::escapes(pruned).is_some() {
+        if escapes(plan, Kind::AgentRules, pruned) {
             continue;
         }
         let path = root.join(pruned);

@@ -17,8 +17,8 @@
 
 taxonomy:
   package: headwater/standard
-  version: 5.7.0
-  digest: sha256:82357c6e996a2d724c09413c348b565099795db03705e00bc2dc3af23db22ba7
+  version: 5.8.1
+  digest: sha256:2bc2e2652f630198559e15e75f03c9d45e6199a247a6c8207a7ce6c9e04b0257
   bundles: [design-spec, evidence-and-obligation, decision-record, requirement-verification]
   overlay: .headwater/overlay.yml
 
@@ -77,3 +77,18 @@ corpus:
       reason: >-
         package content, and a declaration rather than a document. The
         resolver reads it, and `headwater taxonomy validate` holds it.
+    # The owner ruled on 2026-12-04 (#2227) that the probe transcripts stay in
+    # the repository and leave the corpus, and the results they grade leave
+    # with them. Every verb read about 60 MB of recorded sessions that no rule
+    # of this corpus reads.
+    - path: docs/probe-runs/**
+      reason: >-
+        evidence, and not corpus content. Each file is a recorded session. An
+        evaluation or an obligation cites one by its path, and no rule of this
+        corpus reads what is in one.
+    - path: docs/probe-results/**
+      reason: >-
+        the grades of the excluded transcripts. The emitter reads its
+        transcripts from the census, so nothing regenerates these pages here,
+        and they stay on disk as they were last written. HW-OBL-0276 records
+        what stopped and what reopens it.

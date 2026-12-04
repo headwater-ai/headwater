@@ -152,6 +152,7 @@ pub mod citation;
 pub mod claim;
 pub mod command;
 pub mod context;
+pub mod corpora;
 pub mod coverage;
 pub mod declaration;
 pub mod dependency;
@@ -259,7 +260,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 68] = [
+pub const RULES: [&str; 71] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -328,6 +329,9 @@ pub const RULES: [&str; 68] = [
     harvest_live::UNREAD,
     harvest_live::CYCLE,
     harvest_live::OUTSIDE,
+    corpora::CLASH,
+    corpora::UNREAD,
+    harvest::UNSTATED,
 ];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
@@ -927,6 +931,24 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             harvest_live::SCOPE,
             harvest_live::VERSION,
             harvest_live::EXPORTABLE_AS,
+        ),
+        (
+            corpora::CLASH,
+            corpora::SCOPE,
+            corpora::VERSION,
+            corpora::EXPORTABLE_AS,
+        ),
+        (
+            corpora::UNREAD,
+            corpora::SCOPE,
+            corpora::VERSION,
+            corpora::EXPORTABLE_AS,
+        ),
+        (
+            harvest::UNSTATED,
+            harvest::SCOPE,
+            harvest::VERSION,
+            harvest::EXPORTABLE_AS,
         ),
     ]
 }
@@ -1541,6 +1563,30 @@ pub fn run(
     // derived, so a verb that runs no check derives nothing.
     let live = harvest_live::read(declared.harvests, &graph.edges);
     findings.extend(live.findings);
+    // Every corpus of the repository, read against this one, on the same
+    // terms (HW-DR-0127). The caller did the search, and a context that holds
+    // none is a corpus the search does not list, which compares nothing.
+    let mut repository = corpora::read(ctx.corpora());
+    findings.extend(std::mem::take(&mut repository.findings));
+    // A pinned export, on the same terms (#2221): the schemes it states are
+    // compared with this corpus's own, with every other pin's and with every
+    // live sibling's. This half asks git nothing, so a tier in a repository
+    // of its own compares its pins too. A pin that states no schemes is an
+    // error of its own, because nothing compared it.
+    findings.extend(harvest::unstated(declared.harvests));
+    let own: Vec<corpora::Scheme> = declared
+        .shape
+        .identifier_schemes
+        .iter()
+        .map(|scheme| corpora::Scheme {
+            name: scheme.name.clone(),
+            pattern: scheme.pattern.clone(),
+            namespace: scheme.namespace.clone(),
+        })
+        .collect();
+    let (clashes, pairs) = corpora::pinned(ctx.corpora(), &own, declared.harvests);
+    findings.extend(clashes);
+    repository.pairs.extend(pairs);
     // A committed imports snapshot that binds nothing, on the same terms: Q19
     // makes the snapshot a pin, and a pin no anchor names is still owed one.
     findings.extend(import_pin::findings(declared.imports));
@@ -1594,9 +1640,24 @@ pub fn run(
     let (findings, adoption) =
         adoption::apply(finding::sorted(findings), declared_payload, ctx.now());
 
-    let (declared_suppressions, refused) = suppression::declared(census, &RULES);
-    let (findings, suppressions) =
-        suppression::apply(findings, declared_suppressions, refused, ctx.now());
+    let (mut declared_suppressions, mut refused) = suppression::declared(census, &RULES);
+    // The exceptions of the repository file, after every directive, so the
+    // inventory lists them beside the directives and a check never reads one.
+    let (entries, unread) = suppression::repository(
+        ctx.corpora()
+            .map(corpora::Found::allowed)
+            .unwrap_or_default(),
+        &RULES,
+    );
+    declared_suppressions.extend(entries);
+    refused.extend(unread);
+    let (findings, suppressions) = suppression::apply_between(
+        findings,
+        declared_suppressions,
+        refused,
+        ctx.now(),
+        &repository.pairs,
+    );
 
     // After both filters, because what escaped is what a reader of the findings
     // list did not see there, and the two inventories are where that is
@@ -1644,7 +1705,11 @@ pub fn run(
         .map(harvest::Harvest::input)
         // Each live entry, with no digest, so a gate never carries a verdict
         // across a sibling it cannot read again. See [`harvest_live`].
-        .chain(live.inputs);
+        .chain(live.inputs)
+        // The lock of each other corpus of the repository, the repository
+        // file and the set of found paths, each with a digest, so a gate sees
+        // a sibling move and a corpus appear. See [`corpora`].
+        .chain(repository.inputs);
     // Each file of each imports snapshot, on the same terms.
     let imported = declared.imports.iter().flat_map(import_pin::Import::inputs);
     for input in declared

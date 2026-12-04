@@ -15,8 +15,8 @@ provenance:
 relations:
   traces_to:
     - HW-DR-0014
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-present-arm-discovery
-    - HW-RUN-campaign-of-2026-09-30-campaign-tier-absent-arm-discovery
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-present-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-09-30-campaign-tier-absent-arm-discovery.md
 ---
 
 <!-- headwater allow=lifecycle.transition.not_permitted scope=file until=2027-12-31 reason=accepted_deviation note=a discharge taken on a measurement that does not exist has to be retractable, and `discharged` is terminal in the `obligation` regime -->

@@ -15,6 +15,8 @@
 //! them on each session it opens (#1959). `tests/verbs.rs` in `headwater-cli`
 //! holds that no file under `src/` names a print macro or an exit code.
 
+pub mod backlinks;
+pub mod corpora;
 pub mod live;
 
 use headwater_census::census;
@@ -39,14 +41,13 @@ pub fn plan_of(
     loaded: &Session,
     identity: &headwater_generate::Identity,
 ) -> Result<headwater_generate::Plan, String> {
-    let projections =
-        headwater_generate::Projections::read(&loaded.bound.taxonomy).map_err(|errors| {
-            errors
-                .iter()
-                .map(|error| error.to_string())
-                .collect::<Vec<_>>()
-                .join("; ")
-        })?;
+    let projections = loaded.projections().map_err(|errors| {
+        errors
+            .iter()
+            .map(|error| error.to_string())
+            .collect::<Vec<_>>()
+            .join("; ")
+    })?;
     Ok(headwater_generate::plan(
         &loaded.surface(),
         &loaded.census,
@@ -55,6 +56,25 @@ pub fn plan_of(
         &loaded.runs(root),
         headwater_verbs::VERBS,
     ))
+}
+
+/// Whether `root` holds no `.git` and a directory above it does: a root in a
+/// subfolder of a work tree, by two file tests and no git process. A root
+/// that declares no `agent_rules` still asks git for its prefix then, because
+/// the rule files its last declaration wrote at the top level are orphans
+/// that only the prefix finds (HW-DR-0128). A root at the top level asks
+/// nothing.
+fn below_a_work_tree(root: &Path) -> bool {
+    if root.join(".git").exists() {
+        return false;
+    }
+    let Ok(resolved) = root.canonicalize() else {
+        return false;
+    };
+    resolved
+        .ancestors()
+        .skip(1)
+        .any(|above| above.join(".git").exists())
 }
 
 /// The taxonomy one load runs against, and where it came from.
@@ -150,6 +170,11 @@ impl Bound {
 
 pub struct Session {
     pub bound: Bound,
+    /// Where the lock this session bound sits, and `None` for a candidate,
+    /// which no lock file holds. An export states the digest of these bytes
+    /// as `source.lock` (#2221), and [`Session::lock_file`] reads them when a
+    /// caller asks, so a load that writes no export reads the file once.
+    pub lock_at: Option<std::path::PathBuf>,
     /// What this repository takes and what it walks. Held because the corpus
     /// descriptor states the root and the exclusions, and re-reading the
     /// declaration to build one would be a second read that a later edit can
@@ -175,6 +200,12 @@ pub struct Session {
     /// which carries no lock, and where the package is not on disk. See
     /// [`headwater_check::lock_stale`].
     pub lock_stale: Option<headwater_check::lock_stale::Stale>,
+    /// The corpus root's path below the top level of its git work tree, as
+    /// `git rev-parse --show-prefix` prints it. Asked of git once per load,
+    /// and only where the lock declares an `agent_rules`, the one kind it
+    /// moves (HW-DR-0128). Empty otherwise, at the top level, and outside a
+    /// work tree. [`Session::projections`] carries it to every plan.
+    pub prefix: String,
     /// Every `agent_rules` projection that declares a budget, measured by the
     /// emitter after the graph is built. Taken once per load and never cached,
     /// for the reason `pin` is, and empty where the projections do not read,
@@ -543,9 +574,14 @@ impl Session {
             )
         });
         let mut session = Session {
+            lock_at: bound
+                .lock
+                .is_some()
+                .then(|| root.join(headwater_lock::LOCK)),
             bound,
             pin,
             lock_stale,
+            prefix: String::new(),
             agent_budgets: Vec::new(),
             scope_coverage,
             harvests: harvested,
@@ -565,10 +601,25 @@ impl Session {
         // The emitter measures a rule file against the surface, so the reading
         // waits for the graph. The check crate cannot take it, because the
         // generator depends on it (#2090).
+        //
+        // A root in a subfolder writes its rule files at the top level of its
+        // work tree, so the census reads the marked files there as well, and
+        // the reading measures the bytes the plan writes (HW-DR-0128). A
+        // front-matter session takes neither, so it asks git for no prefix
+        // (#2225).
         if full {
             session.agent_budgets =
                 match headwater_generate::Projections::read(&session.bound.taxonomy) {
                     Ok(projections) => {
+                        if projections.declares_agent_rules() || below_a_work_tree(root) {
+                            session.prefix = headwater_vcs::show_prefix(root).unwrap_or_default();
+                            let nested = headwater_census::harness::nested(root, &session.prefix);
+                            let outside = &mut session.census.marked_outside;
+                            outside.extend(nested);
+                            outside.sort_by(|a, b| a.path.cmp(&b.path));
+                            outside.dedup_by(|a, b| a.path == b.path);
+                        }
+                        let projections = projections.under(session.prefix.clone());
                         headwater_generate::agent_rules::readings(&session.surface(), &projections)
                     }
                     Err(_) => Vec::new(),
@@ -690,6 +741,17 @@ impl Session {
         runs
     }
 
+    /// The `projections` of the lock this session bound, for a root at
+    /// [`Session::prefix`], which every plan and the claim set read so that
+    /// each places a rule file where `generate` writes it (HW-DR-0128).
+    pub fn projections(
+        &self,
+    ) -> Result<headwater_generate::Projections, Vec<headwater_census::shelves::DeclarationError>>
+    {
+        headwater_generate::Projections::read(&self.bound.taxonomy)
+            .map(|projections| projections.under(self.prefix.clone()))
+    }
+
     pub fn identity(&self) -> headwater_generate::Identity {
         headwater_generate::Identity {
             corpus_roots: self.consumer.corpus_roots.clone(),
@@ -697,7 +759,30 @@ impl Session {
             package: self.bound.package.clone(),
             version: self.bound.version.clone(),
             lock: self.bound.digest.clone(),
+            lock_file: self.lock_file(),
         }
+    }
+
+    /// The digest of the bytes of the lock file this session bound, as
+    /// `sha256:<hex>`, which an export states as `source.lock` (#2221).
+    /// `None` for a candidate, and where the file no longer reads.
+    pub fn lock_file(&self) -> Option<String> {
+        let bytes = std::fs::read(self.lock_at.as_deref()?).ok()?;
+        Some(headwater_hash::digest(&bytes))
+    }
+
+    /// What `headwater export` states about the corpus it exports: the lock,
+    /// and the commit where the work tree under `root` is at one (#2221).
+    /// This is the one place a verb asks git for a commit.
+    pub fn export_source(&self, root: &Path) -> headwater_generate::export::Source {
+        use headwater_generate::export::{Source, Stated};
+        Source::of_lock(
+            self.lock_file(),
+            match headwater_vcs::head(root) {
+                Ok(commit) => Stated::Is(commit),
+                Err(why) => Stated::Absent(why),
+            },
+        )
     }
 
     /// The check cache of one run over this corpus, or none for
@@ -772,7 +857,14 @@ impl Session {
     /// A lock whose projections do not read reaches no other verb, because
     /// `taxonomy resolve` refuses to write one.
     pub fn check_context(&self, ctx: Context, root: &Path) -> Context {
-        let Ok(projections) = headwater_generate::Projections::read(&self.bound.taxonomy) else {
+        // Every corpus of the repository, for the two rules that compare
+        // them (HW-DR-0127). This is the one caller of the search on the way
+        // to a check, so `route` and `explain` run none.
+        let ctx = match corpora::search(root, &self.bound.taxonomy) {
+            Some(found) => ctx.with_corpora(found),
+            None => ctx,
+        };
+        let Ok(projections) = self.projections() else {
             return ctx.with_unclaimed(std::collections::BTreeMap::new());
         };
         let ctx = ctx.with_unclaimed(
@@ -894,6 +986,20 @@ impl<'w> McpWalk<'w> {
         // the orphans the plan names on the terms every verb does (#1137).
         let now = loaded.check_context(ctx.clone(), root);
         let mut beside = vec![".headwater".to_string()];
+        // Each other corpus of the repository is watched at its `.headwater`
+        // directory, where its root is under this one. The stamp is taken
+        // over this root, so a corpus beside it, and a repository file above
+        // it, are read again at the next walk and not before.
+        if let Some(found) = now.corpora() {
+            let under = format!("{}/", found.here);
+            beside.extend(found.siblings().filter_map(|sibling| {
+                match found.here.as_str() {
+                    "." => Some(sibling.path.as_str()),
+                    _ => sibling.path.strip_prefix(&under),
+                }
+                .map(|path| format!("{path}/.headwater"))
+            }));
+        }
         // A pinned export is watched at its path. A live entry is watched at
         // the root of its sibling, where that root is under this one: the
         // stamp is taken over this root, so it cannot see a sibling beside it,

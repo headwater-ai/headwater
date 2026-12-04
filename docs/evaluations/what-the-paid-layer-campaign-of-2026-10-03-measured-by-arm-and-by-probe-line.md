@@ -13,32 +13,32 @@ provenance:
   evidence_basis: reconstructed
 relations:
   traces_to:
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-absent-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-leak-kept-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-leak-kept-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-leak-kept-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-leak-kept-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-leak-kept-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-present-arm-navigability
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-leak-kept-probes
-    - HW-RUN-campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes
-    - HW-RUN-campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-leak-kept-probes
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-absent-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery
-    - HW-RUN-campaign-of-2026-10-05-campaign-tier-present-arm-discovery
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-absent-arm-sufficiency-leak-kept-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-mcp-arm-sufficiency-leak-kept-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-claude-md-arm-sufficiency-leak-kept-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-hook-arm-sufficiency-leak-kept-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-no-skills-arm-sufficiency-leak-kept-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-navigability.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-campaign-tier-present-arm-sufficiency-leak-kept-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-four-probes.md
+    - docs/probe-runs/campaign-of-2026-10-03-documentation-tier-absent-arm-sufficiency-leak-kept-probes.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-absent-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-mcp-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-claude-md-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-hook-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-no-skills-arm-discovery.md
+    - docs/probe-runs/campaign-of-2026-10-05-campaign-tier-present-arm-discovery.md
 ---
 
 # What the paid layer campaign of 2026-10-03 measured, by arm and by probe line

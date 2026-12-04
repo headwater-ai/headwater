@@ -303,6 +303,12 @@ checks
       taxonomy scope, the resolved taxonomy, and no document
     harvest.live.outside_export
       taxonomy scope, the resolved taxonomy, and no document
+    corpus.identifier.clash
+      taxonomy scope, the resolved taxonomy, and no document
+    corpus.search.unread
+      taxonomy scope, the resolved taxonomy, and no document
+    harvest.pin.schemes_unstated
+      taxonomy scope, the resolved taxonomy, and no document
   register
     29 obligations: 23 verified, 2 gap, 1 unverifiable, 3 with no disposition
        10 high, 9 verified
@@ -387,6 +393,9 @@ checks
     harvest.live.unread reaches no obligation, so it names none
     harvest.live.cycle reaches no obligation, so it names none
     harvest.live.outside_export reaches no obligation, so it names none
+    corpus.identifier.clash reaches no obligation, so it names none
+    corpus.search.unread reaches no obligation, so it names none
+    harvest.pin.schemes_unstated reaches no obligation, so it names none
   pattern set voice.forbidden_construction future_intent: 1 of 14 patterns
     produced a finding
   pattern set voice.forbidden_construction change_narration: 2 of 23 patterns
@@ -885,6 +894,9 @@ read set
   version harvest.live.unread 1
   version harvest.live.cycle 1
   version harvest.live.outside_export 1
+  version corpus.identifier.clash 1
+  version corpus.search.unread 1
+  version harvest.pin.schemes_unstated 1
   input .headwater/ids sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
   input check/evaluations/alpha.md sha256:e651a58ed6489f388954343391d6321a708a2b7492bb4dc1386699a8bf65cc7b
   input check/evaluations/beta.md sha256:37e03d2c518cced7604d74dd38c1949cbc72186db9b4a4bd5bb8f3fe9503d31d

@@ -13,8 +13,8 @@ provenance:
   evidence_basis: evidenced
 relations:
   traces_to:
-    - HW-RUN-regression-probe-transcript-for-2026-09-17-after-the-probe-corrections
-    - HW-RUN-regression-of-2026-10-03-regression-tier-present-arm-discovery
+    - docs/probe-runs/regression-probe-transcript-for-2026-09-17-after-the-probe-corrections.md
+    - docs/probe-runs/regression-of-2026-10-03-regression-tier-present-arm-discovery.md
 ---
 
 # The pointer probe grades a session against the router's own first pick, so a correct session that declines a wrong pointer fails

@@ -17,12 +17,20 @@
         {
           "path": "docs/taxonomies/*/bundle.yml",
           "reason": "package content, and a declaration rather than a document. The resolver reads it, and `headwater taxonomy validate` holds it."
+        },
+        {
+          "path": "docs/probe-runs/**",
+          "reason": "evidence, and not corpus content. Each file is a recorded session. An evaluation or an obligation cites one by its path, and no rule of this corpus reads what is in one."
+        },
+        {
+          "path": "docs/probe-results/**",
+          "reason": "the grades of the excluded transcripts. The emitter reads its transcripts from the census, so nothing regenerates these pages here, and they stay on disk as they were last written. HW-OBL-0276 records what stopped and what reopens it."
         }
       ],
       "taxonomy": {
         "package": "headwater/standard",
-        "version": "5.7.0",
-        "lock": "sha256:f958c964638771ce3c33c3ee81e979288842eb79a75f90ece2d28f38510f8615"
+        "version": "5.8.1",
+        "lock": "sha256:802fe73bb7ad96654001f3af807efdbfb9d075f613c9807bcd955a17f80f09a3"
       },
       "entry_points": [
         {
@@ -64,16 +72,6 @@
           "shelf": "obligations",
           "path": "docs/obligations/0001-the-promotion-fix-has-no-reading-of-the-assisted-fraction.md",
           "id": "HW-OBL-0001"
-        },
-        {
-          "shelf": "probe_results",
-          "path": "docs/probe-results/additive-final-round-of-2026-11-09-batch-a-scenario-0.md",
-          "id": "HW-RESULT-additive-final-round-of-2026-11-09-batch-a-scenario-0"
-        },
-        {
-          "shelf": "probe_runs",
-          "path": "docs/probe-runs/additive-final-round-of-2026-11-09-batch-a-scenario-0.md",
-          "id": "HW-RUN-additive-final-round-of-2026-11-09-batch-a-scenario-0"
         },
         {
           "shelf": "probes",

@@ -1804,7 +1804,7 @@ fn conformance(root: &Path, level: Option<&str>, now: Option<Date>, json: bool) 
 
     // The projection plan, built the one way `generate` builds one. A second
     // builder here would be a second answer to the question that rule asks.
-    let projections = match headwater_generate::Projections::read(&loaded.bound.taxonomy) {
+    let projections = match loaded.projections() {
         Ok(projections) => projections,
         Err(errors) => return refused("the projections", &errors),
     };
@@ -3815,7 +3815,11 @@ fn neighbors(root: &Path, task: &str, model: Option<PathBuf>, top: usize, json: 
 fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) -> ExitCode {
     // A code file that a document governs is answered with those documents,
     // never with a census derivation it does not have (#1968).
-    let explanation = match find_document(root, target, true) {
+    let loaded = match opened(root) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    let mut explanation = match find_document_in(&loaded, root, target, true) {
         Ok(Answer::Document(explanation)) => explanation,
         Ok(Answer::Governed(governed)) => {
             print!(
@@ -3837,6 +3841,14 @@ fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) 
         eprintln!("headwater: {}", err(&refusal));
         return ExitCode::FAILURE;
     }
+    // What each sibling corpus points at this document with, for display only
+    // and on every document answer, so "nobody points here" is not "never
+    // looked" (#2220, HW-DR-0127). No check reads it.
+    explanation.siblings = Some(headwater_api::backlinks::siblings(
+        root,
+        &loaded.bound.taxonomy,
+        explanation.id.as_deref(),
+    ));
     // A target that names no document was refused in [`find_document`], on standard
     // error and with the same exit status either way. `--json` selects the
     // artifact and never the status: a refusal is not a document with a member
@@ -3881,7 +3893,7 @@ fn show(root: &Path, target: &str) -> ExitCode {
     // The walk does not follow a symlink, and neither does this read: a link
     // anywhere between the root and the file could name any file on the host,
     // outside `--root`. So each component is tested before a byte is read.
-    if let Some(link) = symlink_under(root, &explanation.path) {
+    if let Some(link) = headwater_census::walk::symlink_under(root, &explanation.path) {
         eprintln!(
             "headwater: {}",
             err(&format!(
@@ -3924,27 +3936,6 @@ fn show(root: &Path, target: &str) -> ExitCode {
     }
 }
 
-/// The first component of `relative`, joined onto `root` one at a time, that is
-/// a symlink, as the path from `root` down to it. `None` when no component is
-/// one, and also when a component cannot be read: the read that follows then
-/// reports the failure itself.
-fn symlink_under(root: &Path, relative: &str) -> Option<String> {
-    let mut at = root.to_path_buf();
-    let mut walked = PathBuf::new();
-    for component in Path::new(relative).components() {
-        at.push(component);
-        walked.push(component);
-        match std::fs::symlink_metadata(&at) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Some(walked.display().to_string());
-            }
-            Ok(_) => {}
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
 /// Find the document a target names, by path or by identifier, or refuse it.
 ///
 /// `explain` and `show` both call this, so there is one resolver and one set
@@ -3964,6 +3955,17 @@ fn symlink_under(root: &Path, relative: &str) -> Option<String> {
 /// `show` passes `false`, because a code file has no document bytes.
 fn find_document(root: &Path, target: &str, code: bool) -> Result<Answer, ExitCode> {
     let loaded = opened(root)?;
+    find_document_in(&loaded, root, target, code)
+}
+
+/// [`find_document`] over a session the caller holds: `explain` keeps it for
+/// the sibling search, which takes its resolved taxonomy (#2220).
+fn find_document_in(
+    loaded: &Session,
+    root: &Path,
+    target: &str,
+    code: bool,
+) -> Result<Answer, ExitCode> {
     let surface = loaded.surface();
     if let Some(explanation) = surface.explain(target) {
         return Ok(Answer::Document(Box::new(explanation)));
@@ -5308,7 +5310,8 @@ fn import(root: &Path, name: Option<&str>, expect: Option<&str>, writing: bool) 
 fn generate(root: &Path, check_only: bool) -> ExitCode {
     let planned = || -> Result<headwater_generate::Plan, ExitCode> {
         let loaded = opened(root)?;
-        let projections = headwater_generate::Projections::read(&loaded.bound.taxonomy)
+        let projections = loaded
+            .projections()
             .map_err(|errors| refused("the projections", &errors))?;
         Ok(headwater_generate::plan(
             &loaded.surface(),
@@ -5369,7 +5372,7 @@ fn export(
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    let projections = match headwater_generate::Projections::read(&loaded.bound.taxonomy) {
+    let projections = match loaded.projections() {
         Ok(projections) => projections,
         Err(errors) => return refused("the projections", &errors),
     };
@@ -5384,6 +5387,7 @@ fn export(
             &projections,
             profile.as_deref(),
             generated_at.as_deref(),
+            &loaded.export_source(root),
         ) {
             Ok(plan) => plan,
             Err(message) => return fail(&message),
@@ -5467,7 +5471,8 @@ fn export(
         }
     };
 
-    match headwater_generate::export::emit(&surface, profile, emitter, generated_at.as_deref()) {
+    let (at, source) = (generated_at.as_deref(), loaded.export_source(root));
+    match headwater_generate::export::emit_from(&surface, profile, emitter, at, &source) {
         Ok(emission) => {
             print!("{}", emission.bytes);
             eprint!("{}", emission.render());
@@ -5677,7 +5682,7 @@ fn gate(root: &Path, read_set: Option<PathBuf>, now: Option<Date>, json: bool) -
     // whatever bytes it reaches: `check` refuses the same path at declaration,
     // so the gate reports it rather than hashing through it (#1345). The test
     // is the one `check` runs, so the two readers cannot disagree about a path.
-    let escapes = |listed: &str| !headwater_import::contained(root, listed);
+    let escapes = |listed: &str| headwater_api::corpora::escapes(root, listed);
     let verdict =
         headwater_check::gate::decide_within(&recorded, &lock.digest, asked, escapes, |listed| {
             // The one input of a published read set that is not a file. The claim
@@ -5688,9 +5693,7 @@ fn gate(root: &Path, read_set: Option<PathBuf>, now: Option<Date>, json: bool) -
             if listed == headwater_check::claim::STORE {
                 return Some(headwater_check::claim::Claims::at(root).digest());
             }
-            std::fs::read(root.join(listed))
-                .ok()
-                .map(|bytes| headwater_hash::digest(&bytes))
+            headwater_api::corpora::digest(root, listed)
         });
     // The sentence about what a read set cannot say is in both forms: the
     // report ends on it and the document carries it as `limit`, out of the one
@@ -5742,7 +5745,7 @@ fn site(root: &Path, dir: &Path) -> ExitCode {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    let projections = match headwater_generate::Projections::read(&loaded.bound.taxonomy) {
+    let projections = match loaded.projections() {
         Ok(projections) => projections,
         Err(errors) => return refused("the projections", &errors),
     };
