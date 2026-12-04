@@ -57,7 +57,7 @@ pub mod kinds;
 pub mod mcp;
 pub mod route;
 
-pub use explain::Explanation;
+pub use explain::{Explanation, Sibling, SiblingEdge, SiblingEdges};
 pub use route::{Budget, Entry, Evidence, Route, Silence, Suspect};
 
 use headwater_census::census::{Census, Row};

@@ -36,6 +36,15 @@
 #     scratch git tree of 5,000 and of 50,000 files, half of them under an
 #     ignored `target/`. `HW_MEASURE_TARGET` names a real cargo target
 #     directory, and the script then prices one `find` over it.
+#   - The backlinks of a sibling (#2220), which is no proxy: the edit hook's
+#     `explain` over a corpus B in a scratch git tree that holds two copies
+#     of this corpus, at `services/b` and at `services/a`. In the tree
+#     `alone`, the copy at `services/a` declares no entry, so `explain` in B
+#     finds the corpora and reads one declaration for each. In the tree
+#     `pointed`, the copy at `services/a` declares a live entry that names
+#     `services/b`, so `explain` in B also loads it. The line states how many
+#     siblings the answer lists and how many of them it could not read,
+#     because an unread sibling is a load that stopped early.
 #
 # Each figure is user plus system CPU time, as `time -p` reports it for the
 # process and every child it waited for, for the reason
@@ -43,7 +52,7 @@
 # of runs, 10 by default and `HW_MEASURE_BATCH` otherwise. A figure is the
 # median of `runs` samples, 10 by default. The script warms each command once
 # before it measures. A figure under 1 ms prints with one decimal place. One
-# run of each of the seven engine commands outside the batch states its exit
+# run of each of the nine engine commands outside the batch states its exit
 # status, and the script exits 1 when one of them is not 0, because a command that fails fast
 # reads as a fast result. `tools/measure/sibling-corpus-fixtures.sh` holds that
 # refusal and the refusal of an absent engine.
@@ -146,6 +155,27 @@ rm -rf "$bare/docs/probe-runs"
 "$engine" check --strict --root "$bare" > "$scratch/bare-check.out" 2> /dev/null || true
 "$engine" export --format json --root "$bare" > "$scratch/bare.json" 2> "$scratch/bare.err" || true
 
+# Two copies of this corpus as siblings in one git work tree, twice. The copy
+# at `services/a` of the tree `pointed` declares a live entry that names
+# `services/b`. It declares no anchor kind for the entry, so no edge of it
+# binds there, and the cost is the load, which is what a sibling with edges
+# pays too.
+for pair in alone pointed; do
+    for corpus in a b; do
+        mkdir -p "$scratch/$pair/services/$corpus"
+        cp -R "$repo/.headwater" "$repo/docs" "$scratch/$pair/services/$corpus/"
+    done
+    git init -q "$scratch/$pair"
+done
+printf '\nharvests:\n  b:\n    corpus: services/b\n    export: partner\n    resolver: live-b\n' >> "$scratch/pointed/services/a/.headwater/taxonomy.yml"
+"$engine" explain --json --paths-at-most 20 "$document" --root "$scratch/alone/services/b" > "$scratch/alone.json" 2> /dev/null || true
+"$engine" explain --json --paths-at-most 20 "$document" --root "$scratch/pointed/services/b" > "$scratch/pointed.json" 2> /dev/null || true
+alone_listed=$(grep -c '"corpus":' "$scratch/alone.json" || true)
+alone_unread=$(grep -c '"unread":' "$scratch/alone.json" || true)
+pointed_listed=$(grep -c '"corpus":' "$scratch/pointed.json" || true)
+pointed_unread=$(grep -c '"unread":' "$scratch/pointed.json" || true)
+pair_corpora=$(sh "$scratch/find-git.sh" "$scratch/alone" || true)
+
 files=$(awk '$2 == "files" && $3 == "under" { print $1; exit }' "$scratch/check.out")
 typed=$(awk '$2 == "typed" && NF == 2 { print $1; exit }' "$scratch/check.out")
 nodes=$(awk '$2 == "nodes:" { print $1; exit }' "$scratch/export.err")
@@ -170,6 +200,8 @@ export_status=$(status "$engine" export --format json --root "$repo")
 fixture_status=$(status "$engine" export --format json --profile "$profile" --root "$fixture")
 bare_route_status=$(status "$engine" route "$task" --root "$bare")
 bare_export_status=$(status "$engine" export --format json --root "$bare")
+alone_status=$(status "$engine" explain --json --paths-at-most 20 "$document" --root "$scratch/alone/services/b")
+pointed_status=$(status "$engine" explain --json --paths-at-most 20 "$document" --root "$scratch/pointed/services/b")
 
 route_ms=$(median "$engine" route "$task" --root "$repo")
 check_ms=$(median "$engine" check --strict --root "$repo")
@@ -178,6 +210,8 @@ export_ms=$(median "$engine" export --format json --root "$repo")
 fixture_ms=$(median "$engine" export --format json --profile "$profile" --root "$fixture")
 bare_route_ms=$(median "$engine" route "$task" --root "$bare")
 bare_export_ms=$(median "$engine" export --format json --root "$bare")
+alone_ms=$(median "$engine" explain --json --paths-at-most 20 "$document" --root "$scratch/alone/services/b")
+pointed_ms=$(median "$engine" explain --json --paths-at-most 20 "$document" --root "$scratch/pointed/services/b")
 git_ms=$(median sh "$scratch/find-git.sh" "$repo")
 walk_ms=$(median sh "$scratch/find-walk.sh" "$repo")
 walk_files=$(find "$repo" -type f | wc -l | tr -d ' ')
@@ -193,6 +227,8 @@ printf 'export json       %s ms, exit %s (proxy for one sibling of this size: %s
 printf 'export json       %s ms, exit %s (floor: the profile `%s` of a fixture corpus, %s nodes, %s bytes)\n' "$fixture_ms" "$fixture_status" "$profile" "$fixture_nodes" "$fixture_bytes"
 printf 'route             %s ms, exit %s (this corpus without docs/probe-runs/: %s typed documents, %s bytes of Markdown under docs/)\n' "$bare_route_ms" "$bare_route_status" "$bare_typed" "$bare_markdown"
 printf 'export json       %s ms, exit %s (this corpus without docs/probe-runs/: %s nodes, %s edges, %s bytes)\n' "$bare_export_ms" "$bare_export_status" "$bare_nodes" "$bare_edges" "$bare_bytes"
+printf 'explain bounded   %s ms, exit %s (a copy of this corpus at services/b, %s typed documents, with %s corpora in its work tree and no live entry that names it: %s siblings listed, %s unread)\n' "$alone_ms" "$alone_status" "$typed" "$pair_corpora" "$alone_listed" "$alone_unread"
+printf 'explain bounded   %s ms, exit %s (the same, and the copy at services/a declares a live entry that names it, so that copy is loaded: %s siblings listed, %s unread)\n' "$pointed_ms" "$pointed_status" "$pointed_listed" "$pointed_unread"
 printf 'find corpora      %s ms (git ls-files, this repository: %s tracked files, %s locks)\n' "$git_ms" "$tracked" "$locks"
 printf 'find corpora      %s ms (find, no prune, this repository: %s files, %s locks)\n' "$walk_ms" "$walk_files" "$walk_locks"
 
@@ -218,7 +254,7 @@ else
     rm -rf "$scratch"
 fi
 
-for code in "$route_status" "$check_status" "$explain_status" "$export_status" "$fixture_status" "$bare_route_status" "$bare_export_status"; do
+for code in "$route_status" "$check_status" "$explain_status" "$export_status" "$fixture_status" "$bare_route_status" "$bare_export_status" "$alone_status" "$pointed_status"; do
     if [ "$code" != 0 ]; then
         printf 'sibling-corpus: a measured command exited %s, so its figure is not a measurement\n' "$code" >&2
         exit 1

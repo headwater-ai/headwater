@@ -616,12 +616,19 @@ fn an_allow_entry_hides_the_pair_it_names_until_its_date_and_the_inventory_lists
     }
 }
 
-/// Clause 8 of the bar. `route` and `explain` run no search: over a
-/// repository whose corpora clash, and then over one whose other lock is
-/// broken, both answer the same bytes, and `check` over the same trees
-/// reports the clash and then the lock.
+/// Clause 8 of the bar. `route` runs no search, and `explain` reports no
+/// clash: over a repository whose corpora clash, and then over one whose
+/// other lock is broken, both answer the same bytes, and `check` over the
+/// same trees reports the clash and then the lock.
+///
+/// `explain` does run the search since #2220, to list what each sibling
+/// corpus points at the document with, so this case no longer holds that it
+/// runs none. It compares nothing: no corpus here declares a live entry, so
+/// its `siblings` list is empty over both trees, and neither the clash nor
+/// the broken lock nor the unread repository file reaches its answer.
+/// `sibling_backlinks.rs` holds what that list says.
 #[test]
-fn route_and_explain_run_no_search_and_check_over_the_same_tree_does() {
+fn route_runs_no_search_and_explain_reports_no_clash_and_check_over_the_same_tree_does() {
     let tree = Tree::new("route");
     tree.three();
     tree.write(
@@ -638,6 +645,11 @@ fn route_and_explain_run_no_search_and_check_over_the_same_tree_does() {
     assert!(
         clashing_explain.out.contains("AAA-ADR-0001"),
         "explain answers for the document: {clashing_explain:?}"
+    );
+    assert!(
+        clashing_explain.out.contains("\"siblings\": []")
+            && !clashing_explain.out.contains("clash"),
+        "explain lists no sibling and names no clash: {clashing_explain:?}"
     );
     assert_eq!(tree.check("services/a").findings(CLASH).len(), 1);
 
