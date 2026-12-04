@@ -170,6 +170,19 @@ exclude_docs: |
   w3id/
   LICENSE
 
+# THE PAGES THE SITE SERVES AND THE NAV DOES NOT NAME
+#
+# The probe transcripts and their results left the corpus on 2026-12-04, by the
+# owner's ruling on #2227, and `.headwater/taxonomy.yml` says why under
+# `corpus.exclude`. The nav is generated from the corpus, so it names neither
+# folder now. The pages stay on the site, because evaluations and obligations
+# link to them as evidence. So they are listed here, and not in `exclude_docs`
+# above, which would drop each one and break each link to it.
+# `omitted_files: warn` below fails the strict build on an unlisted page.
+not_in_nav: |
+  probe-runs/
+  probe-results/
+
 # THE HEADING ANCHOR, AND WHICH OF THE THREE RULES MOVED
 #
 # This corpus's prose writes in-repo fragment links: `decisions.md#q10--naming`.
