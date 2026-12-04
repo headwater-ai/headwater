@@ -62,6 +62,8 @@ pub struct Context {
     /// is the corpus root on disk, and `None` where the caller named none.
     /// See [`Context::reading`].
     base: Option<std::path::PathBuf>,
+    /// See [`Context::with_corpora`].
+    corpora: Option<std::sync::Arc<crate::corpora::Found>>,
 }
 
 impl Context {
@@ -76,6 +78,7 @@ impl Context {
             unclaimed: None,
             baseline: false,
             base: None,
+            corpora: None,
         }
     }
 
@@ -92,6 +95,7 @@ impl Context {
             unclaimed: None,
             baseline: false,
             base: None,
+            corpora: None,
         }
     }
 
@@ -121,6 +125,7 @@ impl Context {
             unclaimed: None,
             baseline: false,
             base: None,
+            corpora: None,
         })
     }
 
@@ -219,6 +224,27 @@ impl Context {
             unclaimed: Some(unclaimed),
             ..self
         }
+    }
+
+    /// The same run, told every corpus of the repository this corpus is in
+    /// ([HW-DR-0127](../../../../docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)).
+    ///
+    /// This crate calls no git and reads no file outside the corpus, so the
+    /// caller does the search and injects the answer, and
+    /// `headwater_api::Session::check_context` is that caller. `None` unless
+    /// a caller sets it, which is every test of this crate and every run of a
+    /// corpus the search does not list. A run that holds `None` compares
+    /// nothing: see [`crate::corpora`].
+    pub fn with_corpora(self, corpora: crate::corpora::Found) -> Self {
+        Context {
+            corpora: Some(std::sync::Arc::new(corpora)),
+            ..self
+        }
+    }
+
+    /// Every corpus of the repository. See [`Context::with_corpora`].
+    pub fn corpora(&self) -> Option<&crate::corpora::Found> {
+        self.corpora.as_deref()
     }
 
     /// The marked files no declaration can write, by path, with the kind the

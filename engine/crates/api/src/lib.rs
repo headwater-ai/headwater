@@ -15,6 +15,7 @@
 //! them on each session it opens (#1959). `tests/verbs.rs` in `headwater-cli`
 //! holds that no file under `src/` names a print macro or an exit code.
 
+pub mod corpora;
 pub mod live;
 
 use headwater_census::census;
@@ -743,6 +744,13 @@ impl Session {
     /// A lock whose projections do not read reaches no other verb, because
     /// `taxonomy resolve` refuses to write one.
     pub fn check_context(&self, ctx: Context, root: &Path) -> Context {
+        // Every corpus of the repository, for the two rules that compare
+        // them (HW-DR-0127). This is the one caller of the search on the way
+        // to a check, so `route` and `explain` run none.
+        let ctx = match corpora::search(root, &self.bound.taxonomy) {
+            Some(found) => ctx.with_corpora(found),
+            None => ctx,
+        };
         let Ok(projections) = headwater_generate::Projections::read(&self.bound.taxonomy) else {
             return ctx.with_unclaimed(std::collections::BTreeMap::new());
         };
@@ -811,6 +819,20 @@ impl<'w> McpWalk<'w> {
         // the orphans the plan names on the terms every verb does (#1137).
         let now = loaded.check_context(ctx.clone(), root);
         let mut beside = vec![".headwater".to_string()];
+        // Each other corpus of the repository is watched at its `.headwater`
+        // directory, where its root is under this one. The stamp is taken
+        // over this root, so a corpus beside it, and a repository file above
+        // it, are read again at the next walk and not before.
+        if let Some(found) = now.corpora() {
+            let under = format!("{}/", found.here);
+            beside.extend(found.siblings().filter_map(|sibling| {
+                match found.here.as_str() {
+                    "." => Some(sibling.path.as_str()),
+                    _ => sibling.path.strip_prefix(&under),
+                }
+                .map(|path| format!("{path}/.headwater"))
+            }));
+        }
         // A pinned export is watched at its path. A live entry is watched at
         // the root of its sibling, where that root is under this one: the
         // stamp is taken over this root, so it cannot see a sibling beside it,

@@ -260,29 +260,14 @@ fn undeclared(projections: &headwater_generate::Projections, entry: &Declared) -
 /// scheme whose pattern does not read is passed over: it admits nothing in
 /// the sibling either, and the sibling's own check reports it.
 fn schemes(taxonomy: &headwater_yaml::Mapping) -> Vec<Template> {
-    let Some(block) = taxonomy
-        .get("identifier_schemes")
-        .and_then(|node| node.value.as_map())
-    else {
-        return Vec::new();
-    };
-    block
+    crate::corpora::schemes(taxonomy)
         .iter()
-        .filter_map(|entry| {
-            let body = entry.value.value.as_map()?;
-            let text = |key: &str| {
-                body.get(key)
-                    .and_then(|node| node.value.as_scalar())
-                    .map(|scalar| scalar.text.clone())
-                    .unwrap_or_default()
-            };
-            Template::parse(&text("pattern"), &text("namespace")).ok()
-        })
+        .filter_map(|scheme| Template::parse(&scheme.pattern, &scheme.namespace).ok())
         .collect()
 }
 
 /// A path with `/` separators, as a declaration and a finding write one.
-fn spelled(path: &Path) -> String {
+pub(crate) fn spelled(path: &Path) -> String {
     path.components()
         .map(|component| component.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
@@ -291,7 +276,7 @@ fn spelled(path: &Path) -> String {
 
 /// A corpus root as a path from the git top level, and `.` for the top level
 /// itself.
-fn from_top(top: &Path, corpus: &Path) -> String {
+pub(crate) fn from_top(top: &Path, corpus: &Path) -> String {
     match corpus.strip_prefix(top) {
         Ok(under) if under.as_os_str().is_empty() => ".".to_string(),
         Ok(under) => spelled(under),
