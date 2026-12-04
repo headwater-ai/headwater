@@ -7,8 +7,8 @@
 //! two answers byte for byte. A second copy of this logic in the test would
 //! hold the copy, and not the verb.
 
-use headwater_check::paint::ColorMode;
 use headwater_census::walk::Corpus;
+use headwater_check::paint::ColorMode;
 use headwater_query::{Budget, Surface};
 use std::path::Path;
 

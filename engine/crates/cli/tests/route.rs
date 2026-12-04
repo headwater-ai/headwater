@@ -871,12 +871,18 @@ const DEPTH_TASKS: &[(&str, &str)] = &[
     ("edit tools/governed.sh", "\"by\": \"anchor\""),
     ("edit tools/stale.sh", "\"current\": \"sha256:"),
     ("what does HW-DR-0004 decide", "\"by\": \"identifier\""),
-    ("reread The decision that governs a tool", "\"by\": \"name\""),
+    (
+        "reread The decision that governs a tool",
+        "\"by\": \"name\"",
+    ),
     (
         "what does a check know about the front matter of a document",
         "\"by\": \"terms\"",
     ),
-    ("edit tools/ungoverned.sh", "\"path\": \"tools/ungoverned.sh\""),
+    (
+        "edit tools/ungoverned.sh",
+        "\"path\": \"tools/ungoverned.sh\"",
+    ),
     ("xyzzy plugh frobnicate quuxbar", "\"pointers\": []"),
 ];
 
@@ -916,7 +922,11 @@ fn route_at_front_matter_depth_answers_what_a_full_read_answers() {
                 "{task}, json {json}: the front-matter answer differs from the full one"
             );
             if json {
-                assert!(ran.out.contains(branch), "{task} reached {branch}: {}", ran.out);
+                assert!(
+                    ran.out.contains(branch),
+                    "{task} reached {branch}: {}",
+                    ran.out
+                );
             }
         }
     }
@@ -971,11 +981,10 @@ fn route_prints_the_same_bytes_with_every_body_removed() {
     }
     assert!(documents >= 4, "the fixture parses its documents");
     assert!(
-        full.census
-            .rows
-            .iter()
-            .any(|row| row.path.ends_with("0002-the-decision-that-governs-a-tool.md")
-                && row.digest.is_some()),
+        full.census.rows.iter().any(|row| row
+            .path
+            .ends_with("0002-the-decision-that-governs-a-tool.md")
+            && row.digest.is_some()),
         "a full load keeps its digests"
     );
 

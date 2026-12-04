@@ -1137,7 +1137,10 @@ mod tests {
         );
 
         let crlf = "---\r\nid: X\r\n---\r\nbody\r\n";
-        assert_eq!(front_matter_read(crlf.as_bytes()).0, b"---\r\nid: X\r\n---\r\n");
+        assert_eq!(
+            front_matter_read(crlf.as_bytes()).0,
+            b"---\r\nid: X\r\n---\r\n"
+        );
         let bom = "\u{feff}---\nid: X\n---\nbody\n";
         assert_eq!(
             front_matter_read(bom.as_bytes()).0,
