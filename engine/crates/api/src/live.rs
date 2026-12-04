@@ -200,9 +200,12 @@ fn open(top: &Path, here: &Path, entry: &Declared) -> (Vec<Template>, Option<Str
     let lock = match headwater_lock::at(&sibling) {
         Ok(lock) => lock,
         Err(error) => {
+            // On one line. The error of an empty lock ends in a line break,
+            // which the report would print inside the sentence.
             return unread(format!(
-                "the lock of the corpus `{}` did not read: {error}",
-                entry.corpus
+                "the lock of the corpus `{}` did not read: {}",
+                entry.corpus,
+                crate::corpora::one_line(&error.to_string())
             ));
         }
     };

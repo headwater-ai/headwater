@@ -231,6 +231,41 @@ impl Tree {
             resolved.out,
             resolved.err
         );
+        self.allow_each_pair();
+    }
+
+    /// The exception every case of this file needs. Each corpus here takes
+    /// this repository's package and its overlay, so each one holds every
+    /// scheme of this repository under the namespace `HW`, and every pair of
+    /// them is a `corpus.identifier.clash`. A real pair of corpora sets a
+    /// namespace each. The cases here are about the live entry, so the
+    /// repository file allows each pair, and `corpora.rs` holds the clash.
+    fn allow_each_pair(&self) {
+        let mut corpora: Vec<String> = std::fs::read_dir(self.at.join("services"))
+            .map(|entries| {
+                entries
+                    .filter_map(|entry| entry.ok())
+                    .filter(|entry| entry.path().join(".headwater").is_dir())
+                    .map(|entry| format!("services/{}", entry.file_name().to_string_lossy()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        corpora.sort();
+        // The copied taxonomies hold three worked examples, each a
+        // declaration with no lock, which this repository skips too.
+        let mut file = String::from("skip:\n");
+        for corpus in &corpora {
+            file.push_str(&format!("  - {corpus}/docs/taxonomies\n"));
+        }
+        file.push_str("allow:\n");
+        for (at, one) in corpora.iter().enumerate() {
+            for other in &corpora[at + 1..] {
+                file.push_str(&format!(
+                    "  - rule: corpus.identifier.clash\n    between: [{one}, {other}]\n    until: 2099-12-31\n    reason: accepted_deviation\n    note: both take the overlay of the repository under test\n"
+                ));
+            }
+        }
+        self.write(".headwater/corpora.yml", &file);
     }
 
     /// A sibling at `services/<name>` in the namespace `namespace`, with the
@@ -1086,4 +1121,29 @@ fn a_pinned_entry_beside_a_live_one_is_read_as_a_pin() {
     assert!(pin[0].contains("`harvests.c`"), "{}", pin[0]);
     assert!(ran.findings(UNREAD).is_empty(), "{ran:?}");
     assert!(ran.findings(OUTSIDE).is_empty(), "{ran:?}");
+}
+
+/// The message of an entry whose sibling has an empty lock is one sentence.
+/// The error of the lock reader ends in a line break there, and the report
+/// printed it inside the sentence as a literal `\n` (the verifier of slice 2
+/// of #2219).
+#[test]
+fn an_empty_lock_of_the_sibling_is_reported_in_one_sentence() {
+    let tree = Tree::new("empty-lock");
+    tree.sibling("b", "BB", "");
+    tree.tier(&["b"], &["BB-SVC-ledger"]);
+    tree.write("services/b/.headwater/taxonomy.lock", "");
+    let ran = tree.check();
+    let found = ran.findings(UNREAD);
+    assert_eq!(found.len(), 1, "{ran:?}");
+    assert!(
+        found[0].contains("the lock of the corpus `services/b` did not read"),
+        "{}",
+        found[0]
+    );
+    assert!(
+        !found[0].contains("\\n"),
+        "no literal line break in the sentence: {}",
+        found[0]
+    );
 }

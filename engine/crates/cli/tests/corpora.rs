@@ -25,6 +25,9 @@ use std::process::Command;
 const CLASH: &str = "corpus.identifier.clash";
 const UNREAD: &str = "corpus.search.unread";
 
+/// The line that opens the section of findings a suppression hid.
+const NOT_REPORTED: &str = "\nnot reported\n";
+
 /// Where the package every corpus takes is authored.
 const SOURCE: &str = "taxonomy-source/headwater-decision-records";
 
@@ -59,9 +62,31 @@ impl Ran {
     /// the file and the lines indented under it, joined by one space, so a
     /// phrase the report wrapped reads whole.
     fn findings(&self, rule: &str) -> Vec<String> {
+        Ran::blocks(self.reported(), rule)
+    }
+
+    /// Every error of one rule that the report lists as not reported, with
+    /// the line that says what hid it.
+    fn hidden(&self, rule: &str) -> Vec<String> {
+        Ran::blocks(
+            self.out
+                .split_once(NOT_REPORTED)
+                .map_or("", |(_, after)| after),
+            rule,
+        )
+    }
+
+    /// The report up to the section of findings that a suppression hid.
+    fn reported(&self) -> &str {
+        self.out
+            .split_once(NOT_REPORTED)
+            .map_or(self.out.as_str(), |(before, _)| before)
+    }
+
+    fn blocks(text: &str, rule: &str) -> Vec<String> {
         let mut blocks: Vec<String> = Vec::new();
         let mut open = false;
-        for line in self.out.lines() {
+        for line in text.lines() {
             if line.starts_with("  ") && !line.starts_with("   ") {
                 open = line.contains("error");
                 if open {
@@ -335,4 +360,443 @@ fn two_corpora_that_no_entry_connects_clash_from_either_side_until_the_repositor
 
     // 5. Nothing under any corpus moved.
     assert_eq!(tree.snapshot("services"), before);
+}
+
+/// Clause 1 of the bar: the skip list excludes the corpus it names and no
+/// other. `services/b` and `services/bb` both clash with `services/a`. The
+/// entry `services/b` excludes the first by segment and leaves the second,
+/// whose path only opens with the same characters.
+#[test]
+fn a_skip_entry_excludes_the_corpus_it_names_and_not_one_whose_name_it_opens() {
+    let tree = Tree::new("skip");
+    tree.corpus("services/a", "AAA", SPELLS_HW);
+    tree.corpus("services/b", "BBB", PLAIN_HW);
+    tree.corpus("services/bb", "BBBB", PLAIN_HW);
+
+    let open = tree.check("services/a");
+    let clashes = open.findings(CLASH);
+    assert_eq!(clashes.len(), 2, "one for each other corpus: {open:?}");
+    assert!(
+        clashes[0].contains("the corpus `services/b`"),
+        "{}",
+        clashes[0]
+    );
+    assert!(
+        clashes[1].contains("the corpus `services/bb`"),
+        "{}",
+        clashes[1]
+    );
+    // `services/b` and `services/bb` hold one scheme between them, so they
+    // clash with each other too, and each reports its own two pairs.
+    assert_eq!(tree.check("services/bb").findings(CLASH).len(), 2);
+
+    tree.write(".headwater/corpora.yml", "skip:\n  - services/b/\n");
+    let skipped = tree.check("services/a");
+    let clashes = skipped.findings(CLASH);
+    assert_eq!(clashes.len(), 1, "{skipped:?}");
+    assert!(
+        clashes[0].contains("the corpus `services/bb`"),
+        "{}",
+        clashes[0]
+    );
+    assert!(
+        !clashes[0].contains("the corpus `services/b`"),
+        "{}",
+        clashes[0]
+    );
+    assert_eq!(
+        tree.check("services/bb").findings(CLASH),
+        clashes,
+        "the corpus the entry does not name still compares"
+    );
+}
+
+/// Clause 5 of the bar, the first case. A corpus under a path that git
+/// ignores is not one the search lists. A check from it compares nothing,
+/// and a check from a listed corpus never reads it.
+#[test]
+fn a_corpus_that_git_ignores_compares_nothing_and_is_compared_with_nothing() {
+    let tree = Tree::new("ignored");
+    tree.corpus("services/a", "AAA", SPELLS_HW);
+    tree.corpus("scratch/b", "BBB", PLAIN_HW);
+    let listed = tree.check("services/a");
+    assert_eq!(
+        listed.findings(CLASH).len(),
+        1,
+        "before the ignore: {listed:?}"
+    );
+
+    tree.write(".gitignore", "/scratch/\n");
+    let from_ignored = tree.check("scratch/b");
+    assert_eq!(from_ignored.code, Some(0), "{from_ignored:?}");
+    assert!(from_ignored.moved().is_empty(), "{from_ignored:?}");
+    let listed = tree.check("services/a");
+    assert_eq!(listed.code, Some(0), "{listed:?}");
+    assert!(listed.moved().is_empty(), "{listed:?}");
+}
+
+/// Clause 5, the third case. Two corpora in no git work tree: nothing says
+/// they are in one repository, so neither compares.
+#[test]
+fn two_corpora_in_no_git_work_tree_compare_nothing() {
+    let tree = Tree::bare("no-work-tree");
+    tree.corpus("services/a", "AAA", SPELLS_HW);
+    tree.corpus("services/b", "BBB", PLAIN_HW);
+    for corpus in ["services/a", "services/b"] {
+        let ran = tree.check(corpus);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert!(ran.moved().is_empty(), "{ran:?}");
+    }
+}
+
+/// Clause 6 of the bar. Nothing the search found is passed over in silence:
+/// a lock that does not read, a declaration with no lock, and a repository
+/// file that does not read are each a finding that names the path. In the
+/// third case nothing is skipped.
+#[test]
+fn a_broken_lock_a_declaration_with_no_lock_and_an_unread_skip_file_are_each_named() {
+    let tree = Tree::new("unread");
+    tree.three();
+
+    // A lock that does not read.
+    let lock = "services/b/.headwater/taxonomy.lock";
+    let kept = std::fs::read_to_string(tree.at.join(lock)).expect("the lock reads");
+    tree.write(lock, "");
+    let ran = tree.check("services/a");
+    assert_ne!(ran.code, Some(0), "{ran:?}");
+    let unread = ran.findings(UNREAD);
+    assert_eq!(unread.len(), 1, "{ran:?}");
+    assert!(
+        unread[0].contains("the lock of the corpus `services/b` of this repository did not read"),
+        "{}",
+        unread[0]
+    );
+    assert!(!unread[0].contains("\\n"), "one sentence: {}", unread[0]);
+    assert!(
+        ran.findings(CLASH).is_empty(),
+        "a lock that did not read is not compared: {ran:?}"
+    );
+
+    // A declaration with no lock.
+    std::fs::remove_file(tree.at.join(lock)).expect("the lock leaves");
+    let ran = tree.check("services/a");
+    assert_ne!(ran.code, Some(0), "{ran:?}");
+    let unread = ran.findings(UNREAD);
+    assert_eq!(unread.len(), 1, "{ran:?}");
+    assert!(
+        unread[0].contains("`services/b/.headwater/taxonomy.yml` declares a corpus")
+            && unread[0].contains("has no lock"),
+        "{}",
+        unread[0]
+    );
+    assert!(
+        unread[0].contains("headwater taxonomy resolve --root services/b"),
+        "the remedy names the corpus: {}",
+        unread[0]
+    );
+
+    // A skip entry covers it, and the finding leaves.
+    tree.write(".headwater/corpora.yml", "skip: [services/b]\n");
+    let ran = tree.check("services/a");
+    assert!(ran.moved().is_empty(), "{ran:?}");
+
+    // A repository file that does not read skips nothing.
+    tree.write(lock, &kept);
+    tree.write(".headwater/corpora.yml", "skip: services/b\n");
+    let ran = tree.check("services/a");
+    assert_ne!(ran.code, Some(0), "{ran:?}");
+    let unread = ran.findings(UNREAD);
+    assert_eq!(unread.len(), 1, "{ran:?}");
+    assert!(
+        unread[0].contains("`.headwater/corpora.yml` at the git top level did not read")
+            && unread[0].contains("`skip` is a scalar"),
+        "{}",
+        unread[0]
+    );
+    let clash = ran.findings(CLASH);
+    assert_eq!(clash.len(), 1, "nothing is skipped: {ran:?}");
+    names_a_and_b(&clash[0]);
+    // The corpus the broken file meant to skip is a member again, and says
+    // the same.
+    assert_eq!(tree.check("services/b").findings(CLASH), clash);
+}
+
+/// Clause 7 of the bar, under the parent's ruling A. An `allow:` entry of the
+/// repository file hides the clash between the pair it names and no other
+/// pair, from either corpus. An entry past its `until` hides nothing. The
+/// suppression inventory lists an applied, an expired, an unused and a
+/// refused entry.
+#[test]
+fn an_allow_entry_hides_the_pair_it_names_until_its_date_and_the_inventory_lists_it() {
+    let tree = Tree::new("allow");
+    tree.corpus("services/a", "AAA", SPELLS_HW);
+    tree.corpus("services/b", "BBB", PLAIN_HW);
+    tree.corpus("services/bb", "BBBB", PLAIN_HW);
+    let entry = |between: &str, until: &str| {
+        format!(
+            "  - rule: {CLASH}\n    between: {between}\n    until: {until}\n    reason: accepted_deviation\n    note: both keep the scheme for now\n"
+        )
+    };
+
+    // One entry, in force, for `a` and `b`, written the other way round.
+    tree.write(
+        ".headwater/corpora.yml",
+        &format!(
+            "allow:\n{}",
+            entry("[services/b, services/a]", "2027-06-30")
+        ),
+    );
+    let from_a = tree.check("services/a");
+    let clashes = from_a.findings(CLASH);
+    assert_eq!(clashes.len(), 1, "the other pair is reported: {from_a:?}");
+    assert!(
+        clashes[0].contains("the corpus `services/bb`"),
+        "{}",
+        clashes[0]
+    );
+    assert!(
+        from_a.out.contains("1 findings hidden by 1 directives"),
+        "the inventory counts the entry: {}",
+        from_a.out
+    );
+    let hidden = from_a.hidden(CLASH);
+    assert_eq!(hidden.len(), 1, "{from_a:?}");
+    names_a_and_b(&hidden[0]);
+    assert!(
+        hidden[0].contains(
+            "suppressed at .headwater/corpora.yml:2 as accepted_deviation, until 2027-06-30"
+        ),
+        "the report says which entry hid it: {}",
+        hidden[0]
+    );
+    // From `b`: its clash with `a` is hidden, and its clash with `bb` is not.
+    let from_b = tree.check("services/b");
+    let clashes = from_b.findings(CLASH);
+    assert_eq!(clashes.len(), 1, "{from_b:?}");
+    assert!(
+        clashes[0].contains("the corpus `services/bb`")
+            && !clashes[0].contains("the corpus `services/a`"),
+        "{}",
+        clashes[0]
+    );
+
+    // The same entry past its date hides nothing, and the inventory says so.
+    // Beside it: an entry for a pair that does not clash, and one that names
+    // a rule this engine does not carry.
+    tree.write(
+        ".headwater/corpora.yml",
+        &format!(
+            "allow:\n{}{}{}",
+            entry("[services/a, services/b]", "2026-01-31"),
+            entry("[services/a, services/zz]", "2027-06-30"),
+            entry("[services/a, services/bb]", "2027-06-30")
+                .replace(CLASH, "corpus.identifier.clsh"),
+        ),
+    );
+    let expired = tree.check("services/a");
+    assert_eq!(expired.findings(CLASH).len(), 2, "{expired:?}");
+    for line in [
+        "0 findings hidden by 0 directives",
+        "1 expired, and the findings they named are reported",
+        "1 matched no finding",
+        ".headwater/corpora.yml:12 suppresses nothing: no rule of this engine is",
+        "named `corpus.identifier.clsh`",
+    ] {
+        assert!(expired.out.contains(line), "{line}: {}", expired.out);
+    }
+}
+
+/// Clause 8 of the bar. `route` and `explain` run no search: over a
+/// repository whose corpora clash, and then over one whose other lock is
+/// broken, both answer the same bytes, and `check` over the same trees
+/// reports the clash and then the lock.
+#[test]
+fn route_and_explain_run_no_search_and_check_over_the_same_tree_does() {
+    let tree = Tree::new("route");
+    tree.three();
+    tree.write(
+        "services/a/doc/adr/0001-the-order-store.md",
+        "---\nid: AAA-ADR-0001\nstatus: accepted\ndate: 2026-01-15\nsummary: The order store is PostgreSQL\n---\n\n# The order store is PostgreSQL\n\n## Context\n\nThe order service needs a store that holds a transaction across two tables.\n\n## Decision\n\nThe order store is PostgreSQL.\n\n## Consequences\n\nThe team operates one more service.\n",
+    );
+    let root = tree.at.join("services/a");
+    let route = ["route", "why", "did", "we", "choose", "this", "--json"];
+    let explain = ["explain", "AAA-ADR-0001", "--json"];
+    let clashing_route = headwater(&root, &route);
+    let clashing_explain = headwater(&root, &explain);
+    assert_eq!(clashing_route.code, Some(0), "{clashing_route:?}");
+    assert_eq!(clashing_explain.code, Some(0), "{clashing_explain:?}");
+    assert!(
+        clashing_explain.out.contains("AAA-ADR-0001"),
+        "explain answers for the document: {clashing_explain:?}"
+    );
+    assert_eq!(tree.check("services/a").findings(CLASH).len(), 1);
+
+    tree.write("services/b/.headwater/taxonomy.lock", "not a lock\n");
+    tree.write(".headwater/corpora.yml", "skip: not a list\n");
+    let broken_route = headwater(&root, &route);
+    let broken_explain = headwater(&root, &explain);
+    assert_eq!(
+        (broken_route.code, &broken_route.out, &broken_route.err),
+        (
+            clashing_route.code,
+            &clashing_route.out,
+            &clashing_route.err
+        ),
+        "route answers as before"
+    );
+    assert_eq!(
+        (
+            broken_explain.code,
+            &broken_explain.out,
+            &broken_explain.err
+        ),
+        (
+            clashing_explain.code,
+            &clashing_explain.out,
+            &clashing_explain.err
+        ),
+        "explain answers as before"
+    );
+    let checked = tree.check("services/a");
+    assert_eq!(
+        checked.findings(UNREAD).len(),
+        2,
+        "check searches: {checked:?}"
+    );
+}
+
+/// Clause 8, counted. A load starts no search, a route query over that load
+/// starts none, and one check run starts exactly one.
+///
+/// The test above cannot see a load that searched and discarded the answer,
+/// because nothing it compares moves. This one loads in process and reads the
+/// count. Every other test of this file runs the binary, so no other test
+/// moves the count of this process.
+#[test]
+fn a_load_and_a_route_query_start_no_search_and_one_check_run_starts_one() {
+    let tree = Tree::new("count");
+    tree.corpus("services/a", "AAA", SPELLS_HW);
+    tree.corpus("services/b", "BBB", PLAIN_HW);
+    let root = tree.at.join("services/a");
+
+    let before = headwater_api::corpora::searches();
+    let session = headwater_api::Session::open(&root).expect("the corpus loads");
+    assert_eq!(
+        headwater_api::corpora::searches(),
+        before,
+        "the load starts no search"
+    );
+    let _ = session.surface().route_through(
+        "change the order store",
+        headwater_query::Budget::default(),
+        &|_| headwater_query::Entry::Absent,
+        &|_| None,
+    );
+    assert_eq!(
+        headwater_api::corpora::searches(),
+        before,
+        "a route query starts no search"
+    );
+    let ctx = headwater_check::Context::from_system_clock().expect("the clock reads");
+    let run = session.check(
+        &root,
+        &session.declared(),
+        &ctx,
+        &mut headwater_check::Cache::disabled(),
+    );
+    assert_eq!(
+        headwater_api::corpora::searches(),
+        before + 1,
+        "one check run starts one search"
+    );
+    assert_eq!(
+        run.findings
+            .iter()
+            .filter(|finding| finding.rule == CLASH)
+            .count(),
+        1,
+        "and the search is what the clash is read from"
+    );
+}
+
+/// Clause 9 of the bar. The lock of each other corpus, the repository file
+/// and the set of found paths join the read set with a digest. A gate over
+/// the same tree gives no reason that names one of them, which a live entry
+/// never allows: that input has no digest and stops every gate. The gate
+/// names the lock when it moves, and the set when a corpus appears and when
+/// the repository file appears.
+///
+/// The gate of an empty corpus never exits 0, because eleven rules are
+/// barriers that no gate carries. So each step reads the reasons, not the
+/// exit status.
+#[test]
+fn a_gate_carries_a_verdict_until_another_lock_moves_or_a_corpus_appears() {
+    let tree = Tree::new("gate");
+    tree.corpus("services/a", "AAA", SPELLS_HW);
+    tree.corpus("services/c", "CCC", BETA);
+    let root = tree.at.join("services/a");
+    let read_set = tree.base.join("clean.readset");
+    let read_set = read_set.to_str().expect("the read set path is UTF-8");
+    let ran = headwater(
+        &root,
+        &["check", "--no-cache", "--now", NOW, "--read-set", read_set],
+    );
+    assert!(ran.moved().is_empty(), "{ran:?}");
+    let recorded = std::fs::read_to_string(read_set).expect("the read set reads");
+    let sibling = "repository:services/c/.headwater/taxonomy.lock";
+    for input in [sibling, "repository.corpora"] {
+        assert!(
+            recorded
+                .lines()
+                .any(|line| line.contains(input) && line.contains("sha256:")),
+            "the read set lists `{input}` with a digest: {recorded}"
+        );
+    }
+    let gate = || headwater(&root, &["gate", "--read-set", read_set, "--now", NOW]);
+
+    let still = gate();
+    assert!(
+        !still.out.contains("repository"),
+        "over an unchanged tree no reason names the repository: {still:?}"
+    );
+    assert!(
+        !still.out.contains("carried no hash"),
+        "and no input of it lacks a digest: {still:?}"
+    );
+
+    // The other lock moves.
+    let lock = "services/c/.headwater/taxonomy.lock";
+    let kept = std::fs::read_to_string(tree.at.join(lock)).expect("the lock reads");
+    tree.write(lock, &format!("{kept}\n# moved\n"));
+    let moved = gate();
+    assert!(
+        moved.out.contains(sibling),
+        "the gate names the lock: {moved:?}"
+    );
+    assert!(!moved.out.contains("repository.corpora"), "{moved:?}");
+    tree.write(lock, &kept);
+    assert_eq!(
+        gate().out,
+        still.out,
+        "the lock is back, and so is the verdict"
+    );
+
+    // A corpus appears.
+    tree.corpus("services/b", "BBB", PLAIN_HW);
+    let appeared = gate();
+    assert!(
+        appeared.out.contains("repository.corpora"),
+        "the gate names the set: {appeared:?}"
+    );
+    std::fs::remove_dir_all(tree.at.join("services/b")).expect("the corpus leaves");
+    assert_eq!(
+        gate().out,
+        still.out,
+        "the corpus is gone, and so is the reason"
+    );
+
+    // The repository file appears.
+    tree.write(".headwater/corpora.yml", "skip: [services/c]\n");
+    let declared = gate();
+    assert!(declared.out.contains("repository.corpora"), "{declared:?}");
 }
