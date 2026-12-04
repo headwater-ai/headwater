@@ -173,6 +173,40 @@ mod tests {
         );
     }
 
+    /// `harvest.pin.schemes_unstated` names a pin that read and states no
+    /// schemes. A pin that did not read is the other rule's and is not
+    /// reported twice, a pin that states an empty list has stated its
+    /// schemes, and a live entry is no pin.
+    #[test]
+    fn a_pin_that_read_and_states_no_schemes_is_named_once_and_no_other_entry_is() {
+        let mut stated = harvest("repo-c", None);
+        stated.schemes = Some(Vec::new());
+        let mut live = harvest("b", None);
+        live.live = Some(crate::harvest_live::Live {
+            corpus: "services/b".to_string(),
+            export: "partner".to_string(),
+            resolver: "live-b".to_string(),
+            beside: None,
+            state: crate::harvest_live::State::Unread("it did not read".to_string()),
+        });
+        let found = unstated(&[
+            harvest("repo-a", None),
+            harvest("repo-b", Some("it did not read")),
+            stated,
+            live,
+        ]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, UNSTATED);
+        assert_eq!(found[0].severity, Severity::Error);
+        assert_eq!(found[0].path, CONSUMER);
+        assert!(
+            found[0].message.contains("`harvests.repo-a`")
+                && found[0].message.contains("states no identifier schemes"),
+            "{}",
+            found[0].message
+        );
+    }
+
     /// A live entry is no pin. Its reading is the three `harvest.live.*`
     /// rules', so this rule passes it over whatever the reading carries.
     #[test]

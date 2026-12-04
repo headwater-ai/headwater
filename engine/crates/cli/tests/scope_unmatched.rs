@@ -67,7 +67,10 @@ impl Root {
             &repository.join("docs/taxonomies"),
             &at.join("docs/taxonomies"),
         );
-        for name in ["taxonomy.yml", "overlay.yml"] {
+        // The skip list comes too, because the three `n8n` fixtures under
+        // `docs/taxonomies/` each declare a corpus with no lock, and a case
+        // that makes this root a repository would report each one (HW-DR-0127).
+        for name in ["taxonomy.yml", "overlay.yml", "corpora.yml"] {
             std::fs::copy(
                 repository.join(".headwater").join(name),
                 at.join(".headwater").join(name),

@@ -477,6 +477,28 @@ pub fn rehash(root: &Path, listed: &str) -> Option<String> {
         .map(|bytes| headwater_hash::digest(&bytes))
 }
 
+/// Whether a gate refuses `listed` as a path that leaves `root`, the test
+/// `check` runs at declaration (#1345). An input the repository search joined
+/// is read from the git top level, which is above the root for every corpus
+/// but the one at the top, so the test over the root is not asked about it:
+/// [`rehash`] asks the same test over the top level.
+pub fn escapes(root: &Path, listed: &str) -> bool {
+    !joined(listed) && !headwater_import::contained(root, listed)
+}
+
+/// The digest a gate compares for a listed path that is a file: of the file
+/// under `root`, or, where [`joined`] says the path is one of this search, the
+/// digest [`rehash`] takes. The set of corpora is no file, and its digest is
+/// over the paths git lists now. `None` is an input that is gone.
+pub fn digest(root: &Path, listed: &str) -> Option<String> {
+    if joined(listed) {
+        return rehash(root, listed);
+    }
+    std::fs::read(root.join(listed))
+        .ok()
+        .map(|bytes| headwater_hash::digest(&bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
