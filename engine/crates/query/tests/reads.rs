@@ -1711,4 +1711,34 @@ fn siblings_is_written_when_a_caller_looked_and_an_unread_sibling_is_an_element(
         "{report}"
     );
     assert!(!report.contains('\u{1b}'), "{}", report.escape_debug());
+
+    // Every value of a sibling comes from another corpus, so each one is
+    // written as visible text (#2069): the corpus path, the reason, the
+    // relation, and the path, identifier and summary of the far document.
+    let hostile = "x\u{1b}[31m";
+    let mut pointer = surface.pointer(&far);
+    pointer.path = hostile.to_string();
+    pointer.id = Some(hostile.to_string());
+    pointer.summary = Some(hostile.to_string());
+    explanation.siblings = Some(vec![
+        Sibling {
+            corpus: hostile.to_string(),
+            edges: SiblingEdges::Read(vec![SiblingEdge {
+                relation: hostile.to_string(),
+                pointer,
+            }]),
+        },
+        Sibling {
+            corpus: hostile.to_string(),
+            edges: SiblingEdges::Unread(hostile.to_string()),
+        },
+    ]);
+    let report = explanation.render(PLAIN);
+    assert!(!report.contains('\u{1b}'), "{}", report.escape_debug());
+    assert_eq!(
+        report.matches("x\\x1b[31m").count(),
+        7,
+        "{}",
+        report.escape_debug()
+    );
 }

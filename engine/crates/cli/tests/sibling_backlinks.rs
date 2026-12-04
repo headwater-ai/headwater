@@ -700,3 +700,66 @@ fn a_sibling_that_the_repository_skips_is_never_read() {
     let outside = tree.explain_json();
     assert_eq!(outside.len(&["siblings"]), Some(0), "{}", outside.text);
 }
+
+/// A pinned entry gives no backlink. An entry with `at` names a file and not
+/// a corpus, and nothing says that the file is an export of `services/b`. The
+/// tier here holds B's own export under a pin, and its record binds to
+/// `BBB-ADR-0001` through it. `explain` in B lists no sibling, and it does not
+/// load the tier: the tier's lock is then cut short, and no notice names it.
+#[test]
+fn a_tier_that_pins_an_export_of_b_gives_no_backlink() {
+    let tree = Tree::new("pinned");
+    tree.explained();
+    let export = tree.run(B, &["export", "--format", "json", "--profile", "partner"]);
+    assert_eq!(export.code, Some(0), "{export:?}");
+    tree.write("services/p/imports/b.json", &export.out);
+    let digest = headwater_hash::digest(export.out.as_bytes());
+    tree.corpus(
+        "services/p",
+        &tier_overlay("PPP"),
+        &format!(
+            "\nharvests:\n  b:\n    at: imports/b.json\n    digest: {digest}\n    channel: copied by hand for this case\n    resolver: live-b\n"
+        ),
+    );
+    tree.note("p", "PPP", &[LEDGER]);
+
+    // The edge binds in the tier, through the pin.
+    let bound = tree.run(
+        "services/p",
+        &["check", "--strict", "--no-cache", "--now", NOW],
+    );
+    assert!(
+        bound
+            .out
+            .contains("1 service_in_b `BBB-ADR-0001` via live-b")
+            && !bound.out.contains("relation.target.unresolved:"),
+        "the tier's edge binds through the pinned export: {bound:?}"
+    );
+    let tier = Document::parse(
+        &tree
+            .run("services/p", &["explain", "PPP-ADR-0001", "--json"])
+            .out,
+    );
+    assert_eq!(
+        tier.text(&["related", "0", "target"]).as_deref(),
+        Some(LEDGER),
+        "{}",
+        tier.text
+    );
+
+    let json = tree.explain_json();
+    assert_eq!(json.len(&["siblings"]), Some(0), "{}", json.text);
+
+    let lock = tree.read("services/p/.headwater/taxonomy.lock");
+    tree.write(
+        "services/p/.headwater/taxonomy.lock",
+        &lock[..lock.len() / 2],
+    );
+    let json = tree.explain_json();
+    assert_eq!(
+        json.len(&["siblings"]),
+        Some(0),
+        "the tier is not loaded, so nothing names it: {}",
+        json.text
+    );
+}
