@@ -192,6 +192,10 @@ pub struct Row {
     /// bytes are the input. A digest over a parse would need a canonical form
     /// of the parse, and two documents that differ only where the parser
     /// discards would then share a key.
+    ///
+    /// A census at [`Depth::FrontMatter`] reads a prefix of each Markdown
+    /// file, so every row it takes holds `None` here (#2225). A digest of the
+    /// prefix would be a cache key for a file that no run read.
     pub digest: Option<String>,
 }
 
@@ -1148,6 +1152,13 @@ mod tests {
         );
         let empty = "---\n---\nbody\n";
         assert_eq!(front_matter_read(empty.as_bytes()).0, b"---\n---\n");
+        let last = "---\nid: X\n---";
+        assert_eq!(
+            front_matter_read(last.as_bytes()).0,
+            last.as_bytes(),
+            "a closing fence with no line end closes the block"
+        );
+        assert_eq!(front_matter_read(b"").0, b"", "an empty file reads empty");
 
         let bare = format!("# No block\n{body}");
         let (read, taken) = front_matter_read(bare.as_bytes());
