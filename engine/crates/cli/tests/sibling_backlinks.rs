@@ -439,6 +439,10 @@ fn explain_in_b_names_the_document_of_a_that_points_at_it_and_says_so_when_a_doe
         "{text:?}"
     );
     assert!(!text.out.contains("checkout-path.md"), "{text:?}");
+    assert!(
+        text.err.is_empty(),
+        "the notice is part of the answer, not a warning: {text:?}"
+    );
     let json = tree.explain_json();
     assert_eq!(
         json.len(&["siblings"]),
@@ -480,6 +484,10 @@ fn explain_in_b_names_the_document_of_a_that_points_at_it_and_says_so_when_a_doe
              corpus did not load: "
         ),
         "{text:?}"
+    );
+    assert!(
+        text.err.is_empty(),
+        "the notice is part of the answer, not a warning: {text:?}"
     );
     let json = tree.explain_json();
     assert_eq!(
