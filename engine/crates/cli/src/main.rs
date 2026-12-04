@@ -1804,7 +1804,7 @@ fn conformance(root: &Path, level: Option<&str>, now: Option<Date>, json: bool) 
 
     // The projection plan, built the one way `generate` builds one. A second
     // builder here would be a second answer to the question that rule asks.
-    let projections = match headwater_generate::Projections::read(&loaded.bound.taxonomy) {
+    let projections = match loaded.projections() {
         Ok(projections) => projections,
         Err(errors) => return refused("the projections", &errors),
     };
@@ -5318,7 +5318,8 @@ fn import(root: &Path, name: Option<&str>, expect: Option<&str>, writing: bool) 
 fn generate(root: &Path, check_only: bool) -> ExitCode {
     let planned = || -> Result<headwater_generate::Plan, ExitCode> {
         let loaded = opened(root)?;
-        let projections = headwater_generate::Projections::read(&loaded.bound.taxonomy)
+        let projections = loaded
+            .projections()
             .map_err(|errors| refused("the projections", &errors))?;
         Ok(headwater_generate::plan(
             &loaded.surface(),
@@ -5379,7 +5380,7 @@ fn export(
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    let projections = match headwater_generate::Projections::read(&loaded.bound.taxonomy) {
+    let projections = match loaded.projections() {
         Ok(projections) => projections,
         Err(errors) => return refused("the projections", &errors),
     };
@@ -5752,7 +5753,7 @@ fn site(root: &Path, dir: &Path) -> ExitCode {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    let projections = match headwater_generate::Projections::read(&loaded.bound.taxonomy) {
+    let projections = match loaded.projections() {
         Ok(projections) => projections,
         Err(errors) => return refused("the projections", &errors),
     };

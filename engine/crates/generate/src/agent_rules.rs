@@ -70,9 +70,26 @@
 //! It is no output, it joins [`Plan::pruned`] once, so that a marked copy an
 //! earlier run wrote is stale under `--check` and removed by a write, and one
 //! [`Unwritten`] names every declaration by index.
+//!
+//! # A root in a subfolder
+//!
+//! A harness reads its rule directory at the top level of the repository and
+//! reads each pattern from there. HW-DR-0128 states what a root below that
+//! top level writes, and this module implements it. [`Projections::prefix`]
+//! is the root's `git rev-parse --show-prefix`, such as `ctx/`. An output
+//! under a directory of [`RULE_DIRECTORIES`] moves to the top level with the
+//! prefix after that directory, so `.github/instructions/{name}.instructions.md`
+//! writes `.github/instructions/ctx/api-design.instructions.md` there. Its
+//! path in the plan is relative to the root, as every output's is, so it opens
+//! with one `../` for each directory of the prefix. Each pattern and the
+//! source path in the body gain the prefix, and the link is counted from the
+//! file's directory at the top level. [`measure`] renders these bytes, so the
+//! budget reads what `generate` writes. An empty prefix places every output
+//! where it was, byte for byte, and so does an output under no rule directory.
 use crate::{
     label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Plan, Projections, Unwritten,
 };
+use headwater_census::harness::RULE_DIRECTORIES;
 use headwater_graph::declarations::Direction;
 use headwater_graph::Target;
 use headwater_query::Surface;
@@ -88,6 +105,61 @@ const GOVERNS: &str = "governs";
 /// repository root. An output under it is written in the Claude Code form
 /// (HW-DR-0124).
 pub(crate) const CLAUDE_RULES: &str = ".claude/rules/";
+
+/// Where the rule file of one source lands, for a root whose path below the
+/// top level of its work tree is a given prefix (HW-DR-0128).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Placed {
+    /// The path in the plan, relative to the root, as every output's is.
+    pub(crate) path: String,
+    /// The same file, relative to the top level of the work tree.
+    pub(crate) top: String,
+    /// What each pattern and the source path gain: the prefix where the file
+    /// moved to the top level, and nothing where it did not.
+    pub(crate) prefix: String,
+}
+
+/// The rule file `output` names for the file stem `stem`, under a root whose
+/// `git rev-parse --show-prefix` is `prefix`.
+///
+/// An output under a rule directory, under a root below the top level, moves
+/// to the top level with the prefix after that directory. Every other output
+/// stays where its declaration puts it, relative to the root, and so does
+/// every output of a root at the top level or outside a work tree.
+pub(crate) fn placed(output: &str, stem: &str, prefix: &str) -> Placed {
+    let expanded = output.replace(NAME, stem);
+    let under = RULE_DIRECTORIES.iter().find_map(|directory| {
+        expanded
+            .strip_prefix(directory)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .map(|rest| (directory, rest))
+    });
+    match under {
+        Some((directory, rest)) if !prefix.is_empty() => {
+            let top = format!("{directory}/{prefix}{rest}");
+            Placed {
+                path: format!("{}{top}", above(prefix)),
+                top,
+                prefix: prefix.to_string(),
+            }
+        }
+        _ => Placed {
+            path: expanded.clone(),
+            top: expanded,
+            prefix: String::new(),
+        },
+    }
+}
+
+/// One `../` for each directory of `prefix`: the walk from the root up to the
+/// top level of its work tree. Empty for an empty prefix.
+pub(crate) fn above(prefix: &str) -> String {
+    prefix
+        .split('/')
+        .filter(|directory| !directory.is_empty())
+        .map(|_| "../")
+        .collect()
+}
 
 /// The front-matter form of one rule file, chosen by the directory of its
 /// output, because a harness reads a rule file by its directory (HW-DR-0124).
@@ -172,8 +244,15 @@ pub struct Measured {
 /// because that would keep a satellite and drop its nucleus. HW-DR-0115 says
 /// why the order is the one `route` and `explain` already give.
 ///
+/// `prefix` is the root's path below the top level of its work tree, which
+/// [`Projections::prefix`] carries, and [`placed`] says what it moves.
+///
 /// `Err` where the output names no `{name}`, which is no measurement at all.
-pub fn measure(surface: &Surface<'_>, declaration: &Declaration) -> Result<Measured, Unwritten> {
+pub fn measure(
+    surface: &Surface<'_>,
+    declaration: &Declaration,
+    prefix: &str,
+) -> Result<Measured, Unwritten> {
     if !declaration.output.contains(NAME) {
         return Err(Unwritten {
             at: declaration.output.clone(),
@@ -204,8 +283,15 @@ pub fn measure(surface: &Surface<'_>, declaration: &Declaration) -> Result<Measu
     for (document, patterns) in sources {
         let name = shelf_index::file_name(document.path);
         let stem = name.strip_suffix(".md").unwrap_or(&name);
-        let path = declaration.output.replace(NAME, stem);
-        by_path.entry(path).or_default().push((document, patterns));
+        let placed = placed(&declaration.output, stem, prefix);
+        let patterns: Vec<String> = patterns
+            .into_iter()
+            .map(|pattern| format!("{}{pattern}", placed.prefix))
+            .collect();
+        by_path
+            .entry(placed.path.clone())
+            .or_default()
+            .push((document, patterns, placed));
     }
 
     let form = Form::of(&declaration.output);
@@ -214,7 +300,7 @@ pub fn measure(surface: &Surface<'_>, declaration: &Declaration) -> Result<Measu
     let mut pointers = Vec::new();
     let mut rendered: BTreeMap<String, (String, String)> = BTreeMap::new();
     for (path, owners) in by_path {
-        if let [(document, patterns)] = owners.as_slice() {
+        if let [(document, patterns, placed)] = owners.as_slice() {
             if let Some(refused) = untranslated(form, patterns) {
                 untranslatable.push(Unwritten {
                     at: path,
@@ -232,14 +318,14 @@ pub fn measure(surface: &Surface<'_>, declaration: &Declaration) -> Result<Measu
             let pointer = surface.pointer(document);
             rendered.insert(
                 pointer.path.clone(),
-                (path.clone(), render(form, &path, &pointer, patterns)),
+                (path.clone(), render(form, placed, &pointer, patterns)),
             );
             pointers.push(pointer);
             continue;
         }
         let named: Vec<String> = owners
             .iter()
-            .map(|(document, _)| format!("`{}`", document.path))
+            .map(|(document, _, _)| format!("`{}`", document.path))
             .collect();
         collisions.push(Unwritten {
             at: path,
@@ -317,7 +403,7 @@ pub fn readings(
         .filter(|(_, declaration)| declaration.kind == Kind::AgentRules)
         .filter_map(|(index, declaration)| {
             let budget = declaration.budget?;
-            let measured = measure(surface, declaration).ok()?;
+            let measured = measure(surface, declaration, &projections.prefix).ok()?;
             let mut over: Vec<headwater_check::agent_budget::Over> = measured
                 .candidates
                 .iter()
@@ -364,7 +450,7 @@ impl Measurements {
             .iter()
             .enumerate()
             .filter(|(_, declaration)| declaration.kind == Kind::AgentRules)
-            .map(|(index, declaration)| (index, measure(surface, declaration)))
+            .map(|(index, declaration)| (index, measure(surface, declaration, &projections.prefix)))
             .collect();
         let mut by_path: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (index, result) in &measured {
@@ -555,9 +641,13 @@ fn paths(patterns: &[String]) -> String {
     out
 }
 
+/// The rule file at `placed`, whose `patterns` already carry its prefix. The
+/// link is counted from the file's directory at the top level to the source
+/// under the same prefix, and the body names the source by that path, so both
+/// read from where the harness reads (HW-DR-0128).
 fn render(
     form: Form,
-    path: &str,
+    placed: &Placed,
     pointer: &headwater_query::Pointer,
     patterns: &[String],
 ) -> String {
@@ -568,11 +658,11 @@ fn render(
     });
     out.push_str(&headwater_mark::marker_member(Kind::AgentRules.name()));
     out.push_str("\n---\n\n");
-    let link = shelf_index::relative(&shelf_index::parent_of(path), &pointer.path);
+    let source = format!("{}{}", placed.prefix, pointer.path);
+    let link = shelf_index::relative(&shelf_index::parent_of(&placed.top), &source);
     out.push_str(&format!(
-        "[{}]({link}) (`{}`) governs these files.",
+        "[{}]({link}) (`{source}`) governs these files.",
         label(pointer),
-        pointer.path
     ));
     if let Some(summary) = pointer.summary.as_deref() {
         out.push_str(&format!(" {summary}"));

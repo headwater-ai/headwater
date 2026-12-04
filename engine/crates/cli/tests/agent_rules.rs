@@ -1499,8 +1499,7 @@ fn a_root_in_a_subfolder_writes_each_rule_where_its_harness_reads_it_and_its_pat
 /// root's own subdirectory, and neither root reads the other's file as an
 /// orphan.
 #[test]
-fn two_roots_in_one_repository_write_distinct_rule_files_and_neither_reports_the_other_orphaned(
-) {
+fn two_roots_in_one_repository_write_distinct_rule_files_and_neither_reports_the_other_orphaned() {
     let root = Root::scratch("two-roots");
     let repo = root.path().join("repo");
     git_init(&repo);
