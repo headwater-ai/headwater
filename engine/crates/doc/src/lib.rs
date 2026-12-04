@@ -166,7 +166,10 @@ fn body_digest(body: &str) -> String {
 fn text_of(source: &str, shared: Option<&Arc<String>>, body_offset: usize) -> BodyDigest {
     match shared {
         Some(whole) => {
-            debug_assert!(std::ptr::eq(whole.as_str(), source), "the shared source is the parsed one");
+            debug_assert!(
+                std::ptr::eq(whole.as_str(), source),
+                "the shared source is the parsed one"
+            );
             BodyDigest::over(Arc::clone(whole), body_offset..source.len())
         }
         None => {
@@ -469,7 +472,10 @@ mod tests {
         let prose = parse_prose_shared(&Arc::new(bare.to_string())).expect("parses");
         assert!(!prose.body_digest_computed());
         assert_eq!(prose.body_digest(), body_digest(bare));
-        assert_eq!(parse_prose(bare).expect("parses").body_digest(), body_digest(bare));
+        assert_eq!(
+            parse_prose(bare).expect("parses").body_digest(),
+            body_digest(bare)
+        );
     }
 
     /// The body digest moves with the text of the body and with nothing else:
@@ -487,7 +493,8 @@ mod tests {
         assert_ne!(base, edited, "a body edit left the body digest");
         let prose = parse_prose("# X\n\nA sentence.\n").expect("parses");
         assert_eq!(
-            prose.body_digest(), base,
+            prose.body_digest(),
+            base,
             "a file with no block hashes its whole source"
         );
     }

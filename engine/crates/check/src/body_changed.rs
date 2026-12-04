@@ -131,7 +131,10 @@ impl EdgeCheck for BodyChanged<'_> {
         else {
             return Outcome::Passed;
         };
-        if view.declarer_body_digest().is_none_or(|now| now == before.get()) {
+        if view
+            .declarer_body_digest()
+            .is_none_or(|now| now == before.get())
+        {
             return Outcome::Passed;
         }
         if crate::suspect::re_verified(self.freshness, view) || view.edge_verified() {

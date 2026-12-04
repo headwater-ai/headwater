@@ -1498,7 +1498,8 @@ impl<'a> EdgeView<'a> {
     /// The digest is computed on this call and not when the view is made, so
     /// a run whose rules never ask computes none (#2226).
     pub fn declarer_body_digest(&self) -> Option<&'a str> {
-        self.declarer_body_digest.map(headwater_doc::BodyDigest::get)
+        self.declarer_body_digest
+            .map(headwater_doc::BodyDigest::get)
     }
 
     /// The injected date, and only for a check that declared `NEEDS_CLOCK`.

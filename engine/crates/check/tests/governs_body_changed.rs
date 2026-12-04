@@ -502,7 +502,11 @@ fn a_run_computes_the_body_digest_of_only_the_document_it_compares() {
         let root = scratch(label);
         let stamp = entry(&root, false, false);
         let prior = text_of(YESTERDAY, SUMMARY, &stamp, BODY);
-        write(&root, DOCUMENT, &text_of(YESTERDAY, SUMMARY, &stamp, EDITED));
+        write(
+            &root,
+            DOCUMENT,
+            &text_of(YESTERDAY, SUMMARY, &stamp, EDITED),
+        );
         write(
             &root,
             OTHER,
