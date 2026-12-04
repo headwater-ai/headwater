@@ -342,7 +342,9 @@ fn read(corpus: &Corpus, path: String, regime: &str) -> OutsideRow {
     let Ok(source) = String::from_utf8(bytes) else {
         return unread("the bytes are not UTF-8".to_string(), Some(digest));
     };
-    let document = match headwater_doc::parse_prose(&source) {
+    // Shared with the document, for the reason the census shares it (#2226).
+    let source = std::sync::Arc::new(source);
+    let document = match headwater_doc::parse_prose_shared(&source) {
         Ok(document) => document,
         Err(errors) => {
             let why = errors

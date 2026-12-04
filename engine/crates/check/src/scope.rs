@@ -1177,7 +1177,7 @@ pub struct EdgeView<'a> {
     /// is keyed on. See [`EdgeView::declarer_facets`].
     declarer: Option<&'a Mapping>,
     /// See [`EdgeView::declarer_body_digest`].
-    declarer_body_digest: Option<&'a str>,
+    declarer_body_digest: Option<&'a headwater_doc::BodyDigest>,
     /// The version of the declaring document that stood before the change.
     /// See [`EdgeView::declarer_prior`].
     declarer_prior: Option<Prior<'a>>,
@@ -1494,8 +1494,11 @@ impl<'a> EdgeView<'a> {
     /// of the body moved in the change, which is what
     /// [`crate::body_changed`] reads (#2020). Nothing where the census carries
     /// no parsed document for the path.
+    ///
+    /// The digest is computed on this call and not when the view is made, so
+    /// a run whose rules never ask computes none (#2226).
     pub fn declarer_body_digest(&self) -> Option<&'a str> {
-        self.declarer_body_digest
+        self.declarer_body_digest.map(headwater_doc::BodyDigest::get)
     }
 
     /// The injected date, and only for a check that declared `NEEDS_CLOCK`.
@@ -2051,7 +2054,7 @@ fn read_at<'a>(census: &'a Census, path: &str) -> (Option<&'a Mapping>, bool, Op
 /// The body digest of the parsed document at `path`, by the lookup
 /// [`read_at`] makes, and nothing where the census holds no parsed document
 /// there (#2020).
-fn body_digest_at<'a>(census: &'a Census, path: &str) -> Option<&'a str> {
+fn body_digest_at<'a>(census: &'a Census, path: &str) -> Option<&'a headwater_doc::BodyDigest> {
     let index = census
         .rows
         .binary_search_by(|row| row.path.as_str().cmp(path))
@@ -2059,7 +2062,7 @@ fn body_digest_at<'a>(census: &'a Census, path: &str) -> Option<&'a str> {
     census.rows[index]
         .document
         .as_ref()
-        .map(|document| document.body_digest.as_str())
+        .map(|document| document.lazy_body_digest())
 }
 
 /// Instantiate a document-scoped check over a census.

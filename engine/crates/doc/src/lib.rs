@@ -40,6 +40,9 @@ pub use error::{ParseError, Reason};
 pub use headwater_yaml::{Mapping, Position, Span, Spanned, Value};
 pub use sentences::Sentence;
 
+use std::ops::Range;
+use std::sync::{Arc, OnceLock};
+
 /// A parsed document.
 #[derive(Clone, Debug)]
 pub struct Document {
@@ -52,18 +55,131 @@ pub struct Document {
     /// span of its own.
     pub block: Span,
     pub body: Body,
+    /// See [`Document::body_digest`].
+    body_digest: BodyDigest,
+}
+
+impl Document {
     /// The digest of the body after `headwater_hash::normalized`, the front
     /// matter excluded. Two versions of a document whose bodies differ only in
     /// white space, or that differ only in front matter, carry one value, so a
     /// rule that asks whether the text a reader reads moved compares this and
     /// never the spans of [`Document::body`], which move with the block
     /// (#2020).
-    pub body_digest: String,
+    ///
+    /// It is computed on the first call and held after it (#2226). One rule
+    /// reads it, for a changed document that declares a stamped edge, so a
+    /// parse that took it for every document hashed every body of the corpus
+    /// a second time for nothing.
+    pub fn body_digest(&self) -> &str {
+        self.body_digest.get()
+    }
+
+    /// Whether [`Document::body_digest`] has been computed. A run that asks
+    /// for no digest leaves this `false`, and that is what the test of #2226
+    /// reads.
+    pub fn body_digest_computed(&self) -> bool {
+        self.body_digest.is_computed()
+    }
+
+    /// The body digest not yet computed, for a reader that hands it on to a
+    /// rule that may not ask for it.
+    pub fn lazy_body_digest(&self) -> &BodyDigest {
+        &self.body_digest
+    }
 }
 
-/// The digest [`Document::body_digest`] holds for a body.
+/// The digest of a body, computed when a reader first asks for it.
+///
+/// It holds the text the digest is over rather than a path, because the
+/// census reads each file once ([`Document`] is what it parsed), and a digest
+/// taken from a second read could be of a different file. Where the parse was
+/// handed a shared source, this holds that source and a range of it, so the
+/// text is not copied. The value is the one the eager form held:
+/// `headwater_hash::digest` over `headwater_hash::normalized` of the body.
+#[derive(Clone)]
+pub struct BodyDigest {
+    /// The text the digest is over, and nothing where the digest was known
+    /// when this value was made.
+    text: Option<(Arc<String>, Range<usize>)>,
+    value: OnceLock<String>,
+}
+
+impl BodyDigest {
+    /// A digest over `range` of `source`, not yet computed.
+    fn over(source: Arc<String>, range: Range<usize>) -> BodyDigest {
+        BodyDigest {
+            text: Some((source, range)),
+            value: OnceLock::new(),
+        }
+    }
+
+    /// A digest already known, for a reader that holds one and no document,
+    /// such as a test that states a prior version by its digest alone.
+    pub fn known(digest: impl Into<String>) -> BodyDigest {
+        BodyDigest {
+            text: None,
+            value: OnceLock::from(digest.into()),
+        }
+    }
+
+    /// The digest, computed on the first call.
+    pub fn get(&self) -> &str {
+        self.value.get_or_init(|| match &self.text {
+            Some((source, range)) => body_digest(&source[range.clone()]),
+            // Unreachable: a value made without text is made with its digest.
+            None => String::new(),
+        })
+    }
+
+    /// Whether [`BodyDigest::get`] has computed the digest, or it was known.
+    pub fn is_computed(&self) -> bool {
+        self.value.get().is_some()
+    }
+}
+
+/// Two digests are equal when their values are, so comparing two computes both.
+impl PartialEq for BodyDigest {
+    fn eq(&self, other: &BodyDigest) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl Eq for BodyDigest {}
+
+/// It prints no digest, because printing one would compute it, and a debug
+/// print that changed what a run had computed would be a second reader.
+impl std::fmt::Debug for BodyDigest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BodyDigest").finish_non_exhaustive()
+    }
+}
+
+/// The digest [`Document::body_digest`] returns for a body.
 fn body_digest(body: &str) -> String {
     headwater_hash::digest(&headwater_hash::normalized(body.as_bytes()))
+}
+
+/// The text a body digest will be taken over: a range of the shared source
+/// where the caller handed one, and a copy of the body where it handed a
+/// borrowed string.
+fn text_of(source: &str, shared: Option<&Arc<String>>, body_offset: usize) -> BodyDigest {
+    let eager = text_of_lazy(source, shared, body_offset);
+    eager.get();
+    eager
+}
+fn text_of_lazy(source: &str, shared: Option<&Arc<String>>, body_offset: usize) -> BodyDigest {
+    match shared {
+        Some(whole) => {
+            debug_assert!(std::ptr::eq(whole.as_str(), source), "the shared source is the parsed one");
+            BodyDigest::over(Arc::clone(whole), body_offset..source.len())
+        }
+        None => {
+            let body = source[body_offset..].to_string();
+            let len = body.len();
+            BodyDigest::over(Arc::new(body), 0..len)
+        }
+    }
 }
 
 /// The front-matter block that states what stands behind a document.
@@ -252,6 +368,18 @@ fn member<'a>(facets: &'a Mapping, name: &str) -> Option<&'a str> {
 /// result is `Ok`. A document that cannot be split reports one error, because
 /// there is nothing after that point to say anything about.
 pub fn parse(source: &str) -> Result<Document, Vec<ParseError>> {
+    parse_with(source, None)
+}
+
+/// [`parse`] over a source the caller shares with the document, so that the
+/// text [`Document::body_digest`] is taken over is that source and not a copy
+/// of its body. The census reads every file of the corpus, and a copy of each
+/// body would be a second copy of the corpus in memory (#2226).
+pub fn parse_shared(source: &Arc<String>) -> Result<Document, Vec<ParseError>> {
+    parse_with(source, Some(source))
+}
+
+fn parse_with(source: &str, shared: Option<&Arc<String>>) -> Result<Document, Vec<ParseError>> {
     let split = split::split(source).map_err(|error| vec![error])?;
 
     let loaded = headwater_yaml::load_with(
@@ -280,7 +408,7 @@ pub fn parse(source: &str) -> Result<Document, Vec<ParseError>> {
         facets,
         block: split.block,
         body: body::scan(source, split.body, split.body_offset),
-        body_digest: body_digest(split.body),
+        body_digest: text_of(source, shared, split.body_offset),
     })
 }
 
@@ -296,7 +424,19 @@ pub fn parse(source: &str) -> Result<Document, Vec<ParseError>> {
 /// using [`parse`], because under the corpus root a file with no block is an
 /// untyped document and that distinction is the one it exists to keep.
 pub fn parse_prose(source: &str) -> Result<Document, Vec<ParseError>> {
-    match parse(source) {
+    parse_prose_with(source, None)
+}
+
+/// [`parse_prose`] over a shared source, for the reason [`parse_shared`] has.
+pub fn parse_prose_shared(source: &Arc<String>) -> Result<Document, Vec<ParseError>> {
+    parse_prose_with(source, Some(source))
+}
+
+fn parse_prose_with(
+    source: &str,
+    shared: Option<&Arc<String>>,
+) -> Result<Document, Vec<ParseError>> {
+    match parse_with(source, shared) {
         Err(errors)
             if errors
                 .iter()
@@ -306,7 +446,7 @@ pub fn parse_prose(source: &str) -> Result<Document, Vec<ParseError>> {
                 facets: Mapping::default(),
                 block: Span::default(),
                 body: body::scan(source, source, 0),
-                body_digest: body_digest(source),
+                body_digest: text_of(source, shared, 0),
             })
         }
         parsed => parsed,
@@ -322,7 +462,7 @@ mod tests {
     /// (#2020).
     #[test]
     fn the_body_digest_moves_with_the_body_text_alone() {
-        let digest = |source: &str| parse(source).expect("parses").body_digest;
+        let digest = |source: &str| parse(source).expect("parses").body_digest().to_string();
         let base = digest("---\nid: X\nsummary: one\n---\n\n# X\n\nA sentence.\n");
         let front = digest("---\nid: X\nsummary: two\nextra: 3\n---\n\n# X\n\nA sentence.\n");
         let blank = digest("---\nid: X\nsummary: one\n---\n\n# X  \n\n\nA sentence.\t\r\n\n");
@@ -332,7 +472,7 @@ mod tests {
         assert_ne!(base, edited, "a body edit left the body digest");
         let prose = parse_prose("# X\n\nA sentence.\n").expect("parses");
         assert_eq!(
-            prose.body_digest, base,
+            prose.body_digest(), base,
             "a file with no block hashes its whole source"
         );
     }
