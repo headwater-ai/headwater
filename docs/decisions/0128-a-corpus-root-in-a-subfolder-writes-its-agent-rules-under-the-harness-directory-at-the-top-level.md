@@ -2,7 +2,7 @@
 id: HW-DR-0128
 status: current
 status_since: 2026-12-04
-summary: "A corpus root in a subfolder writes each agent rule at <rule dir>/<prefix> at the top level of the repository. Every pattern and the source path get the prefix. A root at the top level writes the same bytes"
+summary: "A corpus root in a subfolder writes each agent rule at the top level, under the harness directory, in a folder named for its path from the top. Every pattern and the source path get that path. A root at the top level writes the same bytes"
 last_verified: 2026-12-04
 title: "128 — A corpus root in a subfolder writes its agent rules under the harness directory at the top level"
 provenance:

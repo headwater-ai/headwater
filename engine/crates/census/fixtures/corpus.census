@@ -266,6 +266,8 @@ docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine
   typed: decision
 docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md
   typed: decision
+docs/decisions/0128-a-corpus-root-in-a-subfolder-writes-its-agent-rules-under-the-harness-directory-at-the-top-level.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
