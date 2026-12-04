@@ -440,10 +440,7 @@ pub fn parse_prose_shared(source: &Arc<String>) -> Result<Document, Vec<ParseErr
     parse_prose_with(source, Some(source))
 }
 
-fn parse_prose_with(
-    source: &str,
-    shared: Option<&Shared>,
-) -> Result<Document, Vec<ParseError>> {
+fn parse_prose_with(source: &str, shared: Option<&Shared>) -> Result<Document, Vec<ParseError>> {
     match parse_with(source, shared) {
         Err(errors)
             if errors
