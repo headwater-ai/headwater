@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy of headwater/decision-records.
+#
+# The vocabulary is the one Michael Nygard gave the architecture decision
+# record in 2011: a record is proposed, then accepted, and later deprecated or
+# superseded. The sections are his too: Context, Decision, Consequences. The
+# shelf is `doc/adr/`, the directory his article names. Nothing here is copied
+# from headwater/standard or from a bundle of its library.
+#
+# The package declares no identifier namespace. A namespace belongs to the
+# repository that takes the package, and that repository supplies it in its
+# overlay as `identifier_schemes.adr_id.namespace`.
+
+taxonomy: headwater/decision-records
+version: 1.0.0
+
+purposes:
+  rationale:
+    intent: record why an architecturally significant choice was made, and what it costs
+    answers: ["why did we choose this", "what did we give up", "is this decision still in force"]
+
+vocabularies:
+  adr_status:
+    - {value: proposed,   role: initial}
+    - {value: accepted,   role: live}
+    - {value: deprecated, role: terminal-retained}
+    - {value: superseded, role: terminal-retained}
+
+facets:
+  status:
+    role: state
+    values: $vocabularies.adr_status
+    required: true
+    volatility: mutable
+    guidance:
+      proposed: the team has not agreed to the decision yet, and nothing may be built on it
+      accepted: the team agreed to the decision, and it is in force
+      deprecated: the decision is no longer in force, and no later record replaced it
+      superseded: a later record replaced the decision, and the succession edge names that record
+  date:
+    role: state_entered
+    type: date
+    required: true
+    volatility: mutable
+  reviewed:
+    role: freshness
+    type: date
+    stale_after_days: 365
+    volatility: mutable
+  summary:
+    role: scent
+    type: string
+    required: true
+    volatility: mutable
+
+regimes:
+  lifecycle:
+    adr:
+      initial: proposed
+      transitions: {proposed: [accepted, deprecated], accepted: [deprecated, superseded]}
+      retain_terminal: true
+
+kinds:
+  decision_record:
+    purpose: rationale
+    write_when: the team made an architecturally significant choice, and a later reader would otherwise ask why
+    identifier: {scheme: adr_id}
+    lifecycle: adr
+    facets: {require: [status, date, summary]}
+    sections: {require: [Context, Decision, Consequences]}
+
+relations:
+  supersedes:
+    family: succession
+    from: [decision_record]
+    to:   [decision_record]
+    inverse: superseded_by
+    reciprocal: required
+    nuclearity: multinuclear
+    on_target: {set_state: superseded}
+    lifecycle_sensitive: true
+    created_by: scaffold
+
+shelves:
+  records: {path: doc/adr/**, homogeneous: true, kind: decision_record, layout: "{seq:04d}-{slug}.md", title: Architecture decision records}
+
+identifier_schemes:
+  adr_id: {pattern: "{namespace}-ADR-{seq:04d}", allocation: reconcile-first}
+
+core:
+  requires:
+    - facet_role: state
+    - facet_role: freshness
+    - facet_role: scent
+    - purpose: rationale
+    - relation_family: succession
+      lifecycle_sensitive: true
+
+projections:
+  - {kind: shelf_index, for: [records], output: "{shelf}/README.md"}

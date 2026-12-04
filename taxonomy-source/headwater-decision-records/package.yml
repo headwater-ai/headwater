@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The manifest of headwater/decision-records: a package for a repository that
+# keeps architecture decision records and nothing else.
+#
+# This is the second package this repository publishes, and it shares no
+# declaration with headwater/standard. It selects no bundle, flattens no
+# assembly and names no other package. So `contents` has two members, and the
+# missing `bundles`, `assemblies` and `migrations` keys are deliberate: every
+# declaration of this package is in `taxonomy.yml` beside this file.
+#
+# This repository does not consume the package. Nothing under
+# `.headwater/packages/` holds it, and `.headwater/taxonomy.lock` does not name
+# it. `engine/crates/cli/tests/second_package.rs` publishes it into a scratch
+# directory and runs every publisher verb over the result.
+#
+# The version is stated twice, here and as `version:` in `taxonomy.yml`, and a
+# publish refuses the package when the two differ.
+
+package: headwater/decision-records
+version: 1.0.0
+requires_engine: ">=0.8.5 <2"
+
+contents:
+  taxonomy: taxonomy.yml
+  conformance: conformance.yml
