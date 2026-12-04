@@ -1,0 +1,36 @@
+The measurement of #2226: a body digest computed on first read and not at parse.
+
+Reproduce it from the root of a checkout of the corpus commit below, with each
+engine built by
+  sh tools/hw-cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked
+at its commit and copied out of engine/target/dev-release/ before the next build:
+  HW_MEASURE_ENGINE=<base engine> sh tools/measure/mcp-check.sh 7
+  HW_MEASURE_ENGINE=<branch engine> sh tools/measure/mcp-check.sh 7
+Run them back to back on one host. Each figure is user plus system CPU time,
+the median of 7 samples, and each sample the mean of 3 runs.
+
+Host: 18 cores, load average 3.3 to 4.9 in the interleaved runs, 2026-12-04 05:53 to
+06:06 UTC. Corpus: the tree at a5191719c, 755 typed documents, 1,723 tracked
+Markdown files, 73,299,736 bytes of them. 62,522,197 of those bytes are under
+docs/probe-runs/ (as of 531300b10).
+
+Base engine: 531300b10 (origin/main). Branch engine: a5191719c.
+
+figure                      base r1  branch r1  base r2  branch r2
+mcp walk                     597 ms     410 ms   597 ms     427 ms
+mcp check                   1820 ms    1437 ms  1827 ms    1493 ms
+check --strict (warm)        757 ms     630 ms   760 ms     583 ms
+check --strict --no-cache   1230 ms    1057 ms  1237 ms    1067 ms
+explain --json               587 ms     417 ms   640 ms     417 ms
+peak memory, warm check   160440 KB  233688 KB 160300 KB  233616 KB
+
+The same unit, interleaved: base and branch alternated 15 times in one loop,
+each sample the user plus system CPU of 3 runs divided by 3.
+
+figure                 base median (IQR)   branch median (IQR)   drop
+check --strict (warm)  747 ms (740-753)    577 ms (567-580)      170 ms
+explain --json         583 ms (577-587)    413 ms (410-417)      170 ms
+
+170 ms over 73.3 MB of tracked Markdown is 2.3 ms per MB. The branch holds
+the text of each document for the digest a rule may ask for, so peak memory
+rises by about the bytes of the corpus: 73,248 KB, or 46% of the base.
