@@ -209,7 +209,7 @@ not_in_nav: |
 # `pymdown-extensions` is pinned in the CI step beside `mkdocs==1.6.1`, as
 # #431's Done-when requires of any new pip dependency.
 
-# One hook, and the reason it is a hook rather than a copied file.
+# Three hooks, and the reason the first is a hook rather than a copied file.
 #
 # HW-DR-0050 rules that `tools/site/site-tokens.css` is the one copy of this site's
 # visual register that a person edits. The hand-built half inlines it, because
