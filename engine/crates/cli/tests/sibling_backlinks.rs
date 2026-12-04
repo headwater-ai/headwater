@@ -1092,7 +1092,12 @@ fn the_edges_of_one_sibling_are_in_the_order_of_the_document_path() {
     tree.note("a", "AAA", &[LEDGER]);
     tree.write(
         "services/a/doc/adr/0002-the-payment-path.md",
-        &record("AAA-ADR-0002", "The payment path is served by the ledger", &[]).replacen(
+        &record(
+            "AAA-ADR-0002",
+            "The payment path is served by the ledger",
+            &[],
+        )
+        .replacen(
             "---\n\n#",
             &format!("relations:\n  served_by:\n    - {LEDGER}\n---\n\n#"),
             1,
@@ -1100,7 +1105,12 @@ fn the_edges_of_one_sibling_are_in_the_order_of_the_document_path() {
     );
 
     let json = tree.explain_json();
-    assert_eq!(json.len(&["siblings", "0", "inbound"]), Some(2), "{}", json.text);
+    assert_eq!(
+        json.len(&["siblings", "0", "inbound"]),
+        Some(2),
+        "{}",
+        json.text
+    );
     for (at, id, relation) in [
         ("0", "AAA-ADR-0001", "uses_service of"),
         ("1", "AAA-ADR-0002", "serves"),
