@@ -172,6 +172,7 @@ fn identity() -> Identity {
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),
         lock: "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+        lock_file: None,
     }
 }
 

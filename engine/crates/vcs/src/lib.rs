@@ -240,6 +240,57 @@ pub fn toplevel(root: &Path) -> Result<PathBuf, String> {
     show_toplevel(root)
 }
 
+/// The commit the corpus under `root` is at, or the sentence that says why
+/// no commit is the state of that corpus (#2221).
+///
+/// `headwater export` states the answer in the export, so it is a commit only
+/// where the export is of that commit: `root` is in a git work tree, git does
+/// not ignore `root`, and nothing under `root` differs from `HEAD`, an
+/// untracked file included. An ignored root is a tree git does not hold,
+/// such as a scratch copy under a build directory, and it never states the
+/// commit of the repository around it.
+///
+/// The two cases share one sentence, [`UNHELD`]. A scratch copy of a corpus
+/// sits under a build directory, which is inside this repository and ignored
+/// on one machine and outside every repository on another, and an export of
+/// it is recorded by byte.
+pub fn head(root: &Path) -> Result<String, String> {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .map_err(|error| format!("git did not run: {error}"))
+    };
+    let head = git(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
+    if !head.status.success() {
+        return Err(match show_toplevel(root) {
+            Ok(_) => "the repository of the corpus root has no commit".to_string(),
+            Err(_) => UNHELD.to_string(),
+        });
+    }
+    if git(&["check-ignore", "--quiet", "."])?.status.success() {
+        return Err(UNHELD.to_string());
+    }
+    let status = git(&[
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+        "--",
+        ".",
+    ])?;
+    if !status.status.success() || !status.stdout.is_empty() {
+        return Err(
+            "the work tree has a change under the corpus root that no commit holds".to_string(),
+        );
+    }
+    Ok(String::from_utf8_lossy(&head.stdout).trim().to_string())
+}
+
+/// Why [`head`] states no commit for a root that no repository holds.
+pub const UNHELD: &str = "the corpus root is in no git work tree, or git ignores it";
+
 fn show_toplevel(root: &Path) -> Result<PathBuf, String> {
     let output = Command::new("git")
         .arg("-C")

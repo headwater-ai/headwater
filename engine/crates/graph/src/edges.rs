@@ -994,6 +994,9 @@ pub fn bind(
     // identities, and identity is the one thing an anchor carries.
     let mut claimed: Vec<(&str, Vec<Binding>)> = Vec::new();
     let mut refusals: Vec<Unbound> = Vec::new();
+    // A string that a source can mint and does not hold is that source's, and
+    // no other anchor kind of the relation binds it (#2221).
+    let mut owned: Option<Unbound> = None;
     for anchor in &anchor_kinds {
         let Some(resolver) = resolvers.get(&anchor.resolver) else {
             refusals.push(Unbound::NoResolver {
@@ -1013,6 +1016,15 @@ pub fn bind(
                 // and the first dead member found stops the search: the rest
                 // add no information a repair of this one does not also need.
                 Binding::Unresolved(why) => {
+                    if owned.is_none() && resolver.spells(raw) {
+                        owned = Some(Unbound::AnchorUnresolved {
+                            anchor_kind: anchor.name.clone(),
+                            why: match raws.len() {
+                                1 => why.clone(),
+                                _ => format!("`{raw}` {why}"),
+                            },
+                        });
+                    }
                     dead = Some(Unbound::AnchorUnresolved {
                         anchor_kind: anchor.name.clone(),
                         why: match raws.len() {
@@ -1030,6 +1042,9 @@ pub fn bind(
         }
     }
 
+    if let Some(unbound) = owned {
+        return Target::Unbound(unbound);
+    }
     if claimed.len() > 1 {
         return Target::Unbound(Unbound::AmbiguousAnchor {
             anchor_kinds: claimed.iter().map(|(name, _)| name.to_string()).collect(),

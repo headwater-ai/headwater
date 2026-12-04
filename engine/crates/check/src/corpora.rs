@@ -337,6 +337,126 @@ pub fn read(found: Option<&Found>) -> Read {
     out
 }
 
+/// The clashes that have a pinned export on at least one side (#2221): each
+/// pin against this corpus's own schemes, against every other pin, and
+/// against every sibling a live `harvests` entry names.
+///
+/// `found` is what the search gave, and this comparison does not need it: a
+/// tier in a repository of its own has pins and no sibling. Where it is
+/// `None`, this corpus is named `.` and a pin by its path from the corpus
+/// root, and no live sibling is compared, because a live entry binds nothing
+/// outside a git work tree. Where it is there, each side is named by its path
+/// from the git top level, which is what an `allow:` entry of the repository
+/// file names in `between`.
+///
+/// A pin that did not read, and one that states no schemes, compares nothing
+/// here. `harvest.pin.unread` and `harvest.pin.schemes_unstated` report them.
+pub fn pinned(
+    found: Option<&Found>,
+    own: &[Scheme],
+    harvests: &[crate::harvest::Harvest],
+) -> (Vec<Finding>, Vec<Pair>) {
+    let here = found.map_or(".", |found| found.here.as_str());
+    let from_top = |at: &str| match here {
+        "." => normal(at),
+        here => format!("{here}/{}", normal(at)),
+    };
+    struct Party<'a> {
+        at: String,
+        named: String,
+        schemes: &'a [Scheme],
+        pin: bool,
+    }
+    let mut parties: Vec<Party<'_>> = vec![Party {
+        at: here.to_string(),
+        named: match found {
+            Some(_) => format!("the corpus `{here}`"),
+            None => "this corpus".to_string(),
+        },
+        schemes: own,
+        pin: false,
+    }];
+    for harvest in harvests {
+        match (&harvest.live, &harvest.schemes) {
+            (None, Some(schemes)) if harvest.unread.is_none() => parties.push(Party {
+                at: from_top(&harvest.at),
+                named: format!(
+                    "the pinned export `harvests.{}` at `{}`",
+                    harvest.name, harvest.at
+                ),
+                schemes,
+                pin: true,
+            }),
+            (Some(live), _) => {
+                let path = normal(&live.corpus);
+                let sibling = found.and_then(|found| {
+                    found
+                        .corpora
+                        .iter()
+                        .find(|corpus| corpus.path == path && corpus.path != found.here)
+                });
+                if let Some(Corpus {
+                    lock: Lock::Read { schemes, .. },
+                    ..
+                }) = sibling
+                {
+                    parties.push(Party {
+                        at: path,
+                        named: format!("the corpus `{}`", normal(&live.corpus)),
+                        schemes,
+                        pin: false,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut findings = Vec::new();
+    let mut pairs = Vec::new();
+    for (at, one) in parties.iter().enumerate() {
+        for other in &parties[at + 1..] {
+            // A pair with no pin in it is the search's to compare, and
+            // `read` has compared it.
+            if !(one.pin || other.pin) || one.at == other.at {
+                continue;
+            }
+            let theirs = templates(other.schemes);
+            for (scheme, template) in templates(one.schemes) {
+                for (other_scheme, other_template) in &theirs {
+                    if template.disjoint(other_template) {
+                        continue;
+                    }
+                    let (finding, pair) = clash(
+                        Side {
+                            at: &one.at,
+                            named: one.named.clone(),
+                            scheme,
+                        },
+                        Side {
+                            at: &other.at,
+                            named: other.named.clone(),
+                            scheme: other_scheme,
+                        },
+                    );
+                    findings.push(Finding {
+                        remediation: format!(
+                            "change the namespace or the pattern of one of the two schemes so \
+                             that no string fits both, and export a pinned source again after \
+                             its scheme changes. Where both keep the scheme for now, write an \
+                             `allow:` entry in `{FILE}` at the git top level with `rule: \
+                             {CLASH}`, `between: [{}, {}]`, `until` and `reason`",
+                            pair.between[0], pair.between[1]
+                        ),
+                        ..finding
+                    });
+                    pairs.push(pair);
+                }
+            }
+        }
+    }
+    (findings, pairs)
+}
+
 /// Every scheme whose pattern reads, with its template. A scheme whose
 /// pattern does not read admits nothing, and the check of its own corpus
 /// reports it.

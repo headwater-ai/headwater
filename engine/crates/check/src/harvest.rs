@@ -27,6 +27,12 @@ use headwater_resolve::package::CONSUMER;
 
 pub const RULE: &str = "harvest.pin.unread";
 
+/// A pinned export that read and that states no identifier schemes, so the
+/// clash check of [`crate::corpora`] did not cover it (#2221). An error and
+/// never a pass: a pin whose schemes nothing compared is a clash check that
+/// did not run.
+pub const UNSTATED: &str = "harvest.pin.schemes_unstated";
+
 /// The grain of [`RULE`]: a fact about a pin the consumer declares, read
 /// against the tree, so it creates no instance.
 pub const SCOPE: Scope = Scope::taxonomy();
@@ -52,6 +58,11 @@ pub struct Harvest {
     /// Why the export binds nothing, in the words its resolver refuses every
     /// string with, and `None` where it read.
     pub unread: Option<String>,
+    /// The identifier schemes the export states, for a pin that read, and
+    /// `None` where it states none: an export below version 1.4, and one that
+    /// leaves `identifier_schemes` out. `None` for a live entry too, whose
+    /// schemes come from the lock of the sibling.
+    pub schemes: Option<Vec<crate::corpora::Scheme>>,
     /// The live half, for an entry that reads a corpus in the same repository
     /// from the tree and pins no export (HW-DR-0127). `None` for a pinned
     /// export. A live entry is held to the rules of [`crate::harvest_live`]
@@ -95,6 +106,39 @@ pub fn findings(harvests: &[Harvest]) -> Vec<Finding> {
         .collect()
 }
 
+/// One error for each pin whose export read and states no identifier
+/// schemes, in declaration order. A pin that did not read is [`RULE`]'s, and
+/// it is not reported twice.
+pub fn unstated(harvests: &[Harvest]) -> Vec<Finding> {
+    harvests
+        .iter()
+        .filter(|harvest| {
+            harvest.live.is_none() && harvest.unread.is_none() && harvest.schemes.is_none()
+        })
+        .map(|harvest| Finding {
+            rule: UNSTATED,
+            severity: Severity::Error,
+            obligation: None,
+            path: CONSUMER.to_string(),
+            line: 0,
+            column: 0,
+            message: format!(
+                "`harvests.{}` pins an export at `{}` ({}) that states no identifier schemes, \
+                 so its schemes cannot be compared with those of this corpus or of any other \
+                 source, and the clash check does not cover it",
+                harvest.name,
+                harvest.at,
+                harvest.digest.as_deref().unwrap_or("no digest")
+            ),
+            remediation: "export the source again with an engine that writes export version \
+                          1.4 or later, which states `identifier_schemes`, commit that file at \
+                          the path, and pin its digest"
+                .to_string(),
+            patch: None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,6 +149,7 @@ mod tests {
             at: format!("harvest/{name}.json"),
             digest: None,
             unread: unread.map(str::to_string),
+            schemes: None,
             live: None,
         }
     }

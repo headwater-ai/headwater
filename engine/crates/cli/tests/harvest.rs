@@ -102,10 +102,18 @@ The checkout path calls one service in each repository.
 
 /// A native export, in the shape `headwater export` writes, that holds one
 /// document `SVC-1` of kind `service` with the facet value given.
+///
+/// It is at export version 1.4 and states one identifier scheme in the
+/// namespace of the facet value, which no scheme of the tier meets and no
+/// export with another value meets. A pin that states none is an error of
+/// its own since #2221, and `harvest_schemes.rs` holds that case and the
+/// older versions.
 fn export(tier: &str) -> String {
     format!(
-        "{{\"version\":\"0.4.0\",\"export_version\":\"0.4.0\",\
+        "{{\"version\":\"1.4\",\"export_version\":\"1.4\",\
          \"profile\":{{\"name\":\"full\",\"target\":\"native\",\"filtered\":false}},\
+         \"identifier_schemes\":[{{\"name\":\"service_id\",\"pattern\":\"{{namespace}}-SVC-{{seq:04d}}\",\
+         \"namespace\":\"{tier}\",\"spells\":\"{tier}-SVC-{{seq:04d}}\"}}],\
          \"graph\":{{\"documents\":[{{\"path\":\"docs/services/svc-1.md\",\"kind\":\"service\",\
          \"id\":\"SVC-1\",\"facets\":{{\"tier\":\"{tier}\"}}}}],\"anchors\":[],\"edges\":[]}}}}\n"
     )
@@ -121,6 +129,30 @@ struct Root {
 }
 
 impl Root {
+    /// The exception a tier needs to pin its own export, which two cases
+    /// here do. The export states the tier's own schemes, so each one meets
+    /// itself and the pair is a `corpus.identifier.clash` (#2221). The
+    /// exception is an entry of `.headwater/corpora.yml` at the git top
+    /// level, so the root becomes a work tree. The search of that work tree
+    /// then finds the worked examples the copied taxonomies hold, which
+    /// declare a corpus with no lock, and the file skips them as this
+    /// repository's own does.
+    fn allow_its_own_export(&self) {
+        let made = Command::new("git")
+            .arg("init")
+            .arg("--quiet")
+            .arg(&self.at)
+            .output()
+            .expect("git runs");
+        assert!(made.status.success(), "the work tree is made: {made:?}");
+        self.write(
+            ".headwater/corpora.yml",
+            &format!(
+                "skip:\n  - docs/taxonomies\nallow:\n  - rule: corpus.identifier.clash\n    between: [\".\", {EXPORT_A}]\n    until: 2099-12-31\n    reason: accepted_deviation\n    note: the tier pins its own export\n"
+            ),
+        );
+    }
+
     fn new(label: &str) -> Root {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-harvest-{}-{label}",
@@ -399,6 +431,7 @@ fn an_identifier_only_the_other_export_holds_is_unresolved() {
 #[test]
 fn an_export_this_binary_wrote_is_one_the_resolver_reads() {
     let root = Root::new("real");
+    root.allow_its_own_export();
     let exported = root.run(&["export", "--format", "json"]);
     assert_eq!(exported.code, Some(0), "{exported:?}");
     assert!(exported.out.contains("\"HW-SOL-checkout\""), "{exported:?}");
@@ -428,6 +461,7 @@ fn an_export_this_binary_wrote_is_one_the_resolver_reads() {
 #[test]
 fn the_digest_export_prints_is_a_pin_that_binds() {
     let root = Root::new("printed");
+    root.allow_its_own_export();
     let exported = root.run(&["export", "--format", "json"]);
     assert_eq!(exported.code, Some(0), "{exported:?}");
     assert!(
@@ -671,7 +705,7 @@ fn a_counted_export_older_than_the_identifier_list_leaves_a_miss_unresolved_and_
             "\"filtered\":true,\"tombstone\":\"counted\"},\
              \"tombstones\":[{\"rule\":\"full.exclude.status\",\"documents\":1}]",
         )
-        .replace("\"export_version\":\"0.4.0\"", "\"export_version\":\"1.2\"");
+        .replace("\"export_version\":\"1.4\"", "\"export_version\":\"1.2\"");
     assert!(older.contains("\"tombstones\""), "{older}");
     assert!(older.contains("\"export_version\":\"1.2\""), "{older}");
     root.write(EXPORT_A, &older);
@@ -718,7 +752,7 @@ fn counted_at(version: &str) -> String {
              \"tombstones\":[{\"rule\":\"full.exclude.status\",\"documents\":1}]",
         )
         .replace(
-            "\"export_version\":\"0.4.0\"",
+            "\"export_version\":\"1.4\"",
             &format!("\"export_version\":\"{version}\""),
         );
     assert!(text.contains("\"tombstones\""), "{text}");
@@ -775,7 +809,7 @@ fn a_counted_export_at_a_higher_major_is_an_unread_pin_and_binds_nothing() {
     // that is not filtered stops at a higher major too.
     pin_a(
         &root,
-        &export("gold").replace("\"export_version\":\"0.4.0\"", "\"export_version\":\"2.0\""),
+        &export("gold").replace("\"export_version\":\"1.4\"", "\"export_version\":\"2.0\""),
     );
     let ran = root.run(&["check", "--strict"]);
     let plain = self::unresolved(&ran);

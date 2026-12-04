@@ -179,6 +179,12 @@ const UNCOVERED: &[(&str, &str)] = &[
          unit tests in src/harvest_live.rs and the CLI cases in cli/tests/harvest_live.rs",
     ),
     (
+        harvest::UNSTATED,
+        "the runner reaches it from the pinned exports the caller read, outside any instance, \
+         so no cache entry holds its verdict; its cases are unit tests in src/harvest.rs and the \
+         CLI cases in cli/tests/harvest_schemes.rs",
+    ),
+    (
         corpora::CLASH,
         "the runner reaches it from the corpora the caller found in the repository, outside any \
          instance, so no cache entry holds its verdict; its cases are unit tests in \

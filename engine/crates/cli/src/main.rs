@@ -5394,6 +5394,7 @@ fn export(
             &projections,
             profile.as_deref(),
             generated_at.as_deref(),
+            &loaded.export_source(root),
         ) {
             Ok(plan) => plan,
             Err(message) => return fail(&message),
@@ -5477,7 +5478,13 @@ fn export(
         }
     };
 
-    match headwater_generate::export::emit(&surface, profile, emitter, generated_at.as_deref()) {
+    match headwater_generate::export::emit_from(
+        &surface,
+        profile,
+        emitter,
+        generated_at.as_deref(),
+        &loaded.export_source(root),
+    ) {
         Ok(emission) => {
             print!("{}", emission.bytes);
             eprint!("{}", emission.render());

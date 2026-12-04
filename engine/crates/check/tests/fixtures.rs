@@ -2079,6 +2079,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // read against this one (HW-DR-0127, #2219).
             Grain::Taxonomy,
             Grain::Taxonomy,
+            // `harvest.pin.schemes_unstated`, on the same terms: a pinned
+            // export the consumer declares, read for the schemes it states
+            // (#2221).
+            Grain::Taxonomy,
         ]
     );
     let bodies: Vec<&str> = run
