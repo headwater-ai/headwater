@@ -69,7 +69,16 @@ use headwater_yaml::json::Json;
 /// The `digest` member of a related edge, with `current`, `recorded` and
 /// `baseline` (#2016), is a member added to an element, as `reach` was, so it
 /// moved nothing.
-pub const VERSION: &str = "1.3";
+///
+/// `1.4` added `siblings` to the explain document: what each sibling corpus
+/// of the same repository points at the document with (#2220). It is a member
+/// added, and it moved the version all the same, because its absence is an
+/// answer of its own. `headwater explain` at `1.4` writes `siblings` on every
+/// document it explains, so an empty list says that no sibling points here. A
+/// `1.3` document never writes it, and a reader that took the missing member
+/// for "none" would tell an author that nothing depends on a document that a
+/// sibling does depend on. The route document did not change.
+pub const VERSION: &str = "1.4";
 
 /// One route as JSON.
 pub fn route(route: &Route) -> String {

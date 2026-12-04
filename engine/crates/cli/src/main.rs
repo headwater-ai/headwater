@@ -3825,7 +3825,7 @@ fn neighbors(root: &Path, task: &str, model: Option<PathBuf>, top: usize, json: 
 fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) -> ExitCode {
     // A code file that a document governs is answered with those documents,
     // never with a census derivation it does not have (#1968).
-    let explanation = match find_document(root, target, true) {
+    let mut explanation = match find_document(root, target, true) {
         Ok(Answer::Document(explanation)) => explanation,
         Ok(Answer::Governed(governed)) => {
             print!(
@@ -3847,6 +3847,15 @@ fn explain(root: &Path, target: &str, json: bool, paths_at_most: Option<usize>) 
         eprintln!("headwater: {}", err(&refusal));
         return ExitCode::FAILURE;
     }
+    // What each sibling corpus of the same repository points at this document
+    // with, for display only (#2220, HW-DR-0127). Asked for a document and
+    // never for a code file or a refusal, and written on every such answer,
+    // empty or not, so that a reader can tell "nobody points here" from an
+    // engine that never looked. No check reads it.
+    explanation.siblings = Some(headwater_api::backlinks::siblings(
+        root,
+        explanation.id.as_deref(),
+    ));
     // A target that names no document was refused in [`find_document`], on standard
     // error and with the same exit status either way. `--json` selects the
     // artifact and never the status: a refusal is not a document with a member

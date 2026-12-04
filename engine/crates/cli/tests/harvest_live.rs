@@ -934,18 +934,38 @@ fn route_and_explain_derive_no_export_and_check_over_the_same_tree_does() {
         (healthy_route.code, &healthy_route.out, &healthy_route.err),
         "route answers as it does over a healthy sibling"
     );
+    // `explain` also lists what each sibling points at the document with
+    // (#2220), and a sibling whose declaration does not read is named there
+    // as unread. That member is the last of the document and derives nothing,
+    // so every member before it is what a healthy sibling gives.
+    let before_siblings = |ran: &Ran| -> String {
+        let (before, _) = ran
+            .out
+            .split_once("\"siblings\"")
+            .unwrap_or_else(|| panic!("the document carries `siblings`: {ran:?}"));
+        before.to_string()
+    };
     assert_eq!(
         (
             broken_explain.code,
-            &broken_explain.out,
+            before_siblings(&broken_explain),
             &broken_explain.err
         ),
         (
             healthy_explain.code,
-            &healthy_explain.out,
+            before_siblings(&healthy_explain),
             &healthy_explain.err
         ),
         "explain answers as it does over a healthy sibling"
+    );
+    assert!(
+        healthy_explain.out.contains("\"siblings\": []"),
+        "{healthy_explain:?}"
+    );
+    assert!(
+        broken_explain.out.contains("\"unread\"") && !broken_explain.out.contains("export"),
+        "the sibling is named as unread, and nothing says an export was derived: \
+         {broken_explain:?}"
     );
 
     let checked = tree.check();

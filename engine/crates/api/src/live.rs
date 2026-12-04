@@ -291,7 +291,7 @@ fn spelled(path: &Path) -> String {
 
 /// A corpus root as a path from the git top level, and `.` for the top level
 /// itself.
-fn from_top(top: &Path, corpus: &Path) -> String {
+pub(crate) fn from_top(top: &Path, corpus: &Path) -> String {
     match corpus.strip_prefix(top) {
         Ok(under) if under.as_os_str().is_empty() => ".".to_string(),
         Ok(under) => spelled(under),
