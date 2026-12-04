@@ -389,6 +389,45 @@ fn untracked(root: &Path) -> Vec<String> {
     }
 }
 
+/// Every file under `top` that git lists and whose path ends in one of
+/// `names`, as paths from `top`: a file the index tracks, or one that is
+/// untracked and not ignored. `None` where git does not run or `top` is in
+/// no work tree.
+///
+/// One run of `git ls-files --cached --others --exclude-standard -z` with a
+/// `:(glob)**/<name>` pathspec for each name. The search for the corpora of a
+/// repository asks this for the lock and the declaration
+/// ([HW-DR-0127](../../../../docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)).
+/// Untracked files count because a corpus is compared on the day it is
+/// created, which is before `git add`. Ignored files do not, because an
+/// ignored directory can hold a whole copy of the repository. git does not
+/// descend into a nested repository or a submodule, and each of those is
+/// another repository. The index lists a file that the work tree has
+/// deleted, so the caller tests each path on disk.
+pub fn listed(top: &Path, names: &[&str]) -> Option<Vec<String>> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(top)
+        .args([
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+        ])
+        .args(names.iter().map(|name| format!(":(glob)**/{name}")))
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut paths = split_nul(&output.stdout);
+    paths.sort();
+    paths.dedup();
+    Some(paths)
+}
+
 /// Every path under `root` that git's ignore rules exclude, read with
 /// `git ls-files --others --ignored --exclude-standard --directory -z`: a
 /// whole directory collapses to one entry ending in `/` where everything

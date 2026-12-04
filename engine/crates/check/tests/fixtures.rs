@@ -2074,6 +2074,11 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             Grain::Taxonomy,
             Grain::Taxonomy,
             Grain::Taxonomy,
+            // `corpus.identifier.clash` and `corpus.search.unread`, on the
+            // same terms: every corpus the caller found in the repository,
+            // read against this one (HW-DR-0127, #2219).
+            Grain::Taxonomy,
+            Grain::Taxonomy,
         ]
     );
     let bodies: Vec<&str> = run

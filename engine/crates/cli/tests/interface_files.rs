@@ -396,3 +396,55 @@ fn every_verb_that_builds_a_graph_names_the_import_and_harvest_files() {
         owed.join("\n")
     );
 }
+
+/// Each verb that runs the check layer, with the function of
+/// `cli/src/main.rs` that makes it one.
+///
+/// A check run searches the repository for its corpora
+/// ([HW-DR-0127](../../../../docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)),
+/// so it reads `.headwater/corpora.yml` at the git top level and the lock of
+/// each other corpus. A verb that only loads the graph reads neither, so the
+/// table above is not the one to ask.
+const CHECKS: &[(&str, &str)] = &[
+    ("headwater-check.md", "checked"),
+    ("headwater-infer.md", "infer"),
+    ("headwater-taxonomy.md", "run_of"),
+    ("headwater-mcp.md", "McpWalk"),
+];
+
+/// The calls of `Session::check` in the binary. A new one is a verb that runs
+/// the check layer, and it owes [`CHECKS`] a row.
+const CHECK_CALLS: usize = 5;
+
+#[test]
+fn every_verb_that_runs_a_check_names_the_repository_file_and_the_other_locks() {
+    let repository = repository();
+    let main = std::fs::read_to_string(repository.join("engine/crates/cli/src/main.rs"))
+        .expect("the binary's source reads");
+    assert_eq!(
+        main.matches(".check(root, ").count(),
+        CHECK_CALLS,
+        "the binary calls `Session::check` from a different number of places. Add the page of \
+         each new verb to `CHECKS`, with the two rows, and correct `CHECK_CALLS`"
+    );
+    let mut owed = Vec::new();
+    for (page, _) in CHECKS.iter().chain(&[("headwater-gate.md", "gate")]) {
+        let text = std::fs::read_to_string(repository.join("docs/interfaces").join(page))
+            .unwrap_or_else(|e| panic!("{page} reads: {e}"));
+        let rows = files(&text);
+        for row in [
+            "`.headwater/corpora.yml`",
+            "`.headwater/taxonomy.lock` of each other corpus",
+        ] {
+            if !rows.iter().any(|known| known.contains(row)) {
+                owed.push(format!("docs/interfaces/{page} names no row for {row}"));
+            }
+        }
+    }
+    assert!(
+        owed.is_empty(),
+        "a verb that runs a check, or holds a read set against the tree, omits a file the \
+         repository search reads:\n{}",
+        owed.join("\n")
+    );
+}

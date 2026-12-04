@@ -200,9 +200,12 @@ fn open(top: &Path, here: &Path, entry: &Declared) -> (Vec<Template>, Option<Str
     let lock = match headwater_lock::at(&sibling) {
         Ok(lock) => lock,
         Err(error) => {
+            // On one line. The error of an empty lock ends in a line break,
+            // which the report would print inside the sentence.
             return unread(format!(
-                "the lock of the corpus `{}` did not read: {error}",
-                entry.corpus
+                "the lock of the corpus `{}` did not read: {}",
+                entry.corpus,
+                crate::corpora::one_line(&error.to_string())
             ));
         }
     };
@@ -260,29 +263,14 @@ fn undeclared(projections: &headwater_generate::Projections, entry: &Declared) -
 /// scheme whose pattern does not read is passed over: it admits nothing in
 /// the sibling either, and the sibling's own check reports it.
 fn schemes(taxonomy: &headwater_yaml::Mapping) -> Vec<Template> {
-    let Some(block) = taxonomy
-        .get("identifier_schemes")
-        .and_then(|node| node.value.as_map())
-    else {
-        return Vec::new();
-    };
-    block
+    crate::corpora::schemes(taxonomy)
         .iter()
-        .filter_map(|entry| {
-            let body = entry.value.value.as_map()?;
-            let text = |key: &str| {
-                body.get(key)
-                    .and_then(|node| node.value.as_scalar())
-                    .map(|scalar| scalar.text.clone())
-                    .unwrap_or_default()
-            };
-            Template::parse(&text("pattern"), &text("namespace")).ok()
-        })
+        .filter_map(|scheme| Template::parse(&scheme.pattern, &scheme.namespace).ok())
         .collect()
 }
 
 /// A path with `/` separators, as a declaration and a finding write one.
-fn spelled(path: &Path) -> String {
+pub(crate) fn spelled(path: &Path) -> String {
     path.components()
         .map(|component| component.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()

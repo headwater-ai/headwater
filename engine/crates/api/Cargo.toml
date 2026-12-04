@@ -19,6 +19,9 @@ headwater-census = { workspace = true }
 headwater-check = { workspace = true }
 headwater-generate = { workspace = true }
 headwater-graph = { workspace = true }
+# The digest of the lock of each other corpus of the repository, and of the
+# repository file, which a read set records (HW-DR-0127).
+headwater-hash = { workspace = true }
 # The committed snapshots and pinned exports a load reads beside the corpus,
 # each as one more resolver.
 headwater-import = { workspace = true }

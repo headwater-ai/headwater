@@ -1,0 +1,13 @@
+# The corpora of this repository that `headwater check` does not compare with
+# the one at the top level (HW-DR-0127). Each `skip:` entry is a path from the
+# git top level, and it excludes every corpus at that path or under it.
+#
+# The trees under `engine/crates/cli/fixtures/` are inputs of the engine's
+# tests, and each one is a corpus of its own. The three `n8n` trees are worked
+# examples of a taxonomy. Each holds a declaration and no lock, and nothing
+# resolves them.
+skip:
+  - engine/crates/cli/fixtures/
+  - docs/taxonomies/design-spec/fixtures/n8n/
+  - docs/taxonomies/diataxis-site/fixtures/n8n/
+  - docs/taxonomies/standards-spec/fixtures/n8n/
