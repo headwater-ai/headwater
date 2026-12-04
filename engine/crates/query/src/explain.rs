@@ -59,6 +59,42 @@ pub struct Explanation {
     /// it knows no kind and nothing required of it, and a caller refuses the
     /// row with this reason rather than rendering it as a document (#1366).
     pub unwalkable: Option<String>,
+    /// What each sibling corpus of the same repository points at this document
+    /// with, for display only (#2220, HW-DR-0127). `None` where nobody looked:
+    /// [`Surface::explain`] reads one corpus and cannot see another, so it
+    /// always answers `None`, and the caller that can find the siblings fills
+    /// the field. `Some` is an answer, and an empty list then says that every
+    /// sibling was read and none points here. No check reads this field.
+    pub siblings: Option<Vec<Sibling>>,
+}
+
+/// One sibling corpus, and what it points at the explained document with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sibling {
+    /// The root of the sibling, as a path from the git top level.
+    pub corpus: String,
+    pub edges: SiblingEdges,
+}
+
+/// The inbound edges of one sibling, or why they could not be read. Two
+/// variants and never an empty list for an unread sibling, so that "nobody
+/// points here" and "nobody could look" are different values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SiblingEdges {
+    Read(Vec<SiblingEdge>),
+    Unread(String),
+}
+
+/// One edge a document of a sibling corpus declares to the explained document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SiblingEdge {
+    /// The relation as the explained document stands to the far end, on the
+    /// rule of [`Neighbour::relation`] for an inbound edge (#1901), read from
+    /// the sibling's own declarations.
+    pub relation: String,
+    /// The document of the sibling. Its path is relative to the sibling's
+    /// root, and [`Sibling::corpus`] is what places it.
+    pub pointer: Pointer,
 }
 
 /// One relation a kind may declare, and what it may reach.
@@ -95,6 +131,7 @@ impl Surface<'_> {
                 permitted,
                 related: self.related(&document),
                 unwalkable: None,
+                siblings: None,
             });
         }
 
@@ -122,6 +159,7 @@ impl Surface<'_> {
                 Outcome::Unwalkable(_) => Some(row.outcome.detail()),
                 _ => None,
             },
+            siblings: None,
         })
     }
 
@@ -280,7 +318,56 @@ impl Explanation {
                 headwater_check::fill::WIDTH,
             ));
         }
+        // One block for each sibling corpus, after this corpus's own edges
+        // (#2220). Every value comes from another corpus's documents or from
+        // an error about one, so each goes through `visible` (#2069).
+        for sibling in self.siblings.iter().flatten() {
+            match &sibling.edges {
+                SiblingEdges::Read(edges) => {
+                    let _ = writeln!(
+                        out,
+                        "  {} {}",
+                        dim("sibling corpus", mode),
+                        visible(&sibling.corpus)
+                    );
+                    for edge in edges {
+                        out.push_str(&headwater_check::fill::filled(
+                            &format!("    {}\n", edge.render()),
+                            headwater_check::fill::WIDTH,
+                        ));
+                    }
+                }
+                SiblingEdges::Unread(reason) => {
+                    out.push_str(&headwater_check::fill::filled(
+                        &format!(
+                            "  {} {}: its inbound edges could not be read, because {}\n",
+                            dim("sibling corpus", mode),
+                            visible(&sibling.corpus),
+                            visible(reason)
+                        ),
+                        headwater_check::fill::WIDTH,
+                    ));
+                }
+            }
+        }
         out
+    }
+}
+
+impl SiblingEdge {
+    /// One edge of a sibling as one line, in the shape [`Neighbour::render`]
+    /// gives an inbound edge, with the identifier beside the path because the
+    /// path alone is relative to another root.
+    pub fn render(&self) -> String {
+        let mut line = format!("from {}", visible(&self.pointer.path));
+        if let Some(id) = &self.pointer.id {
+            line.push_str(&format!(" ({})", visible(id)));
+        }
+        line.push_str(&format!(" {}", visible(&self.relation)));
+        if let Some(summary) = &self.pointer.summary {
+            line.push_str(&format!(" — {}", visible(summary)));
+        }
+        line
     }
 }
 
@@ -459,6 +546,7 @@ mod tests {
             permitted: Vec::new(),
             related: Vec::new(),
             unwalkable: None,
+            siblings: None,
         }
     }
 

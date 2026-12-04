@@ -1597,3 +1597,118 @@ fn the_anchor_resolver_and_the_path_tools_agree_on_every_spelling_both_accept() 
     }
     std::fs::remove_dir_all(&scratch).expect("the scratch tree goes");
 }
+
+/// `siblings` is written when a caller looked and never when nobody did
+/// (#2220). `Surface::explain` reads one corpus, so it answers `None` and the
+/// document carries no member. A caller that found the siblings sets `Some`,
+/// and the member is then written, empty or not: an empty list says that
+/// nobody points here, and an unread sibling is an element with its reason and
+/// never a shorter list. The text report carries the same, with every value
+/// through `visible`.
+#[test]
+fn siblings_is_written_when_a_caller_looked_and_an_unread_sibling_is_an_element() {
+    use headwater_query::{Sibling, SiblingEdge, SiblingEdges};
+    let built = fixture_tree();
+    let surface = built.surface();
+    let mut explanation = surface
+        .explain("query/specs/ingest.md")
+        .expect("the fixture");
+    assert_eq!(explanation.siblings, None, "one corpus cannot see another");
+    let json = headwater_query::json::explain(&explanation);
+    assert!(!json.contains("\"siblings\""), "{json}");
+    assert!(!explanation.render(PLAIN).contains("sibling corpus"));
+
+    explanation.siblings = Some(Vec::new());
+    let json = headwater_query::json::explain(&explanation);
+    assert!(json.contains("\"siblings\": []"), "{json}");
+    assert!(!explanation.render(PLAIN).contains("sibling corpus"));
+
+    let far = surface
+        .find("query/specs/asserted-notes.md")
+        .expect("the fixture");
+    let mut pointer = surface.pointer(&far);
+    pointer.summary = Some("a cue\u{1b}[31m".to_string());
+    explanation.siblings = Some(vec![
+        Sibling {
+            corpus: "services/a".to_string(),
+            edges: SiblingEdges::Read(vec![SiblingEdge {
+                relation: "depends_on of".to_string(),
+                pointer,
+            }]),
+        },
+        Sibling {
+            corpus: "services/c".to_string(),
+            edges: SiblingEdges::Unread("its declaration does not parse".to_string()),
+        },
+    ]);
+    let json = headwater_query::json::explain(&explanation);
+    let value = headwater_yaml::load(&json)
+        .expect("the document parses")
+        .value;
+    let headwater_yaml::Value::Map(map) = &value else {
+        panic!("{json}")
+    };
+    let headwater_yaml::Value::Seq(siblings) = &map.get("siblings").expect("siblings").value else {
+        panic!("{json}")
+    };
+    assert_eq!(siblings.len(), 2, "{json}");
+    let member = |index: usize, key: &str| -> Option<&headwater_yaml::Value> {
+        match &siblings[index].value {
+            headwater_yaml::Value::Map(map) => map.get(key).map(|node| &node.value),
+            _ => panic!("{json}"),
+        }
+    };
+    let text = |value: Option<&headwater_yaml::Value>| -> Option<String> {
+        value
+            .and_then(|value| value.as_scalar())
+            .map(|scalar| scalar.text.clone())
+    };
+    assert_eq!(text(member(0, "corpus")).as_deref(), Some("services/a"));
+    assert!(member(0, "unread").is_none(), "{json}");
+    let Some(headwater_yaml::Value::Seq(inbound)) = member(0, "inbound") else {
+        panic!("{json}")
+    };
+    assert_eq!(inbound.len(), 1, "{json}");
+    let headwater_yaml::Value::Map(edge) = &inbound[0].value else {
+        panic!("{json}")
+    };
+    assert_eq!(
+        edge.get("relation")
+            .and_then(|node| node.value.as_scalar())
+            .map(|scalar| scalar.text.as_str()),
+        Some("depends_on of"),
+        "{json}"
+    );
+    let headwater_yaml::Value::Map(pointer) = &edge.get("pointer").expect("a pointer").value else {
+        panic!("{json}")
+    };
+    assert_eq!(
+        pointer
+            .get("path")
+            .and_then(|node| node.value.as_scalar())
+            .map(|scalar| scalar.text.as_str()),
+        Some("query/specs/asserted-notes.md"),
+        "{json}"
+    );
+    assert_eq!(text(member(1, "corpus")).as_deref(), Some("services/c"));
+    assert_eq!(
+        text(member(1, "unread")).as_deref(),
+        Some("its declaration does not parse")
+    );
+    assert!(member(1, "inbound").is_none(), "{json}");
+
+    let report = explanation.render(PLAIN);
+    assert!(report.contains("  sibling corpus services/a\n"), "{report}");
+    assert!(
+        report.contains("    from query/specs/asserted-notes.md"),
+        "{report}"
+    );
+    assert!(report.contains("depends_on of"), "{report}");
+    assert!(
+        report.contains(
+            "sibling corpus services/c: its inbound edges could not be read, because its"
+        ),
+        "{report}"
+    );
+    assert!(!report.contains('\u{1b}'), "{}", report.escape_debug());
+}
