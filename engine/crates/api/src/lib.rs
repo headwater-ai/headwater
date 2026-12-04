@@ -15,6 +15,8 @@
 //! them on each session it opens (#1959). `tests/verbs.rs` in `headwater-cli`
 //! holds that no file under `src/` names a print macro or an exit code.
 
+pub mod live;
+
 use headwater_census::census;
 use headwater_census::shelves::{DeclarationError, Taxonomy};
 use headwater_census::walk::Corpus;
@@ -416,17 +418,27 @@ impl Session {
         // One resolver per pinned corpus export (#1233), in the same shape as the
         // imports above. Each pin names its own resolver, so an anchor into one
         // repository is looked up in that repository's export and in no other.
-        let harvests =
-            headwater_import::harvest::declared(root).map_err(|why| LoadError::Harvests {
+        let entries =
+            headwater_import::harvest::entries(root).map_err(|why| LoadError::Harvests {
                 why,
                 engine_unmet: unmet.clone(),
             })?;
+        let harvests = entries.pins;
         // What each pin read, kept beside the resolvers so the check layer can
         // name a pin that did not read whether or not an anchor reaches it.
         let exports = headwater_import::harvest::over(root, &harvests);
-        let harvested = headwater_import::harvest::readings(root, &harvests, &exports);
+        let mut harvested = headwater_import::harvest::readings(root, &harvests, &exports);
         for export in exports {
             resolvers = resolvers.with(Box::new(export)).map_err(ambiguous)?;
+        }
+        // One resolver per live entry (HW-DR-0127, #2219), after the pins.
+        // Each binds from the lock of its sibling corpus alone, so this load
+        // reads no document of a sibling. The reading it leaves for the check
+        // layer carries the derivation of the named export, and only a run of
+        // the checks calls it. See [`live`].
+        for (sibling, reading) in live::over(root, &entries.live) {
+            resolvers = resolvers.with(Box::new(sibling)).map_err(ambiguous)?;
+            harvested.push(reading);
         }
 
         // `comment-scan`: registered only where a declared anchor kind names it and
@@ -799,7 +811,19 @@ impl<'w> McpWalk<'w> {
         // the orphans the plan names on the terms every verb does (#1137).
         let now = loaded.check_context(ctx.clone(), root);
         let mut beside = vec![".headwater".to_string()];
-        beside.extend(loaded.harvests.iter().map(|harvest| harvest.at.clone()));
+        // A pinned export is watched at its path. A live entry is watched at
+        // the root of its sibling, where that root is under this one: the
+        // stamp is taken over this root, so it cannot see a sibling beside it,
+        // and the `check` tool reads such a sibling again on every call.
+        beside.extend(
+            loaded
+                .harvests
+                .iter()
+                .filter_map(|harvest| match &harvest.live {
+                    None => Some(harvest.at.clone()),
+                    Some(live) => live.beside.clone(),
+                }),
+        );
         beside.extend(loaded.imported.iter().map(|import| import.at.clone()));
         McpWalk {
             loaded,

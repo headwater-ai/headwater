@@ -17,7 +17,7 @@
 
 taxonomy:
   package: headwater/standard
-  version: 5.6.1
+  version: 5.7.0
   bundles: [standards-spec]
   overlay: .headwater/overlay.yml
 

@@ -111,6 +111,42 @@ Use a staging directory, and not a parent directory that holds both roots. MkDoc
 
 All the roots of one corpus share one taxonomy. Two documentation sets that need different taxonomies are two corpora, each with its own lock. They meet only through `harvests`, as [distribution and federation](../spec/distribution-and-federation.md#the-tier-above-a-corpus-harvests-it) describes.
 
+Where the two corpora are in one repository, the corpus that reads the other one names it live. The entry names the root of the other corpus, as a path from the top level of the git work tree. It also names one export that the other corpus declares. It carries no `at` and no `digest`, so you commit no export file and you update no pin. In this example the corpus at `services/billing` reads the corpus at `services/ledger`:
+
+```yaml
+# services/billing/.headwater/taxonomy.yml
+harvests:
+  ledger:
+    corpus: services/ledger
+    export: partner
+    resolver: live-ledger
+```
+
+```yaml
+# services/billing/.headwater/overlay.yml, under `add:`
+  anchors.ledger_service: {resolver: live-ledger}
+
+  relations.uses_service:
+    family: association
+    from: [design_spec]
+    to:   [ledger_service]
+    cardinality: many
+    created_by: author
+```
+
+Do these steps:
+
+1. Make sure that the other corpus has a current lock. Run `headwater taxonomy resolve --root services/ledger` if it does not.
+2. Make sure that `services/ledger/.headwater/overlay.yml` declares a `graph_export` projection whose `profile` is the name you write under `export`.
+3. Add the `harvests` entry, the anchor kind and the relation to the corpus that reads, and run `headwater taxonomy resolve --root services/billing`.
+4. Write an identifier of the other corpus under the relation in a document, and run `headwater check --root services/billing --strict`.
+
+An identifier binds when an identifier scheme of the other corpus admits it. `headwater check` then reads the other corpus and reports each identifier that the export does not carry, as `harvest.live.outside_export`. The message says whether the export withholds the document or no document holds the identifier. A change to a document of the other corpus changes the next run of `headwater check`, and you edit no file of the corpus that reads.
+
+To read two corpora through one relation, declare one entry and one anchor kind for each, and list both anchor kinds under `to:`. Each identifier binds through the entry whose schemes admit it.
+
+Use the live form only for a corpus in the same repository. A corpus in another repository keeps the pinned form, with `at` and `digest`, because its files are not on the disk that the check reads. One entry cannot mix the two forms, and the run refuses an entry that does. Two corpora cannot read each other, and `harvest.live.cycle` reports each entry on such a ring.
+
 ## How to know it worked
 
 - `headwater check --strict` exits 0.

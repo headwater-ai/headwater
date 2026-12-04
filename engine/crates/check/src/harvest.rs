@@ -52,6 +52,12 @@ pub struct Harvest {
     /// Why the export binds nothing, in the words its resolver refuses every
     /// string with, and `None` where it read.
     pub unread: Option<String>,
+    /// The live half, for an entry that reads a corpus in the same repository
+    /// from the tree and pins no export (HW-DR-0127). `None` for a pinned
+    /// export. A live entry is held to the rules of [`crate::harvest_live`]
+    /// and never to [`RULE`], so [`findings`] passes over it, and its `at` is
+    /// the corpus root as declared, with no digest.
+    pub live: Option<crate::harvest_live::Live>,
 }
 
 impl Harvest {
@@ -66,6 +72,7 @@ impl Harvest {
 pub fn findings(harvests: &[Harvest]) -> Vec<Finding> {
     harvests
         .iter()
+        .filter(|harvest| harvest.live.is_none())
         .filter_map(|harvest| {
             let why = harvest.unread.as_ref()?;
             Some(Finding {
@@ -98,6 +105,7 @@ mod tests {
             at: format!("harvest/{name}.json"),
             digest: None,
             unread: unread.map(str::to_string),
+            live: None,
         }
     }
 
@@ -118,6 +126,21 @@ mod tests {
             "{}",
             found[0].message
         );
+    }
+
+    /// A live entry is no pin. Its reading is the three `harvest.live.*`
+    /// rules', so this rule passes it over whatever the reading carries.
+    #[test]
+    fn a_live_entry_is_not_a_pin_and_this_rule_does_not_report_it() {
+        let mut live = harvest("b", Some("it did not read"));
+        live.live = Some(crate::harvest_live::Live {
+            corpus: "services/b".to_string(),
+            export: "partner".to_string(),
+            resolver: "live-b".to_string(),
+            beside: None,
+            state: crate::harvest_live::State::Unread("it did not read".to_string()),
+        });
+        assert!(findings(&[live]).is_empty());
     }
 
     #[test]

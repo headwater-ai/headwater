@@ -250,6 +250,20 @@ pub enum Unbound {
     AnchorUnresolved { anchor_kind: String, why: String },
     /// Two anchor kinds claim one string, so the target has two identities.
     AmbiguousAnchor { anchor_kinds: Vec<String> },
+    /// The relation admits no document and more than one anchor kind, and
+    /// every one of them refused the string. `refusals` is what each said, in
+    /// declaration order.
+    ///
+    /// One relation can route into several sources by identifier
+    /// ([HW-DR-0127](../../../../docs/decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)),
+    /// and an identifier that no source admits is then a defect of the link
+    /// that every source has to be named for. Before this variant the first
+    /// refusal stood for all of them, so the report read as though one
+    /// source had been asked (#2219).
+    NoAnchorAdmits {
+        anchor_kinds: Vec<String>,
+        refusals: Vec<String>,
+    },
     /// The string is the path of a typed document with an identifier, under a
     /// relation that admits a document. Fix this link: a target is an
     /// identifier ([Q4](../../../../docs/decisions/0004-relation-storage.md)),
@@ -288,6 +302,15 @@ impl std::fmt::Display for Unbound {
                 f,
                 "{} both claim this string, so it has two identities",
                 anchor_kinds.join(" and ")
+            ),
+            Unbound::NoAnchorAdmits {
+                anchor_kinds,
+                refusals,
+            } => write!(
+                f,
+                "is admitted by none of the {} anchor kinds this relation names: {}",
+                anchor_kinds.len(),
+                refusals.join("; ")
             ),
             Unbound::DocumentByPath { id, path } => write!(
                 f,
@@ -1212,6 +1235,18 @@ pub fn bind(
         // in place of it.
         return Target::Unbound(Unbound::NoSuchTarget {
             also_tried: refusals.iter().map(|refusal| refusal.to_string()).collect(),
+        });
+    }
+    // Several anchor kinds, and each one refused: the report carries what
+    // every one said, because the string was routed to none of them and a
+    // reader who is told about one source would look only there (#2219).
+    if refusals.len() > 1 {
+        return Target::Unbound(Unbound::NoAnchorAdmits {
+            anchor_kinds: anchor_kinds
+                .iter()
+                .map(|anchor| anchor.name.clone())
+                .collect(),
+            refusals: refusals.iter().map(|refusal| refusal.to_string()).collect(),
         });
     }
     refusals
