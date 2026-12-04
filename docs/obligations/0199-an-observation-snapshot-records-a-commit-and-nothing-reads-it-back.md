@@ -14,7 +14,7 @@ waiting_on: ruling
 
 [#934](https://github.com/headwater-ai/headwater/issues/934) gave the register an observation dimension. `crate::observation::Observations` reads `.headwater/observations.yml`. A control naming a mechanism outside the engine discharges its obligation only where an entry there names that control. Each entry also names a commit. [The assurance model](../spec/assurance-model.md#every-obligation-has-exactly-one-disposition) and [HW-DR-0073](../decisions/0073-a-verification-is-a-kind-and-its-identity-is-minted-rather-than-found-in-the-code-that-cites-it.md) ruling 3 both write the shape as "a control naming the commit it ran against."
 
-`headwater check` runs no version control command. [`headwater-vcs`](https://github.com/headwater-ai/headwater/blob/main/engine/crates/vcs/src/lib.rs) states that boundary for the crate that owns it, and the check-evaluation path never links it. A comparison against this repository's own history, or against the commit that last changed a control's declaration, needs exactly that command.
+`headwater check` runs no version control command over a corpus that reads no other corpus live. The load of a live `harvests` entry asks git for the top level of the work tree, and for nothing else. [`headwater-vcs`](https://github.com/headwater-ai/headwater/blob/main/engine/crates/vcs/src/lib.rs) states that boundary for the crate that owns it, and the check-evaluation path never links it. A comparison against this repository's own history, or against the commit that last changed a control's declaration, needs exactly that command.
 
 ## Obligation
 

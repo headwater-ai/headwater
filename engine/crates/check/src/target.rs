@@ -101,8 +101,12 @@ impl EdgeCheck for Targets<'_> {
     /// 3: so does a symlink onto that document, or a path through a symlinked
     /// directory that reaches it (#1417).
     ///
+    /// 4: a target under a relation that admits several anchor kinds and no
+    /// document, which every one of them refused, reports what each said
+    /// where it reported the first alone (#2219).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;
@@ -172,6 +176,14 @@ fn remediation(unbound: &Unbound, name: &str, raw: &str) -> String {
             "narrow the anchor kinds that claim `{raw}`, because {} both admit it and the target has two identities",
             anchor_kinds.join(" and ")
         ),
+        Unbound::NoAnchorAdmits { anchor_kinds, .. } => format!(
+            "correct `{raw}` so that the resolver for one of {} admits it",
+            anchor_kinds
+                .iter()
+                .map(|kind| format!("`{kind}`"))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        ),
         Unbound::DocumentByPath { id, .. } => {
             format!("write `{id}` in place of `{raw}` under `{name}`")
         }
@@ -225,6 +237,16 @@ mod tests {
                     anchor_kinds: vec!["code_path".to_string(), "work_item".to_string()],
                 },
                 "code_path and work_item",
+            ),
+            (
+                Unbound::NoAnchorAdmits {
+                    anchor_kinds: vec!["service_in_b".to_string(), "service_in_c".to_string()],
+                    refusals: vec![
+                        "`service_in_b`: no".to_string(),
+                        "`service_in_c`: no".to_string(),
+                    ],
+                },
+                "one of `service_in_b` and `service_in_c` admits it",
             ),
             (
                 Unbound::DocumentByPath {

@@ -372,6 +372,15 @@ fn every_verb_that_builds_a_graph_names_the_import_and_harvest_files() {
         if !rows.iter().any(|row| row.contains("`harvests.<name>.at`")) {
             missing.push("`harvests.<name>.at`");
         }
+        // The live form of an entry (HW-DR-0127, #2219): every verb that
+        // loads reads the lock of the sibling corpus, and the declarations
+        // on the way round a cycle, so each page owes the row.
+        if !rows
+            .iter()
+            .any(|row| row.contains("`harvests.<name>.corpus`"))
+        {
+            missing.push("`harvests.<name>.corpus`");
+        }
         if !missing.is_empty() {
             owed.push(format!(
                 "docs/interfaces/{page} (`{verb}`) names no row for {}",
