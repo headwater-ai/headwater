@@ -844,7 +844,7 @@
     {
       "rule": "relation.target.unresolved",
       "scope": "edge",
-      "version": 3,
+      "version": 4,
       "obligations": [
         "OB-FIX-24"
       ]
@@ -1216,6 +1216,24 @@
     },
     {
       "rule": "relation.citation.undeclared",
+      "scope": "taxonomy",
+      "version": 1,
+      "obligations": []
+    },
+    {
+      "rule": "harvest.live.unread",
+      "scope": "taxonomy",
+      "version": 1,
+      "obligations": []
+    },
+    {
+      "rule": "harvest.live.cycle",
+      "scope": "taxonomy",
+      "version": 1,
+      "obligations": []
+    },
+    {
+      "rule": "harvest.live.outside_export",
       "scope": "taxonomy",
       "version": 1,
       "obligations": []

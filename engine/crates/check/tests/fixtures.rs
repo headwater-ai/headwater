@@ -2067,6 +2067,13 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // citations the graph build read in a citation scope, against
             // the edges (#2023).
             Grain::Taxonomy,
+            // `harvest.live.unread`, `harvest.live.cycle` and
+            // `harvest.live.outside_export`, on the same terms: a live
+            // `harvests` entry the consumer declares, read against the
+            // sibling corpus it names (HW-DR-0127, #2219).
+            Grain::Taxonomy,
+            Grain::Taxonomy,
+            Grain::Taxonomy,
         ]
     );
     let bodies: Vec<&str> = run

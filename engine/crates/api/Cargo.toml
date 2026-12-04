@@ -23,12 +23,17 @@ headwater-graph = { workspace = true }
 # each as one more resolver.
 headwater-import = { workspace = true }
 headwater-lock = { workspace = true }
+# The identifier templates of a sibling corpus, which a live `harvests` entry
+# binds by (HW-DR-0127).
+headwater-meta = { workspace = true }
 headwater-probe = { workspace = true }
 headwater-query = { workspace = true }
 headwater-resolve = { workspace = true }
 # The projection plan names the command surface, because the verb index is
 # one of its outputs. A crate with no dependencies of its own.
 headwater-verbs = { workspace = true }
+# The git top level, which a live `harvests` entry names its sibling from.
+headwater-vcs = { workspace = true }
 headwater-yaml = { workspace = true }
 
 [lints]

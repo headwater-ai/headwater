@@ -52,7 +52,7 @@ Three statements pull against each other here:
 
 ## Consequences
 
-`Binding::Withheld` has its first producer, the resolver in `engine/crates/import/src/harvest.rs`. The edges module, the scope module and the target check already handle the binding. So a withheld anchor raises no finding, and the graph summary counts it in the withheld class.
+`Binding::Withheld` has its first producer, the resolver in `engine/crates/import/src/harvest.rs`. The edges module, the scope module and the target check already handle the binding. So a withheld anchor raises no finding, and the graph summary counts it in the withheld class. That holds for a pinned export. A `harvests` entry that reads a corpus live does not produce this binding, and its check reports such an anchor as an error ([HW-DR-0127](0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)).
 
 The test `a_withheld_identifier_binds_withheld_and_a_typo_stays_unresolved` in `engine/crates/cli/tests/harvest.rs` holds the `counted` ruling on an export that the binary wrote. The test `under_a_sealed_grain_a_withheld_identifier_and_a_typo_both_stay_unresolved` beside it holds the `sealed` ruling.
 

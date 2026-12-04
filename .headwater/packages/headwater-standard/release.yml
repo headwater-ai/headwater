@@ -24,12 +24,12 @@
 release:
   format: 1
   package: headwater/standard
-  version: 5.6.1
+  version: 5.7.0
   requires_engine: ">=0.8.6 <2"
-  digest: sha256:699b8d332f950277c0c52c29b65b80b0177cbc86ea53b972410b18fc0396475f
+  digest: sha256:82357c6e996a2d724c09413c348b565099795db03705e00bc2dc3af23db22ba7
   members:
     - path: assemblies/starter/assembly.yml
-      digest: sha256:f4a1f45309d14ee73a6e0d53f831fa805c524110ea251e8e89c19931af189dce
+      digest: sha256:1134b994f5a24550af1c5c947f514179c82d6b1464e9cca152760a7ae75cc310
     - path: bundles/README.md
       digest: sha256:603ddfdc5a5789f6205fe1c9b83eac8b1d8576b71eebbf97247d430fc9a5b5fc
     - path: bundles/brd-prd/bundle.yml
@@ -111,6 +111,6 @@ release:
     - path: migrations/4-to-5.yml
       digest: sha256:a222c3ccab454830a756ad3924ec28083c1cd041ccf35cfab827ffea6147426f
     - path: package.yml
-      digest: sha256:211ef572e45a5fccce69824a6886d9e6c128f4ecc44a16ffc05f912143ab4a5f
+      digest: sha256:1bbb68c4a077d3d8082bbbe1ebd181544e0039dd2b4072c230401a0a76d0c159
     - path: taxonomy.yml
-      digest: sha256:ff013623d7b065072f0875b8ac4b4d990f46eef697094232f22c5919a8e4d3b3
+      digest: sha256:6f8cf9cb29c6a00db2bcebedf6bf2c39c4ba871cca36b77e72d8f83f8ca4ad95

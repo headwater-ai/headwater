@@ -33,3 +33,5 @@ The corpus owes a ruling on whether a harvesting tier owes conformance rules of 
 `headwater conformance` evaluates one repository, so nothing today can even state a rule at the tier above it.
 
 The tier has one check rule since [#1311](https://github.com/headwater-ai/headwater/issues/1311). `harvest.pin.unread` reports each pinned export that binds nothing, as an error on `.headwater/taxonomy.yml`. That rule is a `headwater check` rule and not a conformance rule, and one rule is not a set of rules. So this record stays open.
+
+The tier has three more check rules since [#2219](https://github.com/headwater-ai/headwater/issues/2219), for an entry that reads a corpus in the same repository live. They are `harvest.live.unread`, `harvest.live.cycle` and `harvest.live.outside_export`, under the controls `CT-HARV-1`, `CT-HARV-2` and `CT-HARV-3` of `headwater/standard` 5.7.0. Each one is also a `headwater check` rule over one tier, and `headwater conformance` reads none of them as a level. So the ruling is still owed.
