@@ -1622,6 +1622,61 @@ fn a_subfolder_roots_rule_files_are_orphaned_when_its_declaration_is_removed() {
     }
 }
 
+/// A prefix of two directories walks up twice. The rule files land under
+/// `<rule dir>/a/b/` at the top level, the link walks back down through both,
+/// and the census reads both levels, so the orphans are found after the
+/// declaration goes.
+#[test]
+fn a_root_two_directories_down_writes_its_rules_under_both_and_finds_them_orphaned_after() {
+    let root = Root::scratch("subfolder-deep");
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    let consumer = repo.join("a/b");
+    assemble(&publish(&root), &consumer, BOTH_FORMS);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+
+    let copilot = repo.join(".github/instructions/a/b/api-design.instructions.md");
+    let text = read(&copilot);
+    assert_eq!(apply_to(&text), "a/b/src/api/**", "{text}");
+    let link = link_of(&text);
+    assert!(link.starts_with("../../../../a/b/"), "{link}\n{text}");
+    assert_eq!(
+        copilot
+            .parent()
+            .expect("the rule has a directory")
+            .join(&link)
+            .canonicalize()
+            .ok(),
+        consumer
+            .join("docs/standards/api-design.md")
+            .canonicalize()
+            .ok(),
+        "the link `{link}` resolves from the rule file to the source\n{text}"
+    );
+    let claude = repo.join(".claude/rules/a/b/api-design.md");
+    assert_eq!(
+        claude_paths(&read(&claude)),
+        vec!["a/b/src/api/**".to_string()]
+    );
+    assert!(!repo.join("a/.github").exists() && !repo.join("a/.claude").exists());
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+
+    redeclare(&consumer, "");
+    let orphaned = run(&consumer, &["generate", "--check"]);
+    assert_eq!(orphaned.code, Some(1), "{orphaned:?}");
+    for named in [
+        ".github/instructions/a/b/api-design.instructions.md",
+        ".claude/rules/a/b/api-design.md",
+    ] {
+        assert!(
+            orphaned.out.contains(named),
+            "`--check` names the orphan `{named}`\n{orphaned:?}"
+        );
+    }
+}
+
 /// A root in a subfolder whose corpus root is `.` reads a rule file an earlier
 /// engine wrote under it as a census row. No declaration writes that path any
 /// more, because the file moved to the top level, so `check` names it as a
