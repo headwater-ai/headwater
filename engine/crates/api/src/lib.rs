@@ -923,3 +923,27 @@ impl headwater_query::mcp::Walk for McpWalk<'_> {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A load at front-matter depth takes none of the readings that only the
+    /// checks read: the governed scope, the lock against its sources and the
+    /// agent budgets (#2225). Each of them reads or renders files a route
+    /// never asks about, so taking one would cost the route and change no
+    /// answer. A load at full depth of the same tree takes the scope, which
+    /// shows that the absence is the depth's and not the tree's.
+    #[test]
+    fn a_front_matter_load_takes_no_reading_that_only_the_checks_read() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let shallow = Session::open_front_matter(&root).expect("this repository loads");
+        assert!(shallow.session.scope_coverage.is_none());
+        assert!(shallow.session.lock_stale.is_none());
+        assert!(shallow.session.agent_budgets.is_empty());
+        assert!(shallow.census().rows.iter().all(|row| row.digest.is_none()));
+        let full = Session::open(&root).expect("this repository loads");
+        assert!(full.scope_coverage.is_some());
+        assert!(full.lock_stale.is_some());
+    }
+}
