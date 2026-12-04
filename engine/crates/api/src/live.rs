@@ -340,12 +340,26 @@ fn cycle(top: &Path, here: &Path, sibling: &Path) -> Option<Vec<String>> {
     Some(corpora)
 }
 
+/// How many times this process has started to derive an export.
+static DERIVATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of exports this process has started to derive, counted from 0.
+///
+/// A load derives none, and a check run derives one for each live entry that
+/// resolved. A test reads the count to hold that: a load that derived an
+/// export and discarded the answer would change no verdict and no output, so
+/// nothing else can see it.
+pub fn derivations() -> usize {
+    DERIVATIONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The second reading: load the sibling, derive the named export in process,
 /// and say what it carries and what the sibling holds.
 ///
 /// The load of the sibling builds the sibling's own live resolvers from locks
 /// and derives nothing, so this does not recurse.
 fn derive(root: &Path, corpus: &str, export: &str) -> Result<Derived, String> {
+    DERIVATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let session = crate::Session::open(root)
         .map_err(|error| format!("the corpus `{corpus}` did not load: {error}"))?;
     let projections = headwater_generate::Projections::read(&session.bound.taxonomy)

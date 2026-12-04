@@ -954,6 +954,66 @@ fn route_and_explain_derive_no_export_and_check_over_the_same_tree_does() {
     assert!(found[0].contains("`services/b`"), "{}", found[0]);
 }
 
+/// The parent's ruling 1, counted. A load derives no export, a route query
+/// over that load derives none, and one check run derives exactly one for the
+/// one live entry.
+///
+/// The test above cannot see a load that derives an export and discards the
+/// answer, because nothing it compares moves. This one loads in process and
+/// reads the count. Every other test of this file runs the binary, so no
+/// other test moves the count of this process.
+#[test]
+fn a_load_and_a_route_query_derive_no_export_and_one_check_run_derives_one() {
+    let tree = Tree::new("count");
+    tree.sibling("b", "BB", "");
+    tree.tier(&["b"], &["BB-SVC-ledger"]);
+    let root = tree.at.join(TIER);
+
+    let before = headwater_api::live::derivations();
+    let session = headwater_api::Session::open(&root).expect("the tier loads");
+    assert_eq!(
+        headwater_api::live::derivations(),
+        before,
+        "the load derives no export"
+    );
+
+    let route = session.surface().route_through(
+        "change the checkout path",
+        headwater_query::Budget::default(),
+        &|_| headwater_query::Entry::Absent,
+        &|_| None,
+    );
+    assert!(
+        headwater_query::json::route(&route).contains("HW-SOL-checkout"),
+        "the route names the document of the tier: {}",
+        headwater_query::json::route(&route)
+    );
+    assert_eq!(
+        headwater_api::live::derivations(),
+        before,
+        "a route query derives no export"
+    );
+
+    let ctx = headwater_check::Context::from_system_clock().expect("the clock reads");
+    let run = session.check(
+        &root,
+        &session.declared(),
+        &ctx,
+        &mut headwater_check::Cache::disabled(),
+    );
+    assert_eq!(
+        headwater_api::live::derivations(),
+        before + 1,
+        "one check run derives the one export"
+    );
+    assert!(
+        !run.findings
+            .iter()
+            .any(|finding| finding.rule.starts_with("harvest.live.")),
+        "the derived export carries the bound identifier"
+    );
+}
+
 /// Clause 10 of the bar. Each live entry joins the read set under a path that
 /// names the entry, the corpus and the export, with no digest. An input with
 /// no digest stops the gate, so a gate never carries a verdict across a tier
