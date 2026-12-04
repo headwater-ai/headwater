@@ -23,6 +23,10 @@
 # and builds the graph and runs no check. HW-OBL-0080 calls that part Phase A,
 # and its discharge condition reads this figure.
 #
+# To compare two engines, run the script once with `HW_MEASURE_ENGINE` set to
+# each, back to back on one host, over one checkout, with at least 7 runs
+# (#2226). The corpus lines it prints name what the two runs had in common.
+#
 # Each figure is user plus system CPU time, as `time -p` reports it for the
 # process, which the load on a shared host does not change much. One sample is
 # the mean of a batch of runs, 3 by default and `HW_MEASURE_BATCH` otherwise.
@@ -84,6 +88,16 @@ if ! grep -q '"id":2,"result"' "$scratch/call.out"; then
 fi
 "$engine" check --strict --root "$repo" > "$scratch/warm.out" 2> "$scratch/warm.err" || true
 documents=$(awk '$2 == "typed" && NF == 2 { print $1; exit }' "$scratch/warm.out")
+# What the figures are a function of: the commit of the corpus, and the number
+# and bytes of the Markdown files git tracks there, which is what the census
+# parses less what an exclusion removes (#2226). And the peak resident memory
+# of one warm `check --strict`, in kilobytes, where `/usr/bin/time` is GNU's.
+commit=$(git -C "$repo" rev-parse --short HEAD 2> /dev/null || echo unknown)
+git -C "$repo" ls-files -z -- '*.md' > "$scratch/markdown" 2> /dev/null || : > "$scratch/markdown"
+markdown_files=$(tr -cd '\0' < "$scratch/markdown" | wc -c | tr -d ' ')
+markdown_bytes=$(cd "$repo" && xargs -0 cat -- < "$scratch/markdown" 2> /dev/null | wc -c | tr -d ' ')
+peak_kb=$(/usr/bin/time -f '%M' "$engine" check --strict --root "$repo" 2>&1 > /dev/null | tail -n 1)
+case $peak_kb in '' | *[!0-9]*) peak_kb=unmeasured ;; esac
 
 walk_ms=$(median "$scratch/walk.in" "$engine" mcp --root "$repo")
 call_ms=$(median "$scratch/call.in" "$engine" mcp --root "$repo")
@@ -93,6 +107,9 @@ phase_ms=$(median /dev/null "$engine" explain --json docs/spec/engine-architectu
 
 printf 'engine            %s\n' "$engine"
 printf 'corpus            %s (%s typed documents)\n' "$repo" "$documents"
+printf 'commit            %s\n' "$commit"
+printf 'markdown          %s files, %s bytes tracked\n' "$markdown_files" "$markdown_bytes"
+printf 'peak memory       %s KB (one warm check --strict)\n' "$peak_kb"
 printf 'runs              median of %s samples, each the mean of %s runs, user+system CPU\n' "$runs" "$batch"
 printf 'mcp walk          %s ms (initialize alone)\n' "$walk_ms"
 printf 'mcp check         %s ms (initialize and one check call)\n' "$call_ms"

@@ -248,13 +248,13 @@ The engine emits findings. Adapters translate them to the native vocabulary of a
 
 | Operation | Target | Measured |
 |---|---|---|
-| Full check with no cache, 1,000 documents: `check --strict --no-cache` | < 5 s | 587 ms at 501 typed documents, 2026-10-01. Nothing has measured 1,000 documents. |
-| Full check, warm cache: `check --strict` | < 1 s | 193 ms at 501 typed documents, 2026-10-01. |
-| Commit hook: the full warm `check --strict --change`, because no mode narrows a check to a change ([HW-OBL-0080](../obligations/0080-changed-only-is-the-content-addressed-cache-under-another-name.md)) | < 200 ms | 193 ms at 501 typed documents, 2026-10-01. |
+| Full check with no cache, 1,000 documents: `check --strict --no-cache` | < 5 s | 1,067 ms at 755 typed documents, 2026-12-04. Nothing has measured 1,000 documents. |
+| Full check, warm cache: `check --strict` | < 1 s | 583 ms at 755 typed documents, 2026-12-04. |
+| Commit hook: the full warm `check --strict --change`, because no mode narrows a check to a change ([HW-OBL-0080](../obligations/0080-changed-only-is-the-content-addressed-cache-under-another-name.md)) | < 200 ms | 583 ms at 755 typed documents, 2026-12-04: 383 ms over. |
 | Edit hook: `explain --json --paths-at-most 20` and the `headwater json` reads of its document | < 200 ms | 90 ms for a document that governs one glob over 50,000 files, 2026-09-30. |
 | Route query: `route` | < 100 ms | 60 ms at 444 checked documents, 2026-09-28. |
 
-Every value in this table is user and system CPU time, because load on a shared host moves CPU time less than wall time. Each value is a median over warm runs of the `dev-release` engine on an 18-core host. `sh tools/measure/mcp-check.sh` measured the three full-check rows, and `sh tools/measure/large-governs.sh` measured the edit hook. [AI integration](ai-integration.md#review-time-checks) states the route measurement. [HW-OBL-0080](../obligations/0080-changed-only-is-the-content-addressed-cache-under-another-name.md) records where the time of a warm check goes and what would change the position.
+Every value in this table is user and system CPU time, which host load moves less than wall time. Each value is a median over warm runs of the `dev-release` engine on an 18-core host. `sh tools/measure/mcp-check.sh` measured the three full-check rows, and `sh tools/measure/large-governs.sh` measured the edit hook. [AI integration](ai-integration.md#review-time-checks) states the route measurement. [HW-OBL-0080](../obligations/0080-changed-only-is-the-content-addressed-cache-under-another-name.md) records where the time of a warm check goes and what would change the position.
 
 Hooks and agent-facing queries must be fast enough to be invisible. A pre-commit check that costs two seconds is bypassed within a week. The developer who wrote the agent loop will skip a routing call that costs a second.
 
