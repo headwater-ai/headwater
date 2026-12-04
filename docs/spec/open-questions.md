@@ -498,7 +498,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 ## 128 — A corpus root in a subfolder writes its agent rules under the harness directory at the top level
 
-[HW-DR-0128](../decisions/0128-a-corpus-root-in-a-subfolder-writes-its-agent-rules-under-the-harness-directory-at-the-top-level.md) — A corpus root in a subfolder writes each agent rule at the top level, under the harness directory, in a folder named for its path from the top. Every pattern and the source path get that path. A root at the top level writes the same bytes (asserted, and no human has accepted it)
+[HW-DR-0128](../decisions/0128-a-corpus-root-in-a-subfolder-writes-its-agent-rules-under-the-harness-directory-at-the-top-level.md) — A corpus root in a subfolder writes each agent rule under the top-level harness directory, in a folder named for its path. Every pattern and the source path get that path. A root at the top level writes the same bytes (asserted, and no human has accepted it)
 
 ## 124 — A Claude Code rule file is the agent rules pointer under .claude/rules with a translated paths list
 
