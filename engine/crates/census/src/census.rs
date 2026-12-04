@@ -388,6 +388,9 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy) -> Read {
     let Ok(source) = String::from_utf8(bytes) else {
         return hashed(Outcome::Unreadable(Unreadable::NotText), digest);
     };
+    // Shared with the document rather than copied into it: the document holds
+    // these bytes for a body digest that a rule may ask for later (#2226).
+    let source = std::sync::Arc::new(source);
 
     // Step 5. Before the parse, because a marked file has no front matter to
     // parse and because who wrote a file outranks what its content would say.
@@ -408,7 +411,7 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy) -> Read {
     // The one distinction this module exists to keep: a file with no block is
     // an untyped document, and a file whose block will not load is a file the
     // engine could not read.
-    let parsed = match headwater_doc::parse(&source) {
+    let parsed = match headwater_doc::parse_shared(&source) {
         Ok(document) => Some(document),
         Err(errors) => match errors.iter().any(|e| e.reason == Reason::NoFrontMatter) {
             true => None,
