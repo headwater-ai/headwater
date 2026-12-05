@@ -354,7 +354,7 @@ fn a_verbatim_path_is_given_to_git_without_its_prefix() {
         plain(Path::new(r"\\?\UNC\s\share\a")),
         Path::new(r"\\s\share\a")
     );
-    assert_eq!(plain(Path::new("/tmp/a")), Path::new("/tmp/a"));
+    assert_eq!(plain(Path::new("/srv/a")), Path::new("/srv/a"));
 }
 
 fn git(at: &Path, arguments: &[&str]) {
