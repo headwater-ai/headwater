@@ -894,6 +894,10 @@ docs/obligations/0275-tests-that-fail-on-windows-are-ignored-by-class-and-each-c
   typed: obligation_record
 docs/obligations/0276-the-probe-transcripts-and-results-of-this-repository-are-outside-its-corpus-so-nothing-regrades-a-transcript-or-writes-a-new-result-here.md
   typed: obligation_record
+docs/obligations/0277-the-session-driven-builds-of-late-november-left-edges-verification-dates-and-record-text-for-a-person-to-settle.md
+  typed: obligation_record
+docs/obligations/0278-eight-rulings-and-engine-choices-of-late-november-are-stated-in-contract-prose-and-held-by-no-decision-record.md
+  typed: obligation_record
 docs/obligations/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/probe-results/README.md
@@ -1677,6 +1681,8 @@ docs/process/obligations/0258-the-cargo-pool-grows-with-nothing-pruning-it-betwe
 docs/process/obligations/0259-resume-reads-the-claim-file-of-an-issue-and-not-who-holds-its-footprint.md
   typed: process_obligation
 docs/process/obligations/0273-no-queue-run-yet-shows-two-pull-requests-that-add-documents-land-in-consecutive-batches.md
+  typed: process_obligation
+docs/process/obligations/0279-the-session-driven-builds-of-late-november-found-tooling-and-ci-gaps-that-no-run-directory-recorded.md
   typed: process_obligation
 docs/process/obligations/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
