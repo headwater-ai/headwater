@@ -54,7 +54,7 @@
 # the direct children of each, before it exits.
 # Most take seconds. On clean clones of one host on 2026-12-05, run one at a
 # time and three times each, `tools/probe/probe-record-fixtures.sh` took a
-# median 147 s (208 to 225 s before #2249) and `tools/probe/campaign-fixtures.sh`
+# median 140 s (204 to 229 s before #2249) and `tools/probe/campaign-fixtures.sh`
 # a median 140 s (276 to 279 s before #2249). Both need `bwrap`, and they
 # are here because PR #1894 printed `PRE-PR: ok` and failed in CI 9 cases
 # of the one suite they then were. The two oracle suites are here because #1902
