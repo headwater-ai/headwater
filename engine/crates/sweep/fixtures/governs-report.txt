@@ -1,0 +1,23 @@
+A coherence sweep over ., 3 of the 3 classified documents of this corpus.
+Every finding below was written by an agent. Provenance: agent. Nothing here is a verdict, and no exit status reads it.
+
+## Readings of documents against the code they govern
+
+seed: sha256:fixture
+depth: every_claim
+
+- docs/0002-the-report.md governs src/report.txt: agrees
+    document_revision: sha256:a7ba9c017c5cf03ae06c51c013d964bc334e6150cd523f7f3041a06a2d6f7c07
+    target_revision: sha256:9485ae103f23c684b6854b95b2bf14dd9258c990ded30d4fc6bd2676fcd285db
+    sentence: "The report prints one line for each finding." at docs/0002-the-report.md:15
+    code: "the report prints one line per finding" at src/report.txt:1
+- docs/0001-the-cache.md governs src/cache.txt: disagrees
+    document_revision: sha256:02152fe7d6c8d042bfeca782f43788cfe01ee1399cb81d9989c2618aa4e74d5a
+    target_revision: sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75
+    sentence: "The cache keeps one entry for each path." at docs/0001-the-cache.md:17
+
+1 of 3 readings did not reach you, and each one is a defect in the reading rather than a fact about the corpus:
+  reading 3 (line 19): it was read against the target at sha256:0, and the target is at sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75 on this tree
+
+2 of 3 readings confirmed: 1 agrees, 1 disagrees, 0 cannot_tell. 1 refused.
+The engine confirmed the edge, both revisions and the sentence of every confirmed reading, and it confirmed nothing about whether the verdict is right. Nothing here writes a `verified_revision`: a person reads the code and accepts a reading.

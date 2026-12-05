@@ -273,6 +273,18 @@ impl Revision {
         }))
     }
 
+    /// The directory, the entries under it and the region name of a tree
+    /// revision: what its value digests. `None` for a revision the resolver
+    /// already held, which has no bytes on this tree to read.
+    ///
+    /// `headwater sweep report` reads it to locate a reading's `code` excerpt
+    /// in the bytes that the edge's own target covers, and in no other file
+    /// (#2021).
+    pub fn entries(&self) -> Option<(&Path, &[String], Option<&str>)> {
+        let (base, matched) = self.0.tree.as_ref()?;
+        Some((base.as_path(), matched.as_slice(), self.0.region.as_deref()))
+    }
+
     /// The value, computed now if nothing has read it yet.
     pub fn get(&self) -> Option<&str> {
         self.value().as_deref()
