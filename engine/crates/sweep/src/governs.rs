@@ -114,8 +114,9 @@ impl Pairs {
             );
         }
 
-        // One pair per document and target. Where one document declares one
-        // target twice, the pair is suspect when either edge is.
+        // One pair per document and anchor identity. The graph already keeps
+        // the first edge of a repeated triple and reports the rest, so this
+        // map orders the pairs and takes nothing away.
         let mut pairs: BTreeMap<(String, String), Pair> = BTreeMap::new();
         for edge in &inputs.graph.edges {
             if !governance(edge, inputs.relations) {
@@ -140,7 +141,7 @@ impl Pairs {
                     .join(", "),
             };
             let suspect = edge.suspect_revisions().is_some();
-            let pair = pairs
+            pairs
                 .entry((edge.source.path.clone(), identity))
                 .or_insert_with(|| Pair {
                     document: edge.source.path.clone(),
@@ -151,10 +152,6 @@ impl Pairs {
                     verified: edge.verified_revision().map(str::to_string),
                     suspect,
                 });
-            if suspect && !pair.suspect {
-                pair.suspect = true;
-                pair.verified = edge.verified_revision().map(str::to_string);
-            }
         }
 
         let (suspect, mut rest): (Vec<_>, Vec<_>) =

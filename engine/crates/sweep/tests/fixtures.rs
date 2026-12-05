@@ -1006,20 +1006,27 @@ fn governs_root() -> PathBuf {
     fixtures_dir().join("governs")
 }
 
-fn governs_corpus() -> Corpus {
-    Corpus::new(governs_root(), "docs")
+fn pairs_over(sample: usize, seed: Option<&str>) -> headwater_sweep::governs::Pairs {
+    pairs_in("governs", "", sample, seed)
 }
 
-fn pairs_over(sample: usize, seed: Option<&str>) -> headwater_sweep::governs::Pairs {
+/// The pairs of one fixture corpus under `governs.taxonomy.yml`.
+fn pairs_in(
+    dir: &str,
+    under: &str,
+    sample: usize,
+    seed: Option<&str>,
+) -> headwater_sweep::governs::Pairs {
+    let corpus = Corpus::new(fixtures_dir().join(dir), "docs");
     let root = load_map(&fixtures_dir().join("governs.taxonomy.yml"));
     let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
-    let taken = census::take(&governs_corpus(), &taxonomy);
+    let taken = census::take(&corpus, &taxonomy);
     let declarations = Declarations::read(&root).expect("the declarations read");
     let graph = Graph::build(
         &taken,
         &declarations,
-        &Resolvers::over(&governs_corpus()),
-        &governs_corpus(),
+        &Resolvers::over(&corpus),
+        &corpus,
         &Config::default(),
     );
     headwater_sweep::governs::Pairs::over(
@@ -1030,7 +1037,7 @@ fn pairs_over(sample: usize, seed: Option<&str>) -> headwater_sweep::governs::Pa
             relations: &declarations,
             lock: LOCK,
         },
-        "",
+        under,
         sample,
         seed,
     )
@@ -1146,4 +1153,34 @@ fn the_governs_briefing_over_the_fixture_corpus_is_recorded() {
         &fixtures_dir().join("governs.txt"),
         &pairs_over(4, None).render(ColorMode::Plain),
     );
+}
+
+/// `governs-twice/` holds one document that declares one target twice, first
+/// with no stamp and then with a stale one. The graph keeps the first edge of a
+/// repeated triple and reports the second as a defect of the front matter, so
+/// the sweep lists one pair, as fresh as the edge the graph kept. It reads the
+/// graph's edge and never the front matter, which is what keeps it in step with
+/// `relation.target.suspect`.
+#[test]
+fn one_target_declared_twice_is_the_one_pair_the_graph_keeps() {
+    let pairs = pairs_in("governs-twice", "", 20, None);
+    let mut listed = targets(&pairs);
+    listed.sort();
+    assert_eq!(listed, vec!["src/other.txt", "src/twice.txt"]);
+    assert_eq!((pairs.suspect, pairs.eligible), (0, 2));
+    assert!(pairs.listed.iter().all(|pair| pair.verified.is_none()));
+}
+
+/// `--under` bounds the pairs and every count the briefing states.
+#[test]
+fn a_slice_under_one_document_lists_its_pairs_and_counts_only_them() {
+    let pairs = pairs_in("governs-twice", "docs/0002-other.md", 20, None);
+    assert_eq!(targets(&pairs), vec!["src/other.txt".to_string()]);
+    assert_eq!((pairs.suspect, pairs.eligible), (0, 1));
+    let text = pairs.render(ColorMode::Plain);
+    assert!(
+        text.contains("1 pairs listed of the 1 governs edges"),
+        "{text}"
+    );
+    assert!(text.contains("slice: docs/0002-other.md"), "{text}");
 }
