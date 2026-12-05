@@ -211,7 +211,7 @@ $excluded
         continue
     fi
     # shellcheck disable=SC2086
-    "$engine" probe plan --root "$root" --tier "$tier" --arm "$arm" --set "$set_name" $excludes \
+    plan_memo "$engine" probe plan --root "$root" --tier "$tier" --arm "$arm" --set "$set_name" $excludes \
         > "$work/plan.L$index" 2>&1
     declared=$(sed -n 's/.* x \([0-9]*\) repetitions = .*/\1/p' "$work/plan.L$index" | head -1)
     if [ -n "$declared" ] && [ "$reps" -gt "$declared" ]; then
@@ -223,7 +223,7 @@ $excluded
     fi
     if [ -n "$declared" ] && [ "$reps" -lt "$declared" ]; then
         # shellcheck disable=SC2086
-        "$engine" probe plan --root "$root" --tier "$tier" --arm "$arm" --set "$set_name" $excludes \
+        plan_memo "$engine" probe plan --root "$root" --tier "$tier" --arm "$arm" --set "$set_name" $excludes \
             --repetitions "$reps" > "$work/plan.L$index" 2>&1
     fi
     arms=$(sed -n 's/^arms: \[\(.*\)\]$/\1/p' "$work/plan.L$index" | head -1 | tr -d ' ')

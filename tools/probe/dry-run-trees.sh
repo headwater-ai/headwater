@@ -50,7 +50,7 @@ trees_open() {
             python3 "$root/tools/probe/declared.py" "$declaration" trees || exit 3
             for trees_input in "$engine" "$server" "$root/tools/probe/ablate.sh" "$root/tools/probe/seal.sh" \
                 "$root/tools/probe/campaign-dry-run.sh" "$root/tools/probe/additive-dry-run.sh" \
-                "$root/tools/probe/dry-run-trees.sh"; do
+                "$root/tools/probe/dry-run-trees.sh" "$root/tools/probe/plan-memo.sh"; do
                 sha256sum < "$trees_input" || exit 3
             done
         } | sha256sum | cut -c1-16

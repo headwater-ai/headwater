@@ -253,6 +253,9 @@ root=$(cd "$invoked_from/../.." && pwd)
 # binary shadowed a `release` one built after it. Now the newer one answers.
 . "$root/tools/repo/resolve-engine.sh"
 engine=$(hw_resolve_engine_bin "$root") || engine=
+# `plan_memo` runs `headwater probe plan` once for each set of inputs where
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
+. "$root/tools/probe/plan-memo.sh"
 # The corpus a spelling of an answer is resolved against (#1881): the checkout
 # the plan is taken over, unless `--corpus` names another.
 answer_corpus=${answer_corpus:-$root}
@@ -684,13 +687,13 @@ fi
 step_copy_plan_identity() {
     if [ -n "$set_name" ]; then
         # shellcheck disable=SC2086
-        "$engine" probe plan --root "$root" ${tier:+--tier "$tier"} \
+        plan_memo "$engine" probe plan --root "$root" ${tier:+--tier "$tier"} \
             ${arm:+--arm "$arm"} --set "$set_name" $excludes \
             ${repetitions:+--repetitions "$repetitions"} > "$1" 2>"$1.err"
         return
     fi
     # shellcheck disable=SC2086
-    "$engine" probe plan --root "$root" ${tier:+--tier "$tier"} \
+    plan_memo "$engine" probe plan --root "$root" ${tier:+--tier "$tier"} \
         ${category:+--category "$category"} $excludes \
         ${repetitions:+--repetitions "$repetitions"} > "$1" 2>"$1.err"
 }

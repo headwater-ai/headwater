@@ -65,6 +65,9 @@ case $0 in
     *) invoked_from=. ;;
 esac
 root=$(cd "$invoked_from/../.." && pwd -P)
+# `plan_memo` runs `headwater probe plan` once for each set of inputs where
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
+. "$root/tools/probe/plan-memo.sh"
 
 # The answer keys and the folds are the engine's parse of the declaration
 # (#1472, clause 8): `headwater probe plan --answer-keys <probe>` and
@@ -87,7 +90,7 @@ plan_print() {
         return 2
     }
     if [ -z "${HW_PROBE_YML:-}" ]; then
-        "$plan_engine" probe plan --root "$root" "$@"
+        plan_memo "$plan_engine" probe plan --root "$root" "$@"
         return
     fi
     plan_scratch=$(mktemp -d "${TMPDIR:-/tmp}/headwater-seal-plan.XXXXXX") || return 2

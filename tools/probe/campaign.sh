@@ -488,6 +488,9 @@ esac
 root=$(cd "$invoked_from/../.." && pwd -P)
 engine=$root/engine/target/dev-release/headwater
 [ -x "$engine" ] || engine=$root/engine/target/release/headwater
+# `plan_memo` runs `headwater probe plan` once for each set of inputs where
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
+. "$root/tools/probe/plan-memo.sh"
 
 if [ "$dry" = 1 ]; then
     HEADWATER_CAMPAIGN_RECORDED=${out:-} exec sh "$root/tools/probe/campaign-dry-run.sh" "$spec" "$repetitions" "$max_sessions"
@@ -1039,12 +1042,12 @@ plan_line() {
         p_set=$(python3 "$root/tools/probe/declared.py" "$root/.headwater/probe.yml" rounds \
             | awk -v r="$p_category" '$1 == r { print $2 }')
         # shellcheck disable=SC2086
-        "$engine" probe plan --root "$root" --tier "$p_tier" --arm "$p_arm" --set "${p_set:-$p_category}" \
+        plan_memo "$engine" probe plan --root "$root" --tier "$p_tier" --arm "$p_arm" --set "${p_set:-$p_category}" \
             $p_excludes ${p_repetitions:+--repetitions "$p_repetitions"} > "$p_file" 2>&1
         return
     fi
     # shellcheck disable=SC2086
-    "$engine" probe plan --root "$root" --tier "$p_tier" --category "$p_category" $p_excludes \
+    plan_memo "$engine" probe plan --root "$root" --tier "$p_tier" --category "$p_category" $p_excludes \
         ${p_repetitions:+--repetitions "$p_repetitions"} > "$p_file" 2>&1
 }
 

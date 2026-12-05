@@ -89,6 +89,9 @@ engine=${HW_CAMPAIGN_ENGINE:-$engine}
 # names another binary: for the fixtures alone, which need a server that
 # lists nothing. Every plan reads this checkout's engine.
 server=${HW_PROBE_ENGINE:-$engine}
+# `plan_memo` runs `headwater probe plan` once for each set of inputs where
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
+. "$root/tools/probe/plan-memo.sh"
 # `HW_PROBE_YML` names another declaration for the power, the kept leaks,
 # the arms' deltas and the leak strings, as it does for `ablate.sh` and
 # `seal.sh`, for the fixtures alone. The plans read this checkout's.
@@ -204,12 +207,12 @@ while IFS= read -r line; do
     # one plan when no count is given. A count at or below the declared one
     # is a lowering, and the line is planned again at it.
     # shellcheck disable=SC2086
-    "$engine" probe plan --root "$root" --tier "$tier" --category "$category" $excludes \
+    plan_memo "$engine" probe plan --root "$root" --tier "$tier" --category "$category" $excludes \
         > "$work/plan.L$index" 2>&1
     declared=$(sed -n 's/.* x \([0-9]*\) repetitions = .*/\1/p' "$work/plan.L$index" | head -1)
     if [ "$priced" = 0 ] && [ -n "$asked" ] && [ -n "$declared" ] && [ "$asked" -le "$declared" ]; then
         # shellcheck disable=SC2086
-        "$engine" probe plan --root "$root" --tier "$tier" --category "$category" $excludes \
+        plan_memo "$engine" probe plan --root "$root" --tier "$tier" --category "$category" $excludes \
             --repetitions "$asked" > "$work/plan.L$index" 2>&1
     fi
     if ! grep -q '^arms: \[' "$work/plan.L$index"; then
@@ -249,7 +252,7 @@ while IFS= read -r line; do
     if [ -n "$refusal" ]; then
         listing=$work/list.L$index
         # shellcheck disable=SC2086
-        "$engine" probe plan --root "$root" --tier "$tier" --category "$category" $excludes \
+        plan_memo "$engine" probe plan --root "$root" --tier "$tier" --category "$category" $excludes \
             --repetitions 1 > "$listing" 2>&1
     fi
     probes=$(sed -n 's/^- \(HW-PROBE-[^ ]*\) (.*/\1/p' "$listing")

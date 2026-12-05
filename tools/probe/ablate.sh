@@ -78,6 +78,9 @@ case $0 in
     *) invoked_from=. ;;
 esac
 root=$(cd "$invoked_from/../.." && pwd -P)
+# `plan_memo` runs `headwater probe plan` once for each set of inputs where
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
+. "$root/tools/probe/plan-memo.sh"
 
 usage="usage: sh tools/probe/ablate.sh <tier> <workspace> [<arm>], --present <workspace>, --diff <tier> <arm> <present-tree>, --scenario <n> <workspace>, --diff --scenario <n> <present-tree> [<base>], or --instrument"
 
@@ -103,7 +106,7 @@ engine_or_refuse() {
 # scratch root that holds a copy of the named declaration otherwise.
 plan_print() {
     if [ -z "${HW_PROBE_YML:-}" ]; then
-        "$engine" probe plan --root "$root" "$@"
+        plan_memo "$engine" probe plan --root "$root" "$@"
         return
     fi
     plan_scratch=$(mktemp -d "${TMPDIR:-/tmp}/headwater-ablate-plan.XXXXXX") || return 2
