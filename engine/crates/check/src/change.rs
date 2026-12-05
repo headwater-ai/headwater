@@ -327,8 +327,9 @@ pub struct Unbound {
 /// [`crate::Run::classes`] reads them beside the current bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Digests {
-    /// Over the raw bytes, by the function the census and
-    /// `headwater_graph::anchors::tree_revision` hash a file with.
+    /// Over the bytes in the form `headwater_graph::anchors::tree_revision`
+    /// hashes a file in: [`headwater_hash::content_digest`], which puts a text
+    /// file in LF form and keeps a file that holds a NUL as it is.
     pub raw: String,
     /// Over [`normalized`] of the same bytes, by the same function.
     pub normalized: String,
@@ -342,7 +343,13 @@ pub struct Digests {
 
 impl Digests {
     /// Both digests of `bytes`, and of each region they hold.
+    ///
+    /// A text file is put in LF form first, as
+    /// `headwater_graph::anchors::tree_revision` and `region_revision` put it,
+    /// so a prior rebuilt from these digests and a value read from the tree
+    /// agree about a file that only changed its line endings (#2277).
     pub fn of(bytes: &[u8]) -> Digests {
+        let bytes = &*headwater_hash::content(bytes);
         Digests {
             regions: headwater_graph::anchors::region_names(bytes)
                 .into_iter()
@@ -1537,7 +1544,7 @@ mod tests {
         .bind(|path| path == "docs/a.md");
         let touched: Vec<(&str, Touched<'_>)> = change.touched().collect();
         let expected = Digests::of(b"echo a  \r\n");
-        assert_eq!(expected.raw, headwater_hash::digest(b"echo a  \r\n"));
+        assert_eq!(expected.raw, headwater_hash::digest(b"echo a  \n"));
         assert_eq!(expected.normalized, headwater_hash::digest(b"echo a"));
         let document = Digests::of(ASSERTED.as_bytes());
         assert_eq!(

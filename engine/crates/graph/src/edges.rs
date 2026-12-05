@@ -463,7 +463,24 @@ impl Edge {
         };
         let verified = self.verified_revision()?;
         let current = revision.get()?;
-        (verified != current).then_some((verified, current))
+        // The read-compatibly rule (#2277): a stamp in the form an engine
+        // before the LF fold wrote, over today's bytes, is not suspect.
+        // [`Self::legacy_stamp`] names it.
+        (verified != current && Some(verified) != revision.legacy()).then_some((verified, current))
+    }
+
+    /// The recorded and the current revision, where the recorded one is the
+    /// legacy value of today's bytes ([`Revision::legacy`]): the digest an
+    /// engine before #2277 wrote, which hashed each text file with its `\r\n`
+    /// kept. Such an edge is not suspect, and `relation.target.suspect`
+    /// reports it at `Info` with a patch that rewrites the stamp.
+    pub fn legacy_stamp(&self) -> Option<(&str, &str)> {
+        let Target::Anchor { revision, .. } = &self.target else {
+            return None;
+        };
+        let verified = self.verified_revision()?;
+        let current = revision.get()?;
+        (verified != current && Some(verified) == revision.legacy()).then_some((verified, current))
     }
 }
 
