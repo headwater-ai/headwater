@@ -172,7 +172,9 @@ struct RevisionCell {
 /// Each entry holds [`headwater_hash::content_digest`] of the file, and the
 /// raw digest of its bytes where that differs, which is a text file that holds
 /// a `\r\n` (#2277). Both come from one read.
-pub(crate) struct FileDigests(std::sync::Arc<std::sync::Mutex<HashMap<String, Option<FileDigest>>>>);
+pub(crate) struct FileDigests(
+    std::sync::Arc<std::sync::Mutex<HashMap<String, Option<FileDigest>>>>,
+);
 
 /// The content digest of one file, and its raw digest where that differs.
 #[derive(Clone, Debug)]
@@ -1118,7 +1120,11 @@ pub fn region_revision(base: &Path, path: &str, name: &str) -> Option<String> {
     let bytes = region_file(base, path)?;
     let content = headwater_hash::content(&bytes);
     let region = region_of(&content, path, name).ok()?;
-    Some(region_manifest(path, name, &headwater_hash::digest(&region)))
+    Some(region_manifest(
+        path,
+        name,
+        &headwater_hash::digest(&region),
+    ))
 }
 
 /// [`region_revision`] over the bytes as they stand, the form an engine
@@ -1876,7 +1882,10 @@ mod tests {
         )]);
         assert_eq!(
             crlf.get(),
-            Some(manifest_digest([("crlf.sh", headwater_hash::digest(lf.as_bytes()).as_str())]).as_str())
+            Some(
+                manifest_digest([("crlf.sh", headwater_hash::digest(lf.as_bytes()).as_str())])
+                    .as_str()
+            )
         );
         assert_eq!(crlf.legacy(), Some(raw.as_str()));
         assert!(format!("{crlf:?}").contains(&format!(" legacy {raw:?}")));

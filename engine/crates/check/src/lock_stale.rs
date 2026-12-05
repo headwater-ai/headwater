@@ -132,7 +132,8 @@ impl Stale {
         recorded: &[(String, String)],
     ) -> Option<Stale> {
         headwater_resolve::package::located(root, &consumer.package)?;
-        let declaration = hashed(&root.join(CONSUMER)).map(|(computed, raw)| raw.unwrap_or(computed));
+        let declaration =
+            hashed(&root.join(CONSUMER)).map(|(computed, raw)| raw.unwrap_or(computed));
         let sources: Vec<Source> = recorded
             .iter()
             .map(|(path, digest)| {

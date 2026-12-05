@@ -177,7 +177,11 @@ fn a_legacy_stamp_passes_at_info_and_fix_rewrites_it() {
         "{}",
         checked.out
     );
-    assert!(flat(&checked.out).contains("in the earlier form"), "{}", checked.out);
+    assert!(
+        flat(&checked.out).contains("in the earlier form"),
+        "{}",
+        checked.out
+    );
 
     let fixed = root.run(&["check", "--fix"]);
     assert_eq!(fixed.code, Some(0), "{fixed:?}");
@@ -231,8 +235,18 @@ fn a_lock_reads_crlf_sources_as_the_lf_ones_it_was_resolved_from() {
     crlf_declarations(&root.at);
     let checked = root.run(&["check"]);
     assert_eq!(checked.code, Some(0), "{checked:?}");
-    assert_eq!(count(&checked.out, "taxonomy.lock.stale"), 0, "{}", checked.out);
-    assert_eq!(count(&checked.out, "taxonomy.pin.diverged"), 0, "{}", checked.out);
+    assert_eq!(
+        count(&checked.out, "taxonomy.lock.stale"),
+        0,
+        "{}",
+        checked.out
+    );
+    assert_eq!(
+        count(&checked.out, "taxonomy.pin.diverged"),
+        0,
+        "{}",
+        checked.out
+    );
     let resolved = root.run(&["taxonomy", "resolve", "--check"]);
     assert_eq!(resolved.code, Some(0), "{resolved:?}");
     let rewritten = root.run(&["taxonomy", "resolve"]);
@@ -288,8 +302,18 @@ fn git(at: &Path, arguments: &[&str]) {
     let ran = Command::new("git")
         .arg("-C")
         .arg(at)
-        .args(["-c", "user.name=fixture", "-c", "user.email=fixture@example.org"])
-        .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args([
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.org",
+        ])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
         .args(arguments)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")

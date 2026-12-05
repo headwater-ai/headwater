@@ -599,7 +599,13 @@ impl EdgeCheck for Suspect<'_> {
                 };
                 return Outcome::failed_with(finding(
                     Severity::Info,
-                    legacy_form(&edge.source.id, &edge.name, &edge.raw_target, recorded, current),
+                    legacy_form(
+                        &edge.source.id,
+                        &edge.name,
+                        &edge.raw_target,
+                        recorded,
+                        current,
+                    ),
                     format!(
                         "run `headwater check --fix` to record `{VERIFIED_REVISION}: {current}`, \
                          the same content in the current form; the rewrite records no reading"
