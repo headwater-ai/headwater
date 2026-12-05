@@ -1939,6 +1939,15 @@ fn a_disagreement_with_no_owner_or_an_owner_of_another_shape_is_refused() {
         let report = governs_report(&readings_file(&[read]));
         assert!(report.refusal.is_none(), "{case}: {:?}", report.refusal);
         assert_eq!(reading_refusals(&report), vec![expected], "{case}");
+        let readings = report.readings.as_ref().expect("readings");
+        assert!(
+            readings.evidence.is_none(),
+            "{case}: a file with no confirmed reading proposes no evidence record"
+        );
+        assert!(
+            !report.render(ColorMode::Plain).contains("headwater new"),
+            "{case}: nothing is proposed"
+        );
     }
 }
 
