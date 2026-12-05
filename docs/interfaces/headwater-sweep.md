@@ -14,10 +14,12 @@ provenance:
 relations:
   traces_to:
     - HW-DR-0024
+    - HW-DR-0076
   governs:
     - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
     - engine/crates/sweep/src/lib.rs
     - engine/crates/sweep/src/governs.rs
+    - engine/crates/sweep/src/intake.rs
     - engine/crates/cli/tests/sweep.rs
 ---
 
@@ -74,9 +76,19 @@ The coherence sweep is a sampler and never a check. It reports the five classes 
 
 **The depth is `every_claim`, and it is the only depth.** The instruction is: "Read every sentence of the document that states what the governed file does, and give one verdict for each pair." The skeleton repeats the name. A second depth is a later change, and counts made at two depths do not compare.
 
-**A reading has seven fields.** `document`, `target`, `document_revision` and `target_revision` copy the pair. `verdict` is one of `agrees`, `disagrees` and `cannot_tell`. `sentence` is a sentence copied from the document. `code` is optional, and it is an excerpt copied from the target. This version of `report` does not read a `readings:` sequence yet.
+**A reading has seven fields.** `document`, `target`, `document_revision` and `target_revision` copy the pair. `verdict` is one of `agrees`, `disagrees` and `cannot_tell`. `sentence` is a sentence copied from the document. `code` is optional, and it is an excerpt copied from the target. `report` reads the sequence back, and the paragraph after the next one states what it confirms. The skeleton writes the seed and the slice as YAML scalars, in double quotes when the plain form would not read back as the same text, for example a seed with a line break or a colon.
 
 **`report` confirms and never believes.** Every quotation is located in the document it names, and a finding whose quotation is not there is refused. A paraphrase is not a quotation. Five more findings are refused. One names a path that is not a classified document. One names a class outside the five. One proposes an edge the graph already carries, and a relation that is its own inverse carries that edge both ways round. One proposes an edge between two kinds that the relation does not admit at the ends the finding names. One proposes an edge from a document to itself. A file whose `taxonomy:` digest is not the digest of the lock is refused whole. A sweep planned against one taxonomy and read back against another compares two corpora.
+
+**`report` reads a `readings:` sequence beside `findings:`, and a file can carry one of the two or both.** A file that carries neither is refused whole. `report` confirms five things about each reading, and it refuses a reading that fails one of them with the reason. It never refuses the whole file for one bad reading.
+
+- The `document` and the `target` are the two ends of one edge that the graph declares, in the `governance` family, to an anchor. The `target` is written as the briefing lists it. This is the test of [HW-DR-0024](../decisions/0024-q24-readability-and-what-a-sweep-can-be-asked-about.md) again: no source file becomes a member.
+- The `document_revision` is the body digest of the document on this tree.
+- The `target_revision` is the revision of the anchor on this tree, or `none` where the anchor has no revision, as the briefing prints it. A reading of a document or a target that has changed since the briefing is a reading of another revision, and `report` names the end that moved.
+- The `sentence` is in the document, located as a quotation is located. When the reading gives a `code` excerpt, it is in a file that the target matches, or in the region that the target names, and in no other file.
+- The `verdict` is one of the three values.
+
+**The report prints each confirmed reading with the edge, both revisions, the verdict, and the sentence with its line.** It counts the readings by verdict, and it states the denominator: the readings confirmed out of the readings that the file holds. The text report prints a readings part only for a file that carries `readings:`, so the report of a file of findings is unchanged. `report --format json` carries a `readings` member, which is `null` for a file that carries no `readings:` key. A confirmed reading is a proposal, as a finding is. It discharges no obligation, and `report` writes no `verified_revision`, because that would be an agent that stamps its own reading ([HW-OBL-0108](../obligations/0108-an-agent-writes-the-acceptance-stamp-of-every-document-in-this-corpus.md)). The return file stays out of the corpus, as [HW-DR-0076](../decisions/0076-a-probe-budget-prices-a-run-identity-fixed-before-the-run-and-a-committed-transcript-and-a-sweep-has-neither.md) rules: no budget prices the reading, and nothing retains the file.
 
 **Nothing gates on any of it.** [The check layer](../spec/check-layer.md#four-things-stop-a-sweep-from-gating-and-none-of-them-is-a-rule-that-somebody-keeps) names four mechanisms, and only one of them is an exit status. The sampler is its own crate, and that crate names `headwater-check` for the finding shape. So `headwater-check` can never name the sampler, and the compiler refuses the cycle. No commit gate and no continuous-integration job runs either half. No crate of this engine depends on a network client, so no build waits for a model.
 

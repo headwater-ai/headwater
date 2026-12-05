@@ -37,7 +37,7 @@ use headwater_check::{Cache, Context, Date, Declared, Register, Shape};
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
 use headwater_graph::{Config, Graph};
-use headwater_sweep::intake::Tree;
+use headwater_sweep::intake::{Tree, Verdict};
 use headwater_sweep::{Plan, Report};
 use headwater_yaml::Mapping;
 use std::path::{Path, PathBuf};
@@ -1183,4 +1183,481 @@ fn a_slice_under_one_document_lists_its_pairs_and_counts_only_them() {
         "{text}"
     );
     assert!(text.contains("slice: docs/0002-other.md"), "{text}");
+}
+
+// --- readings: the report half of the governs briefing (#2021, slice 2) -----
+//
+// Every reading below copies its revisions from the briefing over the same
+// tree, as an agent does, so a case differs from a confirmed reading in the
+// one field it breaks and in nothing else.
+
+/// The report of one return file over one governs fixture corpus.
+fn governs_report_in(dir: &str, source: &str) -> Report {
+    let base = fixtures_dir().join(dir);
+    let corpus = Corpus::new(base.clone(), "docs");
+    let root = load_map(&fixtures_dir().join("governs.taxonomy.yml"));
+    let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
+    let taken = census::take(&corpus, &taxonomy);
+    let declarations = Declarations::read(&root).expect("the declarations read");
+    let shape = Shape::read(&root).expect("the shape reads");
+    let graph = Graph::build(
+        &taken,
+        &declarations,
+        &Resolvers::over(&corpus),
+        &corpus,
+        &Config::default(),
+    );
+    let tree = Tree {
+        root: &base,
+        census: &taken,
+        graph: &graph,
+        relations: &declarations,
+        shape: &shape,
+        lock: LOCK,
+    };
+    Report::read(source, &tree)
+}
+
+fn governs_report(source: &str) -> Report {
+    governs_report_in("governs", source)
+}
+
+/// The listed pair of the governs corpus whose target is `target`.
+fn pair_of(target: &str) -> headwater_sweep::governs::Pair {
+    pair_in("governs", target)
+}
+
+fn pair_in(dir: &str, target: &str) -> headwater_sweep::governs::Pair {
+    pairs_in(dir, "", 20, None)
+        .listed
+        .into_iter()
+        .find(|pair| pair.target == target)
+        .unwrap_or_else(|| panic!("{target} is a listed pair of {dir}"))
+}
+
+/// One reading as YAML, with each field given. `None` leaves a field out.
+struct Read<'a> {
+    document: Option<&'a str>,
+    target: Option<&'a str>,
+    document_revision: Option<&'a str>,
+    target_revision: Option<&'a str>,
+    verdict: Option<&'a str>,
+    sentence: Option<&'a str>,
+    code: Option<&'a str>,
+}
+
+impl Read<'_> {
+    fn yaml(&self) -> String {
+        let mut out = String::new();
+        let mut first = true;
+        for (key, value) in [
+            ("document", self.document),
+            ("target", self.target),
+            ("document_revision", self.document_revision),
+            ("target_revision", self.target_revision),
+            ("verdict", self.verdict),
+            ("sentence", self.sentence),
+            ("code", self.code),
+        ] {
+            let Some(value) = value else { continue };
+            let lead = if first { "  - " } else { "    " };
+            first = false;
+            out.push_str(&format!("{lead}{key}: \"{value}\"\n"));
+        }
+        out
+    }
+}
+
+/// A well-formed reading of a listed pair, which each case then breaks.
+fn read_of<'a>(pair: &'a headwater_sweep::governs::Pair, sentence: &'a str) -> Read<'a> {
+    Read {
+        document: Some(&pair.document),
+        target: Some(&pair.target),
+        document_revision: Some(&pair.document_revision),
+        target_revision: Some(pair.target_revision.as_deref().unwrap_or("none")),
+        verdict: Some("agrees"),
+        sentence: Some(sentence),
+        code: None,
+    }
+}
+
+fn readings_file(items: &[Read<'_>]) -> String {
+    let mut out = format!("taxonomy: {LOCK}\nslice: .\nseed: {LOCK}\ndepth: every_claim\nreadings:\n");
+    for item in items {
+        out.push_str(&item.yaml());
+    }
+    out
+}
+
+const REPORT_DOC: &str = "docs/0002-the-report.md";
+const REPORT_SENTENCE: &str = "The report prints one line for each finding.";
+
+fn reading_refusals(report: &Report) -> Vec<String> {
+    report
+        .readings
+        .as_ref()
+        .expect("the file carries readings")
+        .rejected
+        .iter()
+        .map(|rejected| rejected.reason.to_string())
+        .collect()
+}
+
+/// The positive direction. A reading that copies its pair, a sentence of the
+/// document and a line of the file is confirmed, and every field reaches the
+/// report.
+#[test]
+fn a_reading_that_copies_its_pair_is_confirmed() {
+    let pair = pair_of("src/report.txt");
+    let mut read = read_of(&pair, REPORT_SENTENCE);
+    read.code = Some("the report prints one line per finding");
+    let report = governs_report(&readings_file(&[read]));
+    assert!(report.refusal.is_none(), "{:?}", report.refusal);
+    let readings = report.readings.as_ref().expect("the file carries readings");
+    assert_eq!(reading_refusals(&report), Vec::<String>::new());
+    assert_eq!((readings.read, readings.confirmed.len()), (1, 1));
+    let confirmed = &readings.confirmed[0];
+    assert_eq!(confirmed.document, REPORT_DOC);
+    assert_eq!(confirmed.target, "src/report.txt");
+    assert_eq!(confirmed.document_revision, pair.document_revision);
+    assert_eq!(
+        Some(confirmed.target_revision.as_str()),
+        pair.target_revision.as_deref()
+    );
+    assert_eq!(confirmed.verdict, Verdict::Agrees);
+    assert_eq!(confirmed.sentence.path, REPORT_DOC);
+    assert_eq!(confirmed.sentence.line, 15, "the line the sentence is on");
+    let code = confirmed.code.as_ref().expect("the excerpt is located");
+    assert_eq!((code.path.as_str(), code.line), ("src/report.txt", 1));
+    let text = report.render(ColorMode::Plain);
+    assert!(
+        text.contains("- docs/0002-the-report.md governs src/report.txt: agrees"),
+        "{text}"
+    );
+    assert!(
+        text.contains("1 of 1 readings confirmed: 1 agrees, 0 disagrees, 0 cannot_tell. 0 refused."),
+        "{text}"
+    );
+    assert!(
+        !text.contains("carried"),
+        "a file of readings alone gets no count of findings: {text}"
+    );
+}
+
+/// The negative direction, one case per test a reading can fail, each with a
+/// named reason. A refused reading never refuses the file.
+#[test]
+fn each_broken_field_of_a_reading_is_refused_with_its_reason() {
+    let report_pair = pair_of("src/report.txt");
+    let suspect = pair_of(SUSPECT);
+    let cases: Vec<(&str, Read<'_>, &str)> = vec![
+        (
+            "an edge of another family to a code file",
+            Read {
+                target: Some("src/traced.txt"),
+                ..read_of(&suspect, "The cache keeps one entry for each path.")
+            },
+            "`docs/0001-the-cache.md` declares no edge of the governance family to the anchor \
+             `src/traced.txt`",
+        ),
+        (
+            "a code file this document governs nothing in",
+            Read {
+                target: Some("src/cache.txt"),
+                ..read_of(&report_pair, REPORT_SENTENCE)
+            },
+            "`docs/0002-the-report.md` declares no edge of the governance family to the anchor \
+             `src/cache.txt`",
+        ),
+        (
+            "a governance edge that ends at a document",
+            Read {
+                target: Some("GV-SWP-0001"),
+                ..read_of(&report_pair, REPORT_SENTENCE)
+            },
+            "to the anchor `GV-SWP-0001`, so the two are not a pair of this graph",
+        ),
+        (
+            "a stale document revision",
+            Read {
+                document_revision: Some("sha256:0"),
+                ..read_of(&report_pair, REPORT_SENTENCE)
+            },
+            "it was read against the document at sha256:0, and the document is at sha256:",
+        ),
+        (
+            "the recorded revision of a suspect pair in place of the current one",
+            Read {
+                target_revision: Some("sha256:0"),
+                ..read_of(&suspect, "The cache keeps one entry for each path.")
+            },
+            "it was read against the target at sha256:0, and the target is at sha256:",
+        ),
+        (
+            "a sentence the document does not hold",
+            read_of(&report_pair, "The report prints a line for every finding."),
+            "`docs/0002-the-report.md` does not hold the quotation \"The report prints a line for \
+             every finding.\"",
+        ),
+        (
+            "an unknown verdict",
+            Read {
+                verdict: Some("mostly_agrees"),
+                ..read_of(&report_pair, REPORT_SENTENCE)
+            },
+            "`mostly_agrees` is not a verdict of a reading. The verdicts are: agrees, disagrees, \
+             cannot_tell",
+        ),
+        (
+            "an excerpt copied from a file the target does not cover",
+            Read {
+                code: Some("the walk skips every excluded path"),
+                ..read_of(&report_pair, REPORT_SENTENCE)
+            },
+            "no file that `src/report.txt` covers holds the excerpt \"the walk skips every \
+             excluded path\"",
+        ),
+        (
+            "a missing sentence",
+            Read {
+                sentence: None,
+                ..read_of(&report_pair, REPORT_SENTENCE)
+            },
+            "it carries no sentence",
+        ),
+        (
+            "a path that is not a classified document",
+            Read {
+                document: Some("src/report.txt"),
+                ..read_of(&report_pair, REPORT_SENTENCE)
+            },
+            "`src/report.txt` is not a classified document of this corpus",
+        ),
+    ];
+    for (case, read, reason) in cases {
+        let report = governs_report(&readings_file(&[read]));
+        assert!(report.refusal.is_none(), "{case}: {:?}", report.refusal);
+        let refused = reading_refusals(&report);
+        assert_eq!(refused.len(), 1, "{case}: {refused:?}");
+        assert!(
+            refused[0].contains(reason),
+            "{case}: {:?} does not say {reason:?}",
+            refused[0]
+        );
+        let text = report.render(ColorMode::Plain);
+        assert!(text.contains("reading 1 (line 6): "), "{case}: {text}");
+        assert!(
+            text.contains("0 of 1 readings confirmed"),
+            "{case}: {text}"
+        );
+    }
+}
+
+/// An anchor over two files covers both, so an excerpt of either is in the
+/// target and the report names the file it is in.
+#[test]
+fn an_excerpt_of_either_file_of_a_two_file_anchor_is_located_in_its_file() {
+    let pair = pair_of("src/report.txt, src/walk.txt");
+    let mut read = read_of(&pair, "The walk feeds the report.");
+    read.code = Some("the walk skips every excluded path");
+    read.verdict = Some("cannot_tell");
+    let report = governs_report(&readings_file(&[read]));
+    assert_eq!(reading_refusals(&report), Vec::<String>::new());
+    let readings = report.readings.as_ref().expect("readings");
+    let code = readings.confirmed[0].code.as_ref().expect("located");
+    assert_eq!((code.path.as_str(), code.line), ("src/walk.txt", 1));
+}
+
+/// A target that names a region covers that region and nothing else of the
+/// file: a line of another region, or outside every region, is refused.
+#[test]
+fn an_excerpt_is_located_in_the_region_the_target_names_and_nowhere_else() {
+    let pair = pair_in("governs-shared", "src/regions.txt#one");
+    let sentence = "The first region holds one line, and an excerpt from the second region is \
+                    not an excerpt of this target.";
+    let mut inside = read_of(&pair, sentence);
+    inside.code = Some("the first region holds this line");
+    let mut other = read_of(&pair, sentence);
+    other.code = Some("the second region holds this line");
+    let mut outside = read_of(&pair, sentence);
+    outside.code = Some("a line outside every region");
+    let report = governs_report_in("governs-shared", &readings_file(&[inside, other, outside]));
+    let readings = report.readings.as_ref().expect("readings");
+    assert_eq!(readings.confirmed.len(), 1, "{:?}", reading_refusals(&report));
+    let code = readings.confirmed[0].code.as_ref().expect("located");
+    assert_eq!(
+        (code.path.as_str(), code.line),
+        ("src/regions.txt", 3),
+        "the line in the file, not in the region"
+    );
+    let refused = reading_refusals(&report);
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(refused[0].contains("the second region holds this line"));
+    assert!(refused[1].contains("a line outside every region"));
+}
+
+/// The gate in its third direction: a file that mixes confirmed and refused
+/// readings keeps both, counts by verdict, and states the denominator.
+#[test]
+fn a_file_of_good_and_bad_readings_confirms_the_good_and_counts_by_verdict() {
+    let report_pair = pair_of("src/report.txt");
+    let suspect = pair_of(SUSPECT);
+    let walk = pair_of("src/walk.txt");
+    let mut disagrees = read_of(&suspect, "The cache keeps one entry for each path.");
+    disagrees.verdict = Some("disagrees");
+    let mut tell = read_of(&walk, "The cache keeps one entry for each path.");
+    tell.verdict = Some("cannot_tell");
+    let mut bad = read_of(&report_pair, REPORT_SENTENCE);
+    bad.verdict = Some("yes");
+    let report = governs_report(&readings_file(&[
+        read_of(&report_pair, REPORT_SENTENCE),
+        bad,
+        disagrees,
+        tell,
+    ]));
+    let readings = report.readings.as_ref().expect("readings");
+    assert_eq!(
+        (
+            readings.read,
+            readings.confirmed.len(),
+            readings.rejected.len()
+        ),
+        (4, 3, 1)
+    );
+    assert_eq!(
+        Verdict::ALL.map(|verdict| readings.count(verdict)),
+        [1, 1, 1]
+    );
+    assert_eq!(readings.rejected[0].at, 2);
+    let text = report.render(ColorMode::Plain);
+    assert!(
+        text.contains("3 of 4 readings confirmed: 1 agrees, 1 disagrees, 1 cannot_tell. 1 refused."),
+        "{text}"
+    );
+    assert!(text.contains("1 of 4 readings did not reach you"), "{text}");
+}
+
+/// What a file must carry. Neither key refuses it whole, a `readings:` that is
+/// not a sequence refuses it whole, and a file of findings alone carries no
+/// readings part and a `null` readings member.
+#[test]
+fn a_file_carries_findings_or_readings_or_both_and_never_neither() {
+    let neither = governs_report(&format!("taxonomy: {LOCK}\nslice: .\n"));
+    assert_eq!(
+        neither.refusal.map(|refusal| refusal.to_string()),
+        Some("the file carries neither a `findings` key nor a `readings` key".to_string())
+    );
+    let scalar = governs_report(&format!("taxonomy: {LOCK}\nslice: .\nreadings: 3\n"));
+    assert_eq!(
+        scalar.refusal.map(|refusal| refusal.to_string()),
+        Some("`readings` is not a sequence".to_string())
+    );
+
+    let findings = report_of(&returned());
+    assert!(findings.readings.is_none());
+    assert!(!findings.render(ColorMode::Plain).contains("## Readings"));
+    assert!(headwater_sweep::json::render(&findings).contains("\"readings\": null"));
+
+    let pair = pair_of("src/report.txt");
+    let both = format!(
+        "{}findings: []\n",
+        readings_file(&[read_of(&pair, REPORT_SENTENCE)])
+    );
+    let both = governs_report(&both);
+    let text = both.render(ColorMode::Plain);
+    assert!(text.contains("0 carried, 0 refused, of 0 the file held"), "{text}");
+    assert!(text.contains("1 of 1 readings confirmed"), "{text}");
+    let json = headwater_sweep::json::render(&both);
+    assert!(json.contains("\"confirmed\": 1"), "{json}");
+    assert!(json.contains("\"verdict\": \"agrees\""), "{json}");
+}
+
+/// A reading of the real briefing, recorded whole, in both vocabularies.
+#[test]
+fn the_report_of_readings_over_the_governs_corpus_is_recorded() {
+    let report_pair = pair_of("src/report.txt");
+    let suspect = pair_of(SUSPECT);
+    let mut agrees = read_of(&report_pair, REPORT_SENTENCE);
+    agrees.code = Some("the report prints one line per finding");
+    let mut disagrees = read_of(&suspect, "The cache keeps one entry for each path.");
+    disagrees.verdict = Some("disagrees");
+    let mut stale = read_of(&suspect, "The cache keeps one entry for each path.");
+    stale.target_revision = Some("sha256:0");
+    let source = readings_file(&[agrees, disagrees, stale]);
+    let report = governs_report(&source);
+    compare(
+        &fixtures_dir().join("governs-report.txt"),
+        &report.render(ColorMode::Plain),
+    );
+    compare(
+        &fixtures_dir().join("governs-report.json"),
+        &headwater_sweep::json::render(&report),
+    );
+    assert_eq!(
+        report.render(ColorMode::Plain),
+        governs_report(&source).render(ColorMode::Plain),
+        "one file over one tree is one set of bytes"
+    );
+}
+
+/// The order key holds the document path. Two documents that govern one file
+/// make two pairs with one target, and with the path out of the key their
+/// digests would tie for every seed, so the order would never move. Some seed
+/// puts each of the two first.
+#[test]
+fn two_pairs_with_one_target_are_ordered_by_the_seed_and_not_by_the_path() {
+    let first_of = |seed: &str| {
+        pairs_in("governs-shared", "", 20, Some(seed))
+            .listed
+            .iter()
+            .find(|pair| pair.target == "src/shared.txt")
+            .map(|pair| pair.document.clone())
+            .expect("a shared pair")
+    };
+    let firsts: std::collections::BTreeSet<String> =
+        (0..64).map(|n| first_of(&format!("seed {n}"))).collect();
+    assert_eq!(
+        firsts.into_iter().collect::<Vec<_>>(),
+        vec!["docs/0001-first.md", "docs/0002-second.md"],
+        "each document leads for some seed of 64"
+    );
+}
+
+/// A seed is any text. One with a line break, a `: ` and text outside ASCII
+/// gives one set of bytes each time, keeps the header to one line, and reads
+/// back out of the skeleton as the same text, so the file an agent copies
+/// still parses.
+#[test]
+fn a_seed_with_a_line_break_and_text_outside_ascii_reads_back_from_the_skeleton() {
+    let seed = "zweite Zeile: \"früh\"\nund 二 \\ #";
+    let one = pairs_over(4, Some(seed)).render(ColorMode::Plain);
+    assert_eq!(one, pairs_over(4, Some(seed)).render(ColorMode::Plain));
+    assert_ne!(
+        targets(&pairs_over(4, Some(seed))),
+        Vec::<String>::new(),
+        "the seed orders the pairs"
+    );
+    let header = one
+        .lines()
+        .find(|line| line.starts_with("seed: "))
+        .expect("a seed line");
+    assert!(header.contains("früh") && header.contains("二"), "{header}");
+    let skeleton = one
+        .split("```yaml\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .expect("a skeleton");
+    let loaded = headwater_yaml::load(skeleton).expect("the skeleton parses");
+    let map = loaded.value.as_map().expect("a mapping");
+    assert_eq!(
+        map.get("seed")
+            .and_then(|entry| entry.value.as_scalar())
+            .map(|scalar| scalar.text.as_str()),
+        Some(seed)
+    );
+    assert_eq!(
+        pairs_over(4, None).render(ColorMode::Plain),
+        pairs_over(4, Some(LOCK)).render(ColorMode::Plain),
+        "a plain seed is written plain"
+    );
 }
