@@ -69,7 +69,7 @@ git -C "$scratch" clone -q "$scratch/origin.git" main 2>/dev/null
 main="$scratch/main"
 git -C "$main" config user.name t
 git -C "$main" config user.email t@t
-mkdir -p "$main/docs" "$main/t"
+mkdir -p "$main/docs" "$main/t" "$main/.t"
 printf 'stale\n' > "$main/docs/derived.md"
 printf 'exit 0\n' > "$main/t/ok.sh"
 printf '[ "${FAIL_AT:-}" = fixture ] && exit 1; exit 0\n' > "$main/t/bad.sh"
@@ -80,7 +80,10 @@ for m in m1 m2; do
 done
 # A suite that records its pid and then sleeps, so a case can kill pre-pr.sh
 # under it and see whether the suite outlives it.
-printf 'printf '"'"'%%s\\n'"'"' $$ > "$LOG.long"; exec sleep 30\n' > "$main/t/long.sh"
+printf 'printf '"'"'%%s\\n'"'"' $$ > "$LOG.long"; exec sleep 30\n' > "$main/.t/long.sh"
+# A suite under a directory whose name opens with a dot, as `.claude/` is in
+# the default list, which fails on request.
+printf '[ "${FAIL_AT:-}" = fixture ] && exit 1; exit 0\n' > "$main/.t/dot.sh"
 printf 'one\n' > "$main/shared.txt"
 git -C "$main" add -A
 git -C "$main" -c user.name=t -c user.email=t@t commit -q -m first
@@ -216,6 +219,13 @@ git -C "$wt" checkout -q -- docs/derived.md
 out=$(HW_PRE_PR_JOBS=1 HW_PRE_PR_FIXTURES='t/m1.sh t/m2.sh' run 7 2>&1); status=$?
 same 'with a bound of one job they run one after the other' '0 start m1|end m1|start m2|end m2' "$status $(grep -E '^(start|end) ' "$LOG" | paste -sd'|')"
 git -C "$wt" checkout -q -- docs/derived.md
+# The default list opens with three suites under `.claude/`, so a state file
+# named for one of them opens with a dot. The first full run of #2248 waited
+# on those three forever, because `ls` did not count them as finished. Under
+# `timeout`, a run that never ends fails here rather than hanging the suite.
+out=$(cd "$wt" && FAIL_AT=fixture HW_PRE_PR_JOBS=1 HW_PRE_PR_FIXTURES='.t/dot.sh t/ok.sh t/bad.sh' timeout 60 sh "$tool" 7 2>&1); status=$?
+same 'a suite under a dot directory counts as finished, and its failure is named' '1 FIXTURES: failed: .t/dot.sh t/bad.sh' "$status $(printf '%s\n' "$out" | grep '^FIXTURES:')"
+git -C "$wt" checkout -q -- docs/derived.md
 # The n8n suite writes the tree, and another suite copies what it writes, so
 # it never overlaps the batch. A stub at its path marks its start and end.
 mkdir -p "$wt/tools/taxonomy"
@@ -227,7 +237,7 @@ rm -rf "$wt/tools"
 git -C "$wt" checkout -q -- docs/derived.md
 # A pre-pr.sh killed in the batch takes its suites with it.
 : > "$LOG.long"
-(cd "$wt" && HW_PRE_PR_FIXTURES='t/long.sh' exec sh "$tool" 7) > "$scratch/out" 2>&1 &
+(cd "$wt" && HW_PRE_PR_FIXTURES='.t/long.sh' exec sh "$tool" 7) > "$scratch/out" 2>&1 &
 prepr=$!
 n=0
 while [ ! -s "$LOG.long" ] && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
@@ -243,6 +253,28 @@ elif kill -0 "$long" 2>/dev/null; then
 else
     pass 'a pre-pr.sh killed while a suite runs takes the suite with it'
 fi
+git -C "$wt" checkout -q -- docs/derived.md
+# A suite that starts a child of its own and waits on it: the stop reaches
+# the child too, not only the suite's shell.
+printf 'sleep 30 &\nprintf '"'"'%%s\\n'"'"' $! > "$LOG.kid"\nwait\n' > "$wt/t/kid.sh"
+: > "$LOG.kid"
+(cd "$wt" && HW_PRE_PR_FIXTURES='t/kid.sh' exec sh "$tool" 7) > "$scratch/out" 2>&1 &
+prepr=$!
+n=0
+while [ ! -s "$LOG.kid" ] && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
+kid=$(cat "$LOG.kid")
+kill -TERM "$prepr" 2>/dev/null
+wait "$prepr" 2>/dev/null
+sleep 1
+if [ -z "$kid" ]; then
+    fail '  and the child a suite started goes with it' 'the suite never started its child'
+elif kill -0 "$kid" 2>/dev/null; then
+    kill "$kid"
+    fail '  and the child a suite started goes with it' "pid $kid still ran a second after"
+else
+    pass '  and the child a suite started goes with it'
+fi
+rm -f "$wt/t/kid.sh"
 git -C "$wt" checkout -q -- docs/derived.md
 
 printf '\n# a conflict with origin/main is aborted and named\n'

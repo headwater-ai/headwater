@@ -432,34 +432,37 @@ if want_fixtures; then
     }
     trap 'stop_suites; exit 130' INT TERM HUP
     started=0
+    # Every state file opens `job-`, so none is a dot file that `ls` and `*`
+    # pass over: the three suites under `.claude/` would otherwise never
+    # count as finished.
     finished() { ls "$state" | grep -c '\.status$'; }
     for f in $batch; do
         while [ $((started - $(finished))) -ge "$jobs" ]; do sleep 1; done
         name=$(printf '%s' "$f" | tr '/' '-')
         (
             run_suite "$f" > "$logs/$name.log" 2>&1 &
-            echo $! > "$state/$name.pid"
+            echo $! > "$state/job-$name.pid"
             wait $!
-            echo $? > "$state/$name.part"
-            mv "$state/$name.part" "$state/$name.status"
+            echo $? > "$state/job-$name.part"
+            mv "$state/job-$name.part" "$state/job-$name.status"
         ) &
         started=$((started + 1))
     done
-    while [ "$(finished)" -lt "$started" ]; do sleep 1; done
+    # The batch ends before any serial suite starts.
     wait
     for f in $alone; do
         name=$(printf '%s' "$f" | tr '/' '-')
         run_suite "$f" > "$logs/$name.log" 2>&1 &
-        echo $! > "$state/$name.pid"
+        echo $! > "$state/job-$name.pid"
         wait $!
-        echo $? > "$state/$name.status"
+        echo $? > "$state/job-$name.status"
     done
     trap - INT TERM HUP
     # Read the statuses in the order of the list, so the names are stable.
     failed=''
     for f in $batch $alone; do
         name=$(printf '%s' "$f" | tr '/' '-')
-        if [ "$(cat "$state/$name.status" 2>/dev/null)" = 0 ]; then
+        if [ "$(cat "$state/job-$name.status" 2>/dev/null)" = 0 ]; then
             passed_names="$passed_names $f"
         else
             failed="$failed $f"
