@@ -1781,14 +1781,20 @@ fn a_disagreement_proposes_one_obligation_record_with_its_owner() {
         REPORT_DOC,
         "src/report.txt",
         pair.document_revision.as_str(),
-        pair.target_revision.as_deref().expect("a file has a revision"),
+        pair.target_revision
+            .as_deref()
+            .expect("a file has a revision"),
         REPORT_SENTENCE,
         "line 15",
         "the report prints one line per finding",
     ] {
         assert!(context.contains(part), "{part} in {context}");
     }
-    assert!(record.sections[1].1.contains("Ana Diaz"), "{:?}", record.sections);
+    assert!(
+        record.sections[1].1.contains("Ana Diaz"),
+        "{:?}",
+        record.sections
+    );
 
     let text = report.render(ColorMode::Plain);
     assert_eq!(
@@ -1802,7 +1808,10 @@ fn a_disagreement_proposes_one_obligation_record_with_its_owner() {
     assert!(text.contains("        owner: Ana Diaz\n"), "{text}");
     assert!(text.contains("        ## Context\n"), "{text}");
     assert!(text.contains("pledge"), "the other kind is named: {text}");
-    assert!(!text.contains("a_register"), "a kind with no scheme: {text}");
+    assert!(
+        !text.contains("a_register"),
+        "a kind with no scheme: {text}"
+    );
 
     let json = headwater_sweep::json::render(&report);
     assert!(json.contains("\"owner\": \"Ana Diaz\""), "{json}");
@@ -1844,13 +1853,28 @@ fn an_agreement_proposes_no_record_and_the_evidence_record_lists_only_confirmed_
     assert_eq!(heading, "Readings");
     let items: Vec<&str> = body.lines().filter(|line| line.starts_with("- ")).collect();
     assert_eq!(items.len(), 2, "{body}");
-    assert!(items[0].contains(REPORT_DOC) && items[0].contains(": agrees."), "{body}");
-    assert!(items[0].contains(report_pair.document_revision.as_str()), "{body}");
+    assert!(
+        items[0].contains(REPORT_DOC) && items[0].contains(": agrees."),
+        "{body}"
+    );
+    assert!(
+        items[0].contains(report_pair.document_revision.as_str()),
+        "{body}"
+    );
     assert!(items[0].contains(REPORT_SENTENCE), "{body}");
-    assert!(items[1].contains("src/walk.txt") && items[1].contains(": cannot_tell."), "{body}");
-    assert!(!body.contains("sha256:0"), "a refused reading is not listed: {body}");
+    assert!(
+        items[1].contains("src/walk.txt") && items[1].contains(": cannot_tell."),
+        "{body}"
+    );
+    assert!(
+        !body.contains("sha256:0"),
+        "a refused reading is not listed: {body}"
+    );
     assert!(text.contains("propose one `audit`"), "{text}");
-    assert!(text.contains("      headwater new audit --title "), "{text}");
+    assert!(
+        text.contains("      headwater new audit --title "),
+        "{text}"
+    );
     assert!(text.contains("        ## Readings\n"), "{text}");
     let json = headwater_sweep::json::render(&report);
     assert!(json.contains("\"evidence\": {"), "{json}");
@@ -1933,7 +1957,12 @@ fn a_lock_with_no_obligation_kind_and_no_evidence_kind_says_so_on_one_line() {
     read.owner = Some("Ana Diaz");
     let report = governs_report_over("governs", &root, &readings_file(&[read]));
     let readings = report.readings.as_ref().expect("readings");
-    assert_eq!(readings.confirmed.len(), 1, "{:?}", reading_refusals(&report));
+    assert_eq!(
+        readings.confirmed.len(),
+        1,
+        "{:?}",
+        reading_refusals(&report)
+    );
     assert!(readings.confirmed[0].obligation.is_none());
     assert!(readings.evidence.is_none());
     let text = report.render(ColorMode::Plain);
@@ -1955,8 +1984,14 @@ fn a_lock_with_no_obligation_kind_and_no_evidence_kind_says_so_on_one_line() {
 /// as one word that a shell reads back as the same text.
 #[test]
 fn a_command_line_quotes_each_value_so_a_shell_reads_it_back() {
-    assert_eq!(headwater_sweep::record::shell_word("plain-word_1.2/x"), "plain-word_1.2/x");
-    assert_eq!(headwater_sweep::record::shell_word("two words"), "'two words'");
+    assert_eq!(
+        headwater_sweep::record::shell_word("plain-word_1.2/x"),
+        "plain-word_1.2/x"
+    );
+    assert_eq!(
+        headwater_sweep::record::shell_word("two words"),
+        "'two words'"
+    );
     assert_eq!(headwater_sweep::record::shell_word("it's"), "'it'\\''s'");
     assert_eq!(headwater_sweep::record::shell_word(""), "''");
 }
