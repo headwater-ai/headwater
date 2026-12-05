@@ -1120,11 +1120,7 @@ pub fn region_revision(base: &Path, path: &str, name: &str) -> Option<String> {
     let bytes = region_file(base, path)?;
     let content = headwater_hash::content(&bytes);
     let region = region_of(&content, path, name).ok()?;
-    Some(region_manifest(
-        path,
-        name,
-        &headwater_hash::digest(&region),
-    ))
+    Some(region_manifest(path, name, &headwater_hash::digest(region)))
 }
 
 /// [`region_revision`] over the bytes as they stand, the form an engine
