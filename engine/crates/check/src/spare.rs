@@ -223,8 +223,6 @@ fn region_class(base: &Path, path: &str, line: Touched<'_>, name: &str) -> Class
         }
         Err(_) => return Class::Content,
     };
-    // Cut from the LF form, as `region_revision` cuts it (#2277).
-    let bytes = headwater_hash::content(&bytes);
     let Ok(region) = headwater_graph::anchors::region_of(&bytes, path, name) else {
         return Class::Content;
     };

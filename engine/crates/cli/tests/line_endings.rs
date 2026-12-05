@@ -212,6 +212,30 @@ fn a_legacy_stamp_passes_at_info_and_fix_rewrites_it() {
     );
 }
 
+/// A stamp in the earlier form over bytes that have changed since is no
+/// legacy digest of today's bytes, so it is a move at `warn`, in either form
+/// of the changed bytes.
+#[test]
+fn a_legacy_stamp_over_changed_bytes_is_still_suspect() {
+    for (label, changed) in [
+        ("legacy-moved-crlf", &b"select 1;\r\nselect 3;\r\n"[..]),
+        ("legacy-moved-lf", &b"select 1;\nselect 3;\n"[..]),
+    ] {
+        let root = governed(label, CRLF);
+        let stamped = stamp(&root);
+        let text = stamped.replace(&legacy(TARGET, LF), &legacy(TARGET, CRLF));
+        std::fs::write(root.at.join(DOCUMENT), text).expect("the contract writes");
+        std::fs::write(root.at.join(TARGET), changed).expect("the target writes");
+        let checked = root.run(&["check"]);
+        assert_eq!(
+            severities(&checked.out, "relation.target.suspect"),
+            ["warn"],
+            "{label}: {}",
+            checked.out
+        );
+    }
+}
+
 /// Every file under `.headwater/` the lock reads, rewritten with CRLF line
 /// endings.
 fn crlf_declarations(at: &Path) {
