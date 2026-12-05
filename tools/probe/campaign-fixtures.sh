@@ -1703,12 +1703,17 @@ if [ -x "$engine" ]; then
     touch "$memo_root/engine/target/dev-release/headwater"
     named "$named_cache" > /dev/null 2>&1
     same "a changed engine runs the seal again" "4" "$(named_runs)"
+    # A declaration outside the checkout whose instrument holds the shelf of
+    # the probe's document: the seal passes over that document, and a kept
+    # answer would still name it.
+    sed 's|^  - docs/probes$|  - docs/probes\n  - docs/obligations|' "$memo_root/.headwater/probe.yml" > "$scratch/named-probe.yml"
     (
-        HW_PROBE_YML=$memo_root/.headwater/probe.yml
+        HW_PROBE_YML=$scratch/named-probe.yml
         export HW_PROBE_YML
-        named "$named_cache" > /dev/null 2>&1
+        named "$named_cache" > "$scratch/named-yml.out" 2>&1
     )
-    same "and a declaration outside the checkout is never kept" "4" "$(named_runs)"
+    same "and a declaration outside the checkout is never kept" "4 0" \
+        "$(named_runs) $(grep -c -F "$named_doc" "$scratch/named-yml.out")"
 else
     printf 'note no engine, so the cases of the kept trees did not run.\n'
 fi
