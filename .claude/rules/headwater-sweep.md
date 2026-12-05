@@ -4,6 +4,7 @@ paths:
   - 'engine/crates/cli/src/main.rs'
   - 'engine/crates/sweep/src/lib.rs'
   - 'engine/crates/sweep/src/governs.rs'
+  - 'engine/crates/sweep/src/intake.rs'
   - 'engine/crates/cli/tests/sweep.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
