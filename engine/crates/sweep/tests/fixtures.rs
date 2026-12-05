@@ -1053,11 +1053,12 @@ fn a_sample_of_one_lists_the_suspect_edge_and_nothing_else() {
     assert_eq!(pair.document, "docs/0001-the-cache.md");
     assert_eq!(pair.id.as_deref(), Some("GV-SWP-0001"));
     assert_eq!(pair.verified.as_deref(), Some("sha256:0"));
-    let bytes = std::fs::read(governs_root().join(SUSPECT)).expect("the governed file");
+    let current =
+        headwater_graph::anchors::tree_revision(&governs_root(), &[SUSPECT.to_string()]);
+    assert!(current.is_some(), "source-tree states a revision for one file");
     assert_eq!(
-        pair.target_revision.as_deref(),
-        Some(headwater_hash::digest(&bytes).as_str()),
-        "the current revision is the digest of the governed bytes"
+        pair.target_revision, current,
+        "the current revision is the one source-tree states for the governed bytes"
     );
     assert!(
         pair.document_revision.starts_with("sha256:"),

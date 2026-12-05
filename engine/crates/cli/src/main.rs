@@ -431,7 +431,17 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                 "`sweep` takes a second word: {}",
                 headwater_verbs::words_of("sweep")
             )),
-            Some(SweepWord::Plan { under }) => sweep_plan(root, under),
+            Some(SweepWord::Plan {
+                under,
+                governs: false,
+                ..
+            }) => sweep_plan(root, under),
+            Some(SweepWord::Plan {
+                under,
+                governs: true,
+                sample,
+                seed,
+            }) => sweep_plan_governs(root, under, sample, seed),
             Some(SweepWord::Report { path, format, json }) => match path {
                 None => fail(
                     "`sweep report` takes the path of the file an agent wrote back. \
@@ -4500,6 +4510,38 @@ fn sweep_plan(root: &Path, under: Option<String>) -> ExitCode {
         under.as_deref().unwrap_or(""),
     );
     print!("{}", plan.render(headwater_cli::paint::stdout_color()));
+    ExitCode::SUCCESS
+}
+
+/// `headwater sweep plan --governs`.
+///
+/// The pairs of a document and the code it governs, suspect pairs first and
+/// then a sample that a seed fixes. It is deterministic for the reason
+/// [`sweep_plan`] is: one seed over one tree writes the same bytes. It exits 0
+/// over a slice with no pair, because that is a fact about the corpus.
+fn sweep_plan_governs(
+    root: &Path,
+    under: Option<String>,
+    sample: Option<usize>,
+    seed: Option<String>,
+) -> ExitCode {
+    let loaded = match opened(root) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    let pairs = headwater_sweep::governs::Pairs::over(
+        &headwater_sweep::governs::Inputs {
+            census: &loaded.census,
+            graph: &loaded.graph,
+            config: &loaded.config,
+            relations: &loaded.relations,
+            lock: &loaded.bound.digest,
+        },
+        under.as_deref().unwrap_or(""),
+        sample.unwrap_or(headwater_sweep::governs::DEFAULT_SAMPLE),
+        seed.as_deref(),
+    );
+    print!("{}", pairs.render(headwater_cli::paint::stdout_color()));
     ExitCode::SUCCESS
 }
 

@@ -285,14 +285,14 @@ fn describe(class: crate::Class) -> &'static str {
 }
 
 /// Whether a path is in the slice. An empty prefix takes the whole corpus.
-fn within(path: &str, under: &str) -> bool {
+pub(crate) fn within(path: &str, under: &str) -> bool {
     if under.is_empty() || under == "." {
         return true;
     }
     path == under || path.starts_with(&format!("{under}/"))
 }
 
-fn scalar(facets: &headwater_yaml::value::Mapping, key: &str) -> Option<String> {
+pub(crate) fn scalar(facets: &headwater_yaml::value::Mapping, key: &str) -> Option<String> {
     facets
         .get(key)?
         .value

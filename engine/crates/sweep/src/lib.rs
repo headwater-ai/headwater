@@ -68,6 +68,7 @@
 //! records, so the verb has no `--write` and this crate opens no file for
 //! writing.
 
+pub mod governs;
 pub mod intake;
 pub mod json;
 pub mod plan;

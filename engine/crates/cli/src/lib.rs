@@ -1176,11 +1176,33 @@ pub enum SweepWord {
             long,
             value_name = "path",
             help = "the slice, as a path prefix under the repository root. The whole corpus by \
-                    default. There is no sampling rule here: a slice this engine picked would be \
-                    an unreproducible sample dressed as a reproducible one, and the plan reports \
-                    its own extent instead"
+                    default. Without `--governs` there is no sampling rule here: a slice this \
+                    engine picked would be an unreproducible sample dressed as a reproducible one, \
+                    and the plan reports its own extent instead"
         )]
         under: Option<String>,
+        #[arg(
+            long,
+            help = "list pairs of a document and the anchor it governs, suspect pairs first and \
+                    then a sample that `--seed` fixes, in place of the documents of the slice"
+        )]
+        governs: bool,
+        #[arg(
+            long,
+            value_name = "n",
+            requires = "governs",
+            help = "the number of pairs `--governs` lists in total. 20 by default. Every suspect \
+                    pair is listed, also when they are more than <n>"
+        )]
+        sample: Option<usize>,
+        #[arg(
+            long,
+            value_name = "text",
+            requires = "governs",
+            help = "the text that orders the pairs `--governs` lists that are not suspect, so that \
+                    one seed over one tree lists the same sample. The digest of the lock by default"
+        )]
+        seed: Option<String>,
     },
     Report {
         #[arg(

@@ -212,6 +212,45 @@ fn the_briefing_exits_zero_over_a_slice_that_holds_nothing() {
     );
 }
 
+/// `--governs` exits 0 over a corpus that governs nothing, and its two
+/// options are the caller's to get right, in the parse (#2021).
+///
+/// A corpus with no pair is a fact about the corpus, so it exits 0 like an
+/// empty slice. `--sample` and `--seed` without `--governs`, and a `--sample`
+/// that is not a whole number, are a command line this half does not read, so
+/// each exits 1 with nothing on standard output.
+#[test]
+fn the_governs_briefing_exits_zero_and_its_options_are_refused_in_the_parse() {
+    let root = Root::new("governs", true);
+    root.decision("0001");
+
+    let pairs = root.run(&["sweep", "plan", "--governs", "--sample", "5", "--seed", "x"]);
+    assert_eq!(pairs.code, Some(0), "{pairs:?}");
+    assert!(pairs.out.contains("seed: x"), "{}", pairs.out);
+    assert!(
+        pairs.out.contains("0 pairs listed of the 0 governs edges"),
+        "{}",
+        pairs.out
+    );
+    assert_eq!(
+        root.run(&["sweep", "plan", "--governs", "--seed", "x"]).out,
+        pairs.out.replace("up to 5 pairs", "up to 20 pairs"),
+        "20 pairs by default"
+    );
+
+    for refused in [
+        &["sweep", "plan", "--sample", "5"][..],
+        &["sweep", "plan", "--seed", "x"][..],
+        &["sweep", "plan", "--governs", "--sample", "many"][..],
+        &["sweep", "plan", "--governs", "--sample", "-1"][..],
+    ] {
+        let ran = root.run(refused);
+        assert_eq!(ran.code, Some(1), "{refused:?}: {ran:?}");
+        assert!(ran.out.is_empty(), "{refused:?}: {ran:?}");
+        assert!(!ran.err.is_empty(), "{refused:?}: one sentence on stderr");
+    }
+}
+
 /// A model wrote nothing this engine could use, and the status stays 0.
 ///
 /// Three refusals, each decided by a different reading, and every one of them

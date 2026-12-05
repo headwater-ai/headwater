@@ -31,6 +31,10 @@ headwater-census = { workspace = true }
 # declares, and this is what the refusal reads.
 headwater-graph = { workspace = true }
 
+# The seeded order of `sweep plan --governs`, which is a digest of the seed and
+# the pair, so that one seed over one tree lists the same sample each time.
+headwater-hash = { workspace = true }
+
 # The loader for what comes back, and the JSON writer for what goes out. A
 # sweep's return file is YAML for the reason every other authored input here is:
 # one dialect, one parser, one set of spans in a refusal.
