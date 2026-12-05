@@ -172,9 +172,11 @@ The waivers live in the consumer declaration and not in the package. `taxonomy v
 
 `locate` finds a quotation after `collapse` reduces each run of whitespace to one space on both sides. Nothing else is relaxed, so a paraphrase is refused. A finding that passes is `Verified`, and a proposal prints the front matter that declares its edge. The crate opens no file for writing.
 
+`governs.rs` writes the second briefing, the pairs of a document and the code it governs. `intake.rs` reads the `readings:` sequence that comes back from it into `Readings`. A return file carries `findings:`, `readings:` or both. `reading` confirms one `Reading` with five tests. The pair is a declared edge of the `governance` family. Both revisions are the ones the tree holds now. The sentence is in the document, and the `code` excerpt is in the bytes that the target covers. The verdict is one of the three values of `Verdict`. A reading that fails a test gets a `Reason`, and the file is not refused.
+
 ### The sweep JSON is the finding shape with two more members
 
-`json.rs` writes one sweep in the finding shape of [the assurance model](../spec/assurance-model.md), with `provenance` and `evidence` on each finding. `headwater_adapter::json` writes the same finding shape for a run of the checks, without those two members. The two are separate functions over separate types, because `headwater-check` cannot name this crate and so a `Run` cannot hold a sweep finding. The `sample` member states in the artifact that the set is a sample, so a consumer that counts findings meets the warning.
+`json.rs` writes one sweep in the finding shape of [the assurance model](../spec/assurance-model.md), with `provenance` and `evidence` on each finding. `headwater_adapter::json` writes the same finding shape for a run of the checks, without those two members. The two are separate functions over separate types, because `headwater-check` cannot name this crate and so a `Run` cannot hold a sweep finding. The `sample` member states in the artifact that the set is a sample, so a consumer that counts findings meets the warning. The `readings` member carries the confirmed and the refused readings, and it is `null` for a file with no `readings:` key.
 
 ## Invariants
 
