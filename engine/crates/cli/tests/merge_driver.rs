@@ -1119,10 +1119,11 @@ fn the_git_step_writes_attributes_for_the_two_verb_producers_and_prints_the_conf
             ".headwater/taxonomy.lock -merge",
             ".headwater/capture-cost.jsonl merge=union",
             ".headwater/adoption.jsonl merge=union",
+            ".headwater/** eol=lf",
         ],
         "the attribute lines unset the merge of each fold of the two verb producers, \
-         the descriptor is one record per entity, and each append-only store takes \
-         the union:\n{attributes}"
+         the descriptor is one record per entity, each append-only store takes \
+         the union, and the files under `.headwater/` check out LF:\n{attributes}"
     );
     assert!(
         !tree.info_attributes().exists(),

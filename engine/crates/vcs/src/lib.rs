@@ -21,6 +21,8 @@
 //!
 //! [manifest]: https://github.com/headwater-ai/headwater/blob/main/docs/spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version
 
+pub mod attributes;
+
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -648,6 +650,17 @@ fn literal_attributes_line(path: &str, attributes: &str) -> String {
 ///
 /// `None` and `Some(Err(..))` as [`merge_attributes`] gives them.
 pub fn names_merge(root: &Path, paths: &[String]) -> Option<Result<Vec<(String, bool)>, String>> {
+    names_attribute(root, paths, "merge")
+}
+
+/// [`names_merge`] for any one attribute: whether any attributes file of the
+/// repository sets, unsets, gives a value to or resets `attribute` for each of
+/// `paths`, by the same probe and with the same answers.
+pub fn names_attribute(
+    root: &Path,
+    paths: &[String],
+    attribute: &str,
+) -> Option<Result<Vec<(String, bool)>, String>> {
     // The same question first, so that `None` and a refusal read as they do
     // there.
     if let Err(refusal) = merge_attributes(root, &[])? {
@@ -685,7 +698,7 @@ pub fn names_merge(root: &Path, paths: &[String]) -> Option<Result<Vec<(String, 
         .map(|path| {
             literal_attributes_line(
                 &format!("{prefix}{path}"),
-                &format!("merge={PROBE} {PROBE_MATCHED}"),
+                &format!("{attribute}={PROBE} {PROBE_MATCHED}"),
             )
         })
         .collect();
@@ -697,9 +710,9 @@ pub fn names_merge(root: &Path, paths: &[String]) -> Option<Result<Vec<(String, 
         input.extend_from_slice(path.as_bytes());
         input.push(0);
     }
-    let answer = check_attrs(root, input, Some(&probe), &["merge", PROBE_MATCHED]);
+    let answer = check_attrs(root, input, Some(&probe), &[attribute, PROBE_MATCHED]);
     let _ = std::fs::remove_file(&probe);
-    Some(answer.and_then(|answers| probe_verdict(paths, &answers)))
+    Some(answer.and_then(|answers| probe_verdict(paths, &answers, attribute)))
 }
 
 /// What the answers of the probe run of [`names_merge`] say of each path.
@@ -709,6 +722,7 @@ pub fn names_merge(root: &Path, paths: &[String]) -> Option<Result<Vec<(String, 
 fn probe_verdict(
     paths: &[String],
     answers: &[(String, String, String)],
+    attribute: &str,
 ) -> Result<Vec<(String, bool)>, String> {
     let value = |path: &str, attribute: &str| {
         answers
@@ -725,7 +739,7 @@ fn probe_verdict(
                      nothing about the lines of the repository"
                 ));
             }
-            Ok((path.clone(), value(path, "merge") != Some(PROBE)))
+            Ok((path.clone(), value(path, attribute) != Some(PROBE)))
         })
         .collect()
 }
@@ -1023,21 +1037,21 @@ mod tests {
         };
         for merge in ["unspecified", PROBE, "unset"] {
             assert!(
-                probe_verdict(&paths, &answer(merge, "unspecified")).is_err(),
+                probe_verdict(&paths, &answer(merge, "unspecified"), "merge").is_err(),
                 "merge `{merge}` with an unmatched probe is an error"
             );
         }
         assert!(
-            probe_verdict(&paths, &[]).is_err(),
+            probe_verdict(&paths, &[], "merge").is_err(),
             "no answer for the path is an error"
         );
         assert_eq!(
-            probe_verdict(&paths, &answer("unspecified", "set")),
+            probe_verdict(&paths, &answer("unspecified", "set"), "merge"),
             Ok(vec![("a.jsonl".to_string(), true)]),
             "a matched probe that reads `unspecified` is a line that resets the attribute"
         );
         assert_eq!(
-            probe_verdict(&paths, &answer(PROBE, "set")),
+            probe_verdict(&paths, &answer(PROBE, "set"), "merge"),
             Ok(vec![("a.jsonl".to_string(), false)]),
             "a matched probe that reads its own value is no line"
         );
