@@ -51,9 +51,10 @@
 #
 # A pre-pr.sh stopped by INT, TERM or HUP stops each suite it started, and
 # the direct children of each, before it exits.
-# Most take seconds. `tools/probe/probe-record-fixtures.sh` took 79 to 306 s
-# (about 80 or about 290 s) and `tools/probe/campaign-fixtures.sh` 382 to
-# 467 s (median 440 s) over the runs measured below. Both need `bwrap`, and they
+# Most take seconds. On clean clones of one host on 2026-12-05, run one at a
+# time and three times each, `tools/probe/probe-record-fixtures.sh` took a
+# median 147 s (208 to 225 s before #2249) and `tools/probe/campaign-fixtures.sh`
+# a median 140 s (276 to 279 s before #2249). Both need `bwrap`, and they
 # are here because PR #1894 printed `PRE-PR: ok` and failed in CI 9 cases
 # of the one suite they then were. The two oracle suites are here because #1902
 # printed `PRE-PR: ok` and went red in CI on two `oracle-fixtures.sh` cases.
