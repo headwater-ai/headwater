@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the `governs/` corpus is read against, for `sweep plan
+# --governs` (#2021).
+#
+# It is a second taxonomy rather than three relations added to
+# `sweep.taxonomy.yml`, because that file's corpus is recorded whole in
+# `plan.txt`, and a relation added there for a reason that has nothing to do
+# with its own fixture would move it.
+#
+# Three relations, and each one holds one boundary of what `--governs` lists:
+#
+# - `governs` is in the `governance` family and reaches a `code_path` anchor,
+#   so an edge of it is a pair.
+# - `oversees` is in the `governance` family too and reaches a document, so an
+#   edge of it is not a pair: its target is not an anchor.
+# - `traces_to` is in the `evidence` family and reaches the same anchor kind,
+#   so an edge of it is never a pair, though its target is a code file.
+#
+# `src/orphan.txt` is the target of no edge, so it must never appear.
+
+facets:
+  status:
+    role: state
+    required: true
+    values:
+      - {value: draft, role: initial}
+      - {value: current, role: live}
+  status_since:
+    role: state_entered
+    required: true
+  summary:
+    role: scent
+    required: true
+
+identifier_schemes:
+  fixture_id: {pattern: "GV-{namespace}-{seq:04d}", namespace: SWP, allocation: reconcile-first}
+
+anchors:
+  code_path: {resolver: source-tree}
+
+kinds:
+  governing_document:
+    identifier: {scheme: fixture_id}
+    facets: {require: [status, status_since, summary]}
+
+shelves:
+  docs:
+    path: docs/**
+    homogeneous: true
+    kind: governing_document
+
+relations:
+  governs:
+    family: governance
+    from: [governing_document]
+    to:   [code_path]
+    cardinality: many
+    attributes:
+      verified_revision: {type: string, owner: edge}
+
+  oversees:
+    family: governance
+    from: [governing_document]
+    to:   [governing_document]
+
+  traces_to:
+    family: evidence
+    from: [governing_document]
+    to:   [code_path]

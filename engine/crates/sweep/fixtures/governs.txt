@@ -1,0 +1,62 @@
+A reading of documents against the code they govern, over the whole corpus: 4 pairs listed of the 4 governs edges to an anchor in the slice.
+taxonomy: sha256:fixture
+seed: sha256:fixture
+depth: every_claim
+
+Read each document below against the file it governs, and say whether the text agrees with the code. Your output is a proposal a person reads and accepts, and it is never a verdict: nothing in this repository gates on it.
+
+## The pairs
+
+1 of the 1 suspect pairs, whose recorded revision is not the revision of the target now. All of them are listed, first.
+3 of the 3 other pairs, in the order of the seed above, up to 4 pairs in total.
+
+- docs/0001-the-cache.md governs src/cache.txt
+    id: GV-SWP-0001
+    document_revision: sha256:02152fe7d6c8d042bfeca782f43788cfe01ee1399cb81d9989c2618aa4e74d5a
+    target_revision: sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75
+    verified_revision: sha256:0
+    selected: suspect
+- docs/0001-the-cache.md governs src/walk.txt
+    id: GV-SWP-0001
+    document_revision: sha256:02152fe7d6c8d042bfeca782f43788cfe01ee1399cb81d9989c2618aa4e74d5a
+    target_revision: sha256:ef729a567b14a2a6ef6e5167cdd36225747cf2cf07bb74a5b2862a74440fdc2e
+    selected: sampled
+- docs/0002-the-report.md governs src/report.txt
+    id: GV-SWP-0002
+    document_revision: sha256:a7ba9c017c5cf03ae06c51c013d964bc334e6150cd523f7f3041a06a2d6f7c07
+    target_revision: sha256:9485ae103f23c684b6854b95b2bf14dd9258c990ded30d4fc6bd2676fcd285db
+    selected: sampled
+- docs/0003-the-pipeline.md governs src/report.txt, src/walk.txt
+    id: GV-SWP-0003
+    document_revision: sha256:fcf8cfaa5adb35674940fc78e87b7672d4237792072a1ff802fa63e09987c16a
+    target_revision: sha256:7e9e73809931e731e51deece37e020bb50ac61e3bbd891df21e2f35286475eb3
+    selected: sampled
+
+## How hard to read
+
+depth: every_claim. Read every sentence of the document that states what the governed file does, and give one verdict for each pair.
+
+## What to write back
+
+One YAML file. Copy each revision as it is listed, and copy the sentence from the document: never paraphrase it.
+
+```yaml
+taxonomy: sha256:fixture
+slice: .
+seed: sha256:fixture
+depth: every_claim
+readings:
+  - document: <a document path from the pairs above>
+    target: <the target it governs, as listed>
+    document_revision: <as listed>
+    target_revision: <as listed>
+    verdict: <agrees | disagrees | cannot_tell>
+    sentence: <the sentence, copied from the document>
+    code: <an excerpt, copied from the target>   # optional
+```
+
+## The verdicts
+
+- `agrees`: every sentence that states what the file does is true of the file
+- `disagrees`: the sentence you copy states something the file does not do
+- `cannot_tell`: the file does not show whether the sentence you copy is true

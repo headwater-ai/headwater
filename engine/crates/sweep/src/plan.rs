@@ -27,6 +27,11 @@
 //! how many classified documents are in the slice against how many are in the
 //! corpus. A sweep report over 12 of 169 documents is not a statement about
 //! 169, and the number rides on the plan so that no report can lose it.
+//!
+//! [`crate::governs`] does sample, and it is reproducible for one reason: its
+//! order is a digest of a seed the briefing prints, so one seed over one tree
+//! lists the same pairs. A sample with no seed is still what this module
+//! refuses to take.
 
 use headwater_census::census::{Census, Outcome};
 use headwater_check::paint::{paint, ColorMode, Role};
@@ -285,14 +290,14 @@ fn describe(class: crate::Class) -> &'static str {
 }
 
 /// Whether a path is in the slice. An empty prefix takes the whole corpus.
-fn within(path: &str, under: &str) -> bool {
+pub(crate) fn within(path: &str, under: &str) -> bool {
     if under.is_empty() || under == "." {
         return true;
     }
     path == under || path.starts_with(&format!("{under}/"))
 }
 
-fn scalar(facets: &headwater_yaml::value::Mapping, key: &str) -> Option<String> {
+pub(crate) fn scalar(facets: &headwater_yaml::value::Mapping, key: &str) -> Option<String> {
     facets
         .get(key)?
         .value

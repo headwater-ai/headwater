@@ -556,7 +556,9 @@ def main():
         )
     lines.append(
         "- Prose: no reader checked any sentence of any document against this change. "
-        "This action calls no model, so a sentence that the change made false is not reported here."
+        "This action calls no model, so a sentence that the change made false is not reported here. "
+        "`headwater sweep plan --governs` lists the pairs of a document and the code it governs, "
+        "suspect pairs first, for a reader to check in their own AI session."
     )
     lines.append("")
 

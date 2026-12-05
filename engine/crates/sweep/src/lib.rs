@@ -11,7 +11,8 @@
 //! # No model is reached from here, and that is the design rather than a gap
 //!
 //! A sweep has three parts and this crate is two of them. [`plan`] states what
-//! an agent is to read. The agent reads it, reads the documents, and writes a
+//! an agent is to read, and [`governs`] states which pairs of a document and
+//! the code it governs an agent is to read against each other. The agent reads it, reads the documents, and writes a
 //! return file. [`intake`] reads that file back and reports what it could
 //! confirm about it.
 //!
@@ -68,6 +69,7 @@
 //! records, so the verb has no `--write` and this crate opens no file for
 //! writing.
 
+pub mod governs;
 pub mod intake;
 pub mod json;
 pub mod plan;

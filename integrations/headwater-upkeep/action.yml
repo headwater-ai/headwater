@@ -17,9 +17,11 @@
 # `upkeep-report.py`.
 #
 # WHAT IT DOES NOT DO. It reads no sentence for staleness, because that needs
-# a model, and a model call in a consumer's CI needs a provider, a key and a
-# payer that no ruling names yet. The report says so in its Unmeasured part
-# on every run, so an empty Stale part never reads as "nothing is stale".
+# a model. The owner ruled on #2021 (2026-11-25) that Headwater ships no model
+# integration and handles no key: an adopter reads in their own AI session, at
+# their own cost, from the pairs `headwater sweep plan --governs` lists. The
+# report says so in its Unmeasured part on every run, so an empty Stale part
+# never reads as "nothing is stale".
 #
 # IT PROPOSES AND NEVER ACCEPTS. It commits nothing and writes nothing inside
 # the checkout: every engine verb runs with `--no-cache`, and the work

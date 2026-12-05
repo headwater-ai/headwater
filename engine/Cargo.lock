@@ -796,6 +796,7 @@ dependencies = [
  "headwater-census",
  "headwater-check",
  "headwater-graph",
+ "headwater-hash",
  "headwater-yaml",
 ]
 

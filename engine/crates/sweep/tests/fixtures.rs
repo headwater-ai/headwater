@@ -989,3 +989,198 @@ fn a_control_that_names_a_sweep_discharges_nothing_with_no_observation() {
          recognize"
     );
 }
+
+// --- the governs reading: a document against the code it governs (#2021) -----
+//
+// `fixtures/governs/` is its own corpus under its own taxonomy, for the reason
+// `governs.taxonomy.yml` gives. Four governs edges reach a code file, and one
+// of them is suspect: its `verified_revision` is not the digest of the file.
+// One of the four is a single anchor over two files. A
+// `traces_to` edge reaches a code file too, an `oversees` edge of the
+// governance family reaches a document,
+// and `src/orphan.txt` is the target of nothing. None of those three is a pair.
+
+const SUSPECT: &str = "src/cache.txt";
+
+fn governs_root() -> PathBuf {
+    fixtures_dir().join("governs")
+}
+
+fn pairs_over(sample: usize, seed: Option<&str>) -> headwater_sweep::governs::Pairs {
+    pairs_in("governs", "", sample, seed)
+}
+
+/// The pairs of one fixture corpus under `governs.taxonomy.yml`.
+fn pairs_in(
+    dir: &str,
+    under: &str,
+    sample: usize,
+    seed: Option<&str>,
+) -> headwater_sweep::governs::Pairs {
+    let corpus = Corpus::new(fixtures_dir().join(dir), "docs");
+    let root = load_map(&fixtures_dir().join("governs.taxonomy.yml"));
+    let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
+    let taken = census::take(&corpus, &taxonomy);
+    let declarations = Declarations::read(&root).expect("the declarations read");
+    let graph = Graph::build(
+        &taken,
+        &declarations,
+        &Resolvers::over(&corpus),
+        &corpus,
+        &Config::default(),
+    );
+    headwater_sweep::governs::Pairs::over(
+        &headwater_sweep::governs::Inputs {
+            census: &taken,
+            graph: &graph,
+            config: &Config::default(),
+            relations: &declarations,
+            lock: LOCK,
+        },
+        under,
+        sample,
+        seed,
+    )
+}
+
+fn targets(pairs: &headwater_sweep::governs::Pairs) -> Vec<String> {
+    pairs
+        .listed
+        .iter()
+        .map(|pair| pair.target.clone())
+        .collect()
+}
+
+/// The decisive case. A budget of one is spent on the edge that went stale,
+/// and never on a fresh pair, which is the reading the issue exists to buy.
+#[test]
+fn a_sample_of_one_lists_the_suspect_edge_and_nothing_else() {
+    let pairs = pairs_over(1, None);
+    assert_eq!(targets(&pairs), vec![SUSPECT.to_string()]);
+    let pair = &pairs.listed[0];
+    assert!(pair.suspect, "the one pair listed is the suspect one");
+    assert_eq!(pair.document, "docs/0001-the-cache.md");
+    assert_eq!(pair.id.as_deref(), Some("GV-SWP-0001"));
+    assert_eq!(pair.verified.as_deref(), Some("sha256:0"));
+    let current = headwater_graph::anchors::tree_revision(&governs_root(), &[SUSPECT.to_string()]);
+    assert!(
+        current.is_some(),
+        "source-tree states a revision for one file"
+    );
+    assert_eq!(
+        pair.target_revision, current,
+        "the current revision is the one source-tree states for the governed bytes"
+    );
+    assert!(
+        pair.document_revision.starts_with("sha256:"),
+        "the document revision is the body digest: {}",
+        pair.document_revision
+    );
+    assert_eq!(
+        (pairs.suspect, pairs.eligible),
+        (1, 3),
+        "one suspect pair, three others"
+    );
+}
+
+#[test]
+fn a_sample_of_four_lists_the_suspect_edge_first_and_no_other_target() {
+    let pairs = pairs_over(4, None);
+    let listed = targets(&pairs);
+    assert_eq!(listed.len(), 4, "{listed:?}");
+    assert_eq!(listed[0], SUSPECT, "the suspect pair comes first");
+    let mut rest = listed[1..].to_vec();
+    rest.sort();
+    assert_eq!(
+        rest,
+        vec![
+            "src/report.txt",
+            "src/report.txt, src/walk.txt",
+            "src/walk.txt"
+        ],
+        "an anchor over two files is named by its patterns, not its encoded identity"
+    );
+    let text = pairs.render(ColorMode::Plain);
+    for absent in ["src/orphan.txt", "src/traced.txt", "governs GV-SWP-0001"] {
+        assert!(
+            !text.contains(absent),
+            "{absent} is not the target of a governs edge to an anchor"
+        );
+    }
+    assert!(pairs.listed[1..].iter().all(|pair| !pair.suspect));
+}
+
+#[test]
+fn a_sample_smaller_than_the_suspect_pairs_drops_no_suspect_pair() {
+    let pairs = pairs_over(0, None);
+    assert_eq!(targets(&pairs), vec![SUSPECT.to_string()]);
+    let text = pairs.render(ColorMode::Plain);
+    assert!(text.contains("1 of the 1 suspect pairs"), "{text}");
+    assert!(text.contains("0 of the 3 other pairs"), "{text}");
+}
+
+#[test]
+fn one_seed_gives_the_same_bytes_and_another_seed_gives_another_order() {
+    let first = pairs_over(4, Some("one seed")).render(ColorMode::Plain);
+    assert_eq!(
+        first,
+        pairs_over(4, Some("one seed")).render(ColorMode::Plain)
+    );
+    assert_eq!(
+        pairs_over(4, None).render(ColorMode::Plain),
+        pairs_over(4, Some(LOCK)).render(ColorMode::Plain),
+        "the seed defaults to the digest of the lock"
+    );
+    let order = targets(&pairs_over(4, Some("one seed")));
+    let other = (0..64)
+        .map(|n| format!("seed {n}"))
+        .find(|seed| targets(&pairs_over(4, Some(seed))) != order)
+        .expect("some seed of 64 orders the three sampled pairs another way");
+    let moved = pairs_over(4, Some(&other));
+    assert_eq!(
+        targets(&moved)[0],
+        SUSPECT,
+        "a seed never moves a suspect pair"
+    );
+    assert!(moved
+        .render(ColorMode::Plain)
+        .contains(&format!("seed: {other}")));
+}
+
+#[test]
+fn the_governs_briefing_over_the_fixture_corpus_is_recorded() {
+    compare(
+        &fixtures_dir().join("governs.txt"),
+        &pairs_over(4, None).render(ColorMode::Plain),
+    );
+}
+
+/// `governs-twice/` holds one document that declares one target twice, first
+/// with no stamp and then with a stale one. The graph keeps the first edge of a
+/// repeated triple and reports the second as a defect of the front matter, so
+/// the sweep lists one pair, as fresh as the edge the graph kept. It reads the
+/// graph's edge and never the front matter, which is what keeps it in step with
+/// `relation.target.suspect`.
+#[test]
+fn one_target_declared_twice_is_the_one_pair_the_graph_keeps() {
+    let pairs = pairs_in("governs-twice", "", 20, None);
+    let mut listed = targets(&pairs);
+    listed.sort();
+    assert_eq!(listed, vec!["src/other.txt", "src/twice.txt"]);
+    assert_eq!((pairs.suspect, pairs.eligible), (0, 2));
+    assert!(pairs.listed.iter().all(|pair| pair.verified.is_none()));
+}
+
+/// `--under` bounds the pairs and every count the briefing states.
+#[test]
+fn a_slice_under_one_document_lists_its_pairs_and_counts_only_them() {
+    let pairs = pairs_in("governs-twice", "docs/0002-other.md", 20, None);
+    assert_eq!(targets(&pairs), vec!["src/other.txt".to_string()]);
+    assert_eq!((pairs.suspect, pairs.eligible), (0, 1));
+    let text = pairs.render(ColorMode::Plain);
+    assert!(
+        text.contains("1 pairs listed of the 1 governs edges"),
+        "{text}"
+    );
+    assert!(text.contains("slice: docs/0002-other.md"), "{text}");
+}
