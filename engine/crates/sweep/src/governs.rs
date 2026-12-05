@@ -306,7 +306,10 @@ impl Pairs {
         let _ = writeln!(out, "    document_revision: <as listed>");
         let _ = writeln!(out, "    target_revision: <as listed>");
         let _ = writeln!(out, "    verdict: <agrees | disagrees | cannot_tell>");
-        let _ = writeln!(out, "    sentence: <the sentence, copied from the document>");
+        let _ = writeln!(
+            out,
+            "    sentence: <the sentence, copied from the document>"
+        );
         let _ = writeln!(
             out,
             "    code: <an excerpt, copied from the target>   # optional"

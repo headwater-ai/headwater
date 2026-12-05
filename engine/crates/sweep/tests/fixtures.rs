@@ -1055,9 +1055,11 @@ fn a_sample_of_one_lists_the_suspect_edge_and_nothing_else() {
     assert_eq!(pair.document, "docs/0001-the-cache.md");
     assert_eq!(pair.id.as_deref(), Some("GV-SWP-0001"));
     assert_eq!(pair.verified.as_deref(), Some("sha256:0"));
-    let current =
-        headwater_graph::anchors::tree_revision(&governs_root(), &[SUSPECT.to_string()]);
-    assert!(current.is_some(), "source-tree states a revision for one file");
+    let current = headwater_graph::anchors::tree_revision(&governs_root(), &[SUSPECT.to_string()]);
+    assert!(
+        current.is_some(),
+        "source-tree states a revision for one file"
+    );
     assert_eq!(
         pair.target_revision, current,
         "the current revision is the one source-tree states for the governed bytes"
@@ -1128,7 +1130,11 @@ fn one_seed_gives_the_same_bytes_and_another_seed_gives_another_order() {
         .find(|seed| targets(&pairs_over(4, Some(seed))) != order)
         .expect("some seed of 64 orders the three sampled pairs another way");
     let moved = pairs_over(4, Some(&other));
-    assert_eq!(targets(&moved)[0], SUSPECT, "a seed never moves a suspect pair");
+    assert_eq!(
+        targets(&moved)[0],
+        SUSPECT,
+        "a seed never moves a suspect pair"
+    );
     assert!(moved
         .render(ColorMode::Plain)
         .contains(&format!("seed: {other}")));
