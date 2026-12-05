@@ -1835,6 +1835,9 @@ fn an_agreement_proposes_no_record_and_the_evidence_record_lists_only_confirmed_
     agrees.owner = Some("Ana Diaz");
     let mut tell = read_of(&walk, CACHE_SENTENCE);
     tell.verdict = Some("cannot_tell");
+    // An owner on a reading that cannot tell proposes nothing either: only a
+    // disagreement owes a repair.
+    tell.owner = Some("Ana Diaz");
     let mut refused = read_of(&suspect, CACHE_SENTENCE);
     refused.target_revision = Some("sha256:0");
     refused.verdict = Some("disagrees");
@@ -1883,6 +1886,30 @@ fn an_agreement_proposes_no_record_and_the_evidence_record_lists_only_confirmed_
     let json = headwater_sweep::json::render(&report);
     assert!(json.contains("\"evidence\": {"), "{json}");
     assert!(json.contains("\"obligation\": null"), "{json}");
+}
+
+/// One confirmed reading is a pass, and it proposes one evidence record that
+/// lists it.
+#[test]
+fn a_pass_with_one_confirmed_reading_proposes_one_evidence_record() {
+    let report_pair = pair_of("src/report.txt");
+    let report = governs_report(&readings_file(&[read_of(&report_pair, REPORT_SENTENCE)]));
+    let readings = report.readings.as_ref().expect("readings");
+    assert_eq!((readings.confirmed.len(), readings.rejected.len()), (1, 0));
+    let evidence = readings.evidence.as_ref().expect("one evidence record");
+    assert_eq!(evidence.kind, "audit");
+    let (_, body) = &evidence.sections[0];
+    let items: Vec<&str> = body.lines().filter(|line| line.starts_with("- ")).collect();
+    assert_eq!(items.len(), 1, "{body}");
+    assert!(
+        items[0].contains(REPORT_DOC) && items[0].contains(": agrees."),
+        "{body}"
+    );
+    let text = report.render(ColorMode::Plain);
+    assert!(
+        text.contains("      headwater new audit --title "),
+        "{text}"
+    );
 }
 
 /// A disagreement owes an owner, and an owner is one line of text. Every other
