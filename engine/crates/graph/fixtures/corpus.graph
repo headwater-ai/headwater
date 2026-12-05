@@ -1110,6 +1110,8 @@ anchors
     cited by HW-IFACE-headwater-sweep
   code_path `engine/crates/sweep/src/intake.rs` via source-tree
     cited by HW-DR-0024
+  code_path `engine/crates/sweep/src/intake.rs` via source-tree
+    cited by HW-IFACE-headwater-sweep
   code_path `engine/crates/sweep/src/lib.rs` via source-tree
     cited by HW-DR-0024
   code_path `engine/crates/sweep/src/lib.rs` via source-tree
