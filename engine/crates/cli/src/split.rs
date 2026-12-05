@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `headwater split`: one register in, one document per entry out (#2281).
+//!
+//! The verb in `main.rs` is one dispatch arm. The parse of the flags into a
+//! request, the plan, the report and the write live here and in
+//! [`headwater_scaffold::split`], so the shell does not grow and a test reads
+//! the request without a process.
+
+use headwater_api::Session;
+use headwater_check::Date;
+use headwater_scaffold::split::{Ask, Fate, Shape};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// The flags of `headwater split`.
+#[derive(clap::Args, Debug)]
+pub struct SplitArgs {
+    #[arg(
+        value_name = "file",
+        help = "the register to split: a Markdown file that holds one pipe table, or headed \
+                sections at one level. A relative path is read from the root. It is never \
+                changed"
+    )]
+    pub file: PathBuf,
+    #[arg(
+        long,
+        value_name = "kind",
+        help = "the kind every new document has. Each one is placed and given front matter as \
+                `headwater new <kind>` would place it"
+    )]
+    pub kind: String,
+    #[arg(
+        long,
+        value_name = "level",
+        help = "split headed sections rather than a table: one document per heading at this \
+                level, 2 for `##`. The body of each document is the section's text, byte for \
+                byte, without its heading line"
+    )]
+    pub heading: Option<usize>,
+    #[arg(
+        long = "heading-id",
+        help = "with `--heading`, the first word of each heading is the entry's identifier and \
+                the rest is its title"
+    )]
+    pub heading_id: bool,
+    #[arg(
+        long,
+        value_name = "column",
+        help = "the header of the table's identifier column. An identifier the kind's scheme \
+                admits is kept, and any other is kept as a former identifier beside a minted one"
+    )]
+    pub id: Option<String>,
+    #[arg(
+        long,
+        value_name = "column",
+        help = "the header of the table's title column. Required for a table"
+    )]
+    pub title: Option<String>,
+    #[arg(
+        long,
+        value_name = "column=facet",
+        help = "write a column's cell as the value of a front matter facet. Repeat it for each \
+                column. A column that no flag maps is refused rather than dropped"
+    )]
+    pub field: Vec<String>,
+    #[arg(
+        long,
+        value_name = "column",
+        help = "write a column's cell as body text under a heading of the column's name. A \
+                heading the kind requires is filled from the column of that name"
+    )]
+    pub section: Vec<String>,
+    #[arg(
+        long,
+        help = "mint an identifier, through the claim store, for an entry that carries none. \
+                Without it such an entry is refused"
+    )]
+    pub mint: bool,
+    #[arg(
+        long,
+        help = "create the documents and their claims, every one or none. Without it the plan \
+                is printed and nothing is written"
+    )]
+    pub write: bool,
+    #[arg(
+        long = "drafted-by",
+        value_name = "name",
+        help = "who drafted the documents, written as `drafted_by` under `provenance`. \
+                Nothing is written without it"
+    )]
+    pub drafted_by: Option<String>,
+    #[arg(
+        long,
+        value_name = "date",
+        value_parser = crate::a_date,
+        help = "the date the documents are stamped with, as `YYYY-MM-DD`. Defaults to today's \
+                date in UTC"
+    )]
+    pub now: Option<Date>,
+}
+
+fn refuse(message: &str) -> ExitCode {
+    eprintln!("headwater: {message}");
+    ExitCode::FAILURE
+}
+
+/// Run the verb over a loaded corpus.
+pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
+    let at = match args.file.is_absolute() {
+        true => args.file.clone(),
+        false => root.join(&args.file),
+    };
+    let file = args.file.to_string_lossy().replace('\\', "/");
+    let text = match std::fs::read_to_string(&at) {
+        Ok(text) => text,
+        Err(error) => return refuse(&format!("{file} could not be read: {error}")),
+    };
+    let now = match args.now.or_else(|| {
+        headwater_check::Context::from_system_clock().map(|context| context.now())
+    }) {
+        Some(now) => now,
+        None => {
+            return refuse("the host clock is before the epoch, and this engine will not guess a date")
+        }
+    };
+    let mut fields = Vec::new();
+    for mapping in &args.field {
+        match mapping.split_once('=') {
+            Some((column, facet)) if !column.is_empty() && !facet.is_empty() => {
+                fields.push((column.to_string(), facet.to_string()))
+            }
+            _ => {
+                return refuse(&format!(
+                    "`--field {mapping}` is not `column=facet`, so it names no facet to write"
+                ))
+            }
+        }
+    }
+    let shape = match (args.heading, args.title.as_deref()) {
+        (Some(level), None) if args.id.is_none() && fields.is_empty() && args.section.is_empty() => {
+            Shape::Blocks {
+                level,
+                heading_id: args.heading_id,
+            }
+        }
+        (Some(_), _) => {
+            return refuse(
+                "`--heading` splits headed sections, and `--title`, `--id`, `--field` and \
+                 `--section` name the columns of a table. Pass one shape",
+            )
+        }
+        (None, Some(title)) if !args.heading_id => Shape::Table {
+            id: args.id.as_deref(),
+            title,
+            fields: &fields,
+            sections: &args.section,
+        },
+        (None, _) => {
+            return refuse(
+                "a table split takes `--title <column>`, and a split of headed sections takes \
+                 `--heading <level>`",
+            )
+        }
+    };
+
+    let index = headwater_graph::index::Index::build(&loaded.census, &loaded.config);
+    let sources = crate::scaffolding::sources(loaded, &index, root);
+    let ask = Ask {
+        file: &file,
+        text: &text,
+        kind: &args.kind,
+        shape,
+        mint: args.mint,
+        now,
+        drafted_by: args.drafted_by.as_deref(),
+    };
+    let split = match headwater_scaffold::split::plan(&sources, &ask) {
+        Ok(split) => split,
+        Err(refused) => {
+            eprintln!(
+                "headwater: nothing was split, and {} of {file} could not be:",
+                match refused.len() {
+                    1 => "1 part".to_string(),
+                    n => format!("{n} parts"),
+                }
+            );
+            for refusal in &refused {
+                eprintln!("  {refusal}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    print!("{}", split.render());
+    let pending = split.pending();
+    let already = split.entries.len() - pending;
+    if pending == 0 {
+        println!("\nNothing to write: every entry already has its document.");
+        return ExitCode::SUCCESS;
+    }
+    if !args.write {
+        println!(
+            "\n{pending} document{} to write, {already} already split, and nothing was written. \
+             Run it again with `--write`.",
+            plural(pending)
+        );
+        return ExitCode::SUCCESS;
+    }
+    if let Err(unmade) = headwater_scaffold::split::write(root, &split) {
+        eprintln!("headwater: the split stopped, and nothing it planned stays written");
+        eprintln!("  {unmade}");
+        return ExitCode::FAILURE;
+    }
+    let claims = split
+        .entries
+        .iter()
+        .filter(|entry| entry.fate == Fate::New && entry.claim.is_some())
+        .count();
+    println!(
+        "\nwrote {pending} document{} and {claims} claim{}. {file} is unchanged: replace its \
+         entries with links to the new documents, or remove it, in the same change.",
+        plural(pending),
+        plural(claims)
+    );
+    ExitCode::SUCCESS
+}
+
+fn plural(count: usize) -> &'static str {
+    match count {
+        1 => "",
+        _ => "s",
+    }
+}

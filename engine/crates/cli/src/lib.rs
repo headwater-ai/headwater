@@ -74,6 +74,7 @@ pub mod paint;
 pub mod propose;
 pub mod route;
 pub mod scaffolding;
+pub mod split;
 pub mod taxonomy_graph;
 
 /// What every output-target help says about a run that refuses.
@@ -936,6 +937,7 @@ pub enum Verb {
         )]
         write: bool,
     },
+    Split(split::SplitArgs),
     Export {
         #[arg(
             long,
