@@ -112,17 +112,29 @@ count_of() {
 }
 
 # cut_of <document> <n>: the body of its `## Task`, or of `### Phrasing <n>`
-# where `<n>` is not empty, without blank lines at either end.
+# where `<n>` is not empty, without blank lines at either end. A line of
+# blanks alone is blank at the start, and only an empty line is at the end.
+# One `awk` does all three, because a batch cuts every phrasing of every
+# probe and each process it starts is most of what a cut costs (#2249).
 cut_of() {
     awk -v n="$2" "$FENCE"'
+        function keep(line) {
+            if (!cut_seen) {
+                if (line ~ /^[ \t]*$/) return
+                cut_seen = 1
+            }
+            cut_lines[++cut_count] = line
+        }
         !fenced && /^## Task$/ { on = 1; next }
         on && !fenced && /^## / { exit }
         !on { next }
-        n == "" { print; next }
+        n == "" { keep($0); next }
         !fenced && /^(#|##|###) / { inside = ($0 == "### Phrasing " n); next }
-        inside { print }' "$1" \
-        | awk 'NF { seen = 1 } seen' \
-        | awk '{ lines[NR] = $0 } END { n = NR; while (n > 0 && lines[n] == "") n--; for (i = 1; i <= n; i++) print lines[i] }'
+        inside { keep($0) }
+        END {
+            while (cut_count > 0 && cut_lines[cut_count] == "") cut_count--
+            for (cut_i = 1; cut_i <= cut_count; cut_i++) print cut_lines[cut_i]
+        }' "$1"
 }
 
 [ $# -ge 1 ] || usage
