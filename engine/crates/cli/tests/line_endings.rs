@@ -332,7 +332,33 @@ fn without_tree(out: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The path with a Windows verbatim prefix taken off, because git for Windows
+/// refuses `\\?\C:\...` as a clone target ("could not create work tree dir").
+/// `\\?\UNC\server\share` becomes `\\server\share`. Any other path, and every
+/// path on a system that has no such prefix, is returned as it is.
+fn plain(path: &Path) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        std::path::PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        std::path::PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+#[test]
+fn a_verbatim_path_is_given_to_git_without_its_prefix() {
+    assert_eq!(plain(Path::new(r"\\?\C:\Temp\a")), Path::new(r"C:\Temp\a"));
+    assert_eq!(
+        plain(Path::new(r"\\?\UNC\s\share\a")),
+        Path::new(r"\\s\share\a")
+    );
+    assert_eq!(plain(Path::new("/tmp/a")), Path::new("/tmp/a"));
+}
+
 fn git(at: &Path, arguments: &[&str]) {
+    let at = &plain(at);
     let ran = Command::new("git")
         .arg("-C")
         .arg(at)
@@ -383,8 +409,8 @@ fn an_autocrlf_clone_reads_as_the_lf_clone() {
     let _ = std::fs::remove_dir_all(&clone.at);
     let ran = Command::new("git")
         .args(["-c", "core.autocrlf=true", "clone", "-q"])
-        .arg(&root.at)
-        .arg(&clone.at)
+        .arg(plain(&root.at))
+        .arg(plain(&clone.at))
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
