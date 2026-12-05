@@ -990,12 +990,15 @@ if ! bwrap "$@" -- python3 -c '' 2>"$raw.bwrap"; then
 fi
 rm -f "$raw.bwrap"
 # The proxy starts on the host, and the session does not start until its
-# socket exists. It stops when the session does, on every path below.
+# socket exists. It stops when the session does, on every path below. The
+# wait looks every 0.02 s for up to 5 s: the socket is there in about 0.05 s,
+# and a look every 0.1 s spent most of a tenth of a second on each session
+# (#2249).
 python3 "$egress_proxy" serve "$egress/sock/proxy.sock" "$egress/log" 2>"$egress/err" &
 egress_pid=$!
 waited=0
-while [ ! -S "$egress/sock/proxy.sock" ] && [ "$waited" -lt 50 ] && kill -0 "$egress_pid" 2>/dev/null; do
-    sleep 0.1
+while [ ! -S "$egress/sock/proxy.sock" ] && [ "$waited" -lt 250 ] && kill -0 "$egress_pid" 2>/dev/null; do
+    sleep 0.02
     waited=$((waited + 1))
 done
 if [ ! -S "$egress/sock/proxy.sock" ]; then
