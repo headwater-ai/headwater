@@ -30,7 +30,7 @@
 use crate::plan::{scalar, within};
 use headwater_census::census::{Census, Outcome};
 use headwater_check::paint::{paint, ColorMode, Role};
-use headwater_graph::declarations::{Declarations, Direction};
+use headwater_graph::declarations::Declarations;
 use headwater_graph::edges::{Edge, Target};
 use headwater_graph::{Config, Graph};
 use std::collections::BTreeMap;
@@ -360,11 +360,13 @@ pub fn briefing(inputs: &Inputs, under: Option<&str>, governs: Asked, mode: Colo
     }
 }
 
-/// Whether an edge is written from its declaring end under a relation of the
-/// governance family.
+/// Whether an edge is of a relation in the governance family.
+///
+/// The direction is not read. An anchor never declares an edge, so an edge
+/// that ends at one is always written from its declaring end, and the caller
+/// keeps only edges that end at an anchor.
 fn governance(edge: &Edge, relations: &Declarations) -> bool {
-    edge.direction == Direction::AsDeclared
-        && relations
-            .named(&edge.declared)
-            .is_some_and(|named| named.relation.family.as_deref() == Some(GOVERNANCE))
+    relations
+        .named(&edge.declared)
+        .is_some_and(|named| named.relation.family.as_deref() == Some(GOVERNANCE))
 }
