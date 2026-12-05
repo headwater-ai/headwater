@@ -100,40 +100,43 @@ plan_memo_key() {
         *) pm_engine=$(command -v "$pm_engine") || return 1 ;;
     esac
     [ -f "$pm_engine" ] || return 1
-    pm_size=$(wc -c < "$pm_engine" | tr -d ' ') || return 1
-    if [ "$pm_size" -lt 1048576 ]; then
+    pm_identity=$(stat -L -c '%s %d %i %y %z' "$pm_engine") || return 1
+    if [ "${pm_identity%% *}" -lt 1048576 ]; then
         pm_identity=$(sha256sum < "$pm_engine") || return 1
-    else
-        pm_identity=$(stat -L -c '%d %i %s %y %z' "$pm_engine") || return 1
     fi
     pm_here=$(pwd -P) || return 1
-    {
+    pm_key=$({
         printf 'cwd %s\nroot %s\ntree %s\nengine %s %s\n' "$pm_here" "$pm_root" "$pm_tree" "$pm_engine" "$pm_identity"
         for pm_argument in "$@"; do
             printf '%s:%s\n' "${#pm_argument}" "$pm_argument"
         done
-    } | sha256sum | cut -c1-32
+    } | sha256sum) || return 1
+    printf '%s\n' "${pm_key%% *}"
 }
 
 # The tree `git write-tree` names for the whole work tree that holds <dir>,
 # untracked files included, through a copy of its index, so neither the index
 # nor the object store of the checkout is written.
 plan_memo_tree() {
-    pm_index=$(git -C "$1" rev-parse --path-format=absolute --git-path index 2> /dev/null) || return 1
-    pm_objects=$(git -C "$1" rev-parse --path-format=absolute --git-path objects 2> /dev/null) || return 1
-    mkdir -p "$HW_PROBE_PLAN_MEMO/.objects" || return 1
+    pm_paths=$(git -C "$1" rev-parse --path-format=absolute --git-path index --git-path objects 2> /dev/null) || return 1
+    pm_index=${pm_paths%%
+*}
+    pm_objects=${pm_paths#*
+}
+    [ -n "$pm_index" ] && [ -n "$pm_objects" ] && [ "$pm_index" != "$pm_paths" ] || return 1
+    [ -d "$HW_PROBE_PLAN_MEMO/.objects" ] || mkdir -p "$HW_PROBE_PLAN_MEMO/.objects" || return 1
     pm_copy=$(mktemp "$HW_PROBE_PLAN_MEMO/.index.XXXXXX") || return 1
     rm -f "$pm_copy"
     if [ -f "$pm_index" ] && ! cp "$pm_index" "$pm_copy"; then
         rm -f "$pm_copy"
         return 1
     fi
-    pm_written=$(
-        export GIT_INDEX_FILE="$pm_copy" GIT_OBJECT_DIRECTORY="$HW_PROBE_PLAN_MEMO/.objects" \
-            GIT_ALTERNATE_OBJECT_DIRECTORIES="$pm_objects"
-        git -C "$1" add -A > /dev/null 2>&1 || exit 1
-        git -C "$1" write-tree 2> /dev/null
-    ) || pm_written=
+    pm_written=
+    if GIT_INDEX_FILE=$pm_copy GIT_OBJECT_DIRECTORY=$HW_PROBE_PLAN_MEMO/.objects GIT_ALTERNATE_OBJECT_DIRECTORIES=$pm_objects \
+        git -C "$1" add -A > /dev/null 2>&1; then
+        pm_written=$(GIT_INDEX_FILE=$pm_copy GIT_OBJECT_DIRECTORY=$HW_PROBE_PLAN_MEMO/.objects \
+            GIT_ALTERNATE_OBJECT_DIRECTORIES=$pm_objects git -C "$1" write-tree 2> /dev/null) || pm_written=
+    fi
     rm -f "$pm_copy"
     [ -n "$pm_written" ] || return 1
     printf '%s\n' "$pm_written"

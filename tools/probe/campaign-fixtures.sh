@@ -1655,6 +1655,15 @@ if [ -x "$engine" ]; then
     same "with no memo directory, each plan runs the engine" "7" "$(memo_engine_runs)"
     same "and the key writes no object to the store of the root it reads" "$memo_objects" \
         "$(git -C "$memo_root" count-objects -v | sed -n 's/^count: //p')"
+    # A run that printed to both streams is not kept, because the order in
+    # which a caller that joins them read the two is not known.
+    printf '#!/bin/sh\nprintf x >> "%s/memo-engine-runs"\necho out\necho err >&2\n' "$scratch" > "$scratch/memo-engine"
+    memo_plan "$memo_cache" --tier additive > /dev/null 2>&1
+    memo_plan "$memo_cache" --tier additive > "$scratch/memo-both.out" 2> "$scratch/memo-both.err"
+    # Each call runs it twice: once to learn that it prints to both, and once
+    # as itself, so a caller that joins the streams reads them in their order.
+    same "a plan that printed to both streams is not kept, and each call runs it as itself" "11" "$(memo_engine_runs)"
+    same "and prints each stream on its own" "out err" "$(cat "$scratch/memo-both.out") $(cat "$scratch/memo-both.err")"
 else
     printf 'note no engine, so the cases of the kept trees did not run.\n'
 fi
