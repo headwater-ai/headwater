@@ -68,6 +68,16 @@ Write YAML in the shape the briefing prints, then run:
 
 The report tells you what was carried and what was refused, and it names the test each refusal failed. Read it. A refusal is about your work rather than about the corpus, and the four it can report are a quotation the document does not hold, a path that is not a classified document, a class outside the five, and a proposal the graph already declares.
 
+## A second slice: read a document against the code it governs
+
+A check holds that a document points at the right file. It cannot hold that the text says what the file does. That is a reading, and you run it in your own session, at your own cost. Headwater calls no model and holds no key.
+
+    headwater sweep plan --governs [--sample <n>] [--seed <text>] [--under <dir>]
+
+The briefing lists pairs. A pair is a `governs` edge from a classified document to a file or a pattern of files, so a source file is still never a member: it reaches you only as the target of an edge the graph declares. The suspect pairs come first, because their recorded `verified_revision` is not the revision of the file now. A sample of the rest follows, up to `--sample` pairs in total, 20 by default. The order of the sample is a digest of the seed, so one seed over one tree lists the same pairs. The briefing prints the seed, and you pass it back with `--seed` to repeat a reading.
+
+Read at the depth the briefing names, `every_claim`: every sentence of the document that states what the governed file does. Then write one reading for each pair, in the `readings:` shape the briefing prints. Copy the two revisions as they are listed, give one of `agrees`, `disagrees` and `cannot_tell`, and copy the sentence from the document. `headwater sweep report` does not read a `readings:` file yet, so keep the file and hand the disagreements to a person.
+
 ## The best outcome is an edge, and you do not write it
 
 The best outcome of a sweep is not a finding but a declared `conflicts_with`. After the edge is declared the engine owns the problem permanently and no sweep needs to find it again. So propose one whenever the class implies one, in the `proposal` block of a finding.
@@ -81,4 +91,4 @@ It confirms the citation and the novelty. Every quotation is really in the docum
 It confirms nothing about whether you opened the slice. The extent the report states is the slice that was asked for, not the set you read, and nothing can tell the two apart. That is on you.
 
 It confirms nothing about whether you are right. Whether two passages contradict each other is your reading, the report says so on the line that carries it, and a second sweep may not return the same set at all. That is why absence means nothing here: a slice you did not sweep and a slice with no problem produce the same silence.
-<!-- installed by headwater init --harness, digest sha256:da32961c13374e8d7db5b00ccc934ec63b6f910b7c2318dd7b4298d5e6b795ca -->
+<!-- installed by headwater init --harness, digest sha256:1984f624e8460b6b1b91e7a34aa5c7c4a11b15a35cfc149f61c77e965064768e -->

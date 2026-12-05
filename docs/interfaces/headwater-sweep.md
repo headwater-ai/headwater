@@ -61,10 +61,12 @@ The coherence sweep is a sampler and never a check. It reports the five classes 
 - the slice, the seed and the digest of the lock
 - the count of suspect pairs listed, against all suspect pairs in the slice
 - the count of sampled pairs listed, against all pairs in the slice that are not suspect
-- for each pair, the document path and identifier, the governed target, the body digest of the document, the current revision of the anchor, the recorded `verified_revision` where the edge has one, and whether the pair is suspect or sampled
+- each pair, with the six fields below
 - the depth of the reading, as a name and the instruction that the name stands for
 - the shape of the file to write back, as a YAML skeleton with a `readings:` sequence
 - the three verdicts, each with the sentence that defines it
+
+**A pair has six fields.** The first is the document path and its identifier. The second is the governed target. The third is the body digest of the document, which `relation.source.body_changed` compares. The fourth is the current revision of the anchor. The fifth is the recorded `verified_revision`, where the edge has one. The sixth says whether the pair is suspect or sampled.
 
 **The briefing names a target as a reader types it.** That is the normalized target of the edge. An anchor over more than one pattern is named by its patterns, joined by `, `, and not by the encoded identity of the anchor.
 
