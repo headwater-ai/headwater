@@ -96,6 +96,35 @@ file() {
     grep -rlx -- "id: $2" "$1/docs/probes" | head -1
 }
 
+# count_of <document>: the number of `### Phrasing <n>` headings under its
+# `## Task`, and 0 for no document.
+count_of() {
+    if [ -z "$1" ]; then
+        echo 0
+        return 0
+    fi
+    awk "$FENCE"'
+        fenced { next }
+        /^## Task$/ { on = 1; next }
+        on && /^## / { exit }
+        on && /^### Phrasing [0-9]+$/ { n++ }
+        END { print n + 0 }' "$1"
+}
+
+# cut_of <document> <n>: the body of its `## Task`, or of `### Phrasing <n>`
+# where `<n>` is not empty, without blank lines at either end.
+cut_of() {
+    awk -v n="$2" "$FENCE"'
+        !fenced && /^## Task$/ { on = 1; next }
+        on && !fenced && /^## / { exit }
+        !on { next }
+        n == "" { print; next }
+        !fenced && /^(#|##|###) / { inside = ($0 == "### Phrasing " n); next }
+        inside { print }' "$1" \
+        | awk 'NF { seen = 1 } seen' \
+        | awk '{ lines[NR] = $0 } END { n = NR; while (n > 0 && lines[n] == "") n--; for (i = 1; i <= n; i++) print lines[i] }'
+}
+
 [ $# -ge 1 ] || usage
 verb=$1
 shift
@@ -103,16 +132,7 @@ case $verb in
     count)
         [ $# = 2 ] || usage
         p_file=$(file "$1" "$2")
-        if [ -z "$p_file" ]; then
-            echo 0
-            exit 0
-        fi
-        awk "$FENCE"'
-            fenced { next }
-            /^## Task$/ { on = 1; next }
-            on && /^## / { exit }
-            on && /^### Phrasing [0-9]+$/ { n++ }
-            END { print n + 0 }' "$p_file"
+        count_of "$p_file"
         ;;
     cut)
         [ $# = 2 ] || [ $# = 3 ] || usage
@@ -120,19 +140,16 @@ case $verb in
         [ -z "$p_n" ] || whole "$p_n" || usage
         p_file=$(file "$1" "$2")
         [ -n "$p_file" ] || exit 0
-        awk -v n="$p_n" "$FENCE"'
-            !fenced && /^## Task$/ { on = 1; next }
-            on && !fenced && /^## / { exit }
-            !on { next }
-            n == "" { print; next }
-            !fenced && /^(#|##|###) / { inside = ($0 == "### Phrasing " n); next }
-            inside { print }' "$p_file" \
-            | awk 'NF { seen = 1 } seen' \
-            | awk '{ lines[NR] = $0 } END { n = NR; while (n > 0 && lines[n] == "") n--; for (i = 1; i <= n; i++) print lines[i] }'
+        cut_of "$p_file" "$p_n"
         ;;
     files)
         [ $# = 3 ] || usage
-        f_count=$(sh "$0" count "$1" "$2") || exit $?
+        # The document is found once, and `count` and each `cut` read it in
+        # this process: a batch writes the task files of every probe, and a
+        # process and a search of `docs/probes` for each phrasing were most
+        # of what that cost (#2249).
+        f_file=$(file "$1" "$2")
+        f_count=$(count_of "$f_file") || exit $?
         [ -d "$3" ] || { echo "phrasing: no directory at $3." >&2; exit 2; }
         rm -f "$3/$2.md"
         for f_old in "$3/$2".[0-9]*.md; do
@@ -142,13 +159,13 @@ case $verb in
         done
         printf '%s\n' "$f_count" > "$3/$2.phrasings"
         if [ "$f_count" = 0 ]; then
-            sh "$0" cut "$1" "$2" > "$3/$2.md"
+            if [ -n "$f_file" ]; then cut_of "$f_file" ""; fi > "$3/$2.md"
             [ -s "$3/$2.md" ] || echo "$3/$2.md"
             exit 0
         fi
         f_n=1
         while [ "$f_n" -le "$f_count" ]; do
-            sh "$0" cut "$1" "$2" "$f_n" > "$3/$2.$f_n.md"
+            cut_of "$f_file" "$f_n" > "$3/$2.$f_n.md"
             [ -s "$3/$2.$f_n.md" ] || { echo "$3/$2.$f_n.md"; exit 0; }
             f_n=$((f_n + 1))
         done
