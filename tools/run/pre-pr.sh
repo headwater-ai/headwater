@@ -71,9 +71,15 @@
 # this host from 2026-11-25 to 2026-11-30, measured from the times of the step
 # logs (#2162). The bless and workspace suite step took a median 1,303 s, and
 # `engine/crates/cli/tests/merge_provocation.rs` alone was about 450 s of it.
-# The four probe suites together took a median 1,024 s. So no caller finishes
-# this script inside one Bash call, which ends at 600,000 ms: start it in the
-# background and wait on its last line, as `.claude/agents/hw-build.md` says.
+# The four probe suites together took a median 1,024 s. Those runs ran the
+# fixture suites one at a time. With the batch of four (#2248), one complete
+# full run on this host on 2026-12-05 took 1,665 s: 1,278 s for the suite step
+# and 314 s for all 24 fixture suites. On the same tree and engine that day,
+# the 24 suites one at a time took 943 s. So the batch saves about 630 s of
+# a full run here, and the suite step is now most of what is left. So no
+# caller finishes this script inside one Bash call, which ends at 600,000 ms:
+# start it in the background and wait on its last line, as
+# `.claude/agents/hw-build.md` says.
 #
 # Exit 0 when every selected step passed. Exit 2 on a refused argument, on
 # a name that is neither a step nor a suite of the list, on `--failed` with
