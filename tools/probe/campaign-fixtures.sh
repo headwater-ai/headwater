@@ -1664,6 +1664,11 @@ if [ -x "$engine" ]; then
     # as itself, so a caller that joins the streams reads them in their order.
     same "a plan that printed to both streams is not kept, and each call runs it as itself" "11" "$(memo_engine_runs)"
     same "and prints each stream on its own" "out err" "$(cat "$scratch/memo-both.out") $(cat "$scratch/memo-both.err")"
+    # A plan of this checkout that a script asks for outside the memo runs
+    # the engine on every call, and no count above reads it, because the memo
+    # never sees the call.
+    same "every script plans this checkout through the memo" "" \
+        "$(grep -n -e 'probe plan --root "\$root"' "$root"/tools/probe/*.sh | grep -v -e '-fixtures\.sh:' -e 'plan_memo ' | grep -v -e ':[0-9]*:[[:space:]]*#')"
 else
     printf 'note no engine, so the cases of the kept trees did not run.\n'
 fi
