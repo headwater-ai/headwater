@@ -73,7 +73,10 @@ pub const SCOPE: Scope = Scope::taxonomy();
 ///
 /// 2: a reordered `bundles:` list is no longer a stale lock, because the
 /// bundles apply in name order (#1432).
-pub const VERSION: u32 = 2;
+///
+/// 3: a source is hashed in LF form, and a recorded digest that only the raw
+/// digest of today's bytes meets passes at `Info` (#2224).
+pub const VERSION: u32 = 3;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -89,8 +92,13 @@ pub struct Source {
     pub path: String,
     /// The digest the lock records for it.
     pub recorded: String,
-    /// The digest of its bytes now, and `None` where it does not read.
+    /// The digest of its bytes now, in LF form where they are text
+    /// ([`headwater_hash::content_digest`]), and `None` where it does not read.
     pub computed: Option<String>,
+    /// The digest of its bytes as they stand, where that differs from
+    /// `computed`: a text source that holds a `\r\n`. A lock written before
+    /// #2224 recorded this form.
+    pub raw: Option<String>,
 }
 
 /// The lock held against the sources on disk.
@@ -124,13 +132,20 @@ impl Stale {
         recorded: &[(String, String)],
     ) -> Option<Stale> {
         headwater_resolve::package::located(root, &consumer.package)?;
-        let declaration = hashed(&root.join(CONSUMER));
+        let declaration = hashed(&root.join(CONSUMER)).map(|(computed, raw)| raw.unwrap_or(computed));
         let sources: Vec<Source> = recorded
             .iter()
-            .map(|(path, digest)| Source {
-                path: path.clone(),
-                recorded: digest.clone(),
-                computed: hashed(&root.join(path)),
+            .map(|(path, digest)| {
+                let (computed, raw) = match hashed(&root.join(path)) {
+                    Some((computed, raw)) => (Some(computed), raw),
+                    None => (None, None),
+                };
+                Source {
+                    path: path.clone(),
+                    recorded: digest.clone(),
+                    computed,
+                    raw,
+                }
             })
             .collect();
         // The engine range is held by its own report, and a range this engine
@@ -191,8 +206,13 @@ impl Stale {
         if let Some(digest) = &self.declaration {
             out.push(Input::new(CONSUMER, Some(digest)));
         }
+        // The read set keeps the raw digest, as every other read-set input
+        // does, so a gate still sees a change of line endings.
         for source in &self.sources {
-            out.push(Input::new(source.path.clone(), source.computed.as_deref()));
+            out.push(Input::new(
+                source.path.clone(),
+                source.raw.as_deref().or(source.computed.as_deref()),
+            ));
         }
         out.sort_by(|a, b| a.path.cmp(&b.path));
         out.dedup_by(|a, b| a.path == b.path);
@@ -200,16 +220,20 @@ impl Stale {
     }
 }
 
-/// The digest of one file, where it is a regular file that reads. A named
-/// pipe or a device is refused before it is opened, as the lock reader
-/// refuses one, so a run never waits on it (#1366).
-fn hashed(path: &Path) -> Option<String> {
+/// The content digest of one file, where it is a regular file that reads, and
+/// its raw digest where that differs. A named pipe or a device is refused
+/// before it is opened, as the lock reader refuses one, so a run never waits
+/// on it (#1366).
+fn hashed(path: &Path) -> Option<(String, Option<String>)> {
     if !std::fs::metadata(path).ok()?.is_file() {
         return None;
     }
-    std::fs::read(path)
-        .ok()
-        .map(|bytes| headwater_hash::digest(&bytes))
+    std::fs::read(path).ok().map(|bytes| {
+        let computed = headwater_hash::content_digest(&bytes);
+        let raw = headwater_hash::digest(&bytes);
+        let raw = (raw != computed).then_some(raw);
+        (computed, raw)
+    })
 }
 
 /// The selected sources in the order a resolve applies them, which is the
@@ -240,7 +264,10 @@ fn listed(paths: &[&str]) -> String {
 }
 
 /// One error on each source whose bytes moved or that is gone, and one on the
-/// consumer declaration where the selection moved.
+/// consumer declaration where the selection moved. A source whose recorded
+/// digest is the raw digest of today's bytes, the form a lock written before
+/// #2224 holds, passes with one `Info` that names the resolve as the remedy:
+/// the lock has no `--fix` patch.
 pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
     let Some(stale) = stale else {
         return Vec::new();
@@ -248,6 +275,22 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
     let mut out = Vec::new();
     for source in &stale.sources {
         if source.computed.as_deref() == Some(source.recorded.as_str()) {
+            continue;
+        }
+        if source.raw.as_deref() == Some(source.recorded.as_str()) {
+            out.push(Finding {
+                severity: Severity::Info,
+                ..finding(
+                    source.path.clone(),
+                    format!(
+                        "`.headwater/taxonomy.lock` records the digest of `{}` in the earlier \
+                         form, which hashed its CRLF line endings as they stand; the bytes are \
+                         the ones the lock was resolved from, and this engine now hashes a \
+                         source in LF form",
+                        source.path
+                    ),
+                )
+            });
             continue;
         }
         let what = match &source.computed {
@@ -308,6 +351,7 @@ mod tests {
             path: path.to_string(),
             recorded: recorded.to_string(),
             computed: computed.map(str::to_string),
+            raw: None,
         }
     }
 
@@ -333,6 +377,24 @@ mod tests {
         );
         assert!(findings(Some(&reading)).is_empty());
         assert!(findings(None).is_empty());
+    }
+
+    /// A recorded digest that is the raw digest of today's CRLF bytes passes
+    /// at `Info`, and the read set keeps the raw digest (#2224).
+    #[test]
+    fn a_digest_in_the_earlier_form_passes_at_info() {
+        let mut legacy = source(".headwater/overlay.yml", "sha256:raw", Some("sha256:lf"));
+        legacy.raw = Some("sha256:raw".to_string());
+        let reading = stale(vec![legacy], None, false);
+        let found = findings(Some(&reading));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].severity, Severity::Info);
+        assert!(found[0].remediation.contains("headwater taxonomy resolve"));
+        let inputs = reading.inputs();
+        assert!(inputs
+            .iter()
+            .any(|input| input.path == ".headwater/overlay.yml"
+                && input.digest.as_deref() == Some("sha256:raw")));
     }
 
     #[test]

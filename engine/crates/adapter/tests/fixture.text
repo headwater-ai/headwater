@@ -836,7 +836,7 @@ read set
   version relation.key.outside_block 1
   version relation.target.unresolved 4
   version relation.target.is_source 3
-  version relation.target.suspect 13
+  version relation.target.suspect 14
   version relation.source.body_changed 1
   version relation.reciprocity.missing 4
   version relation.attribute.diverged 1
@@ -883,8 +883,8 @@ read set
   version control.observation.invalid 1
   version adoption.task.expired 1
   version language.outside_root.refused 2
-  version taxonomy.pin.diverged 1
-  version taxonomy.lock.stale 2
+  version taxonomy.pin.diverged 2
+  version taxonomy.lock.stale 3
   version harvest.pin.unread 1
   version import.pin.unread 1
   version relation.target.verification.suspect 2

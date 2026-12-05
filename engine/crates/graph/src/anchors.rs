@@ -141,6 +141,10 @@ pub struct Revision(std::sync::Arc<RevisionCell>);
 
 struct RevisionCell {
     value: std::sync::OnceLock<Option<String>>,
+    /// The value an engine before #2277 wrote for the same bytes, with each
+    /// file hashed as it stands rather than in LF form, and `None` where it is
+    /// the same string as `value`. See [`Revision::legacy`].
+    legacy: std::sync::OnceLock<Option<String>>,
     /// The tree and the entries to digest, where the value is not known yet.
     tree: Option<(PathBuf, Vec<String>)>,
     /// The region of the one entry in `tree` that the value covers, where the
@@ -164,12 +168,40 @@ struct RevisionCell {
 /// fresh bytes. Within one resolver, a file has one digest, which is the
 /// statement a graph built once already makes about every document it read.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FileDigests(std::sync::Arc<std::sync::Mutex<HashMap<String, Option<String>>>>);
+///
+/// Each entry holds [`headwater_hash::content_digest`] of the file, and the
+/// raw digest of its bytes where that differs, which is a text file that holds
+/// a `\r\n` (#2277). Both come from one read.
+pub(crate) struct FileDigests(std::sync::Arc<std::sync::Mutex<HashMap<String, Option<FileDigest>>>>);
+
+/// The content digest of one file, and its raw digest where that differs.
+#[derive(Clone, Debug)]
+struct FileDigest {
+    content: String,
+    raw: Option<String>,
+}
 
 impl FileDigests {
-    /// The digest of the bytes of `path` under `base`, read now unless this
-    /// map already holds it, or `None` where the file cannot be read.
+    /// The content digest of `path` under `base`, read now unless this map
+    /// already holds it, or `None` where the file cannot be read.
     fn of(&self, base: &Path, path: &str) -> Option<String> {
+        self.read(base, path).map(|digest| digest.content)
+    }
+
+    /// The raw digest of the bytes of `path` under `base`, the form an engine
+    /// before #2277 recorded.
+    fn raw_of(&self, base: &Path, path: &str) -> Option<String> {
+        self.read(base, path)
+            .map(|digest| digest.raw.unwrap_or(digest.content))
+    }
+
+    /// Whether `path` reads and its raw digest differs from its content digest.
+    fn folded(&self, base: &Path, path: &str) -> bool {
+        self.read(base, path)
+            .is_some_and(|digest| digest.raw.is_some())
+    }
+
+    fn read(&self, base: &Path, path: &str) -> Option<FileDigest> {
         // A poisoned lock is a panic elsewhere in this process, and a read
         // from disk is always a correct answer, so it reads rather than fails.
         if let Ok(known) = self.0.lock() {
@@ -177,9 +209,15 @@ impl FileDigests {
                 return digest.clone();
             }
         }
-        let digest = std::fs::read(base.join(path))
-            .ok()
-            .map(|bytes| headwater_hash::digest(&bytes));
+        let digest = std::fs::read(base.join(path)).ok().map(|bytes| {
+            let content = headwater_hash::content(&bytes);
+            let raw = matches!(content, std::borrow::Cow::Owned(_))
+                .then(|| headwater_hash::digest(&bytes));
+            FileDigest {
+                content: headwater_hash::digest(&content),
+                raw,
+            }
+        });
         if let Ok(mut known) = self.0.lock() {
             known.insert(path.to_owned(), digest.clone());
         }
@@ -195,6 +233,7 @@ impl Revision {
         let _ = cell.set(value);
         Self(std::sync::Arc::new(RevisionCell {
             value: cell,
+            legacy: std::sync::OnceLock::new(),
             tree: None,
             region: None,
             digested: FileDigests::default(),
@@ -212,6 +251,7 @@ impl Revision {
     pub(crate) fn of_tree_in(base: &Path, matched: &[String], digested: &FileDigests) -> Self {
         Self(std::sync::Arc::new(RevisionCell {
             value: std::sync::OnceLock::new(),
+            legacy: std::sync::OnceLock::new(),
             tree: Some((base.to_path_buf(), matched.to_vec())),
             region: None,
             digested: digested.clone(),
@@ -224,6 +264,7 @@ impl Revision {
     pub fn of_region(base: &Path, path: &str, name: &str) -> Self {
         Self(std::sync::Arc::new(RevisionCell {
             value: std::sync::OnceLock::new(),
+            legacy: std::sync::OnceLock::new(),
             tree: Some((base.to_path_buf(), vec![path.to_string()])),
             region: Some(name.to_string()),
             digested: FileDigests::default(),
@@ -233,6 +274,41 @@ impl Revision {
     /// The value, computed now if nothing has read it yet.
     pub fn get(&self) -> Option<&str> {
         self.value().as_deref()
+    }
+
+    /// The value an engine before #2277 wrote over the same bytes, where it
+    /// differs from [`Self::get`]: each text file hashed with its `\r\n` kept
+    /// rather than in LF form. `None` where no file the value covers holds a
+    /// `\r\n`, so an LF tree computes nothing more.
+    ///
+    /// It is the one place the read-compatibly rule of the 2026-12-04 ruling
+    /// reads for a `governs` stamp: a recorded digest that equals it is the
+    /// legacy digest of today's bytes, and it passes at `Info`.
+    pub fn legacy(&self) -> Option<&str> {
+        self.0
+            .legacy
+            .get_or_init(|| {
+                let (base, matched) = self.0.tree.as_ref()?;
+                let legacy = match &self.0.region {
+                    Some(name) => match matched.as_slice() {
+                        [path] => region_revision_raw(base, path, name),
+                        _ => None,
+                    },
+                    None => {
+                        // Only a regular file is read: a named pipe with no
+                        // writer blocks its reader for ever (#1269).
+                        if !matched.iter().any(|path| {
+                            std::fs::metadata(base.join(path)).is_ok_and(|kind| kind.is_file())
+                                && self.0.digested.folded(base, path)
+                        }) {
+                            return None;
+                        }
+                        tree_revision_in(base, matched, |path| self.0.digested.raw_of(base, path))
+                    }
+                };
+                legacy.filter(|legacy| self.value().as_deref() != Some(legacy.as_str()))
+            })
+            .as_deref()
     }
 
     /// Whether this is a tree revision over entries of which at least one is
@@ -330,13 +406,21 @@ impl std::fmt::Debug for Revision {
         if self.names_no_regular_file() {
             return f.write_str("NoRegularFile");
         }
-        std::fmt::Debug::fmt(self.value(), f)
+        std::fmt::Debug::fmt(self.value(), f)?;
+        // The legacy value is written only where it differs, so no cache key
+        // over an LF tree moves, and a file that turns from CRLF to LF with no
+        // change of content does not keep a verdict cached over the old form.
+        match self.legacy() {
+            Some(legacy) => write!(f, " legacy {legacy:?}"),
+            None => Ok(()),
+        }
     }
 }
 
 impl PartialEq for Revision {
     fn eq(&self, other: &Self) -> bool {
         self.value() == other.value()
+            && self.legacy() == other.legacy()
             && self.no_digest() == other.no_digest()
             && self.names_no_regular_file() == other.names_no_regular_file()
     }
@@ -728,7 +812,8 @@ impl Resolver for SourceTree {
 /// The digest of what a set of tree entries holds, read from their bytes.
 ///
 /// Each entry is one line of a manifest: its path relative to `base`, a NUL,
-/// and [`headwater_hash::digest`] of its bytes. The lines are sorted by path
+/// and [`headwater_hash::content_digest`] of its bytes, which hashes a text
+/// file in LF form and a file that holds a NUL byte for byte (#2277). The lines are sorted by path
 /// and the manifest is digested once. So the value is a function of paths and
 /// bytes and of nothing else. A modification time, an owner and a permission
 /// bit reach no line, and no version-control call is made, which is the rule
@@ -1025,14 +1110,38 @@ pub fn region_manifest(path: &str, name: &str, digest: &str) -> String {
 /// [`region_manifest`] over the digest of the region's bytes. `None` where the
 /// path is not a regular file, does not read, or no longer holds the region
 /// well formed.
+///
+/// A text file is put in LF form before the region is cut, and a file that
+/// holds a NUL is cut as it stands, the rule [`headwater_hash::content`]
+/// states (#2277).
 pub fn region_revision(base: &Path, path: &str, name: &str) -> Option<String> {
+    let bytes = region_file(base, path)?;
+    let content = headwater_hash::content(&bytes);
+    let region = region_of(&content, path, name).ok()?;
+    Some(region_manifest(path, name, &headwater_hash::digest(&region)))
+}
+
+/// [`region_revision`] over the bytes as they stand, the form an engine
+/// before #2277 recorded, or `None` where the fold leaves the file as it is.
+fn region_revision_raw(base: &Path, path: &str, name: &str) -> Option<String> {
+    let bytes = region_file(base, path)?;
+    if matches!(
+        headwater_hash::content(&bytes),
+        std::borrow::Cow::Borrowed(_)
+    ) {
+        return None;
+    }
+    let region = region_of(&bytes, path, name).ok()?;
+    Some(region_manifest(path, name, &headwater_hash::digest(region)))
+}
+
+/// The bytes of the regular file `path` under `base`.
+fn region_file(base: &Path, path: &str) -> Option<Vec<u8>> {
     let at = base.join(path);
     if !std::fs::metadata(&at).ok()?.is_file() {
         return None;
     }
-    let bytes = std::fs::read(&at).ok()?;
-    let region = region_of(&bytes, path, name).ok()?;
-    Some(region_manifest(path, name, &headwater_hash::digest(region)))
+    std::fs::read(&at).ok()
 }
 
 /// The `comment-scan` resolver: a path binds only where a comment inside it
@@ -1743,6 +1852,43 @@ mod tests {
         )));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         dir
+    }
+
+    /// A tree in LF form has no legacy value and its cache key does not move.
+    /// A CRLF file has the LF value and a legacy value over its raw bytes,
+    /// and the key states both, for a whole file and for a region (#2277).
+    #[test]
+    fn a_crlf_file_has_the_lf_value_and_a_legacy_value_in_its_key() {
+        let dir = scratch("legacy");
+        let lf = "a\n# headwater:region r\nb\n# headwater:endregion r\n";
+        std::fs::write(dir.join("lf.sh"), lf).expect("the file writes");
+        std::fs::write(dir.join("crlf.sh"), lf.replace('\n', "\r\n")).expect("the file writes");
+        let plain = Revision::of_tree(&dir, &["lf.sh".to_owned()]);
+        assert_eq!(plain.legacy(), None);
+        assert_eq!(
+            format!("{plain:?}"),
+            format!("{:?}", plain.get().map(str::to_owned))
+        );
+        let crlf = Revision::of_tree(&dir, &["crlf.sh".to_owned()]);
+        let raw = manifest_digest([(
+            "crlf.sh",
+            headwater_hash::digest(lf.replace('\n', "\r\n").as_bytes()).as_str(),
+        )]);
+        assert_eq!(
+            crlf.get(),
+            Some(manifest_digest([("crlf.sh", headwater_hash::digest(lf.as_bytes()).as_str())]).as_str())
+        );
+        assert_eq!(crlf.legacy(), Some(raw.as_str()));
+        assert!(format!("{crlf:?}").contains(&format!(" legacy {raw:?}")));
+        let region = Revision::of_region(&dir, "crlf.sh", "r");
+        assert_eq!(
+            region.get(),
+            Some(region_manifest("crlf.sh", "r", &headwater_hash::digest(b"b\n")).as_str())
+        );
+        assert_eq!(
+            region.legacy(),
+            Some(region_manifest("crlf.sh", "r", &headwater_hash::digest(b"b\r\n")).as_str())
+        );
     }
 
     /// The base of a scratch tree that binds a socket. A socket path holds at

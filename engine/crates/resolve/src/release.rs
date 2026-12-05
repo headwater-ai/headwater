@@ -363,14 +363,33 @@ pub fn digest_of(members: &[Member]) -> String {
 /// [`crate::package::vendor`] takes the name and the version from there and
 /// refuses a header that disagrees
 /// ([#297](https://github.com/headwater-ai/headwater/issues/297)).
+///
+/// Each member's digest is [`headwater_hash::content_digest`] of its bytes, so
+/// a text file is hashed in LF form and a clone that checks the package out
+/// with CRLF line endings computes the digest the publisher printed (#2224).
 pub fn members(dir: &Path) -> Result<Vec<Member>, ReleaseError> {
     let mut out = Vec::new();
-    walk(dir, dir, &mut out)?;
+    walk(dir, dir, &mut out, headwater_hash::content_digest)?;
     out.sort();
     Ok(out)
 }
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<Member>) -> Result<(), ReleaseError> {
+/// [`members`] with each digest over the bytes as they stand, the form an
+/// engine before #2224 computed. Read only to hold a pin written in that form
+/// to today's bytes.
+fn legacy_members(dir: &Path) -> Result<Vec<Member>, ReleaseError> {
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out, headwater_hash::digest)?;
+    out.sort();
+    Ok(out)
+}
+
+fn walk(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<Member>,
+    digest: fn(&[u8]) -> String,
+) -> Result<(), ReleaseError> {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|error| ReleaseError::Member(format!("{}: {error}", dir.display())))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -378,7 +397,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Member>) -> Result<(), ReleaseErr
     entries.sort();
     for entry in entries {
         if entry.is_dir() {
-            walk(root, &entry, out)?;
+            walk(root, &entry, out, digest)?;
             continue;
         }
         let relative = relative(root, &entry);
@@ -394,7 +413,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Member>) -> Result<(), ReleaseErr
             .map_err(|error| ReleaseError::Member(format!("{}: {error}", entry.display())))?;
         out.push(Member {
             path: relative,
-            digest: headwater_hash::digest(&bytes),
+            digest: digest(&bytes),
         });
     }
     Ok(())
@@ -686,6 +705,11 @@ pub struct Pinned {
     pub members: Vec<Member>,
     /// `None` where the digest over [`Pinned::members`] is the pin.
     pub drift: Option<PinDrift>,
+    /// Whether the pin is met only by the digest an engine before #2224
+    /// computed over the same bytes, with each text member hashed as it
+    /// stands. The read-compatibly rule passes such a pin and reports it at
+    /// `Info`. `drift` is then `None`.
+    pub legacy: bool,
 }
 
 /// A pinned digest that the bytes on disk no longer hash to.
@@ -754,6 +778,7 @@ impl std::fmt::Display for PinDrift {
 pub fn pinned(dir: Option<&Path>, pinned: &str) -> Pinned {
     let absent = |why: String| Pinned {
         members: Vec::new(),
+        legacy: false,
         drift: Some(PinDrift {
             pinned: pinned.to_string(),
             computed: None,
@@ -773,6 +798,16 @@ pub fn pinned(dir: Option<&Path>, pinned: &str) -> Pinned {
         return Pinned {
             members,
             drift: None,
+            legacy: false,
+        };
+    }
+    // A pin written over the raw bytes: the walk is taken again only on this
+    // path, which a pin in the current form never reaches.
+    if legacy_members(dir).is_ok_and(|raw| raw != members && digest_of(&raw) == pinned) {
+        return Pinned {
+            members,
+            drift: None,
+            legacy: true,
         };
     }
     let moved = at(dir)
@@ -781,6 +816,7 @@ pub fn pinned(dir: Option<&Path>, pinned: &str) -> Pinned {
         .unwrap_or_default();
     Pinned {
         members,
+        legacy: false,
         drift: Some(PinDrift {
             pinned: pinned.to_string(),
             computed: Some(computed),

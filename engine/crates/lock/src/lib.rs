@@ -384,7 +384,9 @@ pub fn write(
             .iter()
             .map(|source| SourceDigest {
                 path: source.name.clone(),
-                digest: headwater_hash::digest(source.text.as_bytes()),
+                // In LF form, so a clone that checks out CRLF writes the
+                // same lock (#2224).
+                digest: headwater_hash::content_digest(source.text.as_bytes()),
             })
             .collect(),
         digest: digest(&canonical),
@@ -892,7 +894,12 @@ pub enum Divergence {
 /// what the sources resolve to re-renders to `resolved` exactly, whatever
 /// quoting a person used, so the round trip is the test for "the content
 /// agrees" and the byte comparison stays the test for "the file is current".
+///
+/// The committed file is read in LF form, so a clone that git checked out
+/// with CRLF line endings holds the lock `resolve` writes (#2224).
 pub fn diverged(committed: &str, resolved: &str) -> Divergence {
+    let folded = headwater_hash::lf(committed.as_bytes());
+    let committed = std::str::from_utf8(&folded).unwrap_or(committed);
     if committed == resolved {
         return Divergence::Same;
     }
@@ -954,11 +961,18 @@ impl Lock {
     /// This reads the source files and never resolves them, so it is the cheap
     /// half of `--check`: it names which file moved. A run that needs to know
     /// whether the *result* moved resolves and compares digests.
+    ///
+    /// A source reads unmoved where its recorded digest is either form of its
+    /// bytes: [`headwater_hash::content_digest`], or the raw digest a lock
+    /// written before #2224 holds. That is the read-compatibly rule.
     pub fn moved(&self, root: &Path) -> Vec<String> {
         self.sources
             .iter()
             .filter(|source| match std::fs::read(root.join(&source.path)) {
-                Ok(bytes) => headwater_hash::digest(&bytes) != source.digest,
+                Ok(bytes) => {
+                    headwater_hash::content_digest(&bytes) != source.digest
+                        && headwater_hash::digest(&bytes) != source.digest
+                }
                 Err(_) => true,
             })
             .map(|source| source.path.clone())

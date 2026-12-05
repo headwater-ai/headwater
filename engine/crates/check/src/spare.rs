@@ -195,6 +195,8 @@ fn class(base: &Path, path: &str, line: Touched<'_>) -> Class {
         }
         Err(_) => return Class::Content,
     };
+    // A file whose only move is CRLF to LF has equal digests and reads as
+    // `content`, which makes no edge suspect, because its revision did not move (#2277).
     match prior {
         Some(prior) if prior.raw != current.raw && prior.normalized == current.normalized => {
             Class::WhiteSpace
@@ -221,6 +223,8 @@ fn region_class(base: &Path, path: &str, line: Touched<'_>, name: &str) -> Class
         }
         Err(_) => return Class::Content,
     };
+    // Cut from the LF form, as `region_revision` cuts it (#2277).
+    let bytes = headwater_hash::content(&bytes);
     let Ok(region) = headwater_graph::anchors::region_of(&bytes, path, name) else {
         return Class::Content;
     };
