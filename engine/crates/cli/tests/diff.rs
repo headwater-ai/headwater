@@ -405,11 +405,11 @@ fn a_declaration_that_breaks_a_document_names_that_document() {
         &[
             (
                 "facets: {require: [status, status_since, last_verified, summary]}",
-                "facets: {require: [status, status_since, last_verified, summary, owner]}",
+                "facets: {require: [status, status_since, last_verified, summary, reviewer]}",
             ),
             (
                 "  summary:\n    role: scent",
-                "  owner:\n    type: string\n    required: true\n    volatility: mutable\n  \
+                "  reviewer:\n    type: string\n    required: true\n    volatility: mutable\n  \
                  summary:\n    role: scent",
             ),
         ],
@@ -439,7 +439,7 @@ fn a_declaration_that_breaks_a_document_names_that_document() {
         "the report names the document that stopped validating: {ran:?}"
     );
     assert!(
-        ran.out.contains("requires the facet `owner`"),
+        ran.out.contains("requires the facet `reviewer`"),
         "and what it now fails: {ran:?}"
     );
     assert!(
@@ -553,11 +553,11 @@ fn the_json_form_states_the_verdict_the_report_states() {
         &[
             (
                 "facets: {require: [status, status_since, last_verified, summary]}",
-                "facets: {require: [status, status_since, last_verified, summary, owner]}",
+                "facets: {require: [status, status_since, last_verified, summary, reviewer]}",
             ),
             (
                 "  summary:\n    role: scent",
-                "  owner:\n    type: string\n    required: true\n    volatility: mutable\n  \
+                "  reviewer:\n    type: string\n    required: true\n    volatility: mutable\n  \
                  summary:\n    role: scent",
             ),
         ],

@@ -1,4 +1,4 @@
-headwater/standard 5.8.1
+headwater/standard 5.9.0
 
 sources, in application order
   .headwater/packages/headwater-standard/taxonomy.yml
@@ -15,6 +15,7 @@ operations
   add.kinds.evaluation (.headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml)
   add.shelves.evaluations (.headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml)
   add.facets.waiting_on (.headwater/packages/headwater-standard/bundles/decision-record/bundle.yml)
+  add.facets.owner (.headwater/packages/headwater-standard/bundles/decision-record/bundle.yml)
   add.kinds.decision.facets (.headwater/packages/headwater-standard/bundles/decision-record/bundle.yml)
   add.kinds.obligation_record (.headwater/packages/headwater-standard/bundles/decision-record/bundle.yml)
   add.relations.discharges (.headwater/packages/headwater-standard/bundles/decision-record/bundle.yml)
@@ -141,10 +142,10 @@ operations
 
 declarations, by member count
   taxonomy: headwater/standard
-  version: 5.8.1
+  version: 5.9.0
   purposes: 6 members
   vocabularies: 1 member
-  facets: 18 members
+  facets: 19 members
   regimes: 3 members
   anchors: 3 members
   kinds: 28 members
