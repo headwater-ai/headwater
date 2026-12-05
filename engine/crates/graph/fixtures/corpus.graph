@@ -1100,6 +1100,8 @@ anchors
     cited by HW-OBL-0274
   code_path `engine/crates/sweep/src/**` via source-tree
     cited by HW-SPEC-measurement
+  code_path `engine/crates/sweep/src/governs.rs` via source-tree
+    cited by HW-IFACE-headwater-sweep
   code_path `engine/crates/sweep/src/intake.rs` via source-tree
     cited by HW-DR-0024
   code_path `engine/crates/sweep/src/lib.rs` via source-tree

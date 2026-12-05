@@ -65,6 +65,7 @@ use headwater_query::explain::{classification_text, identifier_text, Answer};
 use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
 use headwater_query::Budget;
 use headwater_resolve::render_errors;
+use headwater_sweep::governs::Asked as GovernsAsked;
 // The graph reads have a `Surface` of their own, and this one is the entry
 // point a run of the authoring verb was made at. Two different subjects, so the
 // name that is more precise here is the one this file uses.
@@ -433,15 +434,10 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             )),
             Some(SweepWord::Plan {
                 under,
-                governs: false,
-                ..
-            }) => sweep_plan(root, under),
-            Some(SweepWord::Plan {
-                under,
-                governs: true,
+                governs,
                 sample,
                 seed,
-            }) => sweep_plan_governs(root, under, sample, seed),
+            }) => sweep_plan(root, under, governs.then_some((sample, seed))),
             Some(SweepWord::Report { path, format, json }) => match path {
                 None => fail(
                     "`sweep report` takes the path of the file an agent wrote back. \
@@ -4495,53 +4491,24 @@ fn capture(root: &Path, format: Option<String>) -> ExitCode {
 /// lock every other verb reads, and touches nothing.
 ///
 /// It is deterministic, and that is testable: two runs over one tree write the
-/// same bytes. The sweep's unreproducible part is what an agent does between
-/// this verb and the next one, and neither verb performs it.
-fn sweep_plan(root: &Path, under: Option<String>) -> ExitCode {
+/// same bytes, and under `--governs` two runs with one seed do. The sweep's
+/// unreproducible part is what an agent does between this verb and the next
+/// one, and neither verb performs it.
+fn sweep_plan(root: &Path, under: Option<String>, governs: GovernsAsked) -> ExitCode {
     let loaded = match opened(root) {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    let plan = headwater_sweep::Plan::over(
-        &loaded.census,
-        &loaded.graph,
-        &loaded.config,
-        &loaded.bound.digest,
-        under.as_deref().unwrap_or(""),
-    );
-    print!("{}", plan.render(headwater_cli::paint::stdout_color()));
-    ExitCode::SUCCESS
-}
-
-/// `headwater sweep plan --governs`.
-///
-/// The pairs of a document and the code it governs, suspect pairs first and
-/// then a sample that a seed fixes. It is deterministic for the reason
-/// [`sweep_plan`] is: one seed over one tree writes the same bytes. It exits 0
-/// over a slice with no pair, because that is a fact about the corpus.
-fn sweep_plan_governs(
-    root: &Path,
-    under: Option<String>,
-    sample: Option<usize>,
-    seed: Option<String>,
-) -> ExitCode {
-    let loaded = match opened(root) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
+    let inputs = headwater_sweep::governs::Inputs {
+        census: &loaded.census,
+        graph: &loaded.graph,
+        config: &loaded.config,
+        relations: &loaded.relations,
+        lock: &loaded.bound.digest,
     };
-    let pairs = headwater_sweep::governs::Pairs::over(
-        &headwater_sweep::governs::Inputs {
-            census: &loaded.census,
-            graph: &loaded.graph,
-            config: &loaded.config,
-            relations: &loaded.relations,
-            lock: &loaded.bound.digest,
-        },
-        under.as_deref().unwrap_or(""),
-        sample.unwrap_or(headwater_sweep::governs::DEFAULT_SAMPLE),
-        seed.as_deref(),
-    );
-    print!("{}", pairs.render(headwater_cli::paint::stdout_color()));
+    let mode = headwater_cli::paint::stdout_color();
+    let text = headwater_sweep::governs::briefing(&inputs, under.as_deref(), governs, mode);
+    print!("{text}");
     ExitCode::SUCCESS
 }
 

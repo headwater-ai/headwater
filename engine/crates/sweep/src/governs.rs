@@ -335,6 +335,34 @@ impl Pairs {
     }
 }
 
+/// What a command line asked of `--governs`: `None` without the flag, and the
+/// sample size and the seed with it, either of which may be absent.
+pub type Asked = Option<(Option<usize>, Option<String>)>;
+
+/// The briefing `headwater sweep plan` prints: the plan of [`crate::Plan`]
+/// when `governs` is `None`, and the pairs of [`Pairs`] when it holds the
+/// sample size and the seed the caller named, either of which may be absent.
+pub fn briefing(inputs: &Inputs, under: Option<&str>, governs: Asked, mode: ColorMode) -> String {
+    let under = under.unwrap_or("");
+    match governs {
+        None => crate::Plan::over(
+            inputs.census,
+            inputs.graph,
+            inputs.config,
+            inputs.lock,
+            under,
+        )
+        .render(mode),
+        Some((sample, seed)) => Pairs::over(
+            inputs,
+            under,
+            sample.unwrap_or(DEFAULT_SAMPLE),
+            seed.as_deref(),
+        )
+        .render(mode),
+    }
+}
+
 /// Whether an edge is written from its declaring end under a relation of the
 /// governance family.
 fn governance(edge: &Edge, relations: &Declarations) -> bool {
