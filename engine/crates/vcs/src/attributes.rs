@@ -62,9 +62,9 @@ pub fn append_eol_line(root: &Path) -> Result<String, String> {
         }
         None => probes.into_iter().find(|path| {
             root_names(root, path, "eol")
-                || path.strip_prefix(".headwater/").is_some_and(|below| {
-                    root_names(&root.join(".headwater"), below, "eol")
-                })
+                || path
+                    .strip_prefix(".headwater/")
+                    .is_some_and(|below| root_names(&root.join(".headwater"), below, "eol"))
         }),
     };
     if let Some(path) = named {
@@ -118,7 +118,9 @@ pub fn root_names(dir: &Path, path: &str, attribute: &str) -> bool {
             let names = fields.any(|field| {
                 let name = field.trim_start_matches(['-', '!']);
                 name == attribute
-                    || field.strip_prefix(attribute).is_some_and(|rest| rest.starts_with('='))
+                    || field
+                        .strip_prefix(attribute)
+                        .is_some_and(|rest| rest.starts_with('='))
                     || (field == "binary" && matches!(attribute, "merge" | "text" | "diff"))
             });
             let pattern = pattern.trim_start_matches('/');
@@ -164,7 +166,9 @@ mod tests {
         for (line, path, attribute, expected) in rows {
             std::fs::write(dir.join(".gitattributes"), format!("{line}\n")).expect("writes");
             if root_names(&dir, path, attribute) != expected {
-                wrong.push(format!("{line:?} for {path} {attribute}: expected {expected}"));
+                wrong.push(format!(
+                    "{line:?} for {path} {attribute}: expected {expected}"
+                ));
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -195,13 +199,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&nested);
 
-        assert!(first.is_ok_and(|said| said.contains(EOL_LINE)), "the first run appends");
+        assert!(
+            first.is_ok_and(|said| said.contains(EOL_LINE)),
+            "the first run appends"
+        );
         assert!(
             text.starts_with("*.png binary\n\n#") && text.ends_with(&format!("{EOL_LINE}\n")),
             "the file's line is kept and the line comes last:\n{text}"
         );
         assert!(second.is_ok(), "a second run is no failure");
         assert_eq!(again, text, "a second run writes nothing");
-        assert!(held.is_ok() && !absent, "a nested eol line holds the step back");
+        assert!(
+            held.is_ok() && !absent,
+            "a nested eol line holds the step back"
+        );
     }
 }

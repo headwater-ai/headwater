@@ -2296,7 +2296,11 @@ fn the_git_step_appends_the_eol_line_once_and_keeps_the_adopter_s_lines() {
             stdout.contains(EOL_LINE),
             "{label}: the step names the line it wrote:\n{stdout}"
         );
-        for path in [LOCK, ".headwater/taxonomy.yml", ".headwater/packages/x/a.yml"] {
+        for path in [
+            LOCK,
+            ".headwater/taxonomy.yml",
+            ".headwater/packages/x/a.yml",
+        ] {
             let answer = tree.git(&["check-attr", "eol", "--", path]);
             assert!(
                 answer.trim_end().ends_with("eol: lf"),
@@ -2328,7 +2332,11 @@ fn the_git_step_writes_no_eol_line_where_a_line_already_sets_eol() {
         ("eol-crlf", ".gitattributes", ".headwater/** eol=crlf\n"),
         ("eol-glob", ".gitattributes", "*.lock eol=crlf\n"),
         ("eol-all", ".gitattributes", "* text=auto eol=lf\n"),
-        ("eol-unset", ".gitattributes", ".headwater/taxonomy.yml !eol\n"),
+        (
+            "eol-unset",
+            ".gitattributes",
+            ".headwater/taxonomy.yml !eol\n",
+        ),
         ("eol-nested", ".headwater/.gitattributes", "* eol=crlf\n"),
     ];
     let mut wrong: Vec<String> = Vec::new();
@@ -2404,7 +2412,10 @@ fn a_clone_with_autocrlf_checks_out_the_files_under_headwater_with_lf_after_the_
         "autocrlf converts outside .headwater/"
     );
     for path in [LOCK, ".headwater/taxonomy.yml", ".headwater/overlay.yml"] {
-        assert!(!crlf(&after, path), "{path} is checked out with LF line ends");
+        assert!(
+            !crlf(&after, path),
+            "{path} is checked out with LF line ends"
+        );
     }
     after.write(".headwater/added.yml", "a: 1\r\nb: 2\r\n");
     after.git(&["add", ".headwater/added.yml"]);
