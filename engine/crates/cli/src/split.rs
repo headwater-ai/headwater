@@ -109,22 +109,19 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> Printed {
         Ok(text) => text,
         Err(error) => return Printed::refused(&format!("{file} could not be read: {error}")),
     };
-    let now = match args
+    let Some(now) = args
         .now
         .or_else(|| headwater_check::Context::from_system_clock().map(|context| context.now()))
-    {
-        Some(now) => now,
-        None => {
-            return Printed::refused(
-                "the host clock is before the epoch, and this engine will not guess a date",
-            )
-        }
+    else {
+        return Printed::refused(
+            "the host clock is before the epoch, and this engine will not guess a date",
+        );
     };
     let mut fields = Vec::new();
     for mapping in &args.field {
         match mapping.split_once('=') {
             Some((column, facet)) if !column.is_empty() && !facet.is_empty() => {
-                fields.push((column.to_string(), facet.to_string()))
+                fields.push((column.to_string(), facet.to_string()));
             }
             _ => {
                 return Printed::refused(&format!(

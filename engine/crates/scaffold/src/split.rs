@@ -1091,7 +1091,7 @@ mod tests {
     #[test]
     fn a_block_body_is_the_section_bytes_without_its_heading_line() {
         let text = "# Register\n\nIntro.\n\n## A-1 First\n\nBody one.\n\n### Sub\n\nx\n## A-2 Second\nBody two.";
-        let entries = read_blocks("r.md", text, 2, true).ok().expect("two blocks");
+        let entries = read_blocks("r.md", text, 2, true).expect("two blocks");
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].id.as_deref(), Some("A-1"));
         assert_eq!(entries[0].title, "First");
@@ -1109,7 +1109,7 @@ mod tests {
     #[test]
     fn a_heading_inside_a_fence_opens_no_block() {
         let text = "## A-1 First\n\n```\n## not a heading\n```\n";
-        let entries = read_blocks("r.md", text, 2, true).ok().expect("one block");
+        let entries = read_blocks("r.md", text, 2, true).expect("one block");
         assert_eq!(entries.len(), 1);
     }
 
