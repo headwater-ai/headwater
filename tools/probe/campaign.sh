@@ -576,7 +576,31 @@ fi
 task_of() {
     o_count=$(cat "$out/tasks/$2.phrasings" 2>/dev/null)
     o_rep=${1##*-r}
-    o_n=$(sh "$root/tools/probe/phrasing.sh" pick "$2" "$o_rep" "${o_count:-0}" ${HEADWATER_CAMPAIGN_DRAW:+"$HEADWATER_CAMPAIGN_DRAW"}) || return 5
+    # With no draw, `pick` is `(repetition - 1) % count + 1`, or 0 for a task
+    # with no phrasing, and this shell works it out for a whole repetition
+    # and count with no leading zero. A batch asks it of every job before it
+    # starts one, and a process for each was most of what that cost (#2249).
+    # Every other case asks `phrasing.sh pick`, which says what is wrong.
+    o_n=
+    if [ -z "${HEADWATER_CAMPAIGN_DRAW:-}" ]; then
+        case ${o_rep}:${o_count:-0} in
+            [1-9]*:0 | [1-9]*:[1-9]*)
+                case ${o_rep}${o_count:-0} in
+                    *[!0-9]*) ;;
+                    *)
+                        if [ "${o_count:-0}" = 0 ]; then
+                            o_n=0
+                        else
+                            o_n=$(((o_rep - 1) % o_count + 1))
+                        fi
+                        ;;
+                esac
+                ;;
+        esac
+    fi
+    if [ -z "$o_n" ]; then
+        o_n=$(sh "$root/tools/probe/phrasing.sh" pick "$2" "$o_rep" "${o_count:-0}" ${HEADWATER_CAMPAIGN_DRAW:+"$HEADWATER_CAMPAIGN_DRAW"}) || return 5
+    fi
     if [ "$o_n" = 0 ]; then
         echo "$out/tasks/$2.md"
     else
@@ -686,7 +710,9 @@ run_job() {
         if [ -f "$out/slice/halt" ]; then
             return 0
         fi
-        sleep 0.1
+        # A worker holds the lock for a few reads and one write, so a short
+        # poll costs little and a waiter starts soon after it is free (#2249).
+        sleep 0.02
     done
     # What one session in flight may still spend: `--session-cents` where the
     # batch set one, because the harness stops the session there, and the

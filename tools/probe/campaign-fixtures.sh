@@ -1664,6 +1664,17 @@ if [ -x "$engine" ]; then
     # as itself, so a caller that joins the streams reads them in their order.
     same "a plan that printed to both streams is not kept, and each call runs it as itself" "11" "$(memo_engine_runs)"
     same "and prints each stream on its own" "out err" "$(cat "$scratch/memo-both.out") $(cat "$scratch/memo-both.err")"
+    # A refused plan is kept like any other, and a hit returns the status the
+    # engine returned, so the second caller is refused as the first was.
+    printf '#!/bin/sh\nprintf x >> "%s/memo-engine-runs"\necho "no tier nosuch" >&2\nexit 1\n' "$scratch" > "$scratch/memo-engine"
+    memo_refused=
+    for memo_try in 1 2; do
+        memo_plan "$memo_cache" --tier nosuch > "$scratch/memo-refused-$memo_try.out" 2> "$scratch/memo-refused-$memo_try.err"
+        memo_refused="$memo_refused $?"
+    done
+    same "a refused plan runs the engine once, and both calls return its status 1" "12 1 1" "$(memo_engine_runs)$memo_refused"
+    same "and both print its refusal on standard error alone" "no tier nosuch|no tier nosuch|" \
+        "$(cat "$scratch/memo-refused-1.err")|$(cat "$scratch/memo-refused-2.err")|$(cat "$scratch/memo-refused-1.out" "$scratch/memo-refused-2.out")"
     # A plan of this checkout that a script asks for outside the memo runs
     # the engine on every call, and no count above reads it, because the memo
     # never sees the call.
