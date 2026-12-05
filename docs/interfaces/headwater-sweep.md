@@ -15,6 +15,7 @@ relations:
   governs:
     - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
     - engine/crates/sweep/src/lib.rs
+    - engine/crates/sweep/src/governs.rs
     - engine/crates/cli/tests/sweep.rs
 ---
 
@@ -23,9 +24,10 @@ relations:
 ## Synopsis
 
     headwater sweep plan   [--under <path>] [--root <path>]
+    headwater sweep plan   --governs [--sample <n>] [--seed <text>] [--under <path>] [--root <path>]
     headwater sweep report <path> [--format text|json | --json] [--root <path>]
 
-`plan` takes no operand. `report` takes exactly one, which is the path of the file an agent wrote back. Four inputs are refused. A bare `sweep`. A `sweep report` with no path. A second word that is neither `plan` nor `report`. A `report` with more than one path, which the message calls a verb the binary does not carry.
+`plan` takes no operand. `--sample` and `--seed` belong to `--governs`, and the parse refuses either one without it. `report` takes exactly one, which is the path of the file an agent wrote back. Four inputs are refused. A bare `sweep`. A `sweep report` with no path. A second word that is neither `plan` nor `report`. A `report` with more than one path, which the message calls a verb the binary does not carry.
 
 ## Description
 
@@ -39,7 +41,7 @@ The coherence sweep is a sampler and never a check. It reports the five classes 
 
 **The verb is two halves with a model between them, and no code here performs the middle part.** `plan` writes the briefing an agent reads. A person or an agent then reads the documents and writes one file. `report` reads that file and states what this engine could confirm about it.
 
-**`plan` is deterministic and states its own extent.** Two runs over one tree write the same bytes. There is no sampling rule, because a slice this engine picked would be an unreproducible sample dressed as a reproducible one. The briefing names six things.
+**`plan` is deterministic and states its own extent.** Two runs over one tree write the same bytes. Without `--governs`, there is no sampling rule, because a slice this engine picked would be an unreproducible sample dressed as a reproducible one. The caller picks the slice with `--under`. The briefing names six things.
 
 - the slice, as the prefix a caller passed
 - the count of documents in the slice, against the count in the corpus
@@ -47,6 +49,26 @@ The coherence sweep is a sampler and never a check. It reports the five classes 
 - what the graph already declares between two members of the slice
 - the shape of the file to write back, as a YAML skeleton
 - the five classes, each with the sentence that defines it
+
+**`plan --governs` lists pairs of a document and the code it governs, so that a reader can compare the text with the code.** A pair is one edge of a relation in the `governance` family, from a classified document under `--under` to an anchor. No other edge is a pair. So a code file reaches the briefing only as the target of an edge that the graph already declares. The member of the slice stays the classified document, which is what [HW-DR-0024](../decisions/0024-q24-readability-and-what-a-sweep-can-be-asked-about.md) rules: a source file is not a slice member. A pair is a stricter test than membership, because the document and the target must also be the two ends of one declared edge. The reopening condition of that ruling, a census that types something other than a document, is not met here.
+
+**The suspect pairs come first, and the seeded sample comes after them.** A pair is suspect when `Edge::suspect_revisions` says so: the edge records a `verified_revision`, and the anchor now has a different revision. That is the one comparison that `relation.target.suspect` and `headwater route` read. All the suspect pairs are listed, in the order of the document path and then the target. The other pairs follow in a seeded order, until the briefing lists `--sample` pairs in total. A suspect pair is never dropped to make room. When the suspect pairs alone are more than `--sample`, the briefing lists all of them and no sampled pair, and it says so.
+
+**The sample is a function of a seed, so it is reproducible.** The order of a pair that is not suspect is the order of `sha256(seed + "\n" + document path + "\n" + normalized target)`. The seed is the digest of the lock, unless `--seed` gives another text. The briefing prints the seed, and so does the skeleton of the file to write back. One seed over one tree writes the same bytes each time. A different seed gives a different sample.
+
+**The `--governs` briefing names seven things, and it states its extent in each part.**
+
+- the slice, the seed and the digest of the lock
+- the count of suspect pairs listed, against all suspect pairs in the slice
+- the count of sampled pairs listed, against all pairs in the slice that are not suspect
+- for each pair, the document path and identifier, the governed target, the body digest of the document, the current revision of the anchor, the recorded `verified_revision` where the edge has one, and whether the pair is suspect or sampled
+- the depth of the reading, as a name and the instruction that the name stands for
+- the shape of the file to write back, as a YAML skeleton with a `readings:` sequence
+- the three verdicts, each with the sentence that defines it
+
+**The depth is `every_claim`, and it is the only depth.** The instruction is: "Read every sentence of the document that states what the governed file does, and give one verdict for each pair." The skeleton repeats the name. A second depth is a later change, and counts made at two depths do not compare.
+
+**A reading has seven fields.** `document`, `target`, `document_revision` and `target_revision` copy the pair. `verdict` is one of `agrees`, `disagrees` and `cannot_tell`. `sentence` is a sentence copied from the document. `code` is optional, and it is an excerpt copied from the target. This version of `report` does not read a `readings:` sequence yet.
 
 **`report` confirms and never believes.** Every quotation is located in the document it names, and a finding whose quotation is not there is refused. A paraphrase is not a quotation. Five more findings are refused. One names a path that is not a classified document. One names a class outside the five. One proposes an edge the graph already carries, and a relation that is its own inverse carries that edge both ways round. One proposes an edge between two kinds that the relation does not admit at the ends the finding names. One proposes an edge from a document to itself. A file whose `taxonomy:` digest is not the digest of the lock is refused whole. A sweep planned against one taxonomy and read back against another compares two corpora.
 
@@ -73,6 +95,9 @@ There is no precondition about a model, about a network, or about a plan having 
 | Option | Half | What it does |
 |---|---|---|
 | `--under <path>` | `plan` | The slice, as a path prefix under the repository root. The whole corpus by default. |
+| `--governs` | `plan` | List pairs of a document and the anchor that it governs, suspect pairs first, in place of the documents of the slice. |
+| `--sample <n>` | `plan --governs` | The number of pairs to list in total, as a whole number. The default is 20. All suspect pairs are listed, also when they are more than `<n>`. |
+| `--seed <text>` | `plan --governs` | The text that orders the pairs that are not suspect. The default is the digest of the lock. |
 | `--format text\|json` | `report` | The vocabulary. `text` is the default and the one a person reads. `json` is the finding shape that [the assurance model](../spec/assurance-model.md) declares, with the provenance and the evidence a sweep adds. |
 | `--json` | `report` | The same artifact `--format json` writes, byte for byte, on both streams and with the same exit status. A command line that states both is refused, because two names for one target is a question answered twice. |
 | `--root <path>` | both | The repository to read. It defaults to the working directory. |
@@ -83,13 +108,13 @@ There is no precondition about a model, about a network, or about a plan having 
 
 ## Exit status
 
-**0 for every fact this verb states about a corpus, a file or a model.** That is the constraint rather than a leniency. `report` exits 0 with findings, exits 0 with every finding refused, and exits 0 when it refuses the whole file. `plan` exits 0 over a slice that holds no document. An exit status that carried any of those would put the output of a model on a build.
+**0 for every fact this verb states about a corpus, a file or a model.** That is the constraint rather than a leniency. `report` exits 0 with findings, exits 0 with every finding refused, and exits 0 when it refuses the whole file. `plan` exits 0 over a slice that holds no document, and `plan --governs` exits 0 over a slice that holds no pair. An exit status that carried any of those would put the output of a model on a build.
 
 **1 for four reasons, and every one of them belongs to the caller.**
 
 | The reason | Half | When it is decided |
 |---|---|---|
-| A flag that names a value has none after it. Or the command line holds a word this half does not read. Or the words after `sweep` are not `plan`, `report <path>`. Or `report` names one target twice, as `--json` beside `--format` | both | in the parse, before the verb is entered |
+| A flag that names a value has none after it. Or the command line holds a word this half does not read. Or the words after `sweep` are not `plan`, `report <path>`. Or `report` names one target twice, as `--json` beside `--format`. Or `--sample` or `--seed` is given without `--governs`. Or `--sample` is not a whole number | both | in the parse, before the verb is entered |
 | `--format` names a target that is neither `text` nor `json` | `report` | first thing in the verb, before the file is opened |
 | The file at the given path did not read | `report` | after the format is decided, before the corpus is loaded |
 | The lock is absent, or a declaration under it did not read | both | for `report`, after the return file is read and before it is parsed. For `plan`, before anything |
@@ -106,7 +131,7 @@ There is no precondition about a model, about a network, or about a plan having 
 
 ## Environment
 
-**No environment variable reaches either half.** The slice is `--under`, the repository is `--root`, and the taxonomy is the lock.
+**No environment variable reaches either half.** The slice is `--under`, the seed is `--seed` or the lock, the repository is `--root`, and the taxonomy is the lock.
 
 **One variable reaches this binary, and neither half reads it.** `COLUMNS` says how wide the help and the report of `headwater check` are laid out. `engine/crates/cli/src/paint.rs` reads it, and only where the raw command line carries `--wide`, which both halves refuse because neither half lays anything out. That call is the one `std::env::var` under `engine/crates/` outside a test target.
 

@@ -989,3 +989,144 @@ fn a_control_that_names_a_sweep_discharges_nothing_with_no_observation() {
          recognize"
     );
 }
+
+// --- the governs reading: a document against the code it governs (#2021) -----
+//
+// `fixtures/governs/` is its own corpus under its own taxonomy, for the reason
+// `governs.taxonomy.yml` gives. Three governs edges reach a code file, and one
+// of them is suspect: its `verified_revision` is not the digest of the file. A
+// `traces_to` edge reaches a code file too, a governs edge reaches a document,
+// and `src/orphan.txt` is the target of nothing. None of those three is a pair.
+
+const SUSPECT: &str = "src/cache.txt";
+
+fn governs_root() -> PathBuf {
+    fixtures_dir().join("governs")
+}
+
+fn governs_corpus() -> Corpus {
+    Corpus::new(governs_root(), "docs")
+}
+
+fn pairs_over(sample: usize, seed: Option<&str>) -> headwater_sweep::governs::Pairs {
+    let root = load_map(&fixtures_dir().join("governs.taxonomy.yml"));
+    let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
+    let taken = census::take(&governs_corpus(), &taxonomy);
+    let declarations = Declarations::read(&root).expect("the declarations read");
+    let graph = Graph::build(
+        &taken,
+        &declarations,
+        &Resolvers::over(&governs_corpus()),
+        &governs_corpus(),
+        &Config::default(),
+    );
+    headwater_sweep::governs::Pairs::over(
+        &headwater_sweep::governs::Inputs {
+            census: &taken,
+            graph: &graph,
+            config: &Config::default(),
+            relations: &declarations,
+            lock: LOCK,
+        },
+        "",
+        sample,
+        seed,
+    )
+}
+
+fn targets(pairs: &headwater_sweep::governs::Pairs) -> Vec<String> {
+    pairs
+        .listed
+        .iter()
+        .map(|pair| pair.target.clone())
+        .collect()
+}
+
+/// The decisive case. A budget of one is spent on the edge that went stale,
+/// and never on a fresh pair, which is the reading the issue exists to buy.
+#[test]
+fn a_sample_of_one_lists_the_suspect_edge_and_nothing_else() {
+    let pairs = pairs_over(1, None);
+    assert_eq!(targets(&pairs), vec![SUSPECT.to_string()]);
+    let pair = &pairs.listed[0];
+    assert!(pair.suspect, "the one pair listed is the suspect one");
+    assert_eq!(pair.document, "docs/0001-the-cache.md");
+    assert_eq!(pair.id.as_deref(), Some("GV-SWP-0001"));
+    assert_eq!(pair.verified.as_deref(), Some("sha256:0"));
+    let bytes = std::fs::read(governs_root().join(SUSPECT)).expect("the governed file");
+    assert_eq!(
+        pair.target_revision.as_deref(),
+        Some(headwater_hash::digest(&bytes).as_str()),
+        "the current revision is the digest of the governed bytes"
+    );
+    assert!(
+        pair.document_revision.starts_with("sha256:"),
+        "the document revision is the body digest: {}",
+        pair.document_revision
+    );
+    assert_eq!(
+        (pairs.suspect, pairs.eligible),
+        (1, 2),
+        "one suspect pair, two others"
+    );
+}
+
+#[test]
+fn a_sample_of_three_lists_the_suspect_edge_first_and_no_other_target() {
+    let pairs = pairs_over(3, None);
+    let listed = targets(&pairs);
+    assert_eq!(listed.len(), 3, "{listed:?}");
+    assert_eq!(listed[0], SUSPECT, "the suspect pair comes first");
+    let mut rest = listed[1..].to_vec();
+    rest.sort();
+    assert_eq!(rest, vec!["src/report.txt", "src/walk.txt"]);
+    let text = pairs.render(ColorMode::Plain);
+    for absent in ["src/orphan.txt", "src/traced.txt", "governs GV-SWP-0001"] {
+        assert!(
+            !text.contains(absent),
+            "{absent} is not the target of a governs edge to an anchor"
+        );
+    }
+    assert!(pairs.listed[1..].iter().all(|pair| !pair.suspect));
+}
+
+#[test]
+fn a_sample_smaller_than_the_suspect_pairs_drops_no_suspect_pair() {
+    let pairs = pairs_over(0, None);
+    assert_eq!(targets(&pairs), vec![SUSPECT.to_string()]);
+    let text = pairs.render(ColorMode::Plain);
+    assert!(text.contains("1 of the 1 suspect pairs"), "{text}");
+    assert!(text.contains("0 of the 2 other pairs"), "{text}");
+}
+
+#[test]
+fn one_seed_gives_the_same_bytes_and_another_seed_gives_another_order() {
+    let first = pairs_over(3, Some("one seed")).render(ColorMode::Plain);
+    assert_eq!(
+        first,
+        pairs_over(3, Some("one seed")).render(ColorMode::Plain)
+    );
+    assert_eq!(
+        pairs_over(3, None).render(ColorMode::Plain),
+        pairs_over(3, Some(LOCK)).render(ColorMode::Plain),
+        "the seed defaults to the digest of the lock"
+    );
+    let order = targets(&pairs_over(3, Some("one seed")));
+    let other = (0..64)
+        .map(|n| format!("seed {n}"))
+        .find(|seed| targets(&pairs_over(3, Some(seed))) != order)
+        .expect("some seed of 64 orders the two sampled pairs the other way");
+    let moved = pairs_over(3, Some(&other));
+    assert_eq!(targets(&moved)[0], SUSPECT, "a seed never moves a suspect pair");
+    assert!(moved
+        .render(ColorMode::Plain)
+        .contains(&format!("seed: {other}")));
+}
+
+#[test]
+fn the_governs_briefing_over_the_fixture_corpus_is_recorded() {
+    compare(
+        &fixtures_dir().join("governs.txt"),
+        &pairs_over(3, None).render(ColorMode::Plain),
+    );
+}
