@@ -66,6 +66,8 @@ The coherence sweep is a sampler and never a check. It reports the five classes 
 - the shape of the file to write back, as a YAML skeleton with a `readings:` sequence
 - the three verdicts, each with the sentence that defines it
 
+**The briefing names a target as a reader types it.** That is the normalized target of the edge. An anchor over more than one pattern is named by its patterns, joined by `, `, and not by the encoded identity of the anchor.
+
 **The depth is `every_claim`, and it is the only depth.** The instruction is: "Read every sentence of the document that states what the governed file does, and give one verdict for each pair." The skeleton repeats the name. A second depth is a later change, and counts made at two depths do not compare.
 
 **A reading has seven fields.** `document`, `target`, `document_revision` and `target_revision` copy the pair. `verdict` is one of `agrees`, `disagrees` and `cannot_tell`. `sentence` is a sentence copied from the document. `code` is optional, and it is an excerpt copied from the target. This version of `report` does not read a `readings:` sequence yet.

@@ -61,7 +61,10 @@ pub struct Inputs<'a> {
 pub struct Pair {
     pub document: String,
     pub id: Option<String>,
-    /// The normalized target of the edge.
+    /// The target as a reader types it: the normalized target of the edge,
+    /// or, for an anchor over more than one pattern, the patterns joined by
+    /// `, `. The normalized identity of such an anchor is an encoding that
+    /// holds a comma inside a member, and nobody can read it.
     pub target: String,
     /// The body digest of the document, which `relation.source.body_changed`
     /// compares.
@@ -118,16 +121,27 @@ impl Pairs {
             if !governance(edge, inputs.relations) {
                 continue;
             }
-            let Target::Anchor { revision, .. } = &edge.target else {
+            let Target::Anchor {
+                revision, patterns, ..
+            } = &edge.target
+            else {
                 continue;
             };
             let Some((id, body)) = documents.get(edge.source.path.as_str()) else {
                 continue;
             };
-            let target = edge.normalized_target();
+            let identity = edge.normalized_target();
+            let target = match patterns.len() {
+                0 | 1 => identity.clone(),
+                _ => patterns
+                    .iter()
+                    .map(|member| member.pattern.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
             let suspect = edge.suspect_revisions().is_some();
             let pair = pairs
-                .entry((edge.source.path.clone(), target.clone()))
+                .entry((edge.source.path.clone(), identity))
                 .or_insert_with(|| Pair {
                     document: edge.source.path.clone(),
                     id: id.clone(),
@@ -143,16 +157,18 @@ impl Pairs {
             }
         }
 
-        let (suspect, mut rest): (Vec<Pair>, Vec<Pair>) =
-            pairs.into_values().partition(|pair| pair.suspect);
-        rest.sort_by_cached_key(|pair| {
-            let key = format!("{seed}\n{}\n{}", pair.document, pair.target);
+        let (suspect, mut rest): (Vec<_>, Vec<_>) =
+            pairs.into_iter().partition(|(_, pair)| pair.suspect);
+        rest.sort_by_cached_key(|((document, identity), _)| {
+            let key = format!("{seed}\n{document}\n{identity}");
             (
                 headwater_hash::digest(key.as_bytes()),
-                pair.document.clone(),
-                pair.target.clone(),
+                document.clone(),
+                identity.clone(),
             )
         });
+        let suspect: Vec<Pair> = suspect.into_iter().map(|(_, pair)| pair).collect();
+        let rest = rest.into_iter().map(|(_, pair)| pair);
         let (count, eligible) = (suspect.len(), rest.len());
         let room = sample.saturating_sub(count);
         let mut listed = suspect;

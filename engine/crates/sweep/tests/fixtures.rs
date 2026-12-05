@@ -993,9 +993,11 @@ fn a_control_that_names_a_sweep_discharges_nothing_with_no_observation() {
 // --- the governs reading: a document against the code it governs (#2021) -----
 //
 // `fixtures/governs/` is its own corpus under its own taxonomy, for the reason
-// `governs.taxonomy.yml` gives. Three governs edges reach a code file, and one
-// of them is suspect: its `verified_revision` is not the digest of the file. A
-// `traces_to` edge reaches a code file too, a governs edge reaches a document,
+// `governs.taxonomy.yml` gives. Four governs edges reach a code file, and one
+// of them is suspect: its `verified_revision` is not the digest of the file.
+// One of the four is a single anchor over two files. A
+// `traces_to` edge reaches a code file too, an `oversees` edge of the
+// governance family reaches a document,
 // and `src/orphan.txt` is the target of nothing. None of those three is a pair.
 
 const SUSPECT: &str = "src/cache.txt";
@@ -1067,20 +1069,28 @@ fn a_sample_of_one_lists_the_suspect_edge_and_nothing_else() {
     );
     assert_eq!(
         (pairs.suspect, pairs.eligible),
-        (1, 2),
-        "one suspect pair, two others"
+        (1, 3),
+        "one suspect pair, three others"
     );
 }
 
 #[test]
-fn a_sample_of_three_lists_the_suspect_edge_first_and_no_other_target() {
-    let pairs = pairs_over(3, None);
+fn a_sample_of_four_lists_the_suspect_edge_first_and_no_other_target() {
+    let pairs = pairs_over(4, None);
     let listed = targets(&pairs);
-    assert_eq!(listed.len(), 3, "{listed:?}");
+    assert_eq!(listed.len(), 4, "{listed:?}");
     assert_eq!(listed[0], SUSPECT, "the suspect pair comes first");
     let mut rest = listed[1..].to_vec();
     rest.sort();
-    assert_eq!(rest, vec!["src/report.txt", "src/walk.txt"]);
+    assert_eq!(
+        rest,
+        vec![
+            "src/report.txt",
+            "src/report.txt, src/walk.txt",
+            "src/walk.txt"
+        ],
+        "an anchor over two files is named by its patterns, not its encoded identity"
+    );
     let text = pairs.render(ColorMode::Plain);
     for absent in ["src/orphan.txt", "src/traced.txt", "governs GV-SWP-0001"] {
         assert!(
@@ -1097,27 +1107,27 @@ fn a_sample_smaller_than_the_suspect_pairs_drops_no_suspect_pair() {
     assert_eq!(targets(&pairs), vec![SUSPECT.to_string()]);
     let text = pairs.render(ColorMode::Plain);
     assert!(text.contains("1 of the 1 suspect pairs"), "{text}");
-    assert!(text.contains("0 of the 2 other pairs"), "{text}");
+    assert!(text.contains("0 of the 3 other pairs"), "{text}");
 }
 
 #[test]
 fn one_seed_gives_the_same_bytes_and_another_seed_gives_another_order() {
-    let first = pairs_over(3, Some("one seed")).render(ColorMode::Plain);
+    let first = pairs_over(4, Some("one seed")).render(ColorMode::Plain);
     assert_eq!(
         first,
-        pairs_over(3, Some("one seed")).render(ColorMode::Plain)
+        pairs_over(4, Some("one seed")).render(ColorMode::Plain)
     );
     assert_eq!(
-        pairs_over(3, None).render(ColorMode::Plain),
-        pairs_over(3, Some(LOCK)).render(ColorMode::Plain),
+        pairs_over(4, None).render(ColorMode::Plain),
+        pairs_over(4, Some(LOCK)).render(ColorMode::Plain),
         "the seed defaults to the digest of the lock"
     );
-    let order = targets(&pairs_over(3, Some("one seed")));
+    let order = targets(&pairs_over(4, Some("one seed")));
     let other = (0..64)
         .map(|n| format!("seed {n}"))
-        .find(|seed| targets(&pairs_over(3, Some(seed))) != order)
-        .expect("some seed of 64 orders the two sampled pairs the other way");
-    let moved = pairs_over(3, Some(&other));
+        .find(|seed| targets(&pairs_over(4, Some(seed))) != order)
+        .expect("some seed of 64 orders the three sampled pairs another way");
+    let moved = pairs_over(4, Some(&other));
     assert_eq!(targets(&moved)[0], SUSPECT, "a seed never moves a suspect pair");
     assert!(moved
         .render(ColorMode::Plain)
@@ -1128,6 +1138,6 @@ fn one_seed_gives_the_same_bytes_and_another_seed_gives_another_order() {
 fn the_governs_briefing_over_the_fixture_corpus_is_recorded() {
     compare(
         &fixtures_dir().join("governs.txt"),
-        &pairs_over(3, None).render(ColorMode::Plain),
+        &pairs_over(4, None).render(ColorMode::Plain),
     );
 }

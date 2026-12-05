@@ -1,4 +1,4 @@
-A reading of documents against the code they govern, over the whole corpus: 3 pairs listed of the 3 governs edges to an anchor in the slice.
+A reading of documents against the code they govern, over the whole corpus: 4 pairs listed of the 4 governs edges to an anchor in the slice.
 taxonomy: sha256:fixture
 seed: sha256:fixture
 depth: every_claim
@@ -8,7 +8,7 @@ Read each document below against the file it governs, and say whether the text a
 ## The pairs
 
 1 of the 1 suspect pairs, whose recorded revision is not the revision of the target now. All of them are listed, first.
-2 of the 2 other pairs, in the order of the seed above, up to 3 pairs in total.
+3 of the 3 other pairs, in the order of the seed above, up to 4 pairs in total.
 
 - docs/0001-the-cache.md governs src/cache.txt
     id: GV-SWP-0001
@@ -23,8 +23,13 @@ Read each document below against the file it governs, and say whether the text a
     selected: sampled
 - docs/0002-the-report.md governs src/report.txt
     id: GV-SWP-0002
-    document_revision: sha256:b1ec959401995381c38ab67fd8c74f77ffebb204b15a915a1a11ce48b298b1b0
+    document_revision: sha256:a7ba9c017c5cf03ae06c51c013d964bc334e6150cd523f7f3041a06a2d6f7c07
     target_revision: sha256:9485ae103f23c684b6854b95b2bf14dd9258c990ded30d4fc6bd2676fcd285db
+    selected: sampled
+- docs/0003-the-pipeline.md governs src/report.txt, src/walk.txt
+    id: GV-SWP-0003
+    document_revision: sha256:fcf8cfaa5adb35674940fc78e87b7672d4237792072a1ff802fa63e09987c16a
+    target_revision: sha256:7e9e73809931e731e51deece37e020bb50ac61e3bbd891df21e2f35286475eb3
     selected: sampled
 
 ## How hard to read
