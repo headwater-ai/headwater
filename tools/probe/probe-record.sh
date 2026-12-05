@@ -253,6 +253,15 @@ root=$(cd "$invoked_from/../.." && pwd)
 # binary shadowed a `release` one built after it. Now the newer one answers.
 . "$root/tools/repo/resolve-engine.sh"
 engine=$(hw_resolve_engine_bin "$root") || engine=
+# `plan_memo` runs `headwater probe plan` once for each set of inputs where
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise. A copy of
+# this script that a fixture puts under a root of its own has no memo beside
+# it, and runs each plan as itself.
+if [ -f "$root/tools/probe/plan-memo.sh" ]; then
+    . "$root/tools/probe/plan-memo.sh"
+else
+    plan_memo() { "$@"; }
+fi
 # The corpus a spelling of an answer is resolved against (#1881): the checkout
 # the plan is taken over, unless `--corpus` names another.
 answer_corpus=${answer_corpus:-$root}
@@ -684,13 +693,13 @@ fi
 step_copy_plan_identity() {
     if [ -n "$set_name" ]; then
         # shellcheck disable=SC2086
-        "$engine" probe plan --root "$root" ${tier:+--tier "$tier"} \
+        plan_memo "$engine" probe plan --root "$root" ${tier:+--tier "$tier"} \
             ${arm:+--arm "$arm"} --set "$set_name" $excludes \
             ${repetitions:+--repetitions "$repetitions"} > "$1" 2>"$1.err"
         return
     fi
     # shellcheck disable=SC2086
-    "$engine" probe plan --root "$root" ${tier:+--tier "$tier"} \
+    plan_memo "$engine" probe plan --root "$root" ${tier:+--tier "$tier"} \
         ${category:+--category "$category"} $excludes \
         ${repetitions:+--repetitions "$repetitions"} > "$1" 2>"$1.err"
 }
@@ -981,12 +990,15 @@ if ! bwrap "$@" -- python3 -c '' 2>"$raw.bwrap"; then
 fi
 rm -f "$raw.bwrap"
 # The proxy starts on the host, and the session does not start until its
-# socket exists. It stops when the session does, on every path below.
+# socket exists. It stops when the session does, on every path below. The
+# wait looks every 0.02 s for up to 5 s: the socket is there in about 0.05 s,
+# and a look every 0.1 s spent most of a tenth of a second on each session
+# (#2249).
 python3 "$egress_proxy" serve "$egress/sock/proxy.sock" "$egress/log" 2>"$egress/err" &
 egress_pid=$!
 waited=0
-while [ ! -S "$egress/sock/proxy.sock" ] && [ "$waited" -lt 50 ] && kill -0 "$egress_pid" 2>/dev/null; do
-    sleep 0.1
+while [ ! -S "$egress/sock/proxy.sock" ] && [ "$waited" -lt 250 ] && kill -0 "$egress_pid" 2>/dev/null; do
+    sleep 0.02
     waited=$((waited + 1))
 done
 if [ ! -S "$egress/sock/proxy.sock" ]; then

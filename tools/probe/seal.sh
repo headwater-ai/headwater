@@ -65,6 +65,19 @@ case $0 in
     *) invoked_from=. ;;
 esac
 root=$(cd "$invoked_from/../.." && pwd -P)
+# `plan_memo` runs `headwater probe plan` once for each set of inputs where
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise. A copy of
+# this script that a fixture puts under a root of its own has no memo beside
+# it, and runs each plan as itself.
+if [ -f "$root/tools/probe/plan-memo.sh" ]; then
+    . "$root/tools/probe/plan-memo.sh"
+else
+    plan_memo() { "$@"; }
+    plan_memo_at() {
+        shift
+        "$@"
+    }
+fi
 
 # The answer keys and the folds are the engine's parse of the declaration
 # (#1472, clause 8): `headwater probe plan --answer-keys <probe>` and
@@ -87,7 +100,7 @@ plan_print() {
         return 2
     }
     if [ -z "${HW_PROBE_YML:-}" ]; then
-        "$plan_engine" probe plan --root "$root" "$@"
+        plan_memo "$plan_engine" probe plan --root "$root" "$@"
         return
     fi
     plan_scratch=$(mktemp -d "${TMPDIR:-/tmp}/headwater-seal-plan.XXXXXX") || return 2
@@ -155,7 +168,9 @@ naming() {
             naming_slug=${naming_slug%.md}
             ;;
     esac
-    if [ -n "$naming_slug" ]; then
+    if [ "${seal_candidates_read:-0}" = 1 ]; then
+        naming_candidates_of "$naming_probe" "$naming_slug" || return 8
+    elif [ -n "$naming_slug" ]; then
         naming_status=0
         naming_files=$(grep -rlF -e "$naming_probe" -e "$naming_slug" -- "$naming_here" 2>/dev/null) || naming_status=$?
     else
@@ -164,7 +179,11 @@ naming() {
     fi
     [ "$naming_status" -le 1 ] || return 8
     [ -n "$naming_files" ] || return 0
-    naming_folds=$(folds) || return 8
+    if [ "${seal_folds_read:-0}" = 1 ]; then
+        naming_folds=$seal_folds
+    else
+        naming_folds=$(folds) || return 8
+    fi
     printf '%s\n' "$naming_files" | HW_SEAL_FOLDS="$naming_folds" HW_SEAL_HERE="$naming_here/" awk '
         BEGIN {
             n = split(ENVIRON["HW_SEAL_FOLDS"], f, "\n")
@@ -177,6 +196,42 @@ naming() {
             if (rel in fold) next
             print
         }'
+}
+
+# The search of `naming`, over the candidates the seal read once for every
+# probe it seals: the files of the workspace that name any one of them, in the
+# order `grep -r` walks the tree. A file that names one probe is a candidate,
+# and the loop below only removes files and lines, so the files of the
+# workspace that name a probe are the candidates that are still there and name
+# it. The search reads a few files in place of the whole tree for each probe,
+# which was a quarter of the time of the fixture suites (#2249). It sets
+# `naming_files` and `naming_status` as the search over the tree does.
+#
+#     naming_candidates_of <probe-id> <slug, or empty>
+naming_candidates_of() {
+    naming_files=
+    naming_status=0
+    [ -n "$seal_candidates" ] || return 0
+    naming_list=$(printf '%s\n' "$seal_candidates" | while IFS= read -r naming_candidate; do
+        if [ -f "$naming_candidate" ]; then
+            printf '%s\n' "$naming_candidate"
+        fi
+    done)
+    [ -n "$naming_list" ] || return 0
+    naming_ifs=$IFS
+    IFS='
+'
+    set -f
+    if [ -n "$2" ]; then
+        # shellcheck disable=SC2086
+        naming_files=$(grep -lF -e "$1" -e "$2" -- $naming_list 2>/dev/null) || naming_status=$?
+    else
+        # shellcheck disable=SC2086
+        naming_files=$(grep -lF -e "$1" -- $naming_list 2>/dev/null) || naming_status=$?
+    fi
+    set +f
+    IFS=$naming_ifs
+    return 0
 }
 
 # `--folds` prints the declared folds and touches nothing.
@@ -296,6 +351,21 @@ fi
 # one word, or another tracked file outside the instrument has the same name.
 if [ "${1:-}" = --named ]; then
     [ -n "${2:-}" ] || { echo "usage: sh tools/probe/seal.sh --named <probe-id>" >&2; exit 2; }
+    # The answer reads this checkout and its engine alone, so where the
+    # fixtures set `HW_PROBE_PLAN_MEMO` it is kept for each probe, each state
+    # of the checkout and each engine (`tools/probe/plan-memo.sh`). The run it
+    # keeps has the memo unset. `HW_PROBE_YML` names a declaration outside the
+    # checkout, so the answer is never kept while it is set.
+    # The guard runs on the smallest `PATH` the fixtures give it, so the kept
+    # run is `sh -c` and not `env`, and a host with no `stat` keeps nothing.
+    if [ -n "${HW_PROBE_PLAN_MEMO:-}" ] && [ -z "${HW_PROBE_YML:-}" ] && command -v stat > /dev/null 2>&1; then
+        named_engines=$(stat -L -c '%n %s %d %i %y %z' "$root/engine/target/dev-release/headwater" \
+            "$root/engine/target/release/headwater" 2> /dev/null) || :
+        # shellcheck disable=SC2016
+        plan_memo_at "$root" sh -c 'HW_PROBE_PLAN_MEMO= exec sh "$0" --named "$1"' \
+            "$root/tools/probe/seal.sh" "$2" "$named_engines"
+        exit
+    fi
     named_probe=$2
     named_instrument=$(sh "$root/tools/probe/ablate.sh" --instrument) || {
         echo "seal: the instrument of the probe declaration could not be read." >&2
@@ -557,6 +627,30 @@ generic_slug() {
     [ -n "$(find "$here" -name "$1.md" -print 2>/dev/null | head -1)" ]
 }
 
+# The folds are read once for the whole loop. `naming` runs in a subshell for
+# each probe, so it cannot keep them, and it asked the engine again for each
+# one (#2249). A read that fails here is left to `naming`, which reads them
+# itself and fails where it did before.
+seal_folds_read=0
+seal_folds=$(folds 2> /dev/null) && seal_folds_read=1
+# The candidates of `naming`: one walk of the workspace for every probe's
+# identifier and slug. A walk that does not finish leaves `naming` to walk the
+# tree for each probe, as it did before.
+seal_candidates_read=0
+seal_candidates_status=0
+seal_candidates=$(for seal_probe in "$@"; do
+    printf '%s\n' "$seal_probe"
+    seal_shelf=$(grep -rlx -- "id: $seal_probe" "$root/docs/probes" 2>/dev/null) || seal_shelf=""
+    case "$seal_shelf" in
+        *.md)
+            seal_slug=${seal_shelf##*/}
+            printf '%s\n' "${seal_slug%.md}"
+            ;;
+    esac
+done | grep -rlF -f - -- "$here" 2>/dev/null) || seal_candidates_status=$?
+if [ "$seal_candidates_status" -le 1 ]; then
+    seal_candidates_read=1
+fi
 for probe in "$@"; do
     slug=""
     shelf_file=$(grep -rlx -- "id: $probe" "$root/docs/probes" 2>/dev/null) || shelf_file=""

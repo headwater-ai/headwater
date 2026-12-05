@@ -44,6 +44,19 @@ failed=0
 
 HW_CAMPAIGN_TREE_CACHE=$scratch/trees
 export HW_CAMPAIGN_TREE_CACHE
+# The plans its dry runs ask the engine for are kept the same way, by the key
+# `tools/probe/plan-memo.sh` states (#2249).
+mkdir -p "$scratch/plan-memo" || exit 1
+HW_PROBE_PLAN_MEMO=$scratch/plan-memo
+export HW_PROBE_PLAN_MEMO
+# The number of times the engine has planned through the memo so far.
+plan_runs() {
+    if [ -f "$HW_PROBE_PLAN_MEMO/calls" ]; then
+        wc -l < "$HW_PROBE_PLAN_MEMO/calls" | tr -d ' '
+    else
+        echo 0
+    fi
+}
 printf 'answer the question\n' > "$scratch/task.md"
 
 # ---------------------------------------------------------------------------
@@ -1322,9 +1335,11 @@ if [ -x "$engine" ]; then
     printf '#!/bin/sh\n: > "%s/claude-called"\nexit 7\n' "$scratch" > "$scratch/dry-bin/claude"
     chmod +x "$scratch/dry-bin/claude"
     rm -f "$scratch/claude-called"
+    plans_before=$(plan_runs)
     PATH="$scratch/dry-bin:$PATH" sh "$root/tools/probe/campaign.sh" --dry-run \
         --spec "$root/tools/probe/layer-campaign.spec" --max-sessions 500 > "$scratch/dry.out" 2> "$scratch/dry.err"
     same "the dry run of the layer campaign exits 0" "0" "$?"
+    dry_plans=$(($(plan_runs) - plans_before))
     if [ -e "$scratch/claude-called" ]; then
         fail "and it calls no model" "the harness on the path was called"
     else
@@ -1524,9 +1539,17 @@ fi
 # ---------------------------------------------------------------------------
 if [ -x "$engine" ]; then
     layer_spec=$root/tools/probe/layer-campaign.spec
+    plans_before=$(plan_runs)
     PATH="$scratch/dry-bin:$PATH" sh "$root/tools/probe/campaign.sh" --dry-run \
         --spec "$layer_spec" --max-sessions 500 > "$scratch/dry-kept.out" 2> /dev/null
     same "a dry run over kept trees exits 0" "0" "$?"
+    # The plans (`tools/probe/plan-memo.sh`, #2249): the first dry run of the
+    # layer spec asked the engine, and the second, with the same inputs, asks
+    # it nothing and prints the same lines.
+    same "the first dry run of the layer spec planned through the engine" "yes" \
+        "$([ "${dry_plans:-0}" -gt 0 ] && echo yes || echo "no: ${dry_plans:-0} plans")"
+    same "and a second dry run with the same inputs plans through it 0 times" "0" \
+        "$(($(plan_runs) - plans_before))"
     same "and prints what the run that built them printed" "" \
         "$(diff "$scratch/dry.out" "$scratch/dry-kept.out" | head -5)"
     env -u HW_CAMPAIGN_TREE_CACHE PATH="$scratch/dry-bin:$PATH" sh "$root/tools/probe/campaign.sh" --dry-run \
@@ -1563,6 +1586,145 @@ if [ -x "$engine" ]; then
     same "a declaration that differs outside its leak strings builds the trees again" "no" \
         "$([ -e "$kept_key/present/.fixture-marker" ] && echo yes || echo no)"
     same "and the cache still holds one set of trees" "1" "$(kept_keys)"
+
+    # The key of a plan (`tools/probe/plan-memo.sh`), over a root of its own:
+    # a git repository of the archive of this checkout's `HEAD`, so a case
+    # can change its declaration. An engine that counts its runs and runs the
+    # real one stands in for the engine, and each output is held to what the
+    # real engine prints over the same root.
+    memo_root=$scratch/memo-root
+    mkdir -p "$memo_root"
+    git -C "$root" archive HEAD | tar -x -C "$memo_root"
+    git -C "$memo_root" init -q
+    git -C "$memo_root" add -A
+    git -C "$memo_root" -c user.name=fixture -c user.email=fixture@example.invalid commit -q -m fixture
+    printf '#!/bin/sh\nprintf x >> "%s/memo-engine-runs"\nexec "%s" "$@"\n' "$scratch" "$engine" > "$scratch/memo-engine"
+    chmod +x "$scratch/memo-engine"
+    memo_engine_runs() { if [ -f "$scratch/memo-engine-runs" ]; then wc -c < "$scratch/memo-engine-runs" | tr -d ' '; else echo 0; fi; }
+    # memo_plan <memo directory, or empty for none> <argument>...
+    memo_plan() {
+        (
+            memo_dir=$1
+            shift
+            if [ -n "$memo_dir" ]; then
+                mkdir -p "$memo_dir"
+                HW_PROBE_PLAN_MEMO=$memo_dir
+                export HW_PROBE_PLAN_MEMO
+            else
+                unset HW_PROBE_PLAN_MEMO
+            fi
+            . "$root/tools/probe/plan-memo.sh"
+            plan_memo "$scratch/memo-engine" probe plan --root "$memo_root" "$@"
+        )
+    }
+    memo_cache=$scratch/memo-cache
+    "$engine" probe plan --root "$memo_root" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-real.out" 2>&1
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-1.out" 2>&1
+    same "a plan through the memo runs the engine once" "1" "$(memo_engine_runs)"
+    same "and prints what the engine prints" "" "$(diff "$scratch/memo-real.out" "$scratch/memo-1.out" | head -5)"
+    same "and the plan is a plan" "yes" "$(grep -q '^## The selection' "$scratch/memo-1.out" && echo yes || echo no)"
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-2.out" 2>&1
+    same "the same plan again runs the engine 0 more times" "1" "$(memo_engine_runs)"
+    same "and prints the same lines" "" "$(diff "$scratch/memo-1.out" "$scratch/memo-2.out" | head -5)"
+    same "and the memo counts one run of the engine" "1" "$(wc -l < "$memo_cache/calls" | tr -d ' ')"
+    memo_plan "$memo_cache" --tier additive --arm scenario-2 --set tuning > /dev/null 2>&1
+    same "another argument runs the engine again" "2" "$(memo_engine_runs)"
+
+    sed 's/^    session_cost_cents: 50$/    session_cost_cents: 51/' "$memo_root/.headwater/probe.yml" > "$scratch/memo-probe.yml"
+    cp "$scratch/memo-probe.yml" "$memo_root/.headwater/probe.yml"
+    "$engine" probe plan --root "$memo_root" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-real-changed.out" 2>&1
+    same "the fixture's changed declaration changes the plan" "yes" \
+        "$(grep -q 'at a declared \$0.51 each' "$scratch/memo-real-changed.out" && echo yes || echo no)"
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-changed.out" 2>&1
+    same "a changed .headwater/probe.yml, not committed, runs the engine again" "3" "$(memo_engine_runs)"
+    same "and prints the changed plan" "" "$(diff "$scratch/memo-real-changed.out" "$scratch/memo-changed.out" | head -5)"
+    git -C "$memo_root" -c user.name=fixture -c user.email=fixture@example.invalid commit -q -am changed
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-committed.out" 2>&1
+    same "the same change committed is the same tree, and runs the engine 0 more times" "3" "$(memo_engine_runs)"
+    same "and prints the changed plan" "" "$(diff "$scratch/memo-real-changed.out" "$scratch/memo-committed.out" | head -5)"
+    memo_objects=$(git -C "$memo_root" count-objects -v | sed -n 's/^count: //p')
+    printf 'an untracked file\n' > "$memo_root/docs/memo-untracked.md"
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > /dev/null 2>&1
+    same "an untracked file runs the engine again" "4" "$(memo_engine_runs)"
+    rm -f "$memo_root/docs/memo-untracked.md"
+    printf '# another engine\n' >> "$scratch/memo-engine"
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > /dev/null 2>&1
+    same "a changed engine runs it again" "5" "$(memo_engine_runs)"
+    memo_plan "" --tier additive --arm scenario-1 --set tuning > /dev/null 2>&1
+    memo_plan "" --tier additive --arm scenario-1 --set tuning > /dev/null 2>&1
+    same "with no memo directory, each plan runs the engine" "7" "$(memo_engine_runs)"
+    same "and the key writes no object to the store of the root it reads" "$memo_objects" \
+        "$(git -C "$memo_root" count-objects -v | sed -n 's/^count: //p')"
+    # A run that printed to both streams is not kept, because the order in
+    # which a caller that joins them read the two is not known.
+    printf '#!/bin/sh\nprintf x >> "%s/memo-engine-runs"\necho out\necho err >&2\n' "$scratch" > "$scratch/memo-engine"
+    memo_plan "$memo_cache" --tier additive > /dev/null 2>&1
+    memo_plan "$memo_cache" --tier additive > "$scratch/memo-both.out" 2> "$scratch/memo-both.err"
+    # Each call runs it twice: once to learn that it prints to both, and once
+    # as itself, so a caller that joins the streams reads them in their order.
+    same "a plan that printed to both streams is not kept, and each call runs it as itself" "11" "$(memo_engine_runs)"
+    same "and prints each stream on its own" "out err" "$(cat "$scratch/memo-both.out") $(cat "$scratch/memo-both.err")"
+    # A refused plan is kept like any other, and a hit returns the status the
+    # engine returned, so the second caller is refused as the first was.
+    printf '#!/bin/sh\nprintf x >> "%s/memo-engine-runs"\necho "no tier nosuch" >&2\nexit 1\n' "$scratch" > "$scratch/memo-engine"
+    memo_refused=
+    for memo_try in 1 2; do
+        memo_plan "$memo_cache" --tier nosuch > "$scratch/memo-refused-$memo_try.out" 2> "$scratch/memo-refused-$memo_try.err"
+        memo_refused="$memo_refused $?"
+    done
+    same "a refused plan runs the engine once, and both calls return its status 1" "12 1 1" "$(memo_engine_runs)$memo_refused"
+    same "and both print its refusal on standard error alone" "no tier nosuch|no tier nosuch|" \
+        "$(cat "$scratch/memo-refused-1.err")|$(cat "$scratch/memo-refused-2.err")|$(cat "$scratch/memo-refused-1.out" "$scratch/memo-refused-2.out")"
+    # A plan of this checkout that a script asks for outside the memo runs
+    # the engine on every call, and no count above reads it, because the memo
+    # never sees the call.
+    same "every script plans this checkout through the memo" "" \
+        "$(grep -n -e 'probe plan --root "\$root"' "$root"/tools/probe/*.sh | grep -v -e '-fixtures\.sh:' -e 'plan_memo ' | grep -v -e ':[0-9]*:[[:space:]]*#')"
+    # `seal.sh --named` through `plan_memo_at`: the names a probe's documents
+    # go by read the checkout's `docs/` and its index, so a document that
+    # comes to name the probe and a file the index drops each run it again.
+    # The scripts are this checkout's, so the cases read the seal under test.
+    cp "$root/tools/probe/seal.sh" "$root/tools/probe/ablate.sh" "$root/tools/probe/plan-memo.sh" "$memo_root/tools/probe/"
+    git -C "$memo_root" -c user.name=fixture -c user.email=fixture@example.invalid commit -q -am scripts
+    mkdir -p "$memo_root/engine/target/dev-release"
+    cp "$engine" "$memo_root/engine/target/dev-release/headwater"
+    named_cache=$scratch/named-cache
+    mkdir -p "$named_cache"
+    named_runs() { if [ -f "$named_cache/calls" ]; then wc -l < "$named_cache/calls" | tr -d ' '; else echo 0; fi; }
+    named() { (cd "$scratch" && HW_PROBE_PLAN_MEMO=$1 sh "$memo_root/tools/probe/seal.sh" --named "$status_probe"); }
+    named "" > "$scratch/named-plain.out" 2>&1
+    named_doc=$(sed -n 's/^HW-OBL-[0-9]* //p' "$scratch/named-plain.out" | head -1)
+    named "$named_cache" > "$scratch/named-memo.out" 2>&1
+    same "seal.sh --named through the memo prints what it prints without it" "" \
+        "$(diff "$scratch/named-plain.out" "$scratch/named-memo.out")"
+    present "and that is the names of the probe's documents" "HW-OBL-" "$scratch/named-memo.out"
+    named "$named_cache" > "$scratch/named-memo.out" 2>&1
+    same "the same names again run the seal 0 more times" "1 same" \
+        "$(named_runs) $(cmp -s "$scratch/named-plain.out" "$scratch/named-memo.out" && echo same)"
+    printf -- '---\nid: HW-OBL-9998\n---\n\nThis names %s.\n' "$status_probe" > "$memo_root/docs/obligations/9998-memo-names-the-probe.md"
+    named "" > "$scratch/named-plain.out" 2>&1
+    named "$named_cache" > "$scratch/named-memo.out" 2>&1
+    same "an untracked document that names the probe runs the seal again, and prints it" "2 HW-OBL-9998 docs/obligations/9998-memo-names-the-probe.md" \
+        "$(named_runs) $(grep -F 'HW-OBL-9998' "$scratch/named-memo.out")"
+    same "and prints what the seal prints without the memo" "" "$(diff "$scratch/named-plain.out" "$scratch/named-memo.out")"
+    rm -f "$memo_root/docs/obligations/9998-memo-names-the-probe.md"
+    git -C "$memo_root" rm -q --cached "$named_doc"
+    named "$named_cache" > /dev/null 2>&1
+    same "a document the index no longer tracks, still on disk, runs the seal again" "3" "$(named_runs)"
+    touch "$memo_root/engine/target/dev-release/headwater"
+    named "$named_cache" > /dev/null 2>&1
+    same "a changed engine runs the seal again" "4" "$(named_runs)"
+    # A declaration outside the checkout whose instrument holds the shelf of
+    # the probe's document: the seal passes over that document, and a kept
+    # answer would still name it.
+    sed 's|^  - docs/probes$|  - docs/probes\n  - docs/obligations|' "$memo_root/.headwater/probe.yml" > "$scratch/named-probe.yml"
+    (
+        HW_PROBE_YML=$scratch/named-probe.yml
+        export HW_PROBE_YML
+        named "$named_cache" > "$scratch/named-yml.out" 2>&1
+    )
+    same "and a declaration outside the checkout is never kept" "4 0" \
+        "$(named_runs) $(grep -c -F "$named_doc" "$scratch/named-yml.out")"
 else
     printf 'note no engine, so the cases of the kept trees did not run.\n'
 fi
@@ -2098,6 +2260,14 @@ same "phrasing.sh files: writes the count, and one file for each phrasing, and n
     "$(cat "$scratch/phr/tasks/HW-PROBE-phr3.phrasings") $(cd "$scratch/phr/tasks" && ls HW-PROBE-phr3* | tr '\n' ' ' | sed 's/ $//')"
 same "phrasing.sh files: the file of phrasing 2 is its cut, byte for byte" "same" \
     "$(cmp -s "$scratch/phr/tasks/HW-PROBE-phr3.2.md" "$scratch/phr/want2" && echo same || echo differs)"
+# With no draw, `task_of` in campaign.sh works out a job's phrasing in its own
+# shell (#2249). Repetitions 1 to 4 of a probe with three phrasings take
+# phrasings 1, 2, 3 and then 1 again, which is what `phrasing.sh pick` says.
+sed -n '/^task_of() {$/,/^}$/p' "$root/tools/probe/campaign.sh" > "$scratch/task_of.sh"
+same "campaign.sh task_of: with no draw, repetitions 1 to 4 over three phrasings take phrasings 1 2 3 1" "1 2 3 1" \
+    "$(unset HEADWATER_CAMPAIGN_DRAW; out=$scratch/phr; . "$scratch/task_of.sh"; for r in 1 2 3 4; do task_of "j-r$r" HW-PROBE-phr3; done | sed 's/.*phr3\.\([0-9]*\)\.md$/\1/' | tr '\n' ' ' | sed 's/ $//')"
+same "campaign.sh task_of: and pick says the same for those four" "1 2 3 1" \
+    "$(for r in 1 2 3 4; do sh "$phrasing" pick HW-PROBE-phr3 "$r" 3; done | tr '\n' ' ' | sed 's/ $//')"
 # The task file of a probe whose id ends in `-1` is not a phrasing of the
 # probe whose id is that id without the `-1`, so `files` for the one leaves
 # the task file of the other in place.
@@ -2147,6 +2317,24 @@ printf -- '---\nid: HW-PROBE-phre\n---\n\n## Task\n\n### Phrasing 1\n\nOne.\n\n#
     > "$scratch/phr/docs/probes/phre.md"
 same "phrasing.sh files: names the file of a phrasing with no body" "$scratch/phr/tasks/HW-PROBE-phre.2.md" \
     "$(sh "$phrasing" files "$scratch/phr" HW-PROBE-phre "$scratch/phr/tasks")"
+# `files-each` is `files` for each probe in one process, and a batch writes
+# its tasks with it (#2249): the same files byte for byte, and the same stop.
+phr_ids=$(sed -n 's/^id: //p' "$scratch/phr"/docs/probes/*.md | grep -vx 'HW-PROBE-phre')
+mkdir -p "$scratch/phr/each-one" "$scratch/phr/each-all"
+for phr_id in $phr_ids HW-PROBE-phrnone; do
+    sh "$phrasing" files "$scratch/phr" "$phr_id" "$scratch/phr/each-one" > /dev/null
+done
+# shellcheck disable=SC2086
+phr_each=$(sh "$phrasing" files-each "$scratch/phr" "$scratch/phr/each-all" $phr_ids)
+same "phrasing.sh files-each: writes what files writes for each probe, byte for byte, and prints nothing" "" \
+    "$phr_each$(diff -r "$scratch/phr/each-one" "$scratch/phr/each-all" | grep -v 'phrnone')"
+# shellcheck disable=SC2086
+same "phrasing.sh files-each: stops at the first probe that writes a file empty, and names the probe and the file" \
+    "HW-PROBE-phre $scratch/phr/each-all/HW-PROBE-phre.2.md absent" \
+    "$(sh "$phrasing" files-each "$scratch/phr" "$scratch/phr/each-all" HW-PROBE-phre HW-PROBE-phrnone) $([ -e "$scratch/phr/each-all/HW-PROBE-phrnone.md" ] || echo absent)"
+same "phrasing.sh files-each: a probe that no document declares is the empty file files names" \
+    "HW-PROBE-phrnone $scratch/phr/each-all/HW-PROBE-phrnone.md" \
+    "$(sh "$phrasing" files-each "$scratch/phr" "$scratch/phr/each-all" HW-PROBE-phrnone)"
 same "phrasing.sh pick: no draw spreads 6 repetitions over 3 phrasings, two each" "1 2 3 1 2 3" \
     "$(for r in 1 2 3 4 5 6; do sh "$phrasing" pick HW-PROBE-phr3 "$r" 3; done | tr '\n' ' ' | sed 's/ $//')"
 same "phrasing.sh pick: a task with no phrasing is 0, its whole task" "0" "$(sh "$phrasing" pick HW-PROBE-phr0 4 0)"

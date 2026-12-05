@@ -48,12 +48,14 @@
 # after the batch has ended, and the `serial` variable names each one:
 #
 #   serial: tools/taxonomy/n8n-fixtures.sh  writes the n8n figures under `docs/taxonomies/` and `docs/evaluations/`, and `tools/repo/diataxis-facet-fixtures.sh` copies `docs/taxonomies` while it runs
+#   serial: .claude/hooks/fixtures.sh  plants `docs/obligations/9999-a-fixture-that-this-runner-removes.md` in this checkout and moves the engine and each `.claude/hooks/*.sh` aside and back; in the batch, `tools/probe/campaign-fixtures.sh` failed 2 cases on it twice, a plan of the tree refused with 5 and a kept plan missed, and passed alone (2026-12-05, #2249)
 #
 # A pre-pr.sh stopped by INT, TERM or HUP stops each suite it started, and
 # the direct children of each, before it exits.
-# Most take seconds. `tools/probe/probe-record-fixtures.sh` took 79 to 306 s
-# (about 80 or about 290 s) and `tools/probe/campaign-fixtures.sh` 382 to
-# 467 s (median 440 s) over the runs measured below. Both need `bwrap`, and they
+# Most take seconds. On clean clones of one host on 2026-12-05, run one at a
+# time and three times each, `tools/probe/probe-record-fixtures.sh` took a
+# median 140 s (204 to 229 s before #2249) and `tools/probe/campaign-fixtures.sh`
+# a median 140 s (276 to 279 s before #2249). Both need `bwrap`, and they
 # are here because PR #1894 printed `PRE-PR: ok` and failed in CI 9 cases
 # of the one suite they then were. The two oracle suites are here because #1902
 # printed `PRE-PR: ok` and went red in CI on two `oracle-fixtures.sh` cases.
@@ -169,7 +171,7 @@ cargo=${HW_CARGO:-$root/tools/hw-cargo}
 fixtures=${HW_PRE_PR_FIXTURES:-".claude/agents/fixtures.sh .claude/skills/fixtures.sh .claude/hooks/fixtures.sh tools/repo/developing-fixtures.sh tools/repo/engine-resolver-fixtures.sh tools/repo/collation-fixtures.sh tools/repo/scratch-cleanup-fixtures.sh tools/engine/build-declaration-fixtures.sh tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh tools/engine/engine-readme-fixtures.sh tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh tools/repo/release-guide-fixtures.sh tools/taxonomy/n8n-fixtures.sh"}
 # The suites of the list that run alone, after the concurrent batch. The
 # header gives the reason for each.
-serial='tools/taxonomy/n8n-fixtures.sh'
+serial='.claude/hooks/fixtures.sh tools/taxonomy/n8n-fixtures.sh'
 jobs=${HW_PRE_PR_JOBS:-4}
 steps='merge fmt build generate suite check fixtures'
 
