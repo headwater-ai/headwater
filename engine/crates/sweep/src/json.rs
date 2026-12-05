@@ -25,7 +25,7 @@
 //! in the artifact, so a consumer that reads only these bytes still meets the
 //! warning.
 
-use crate::intake::Report;
+use crate::intake::{Readings, Report, Verdict};
 use crate::PROVENANCE;
 use headwater_yaml::json::Json;
 
@@ -44,7 +44,12 @@ use headwater_yaml::json::Json;
 /// pair and named the other nowhere, so a consumer that applied a `1.1`
 /// proposal to a corpus produced one that `relation.reciprocity.missing`
 /// refuses.
-pub const VERSION: &str = "1.2";
+///
+/// `1.3` added `readings`, the confirmed and the refused readings of a document
+/// against the code it governs (#2021). It is `null` for a file that carries
+/// no `readings:` key, so a reader tells a file of findings from a file whose
+/// every reading was refused.
+pub const VERSION: &str = "1.3";
 
 pub fn render(report: &Report) -> String {
     document(report).render_pretty()
@@ -103,12 +108,95 @@ fn document(report: &Report) -> Json {
                 .collect(),
         ),
     ));
+    members.push((
+        "readings",
+        match &report.readings {
+            None => Json::Raw("null".into()),
+            Some(readings) => self::readings(readings),
+        },
+    ));
     Json::Object(
         members
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
             .collect(),
     )
+}
+
+fn optional(value: Option<&str>) -> Json {
+    match value {
+        Some(value) => Json::string(value),
+        None => Json::Raw("null".into()),
+    }
+}
+
+fn evidence(found: &crate::intake::Evidence) -> Json {
+    Json::object([
+        ("path", Json::string(&found.path)),
+        ("line", number(found.line)),
+        ("quote", Json::string(&found.quote)),
+    ])
+}
+
+fn readings(readings: &Readings) -> Json {
+    Json::object([
+        ("seed", optional(readings.seed.as_deref())),
+        ("depth", optional(readings.depth.as_deref())),
+        (
+            "counts",
+            Json::object([
+                ("read", number(readings.read)),
+                ("confirmed", number(readings.confirmed.len())),
+                ("refused", number(readings.rejected.len())),
+                ("agrees", number(readings.count(Verdict::Agrees))),
+                ("disagrees", number(readings.count(Verdict::Disagrees))),
+                ("cannot_tell", number(readings.count(Verdict::CannotTell))),
+            ]),
+        ),
+        (
+            "confirmed",
+            Json::Array(
+                readings
+                    .confirmed
+                    .iter()
+                    .map(|reading| {
+                        Json::object([
+                            ("document", Json::string(&reading.document)),
+                            ("target", Json::string(&reading.target)),
+                            ("document_revision", Json::string(&reading.document_revision)),
+                            ("target_revision", Json::string(&reading.target_revision)),
+                            ("verdict", Json::string(reading.verdict.name())),
+                            ("provenance", Json::string(PROVENANCE)),
+                            ("sentence", evidence(&reading.sentence)),
+                            (
+                                "code",
+                                match &reading.code {
+                                    Some(code) => evidence(code),
+                                    None => Json::Raw("null".into()),
+                                },
+                            ),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        (
+            "refused",
+            Json::Array(
+                readings
+                    .rejected
+                    .iter()
+                    .map(|rejected| {
+                        Json::object([
+                            ("at", number(rejected.at)),
+                            ("line", number(rejected.line)),
+                            ("reason", Json::string(rejected.reason.to_string())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
 }
 
 fn finding(verified: &crate::intake::Verified) -> Json {

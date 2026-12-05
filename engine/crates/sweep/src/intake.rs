@@ -38,6 +38,16 @@
 //!    The judge is `headwater_check::Shape::descends_from`, which is the same
 //!    function that rule reads.
 //!
+//! # A reading is confirmed by five tests of its own
+//!
+//! A file can carry a `readings:` sequence beside `findings:`, written
+//! against the governs briefing of [`crate::governs`]. [`reading`] confirms
+//! that the document and the target are the two ends of a declared edge of the
+//! governance family, that both revisions are the ones this tree holds, that
+//! the sentence is in the document, that the excerpt, when given, is in the
+//! bytes the target covers, and that the verdict is one of three. A reading
+//! that fails a test is refused with the test it failed, and the file is not.
+//!
 //! # What is not confirmed, and is not confirmable
 //!
 //! Whether the two passages actually contradict each other. That is the
@@ -145,6 +155,22 @@ pub enum Reason {
         relation: String,
         to: String,
     },
+    /// A reading whose verdict is not one of the three.
+    UnknownVerdict(String),
+    /// A reading of a document and a target that no edge of the governance
+    /// family joins. This is the HW-DR-0024 test: a code file reaches a sweep
+    /// only as the target of an edge the graph declares from a member.
+    NotAPair { document: String, target: String },
+    /// A reading made against a revision of one end that this tree no longer
+    /// holds.
+    AnotherRevision {
+        /// `document` or `target`.
+        end: &'static str,
+        read: String,
+        tree: String,
+    },
+    /// A reading whose `code` excerpt is in no file the target covers.
+    CodeNotFound { target: String, code: String },
 }
 
 impl std::fmt::Display for Reason {
@@ -199,6 +225,30 @@ impl std::fmt::Display for Reason {
             Reason::AlreadyDeclared { from, relation, to } => write!(
                 f,
                 "`{from} {relation} {to}` is already declared, so this restates the graph"
+            ),
+            Reason::UnknownVerdict(verdict) => write!(
+                f,
+                "`{verdict}` is not a verdict of a reading. The verdicts are: {}",
+                Verdict::ALL
+                    .iter()
+                    .map(|verdict| verdict.name())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Reason::NotAPair { document, target } => write!(
+                f,
+                "`{document}` declares no edge of the governance family to the anchor \
+                 `{target}`, so the two are not a pair of this graph"
+            ),
+            Reason::AnotherRevision { end, read, tree } => write!(
+                f,
+                "it was read against the {end} at {read}, and the {end} is at {tree} on this \
+                 tree"
+            ),
+            Reason::CodeNotFound { target, code } => write!(
+                f,
+                "no file that `{target}` covers holds the excerpt {}",
+                quoted(code)
             ),
         }
     }
@@ -285,6 +335,73 @@ pub struct Verified {
     pub proposal: Option<Proposal>,
 }
 
+/// What a reader said of one pair: the closed set the governs briefing prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Verdict {
+    Agrees,
+    Disagrees,
+    CannotTell,
+}
+
+impl Verdict {
+    pub const ALL: [Verdict; 3] = [Verdict::Agrees, Verdict::Disagrees, Verdict::CannotTell];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Verdict::Agrees => "agrees",
+            Verdict::Disagrees => "disagrees",
+            Verdict::CannotTell => "cannot_tell",
+        }
+    }
+
+    pub fn read(name: &str) -> Option<Verdict> {
+        Verdict::ALL.into_iter().find(|verdict| verdict.name() == name)
+    }
+}
+
+/// One reading of a document against the code it governs, confirmed.
+///
+/// Confirmed means the five tests of [`reading`] passed: the pair is a
+/// declared edge, both revisions are this tree's, the sentence is in the
+/// document, the excerpt is in the target, and the verdict is one of three.
+/// It never means the verdict is right.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub document: String,
+    /// The target as the briefing lists it.
+    pub target: String,
+    pub document_revision: String,
+    /// The anchor's revision on this tree, or `none` where it has none.
+    pub target_revision: String,
+    pub verdict: Verdict,
+    /// The sentence, located in the document.
+    pub sentence: Evidence,
+    /// The excerpt, located in a file the target covers, when one was given.
+    pub code: Option<Evidence>,
+}
+
+/// The `readings:` sequence of one return file, read back.
+#[derive(Clone, Debug, Default)]
+pub struct Readings {
+    /// The readings the file held, before any test.
+    pub read: usize,
+    pub confirmed: Vec<Reading>,
+    pub rejected: Vec<Rejected>,
+    /// The `seed` and the `depth` the file echoes from its briefing.
+    pub seed: Option<String>,
+    pub depth: Option<String>,
+}
+
+impl Readings {
+    /// The confirmed readings that gave one verdict.
+    pub fn count(&self, verdict: Verdict) -> usize {
+        self.confirmed
+            .iter()
+            .filter(|reading| reading.verdict == verdict)
+            .count()
+    }
+}
+
 /// One sweep, read back.
 #[derive(Clone, Debug)]
 pub struct Report {
@@ -299,6 +416,11 @@ pub struct Report {
     pub extent: usize,
     /// Classified documents in the whole corpus, on this tree.
     pub corpus: usize,
+    /// Whether the file carries a `findings:` key. A file of readings alone
+    /// gets no count of findings it never held.
+    pub carries_findings: bool,
+    /// The readings, when the file carries a `readings:` key.
+    pub readings: Option<Readings>,
 }
 
 impl Report {
@@ -316,6 +438,8 @@ impl Report {
             refusal: None,
             extent: 0,
             corpus: 0,
+            carries_findings: false,
+            readings: None,
         };
 
         let loaded = match headwater_yaml::load(source) {
@@ -357,32 +481,229 @@ impl Report {
             }
         }
 
-        let Some(entry) = root.get("findings") else {
+        // A file carries findings, readings, or both. The two are read by
+        // separate tests, and a defect in one sequence refuses that sequence
+        // and never the other.
+        let findings = root.get("findings");
+        let readings = root.get("readings");
+        if findings.is_none() && readings.is_none() {
             report.refusal = Some(Refusal::Malformed(
-                "the file carries no `findings` key".into(),
+                "the file carries neither a `findings` key nor a `readings` key".into(),
             ));
             return report;
+        }
+        let findings = match findings.map(|entry| entry.value.as_seq()) {
+            None => None,
+            Some(Some(items)) => Some(items),
+            Some(None) => {
+                report.refusal = Some(Refusal::Malformed("`findings` is not a sequence".into()));
+                return report;
+            }
         };
-        let Some(items) = entry.value.as_seq() else {
-            report.refusal = Some(Refusal::Malformed("`findings` is not a sequence".into()));
-            return report;
+        let readings = match readings.map(|entry| entry.value.as_seq()) {
+            None => None,
+            Some(Some(items)) => Some(items),
+            Some(None) => {
+                report.refusal = Some(Refusal::Malformed("`readings` is not a sequence".into()));
+                return report;
+            }
         };
 
-        report.read = items.len();
         let mut sources: BTreeMap<String, String> = BTreeMap::new();
-        for (index, item) in items.iter().enumerate() {
-            let at = index + 1;
-            let line = item.span.start.line;
-            match one(item, tree, &mut sources) {
-                Ok(verified) => report.verified.push(verified),
-                Err(reason) => report.rejected.push(Rejected { at, line, reason }),
+        if let Some(items) = findings {
+            report.carries_findings = true;
+            report.read = items.len();
+            for (index, item) in items.iter().enumerate() {
+                let at = index + 1;
+                let line = item.span.start.line;
+                match one(item, tree, &mut sources) {
+                    Ok(verified) => report.verified.push(verified),
+                    Err(reason) => report.rejected.push(Rejected { at, line, reason }),
+                }
             }
+            report
+                .verified
+                .sort_by(|a, b| a.finding.order().cmp(&b.finding.order()));
+        }
+
+        if let Some(items) = readings {
+            let mut read = Readings {
+                read: items.len(),
+                seed: text(root, "seed"),
+                depth: text(root, "depth"),
+                ..Readings::default()
+            };
+            for (index, item) in items.iter().enumerate() {
+                let at = index + 1;
+                let line = item.span.start.line;
+                match reading(item, tree, &mut sources) {
+                    Ok(confirmed) => read.confirmed.push(confirmed),
+                    Err(reason) => read.rejected.push(Rejected { at, line, reason }),
+                }
+            }
+            report.readings = Some(read);
         }
         report
-            .verified
-            .sort_by(|a, b| a.finding.order().cmp(&b.finding.order()));
-        report
     }
+}
+
+/// The text of one document, read once per report.
+fn source_of<'s>(
+    sources: &'s mut BTreeMap<String, String>,
+    root: &Path,
+    path: &str,
+) -> &'s str {
+    sources
+        .entry(path.to_string())
+        .or_insert_with(|| std::fs::read_to_string(root.join(path)).unwrap_or_default())
+}
+
+/// One reading of the file, tested. The order of the tests is the order a
+/// reader fixes a reading in: its shape, its pair, its revisions, then what
+/// it copied.
+fn reading(
+    item: &Spanned<Value>,
+    tree: &Tree<'_>,
+    sources: &mut BTreeMap<String, String>,
+) -> Result<Reading, Reason> {
+    let Some(map) = item.value.as_map() else {
+        return Err(Reason::Missing("mapping of its own"));
+    };
+    let field = |key: &'static str| {
+        text(map, key)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or(Reason::Missing(key))
+    };
+    let document = field("document")?;
+    let target = field("target")?;
+    let document_revision = field("document_revision")?;
+    let target_revision = field("target_revision")?;
+    let verdict = field("verdict")?;
+    let sentence = field("sentence")?;
+    let verdict = Verdict::read(&verdict).ok_or(Reason::UnknownVerdict(verdict))?;
+
+    if !classified(tree.census, &document) {
+        return Err(Reason::NotAMember(document));
+    }
+    // The first edge of the governance family from the document whose target
+    // reads as the briefing printed it. The graph keeps the first edge of a
+    // repeated triple, which is the edge the briefing listed.
+    let Some(edge) = tree.graph.edges.iter().find(|edge| {
+        edge.source.path == document
+            && crate::governs::governance(edge, tree.relations)
+            && crate::governs::display(edge).as_deref() == Some(target.as_str())
+    }) else {
+        return Err(Reason::NotAPair { document, target });
+    };
+    let Target::Anchor {
+        revision, patterns, ..
+    } = &edge.target
+    else {
+        return Err(Reason::NotAPair { document, target });
+    };
+
+    let body = tree
+        .census
+        .rows
+        .iter()
+        .find(|row| row.path == document)
+        .and_then(|row| row.document.as_ref())
+        .map(|found| found.body_digest().to_string())
+        .unwrap_or_default();
+    if document_revision != body {
+        return Err(Reason::AnotherRevision {
+            end: "document",
+            read: document_revision,
+            tree: body,
+        });
+    }
+    let now = revision.get().unwrap_or("none").to_string();
+    if target_revision != now {
+        return Err(Reason::AnotherRevision {
+            end: "target",
+            read: target_revision,
+            tree: now,
+        });
+    }
+
+    let line = locate(source_of(sources, tree.root, &document), &sentence).ok_or_else(|| {
+        Reason::QuoteNotFound {
+            path: document.clone(),
+            quote: sentence.clone(),
+        }
+    })?;
+    let sentence = Evidence {
+        path: document.clone(),
+        quote: sentence,
+        line,
+    };
+
+    let code = match text(map, "code").filter(|code| !code.trim().is_empty()) {
+        None => None,
+        Some(code) => match excerpt(patterns, revision, &code) {
+            Some((path, line)) => Some(Evidence {
+                path,
+                quote: code,
+                line,
+            }),
+            None => return Err(Reason::CodeNotFound { target, code }),
+        },
+    };
+
+    Ok(Reading {
+        document,
+        target,
+        document_revision,
+        target_revision,
+        verdict,
+        sentence,
+        code,
+    })
+}
+
+/// Where an excerpt is in the bytes an anchor covers: the entry and the line.
+///
+/// Only the files the target matched are read, and for a target that names a
+/// region, only the bytes of that region, so an excerpt copied from a
+/// neighboring file or another region of the same file is not found. A
+/// revision the resolver held without bytes on this tree covers nothing here.
+fn excerpt(
+    patterns: &[headwater_graph::edges::PatternMember],
+    revision: &headwater_graph::anchors::Revision,
+    code: &str,
+) -> Option<(String, usize)> {
+    let mut covered: Vec<&headwater_graph::anchors::Revision> =
+        patterns.iter().map(|member| &member.revision).collect();
+    covered.push(revision);
+    for revision in covered {
+        let Some((base, matched, region)) = revision.entries() else {
+            continue;
+        };
+        for path in matched {
+            let at = base.join(path);
+            if !std::fs::metadata(&at).is_ok_and(|kind| kind.is_file()) {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&at) else {
+                continue;
+            };
+            let (slice, before) = match region {
+                None => (bytes.as_slice(), 0),
+                Some(name) => {
+                    let Ok(found) = headwater_graph::anchors::region_of(&bytes, path, name) else {
+                        continue;
+                    };
+                    let offset = found.as_ptr() as usize - bytes.as_ptr() as usize;
+                    let before = bytes[..offset].iter().filter(|byte| **byte == b'\n').count();
+                    (found, before)
+                }
+            };
+            if let Some(line) = locate(&String::from_utf8_lossy(slice), code) {
+                return Some((path.clone(), line + before));
+            }
+        }
+    }
+    None
 }
 
 /// One finding of the file, tested.
@@ -773,6 +1094,12 @@ impl Report {
             return out;
         }
 
+        // A file of readings alone gets no count of findings it never held.
+        if !self.carries_findings {
+            self.render_readings(&mut out, mode);
+            return out;
+        }
+
         for verified in &self.verified {
             let _ = write!(out, "{}", verified.finding.render(mode));
             for evidence in &verified.evidence {
@@ -873,7 +1200,116 @@ impl Report {
                 other => format!("{other} carried findings propose"),
             }
         );
+        self.render_readings(&mut out, mode);
         out
+    }
+
+    /// The readings part, and nothing for a file that carries no `readings:`
+    /// key, so the report of a file of findings is the bytes it always was.
+    fn render_readings(&self, out: &mut String, mode: ColorMode) {
+        use std::fmt::Write;
+        let Some(readings) = &self.readings else {
+            return;
+        };
+        if self.carries_findings {
+            let _ = writeln!(out);
+        }
+        let _ = writeln!(
+            out,
+            "{}",
+            paint(
+                Role::Heading,
+                "## Readings of documents against the code they govern",
+                mode
+            )
+        );
+        let _ = writeln!(out);
+        let _ = writeln!(
+            out,
+            "seed: {}",
+            readings.seed.as_deref().unwrap_or("none named")
+        );
+        let _ = writeln!(
+            out,
+            "depth: {}",
+            readings.depth.as_deref().unwrap_or("none named")
+        );
+        let _ = writeln!(out);
+        for reading in &readings.confirmed {
+            let _ = writeln!(
+                out,
+                "- {} governs {}: {}",
+                paint(Role::Path, &reading.document, mode),
+                paint(Role::Path, &reading.target, mode),
+                reading.verdict.name()
+            );
+            let _ = writeln!(
+                out,
+                "    {} {}",
+                dim("document_revision:", mode),
+                reading.document_revision
+            );
+            let _ = writeln!(
+                out,
+                "    {} {}",
+                dim("target_revision:", mode),
+                reading.target_revision
+            );
+            let _ = writeln!(
+                out,
+                "    {} {} at {}:{}",
+                dim("sentence:", mode),
+                quoted(&reading.sentence.quote),
+                paint(Role::Path, &reading.sentence.path, mode),
+                reading.sentence.line
+            );
+            if let Some(code) = &reading.code {
+                let _ = writeln!(
+                    out,
+                    "    {} {} at {}:{}",
+                    dim("code:", mode),
+                    quoted(&code.quote),
+                    paint(Role::Path, &code.path, mode),
+                    code.line
+                );
+            }
+        }
+        if !readings.confirmed.is_empty() {
+            let _ = writeln!(out);
+        }
+        if !readings.rejected.is_empty() {
+            let _ = writeln!(
+                out,
+                "{} of {} readings did not reach you, and each one is a defect in the reading \
+                 rather than a fact about the corpus:",
+                readings.rejected.len(),
+                readings.read
+            );
+            for rejected in &readings.rejected {
+                let _ = writeln!(
+                    out,
+                    "  reading {} (line {}): {}",
+                    rejected.at, rejected.line, rejected.reason
+                );
+            }
+            let _ = writeln!(out);
+        }
+        let _ = writeln!(
+            out,
+            "{} of {} readings confirmed: {} agrees, {} disagrees, {} cannot_tell. {} refused.",
+            readings.confirmed.len(),
+            readings.read,
+            readings.count(Verdict::Agrees),
+            readings.count(Verdict::Disagrees),
+            readings.count(Verdict::CannotTell),
+            readings.rejected.len()
+        );
+        let _ = writeln!(
+            out,
+            "The engine confirmed the edge, both revisions and the sentence of every confirmed \
+             reading, and it confirmed nothing about whether the verdict is right. Nothing here \
+             writes a `verified_revision`: a person reads the code and accepts a reading."
+        );
     }
 }
 
@@ -913,6 +1349,8 @@ mod render_tests {
             refusal: None,
             extent: 1,
             corpus: 1,
+            carries_findings: true,
+            readings: None,
         }
     }
 

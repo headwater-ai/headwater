@@ -122,23 +122,15 @@ impl Pairs {
             if !governance(edge, inputs.relations) {
                 continue;
             }
-            let Target::Anchor {
-                revision, patterns, ..
-            } = &edge.target
-            else {
+            let Target::Anchor { revision, .. } = &edge.target else {
                 continue;
             };
             let Some((id, body)) = documents.get(edge.source.path.as_str()) else {
                 continue;
             };
             let identity = edge.normalized_target();
-            let target = match patterns.len() {
-                0 | 1 => identity.clone(),
-                _ => patterns
-                    .iter()
-                    .map(|member| member.pattern.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", "),
+            let Some(target) = display(edge) else {
+                continue;
             };
             let suspect = edge.suspect_revisions().is_some();
             pairs
@@ -208,7 +200,7 @@ impl Pairs {
             self.suspect + self.eligible
         );
         let _ = writeln!(out, "taxonomy: {}", self.lock);
-        let _ = writeln!(out, "seed: {}", self.seed);
+        let _ = writeln!(out, "seed: {}", scalar_yaml(&self.seed));
         let _ = writeln!(out, "depth: {DEPTH}");
         let _ = writeln!(out);
         let _ = writeln!(
@@ -294,8 +286,8 @@ impl Pairs {
         let _ = writeln!(out);
         let _ = writeln!(out, "```yaml");
         let _ = writeln!(out, "taxonomy: {}", self.lock);
-        let _ = writeln!(out, "slice: {slice}");
-        let _ = writeln!(out, "seed: {}", self.seed);
+        let _ = writeln!(out, "slice: {}", scalar_yaml(slice));
+        let _ = writeln!(out, "seed: {}", scalar_yaml(&self.seed));
         let _ = writeln!(out, "depth: {DEPTH}");
         let _ = writeln!(out, "readings:");
         let _ = writeln!(out, "  - document: <a document path from the pairs above>");
@@ -360,12 +352,70 @@ pub fn briefing(inputs: &Inputs, under: Option<&str>, governs: Asked, mode: Colo
     }
 }
 
+/// The target of an edge to an anchor as a reader types it, and `None` for an
+/// edge that ends anywhere else.
+///
+/// That is the normalized target, or, for an anchor over more than one
+/// pattern, the patterns joined by `, `. The briefing prints this string and
+/// a reading copies it back, so [`crate::intake`] finds the edge of a reading
+/// through this same function.
+pub(crate) fn display(edge: &Edge) -> Option<String> {
+    let Target::Anchor { patterns, .. } = &edge.target else {
+        return None;
+    };
+    Some(match patterns.len() {
+        0 | 1 => edge.normalized_target(),
+        _ => patterns
+            .iter()
+            .map(|member| member.pattern.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+    })
+}
+
+/// A text as a YAML scalar that reads back as the same text.
+///
+/// The plain form where it is safe, and a double-quoted scalar everywhere
+/// else. A seed is any text a caller types, and the skeleton that carries it
+/// is a file an agent copies and `report` parses. A seed with a line break, a
+/// `: ` or a leading `#`, written plain, would make that file another mapping
+/// or no YAML at all, and `report` would then refuse the whole file.
+pub(crate) fn scalar_yaml(text: &str) -> String {
+    let plain = text
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric() || "._/".contains(first))
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ._:/+-".contains(c))
+        && !text.contains(": ")
+        && !text.ends_with(':')
+        && !text.ends_with(' ');
+    if plain {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// Whether an edge is of a relation in the governance family.
 ///
 /// The direction is not read. An anchor never declares an edge, so an edge
 /// that ends at one is always written from its declaring end, and the caller
 /// keeps only edges that end at an anchor.
-fn governance(edge: &Edge, relations: &Declarations) -> bool {
+pub(crate) fn governance(edge: &Edge, relations: &Declarations) -> bool {
     relations
         .named(&edge.declared)
         .is_some_and(|named| named.relation.family.as_deref() == Some(GOVERNANCE))
