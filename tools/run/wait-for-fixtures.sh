@@ -8,7 +8,7 @@
 #     sh tools/run/wait-for-fixtures.sh
 #
 # Every case below caps at one or two seconds, so the suite runs fast; the
-# 240/30 production defaults are exercised only as argument parsing, never as
+# 170/30 production defaults are exercised only as argument parsing, never as
 # a real wait.
 
 set -u
