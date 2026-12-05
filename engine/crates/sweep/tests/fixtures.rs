@@ -1671,3 +1671,48 @@ fn a_seed_with_a_line_break_and_text_outside_ascii_reads_back_from_the_skeleton(
         "a plain seed is written plain"
     );
 }
+
+/// An anchor with no revision. A literal that names a directory gets none from
+/// `source-tree`, the briefing prints `none`, and a reading that copies `none`
+/// as printed is confirmed. A reading that writes any other value for it is
+/// read against another revision. On this repository, 3 of 439 pairs are like
+/// this, one of them HW-DR-0067 against `.headwater/packages`.
+#[test]
+fn a_reading_of_an_anchor_with_no_revision_copies_none_and_is_confirmed() {
+    let pair = pair_in("governs-shared", "src/sub");
+    assert_eq!(pair.target_revision, None, "a directory has no revision");
+    let briefing = pairs_in("governs-shared", "", 20, None).render(ColorMode::Plain);
+    let listed = briefing
+        .split("- docs/0001-first.md governs src/sub\n")
+        .nth(1)
+        .expect("the directory pair is listed");
+    assert!(
+        listed
+            .lines()
+            .take(4)
+            .any(|line| line == "    target_revision: none"),
+        "{briefing}"
+    );
+
+    let sentence = "It also governs the directory `src/sub`, and a directory has no revision, so \
+                    the briefing prints `none` for that pair.";
+    let copied = read_of(&pair, sentence);
+    assert_eq!(copied.target_revision, Some("none"));
+    let blank = Read {
+        target_revision: Some("sha256:0"),
+        ..read_of(&pair, sentence)
+    };
+    let report = governs_report_in("governs-shared", &readings_file(&[copied, blank]));
+    let readings = report.readings.as_ref().expect("readings");
+    assert_eq!(
+        readings.confirmed.len(),
+        1,
+        "{:?}",
+        reading_refusals(&report)
+    );
+    assert_eq!(readings.confirmed[0].target_revision, "none");
+    assert_eq!(
+        reading_refusals(&report),
+        vec!["it was read against the target at sha256:0, and the target is at none on this tree"]
+    );
+}
