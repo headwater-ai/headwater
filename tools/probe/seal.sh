@@ -209,7 +209,9 @@ naming_candidates_of() {
     naming_status=0
     [ -n "$seal_candidates" ] || return 0
     naming_list=$(printf '%s\n' "$seal_candidates" | while IFS= read -r naming_candidate; do
-        [ -f "$naming_candidate" ] && printf '%s\n' "$naming_candidate"
+        if [ -f "$naming_candidate" ]; then
+            printf '%s\n' "$naming_candidate"
+        fi
     done)
     [ -n "$naming_list" ] || return 0
     naming_ifs=$IFS
@@ -616,6 +618,7 @@ seal_folds=$(folds 2> /dev/null) && seal_folds_read=1
 # identifier and slug. A walk that does not finish leaves `naming` to walk the
 # tree for each probe, as it did before.
 seal_candidates_read=0
+seal_candidates_status=0
 seal_candidates=$(for seal_probe in "$@"; do
     printf '%s\n' "$seal_probe"
     seal_shelf=$(grep -rlx -- "id: $seal_probe" "$root/docs/probes" 2>/dev/null) || seal_shelf=""
@@ -625,8 +628,10 @@ seal_candidates=$(for seal_probe in "$@"; do
             printf '%s\n' "${seal_slug%.md}"
             ;;
     esac
-done | grep -rlF -f - -- "$here" 2>/dev/null)
-[ "$?" -le 1 ] && seal_candidates_read=1
+done | grep -rlF -f - -- "$here" 2>/dev/null) || seal_candidates_status=$?
+if [ "$seal_candidates_status" -le 1 ]; then
+    seal_candidates_read=1
+fi
 for probe in "$@"; do
     slug=""
     shelf_file=$(grep -rlx -- "id: $probe" "$root/docs/probes" 2>/dev/null) || shelf_file=""
