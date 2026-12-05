@@ -91,6 +91,9 @@ _headwater() {
             headwater,site)
                 cmd="headwater__subcmd__site"
                 ;;
+            headwater,split)
+                cmd="headwater__subcmd__split"
+                ;;
             headwater,sweep)
                 cmd="headwater__subcmd__sweep"
                 ;;
@@ -161,7 +164,7 @@ _headwater() {
 
     case "${cmd}" in
         headwater)
-            opts="-V -h --root --version --wide --no-color --no-banner --help check change observe gate conformance derived site merge-driver route neighbors explain show query capture mcp new infer generate import export sweep probe init taxonomy json help completions"
+            opts="-V -h --root --version --wide --no-color --no-banner --help check change observe gate conformance derived site merge-driver route neighbors explain show query capture mcp new infer generate import split export sweep probe init taxonomy json help completions"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -945,6 +948,56 @@ _headwater() {
                 return 0
             fi
             case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        headwater__subcmd__split)
+            opts="-V -h --kind --heading --heading-id --id --title --field --section --mint --write --drafted-by --now --root --version --wide --no-color --no-banner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --kind)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --heading)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --id)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --title)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --field)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --section)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --drafted-by)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --now)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --root)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

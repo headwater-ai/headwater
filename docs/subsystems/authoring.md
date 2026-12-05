@@ -24,6 +24,7 @@ relations:
     - HW-IFACE-headwater-new
     - HW-IFACE-headwater-capture
     - HW-IFACE-headwater-import
+    - HW-IFACE-headwater-split
     - HW-IFACE-headwater-check
     - HW-IFACE-headwater-taxonomy
     - HW-DR-0019
@@ -41,16 +42,17 @@ relations:
 
 This spec describes the inside of the authoring subsystem of [the engine architecture](../spec/engine-architecture.md#subsystems). Two crates under `engine/crates/` build it: `scaffold` and `import`. The pipeline diagram of [the engine architecture](../spec/engine-architecture.md) does not draw this subsystem, because it does not read a corpus to give a verdict. It writes into a corpus.
 
-The subsystem has four writers. Each writer puts bytes into a document that the next `headwater check` reads as authored:
+The subsystem has five writers. Each writer puts bytes into a document that the next `headwater check` reads as authored:
 
 - `headwater new` writes a new document and the reciprocal halves of its edges.
 - `headwater check --fix` writes the patches that a run of the check layer offers.
 - `headwater taxonomy migrate --apply` writes the mechanical steps of a migration payload into front matter and into the overlay.
 - `headwater import --write` writes edges from a committed snapshot of an external system of record.
+- `headwater split --write` writes one new document for each entry of a register table or of a file of headed sections, and the claim of each identifier that the run keeps or mints.
 
 The inputs are the resolved taxonomy, the census, the graph index, the identifier claim store and, for an import, a pinned snapshot. The outputs are files on the tree. `new` also writes one claim file for each identifier that it mints, and one capture-cost reading for each document.
 
-The bodies of the `new`, `capture`, `import`, `taxonomy migrate` and `check` verbs are in `engine/crates/cli/src/main.rs`. They belong to the Command surface row of [the engine architecture](../spec/engine-architecture.md). This spec describes the library that those verbs call.
+The bodies of the `new`, `capture`, `import`, `taxonomy migrate` and `check` verbs are in `engine/crates/cli/src/main.rs`, and the body of `split` is in `engine/crates/cli/src/split.rs`. They belong to the Command surface row of [the engine architecture](../spec/engine-architecture.md). This spec describes the library that those verbs call.
 
 Other documents state what the writers do, and this spec does not repeat them:
 
@@ -92,15 +94,17 @@ There is one splice in the engine. `fix.rs` writes a missing reciprocal half thr
 
 ### One put on the tree, all or none
 
-`tree.rs` puts a set of composed files onto the tree. Every writer of an authored document uses it: `write`, `fix`, `migrate`, `overlay` and `import`. Each writer composes every byte before a byte reaches disk. The put is the step that can fail.
+`tree.rs` puts a set of composed files onto the tree. Every writer of an authored document uses it: `write`, `fix`, `migrate`, `overlay`, `import` and `split`. Each writer composes every byte before a byte reaches disk. The put is the step that can fail.
 
 `Reserved::over` opens every target for writing before it writes a byte. A target that is read-only, a directory or missing fails there, and the tree stays as it was. A target whose path is absolute or climbs above the root fails before it is opened (#1967). `Reserved::making` refuses such a path before it makes a directory. `Reserved::making` then creates the one new file, through `create_new`, so the kernel states that this run made the file. `Reserved::commit` writes through the open handles and reads each file back. On a failure, it restores every file from the bytes that it read before, and it removes the file that it made. `Halted` states that the tree is as it was only when it is.
 
 The handles stay open between the check and the write, because a probe that closed them would answer about a moment that has passed. A crash of the process between two writes is not covered. No user-space scheme covers that case without a journal.
 
+`create_all` puts a run that only creates files, which is the put of `split`. A register can hold thousands of entries, and one open handle for each file reaches the limit of open files of a process. So `create_all` holds one handle at a time: it creates each file with `create_new`, writes it, reads it back and closes it. On a failure, it removes every file that the run made, the last one first, and `Unmade` names each file that it could not remove.
+
 ### The claim store
 
-The identifier claim store has two writers ([HW-DR-0054](../decisions/0054-the-upper-bound-of-a-reconcile-first-allocator-is-the-corpus-and-a-claim-store.md)). `claim.rs` writes the claim of each identifier that `headwater new` mints. `fix::make` writes a claim that `identifier.claim.missing` reports as missing, from the `Patch::Create` of that rule. The path and the format of the store belong to `headwater_check::claim`. `claim.rs` imports the format, `contents_for`. The path comes from `path_of`, which the minting step of `propose` in `lib.rs` calls, and it reaches `claim.rs` on `Minting::claim`. `fix::make` writes the path and the bytes that `headwater_check::claim` put into the patch. Each writer opens a claim with `create_new`, so the test and the create are one syscall. An existing claim is a refusal. A claim is the only record of which document minted an identifier, so no writer truncates one.
+The identifier claim store has three writers ([HW-DR-0054](../decisions/0054-the-upper-bound-of-a-reconcile-first-allocator-is-the-corpus-and-a-claim-store.md)). `claim.rs` writes the claim of each identifier that `headwater new` mints. `fix::make` writes a claim that `identifier.claim.missing` reports as missing, from the `Patch::Create` of that rule. `split` composes the claim of each identifier that it keeps or mints, with `contents_for` and `path_of`, and puts it with the documents through `create_all`. The path and the format of the store belong to `headwater_check::claim`. `claim.rs` imports the format, `contents_for`. The path comes from `path_of`, which the minting step of `propose` in `lib.rs` calls, and it reaches `claim.rs` on `Minting::claim`. `fix::make` writes the path and the bytes that `headwater_check::claim` put into the patch. Each writer opens a claim with `create_new`, so the test and the create are one syscall. An existing claim is a refusal. A claim is the only record of which document minted an identifier, so no writer truncates one.
 
 The claim is written before the document. If the document write then fails, `claim::withdraw` removes the claim that the run made, and the refusal names it ([#1972](https://github.com/headwater-ai/headwater/issues/1972)). The permission is the `Ok` that `create_new` returned for that file in the same run, which is the rule `write::apply` follows for its document. The same permission removes a claim whose own bytes did not all land, so `claim::make` never leaves an empty or partial claim ([#2041](https://github.com/headwater-ai/headwater/issues/2041)). Its refusal says whether the removal worked. One failed write keeps the claim: when the run cannot remove the document it created, that document is still on the tree. A claim stands behind its document, so `claim::settle` keeps the claim, and the refusal names the document left and the claim kept. Only a run that stops between the two writes, or a removal that fails, leaves a spent number with no document. [Authoring and lifecycle](../spec/authoring-and-lifecycle.md) permits that state. The other order can leave a document with no claim, which `identifier.claim.missing` reports. Whether a mint owes a claim is decided once, at plan time, through `headwater_check::claim::takes_a_claim`. `Minting::claim` carries the answer, so the writer and the rule read one predicate.
 

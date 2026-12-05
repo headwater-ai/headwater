@@ -288,6 +288,13 @@ pub const VERBS: &[Verb] = &[
         words: &[],
     },
     Verb {
+        name: "split",
+        group: "Writing a corpus",
+        summary: "split a register table or headed sections into documents",
+        description: "Split a register into one document per entry, of the kind you name: a pipe table into one document per row, or a file of headed sections into one document per heading at one level, whose body is the section text byte for byte. Each document is placed as `headwater new` places one. An identifier the kind's scheme admits is kept, any other is kept as a former identifier that `headwater explain` resolves, and `--mint` mints one through the claim store for an entry that carries none. A merged or ragged row, an entry with no identifier where one is required, and a block with no heading are refused by file and line, and then nothing is written. Without `--write` it prints the plan. With it, every document is created or none is. A second run over a register it already split writes nothing, and the register itself is never changed.",
+        words: &[],
+    },
+    Verb {
         name: "export",
         group: "Writing a corpus",
         summary: "emit a declared export profile through an emitter target",

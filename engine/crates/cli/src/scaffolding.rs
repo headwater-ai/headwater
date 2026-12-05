@@ -8,6 +8,27 @@
 
 use std::path::Path;
 
+/// What a loaded corpus hands the scaffolder, for `headwater new` and
+/// `headwater split` alike, so that the two verbs read one set of sources.
+pub fn sources<'a>(
+    loaded: &'a headwater_api::Session,
+    index: &'a headwater_graph::index::Index,
+    root: &'a Path,
+) -> headwater_scaffold::Sources<'a> {
+    headwater_scaffold::Sources {
+        resolved: &loaded.bound.taxonomy,
+        shape: &loaded.shape,
+        shelves: &loaded.taxonomy,
+        relations: &loaded.relations,
+        census: &loaded.census,
+        index,
+        config: &loaded.config,
+        claims: &loaded.claims,
+        resolvers: &loaded.resolvers,
+        root,
+    }
+}
+
 /// Who drafted a document `headwater new` writes, and where the name came
 /// from, so that the report names the origin as it does for every field.
 ///

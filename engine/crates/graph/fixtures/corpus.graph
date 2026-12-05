@@ -811,6 +811,8 @@ anchors
   code_path `engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs` via source-tree
     cited by HW-IFACE-headwater-site
   code_path `engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs` via source-tree
+    cited by HW-IFACE-headwater-split
+  code_path `engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs` via source-tree
     cited by HW-IFACE-headwater-sweep
   code_path `engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs` via source-tree
     cited by HW-IFACE-headwater-taxonomy
@@ -836,6 +838,8 @@ anchors
     cited by HW-IFACE-headwater-route
   code_path `engine/crates/cli/src/scaffolding.rs` via source-tree
     cited by HW-IFACE-headwater-new
+  code_path `engine/crates/cli/src/split.rs` via source-tree
+    cited by HW-IFACE-headwater-split
   code_path `engine/crates/cli/src/taxonomy_graph.rs` via source-tree
     cited by HW-DR-0082
   code_path `engine/crates/cli/src/taxonomy_graph.rs` via source-tree
@@ -1094,6 +1098,8 @@ anchors
     cited by HW-OBL-0111
   code_path `engine/crates/scaffold/src/reading.rs` via source-tree
     cited by HW-OBL-0112
+  code_path `engine/crates/scaffold/src/split.rs` via source-tree
+    cited by HW-IFACE-headwater-split
   code_path `engine/crates/scaffold/src/write.rs` via source-tree
     cited by HW-DR-0118
   code_path `engine/crates/scaffold/src/write.rs` via source-tree

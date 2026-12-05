@@ -57,6 +57,20 @@
 //! which refuses a directory somebody else filled, and that refusal is the
 //! answer a race is owed.
 //!
+//! # A run that only creates, and makes many files
+//!
+//! [`Reserved`] makes at most one file, and a run that makes one document is
+//! every run of `headwater new`. A split of a register into one document per
+//! entry makes hundreds or thousands of files and overwrites none, so it has a
+//! writer of its own: [`create_all`]. It keeps the two rules above, `create_new`
+//! as the only license for an unlink and a read back before a file is called
+//! gone, and it extends the undo to every file the run made. It does not hold
+//! the handles: each file is created, written, read back and closed before the
+//! next, so a run of 1,900 files holds one descriptor at a time rather than
+//! meeting a soft limit of 1,024 open files. A file it closed can change before
+//! a later create fails, and the rollback unlinks it anyway, because this run
+//! made it and nothing else had a claim on the path.
+//!
 //! # Why the handles are held rather than the paths re-opened
 //!
 //! A probe that opened each file and closed it would answer about a moment that
@@ -733,28 +747,192 @@ impl Made {
     /// the reason `publish`'s own unwind gives: it is the call that turns a
     /// misread state into somebody else's lost work.
     fn unmake(self) -> Created {
-        if let Err(error) = std::fs::remove_file(&self.at) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                return Created::NotRemoved {
-                    path: self.path,
-                    why: error.to_string(),
-                };
-            }
-        }
-        match std::fs::symlink_metadata(&self.at) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                unmake_dirs(&self.dirs);
-                Created::Removed { path: self.path }
-            }
-            Ok(_) => Created::NotRemoved {
-                path: self.path,
-                why: "the unlink returned no error and the path still holds a file".to_string(),
-            },
-            Err(error) => Created::NotRemoved {
-                path: self.path,
+        unlink(self.path, &self.at, &self.dirs)
+    }
+}
+
+/// Unlink a file this run created, read the path back, and take back the
+/// directories the create made once the file is observed gone. The reasoning
+/// is [`Made::unmake`]'s, and [`create_all`] shares it.
+fn unlink(path: String, at: &Path, dirs: &[PathBuf]) -> Created {
+    if let Err(error) = std::fs::remove_file(at) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            return Created::NotRemoved {
+                path,
                 why: error.to_string(),
-            },
+            };
         }
+    }
+    match std::fs::symlink_metadata(at) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            unmake_dirs(dirs);
+            Created::Removed { path }
+        }
+        Ok(_) => Created::NotRemoved {
+            path,
+            why: "the unlink returned no error and the path still holds a file".to_string(),
+        },
+        Err(error) => Created::NotRemoved {
+            path,
+            why: error.to_string(),
+        },
+    }
+}
+
+/// A create-only run that stopped, and what its rollback did.
+///
+/// The fields are private and [`create_all`] is the only constructor, so a
+/// value of this type reports a rollback that ran. Its [`std::fmt::Display`]
+/// prints *the tree is as it was* only when every file this run made was
+/// observed gone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unmade {
+    /// The file the run stopped on.
+    path: String,
+    why: String,
+    /// How many files this run made and then removed, the one it stopped on
+    /// included when it had made that one.
+    removed: usize,
+    /// The files this run made and could not remove.
+    left: Vec<Unopened>,
+}
+
+impl Unmade {
+    /// The file the run stopped on.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The files this run made that are still on the tree. Empty is the
+    /// ordinary case.
+    pub fn left(&self) -> &[Unopened] {
+        &self.left
+    }
+}
+
+impl std::fmt::Display for Unmade {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} could not be created: {}", self.path, self.why)?;
+        match self.removed {
+            0 => write!(f, ", and no other file had been created")?,
+            1 => write!(f, ", and the 1 file this run had created was removed")?,
+            n => write!(f, ", and the {n} files this run had created were removed")?,
+        }
+        if self.left.is_empty() {
+            return write!(f, ", so the tree is as it was");
+        }
+        write!(
+            f,
+            ". {} file{} this run created could not be removed, and the tree is not as it was:",
+            self.left.len(),
+            match self.left.len() {
+                1 => "",
+                _ => "s",
+            }
+        )?;
+        for left in &self.left {
+            write!(f, "\n  {}: {}", left.path, left.why)?;
+        }
+        Ok(())
+    }
+}
+
+/// Create every file of a run that makes new files only: all of them, or none.
+///
+/// This is the writer for a run that creates many documents and overwrites
+/// none, which is a split of a register into one document per entry (#2281).
+/// Each create is `create_new`, so `Ok` is the kernel saying this call made
+/// this file, and that is the only thing that licenses the unlink a rollback
+/// does. A target that is already there refuses the run, whatever it holds.
+///
+/// Each file is created, written, read back and closed before the next one is
+/// created, so the run holds one descriptor at a time. A run of 1,900 files
+/// therefore does not meet a soft limit of 1,024 open files. The cost is that
+/// a file this run wrote and closed can change under it before a later file
+/// fails. The rollback unlinks it anyway, because this run made it.
+///
+/// A failure at any file, at its create, its write or its read back, unlinks
+/// every file the run made before it and that file too when the run made it,
+/// in reverse order, each with the read back that [`Made::unmake`] uses.
+pub fn create_all(root: &Path, files: Vec<Composed>) -> Result<Vec<String>, Box<Unmade>> {
+    create_all_with(root, files, put_text)
+}
+
+fn create_all_with(
+    root: &Path,
+    files: Vec<Composed>,
+    mut write: impl FnMut(&mut std::fs::File, &str) -> Result<(), String>,
+) -> Result<Vec<String>, Box<Unmade>> {
+    // Every path is held to the root before the first create, so a refusal
+    // of one has nothing to undo.
+    for file in &files {
+        if let Some(escape) = headwater_resolve::containment::escapes(&file.path) {
+            return Err(Box::new(Unmade {
+                path: file.path.clone(),
+                why: format!("the path is `{}`, {}", file.path, escape.reason()),
+                removed: 0,
+                left: Vec::new(),
+            }));
+        }
+    }
+    let mut made: Vec<(String, PathBuf, Vec<PathBuf>)> = Vec::new();
+    for file in files {
+        let at = root.join(&file.path);
+        let dirs = match at.parent() {
+            Some(parent) => absent_above(parent),
+            None => Vec::new(),
+        };
+        let created = match at.parent() {
+            Some(parent) => std::fs::create_dir_all(parent).map_err(|error| error.to_string()),
+            None => Ok(()),
+        }
+        .and_then(|()| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&at)
+                .map_err(|error| error.to_string())
+        });
+        let mut open = match created {
+            Ok(open) => open,
+            Err(why) => {
+                unmake_dirs(&dirs);
+                return Err(Box::new(unmake_all(made, file.path, why)));
+            }
+        };
+        made.push((file.path.clone(), at.clone(), dirs));
+        let written =
+            write(&mut open, &file.text).and_then(|()| match std::fs::read_to_string(&at) {
+                Ok(text) if text == file.text => Ok(()),
+                Ok(_) => Err(
+                    "the bytes read back off the tree are not the bytes this run wrote".to_string(),
+                ),
+                Err(error) => Err(error.to_string()),
+            });
+        drop(open);
+        if let Err(why) = written {
+            return Err(Box::new(unmake_all(made, file.path, why)));
+        }
+    }
+    Ok(made.into_iter().map(|(path, _, _)| path).collect())
+}
+
+/// Unlink every file in `made`, the last made first, and report the run.
+fn unmake_all(made: Vec<(String, PathBuf, Vec<PathBuf>)>, path: String, why: String) -> Unmade {
+    let mut removed = 0;
+    let mut left = Vec::new();
+    for (made_path, at, dirs) in made.into_iter().rev() {
+        match unlink(made_path, &at, &dirs) {
+            Created::Removed { .. } => removed += 1,
+            Created::NotRemoved { path, why } => left.push(Unopened { path, why }),
+        }
+    }
+    Unmade {
+        path,
+        why,
+        removed,
+        left,
     }
 }
 
@@ -1561,5 +1739,123 @@ mod tests {
         let reserved = Reserved::over(dir.path(), Vec::new()).expect("nothing to open");
         assert!(reserved.paths().is_empty());
         assert!(reserved.commit().expect("nothing to write").is_empty());
+    }
+
+    /// Every file of a create-only run lands, under directories that were not
+    /// there, and the run reports each path it made in order.
+    #[test]
+    fn a_create_only_run_lands_every_file() {
+        let dir = Dir::with("create-all", &[]);
+        let made = create_all(
+            dir.path(),
+            composed(&[
+                ("shelf/a.md", "A"),
+                ("shelf/b.md", "B"),
+                ("other/c.md", "C"),
+            ]),
+        )
+        .expect("every file is created");
+        assert_eq!(made, vec!["shelf/a.md", "shelf/b.md", "other/c.md"]);
+        assert_eq!(dir.read("shelf/b.md"), "B");
+        assert_eq!(dir.read("other/c.md"), "C");
+    }
+
+    /// The contract a split of a register turns on: a run that makes many new
+    /// files and stops on one of them leaves none of them (#2281).
+    ///
+    /// The third target is already somebody's file, so its `create_new`
+    /// refuses after two files and one directory this run made are on disk.
+    /// Both files go, the directory goes, and the file that was there is never
+    /// opened for writing.
+    #[test]
+    fn a_create_only_run_that_stops_removes_every_file_it_made() {
+        let dir = Dir::with("create-all-stops", &[]);
+        std::fs::create_dir_all(dir.path().join("taken")).expect("a directory");
+        std::fs::write(dir.path().join("taken/c.md"), "SOMEBODY ELSE").expect("a file there");
+
+        let halted = create_all(
+            dir.path(),
+            composed(&[
+                ("shelf/a.md", "A"),
+                ("shelf/b.md", "B"),
+                ("taken/c.md", "C"),
+            ]),
+        )
+        .expect_err("the third path is taken");
+        assert_eq!(halted.path(), "taken/c.md");
+        assert!(
+            !dir.path().join("shelf/a.md").exists(),
+            "the first file went"
+        );
+        assert!(
+            !dir.path().join("shelf/b.md").exists(),
+            "the second file went"
+        );
+        assert!(
+            !dir.path().join("shelf").exists(),
+            "the directory this run made went with them"
+        );
+        assert_eq!(dir.read("taken/c.md"), "SOMEBODY ELSE");
+        assert!(halted.left().is_empty());
+        assert!(
+            halted.to_string().contains("the tree is as it was"),
+            "{halted}"
+        );
+    }
+
+    /// A write that fails part way, on a file this run created, removes that
+    /// file and every one before it. An interrupted write leaves nothing.
+    #[test]
+    fn a_create_only_run_whose_write_fails_part_way_leaves_nothing() {
+        let dir = Dir::with("create-all-part-way", &[]);
+        let mut calls = 0;
+        let halted = create_all_with(
+            dir.path(),
+            composed(&[("a.md", "AAAA"), ("b.md", "BBBB"), ("c.md", "CCCC")]),
+            |file, text| {
+                calls += 1;
+                match calls {
+                    2 => fails_part_way(file, &text[..2]),
+                    _ => put_text(file, text),
+                }
+            },
+        )
+        .expect_err("the second write fails");
+        assert_eq!(halted.path(), "b.md");
+        assert!(!dir.path().join("a.md").exists());
+        assert!(!dir.path().join("b.md").exists());
+        assert!(
+            !dir.path().join("c.md").exists(),
+            "the third was never made"
+        );
+        assert!(
+            halted.to_string().contains("the tree is as it was"),
+            "{halted}"
+        );
+    }
+
+    /// A create-only run holds one descriptor at a time, so a run of more files
+    /// than a common soft limit of 1,024 open files still lands.
+    #[test]
+    fn a_create_only_run_of_two_thousand_files_lands() {
+        let dir = Dir::with("create-all-many", &[]);
+        let files: Vec<Composed> = (0..2000)
+            .map(|n| Composed {
+                path: format!("many/{n:04}.md"),
+                text: format!("{n}"),
+            })
+            .collect();
+        assert_eq!(create_all(dir.path(), files).expect("all land").len(), 2000);
+        assert_eq!(dir.read("many/1999.md"), "1999");
+    }
+
+    /// A path that leaves the root is refused before anything is made.
+    #[test]
+    fn a_create_only_target_outside_the_root_makes_nothing() {
+        let dir = Dir::with("create-all-escape", &[]);
+        let halted = create_all(dir.path(), composed(&[("a.md", "A"), ("../out.md", "X")]))
+            .expect_err("the path escapes");
+        assert_eq!(halted.path(), "../out.md");
+        assert!(!dir.path().join("a.md").exists());
     }
 }

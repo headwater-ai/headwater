@@ -541,6 +541,15 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             expect,
             write,
         } => import(root, name.as_deref(), expect.as_deref(), write),
+        Verb::Split(ask) => match opened(root) {
+            Ok(loaded) => {
+                let done = headwater_cli::split::run(root, &ask, &loaded);
+                print!("{}", done.out);
+                eprint!("{}", done.err);
+                ExitCode::from(u8::from(!done.ok))
+            }
+            Err(code) => code,
+        },
         Verb::Export {
             profile,
             format,
@@ -4149,18 +4158,7 @@ fn scaffold(
     };
 
     let index = headwater_graph::index::Index::build(&loaded.census, &loaded.config);
-    let sources = headwater_scaffold::Sources {
-        resolved: &loaded.bound.taxonomy,
-        shape: &loaded.shape,
-        shelves: &loaded.taxonomy,
-        relations: &loaded.relations,
-        census: &loaded.census,
-        index: &index,
-        config: &loaded.config,
-        claims: &loaded.claims,
-        resolvers: &loaded.resolvers,
-        root,
-    };
+    let sources = headwater_cli::scaffolding::sources(&loaded, &index, root);
     let request = headwater_scaffold::Request {
         kind,
         title,

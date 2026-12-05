@@ -1,0 +1,99 @@
+---
+id: HW-IFACE-headwater-split
+status: current
+status_since: 2026-12-06
+summary: "How a register table or a file of headed sections becomes one document per entry, with each identifier kept, and why a bad row stops the whole split."
+last_verified: 2026-12-06
+title: "headwater split"
+provenance:
+  warrant: asserted
+  drafted_by: claude-opus-5-5
+relations:
+  governs:
+    - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
+    - engine/crates/cli/src/split.rs
+    - engine/crates/scaffold/src/split.rs
+---
+
+# headwater split
+
+## Synopsis
+
+    headwater split <file> --kind <kind> --title <column> [--id <column>]
+                    [--field <column=facet>]... [--section <column>]...
+                    [--mint] [--write] [--drafted-by <name>] [--now <date>] [--root <path>]
+    headwater split <file> --kind <kind> --heading <level> [--heading-id]
+                    [--mint] [--write] [--drafted-by <name>] [--now <date>] [--root <path>]
+
+The command reads one register and plans one document for each entry in it. The first form reads a pipe table, with one entry in each row. The second form reads headed sections, with one entry under each heading at one level.
+
+## Description
+
+Each document has the kind that `--kind` names. The command places each document where [`headwater new`](headwater-new.md) places a document of that kind and title. It also writes the facets that `headwater new` writes and a prompt under each section that the kind requires and the entry does not fill.
+
+**A table.** `--title` names the column that holds the title of each entry. `--id` names the identifier column. `--field` writes the cell of a column as the value of a front matter facet. `--section` writes the cell of a column as body text under a heading with the name of the column. Every column must have a mapping. The command refuses a column that has no mapping, so that no cell is lost.
+
+**Headed sections.** `--heading 2` makes one document for each `##` heading. The body of the document is the text of the section, byte for byte, without its heading line. After the body, the command adds a prompt for each required section that the text does not hold. With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. A heading inside a fenced code block is not a heading. Text before the first heading of the level is not an entry.
+
+**Identifiers.** The command keeps an identifier that the scheme of the kind admits. When the scheme does not admit an identifier, the document gets a new identifier, and the old one goes into the facet in the `former_identifier` role. [`headwater explain`](headwater-explain.md) then finds the document by its old identifier. An entry with no identifier is refused, unless you give `--mint`. All new identifiers come from one reconcile, in sequence. The command writes one claim file under `.headwater/ids/` for each identifier where the shelf takes claims (HW-DR-0054).
+
+**Refusal.** The command refuses each part that it cannot split, by file and line. These parts are a row whose cell count is not the count of the header, an entry with no identifier where one is necessary, a heading with no title, and text under a higher heading that has no heading at the level. It also refuses an identifier that two entries carry and a target file that holds different bytes. It shows all the refusals in one run, and then it writes nothing. A refusal names the line, so that an adopter can quote it on [#2027](https://github.com/headwater-ai/headwater/issues/2027), which records whether an entry inside a register must be addressable.
+
+**Write.** Without `--write`, the command prints the plan and writes nothing. With `--write`, it creates every claim and every document, or none. It creates the files one at a time and closes each one before the next. A run of 1,900 files therefore uses one file descriptor at a time. When a create, a write or a read back fails, the command removes every file that it created in the run.
+
+**A second run.** An entry is already split when its identifier, kept or former, already names a document of the kind. An entry with a minted identifier is already split when a document of the kind has a file name that ends in the slug of its title. A target that holds the same bytes is already written. A second run over a register that the command split before writes nothing and exits 0.
+
+The command never changes the register. After the split, replace each entry in the register with a link to its new document, or remove the register, in the same change.
+
+## Preconditions
+
+The corpus must load. The register must be a readable text file. For a table, the register must hold exactly one pipe table. A second table is refused, because the rows of one of the two tables would stay out of the split. The kind must be a kind of the lock with exactly one shelf.
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `<file>` | The register to read. A relative path starts at the root. |
+| `--kind <kind>` | The kind of every new document. |
+| `--title <column>` | The column that holds the title of each row. A table requires it. |
+| `--id <column>` | The column that holds the identifier of each row. |
+| `--field <column=facet>` | Writes the cell of the column as the value of the facet. Give it once for each column. A facet that the taxonomy does not declare is refused, and so is `id`, the facet in the `name` role and the facet in the `former_identifier` role. |
+| `--section <column>` | Writes the cell of the column as body text under a heading with the name of the column. A required section with the same name gets the cell in place of the prompt. |
+| `--heading <level>` | Splits headed sections at this level, 1 to 6, in place of a table. It refuses the four table options. |
+| `--heading-id` | With `--heading`, reads the first word of each heading as its identifier. |
+| `--mint` | Mints an identifier for an entry that has none. |
+| `--write` | Creates the documents and their claims, all of them or none. |
+| `--drafted-by <name>` | Writes `drafted_by` under `provenance` in each document. |
+| `--now <date>` | The date that each document gets, as `YYYY-MM-DD`. The default is the date today in UTC. |
+| `--root <path>` | Selects the repository to load. |
+| `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
+| `--no-banner` | Suppress the masthead: the line naming this binary and its version, that the root help screen alone prints. It is accepted here and does nothing, since only the root screen prints one. |
+
+## Exit status
+
+**0** means that the plan was printed, or that every planned file was written, or that every entry was already split.
+
+**1** means that the corpus did not load, the register could not be read, the options named no shape, or one or more parts of the register were refused. A refusal writes nothing. **1** also means that a write stopped. The command then removed every file it created, and standard error says whether any file stays.
+
+**1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
+
+## Environment
+
+The command reads no environment variable.
+
+## Files
+
+| Path | How this verb treats it |
+|---|---|
+| The register | Read, and never written. |
+| `.headwater/taxonomy.lock` | Read for the kind, its shelf, its facets, its required sections and its identifier scheme. |
+| `.headwater/ids/` | Read for the identifiers that other branches claimed. With `--write`, one new claim file for each identifier, where the shelf takes claims. A claim file that exists is never overwritten. |
+| The documents of the corpus | Read, to find identifiers that are already spent and entries that are already split. |
+| `.headwater/imports/` | Read where `.headwater/taxonomy.yml` declares an import, for the anchors that an imported snapshot supplies. An `imports` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. |
+| the path each `harvests.<name>.at` names | Read where `.headwater/taxonomy.yml` declares a pinned corpus export, for the anchors that export supplies. A `harvests` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. A pin with no digest binds no anchor. An absent file binds no anchor, and neither does a file that fails the pinned digest or is not an export. |
+| the lock of the corpus each `harvests.<name>.corpus` names | Read where `.headwater/taxonomy.yml` declares a live entry. A live entry names a corpus in the same repository and one export of that corpus. The path is from the top level of the git work tree. The verb reads `.headwater/taxonomy.lock` of that corpus, and it binds an anchor that one identifier scheme of that lock admits. To find a cycle, it also reads `.headwater/taxonomy.yml` of each corpus that a chain of live entries reaches. It reads no document of that corpus, unless it runs the rules of [`headwater check`](headwater-check.md#files), which read them. An entry that also names `at`, `digest` or `channel` stops the verb with exit 1. So does an entry that names `corpus` or `export` alone. A corpus that does not resolve binds no anchor, and neither does an entry outside a git work tree. |
+| The new documents | Created only with `--write`, after the whole plan has no refusal. A file that exists is never overwritten. |
+
+## See also
+
+[`headwater new`](headwater-new.md) scaffolds one document of a kind. [`headwater explain`](headwater-explain.md) finds a document by a former identifier. [Bring an existing docs tree under Headwater](../how-to/bring-an-existing-docs-tree-under-headwater.md) shows when to split a register.
