@@ -5,6 +5,8 @@
 # the commit gate, and the fixture suites CI runs over the tree.
 #
 #     sh tools/run/pre-pr.sh <issue|none>     in the builder's own worktree, on its branch
+#     sh tools/run/pre-pr.sh <issue|none> --only <name>[,<name>...]     rerun only the named steps and fixture suites
+#     sh tools/run/pre-pr.sh <issue|none> --failed     rerun only what the previous run recorded as failed
 #
 # The sequence was eight commands in the definition, and each builder typed
 # them in its own order and skipped the one it forgot: seven of ten vetoes in
@@ -17,6 +19,38 @@
 # It stops at the first failed step, prints the block with that step named
 # and the log it wrote, and exits 1; the builder repairs and runs it again.
 # The fixture suites run as a set, and the block names every one that failed.
+#
+# A partial run reruns only what it names, so a builder that repairs one
+# failure does not wait on the steps that passed (#2248). A name is a step
+# (`merge`, `fmt`, `build`, `generate`, `suite`, `check`, `fixtures`) or a
+# path of the fixture list. `--failed` names what the previous run of the same
+# issue failed, which each run records in `failed` under its logs directory:
+# a full run writes that record whole and clears it when it passes, and a
+# partial run updates the names it ran. A log is not the record, because a
+# step a later run did not reach keeps its older log. The selected steps run
+# in the order of the full run and stop at the first failure. A partial run
+# merges `origin/main` only when `merge` is named, because a merge in the
+# middle of a repair can bring in a failure of its own. It rebuilds the engine
+# whenever a selected step runs it (`generate`, `check` and every fixture
+# suite), because a binary built before the edit gives a false result. A
+# partial run never prints `PRE-PR: ok`, whatever its result: it prints
+# `PRE-PR: partial ok (<names>)` or `PRE-PR: partial, failed at <step>
+# (<names>)`. The `PRE-PR: ok` that a pull request cites comes from one full
+# run on its final head.
+#
+# The fixture suites run at once, at most `HW_PRE_PR_JOBS` of them (default
+# 4), each to its own log and in no fixed order; the block names the failures
+# in the order of the list. Two `bwrap` probe suites can run at once on this
+# host: eight sandboxes with the recorder's flags each bound one port in
+# their own network namespace in 3.03 s, and `probe-record-fixtures.sh` and
+# `campaign-fixtures.sh` started together passed 756 and 612 cases with a
+# clean tree (measured 2026-12-05). A suite that writes the tree runs alone,
+# after the batch has ended, and the `serial` variable names each one:
+#
+#   serial: tools/taxonomy/n8n-fixtures.sh  writes the n8n figures under `docs/taxonomies/` and `docs/evaluations/`, and `tools/repo/diataxis-facet-fixtures.sh` copies `docs/taxonomies` while it runs
+#
+# A pre-pr.sh stopped by INT, TERM or HUP stops each suite it started, and
+# the direct children of each, before it exits.
 # Most take seconds. `tools/probe/probe-record-fixtures.sh` took 79 to 306 s
 # (about 80 or about 290 s) and `tools/probe/campaign-fixtures.sh` 382 to
 # 467 s (median 440 s) over the runs measured below. Both need `bwrap`, and they
@@ -41,8 +75,10 @@
 # this script inside one Bash call, which ends at 600,000 ms: start it in the
 # background and wait on its last line, as `.claude/agents/hw-build.md` says.
 #
-# Exit 0 when every step passed. Exit 2 on a refused
-# argument, on the main checkout, and on `main` itself.
+# Exit 0 when every selected step passed. Exit 2 on a refused argument, on
+# a name that is neither a step nor a suite of the list, on `--failed` with
+# no failure recorded, on a job bound that is not a positive whole number,
+# on the main checkout, and on `main` itself.
 #
 # The default list is kept by hand, and it is not every suite CI runs: some
 # need a built site, a browser, a release binary or minutes, and that would
@@ -99,7 +135,7 @@
 #   not run here: tools/site/site-redirects-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-review-fixtures.sh  tests a site review tool that needs a browser; a step of the site jobs
 #
-#     PRE-PR: ok | failed at <step>
+#     PRE-PR: ok | failed at <step>      a full run; a partial run prints `partial ok (<names>)` or `partial, failed at <step> (<names>)`
 #     MERGED: origin/main at <sha>, <n> commits brought in | conflict on <files>
 #     BUILT: <engine>
 #     GENERATED: ok
@@ -108,7 +144,8 @@
 #     CHECK: ok | fail
 #     FIXTURES: ok | failed: <names>
 #     MOVED: <file>          one per line: what the regenerate and the two blesses changed, the n8n figures included, for the builder to read and commit
-#     LOGS: <dir>            one log per step
+#     LOGS: <dir>            one log per step and per suite, the record `--failed` reads, and `jobs/` with the exit status of each suite; the last line of every run that exits 0 or 1
+#     a step that a run did not get to reads `not reached`, and one that a partial run did not select reads `not selected`
 #
 # The logs go under `$CLAUDE_JOB_DIR/tmp/issue-<N>/pre-pr/`, so the tree is
 # left with nothing but the files the regenerate moved; `HEADWATER_SCRATCH`
@@ -124,17 +161,38 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cargo=${HW_CARGO:-$root/tools/hw-cargo}
 fixtures=${HW_PRE_PR_FIXTURES:-".claude/agents/fixtures.sh .claude/skills/fixtures.sh .claude/hooks/fixtures.sh tools/repo/developing-fixtures.sh tools/repo/engine-resolver-fixtures.sh tools/repo/collation-fixtures.sh tools/repo/scratch-cleanup-fixtures.sh tools/engine/build-declaration-fixtures.sh tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh tools/engine/engine-readme-fixtures.sh tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh tools/repo/release-guide-fixtures.sh tools/taxonomy/n8n-fixtures.sh"}
+# The suites of the list that run alone, after the concurrent batch. The
+# header gives the reason for each.
+serial='tools/taxonomy/n8n-fixtures.sh'
+jobs=${HW_PRE_PR_JOBS:-4}
+steps='merge fmt build generate suite check fixtures'
 
 usage() {
     sed -n '/^#     sh tools\/run\/pre-pr.sh/p' "$0" | sed 's/^# *//' >&2
     exit 2
 }
 
-[ $# -eq 1 ] || usage
+[ $# -ge 1 ] || usage
 case $1 in
     none) tag=run-lessons ;;
-    '' | *[!0-9]*) echo "pre-pr: \`$1\` is not an issue number or \`none\`." >&2; exit 2 ;;
+    '' | -* | *[!0-9]*) echo "pre-pr: \`$1\` is not an issue number or \`none\`." >&2; exit 2 ;;
     *) tag="issue-$1" ;;
+esac
+shift
+only='' rerun_failed=''
+while [ $# -gt 0 ]; do
+    case $1 in
+        --only)
+            [ $# -ge 2 ] && [ -n "$2" ] || usage
+            only="$only $(printf '%s' "$2" | tr ',' ' ')"
+            shift 2
+            ;;
+        --failed) rerun_failed=yes; shift ;;
+        *) echo "pre-pr: \`$1\` is neither \`--only <name>[,<name>...]\` nor \`--failed\`." >&2; exit 2 ;;
+    esac
+done
+case $jobs in
+    '' | *[!0-9]* | 0) echo "pre-pr: HW_PRE_PR_JOBS is \`$jobs\`, and the job bound is a positive whole number." >&2; exit 2 ;;
 esac
 
 tree=$(pwd -P)
@@ -159,12 +217,86 @@ else
     logs=$(mktemp -d) || exit 1
 fi
 mkdir -p "$logs" || exit 1
+# What the last run failed, one step or suite per line, for `--failed`. A
+# full run writes it whole and a partial run updates what it ran; a log is
+# no record, because a step a later run did not reach keeps its old log.
+record="$logs/failed"
 
-merged='not reached' built='not reached' generated='not reached' suite='not reached' fmt='not reached' check='not reached' fixt='not reached'
+# --- the selection -----------------------------------------------------------
+sel=''
+for name in $only; do
+    case " $steps $fixtures " in
+        *" $name "*) ;;
+        *) echo "pre-pr: \`$name\` is neither a step ($steps) nor a suite of the fixture list." >&2; exit 2 ;;
+    esac
+    case " $sel " in *" $name "*) ;; *) sel="$sel $name" ;; esac
+done
+if [ -n "$rerun_failed" ]; then
+    recorded=$(cat "$record" 2>/dev/null)
+    [ -n "$recorded" ] || { echo "pre-pr: no failure is recorded in $record, so nothing is left to rerun; run the full gate." >&2; exit 2; }
+    for name in $recorded; do
+        case " $sel " in *" $name "*) ;; *) sel="$sel $name" ;; esac
+    done
+fi
+sel=${sel# }
+# want NAME: the step or suite is in this run. A full run selects everything.
+want() {
+    [ -z "$sel" ] && return 0
+    case " $sel " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+want_suite() { want fixtures || want "$1"; }
+want_fixtures() {
+    for f in $fixtures; do want_suite "$f" && return 0; done
+    return 1
+}
+# The engine is rebuilt whenever a selected step runs it: `generate`, the
+# commit gate and the fixture suites all read `engine/target`, and a binary
+# built before the last edit or merge gives a false result.
+want_build() { want build || want generate || want check || want_fixtures; }
 
-# finish <ok|failed at step>: the block, then the exit.
+skipped='not reached'
+[ -n "$sel" ] && skipped='not selected'
+merged=$skipped built=$skipped generated=$skipped suite=$skipped fmt=$skipped check=$skipped fixt=$skipped
+want merge && merged='not reached'
+want fmt && fmt='not reached'
+want_build && built='not reached'
+want generate && generated='not reached'
+want suite && suite='not reached'
+want check && check='not reached'
+want_fixtures && fixt='not reached'
+
+passed_names='' failed_names=''
+# write_record: a full run writes what it failed; a partial run drops what it
+# passed or failed from the old record and adds what it failed.
+write_record() {
+    if [ -n "$sel" ]; then
+        keep=''
+        for name in $(cat "$record" 2>/dev/null); do
+            case " $passed_names $failed_names " in *" $name "*) ;; *) keep="$keep $name" ;; esac
+        done
+        new="$keep $failed_names"
+    else
+        new=$failed_names
+    fi
+    if [ -n "$(printf '%s' "$new" | tr -d ' ')" ]; then
+        printf '%s\n' $new > "$record"
+    else
+        rm -f "$record"
+    fi
+}
+
+# finish <ok|failed at step>: the block, then the exit. Only a full run
+# prints `PRE-PR: ok`, because a pull request cites that line as the gate.
 finish() {
-    printf 'PRE-PR: %s\n' "$1"
+    write_record
+    if [ -z "$sel" ]; then
+        printf 'PRE-PR: %s\n' "$1"
+    elif [ "$1" = ok ]; then
+        printf 'PRE-PR: partial ok (%s)\n' "$sel"
+    else
+        printf 'PRE-PR: partial, %s (%s)\n' "$1" "$sel"
+    fi
     printf 'MERGED: %s\nBUILT: %s\nGENERATED: %s\nSUITE: %s\nFMT: %s\nCHECK: %s\nFIXTURES: %s\n' \
         "$merged" "$built" "$generated" "$suite" "$fmt" "$check" "$fixt"
     git status --porcelain 2>/dev/null | sed 's/^...//' | while IFS= read -r file; do
@@ -173,85 +305,177 @@ finish() {
     printf 'LOGS: %s\n' "$logs"
     case $1 in ok) exit 0 ;; *) exit 1 ;; esac
 }
+# step_failed <step>: record the step and print the block.
+step_failed() {
+    failed_names="$failed_names $1"
+    finish "failed at $1"
+}
 
 # --- merge -------------------------------------------------------------------
-git fetch -q origin > "$logs/fetch.log" 2>&1 || { merged="fetch failed ($logs/fetch.log)"; finish 'failed at fetch'; }
-before=$(git rev-parse HEAD)
-if ! git merge --no-edit origin/main > "$logs/merge.log" 2>&1; then
-    conflicts=$(git diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
-    git merge --abort > /dev/null 2>&1
-    merged="conflict on ${conflicts:-see $logs/merge.log}"
-    finish 'failed at merge'
+if want merge; then
+    git fetch -q origin > "$logs/fetch.log" 2>&1 || { merged="fetch failed ($logs/fetch.log)"; failed_names="$failed_names merge"; finish 'failed at fetch'; }
+    before=$(git rev-parse HEAD)
+    if ! git merge --no-edit origin/main > "$logs/merge.log" 2>&1; then
+        conflicts=$(git diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
+        git merge --abort > /dev/null 2>&1
+        merged="conflict on ${conflicts:-see $logs/merge.log}"
+        step_failed merge
+    fi
+    brought=$(git rev-list --count "$before..origin/main" 2>/dev/null || echo '?')
+    merged="origin/main at $(git rev-parse --short origin/main), $brought commits brought in"
+    passed_names="$passed_names merge"
 fi
-brought=$(git rev-list --count "$before..origin/main" 2>/dev/null || echo '?')
-merged="origin/main at $(git rev-parse --short origin/main), $brought commits brought in"
 
 # --- format ------------------------------------------------------------------
 # First after the merge, because it takes seconds and reads only the source:
 # #2088's first pass waited 21 minutes on the suite to fail here in 2 seconds.
-if ! sh "$cargo" fmt --manifest-path engine/Cargo.toml --all -- --check > "$logs/fmt.log" 2>&1; then
-    fmt="fail ($logs/fmt.log)"
-    finish 'failed at fmt'
+if want fmt; then
+    if ! sh "$cargo" fmt --manifest-path engine/Cargo.toml --all -- --check > "$logs/fmt.log" 2>&1; then
+        fmt="fail ($logs/fmt.log)"
+        step_failed fmt
+    fi
+    fmt=ok
+    passed_names="$passed_names fmt"
 fi
-fmt=ok
 
 # --- build -------------------------------------------------------------------
-if ! sh "$cargo" build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked > "$logs/build.log" 2>&1; then
-    built="fail ($logs/build.log)"
-    finish 'failed at build'
-fi
-if [ -n "${HEADWATER_ENGINE:-}" ]; then
-    engine=$HEADWATER_ENGINE
-else
-    . "$root/tools/repo/resolve-engine.sh"
-    if ! engine=$(hw_resolve_engine_bin "$tree"); then
-        built="built, and no engine resolves under $tree/engine/target"
-        finish 'failed at build'
+if want_build; then
+    if ! sh "$cargo" build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked > "$logs/build.log" 2>&1; then
+        built="fail ($logs/build.log)"
+        step_failed build
     fi
+    if [ -n "${HEADWATER_ENGINE:-}" ]; then
+        engine=$HEADWATER_ENGINE
+    else
+        . "$root/tools/repo/resolve-engine.sh"
+        if ! engine=$(hw_resolve_engine_bin "$tree"); then
+            built="built, and no engine resolves under $tree/engine/target"
+            step_failed build
+        fi
+    fi
+    built=$engine
+    passed_names="$passed_names build"
 fi
-built=$engine
 
 # --- generate ----------------------------------------------------------------
-if ! "$engine" generate --root "$tree" > "$logs/generate.log" 2>&1; then
-    generated="fail ($logs/generate.log)"
-    finish 'failed at generate'
+if want generate; then
+    if ! "$engine" generate --root "$tree" > "$logs/generate.log" 2>&1; then
+        generated="fail ($logs/generate.log)"
+        step_failed generate
+    fi
+    generated=ok
+    passed_names="$passed_names generate"
 fi
-generated=ok
 
 # --- the suite, blessing the recorded fixtures it moves ----------------------
-if ! HEADWATER_BLESS=1 sh "$cargo" test --workspace --no-fail-fast --manifest-path engine/Cargo.toml > "$logs/suite.log" 2>&1; then
-    suite="fail ($logs/suite.log)"
-    finish 'failed at suite'
+if want suite; then
+    if ! HEADWATER_BLESS=1 sh "$cargo" test --workspace --no-fail-fast --manifest-path engine/Cargo.toml > "$logs/suite.log" 2>&1; then
+        suite="fail ($logs/suite.log)"
+        step_failed suite
+    fi
+    suite=pass
+    passed_names="$passed_names suite"
 fi
-suite=pass
 
 # --- the commit gate: what pre-push and pre-commit refuse ---------------------
-if ! "$engine" generate --check --root "$tree" > "$logs/generate-check.log" 2>&1; then
-    check="fail, generate --check ($logs/generate-check.log)"
-    finish 'failed at check'
+if want check; then
+    if ! "$engine" generate --check --root "$tree" > "$logs/generate-check.log" 2>&1; then
+        check="fail, generate --check ($logs/generate-check.log)"
+        step_failed check
+    fi
+    if ! "$engine" check --strict --root "$tree" > "$logs/check.log" 2>&1; then
+        check="fail, check --strict ($logs/check.log)"
+        step_failed check
+    fi
+    check=ok
+    passed_names="$passed_names check"
 fi
-if ! "$engine" check --strict --root "$tree" > "$logs/check.log" 2>&1; then
-    check="fail, check --strict ($logs/check.log)"
-    finish 'failed at check'
-fi
-check=ok
 
 # --- the fixture suites CI runs over the tree ---------------------------------
-failed=''
-for f in $fixtures; do
-    [ -f "$tree/$f" ] || continue
-    name=$(printf '%s' "$f" | tr '/' '-')
-    case $f in
-        # Blessed like the engine's recorded fixtures: it writes the n8n figures
-        # from the run, and the files it wrote show on `MOVED:` (#2165).
-        tools/taxonomy/n8n-fixtures.sh) HEADWATER_BLESS=1 sh "$tree/$f" > "$logs/$name.log" 2>&1 || failed="$failed $f" ;;
-        *) sh "$tree/$f" > "$logs/$name.log" 2>&1 || failed="$failed $f" ;;
-    esac
-done
-if [ -n "$failed" ]; then
-    fixt="failed:$failed"
-    finish 'failed at fixtures'
+# The batch runs at most $jobs suites at once, each to its own log, and each
+# job leaves its exit status in a file under $logs/jobs. The serial suites
+# run one at a time after the batch has ended, so a suite that writes the
+# tree never runs beside one that reads it.
+if want_fixtures; then
+    state="$logs/jobs"
+    rm -rf "$state"
+    mkdir -p "$state" || exit 1
+    batch='' alone=''
+    for f in $fixtures; do
+        [ -f "$tree/$f" ] && want_suite "$f" || continue
+        case " $serial " in
+            *" $f "*) alone="$alone $f" ;;
+            *) batch="$batch $f" ;;
+        esac
+    done
+    # run_suite <path>: one suite, blessed if it is the n8n suite. It is always
+    # started with `&`, so its exec replaces only the job, and the pid that
+    # `$!` names is the suite itself.
+    run_suite() {
+        case $1 in
+            # Blessed like the engine's recorded fixtures: it writes the n8n figures
+            # from the run, and the files it wrote show on `MOVED:` (#2165).
+            tools/taxonomy/n8n-fixtures.sh) HEADWATER_BLESS=1 exec sh "$tree/$1" ;;
+            *) exec sh "$tree/$1" ;;
+        esac
+    }
+    # A killed pre-pr.sh stops the suites it started, and the children each
+    # one started, before it exits.
+    stop_suites() {
+        for pidfile in "$state"/*.pid; do
+            [ -f "$pidfile" ] || continue
+            pid=$(cat "$pidfile")
+            [ -n "$pid" ] || continue
+            pkill -TERM -P "$pid" 2>/dev/null
+            kill -TERM "$pid" 2>/dev/null
+        done
+    }
+    trap 'stop_suites; exit 130' INT TERM HUP
+    started=0
+    finished() { ls "$state" | grep -c '\.status$'; }
+    for f in $batch; do
+        while [ $((started - $(finished))) -ge "$jobs" ]; do sleep 1; done
+        name=$(printf '%s' "$f" | tr '/' '-')
+        (
+            run_suite "$f" > "$logs/$name.log" 2>&1 &
+            echo $! > "$state/$name.pid"
+            wait $!
+            echo $? > "$state/$name.part"
+            mv "$state/$name.part" "$state/$name.status"
+        ) &
+        started=$((started + 1))
+    done
+    while [ "$(finished)" -lt "$started" ]; do sleep 1; done
+    wait
+    for f in $alone; do
+        name=$(printf '%s' "$f" | tr '/' '-')
+        run_suite "$f" > "$logs/$name.log" 2>&1 &
+        echo $! > "$state/$name.pid"
+        wait $!
+        echo $? > "$state/$name.status"
+    done
+    trap - INT TERM HUP
+    # Read the statuses in the order of the list, so the names are stable.
+    failed=''
+    for f in $batch $alone; do
+        name=$(printf '%s' "$f" | tr '/' '-')
+        if [ "$(cat "$state/$name.status" 2>/dev/null)" = 0 ]; then
+            passed_names="$passed_names $f"
+        else
+            failed="$failed $f"
+        fi
+    done
+    if [ -n "$failed" ]; then
+        # In the order of the list, the serial suites in their place.
+        ordered=''
+        for f in $fixtures; do
+            case " $failed " in *" $f "*) ordered="$ordered $f" ;; esac
+        done
+        failed_names="$failed_names$ordered"
+        fixt="failed:$ordered"
+        finish 'failed at fixtures'
+    fi
+    fixt=ok
 fi
-fixt=ok
 
 finish ok

@@ -3,7 +3,14 @@
 # definition states, the first failure stops the rest and is named, a
 # conflict with `origin/main` is aborted and named, what the regenerate
 # moved is listed, the n8n fixture suite alone runs blessed and what it wrote
-# is listed, and the main checkout and `main` are refused. It also
+# is listed, and the main checkout and `main` are refused. It holds the
+# partial run (#2248): `--only` and `--failed` rerun only what they name, a
+# partial run never prints `PRE-PR: ok` and still ends on `LOGS:`, a full
+# green run clears the record `--failed` reads, and a name that is neither a
+# step nor a suite is refused. It holds the concurrent batch: two suites
+# that fail at once are both named, a job bound of one runs them one after
+# the other, the n8n suite never overlaps the batch, and a killed pre-pr.sh
+# leaves no suite running. It also
 # holds the default fixture list to the suites CI runs: a tree with a crate
 # that has no row in `engine/README.md` fails pre-pr, and every fixture
 # script a workflow runs is in the default list or named in pre-pr.sh as
@@ -18,8 +25,8 @@
 # builder's worktree live under a temporary directory. `HW_CARGO` names a
 # stub wrapper that logs what it was asked and fails on request,
 # `HEADWATER_ENGINE` a stub engine that logs, moves a file on `generate`
-# and fails on request, and `HW_PRE_PR_FIXTURES` two fixture scripts in the
-# tree, one of which fails on request.
+# and fails on request, and `HW_PRE_PR_FIXTURES` fixture scripts in the
+# tree that fail on request, mark their start and end in the log, or sleep.
 
 set -u
 
@@ -325,7 +332,7 @@ printf 'printf '"'"'other %%s\\n'"'"' "${HEADWATER_BLESS-unset}" >> "$LOG"\n' > 
 : > "$LOG"
 out=$(cd "$wt" && HW_PRE_PR_FIXTURES='tools/taxonomy/n8n-fixtures.sh t/seen.sh' sh "$tool" 7 2>&1); status=$?
 same 'exit 0' 0 "$status"
-same '  and the n8n suite ran blessed, and the other suite did not' 'n8n 1|other unset' "$(grep -E '^(n8n|other) ' "$LOG" | paste -sd'|')"
+same '  and the n8n suite ran blessed, after the batch, and the other suite did not' 'other unset|n8n 1' "$(grep -E '^(n8n|other) ' "$LOG" | paste -sd'|')"
 same '  and the page the bless wrote is listed' 'MOVED: docs/n8n.md' "$(printf '%s\n' "$out" | grep '^MOVED: docs/n8n.md$')"
 rm -rf "$wt/tools" "$wt/t/seen.sh" "$wt/docs/n8n.md"
 git -C "$wt" checkout -q -- docs/derived.md
