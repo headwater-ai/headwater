@@ -902,14 +902,14 @@ fn create_all_with(
             }
         };
         made.push((file.path.clone(), at.clone(), dirs));
-        let written = write(&mut open, &file.text).and_then(|()| {
-            match std::fs::read_to_string(&at) {
+        let written =
+            write(&mut open, &file.text).and_then(|()| match std::fs::read_to_string(&at) {
                 Ok(text) if text == file.text => Ok(()),
-                Ok(_) => Err("the bytes read back off the tree are not the bytes this run wrote"
-                    .to_string()),
+                Ok(_) => Err(
+                    "the bytes read back off the tree are not the bytes this run wrote".to_string(),
+                ),
                 Err(error) => Err(error.to_string()),
-            }
-        });
+            });
         drop(open);
         if let Err(why) = written {
             return Err(Box::new(unmake_all(made, file.path, why)));
@@ -1748,7 +1748,11 @@ mod tests {
         let dir = Dir::with("create-all", &[]);
         let made = create_all(
             dir.path(),
-            composed(&[("shelf/a.md", "A"), ("shelf/b.md", "B"), ("other/c.md", "C")]),
+            composed(&[
+                ("shelf/a.md", "A"),
+                ("shelf/b.md", "B"),
+                ("other/c.md", "C"),
+            ]),
         )
         .expect("every file is created");
         assert_eq!(made, vec!["shelf/a.md", "shelf/b.md", "other/c.md"]);
@@ -1771,12 +1775,22 @@ mod tests {
 
         let halted = create_all(
             dir.path(),
-            composed(&[("shelf/a.md", "A"), ("shelf/b.md", "B"), ("taken/c.md", "C")]),
+            composed(&[
+                ("shelf/a.md", "A"),
+                ("shelf/b.md", "B"),
+                ("taken/c.md", "C"),
+            ]),
         )
         .expect_err("the third path is taken");
         assert_eq!(halted.path(), "taken/c.md");
-        assert!(!dir.path().join("shelf/a.md").exists(), "the first file went");
-        assert!(!dir.path().join("shelf/b.md").exists(), "the second file went");
+        assert!(
+            !dir.path().join("shelf/a.md").exists(),
+            "the first file went"
+        );
+        assert!(
+            !dir.path().join("shelf/b.md").exists(),
+            "the second file went"
+        );
         assert!(
             !dir.path().join("shelf").exists(),
             "the directory this run made went with them"
@@ -1810,8 +1824,14 @@ mod tests {
         assert_eq!(halted.path(), "b.md");
         assert!(!dir.path().join("a.md").exists());
         assert!(!dir.path().join("b.md").exists());
-        assert!(!dir.path().join("c.md").exists(), "the third was never made");
-        assert!(halted.to_string().contains("the tree is as it was"), "{halted}");
+        assert!(
+            !dir.path().join("c.md").exists(),
+            "the third was never made"
+        );
+        assert!(
+            halted.to_string().contains("the tree is as it was"),
+            "{halted}"
+        );
     }
 
     /// A create-only run holds one descriptor at a time, so a run of more files

@@ -28,8 +28,12 @@ fn repository() -> PathBuf {
 }
 
 fn fixture(name: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/split").join(name))
-        .expect("the fixture reads")
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures/split")
+            .join(name),
+    )
+    .expect("the fixture reads")
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -96,7 +100,10 @@ impl Root {
             &at.join(".headwater/packages/headwater-standard"),
         );
         repoint_bundles(&at.join(".headwater/packages/headwater-standard"));
-        copy(&repository.join("docs/taxonomies"), &at.join("docs/taxonomies"));
+        copy(
+            &repository.join("docs/taxonomies"),
+            &at.join("docs/taxonomies"),
+        );
         for name in ["taxonomy.yml", "overlay.yml"] {
             std::fs::copy(
                 repository.join(".headwater").join(name),
@@ -120,7 +127,8 @@ impl Root {
 
     fn write(&self, path: &str, text: &str) {
         let path = self.at.join(path);
-        std::fs::create_dir_all(path.parent().expect("it has a parent")).expect("the shelf is made");
+        std::fs::create_dir_all(path.parent().expect("it has a parent"))
+            .expect("the shelf is made");
         std::fs::write(&path, text).expect("the file writes");
     }
 
@@ -206,7 +214,9 @@ impl Root {
             .map(|line| line.trim().to_string())
             .collect();
         assert!(
-            !errors.iter().any(|line| line.starts_with("docs/requirements")),
+            !errors
+                .iter()
+                .any(|line| line.starts_with("docs/requirements")),
             "no split document carries an error: {errors:?}"
         );
         errors
@@ -240,19 +250,38 @@ fn a_table_splits_into_one_document_per_row_and_every_row_identifier_resolves() 
 
     let planned = root.split("register.md", TABLE, &[]);
     assert_eq!(planned.status.code(), Some(0), "{}", text(&planned));
-    assert!(String::from_utf8_lossy(&planned.stdout).contains("5 documents to write"), "{}", text(&planned));
+    assert!(
+        String::from_utf8_lossy(&planned.stdout).contains("5 documents to write"),
+        "{}",
+        text(&planned)
+    );
     assert_eq!(root.tree(), before, "a dry run writes nothing");
 
     let written = root.split("register.md", TABLE, &["--write"]);
     assert_eq!(written.status.code(), Some(0), "{}", text(&written));
     let documents = root.requirements();
     assert_eq!(documents.len(), 5, "{documents:?}");
-    assert_eq!(root.read("register.md"), fixture("register.md"), "the register is never changed");
+    assert_eq!(
+        root.read("register.md"),
+        fixture("register.md"),
+        "the register is never changed"
+    );
 
     let mut named = Vec::new();
-    for id in ["HW-REQ-0001", "HW-REQ-0002", "PUMP-7", "HW-REQ-0004", "HW-REQ-0005"] {
+    for id in [
+        "HW-REQ-0001",
+        "HW-REQ-0002",
+        "PUMP-7",
+        "HW-REQ-0004",
+        "HW-REQ-0005",
+    ] {
         let explained = root.run(&["explain", id]);
-        assert_eq!(explained.status.code(), Some(0), "{id}\n{}", text(&explained));
+        assert_eq!(
+            explained.status.code(),
+            Some(0),
+            "{id}\n{}",
+            text(&explained)
+        );
         let stdout = String::from_utf8_lossy(&explained.stdout).to_string();
         let path = documents
             .iter()
@@ -263,38 +292,75 @@ fn a_table_splits_into_one_document_per_row_and_every_row_identifier_resolves() 
     }
     named.sort();
     named.dedup();
-    assert_eq!(named.len(), 5, "each row identifier names a different file: {named:?}");
+    assert_eq!(
+        named.len(),
+        5,
+        "each row identifier names a different file: {named:?}"
+    );
 
     let fault = root.read("docs/requirements/0006-the-pump-reports-a-fault.md");
     assert!(fault.starts_with("---\nid: HW-REQ-0006\n"), "{fault}");
     assert!(fault.contains("former_ids:\n  - \"PUMP-7\"\n"), "{fault}");
-    assert!(fault.contains("summary: \"The pump tells the operator about a fault.\"\n"), "{fault}");
-    assert!(fault.contains("## Requirement\n\nThe pump raises an alarm when its motor overheats.\n"), "{fault}");
-    assert!(fault.contains("## Verification\n\nHeat the motor sensor and read the alarm.\n"), "{fault}");
+    assert!(
+        fault.contains("summary: \"The pump tells the operator about a fault.\"\n"),
+        "{fault}"
+    );
+    assert!(
+        fault.contains("## Requirement\n\nThe pump raises an alarm when its motor overheats.\n"),
+        "{fault}"
+    );
+    assert!(
+        fault.contains("## Verification\n\nHeat the motor sensor and read the alarm.\n"),
+        "{fault}"
+    );
     let escaped = root.read("docs/requirements/0004-the-pump-runs-or-rests.md");
-    assert!(escaped.contains("title: \"The pump runs | or rests\"\n"), "{escaped}");
-    for id in ["HW-REQ-0001", "HW-REQ-0002", "HW-REQ-0004", "HW-REQ-0005", "HW-REQ-0006"] {
+    assert!(
+        escaped.contains("title: \"The pump runs | or rests\"\n"),
+        "{escaped}"
+    );
+    for id in [
+        "HW-REQ-0001",
+        "HW-REQ-0002",
+        "HW-REQ-0004",
+        "HW-REQ-0005",
+        "HW-REQ-0006",
+    ] {
         let claim = root.read(&format!(".headwater/ids/requirement_id/{id}"));
-        assert!(claim.contains("docs/requirements/"), "the claim of {id} names its document: {claim}");
+        assert!(
+            claim.contains("docs/requirements/"),
+            "the claim of {id} names its document: {claim}"
+        );
     }
     assert_eq!(root.errors(), errors, "the split adds no error");
 
     let after = root.tree();
     let again = root.split("register.md", TABLE, &["--write"]);
     assert_eq!(again.status.code(), Some(0), "{}", text(&again));
-    assert!(String::from_utf8_lossy(&again.stdout).contains("Nothing to write"), "{}", text(&again));
+    assert!(
+        String::from_utf8_lossy(&again.stdout).contains("Nothing to write"),
+        "{}",
+        text(&again)
+    );
     assert_eq!(root.tree(), after, "a second --write writes nothing");
 
-    let ragged = Root::new("ragged", &[("register-ragged.md", fixture("register-ragged.md"))]);
+    let ragged = Root::new(
+        "ragged",
+        &[("register-ragged.md", fixture("register-ragged.md"))],
+    );
     let before = ragged.tree();
     let refused = ragged.split("register-ragged.md", TABLE, &["--write"]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("register-ragged.md:6: this row has 4 cells and the header has 5"),
+        String::from_utf8_lossy(&refused.stderr)
+            .contains("register-ragged.md:6: this row has 4 cells and the header has 5"),
         "{}",
         text(&refused)
     );
-    assert_eq!(ragged.tree(), before, "a refused split leaves the tree byte for byte as it was");
+    assert_eq!(
+        ragged.tree(),
+        before,
+        "a refused split leaves the tree byte for byte as it was"
+    );
 }
 
 /// Each heading at the level is one document, and its body is the section's
@@ -304,22 +370,44 @@ fn a_table_splits_into_one_document_per_row_and_every_row_identifier_resolves() 
 fn a_file_of_headed_blocks_splits_into_one_document_per_heading_with_its_bytes() {
     let root = Root::new("blocks", &[("blocks.md", fixture("blocks.md"))]);
     let errors = root.errors();
-    let flags = ["--kind", "requirement", "--heading", "2", "--heading-id", "--now", NOW];
+    let flags = [
+        "--kind",
+        "requirement",
+        "--heading",
+        "2",
+        "--heading-id",
+        "--now",
+        NOW,
+    ];
     let written = root.split("blocks.md", &flags, &["--write"]);
     assert_eq!(written.status.code(), Some(0), "{}", text(&written));
     assert_eq!(root.requirements().len(), 3, "{:?}", root.requirements());
 
     let source = fixture("blocks.md");
     let sections = [
-        ("docs/requirements/0001-the-pump-starts-on-demand.md", "## HW-REQ-0001 The pump starts on demand\n", "## PUMP-2"),
-        ("docs/requirements/0004-the-pump-stops-at-low-level.md", "## PUMP-2: The pump stops at low level\n", "## HW-REQ-0003"),
-        ("docs/requirements/0003-the-pump-reports-a-fault.md", "## HW-REQ-0003 The pump reports a fault\n", ""),
+        (
+            "docs/requirements/0001-the-pump-starts-on-demand.md",
+            "## HW-REQ-0001 The pump starts on demand\n",
+            "## PUMP-2",
+        ),
+        (
+            "docs/requirements/0004-the-pump-stops-at-low-level.md",
+            "## PUMP-2: The pump stops at low level\n",
+            "## HW-REQ-0003",
+        ),
+        (
+            "docs/requirements/0003-the-pump-reports-a-fault.md",
+            "## HW-REQ-0003 The pump reports a fault\n",
+            "",
+        ),
     ];
     for (path, heading, next) in sections {
         let from = source.find(heading).expect("the heading is in the source") + heading.len();
         let to = match next {
             "" => source.len(),
-            next => source.find(next).expect("the next heading is in the source"),
+            next => source
+                .find(next)
+                .expect("the next heading is in the source"),
         };
         let bytes = &source[from..to];
         let document = root.read(path);
@@ -327,11 +415,15 @@ fn a_file_of_headed_blocks_splits_into_one_document_per_heading_with_its_bytes()
             .splitn(3, "---\n")
             .nth(2)
             .unwrap_or_else(|| panic!("{path} has front matter"));
-        assert!(body.starts_with(bytes), "{path}: the body opens with the section's bytes\n{body}");
+        assert!(
+            body.starts_with(bytes),
+            "{path}: the body opens with the section's bytes\n{body}"
+        );
     }
     let explained = root.run(&["explain", "PUMP-2"]);
     assert!(
-        String::from_utf8_lossy(&explained.stdout).contains("docs/requirements/0004-the-pump-stops-at-low-level.md"),
+        String::from_utf8_lossy(&explained.stdout)
+            .contains("docs/requirements/0004-the-pump-stops-at-low-level.md"),
         "{}",
         text(&explained)
     );
@@ -355,26 +447,50 @@ fn a_register_with_no_identifiers_mints_one_value_per_entry_through_the_claim_st
         &[
             ("register.md", register.to_string()),
             ("docs/requirements/0007-already-here.md", spent.to_string()),
-            (".headwater/ids/requirement_id/HW-REQ-0007", "docs/requirements/0007-already-here.md\n".to_string()),
+            (
+                ".headwater/ids/requirement_id/HW-REQ-0007",
+                "docs/requirements/0007-already-here.md\n".to_string(),
+            ),
         ],
     );
-    let flags = ["--kind", "requirement", "--title", "Title", "--field", "Summary=summary", "--now", NOW];
+    let flags = [
+        "--kind",
+        "requirement",
+        "--title",
+        "Title",
+        "--field",
+        "Summary=summary",
+        "--now",
+        NOW,
+    ];
 
     let before = root.tree();
     let refused = root.split("register.md", &flags, &["--write"]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
     let stderr = String::from_utf8_lossy(&refused.stderr).to_string();
     for line in [3, 4, 5] {
-        assert!(stderr.contains(&format!("register.md:{line}: this entry carries no identifier")), "{stderr}");
+        assert!(
+            stderr.contains(&format!(
+                "register.md:{line}: this entry carries no identifier"
+            )),
+            "{stderr}"
+        );
     }
     assert_eq!(root.tree(), before);
 
     let written = root.split("register.md", &flags, &["--mint", "--write"]);
     assert_eq!(written.status.code(), Some(0), "{}", text(&written));
-    for (seq, slug) in [(8, "the-first-need"), (9, "the-second-need"), (10, "the-third-need")] {
+    for (seq, slug) in [
+        (8, "the-first-need"),
+        (9, "the-second-need"),
+        (10, "the-third-need"),
+    ] {
         let id = format!("HW-REQ-{seq:04}");
         let path = format!("docs/requirements/{seq:04}-{slug}.md");
-        assert!(root.read(&path).starts_with(&format!("---\nid: {id}\n")), "{path}");
+        assert!(
+            root.read(&path).starts_with(&format!("---\nid: {id}\n")),
+            "{path}"
+        );
         let claim = root.read(&format!(".headwater/ids/requirement_id/{id}"));
         assert!(!claim.trim().is_empty(), "a claim is never empty");
         assert!(claim.contains(&path), "{claim}");
@@ -395,15 +511,24 @@ fn a_duplicate_identifier_and_a_taken_target_are_refused_by_line() {
         "duplicate",
         &[
             ("register.md", register.to_string()),
-            ("docs/requirements/0003-three.md", "somebody else's file\n".to_string()),
+            (
+                "docs/requirements/0003-three.md",
+                "somebody else's file\n".to_string(),
+            ),
         ],
     );
     let before = root.tree();
     let refused = root.split("register.md", TABLE, &["--write"]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
     let stderr = String::from_utf8_lossy(&refused.stderr).to_string();
-    assert!(stderr.contains("register.md:4: the identifier `HW-REQ-0001` is carried by line 3 too"), "{stderr}");
-    assert!(stderr.contains("register.md:5: docs/requirements/0003-three.md already holds other bytes"), "{stderr}");
+    assert!(
+        stderr.contains("register.md:4: the identifier `HW-REQ-0001` is carried by line 3 too"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("register.md:5: docs/requirements/0003-three.md already holds other bytes"),
+        "{stderr}"
+    );
     assert_eq!(root.tree(), before);
 }
 
@@ -413,12 +538,19 @@ fn a_duplicate_identifier_and_a_taken_target_are_refused_by_line() {
 #[test]
 fn a_split_whose_write_stops_part_way_leaves_nothing() {
     let root = Root::new("stops", &[("register.md", fixture("register.md"))]);
-    std::fs::create_dir_all(root.at.join("docs/requirements/0005-the-pump-logs-each-start.md")).expect("a directory in the way");
+    std::fs::create_dir_all(
+        root.at
+            .join("docs/requirements/0005-the-pump-logs-each-start.md"),
+    )
+    .expect("a directory in the way");
     let before = root.tree();
     let stopped = root.split("register.md", TABLE, &["--write"]);
     assert_eq!(stopped.status.code(), Some(1), "{}", text(&stopped));
     let stderr = String::from_utf8_lossy(&stopped.stderr).to_string();
-    assert!(stderr.contains("the 9 files this run had created were removed, so the tree is as it was"), "{stderr}");
+    assert!(
+        stderr.contains("the 9 files this run had created were removed, so the tree is as it was"),
+        "{stderr}"
+    );
     assert_eq!(root.tree(), before, "nothing the run created stays");
 }
 
@@ -427,7 +559,9 @@ fn a_split_whose_write_stops_part_way_leaves_nothing() {
 /// error to a strict run.
 #[test]
 fn a_register_of_1900_rows_and_a_file_of_523_blocks_split_whole() {
-    let mut table = String::from("| ID | Title | Summary | Requirement | Verification |\n|---|---|---|---|---|\n");
+    let mut table = String::from(
+        "| ID | Title | Summary | Requirement | Verification |\n|---|---|---|---|---|\n",
+    );
     for n in 1..=1900 {
         table.push_str(&format!(
             "| HW-REQ-{n:04} | Requirement number {n} | Requirement {n} holds. | The unit meets need {n}. | Test need {n}. |\n"
@@ -438,19 +572,37 @@ fn a_register_of_1900_rows_and_a_file_of_523_blocks_split_whole() {
     let written = root.split("register.md", TABLE, &["--write"]);
     assert_eq!(written.status.code(), Some(0), "{}", text(&written));
     assert_eq!(root.requirements().len(), 1900);
-    assert_eq!(root.errors(), errors, "the split of 1,900 rows adds no error");
+    assert_eq!(
+        root.errors(),
+        errors,
+        "the split of 1,900 rows adds no error"
+    );
 
     let mut blocks = String::from("# Register\n\n");
     for n in 1..=523 {
-        blocks.push_str(&format!("## HW-REQ-{n:04} Block number {n}\n\nThe unit meets need {n}.\n\n"));
+        blocks.push_str(&format!(
+            "## HW-REQ-{n:04} Block number {n}\n\nThe unit meets need {n}.\n\n"
+        ));
     }
     let root = Root::new("scale-blocks", &[("blocks.md", blocks)]);
     let errors = root.errors();
-    let flags = ["--kind", "requirement", "--heading", "2", "--heading-id", "--now", NOW];
+    let flags = [
+        "--kind",
+        "requirement",
+        "--heading",
+        "2",
+        "--heading-id",
+        "--now",
+        NOW,
+    ];
     let written = root.split("blocks.md", &flags, &["--write"]);
     assert_eq!(written.status.code(), Some(0), "{}", text(&written));
     assert_eq!(root.requirements().len(), 523);
-    assert_eq!(root.errors(), errors, "the split of 523 blocks adds no error");
+    assert_eq!(
+        root.errors(),
+        errors,
+        "the split of 523 blocks adds no error"
+    );
 }
 
 /// The round trip. A `shelf_sections` projection over the split shelf writes
@@ -477,7 +629,10 @@ fn a_shelf_sections_projection_rebuilds_the_register_from_the_split_documents() 
     let generated = root.run(&["generate"]);
     assert_eq!(generated.status.code(), Some(0), "{}", text(&generated));
     let page = root.read("docs/registers/requirements.md");
-    let sections: Vec<&str> = page.lines().filter(|line| line.starts_with("## ")).collect();
+    let sections: Vec<&str> = page
+        .lines()
+        .filter(|line| line.starts_with("## "))
+        .collect();
     assert_eq!(sections.len(), 5, "one section for each former row\n{page}");
     for title in [
         "The pump starts on demand",
@@ -486,7 +641,10 @@ fn a_shelf_sections_projection_rebuilds_the_register_from_the_split_documents() 
         "The pump runs | or rests",
         "The pump logs each start",
     ] {
-        assert!(sections.iter().any(|line| line.contains(title)), "{title}\n{page}");
+        assert!(
+            sections.iter().any(|line| line.contains(title)),
+            "{title}\n{page}"
+        );
     }
     let held = root.run(&["generate", "--check"]);
     assert_eq!(held.status.code(), Some(0), "{}", text(&held));

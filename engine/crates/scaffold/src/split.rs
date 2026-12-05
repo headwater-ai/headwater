@@ -243,8 +243,8 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
     };
     let mut refused = Vec::new();
 
-    let shelf = one_shelf(sources.shelves, ask.kind)
-        .map_err(|why| vec![refuse(None, why.to_string())])?;
+    let shelf =
+        one_shelf(sources.shelves, ask.kind).map_err(|why| vec![refuse(None, why.to_string())])?;
     let scheme = sources.shape.identifier_scheme_of(ask.kind);
     let template = match scheme {
         Some(scheme) => Some(
@@ -269,7 +269,11 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
         .facet_in_role("former_identifier")
         .map(|facet| facet.name.clone());
     for (_, facet) in mapped_fields(&ask.shape) {
-        let declared = sources.shape.facets.iter().any(|known| &known.name == facet);
+        let declared = sources
+            .shape
+            .facets
+            .iter()
+            .any(|known| &known.name == facet);
         let reserved = ["id"]
             .iter()
             .map(|name| name.to_string())
@@ -284,7 +288,9 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                         "a column cannot map to `{facet}`, which the split writes from the \
                          identifier or the title"
                     ),
-                    false => format!("a column maps to `{facet}`, and this taxonomy declares no such facet"),
+                    false => format!(
+                        "a column maps to `{facet}`, and this taxonomy declares no such facet"
+                    ),
                 },
             ));
         }
@@ -647,7 +653,10 @@ fn compose(
                 out.push_str(&format!("\n## {heading}\n\n{text}\n"));
             }
             for (name, text) in sections {
-                if required.iter().any(|heading| heading.eq_ignore_ascii_case(name)) {
+                if required
+                    .iter()
+                    .any(|heading| heading.eq_ignore_ascii_case(name))
+                {
                     continue;
                 }
                 let text = match text.trim().is_empty() {
@@ -767,7 +776,12 @@ fn read_table(
         at += 1;
     }
     let header_at = match tables.as_slice() {
-        [] => return Err(vec![refuse(None, "this file holds no pipe table".to_string())]),
+        [] => {
+            return Err(vec![refuse(
+                None,
+                "this file holds no pipe table".to_string(),
+            )])
+        }
         [one] => *one,
         [_, second, ..] => {
             return Err(vec![refuse(
@@ -798,7 +812,10 @@ fn read_table(
         None => {
             refused.push(refuse(
                 Some(header_at + 1),
-                format!("no column is headed `{name}`. The header is: {}", header.join(" | ")),
+                format!(
+                    "no column is headed `{name}`. The header is: {}",
+                    header.join(" | ")
+                ),
             ));
             None
         }
@@ -858,15 +875,15 @@ fn read_table(
         if entry_title.is_empty() {
             refused.push(refuse(
                 Some(line),
-                format!("the `{title}` cell of this row is empty, and every document needs a title"),
+                format!(
+                    "the `{title}` cell of this row is empty, and every document needs a title"
+                ),
             ));
             continue;
         }
         entries.push(Entry {
             line,
-            id: id_at
-                .map(|at| row[at].clone())
-                .filter(|id| !id.is_empty()),
+            id: id_at.map(|at| row[at].clone()).filter(|id| !id.is_empty()),
             title: entry_title,
             fields: field_at
                 .iter()
@@ -994,7 +1011,10 @@ fn read_blocks(
                         .trim()
                         .to_string(),
                 ),
-                None => (Some(words.trim_end_matches([':', '.']).to_string()), String::new()),
+                None => (
+                    Some(words.trim_end_matches([':', '.']).to_string()),
+                    String::new(),
+                ),
             },
             false => (None, words.clone()),
         };
@@ -1052,7 +1072,11 @@ mod tests {
             .expect("the ragged row refuses");
         assert_eq!(refused.len(), 1);
         assert_eq!(refused[0].line, Some(6));
-        assert!(refused[0].to_string().starts_with("r.md:6: "), "{}", refused[0]);
+        assert!(
+            refused[0].to_string().starts_with("r.md:6: "),
+            "{}",
+            refused[0]
+        );
     }
 
     #[test]

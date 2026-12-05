@@ -115,12 +115,15 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
         Ok(text) => text,
         Err(error) => return refuse(&format!("{file} could not be read: {error}")),
     };
-    let now = match args.now.or_else(|| {
-        headwater_check::Context::from_system_clock().map(|context| context.now())
-    }) {
+    let now = match args
+        .now
+        .or_else(|| headwater_check::Context::from_system_clock().map(|context| context.now()))
+    {
         Some(now) => now,
         None => {
-            return refuse("the host clock is before the epoch, and this engine will not guess a date")
+            return refuse(
+                "the host clock is before the epoch, and this engine will not guess a date",
+            )
         }
     };
     let mut fields = Vec::new();
@@ -137,7 +140,9 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
         }
     }
     let shape = match (args.heading, args.title.as_deref()) {
-        (Some(level), None) if args.id.is_none() && fields.is_empty() && args.section.is_empty() => {
+        (Some(level), None)
+            if args.id.is_none() && fields.is_empty() && args.section.is_empty() =>
+        {
             Shape::Blocks {
                 level,
                 heading_id: args.heading_id,
