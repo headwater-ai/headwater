@@ -1867,7 +1867,7 @@ fn an_agreement_proposes_no_record_and_the_evidence_record_lists_only_confirmed_
         "{body}"
     );
     assert!(
-        !body.contains("sha256:0"),
+        !body.contains(SUSPECT),
         "a refused reading is not listed: {body}"
     );
     assert!(text.contains("propose one `audit`"), "{text}");

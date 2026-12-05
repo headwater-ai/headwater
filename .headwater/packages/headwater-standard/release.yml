@@ -26,7 +26,7 @@ release:
   package: headwater/standard
   version: 5.9.0
   requires_engine: ">=0.8.7 <2"
-  digest: sha256:cf20aa6eeeaac511c51b15915594fccc002fe091cc72186e5d47725ae0aa8cf3
+  digest: sha256:db90ae347dc617a42f8a25a7b7b9b966fd030529447ad5fdf9cc7b638cc53dbc
   members:
     - path: assemblies/starter/assembly.yml
       digest: sha256:dd7bf98fc0642e3ed249206de6b62f4d989b866d7305342f385f4bf88698730b
@@ -43,7 +43,7 @@ release:
     - path: bundles/decision-record/bundle.yml
       digest: sha256:0127152348f4a7d536094c9d1894e0d016aaae7009320184f7ac5e043add0857
     - path: bundles/decision-record/doctrine.md
-      digest: sha256:2cfe6eaa3f8b09713463651e1c3768ab6907e9883f605489a370797fba06ea38
+      digest: sha256:6f0ff8d0d1c79061acff332ff0bcffc1252980f66f71715fa0ab7083352aea2f
     - path: bundles/decision-record/templates/decision.md
       digest: sha256:92472c6e54d089e648bea5c738dd08bfdd0d27aff369aff17703b7f8b33894e8
     - path: bundles/decision-record/templates/obligation_record.md

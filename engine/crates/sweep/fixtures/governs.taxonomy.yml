@@ -46,6 +46,10 @@ facets:
   summary:
     role: scent
     required: true
+  waiting:
+    values: [ruling, build]
+  owner:
+    type: string
 
 identifier_schemes:
   fixture_id: {pattern: "GV-{namespace}-{seq:04d}", namespace: SWP, allocation: reconcile-first}
@@ -53,10 +57,6 @@ identifier_schemes:
 anchors:
   code_path: {resolver: source-tree}
 
-  waiting:
-    values: [ruling, build]
-  owner:
-    type: string
 kinds:
   governing_document:
     identifier: {scheme: fixture_id}
