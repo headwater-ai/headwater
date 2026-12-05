@@ -5,6 +5,7 @@ status: current
 status_since: "{{today}}"
 last_verified: "{{today}}"
 summary: "{{one sentence a reader scans, which is the scent and not the title}}"
+owner: "{{the person or the team that answers for this record, or delete this line}}"
 provenance:
   warrant: accepted
   agency: "{{human | agent | mixed}}"

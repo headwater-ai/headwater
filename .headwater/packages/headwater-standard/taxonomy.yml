@@ -149,6 +149,16 @@ taxonomy: headwater/standard
 # on load where they differ, and it names both files and both numbers. A bump
 # moves both or neither. `package.yml` states why the value is declared twice.
 #
+# 5.9.0 changes one bundle and nothing in this file but the version. The
+# decision-record bundle adds a facet, `owner`, a free string with `type:
+# string`, and `obligation_record` names it under `facets.optional`. It is the
+# person or the team that answers for a record, and `headwater sweep report`
+# prints it in the obligation record that a reading which disagrees with its
+# code proposes (#2021). `facet.value.blank` reads it, so a blank owner is an
+# error. No record owes one, so it is a minor. `requires_engine` does not move:
+# every engine the floor admits reads `facets.optional` and `type: string`.
+# Migration: none. Every record that passed under 5.8.1 passes under this one.
+#
 # 5.8.1 changes no declaration in this file. `package.yml` beside it raises
 # `requires_engine` from `>=0.8.6 <2` to `>=0.8.7 <2`, because an engine at
 # 0.8.6 installs 5.7.0 and 5.8.0 without refusal and skips the rules that
@@ -575,7 +585,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.8.1
+version: 5.9.0
 
 purposes:
   rationale:

@@ -24,12 +24,12 @@
 release:
   format: 1
   package: headwater/standard
-  version: 5.8.1
+  version: 5.9.0
   requires_engine: ">=0.8.7 <2"
-  digest: sha256:2bc2e2652f630198559e15e75f03c9d45e6199a247a6c8207a7ce6c9e04b0257
+  digest: sha256:cf20aa6eeeaac511c51b15915594fccc002fe091cc72186e5d47725ae0aa8cf3
   members:
     - path: assemblies/starter/assembly.yml
-      digest: sha256:48dfe516f7ebec68a0395f2a8cd48c14dd4727116fd087a418eb95177229d398
+      digest: sha256:dd7bf98fc0642e3ed249206de6b62f4d989b866d7305342f385f4bf88698730b
     - path: bundles/README.md
       digest: sha256:603ddfdc5a5789f6205fe1c9b83eac8b1d8576b71eebbf97247d430fc9a5b5fc
     - path: bundles/brd-prd/bundle.yml
@@ -41,13 +41,13 @@ release:
     - path: bundles/brd-prd/templates/prd.md
       digest: sha256:30779e8b59e168d2bafb522d3b9341dde18706493670004962f4d9c444df77d9
     - path: bundles/decision-record/bundle.yml
-      digest: sha256:693a9e30b9052db928c4dfd46220827b8925da7b4dfbccd4a2cb5a9ad5eec997
+      digest: sha256:0127152348f4a7d536094c9d1894e0d016aaae7009320184f7ac5e043add0857
     - path: bundles/decision-record/doctrine.md
       digest: sha256:2cfe6eaa3f8b09713463651e1c3768ab6907e9883f605489a370797fba06ea38
     - path: bundles/decision-record/templates/decision.md
       digest: sha256:92472c6e54d089e648bea5c738dd08bfdd0d27aff369aff17703b7f8b33894e8
     - path: bundles/decision-record/templates/obligation_record.md
-      digest: sha256:f1a0c17d6498ae281c9c2a224bcc6a0cc2ccadc427b431f12c5e0573511ab110
+      digest: sha256:ac0ea0bae6b3087384af5b491624fe6d3cf77c20c9cc43e3813d17529893ed04
     - path: bundles/design-spec/bundle.yml
       digest: sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0
     - path: bundles/design-spec/doctrine.md
@@ -111,6 +111,6 @@ release:
     - path: migrations/4-to-5.yml
       digest: sha256:a222c3ccab454830a756ad3924ec28083c1cd041ccf35cfab827ffea6147426f
     - path: package.yml
-      digest: sha256:78268ecce57084ee985d97e2429337b75b11011459a97e32322f751fbfdf383e
+      digest: sha256:7acc6e96087537718c3eb2a9cc6452475e20e13fbadde4c9fb2b91c5ce1e2073
     - path: taxonomy.yml
-      digest: sha256:fcbbd8616ece6430365b63c61972877dcf4052fa13dd1d0a8db646b4defdad90
+      digest: sha256:32714e2ec91c0e814a0be4c4eeff74c12a3a8efd36f76b2515a7a700e624b131

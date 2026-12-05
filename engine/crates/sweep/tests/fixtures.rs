@@ -1193,9 +1193,14 @@ fn a_slice_under_one_document_lists_its_pairs_and_counts_only_them() {
 
 /// The report of one return file over one governs fixture corpus.
 fn governs_report_in(dir: &str, source: &str) -> Report {
+    let root = load_map(&fixtures_dir().join("governs.taxonomy.yml"));
+    governs_report_over(dir, &root, source)
+}
+
+fn governs_report_over(dir: &str, root: &Mapping, source: &str) -> Report {
+    let root = root.clone();
     let base = fixtures_dir().join(dir);
     let corpus = Corpus::new(base.clone(), "docs");
-    let root = load_map(&fixtures_dir().join("governs.taxonomy.yml"));
     let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
     let taken = census::take(&corpus, &taxonomy);
     let declarations = Declarations::read(&root).expect("the declarations read");
@@ -1244,6 +1249,10 @@ struct Read<'a> {
     verdict: Option<&'a str>,
     sentence: Option<&'a str>,
     code: Option<&'a str>,
+    owner: Option<&'a str>,
+    /// YAML written as it stands under the reading, for a value that a
+    /// quoted scalar cannot carry, such as `owner: [a]`.
+    raw: Option<&'a str>,
 }
 
 impl Read<'_> {
@@ -1258,11 +1267,15 @@ impl Read<'_> {
             ("verdict", self.verdict),
             ("sentence", self.sentence),
             ("code", self.code),
+            ("owner", self.owner),
         ] {
             let Some(value) = value else { continue };
             let lead = if first { "  - " } else { "    " };
             first = false;
             out.push_str(&format!("{lead}{key}: \"{value}\"\n"));
+        }
+        if let Some(raw) = self.raw {
+            out.push_str(&format!("    {raw}\n"));
         }
         out
     }
@@ -1278,6 +1291,8 @@ fn read_of<'a>(pair: &'a headwater_sweep::governs::Pair, sentence: &'a str) -> R
         verdict: Some("agrees"),
         sentence: Some(sentence),
         code: None,
+        owner: None,
+        raw: None,
     }
 }
 
@@ -1510,6 +1525,7 @@ fn a_file_of_good_and_bad_readings_confirms_the_good_and_counts_by_verdict() {
     let walk = pair_of("src/walk.txt");
     let mut disagrees = read_of(&suspect, "The cache keeps one entry for each path.");
     disagrees.verdict = Some("disagrees");
+    disagrees.owner = Some("the cache team");
     let mut tell = read_of(&walk, "The cache keeps one entry for each path.");
     tell.verdict = Some("cannot_tell");
     let mut bad = read_of(&report_pair, REPORT_SENTENCE);
@@ -1591,6 +1607,7 @@ fn the_report_of_readings_over_the_governs_corpus_is_recorded() {
     agrees.code = Some("the report prints one line per finding");
     let mut disagrees = read_of(&suspect, "The cache keeps one entry for each path.");
     disagrees.verdict = Some("disagrees");
+    disagrees.owner = Some("the cache team");
     let mut stale = read_of(&suspect, "The cache keeps one entry for each path.");
     stale.target_revision = Some("sha256:0");
     let source = readings_file(&[agrees, disagrees, stale]);
@@ -1715,4 +1732,231 @@ fn a_reading_of_an_anchor_with_no_revision_copies_none_and_is_confirmed() {
         reading_refusals(&report),
         vec!["it was read against the target at sha256:0, and the target is at none on this tree"]
     );
+}
+
+const CACHE_SENTENCE: &str = "The cache keeps one entry for each path.";
+
+/// The trial's second need (#2021). A confirmed reading that disagrees
+/// proposes exactly one obligation record, of the first kind by name that
+/// serves the purpose `obligation` and has an identifier scheme, with the
+/// owner the reading names, and the text names the edge, both revisions and
+/// the sentence.
+#[test]
+fn a_disagreement_proposes_one_obligation_record_with_its_owner() {
+    let pair = pair_of("src/report.txt");
+    let mut read = read_of(&pair, REPORT_SENTENCE);
+    read.verdict = Some("disagrees");
+    read.owner = Some("Ana Diaz");
+    read.code = Some("the report prints one line per finding");
+    let report = governs_report(&readings_file(&[read]));
+    let readings = report.readings.as_ref().expect("readings");
+    assert_eq!(reading_refusals(&report), Vec::<String>::new());
+    let confirmed = &readings.confirmed[0];
+    assert_eq!(confirmed.owner.as_deref(), Some("Ana Diaz"));
+    let record = confirmed
+        .obligation
+        .as_ref()
+        .expect("a disagreement proposes a record");
+    assert_eq!(record.kind, "debt", "first by name, with a scheme");
+    assert_eq!(record.others, vec!["pledge".to_string()]);
+    assert_eq!(
+        record.choices,
+        vec![(
+            "waiting".to_string(),
+            vec!["ruling".to_string(), "build".to_string()]
+        )]
+    );
+    assert_eq!(
+        record.front,
+        vec![("owner".to_string(), "Ana Diaz".to_string())]
+    );
+    let headings: Vec<&str> = record
+        .sections
+        .iter()
+        .map(|(heading, _)| heading.as_str())
+        .collect();
+    assert_eq!(headings, vec!["Context", "Obligation"]);
+    let context = &record.sections[0].1;
+    for part in [
+        REPORT_DOC,
+        "src/report.txt",
+        pair.document_revision.as_str(),
+        pair.target_revision.as_deref().expect("a file has a revision"),
+        REPORT_SENTENCE,
+        "line 15",
+        "the report prints one line per finding",
+    ] {
+        assert!(context.contains(part), "{part} in {context}");
+    }
+    assert!(record.sections[1].1.contains("Ana Diaz"), "{:?}", record.sections);
+
+    let text = report.render(ColorMode::Plain);
+    assert_eq!(
+        text.matches("proposes a `debt`").count(),
+        1,
+        "exactly one record: {text}"
+    );
+    assert!(text.contains("    owner: Ana Diaz\n"), "{text}");
+    assert!(text.contains("      headwater new debt --title "), "{text}");
+    assert!(text.contains(" --facet 'waiting=<ruling|build>'"), "{text}");
+    assert!(text.contains("        owner: Ana Diaz\n"), "{text}");
+    assert!(text.contains("        ## Context\n"), "{text}");
+    assert!(text.contains("pledge"), "the other kind is named: {text}");
+    assert!(!text.contains("a_register"), "a kind with no scheme: {text}");
+
+    let json = headwater_sweep::json::render(&report);
+    assert!(json.contains("\"owner\": \"Ana Diaz\""), "{json}");
+    assert!(json.contains("\"kind\": \"debt\""), "{json}");
+}
+
+/// The other direction. A reading that agrees and a reading that cannot tell
+/// propose no obligation record, an owner on either is carried and proposes
+/// nothing, and the one evidence record lists every confirmed reading and no
+/// refused one.
+#[test]
+fn an_agreement_proposes_no_record_and_the_evidence_record_lists_only_confirmed_readings() {
+    let report_pair = pair_of("src/report.txt");
+    let suspect = pair_of(SUSPECT);
+    let walk = pair_of("src/walk.txt");
+    let mut agrees = read_of(&report_pair, REPORT_SENTENCE);
+    agrees.owner = Some("Ana Diaz");
+    let mut tell = read_of(&walk, CACHE_SENTENCE);
+    tell.verdict = Some("cannot_tell");
+    let mut refused = read_of(&suspect, CACHE_SENTENCE);
+    refused.target_revision = Some("sha256:0");
+    refused.verdict = Some("disagrees");
+    refused.owner = Some("Ana Diaz");
+    let report = governs_report(&readings_file(&[agrees, tell, refused]));
+    let readings = report.readings.as_ref().expect("readings");
+    assert_eq!((readings.confirmed.len(), readings.rejected.len()), (2, 1));
+    assert!(readings
+        .confirmed
+        .iter()
+        .all(|reading| reading.obligation.is_none()));
+    let text = report.render(ColorMode::Plain);
+    assert!(!text.contains("proposes a `debt`"), "{text}");
+
+    let evidence = readings.evidence.as_ref().expect("one evidence record");
+    assert_eq!(evidence.kind, "audit");
+    assert!(evidence.others.is_empty());
+    assert_eq!(evidence.sections.len(), 1);
+    let (heading, body) = &evidence.sections[0];
+    assert_eq!(heading, "Readings");
+    let items: Vec<&str> = body.lines().filter(|line| line.starts_with("- ")).collect();
+    assert_eq!(items.len(), 2, "{body}");
+    assert!(items[0].contains(REPORT_DOC) && items[0].contains(": agrees."), "{body}");
+    assert!(items[0].contains(report_pair.document_revision.as_str()), "{body}");
+    assert!(items[0].contains(REPORT_SENTENCE), "{body}");
+    assert!(items[1].contains("src/walk.txt") && items[1].contains(": cannot_tell."), "{body}");
+    assert!(!body.contains("sha256:0"), "a refused reading is not listed: {body}");
+    assert!(text.contains("propose one `audit`"), "{text}");
+    assert!(text.contains("      headwater new audit --title "), "{text}");
+    assert!(text.contains("        ## Readings\n"), "{text}");
+    let json = headwater_sweep::json::render(&report);
+    assert!(json.contains("\"evidence\": {"), "{json}");
+    assert!(json.contains("\"obligation\": null"), "{json}");
+}
+
+/// A disagreement owes an owner, and an owner is one line of text. Every other
+/// shape is refused with the reason, on a reading that disagrees and on one
+/// that agrees, and the file is not.
+#[test]
+fn a_disagreement_with_no_owner_or_an_owner_of_another_shape_is_refused() {
+    let pair = pair_of("src/report.txt");
+    let with = |verdict: &'static str, owner: Option<&'static str>, raw: Option<&'static str>| {
+        let mut read = read_of(&pair, REPORT_SENTENCE);
+        read.verdict = Some(verdict);
+        read.owner = owner;
+        read.raw = raw;
+        read
+    };
+    let cases: Vec<(&str, Read<'_>, &str)> = vec![
+        (
+            "a disagreement that names no owner",
+            with("disagrees", None, None),
+            "it disagrees and names no `owner`, and the obligation record it proposes needs one",
+        ),
+        (
+            "an owner that is a sequence",
+            with("disagrees", None, Some("owner: [Ana, Ben]")),
+            "its `owner` is a sequence, and an owner is one line of text",
+        ),
+        (
+            "an owner that is a mapping",
+            with("disagrees", None, Some("owner: {name: Ana}")),
+            "its `owner` is a mapping, and an owner is one line of text",
+        ),
+        (
+            "an owner that is empty",
+            with("disagrees", Some("  "), None),
+            "its `owner` is blank, and an owner is one line of text",
+        ),
+        (
+            "an owner that is null",
+            with("disagrees", None, Some("owner: ~")),
+            "its `owner` is blank, and an owner is one line of text",
+        ),
+        (
+            "an owner with a line break",
+            with("disagrees", Some("Ana\\nBen"), None),
+            "its `owner` holds a line break, and an owner is one line of text",
+        ),
+        (
+            "a sequence owner on an agreement",
+            with("agrees", None, Some("owner: [Ana]")),
+            "its `owner` is a sequence, and an owner is one line of text",
+        ),
+    ];
+    for (case, read, expected) in cases {
+        let report = governs_report(&readings_file(&[read]));
+        assert!(report.refusal.is_none(), "{case}: {:?}", report.refusal);
+        assert_eq!(reading_refusals(&report), vec![expected], "{case}");
+    }
+}
+
+/// Where the lock declares no kind for a purpose, the report says so on one
+/// line and proposes nothing, and the reading is still confirmed.
+#[test]
+fn a_lock_with_no_obligation_kind_and_no_evidence_kind_says_so_on_one_line() {
+    let text = std::fs::read_to_string(fixtures_dir().join("governs.taxonomy.yml"))
+        .expect("the taxonomy reads");
+    let bare = text.replace(
+        "purposes:\n  obligation: {intent: say what the corpus owes}\n  evidence: {intent: say what was measured}\n",
+        "",
+    );
+    assert_ne!(bare, text, "the purposes block is removed");
+    let loaded = headwater_yaml::load(&bare).expect("the taxonomy parses");
+    let root = loaded.value.as_map().expect("a mapping").clone();
+    let pair = pair_of(SUSPECT);
+    let mut read = read_of(&pair, CACHE_SENTENCE);
+    read.verdict = Some("disagrees");
+    read.owner = Some("Ana Diaz");
+    let report = governs_report_over("governs", &root, &readings_file(&[read]));
+    let readings = report.readings.as_ref().expect("readings");
+    assert_eq!(readings.confirmed.len(), 1, "{:?}", reading_refusals(&report));
+    assert!(readings.confirmed[0].obligation.is_none());
+    assert!(readings.evidence.is_none());
+    let text = report.render(ColorMode::Plain);
+    assert_eq!(
+        text.matches("This taxonomy declares no kind with an identifier scheme that serves the purpose `obligation`")
+            .count(),
+        1,
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("This taxonomy declares no kind with an identifier scheme that serves the purpose `evidence`")
+            .count(),
+        1,
+        "{text}"
+    );
+}
+
+/// A title, a summary or an owner with a quote in it reaches the command line
+/// as one word that a shell reads back as the same text.
+#[test]
+fn a_command_line_quotes_each_value_so_a_shell_reads_it_back() {
+    assert_eq!(headwater_sweep::record::shell_word("plain-word_1.2/x"), "plain-word_1.2/x");
+    assert_eq!(headwater_sweep::record::shell_word("two words"), "'two words'");
+    assert_eq!(headwater_sweep::record::shell_word("it's"), "'it'\\''s'");
+    assert_eq!(headwater_sweep::record::shell_word(""), "''");
 }
