@@ -119,6 +119,8 @@ last_verified: 2026-01-15
 
 Give each facet that the line names. A facet with a closed set of values, such as `status`, takes a value from its set, and `headwater check` reports a value outside it. Once a page is typed, `headwater explain <path>` prints its kind, its required facets and its required sections. A page that writes no `id` gets one `identifier.unusable` finding, because no edge can name it. Write an `id`, or record the finding as adoption debt below. Run `headwater check` again after each page or each directory.
 
+A shelf that admits more than one kind names a discriminator facet instead. The line then names that facet and the kinds that the shelf admits. Write the facet with the kind that the page is, and then the facets of that kind.
+
 ### Split a register table into one document per row
 
 A register is one page that keeps many entries, such as a table with one requirement in each row. The checks read a document, so a row inside a register is invisible to them. Run [`headwater split`](../interfaces/headwater-split.md) without `--write` first, and read the plan:
@@ -128,7 +130,7 @@ headwater split docs/register.md --kind requirement --id ID --title Title \
   --field Summary=summary --section Requirement --section Verification
 ```
 
-Map every column to the identifier, the title, a facet or a section. The command refuses a column that has no mapping. It also refuses a row that has more or fewer cells than the header, and a row with no identifier, and it names each one as `docs/register.md:<line>`. Repair each named line, or give `--mint` to mint an identifier for a row that has none. When the plan has no refusal, run the same command with `--write`. It creates every document and its claim, or none. An identifier that the scheme does not admit stays as a former identifier, so `headwater explain <old id>` finds the new document. The command does not change the register. Replace each row with a link to its new document, or remove the register, in the same change.
+Map every column to the identifier, the title, a facet or a section. The command refuses a column that has no mapping. It also refuses a row that has more or fewer cells than the header, and a row with no identifier. It names each refusal as `docs/register.md:<line>`. Repair each named line, or give `--mint` to mint an identifier for a row that has none. When the plan has no refusal, run the same command with `--write`. It creates every document and its claim, or none. An identifier that the scheme does not admit stays as a former identifier, so `headwater explain <old id>` finds the new document. The command does not change the register. Replace each row with a link to its new document, or remove the register, in the same change.
 
 ### Split headed sections into one document per heading
 
@@ -139,8 +141,6 @@ headwater split docs/decisions.md --kind decision --heading 2 --heading-id
 ```
 
 With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section, byte for byte, without the heading line. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
-
-A shelf that admits more than one kind names a discriminator facet instead. The line then names that facet and the kinds that the shelf admits. Write the facet with the kind that the page is, and then the facets of that kind.
 
 ### Exclude what is not a document
 
