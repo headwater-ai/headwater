@@ -2260,6 +2260,14 @@ same "phrasing.sh files: writes the count, and one file for each phrasing, and n
     "$(cat "$scratch/phr/tasks/HW-PROBE-phr3.phrasings") $(cd "$scratch/phr/tasks" && ls HW-PROBE-phr3* | tr '\n' ' ' | sed 's/ $//')"
 same "phrasing.sh files: the file of phrasing 2 is its cut, byte for byte" "same" \
     "$(cmp -s "$scratch/phr/tasks/HW-PROBE-phr3.2.md" "$scratch/phr/want2" && echo same || echo differs)"
+# With no draw, `task_of` in campaign.sh works out a job's phrasing in its own
+# shell (#2249). Repetitions 1 to 4 of a probe with three phrasings take
+# phrasings 1, 2, 3 and then 1 again, which is what `phrasing.sh pick` says.
+sed -n '/^task_of() {$/,/^}$/p' "$root/tools/probe/campaign.sh" > "$scratch/task_of.sh"
+same "campaign.sh task_of: with no draw, repetitions 1 to 4 over three phrasings take phrasings 1 2 3 1" "1 2 3 1" \
+    "$(unset HEADWATER_CAMPAIGN_DRAW; out=$scratch/phr; . "$scratch/task_of.sh"; for r in 1 2 3 4; do task_of "j-r$r" HW-PROBE-phr3; done | sed 's/.*phr3\.\([0-9]*\)\.md$/\1/' | tr '\n' ' ' | sed 's/ $//')"
+same "campaign.sh task_of: and pick says the same for those four" "1 2 3 1" \
+    "$(for r in 1 2 3 4; do sh "$phrasing" pick HW-PROBE-phr3 "$r" 3; done | tr '\n' ' ' | sed 's/ $//')"
 # The task file of a probe whose id ends in `-1` is not a phrasing of the
 # probe whose id is that id without the `-1`, so `files` for the one leaves
 # the task file of the other in place.
