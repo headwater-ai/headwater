@@ -249,8 +249,12 @@ else
     superseded=''
     counted=0
     # Prose only. The shell suites under `.claude/` cite invented identifiers
-    # on purpose, to prove a refusal, and those are not citations.
-    for id in $(grep -rhoE 'HW-(DR|PD|OBL)-[0-9]{4}|HW-EVAL-[a-z][a-z0-9-]*' "$root/.claude" --include='*.md' | sort -u); do
+    # on purpose, to prove a refusal, and those are not citations. The agent
+    # rules under `.claude/rules/` are skipped too: `headwater generate` copies
+    # each one's text from the summary of a document on the corpus (#2198), so
+    # an identifier there is the corpus's citation, which the corpus's own
+    # checks read, and not one this harness wrote.
+    for id in $(grep -rhoE 'HW-(DR|PD|OBL)-[0-9]{4}|HW-EVAL-[a-z][a-z0-9-]*' "$root/.claude" --include='*.md' --exclude-dir=rules | sort -u); do
         counted=$((counted + 1))
         if ! grep -q "\"id\": \"$id\"" "$export_json"; then
             missing="$missing $id"
