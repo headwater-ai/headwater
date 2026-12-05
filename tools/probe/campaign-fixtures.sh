@@ -2298,6 +2298,24 @@ printf -- '---\nid: HW-PROBE-phre\n---\n\n## Task\n\n### Phrasing 1\n\nOne.\n\n#
     > "$scratch/phr/docs/probes/phre.md"
 same "phrasing.sh files: names the file of a phrasing with no body" "$scratch/phr/tasks/HW-PROBE-phre.2.md" \
     "$(sh "$phrasing" files "$scratch/phr" HW-PROBE-phre "$scratch/phr/tasks")"
+# `files-each` is `files` for each probe in one process, and a batch writes
+# its tasks with it (#2249): the same files byte for byte, and the same stop.
+phr_ids=$(sed -n 's/^id: //p' "$scratch/phr"/docs/probes/*.md | grep -vx 'HW-PROBE-phre')
+mkdir -p "$scratch/phr/each-one" "$scratch/phr/each-all"
+for phr_id in $phr_ids HW-PROBE-phrnone; do
+    sh "$phrasing" files "$scratch/phr" "$phr_id" "$scratch/phr/each-one" > /dev/null
+done
+# shellcheck disable=SC2086
+phr_each=$(sh "$phrasing" files-each "$scratch/phr" "$scratch/phr/each-all" $phr_ids)
+same "phrasing.sh files-each: writes what files writes for each probe, byte for byte, and prints nothing" "" \
+    "$phr_each$(diff -r "$scratch/phr/each-one" "$scratch/phr/each-all" | grep -v 'phrnone')"
+# shellcheck disable=SC2086
+same "phrasing.sh files-each: stops at the first probe that writes a file empty, and names the probe and the file" \
+    "HW-PROBE-phre $scratch/phr/each-all/HW-PROBE-phre.2.md absent" \
+    "$(sh "$phrasing" files-each "$scratch/phr" "$scratch/phr/each-all" HW-PROBE-phre HW-PROBE-phrnone) $([ -e "$scratch/phr/each-all/HW-PROBE-phrnone.md" ] || echo absent)"
+same "phrasing.sh files-each: a probe that no document declares is the empty file files names" \
+    "HW-PROBE-phrnone $scratch/phr/each-all/HW-PROBE-phrnone.md" \
+    "$(sh "$phrasing" files-each "$scratch/phr" "$scratch/phr/each-all" HW-PROBE-phrnone)"
 same "phrasing.sh pick: no draw spreads 6 repetitions over 3 phrasings, two each" "1 2 3 1 2 3" \
     "$(for r in 1 2 3 4 5 6; do sh "$phrasing" pick HW-PROBE-phr3 "$r" 3; done | tr '\n' ' ' | sed 's/ $//')"
 same "phrasing.sh pick: a task with no phrasing is 0, its whole task" "0" "$(sh "$phrasing" pick HW-PROBE-phr0 4 0)"

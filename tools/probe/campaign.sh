@@ -1465,10 +1465,14 @@ sort -u "$out/pairs.tmp" > "$out/pairs" && rm -f "$out/pairs.tmp"
 
 # The task of each probe: the body of `## Task` and nothing else (the recorder contract (docs/spec/the-recorder-contract.md)),
 # or of each `### Phrasing <n>` in a file of its own (HW-DR-0112).
-for probe in $probes; do
-    empty=$(extract_tasks "$probe" "$out/tasks")
-    [ -z "$empty" ] || { echo "campaign: $probe has no task body in $empty." >&2; exit 5; }
-done
+# One process writes them all, with one search of `docs/probes` (#2249), and
+# it stops at the first probe that wrote a file empty.
+# shellcheck disable=SC2086
+empty=$(sh "$root/tools/probe/phrasing.sh" files-each "$root" "$out/tasks" $probes)
+if [ -n "$empty" ]; then
+    echo "campaign: ${empty%% *} has no task body in ${empty#* }." >&2
+    exit 5
+fi
 
 # The trees, built once, by the two functions `--scenario-tree` builds with.
 if [ ! -d "$out/trees/oracle" ]; then

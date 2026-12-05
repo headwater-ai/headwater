@@ -7,6 +7,7 @@
 #     sh tools/probe/phrasing.sh count <root> <probe>
 #     sh tools/probe/phrasing.sh cut <root> <probe> [<n>]
 #     sh tools/probe/phrasing.sh files <root> <probe> <dir>
+#     sh tools/probe/phrasing.sh files-each <root> <dir> <probe>...
 #     sh tools/probe/phrasing.sh draw <seed> <layer> <round> <probe> <repetition> <count>
 #     sh tools/probe/phrasing.sh pick <probe> <repetition> <count> [<draw-file>]
 #
@@ -42,6 +43,11 @@
 # It prints the path of the first file it wrote empty, and nothing when each
 # one holds a body.
 #
+# `files-each` does what `files` does for each probe in turn, in one process
+# and with one search of `docs/probes`. It stops at the first probe that
+# wrote a file empty and prints `<probe> <path>`, and it prints nothing when
+# every file of every probe holds a body.
+#
 # `draw` prints the phrasing that a fixed draw gives the session, from 1 to
 # `<count>`, and 1 where `<count>` is 0, because a task with no phrasing is
 # one phrasing. It is the first eight hexadecimal digits of the sha256 of
@@ -64,7 +70,7 @@
 set -u
 
 usage() {
-    echo "usage: sh tools/probe/phrasing.sh count <root> <probe> | cut <root> <probe> [<n>] | files <root> <probe> <dir> | draw <seed> <layer> <round> <probe> <repetition> <count> | pick <probe> <repetition> <count> [<draw-file>]" >&2
+    echo "usage: sh tools/probe/phrasing.sh count <root> <probe> | cut <root> <probe> [<n>] | files <root> <probe> <dir> | files-each <root> <dir> <probe>... | draw <seed> <layer> <round> <probe> <repetition> <count> | pick <probe> <repetition> <count> [<draw-file>]" >&2
     exit 2
 }
 whole() {
@@ -137,6 +143,51 @@ cut_of() {
         }' "$1"
 }
 
+# files_of <probe> <dir> <document>: writes the task files of the probe
+# under <dir> from <document>, which is empty for a probe that no document
+# declares, and sets `f_empty` to the path of the first file it wrote empty,
+# or to nothing. The document is found once, and `count` and each `cut` read
+# it in this process: a batch writes the task files of every probe, and a
+# process and a search of `docs/probes` for each phrasing were most of what
+# that cost (#2249).
+files_of() {
+    f_empty=
+    f_count=$(count_of "$3") || exit $?
+    [ -d "$2" ] || { echo "phrasing: no directory at $2." >&2; exit 2; }
+    rm -f "$2/$1.md"
+    for f_old in "$2/$1".[0-9]*.md; do
+        f_n=${f_old#"$2/$1".}
+        f_n=${f_n%.md}
+        whole "$f_n" && rm -f "$f_old"
+    done
+    printf '%s\n' "$f_count" > "$2/$1.phrasings"
+    if [ "$f_count" = 0 ]; then
+        if [ -n "$3" ]; then cut_of "$3" ""; fi > "$2/$1.md"
+        [ -s "$2/$1.md" ] || f_empty=$2/$1.md
+        return 0
+    fi
+    f_n=1
+    while [ "$f_n" -le "$f_count" ]; do
+        cut_of "$3" "$f_n" > "$2/$1.$f_n.md"
+        if [ ! -s "$2/$1.$f_n.md" ]; then
+            f_empty=$2/$1.$f_n.md
+            return 0
+        fi
+        f_n=$((f_n + 1))
+    done
+}
+
+# probe_index <root>: one line `<probe> <document>` for each `id:` line of
+# `docs/probes`, in the order one search of the shelf meets them, so the first
+# line of a probe names the document `file` names for it.
+probe_index() {
+    [ -d "$1/docs/probes" ] || return 0
+    grep -rx -e 'id: [^ ]*' "$1/docs/probes" | awk '{
+        at = index($0, ":id: ")
+        if (at > 0) print substr($0, at + 5) " " substr($0, 1, at - 1)
+    }'
+}
+
 [ $# -ge 1 ] || usage
 verb=$1
 shift
@@ -156,30 +207,22 @@ case $verb in
         ;;
     files)
         [ $# = 3 ] || usage
-        # The document is found once, and `count` and each `cut` read it in
-        # this process: a batch writes the task files of every probe, and a
-        # process and a search of `docs/probes` for each phrasing were most
-        # of what that cost (#2249).
-        f_file=$(file "$1" "$2")
-        f_count=$(count_of "$f_file") || exit $?
-        [ -d "$3" ] || { echo "phrasing: no directory at $3." >&2; exit 2; }
-        rm -f "$3/$2.md"
-        for f_old in "$3/$2".[0-9]*.md; do
-            f_n=${f_old#"$3/$2".}
-            f_n=${f_n%.md}
-            whole "$f_n" && rm -f "$f_old"
-        done
-        printf '%s\n' "$f_count" > "$3/$2.phrasings"
-        if [ "$f_count" = 0 ]; then
-            if [ -n "$f_file" ]; then cut_of "$f_file" ""; fi > "$3/$2.md"
-            [ -s "$3/$2.md" ] || echo "$3/$2.md"
-            exit 0
-        fi
-        f_n=1
-        while [ "$f_n" -le "$f_count" ]; do
-            cut_of "$f_file" "$f_n" > "$3/$2.$f_n.md"
-            [ -s "$3/$2.$f_n.md" ] || { echo "$3/$2.$f_n.md"; exit 0; }
-            f_n=$((f_n + 1))
+        files_of "$2" "$3" "$(file "$1" "$2")"
+        [ -z "$f_empty" ] || echo "$f_empty"
+        ;;
+    files-each)
+        [ $# -ge 2 ] || usage
+        e_root=$1
+        e_dir=$2
+        shift 2
+        e_index=$(probe_index "$e_root") || exit $?
+        for e_probe in "$@"; do
+            e_file=$(printf '%s\n' "$e_index" | awk -v id="$e_probe" '$1 == id { sub(/^[^ ]* /, ""); print; exit }')
+            files_of "$e_probe" "$e_dir" "$e_file"
+            if [ -n "$f_empty" ]; then
+                printf '%s %s\n' "$e_probe" "$f_empty"
+                exit 0
+            fi
         done
         ;;
     draw)
