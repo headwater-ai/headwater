@@ -36,6 +36,16 @@ const TARGET: &str = "docs/interfaces/data/a.sql";
 const LF: &[u8] = b"select 1;\nselect 2;\n";
 const CRLF: &[u8] = b"select 1;\r\nselect 2;\r\n";
 
+/// The sections an interface contract requires, each with one sentence, so
+/// that `check --strict` over the scratch root passes and a case can read its
+/// exit status.
+const SECTIONS: &str = "\n## Synopsis\n\nThe file holds two queries.\n\n## Description\n\n\
+                        The file is data.\n\n## Preconditions\n\nThe file exists.\n\n\
+                        ## Options\n\nThe file takes no option.\n\n## Exit status\n\n\
+                        The file has no exit status.\n\n## Environment\n\n\
+                        The file reads no variable.\n\n## Files\n\nThe file is one file.\n\n\
+                        ## See also\n\nThe file names no other page.\n";
+
 /// A scratch root that holds one interface contract with one unstamped
 /// `governs` entry onto `TARGET`, which holds `bytes`.
 fn governed(label: &str, bytes: &'static [u8]) -> Root {
@@ -47,7 +57,7 @@ fn governed(label: &str, bytes: &'static [u8]) -> Root {
                 "---\nid: HW-IFACE-thing\nstatus: current\nstatus_since: 2026-12-06\n\
                  summary: \"A fixture contract that governs one data file.\"\n\
                  last_verified: 2026-12-06\ntitle: \"thing\"\nrelations:\n  governs:\n    \
-                 - {TARGET}\n---\n\n# thing\n\nA fixture contract for #2277.\n"
+                 - {TARGET}\n---\n\n# thing\n\nA fixture contract for #2277.\n{SECTIONS}"
             ),
         )
         .expect("the contract writes");
@@ -102,7 +112,7 @@ fn a_change_of_line_endings_alone_is_not_suspect() {
         let root = governed(label, before);
         stamp(&root);
         std::fs::write(root.at.join(TARGET), after).expect("the target writes");
-        let checked = root.run(&["check"]);
+        let checked = root.run(&["check", "--strict"]);
         assert_eq!(checked.code, Some(0), "{label}: {checked:?}");
         assert_eq!(
             count(&checked.out, "relation.target.suspect"),
@@ -324,9 +334,7 @@ fn git(at: &Path, arguments: &[&str]) {
 
 /// A clone that git checks out with `core.autocrlf=true` reads the stamps,
 /// the lock and every other recorded digest as the LF clone does: `check
-/// --strict` exits as it does there with the same report (#2224 clause 2).
-/// The scratch contract has no sections, so both runs exit 1 on the same
-/// `section.required.missing` errors, and the case holds that they agree.
+/// --strict` passes in both, with the same report (#2224 clause 2).
 #[test]
 fn an_autocrlf_clone_reads_as_the_lf_clone() {
     let root = governed("autocrlf", LF);
@@ -335,6 +343,12 @@ fn an_autocrlf_clone_reads_as_the_lf_clone() {
     git(&root.at, &["add", "-A"]);
     git(&root.at, &["commit", "-q", "-m", "fixture"]);
     let lf = root.run(&["check", "--strict"]);
+    let errors: Vec<&str> = lf
+        .out
+        .lines()
+        .filter(|line| line.ends_with("error"))
+        .collect();
+    assert_eq!(lf.code, Some(0), "{errors:?}");
     assert_eq!(count(&lf.out, "relation.target.suspect"), 0, "{}", lf.out);
 
     let mut name = root.at.file_name().expect("a name").to_os_string();
