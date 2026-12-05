@@ -7,6 +7,8 @@ paths:
   - '.claude/skills/headwater-taxonomy/SKILL.md'
   - '.claude/skills/hw-corpus/SKILL.md'
   - '.claude/agents/headwater-maintainer.md'
+  - 'tools/measure/route-depth-fixtures.sh'
+  - 'tools/measure/route-depth.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

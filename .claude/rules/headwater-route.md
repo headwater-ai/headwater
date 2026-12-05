@@ -2,6 +2,7 @@
 paths:
   - 'engine/crates/cli/src/lib.rs'
   - 'engine/crates/cli/src/main.rs'
+  - 'engine/crates/cli/src/route.rs'
   - 'engine/crates/query/src/lib.rs'
   - 'engine/crates/query/src/route.rs'
   - 'engine/crates/query/src/json.rs'
