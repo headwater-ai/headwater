@@ -489,8 +489,14 @@ root=$(cd "$invoked_from/../.." && pwd -P)
 engine=$root/engine/target/dev-release/headwater
 [ -x "$engine" ] || engine=$root/engine/target/release/headwater
 # `plan_memo` runs `headwater probe plan` once for each set of inputs where
-# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
-. "$root/tools/probe/plan-memo.sh"
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise. A copy of
+# this script that a fixture puts under a root of its own has no memo beside
+# it, and runs each plan as itself.
+if [ -f "$root/tools/probe/plan-memo.sh" ]; then
+    . "$root/tools/probe/plan-memo.sh"
+else
+    plan_memo() { "$@"; }
+fi
 
 if [ "$dry" = 1 ]; then
     HEADWATER_CAMPAIGN_RECORDED=${out:-} exec sh "$root/tools/probe/campaign-dry-run.sh" "$spec" "$repetitions" "$max_sessions"

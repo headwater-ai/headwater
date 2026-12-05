@@ -79,8 +79,14 @@ case $0 in
 esac
 root=$(cd "$invoked_from/../.." && pwd -P)
 # `plan_memo` runs `headwater probe plan` once for each set of inputs where
-# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
-. "$root/tools/probe/plan-memo.sh"
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise. A copy of
+# this script that a fixture puts under a root of its own has no memo beside
+# it, and runs each plan as itself.
+if [ -f "$root/tools/probe/plan-memo.sh" ]; then
+    . "$root/tools/probe/plan-memo.sh"
+else
+    plan_memo() { "$@"; }
+fi
 
 usage="usage: sh tools/probe/ablate.sh <tier> <workspace> [<arm>], --present <workspace>, --diff <tier> <arm> <present-tree>, --scenario <n> <workspace>, --diff --scenario <n> <present-tree> [<base>], or --instrument"
 

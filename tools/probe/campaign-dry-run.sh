@@ -90,8 +90,14 @@ engine=${HW_CAMPAIGN_ENGINE:-$engine}
 # lists nothing. Every plan reads this checkout's engine.
 server=${HW_PROBE_ENGINE:-$engine}
 # `plan_memo` runs `headwater probe plan` once for each set of inputs where
-# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
-. "$root/tools/probe/plan-memo.sh"
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise. A copy of
+# this script that a fixture puts under a root of its own has no memo beside
+# it, and runs each plan as itself.
+if [ -f "$root/tools/probe/plan-memo.sh" ]; then
+    . "$root/tools/probe/plan-memo.sh"
+else
+    plan_memo() { "$@"; }
+fi
 # `HW_PROBE_YML` names another declaration for the power, the kept leaks,
 # the arms' deltas and the leak strings, as it does for `ablate.sh` and
 # `seal.sh`, for the fixtures alone. The plans read this checkout's.

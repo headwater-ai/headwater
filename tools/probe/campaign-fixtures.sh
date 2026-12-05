@@ -1588,13 +1588,13 @@ if [ -x "$engine" ]; then
     same "and the cache still holds one set of trees" "1" "$(kept_keys)"
 
     # The key of a plan (`tools/probe/plan-memo.sh`), over a root of its own:
-    # a git repository of this checkout's `.headwater/` and `docs/`, so a case
+    # a git repository of the archive of this checkout's `HEAD`, so a case
     # can change its declaration. An engine that counts its runs and runs the
     # real one stands in for the engine, and each output is held to what the
     # real engine prints over the same root.
     memo_root=$scratch/memo-root
     mkdir -p "$memo_root"
-    git -C "$root" archive HEAD .headwater docs | tar -x -C "$memo_root"
+    git -C "$root" archive HEAD | tar -x -C "$memo_root"
     git -C "$memo_root" init -q
     git -C "$memo_root" add -A
     git -C "$memo_root" -c user.name=fixture -c user.email=fixture@example.invalid commit -q -m fixture

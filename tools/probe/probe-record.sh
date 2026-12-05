@@ -254,8 +254,14 @@ root=$(cd "$invoked_from/../.." && pwd)
 . "$root/tools/repo/resolve-engine.sh"
 engine=$(hw_resolve_engine_bin "$root") || engine=
 # `plan_memo` runs `headwater probe plan` once for each set of inputs where
-# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise.
-. "$root/tools/probe/plan-memo.sh"
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise. A copy of
+# this script that a fixture puts under a root of its own has no memo beside
+# it, and runs each plan as itself.
+if [ -f "$root/tools/probe/plan-memo.sh" ]; then
+    . "$root/tools/probe/plan-memo.sh"
+else
+    plan_memo() { "$@"; }
+fi
 # The corpus a spelling of an answer is resolved against (#1881): the checkout
 # the plan is taken over, unless `--corpus` names another.
 answer_corpus=${answer_corpus:-$root}
