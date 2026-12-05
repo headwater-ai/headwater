@@ -73,6 +73,10 @@ if [ -f "$root/tools/probe/plan-memo.sh" ]; then
     . "$root/tools/probe/plan-memo.sh"
 else
     plan_memo() { "$@"; }
+    plan_memo_at() {
+        shift
+        "$@"
+    }
 fi
 
 # The answer keys and the folds are the engine's parse of the declaration
@@ -347,6 +351,18 @@ fi
 # one word, or another tracked file outside the instrument has the same name.
 if [ "${1:-}" = --named ]; then
     [ -n "${2:-}" ] || { echo "usage: sh tools/probe/seal.sh --named <probe-id>" >&2; exit 2; }
+    # The answer reads this checkout and its engine alone, so where the
+    # fixtures set `HW_PROBE_PLAN_MEMO` it is kept for each probe, each state
+    # of the checkout and each engine (`tools/probe/plan-memo.sh`). The run it
+    # keeps has the memo unset. `HW_PROBE_YML` names a declaration outside the
+    # checkout, so the answer is never kept while it is set.
+    if [ -n "${HW_PROBE_PLAN_MEMO:-}" ] && [ -z "${HW_PROBE_YML:-}" ]; then
+        named_engines=$(stat -L -c '%n %s %d %i %y %z' "$root/engine/target/dev-release/headwater" \
+            "$root/engine/target/release/headwater" 2> /dev/null) || :
+        plan_memo_at "$root" env HW_PROBE_PLAN_MEMO= HW_SEAL_NAMED_ENGINES="$named_engines" \
+            sh "$root/tools/probe/seal.sh" --named "$2"
+        exit
+    fi
     named_probe=$2
     named_instrument=$(sh "$root/tools/probe/ablate.sh" --instrument) || {
         echo "seal: the instrument of the probe declaration could not be read." >&2

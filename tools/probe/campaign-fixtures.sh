@@ -1669,6 +1669,46 @@ if [ -x "$engine" ]; then
     # never sees the call.
     same "every script plans this checkout through the memo" "" \
         "$(grep -n -e 'probe plan --root "\$root"' "$root"/tools/probe/*.sh | grep -v -e '-fixtures\.sh:' -e 'plan_memo ' | grep -v -e ':[0-9]*:[[:space:]]*#')"
+    # `seal.sh --named` through `plan_memo_at`: the names a probe's documents
+    # go by read the checkout's `docs/` and its index, so a document that
+    # comes to name the probe and a file the index drops each run it again.
+    # The scripts are this checkout's, so the cases read the seal under test.
+    cp "$root/tools/probe/seal.sh" "$root/tools/probe/ablate.sh" "$root/tools/probe/plan-memo.sh" "$memo_root/tools/probe/"
+    git -C "$memo_root" -c user.name=fixture -c user.email=fixture@example.invalid commit -q -am scripts
+    mkdir -p "$memo_root/engine/target/dev-release"
+    cp "$engine" "$memo_root/engine/target/dev-release/headwater"
+    named_cache=$scratch/named-cache
+    mkdir -p "$named_cache"
+    named_runs() { if [ -f "$named_cache/calls" ]; then wc -l < "$named_cache/calls" | tr -d ' '; else echo 0; fi; }
+    named() { (cd "$scratch" && HW_PROBE_PLAN_MEMO=$1 sh "$memo_root/tools/probe/seal.sh" --named "$status_probe"); }
+    named "" > "$scratch/named-plain.out" 2>&1
+    named_doc=$(sed -n 's/^HW-OBL-[0-9]* //p' "$scratch/named-plain.out" | head -1)
+    named "$named_cache" > "$scratch/named-memo.out" 2>&1
+    same "seal.sh --named through the memo prints what it prints without it" "" \
+        "$(diff "$scratch/named-plain.out" "$scratch/named-memo.out")"
+    present "and that is the names of the probe's documents" "HW-OBL-" "$scratch/named-memo.out"
+    named "$named_cache" > "$scratch/named-memo.out" 2>&1
+    same "the same names again run the seal 0 more times" "1 same" \
+        "$(named_runs) $(cmp -s "$scratch/named-plain.out" "$scratch/named-memo.out" && echo same)"
+    printf -- '---\nid: HW-OBL-9998\n---\n\nThis names %s.\n' "$status_probe" > "$memo_root/docs/obligations/9998-memo-names-the-probe.md"
+    named "" > "$scratch/named-plain.out" 2>&1
+    named "$named_cache" > "$scratch/named-memo.out" 2>&1
+    same "an untracked document that names the probe runs the seal again, and prints it" "2 HW-OBL-9998 docs/obligations/9998-memo-names-the-probe.md" \
+        "$(named_runs) $(grep -F 'HW-OBL-9998' "$scratch/named-memo.out")"
+    same "and prints what the seal prints without the memo" "" "$(diff "$scratch/named-plain.out" "$scratch/named-memo.out")"
+    rm -f "$memo_root/docs/obligations/9998-memo-names-the-probe.md"
+    git -C "$memo_root" rm -q --cached "$named_doc"
+    named "$named_cache" > /dev/null 2>&1
+    same "a document the index no longer tracks, still on disk, runs the seal again" "3" "$(named_runs)"
+    touch "$memo_root/engine/target/dev-release/headwater"
+    named "$named_cache" > /dev/null 2>&1
+    same "a changed engine runs the seal again" "4" "$(named_runs)"
+    (
+        HW_PROBE_YML=$memo_root/.headwater/probe.yml
+        export HW_PROBE_YML
+        named "$named_cache" > /dev/null 2>&1
+    )
+    same "and a declaration outside the checkout is never kept" "4" "$(named_runs)"
 else
     printf 'note no engine, so the cases of the kept trees did not run.\n'
 fi

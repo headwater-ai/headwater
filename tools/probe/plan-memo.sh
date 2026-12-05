@@ -6,6 +6,13 @@
 # It is not run on its own.
 #
 #     plan_memo <engine> probe plan --root <dir> <argument>...
+#     plan_memo_at <dir> <command> <argument>...
+#
+# `plan_memo_at` keeps a command that reads the work tree at <dir> and names
+# no `--root`, which is `seal.sh --named` (below). Everything said here of
+# `plan_memo` holds for it, with <dir> as the root and <command> as the
+# engine, and its key also reads the index of <dir>, because that command
+# asks `git ls-files` which files are tracked.
 #
 # Without `HW_PROBE_PLAN_MEMO`, `plan_memo` runs its arguments as a command
 # and does nothing else. That is what every batch and every dry run a person
@@ -43,6 +50,20 @@
 # which a caller that joins the two read them is not known. Each run of the
 # engine appends one line to `$HW_PROBE_PLAN_MEMO/calls`, which the fixtures
 # count.
+#
+# `probe-record.sh` asks `seal.sh --named` for the names of each probe on
+# every recording, 310 times in its fixtures at about 0.1 s each, and the
+# answer reads this checkout's `docs/`, `.headwater/probe.yml`, `seal.sh`,
+# `ablate.sh` and index alone.
+
+plan_memo_at() {
+    pm_at=$1
+    shift
+    plan_memo "$@"
+    pm_status=$?
+    pm_at=
+    return "$pm_status"
+}
 
 plan_memo() {
     if [ -z "${HW_PROBE_PLAN_MEMO:-}" ]; then
@@ -84,12 +105,14 @@ plan_memo() {
 
 # The key of one call, or a failure when the call has none.
 plan_memo_key() {
-    pm_root=
+    pm_root=${pm_at:-}
     pm_previous=
-    for pm_argument in "$@"; do
-        [ "$pm_previous" = --root ] && pm_root=$pm_argument
-        pm_previous=$pm_argument
-    done
+    if [ -z "$pm_root" ]; then
+        for pm_argument in "$@"; do
+            [ "$pm_previous" = --root ] && pm_root=$pm_argument
+            pm_previous=$pm_argument
+        done
+    fi
     [ -n "$pm_root" ] || return 1
     pm_root=$(cd "$pm_root" 2> /dev/null && pwd -P) || return 1
     pm_tree=$(plan_memo_tree "$pm_root") || return 1
@@ -116,7 +139,8 @@ plan_memo_key() {
 
 # The tree `git write-tree` names for the whole work tree that holds <dir>,
 # untracked files included, through a copy of its index, so neither the index
-# nor the object store of the checkout is written.
+# nor the object store of the checkout is written. For `plan_memo_at` it
+# prints the tree of the index first, on a line of its own.
 plan_memo_tree() {
     pm_paths=$(git -C "$1" rev-parse --path-format=absolute --git-path index --git-path objects 2> /dev/null) || return 1
     pm_index=${pm_paths%%
@@ -132,6 +156,15 @@ plan_memo_tree() {
         return 1
     fi
     pm_written=
+    pm_index_tree=
+    if [ -n "${pm_at:-}" ]; then
+        pm_index_tree=$(GIT_INDEX_FILE=$pm_copy GIT_OBJECT_DIRECTORY=$HW_PROBE_PLAN_MEMO/.objects \
+            GIT_ALTERNATE_OBJECT_DIRECTORIES=$pm_objects git -C "$1" write-tree 2> /dev/null) || pm_index_tree=
+        if [ -z "$pm_index_tree" ]; then
+            rm -f "$pm_copy"
+            return 1
+        fi
+    fi
     if GIT_INDEX_FILE=$pm_copy GIT_OBJECT_DIRECTORY=$HW_PROBE_PLAN_MEMO/.objects GIT_ALTERNATE_OBJECT_DIRECTORIES=$pm_objects \
         git -C "$1" add -A > /dev/null 2>&1; then
         pm_written=$(GIT_INDEX_FILE=$pm_copy GIT_OBJECT_DIRECTORY=$HW_PROBE_PLAN_MEMO/.objects \
@@ -139,5 +172,5 @@ plan_memo_tree() {
     fi
     rm -f "$pm_copy"
     [ -n "$pm_written" ] || return 1
-    printf '%s\n' "$pm_written"
+    printf '%s\n' ${pm_index_tree:+"$pm_index_tree"} "$pm_written"
 }
