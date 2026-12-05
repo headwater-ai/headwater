@@ -3,7 +3,14 @@
 # definition states, the first failure stops the rest and is named, a
 # conflict with `origin/main` is aborted and named, what the regenerate
 # moved is listed, the n8n fixture suite alone runs blessed and what it wrote
-# is listed, and the main checkout and `main` are refused. It also
+# is listed, and the main checkout and `main` are refused. It holds the
+# partial run (#2248): `--only` and `--failed` rerun only what they name, a
+# partial run never prints `PRE-PR: ok` and still ends on `LOGS:`, a full
+# green run clears the record `--failed` reads, and a name that is neither a
+# step nor a suite is refused. It holds the concurrent batch: two suites
+# that fail at once are both named, a job bound of one runs them one after
+# the other, the n8n suite never overlaps the batch, and a killed pre-pr.sh
+# leaves no suite running. It also
 # holds the default fixture list to the suites CI runs: a tree with a crate
 # that has no row in `engine/README.md` fails pre-pr, and every fixture
 # script a workflow runs is in the default list or named in pre-pr.sh as
@@ -18,8 +25,8 @@
 # builder's worktree live under a temporary directory. `HW_CARGO` names a
 # stub wrapper that logs what it was asked and fails on request,
 # `HEADWATER_ENGINE` a stub engine that logs, moves a file on `generate`
-# and fails on request, and `HW_PRE_PR_FIXTURES` two fixture scripts in the
-# tree, one of which fails on request.
+# and fails on request, and `HW_PRE_PR_FIXTURES` fixture scripts in the
+# tree that fail on request, mark their start and end in the log, or sleep.
 
 set -u
 
@@ -62,10 +69,21 @@ git -C "$scratch" clone -q "$scratch/origin.git" main 2>/dev/null
 main="$scratch/main"
 git -C "$main" config user.name t
 git -C "$main" config user.email t@t
-mkdir -p "$main/docs" "$main/t"
+mkdir -p "$main/docs" "$main/t" "$main/.t"
 printf 'stale\n' > "$main/docs/derived.md"
 printf 'exit 0\n' > "$main/t/ok.sh"
 printf '[ "${FAIL_AT:-}" = fixture ] && exit 1; exit 0\n' > "$main/t/bad.sh"
+# Two suites that mark their start and end in the log a second apart, and
+# fail on request: run at once, both starts come before either end.
+for m in m1 m2; do
+    printf 'printf '"'"'start %s\\n'"'"' >> "$LOG"; sleep 1; printf '"'"'end %s\\n'"'"' >> "$LOG"\n[ "${FAIL_AT:-}" = fixture ] && exit 1; exit 0\n' "$m" "$m" > "$main/t/$m.sh"
+done
+# A suite that records its pid and then sleeps, so a case can kill pre-pr.sh
+# under it and see whether the suite outlives it.
+printf 'printf '"'"'%%s\\n'"'"' $$ > "$LOG.long"; exec sleep 30\n' > "$main/.t/long.sh"
+# A suite under a directory whose name opens with a dot, as `.claude/` is in
+# the default list, which fails on request.
+printf '[ "${FAIL_AT:-}" = fixture ] && exit 1; exit 0\n' > "$main/.t/dot.sh"
 printf 'one\n' > "$main/shared.txt"
 git -C "$main" add -A
 git -C "$main" -c user.name=t -c user.email=t@t commit -q -m first
@@ -124,6 +142,139 @@ git -C "$wt" checkout -q -- docs/derived.md
 out=$(FAIL_AT=fixture run 7 2>&1); status=$?
 same 'a failed fixture suite is exit 1, and every suite still ran' "1 2" "$status $(ls "$scratch/jobtmp/issue-7/pre-pr/" | grep -c '^t-')"
 same '  and the FIXTURES line names the one that failed' 'FIXTURES: failed: t/bad.sh' "$(printf '%s\n' "$out" | grep '^FIXTURES:')"
+git -C "$wt" checkout -q -- docs/derived.md
+
+printf '\n# a partial run reruns what it names, and never prints PRE-PR: ok\n'
+# A builder repairing one failure reruns that step or suite alone (#2248).
+# The PRE-PR: ok a pull request cites must come from a full run, so a
+# partial run whose every selected step passes still prints another first
+# line, and still ends on the LOGS: line that the builder's wait reads.
+pre=$(git -C "$wt" rev-parse HEAD)
+out=$(run 7 --only fmt,suite 2>&1); status=$?
+same 'a partial run whose steps all pass is exit 0' 0 "$status"
+same '  and its first line is not PRE-PR: ok: it says partial and names the selection' 'PRE-PR: partial ok (fmt suite)' "$(printf '%s\n' "$out" | head -n 1)"
+same '  and its last line is LOGS:' "LOGS: $scratch/jobtmp/issue-7/pre-pr" "$(printf '%s\n' "$out" | tail -n 1)"
+same '  and only the named steps ran, in the stated order, with no build and no merge' 'cargo fmt|cargo test' "$(paste -sd'|' "$LOG")"
+same '  and HEAD did not move' "$pre" "$(git -C "$wt" rev-parse HEAD)"
+same '  and the steps it did not name say so' 'MERGED: not selected|BUILT: not selected|CHECK: not selected|FIXTURES: not selected' "$(printf '%s\n' "$out" | grep -E '^(MERGED|BUILT|CHECK|FIXTURES):' | paste -sd'|')"
+out=$(FAIL_AT=cargo-test run 7 --only suite 2>&1); status=$?
+same 'a partial run that fails is exit 1' 1 "$status"
+same '  and its first line names the step and the selection' 'PRE-PR: partial, failed at suite (suite)' "$(printf '%s\n' "$out" | head -n 1)"
+same '  and its last line is LOGS:' "LOGS: $scratch/jobtmp/issue-7/pre-pr" "$(printf '%s\n' "$out" | tail -n 1)"
+rm -f "$scratch/jobtmp/issue-7/pre-pr/"t-*.log
+out=$(run 7 --only t/ok.sh 2>&1); status=$?
+same 'a partial run of one suite is exit 0, and is partial' '0 PRE-PR: partial ok (t/ok.sh)' "$status $(printf '%s\n' "$out" | head -n 1)"
+same '  and it rebuilt the engine first, because a suite runs it' 'cargo build' "$(paste -sd'|' "$LOG")"
+same '  and only that suite ran' 't-ok.sh.log' "$(ls "$scratch/jobtmp/issue-7/pre-pr/" | grep '^t-' | paste -sd'|')"
+git -C "$wt" checkout -q -- docs/derived.md
+out=$(run 7 --only generate 2>&1); status=$?
+same 'a partial generate rebuilds the engine before it regenerates' 'cargo build|engine generate --root '"$wt" "$(paste -sd'|' "$LOG")"
+git -C "$wt" checkout -q -- docs/derived.md
+
+printf '\n# --failed reruns what the previous run recorded as failed\n'
+out=$(FAIL_AT=fixture run 7 2>&1)
+git -C "$wt" checkout -q -- docs/derived.md
+rm -f "$scratch/jobtmp/issue-7/pre-pr/"t-*.log
+out=$(run 7 --failed 2>&1); status=$?
+same 'after a full run failed one suite, --failed reruns that suite alone' '0 PRE-PR: partial ok (t/bad.sh)' "$status $(printf '%s\n' "$out" | head -n 1)"
+same '  and no other suite ran' 't-bad.sh.log' "$(ls "$scratch/jobtmp/issue-7/pre-pr/" | grep '^t-' | paste -sd'|')"
+(cd "$wt" && sh "$tool" 7 --failed) > "$scratch/out" 2> "$scratch/err"; status=$?
+same '  and once it passed the record is empty, so a second --failed is refused' 2 "$status"
+same '  with a pre-pr: line' 1 "$(grep -c '^pre-pr: ' "$scratch/err")"
+out=$(FAIL_AT=cargo-test run 7 2>&1)
+git -C "$wt" checkout -q -- docs/derived.md
+out=$(run 7 --failed 2>&1); status=$?
+same 'after a full run failed the suite step, --failed reruns that step alone' '0 PRE-PR: partial ok (suite)|cargo test' "$status $(printf '%s\n' "$out" | head -n 1)|$(paste -sd'|' "$LOG")"
+out=$(FAIL_AT=fixture run 7 --only t/ok.sh,t/bad.sh 2>&1)
+out=$(run 7 --only t/ok.sh 2>&1)
+out=$(run 7 --failed 2>&1); status=$?
+same 'a partial run that passes one suite keeps the other recorded failure' 'PRE-PR: partial ok (t/bad.sh)' "$(printf '%s\n' "$out" | head -n 1)"
+out=$(FAIL_AT=fixture run 7 --only t/bad.sh 2>&1)
+git -C "$wt" checkout -q -- docs/derived.md
+out=$(run 7 2>&1); status=$?
+git -C "$wt" checkout -q -- docs/derived.md
+(cd "$wt" && sh "$tool" 7 --failed) > /dev/null 2>&1; status=$?
+same 'a full green run clears the record, so --failed after it is refused' 2 "$status"
+
+printf '\n# a selection that names nothing pre-pr.sh runs is refused\n'
+: > "$LOG"
+(cd "$wt" && sh "$tool" 7 --only nonesuch) > "$scratch/out" 2> "$scratch/err"; status=$?
+same 'an unknown step or suite is exit 2' 2 "$status"
+same '  and the refusal opens pre-pr: and names it' 1 "$(grep -c '^pre-pr: .*nonesuch' "$scratch/err")"
+same '  and nothing ran' 0 "$(grep -c . "$LOG")"
+(cd "$wt" && sh "$tool" 7 --only) > /dev/null 2>&1; status=$?
+same '--only with no names is a usage error' 2 "$status"
+(cd "$wt" && sh "$tool" 7 --every) > "$scratch/out" 2> "$scratch/err"; status=$?
+same 'an unknown option is exit 2 with a pre-pr: line' '2 1' "$status $(grep -c '^pre-pr: ' "$scratch/err")"
+(cd "$wt" && HW_PRE_PR_JOBS=0 sh "$tool" 7) > "$scratch/out" 2> "$scratch/err"; status=$?
+same 'a job bound that is not a positive number is exit 2 with a pre-pr: line' '2 1' "$status $(grep -c '^pre-pr: ' "$scratch/err")"
+
+printf '\n# the fixture suites run at once, and every failure is named\n'
+out=$(FAIL_AT=fixture HW_PRE_PR_FIXTURES='t/ok.sh t/m1.sh t/m2.sh' run 7 2>&1); status=$?
+same 'two suites that fail at once are exit 1' 1 "$status"
+same '  and both are named, in the order of the list' 'FIXTURES: failed: t/m1.sh t/m2.sh' "$(printf '%s\n' "$out" | grep '^FIXTURES:')"
+same '  and they ran at once: both started before either ended' 'start|start|end|end' "$(grep -E '^(start|end) ' "$LOG" | cut -d' ' -f1 | paste -sd'|')"
+same '  and each log is there under its name' 2 "$(ls "$scratch/jobtmp/issue-7/pre-pr/" | grep -cE '^t-m[12]\.sh\.log$')"
+git -C "$wt" checkout -q -- docs/derived.md
+out=$(HW_PRE_PR_JOBS=1 HW_PRE_PR_FIXTURES='t/m1.sh t/m2.sh' run 7 2>&1); status=$?
+same 'with a bound of one job they run one after the other' '0 start m1|end m1|start m2|end m2' "$status $(grep -E '^(start|end) ' "$LOG" | paste -sd'|')"
+git -C "$wt" checkout -q -- docs/derived.md
+# The default list opens with three suites under `.claude/`, so a state file
+# named for one of them opens with a dot. The first full run of #2248 waited
+# on those three forever, because `ls` did not count them as finished. Under
+# `timeout`, a run that never ends fails here rather than hanging the suite.
+out=$(cd "$wt" && FAIL_AT=fixture HW_PRE_PR_JOBS=1 HW_PRE_PR_FIXTURES='.t/dot.sh t/ok.sh t/bad.sh' timeout 60 sh "$tool" 7 2>&1); status=$?
+same 'a suite under a dot directory counts as finished, and its failure is named' '1 FIXTURES: failed: .t/dot.sh t/bad.sh' "$status $(printf '%s\n' "$out" | grep '^FIXTURES:')"
+git -C "$wt" checkout -q -- docs/derived.md
+# The n8n suite writes the tree, and another suite copies what it writes, so
+# it never overlaps the batch. A stub at its path marks its start and end.
+mkdir -p "$wt/tools/taxonomy"
+printf 'printf '"'"'start n8n\\n'"'"' >> "$LOG"; sleep 1; printf '"'"'end n8n\\n'"'"' >> "$LOG"\n' > "$wt/tools/taxonomy/n8n-fixtures.sh"
+out=$(HW_PRE_PR_FIXTURES='t/m1.sh tools/taxonomy/n8n-fixtures.sh t/m2.sh' run 7 2>&1); status=$?
+same 'the suite that writes the tree runs alone, after the batch' '0 start|start|end|end|start n8n|end n8n' \
+    "$status $(grep -E '^(start|end) ' "$LOG" | sed 's/ m[12]$//' | paste -sd'|')"
+rm -rf "$wt/tools"
+git -C "$wt" checkout -q -- docs/derived.md
+# A pre-pr.sh killed in the batch takes its suites with it.
+: > "$LOG.long"
+(cd "$wt" && HW_PRE_PR_FIXTURES='.t/long.sh' exec sh "$tool" 7) > "$scratch/out" 2>&1 &
+prepr=$!
+n=0
+while [ ! -s "$LOG.long" ] && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
+long=$(cat "$LOG.long")
+kill -TERM "$prepr" 2>/dev/null
+wait "$prepr" 2>/dev/null
+sleep 1
+if [ -z "$long" ]; then
+    fail 'a pre-pr.sh killed while a suite runs takes the suite with it' 'the suite never started'
+elif kill -0 "$long" 2>/dev/null; then
+    kill "$long"
+    fail 'a pre-pr.sh killed while a suite runs takes the suite with it' "pid $long still ran a second after"
+else
+    pass 'a pre-pr.sh killed while a suite runs takes the suite with it'
+fi
+git -C "$wt" checkout -q -- docs/derived.md
+# A suite that starts a child of its own and waits on it: the stop reaches
+# the child too, not only the suite's shell.
+printf 'sleep 30 &\nprintf '"'"'%%s\\n'"'"' $! > "$LOG.kid"\nwait\n' > "$wt/t/kid.sh"
+: > "$LOG.kid"
+(cd "$wt" && HW_PRE_PR_FIXTURES='t/kid.sh' exec sh "$tool" 7) > "$scratch/out" 2>&1 &
+prepr=$!
+n=0
+while [ ! -s "$LOG.kid" ] && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
+kid=$(cat "$LOG.kid")
+kill -TERM "$prepr" 2>/dev/null
+wait "$prepr" 2>/dev/null
+sleep 1
+if [ -z "$kid" ]; then
+    fail '  and the child a suite started goes with it' 'the suite never started its child'
+elif kill -0 "$kid" 2>/dev/null; then
+    kill "$kid"
+    fail '  and the child a suite started goes with it' "pid $kid still ran a second after"
+else
+    pass '  and the child a suite started goes with it'
+fi
+rm -f "$wt/t/kid.sh"
 git -C "$wt" checkout -q -- docs/derived.md
 
 printf '\n# a conflict with origin/main is aborted and named\n'
@@ -213,7 +364,7 @@ printf 'printf '"'"'other %%s\\n'"'"' "${HEADWATER_BLESS-unset}" >> "$LOG"\n' > 
 : > "$LOG"
 out=$(cd "$wt" && HW_PRE_PR_FIXTURES='tools/taxonomy/n8n-fixtures.sh t/seen.sh' sh "$tool" 7 2>&1); status=$?
 same 'exit 0' 0 "$status"
-same '  and the n8n suite ran blessed, and the other suite did not' 'n8n 1|other unset' "$(grep -E '^(n8n|other) ' "$LOG" | paste -sd'|')"
+same '  and the n8n suite ran blessed, after the batch, and the other suite did not' 'other unset|n8n 1' "$(grep -E '^(n8n|other) ' "$LOG" | paste -sd'|')"
 same '  and the page the bless wrote is listed' 'MOVED: docs/n8n.md' "$(printf '%s\n' "$out" | grep '^MOVED: docs/n8n.md$')"
 rm -rf "$wt/tools" "$wt/t/seen.sh" "$wt/docs/n8n.md"
 git -C "$wt" checkout -q -- docs/derived.md
