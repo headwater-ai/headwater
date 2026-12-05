@@ -303,6 +303,8 @@ A sweep has three parts and the engine performs two of them. `headwater sweep pl
 
 Two properties of a returned finding are confirmable, and the claim itself is not. The engine confirms the **citation**. Every quoted passage is in the document that the finding attributes it to, and every path is a classified document of this corpus. The engine confirms the **novelty**. The graph does not already carry the edge that the finding proposes. That is constraint 4 above, applied by the machine rather than by the agent it asks. A finding that fails either test is refused, and the report names the test that it failed.
 
+A reading of a document against its code is confirmed in the same way. The engine confirms that the document and the target are the two ends of a declared edge. It confirms that both revisions are the revisions of the tree now. It also confirms that the sentence is in the document, and that the excerpt, where there is one, is in the target. The verdict itself is not confirmable. The [`headwater sweep` contract](../interfaces/headwater-sweep.md) states each test.
+
 What no engine confirms is whether the two passages contradict each other. That reading stays the model's, and the report says so on the line that carries it.
 
 Nor does any engine confirm that the agent opened the slice. The extent that a plan and a report both state is the slice a caller named, and never the set of documents that somebody read. So a report over 12 of 169 documents is an upper bound on what was read. That is one more reason why the absence of a finding carries nothing.

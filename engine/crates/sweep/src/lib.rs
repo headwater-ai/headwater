@@ -14,7 +14,8 @@
 //! an agent is to read, and [`governs`] states which pairs of a document and
 //! the code it governs an agent is to read against each other. The agent reads it, reads the documents, and writes a
 //! return file. [`intake`] reads that file back and reports what it could
-//! confirm about it.
+//! confirm about it: the findings of a coherence sweep, and the readings of a
+//! document against the code it governs.
 //!
 //! The middle part is the only one that needs a model, and it is not in this
 //! binary. No code here opens a socket, and no crate the checking loop reaches
@@ -74,7 +75,7 @@ pub mod intake;
 pub mod json;
 pub mod plan;
 
-pub use intake::{Refusal, Rejected, Report, Tree, Verified};
+pub use intake::{Reading, Readings, Refusal, Rejected, Report, Tree, Verdict, Verified};
 pub use plan::Plan;
 
 headwater_check::enumerated! {

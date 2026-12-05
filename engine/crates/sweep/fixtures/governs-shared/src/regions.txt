@@ -1,0 +1,7 @@
+a line outside every region
+# headwater:region one
+the first region holds this line
+# headwater:endregion one
+# headwater:region two
+the second region holds this line
+# headwater:endregion two

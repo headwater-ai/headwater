@@ -76,7 +76,11 @@ A check holds that a document points at the right file. It cannot hold that the 
 
 The briefing lists pairs. A pair is a `governs` edge from a classified document to a file or a pattern of files, so a source file is still never a member: it reaches you only as the target of an edge the graph declares. The suspect pairs come first, because their recorded `verified_revision` is not the revision of the file now. A sample of the rest follows, up to `--sample` pairs in total, 20 by default. The order of the sample is a digest of the seed, so one seed over one tree lists the same pairs. The briefing prints the seed, and you pass it back with `--seed` to repeat a reading.
 
-Read at the depth the briefing names, `every_claim`: every sentence of the document that states what the governed file does. Then write one reading for each pair, in the `readings:` shape the briefing prints. Copy the two revisions as they are listed, give one of `agrees`, `disagrees` and `cannot_tell`, and copy the sentence from the document. `headwater sweep report` does not read a `readings:` file yet, so keep the file and hand the disagreements to a person.
+Read at the depth the briefing names, `every_claim`: every sentence of the document that states what the governed file does. Then write one reading for each pair, in the `readings:` shape the briefing prints. Copy the two revisions as they are listed, give one of `agrees`, `disagrees` and `cannot_tell`, and copy the sentence from the document. Copy a short excerpt of the file into `code` where it shows your verdict.
+
+    headwater sweep report <path>
+
+The report confirms each reading or refuses it with the reason. It refuses a pair the graph does not declare, a revision that is not the revision of the tree now, a sentence or an excerpt it cannot find, and a verdict outside the three. A revision that moved means that the document or the file changed after the briefing, so plan again and read again. The report counts the confirmed readings by verdict. It writes nothing, and it never stamps a `verified_revision`. Hand each confirmed `disagrees` to a person.
 
 ## The best outcome is an edge, and you do not write it
 
