@@ -44,6 +44,19 @@ failed=0
 
 HW_CAMPAIGN_TREE_CACHE=$scratch/trees
 export HW_CAMPAIGN_TREE_CACHE
+# The plans its dry runs ask the engine for are kept the same way, by the key
+# `tools/probe/plan-memo.sh` states (#2249).
+mkdir -p "$scratch/plan-memo" || exit 1
+HW_PROBE_PLAN_MEMO=$scratch/plan-memo
+export HW_PROBE_PLAN_MEMO
+# The number of times the engine has planned through the memo so far.
+plan_runs() {
+    if [ -f "$HW_PROBE_PLAN_MEMO/calls" ]; then
+        wc -l < "$HW_PROBE_PLAN_MEMO/calls" | tr -d ' '
+    else
+        echo 0
+    fi
+}
 printf 'answer the question\n' > "$scratch/task.md"
 
 # ---------------------------------------------------------------------------
@@ -1322,9 +1335,11 @@ if [ -x "$engine" ]; then
     printf '#!/bin/sh\n: > "%s/claude-called"\nexit 7\n' "$scratch" > "$scratch/dry-bin/claude"
     chmod +x "$scratch/dry-bin/claude"
     rm -f "$scratch/claude-called"
+    plans_before=$(plan_runs)
     PATH="$scratch/dry-bin:$PATH" sh "$root/tools/probe/campaign.sh" --dry-run \
         --spec "$root/tools/probe/layer-campaign.spec" --max-sessions 500 > "$scratch/dry.out" 2> "$scratch/dry.err"
     same "the dry run of the layer campaign exits 0" "0" "$?"
+    dry_plans=$(($(plan_runs) - plans_before))
     if [ -e "$scratch/claude-called" ]; then
         fail "and it calls no model" "the harness on the path was called"
     else
@@ -1524,9 +1539,17 @@ fi
 # ---------------------------------------------------------------------------
 if [ -x "$engine" ]; then
     layer_spec=$root/tools/probe/layer-campaign.spec
+    plans_before=$(plan_runs)
     PATH="$scratch/dry-bin:$PATH" sh "$root/tools/probe/campaign.sh" --dry-run \
         --spec "$layer_spec" --max-sessions 500 > "$scratch/dry-kept.out" 2> /dev/null
     same "a dry run over kept trees exits 0" "0" "$?"
+    # The plans (`tools/probe/plan-memo.sh`, #2249): the first dry run of the
+    # layer spec asked the engine, and the second, with the same inputs, asks
+    # it nothing and prints the same lines.
+    same "the first dry run of the layer spec planned through the engine" "yes" \
+        "$([ "${dry_plans:-0}" -gt 0 ] && echo yes || echo "no: ${dry_plans:-0} plans")"
+    same "and a second dry run with the same inputs plans through it 0 times" "0" \
+        "$(($(plan_runs) - plans_before))"
     same "and prints what the run that built them printed" "" \
         "$(diff "$scratch/dry.out" "$scratch/dry-kept.out" | head -5)"
     env -u HW_CAMPAIGN_TREE_CACHE PATH="$scratch/dry-bin:$PATH" sh "$root/tools/probe/campaign.sh" --dry-run \
@@ -1563,6 +1586,75 @@ if [ -x "$engine" ]; then
     same "a declaration that differs outside its leak strings builds the trees again" "no" \
         "$([ -e "$kept_key/present/.fixture-marker" ] && echo yes || echo no)"
     same "and the cache still holds one set of trees" "1" "$(kept_keys)"
+
+    # The key of a plan (`tools/probe/plan-memo.sh`), over a root of its own:
+    # a git repository of this checkout's `.headwater/` and `docs/`, so a case
+    # can change its declaration. An engine that counts its runs and runs the
+    # real one stands in for the engine, and each output is held to what the
+    # real engine prints over the same root.
+    memo_root=$scratch/memo-root
+    mkdir -p "$memo_root"
+    git -C "$root" archive HEAD .headwater docs | tar -x -C "$memo_root"
+    git -C "$memo_root" init -q
+    git -C "$memo_root" add -A
+    git -C "$memo_root" -c user.name=fixture -c user.email=fixture@example.invalid commit -q -m fixture
+    printf '#!/bin/sh\nprintf x >> "%s/memo-engine-runs"\nexec "%s" "$@"\n' "$scratch" "$engine" > "$scratch/memo-engine"
+    chmod +x "$scratch/memo-engine"
+    memo_engine_runs() { if [ -f "$scratch/memo-engine-runs" ]; then wc -c < "$scratch/memo-engine-runs" | tr -d ' '; else echo 0; fi; }
+    # memo_plan <memo directory, or empty for none> <argument>...
+    memo_plan() {
+        (
+            memo_dir=$1
+            shift
+            if [ -n "$memo_dir" ]; then
+                mkdir -p "$memo_dir"
+                HW_PROBE_PLAN_MEMO=$memo_dir
+                export HW_PROBE_PLAN_MEMO
+            else
+                unset HW_PROBE_PLAN_MEMO
+            fi
+            . "$root/tools/probe/plan-memo.sh"
+            plan_memo "$scratch/memo-engine" probe plan --root "$memo_root" "$@"
+        )
+    }
+    memo_cache=$scratch/memo-cache
+    "$engine" probe plan --root "$memo_root" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-real.out" 2>&1
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-1.out" 2>&1
+    same "a plan through the memo runs the engine once" "1" "$(memo_engine_runs)"
+    same "and prints what the engine prints" "" "$(diff "$scratch/memo-real.out" "$scratch/memo-1.out" | head -5)"
+    same "and the plan is a plan" "yes" "$(grep -q '^## The selection' "$scratch/memo-1.out" && echo yes || echo no)"
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-2.out" 2>&1
+    same "the same plan again runs the engine 0 more times" "1" "$(memo_engine_runs)"
+    same "and prints the same lines" "" "$(diff "$scratch/memo-1.out" "$scratch/memo-2.out" | head -5)"
+    same "and the memo counts one run of the engine" "1" "$(wc -l < "$memo_cache/calls" | tr -d ' ')"
+    memo_plan "$memo_cache" --tier additive --arm scenario-2 --set tuning > /dev/null 2>&1
+    same "another argument runs the engine again" "2" "$(memo_engine_runs)"
+
+    sed 's/^    session_cost_cents: 50$/    session_cost_cents: 51/' "$memo_root/.headwater/probe.yml" > "$scratch/memo-probe.yml"
+    cp "$scratch/memo-probe.yml" "$memo_root/.headwater/probe.yml"
+    "$engine" probe plan --root "$memo_root" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-real-changed.out" 2>&1
+    same "the fixture's changed declaration changes the plan" "yes" \
+        "$(grep -q 'at a declared \$0.51 each' "$scratch/memo-real-changed.out" && echo yes || echo no)"
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-changed.out" 2>&1
+    same "a changed .headwater/probe.yml, not committed, runs the engine again" "3" "$(memo_engine_runs)"
+    same "and prints the changed plan" "" "$(diff "$scratch/memo-real-changed.out" "$scratch/memo-changed.out" | head -5)"
+    git -C "$memo_root" -c user.name=fixture -c user.email=fixture@example.invalid commit -q -am changed
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > "$scratch/memo-committed.out" 2>&1
+    same "the same change committed is the same tree, and runs the engine 0 more times" "3" "$(memo_engine_runs)"
+    same "and prints the changed plan" "" "$(diff "$scratch/memo-real-changed.out" "$scratch/memo-committed.out" | head -5)"
+    memo_objects=$(git -C "$memo_root" count-objects -v | sed -n 's/^count: //p')
+    printf 'an untracked file\n' > "$memo_root/docs/memo-untracked.md"
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > /dev/null 2>&1
+    same "an untracked file runs the engine again" "4" "$(memo_engine_runs)"
+    rm -f "$memo_root/docs/memo-untracked.md"
+    printf '# another engine\n' >> "$scratch/memo-engine"
+    memo_plan "$memo_cache" --tier additive --arm scenario-1 --set tuning > /dev/null 2>&1
+    same "a changed engine runs it again" "5" "$(memo_engine_runs)"
+    memo_plan "" --tier additive --arm scenario-1 --set tuning > /dev/null 2>&1
+    memo_plan "" --tier additive --arm scenario-1 --set tuning > /dev/null 2>&1
+    same "with no memo directory, each plan runs the engine" "7" "$(memo_engine_runs)"
+    same "and the key writes no object to the store of the root it reads" "$memo_objects" \
+        "$(git -C "$memo_root" count-objects -v | sed -n 's/^count: //p')"
 else
     printf 'note no engine, so the cases of the kept trees did not run.\n'
 fi
