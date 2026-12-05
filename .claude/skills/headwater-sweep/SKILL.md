@@ -21,7 +21,7 @@ A sweep is the mechanism for what no rule reads. The check layer decides cohesio
 
     headwater sweep plan --under <dir>
 
-`--under` is the slice, as a path prefix under the corpus root. There is no sampling rule and the engine will not pick one for you: name the corner of the corpus that is worth the reading. Without the flag the slice is the whole corpus, which is usually more than one sweep should claim.
+`--under` is the slice, as a path prefix under the corpus root. This briefing has no sampling rule, and the engine will not pick a slice for you: name the corner of the corpus that is worth the reading. Without the flag the slice is the whole corpus, which is usually more than one sweep should claim. The second slice below, `--governs`, is the one that samples, and a seed it prints fixes the sample.
 
 The briefing gives you every classified document in the slice with its identifier, kind, title and summary, plus **every edge the graph already declares between two members**. It also states the extent: how many documents are in the slice against how many are in the corpus.
 
@@ -91,4 +91,4 @@ It confirms the citation and the novelty. Every quotation is really in the docum
 It confirms nothing about whether you opened the slice. The extent the report states is the slice that was asked for, not the set you read, and nothing can tell the two apart. That is on you.
 
 It confirms nothing about whether you are right. Whether two passages contradict each other is your reading, the report says so on the line that carries it, and a second sweep may not return the same set at all. That is why absence means nothing here: a slice you did not sweep and a slice with no problem produce the same silence.
-<!-- installed by headwater init --harness, digest sha256:1984f624e8460b6b1b91e7a34aa5c7c4a11b15a35cfc149f61c77e965064768e -->
+<!-- installed by headwater init --harness, digest sha256:d660997c0b51ea1f39db618dcebd02b6036f880a2f9a8c3dc93e2397b50750e8 -->

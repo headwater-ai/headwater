@@ -21,7 +21,7 @@ A sweep is the mechanism for what no rule reads. The check layer decides cohesio
 
     headwater sweep plan --under <dir>
 
-`--under` is the slice, as a path prefix under the corpus root. There is no sampling rule and the engine will not pick one for you: name the corner of the corpus that is worth the reading. Without the flag the slice is the whole corpus, which is usually more than one sweep should claim.
+`--under` is the slice, as a path prefix under the corpus root. This briefing has no sampling rule, and the engine will not pick a slice for you: name the corner of the corpus that is worth the reading. Without the flag the slice is the whole corpus, which is usually more than one sweep should claim. The second slice below, `--governs`, is the one that samples, and a seed it prints fixes the sample.
 
 The briefing gives you every classified document in the slice with its identifier, kind, title and summary, plus **every edge the graph already declares between two members**. It also states the extent: how many documents are in the slice against how many are in the corpus.
 

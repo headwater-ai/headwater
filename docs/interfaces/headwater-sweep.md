@@ -12,6 +12,8 @@ provenance:
   activity: measure+draft
   evidence_basis: evidenced
 relations:
+  traces_to:
+    - HW-DR-0024
   governs:
     - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
     - engine/crates/sweep/src/lib.rs
