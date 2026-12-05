@@ -73,4 +73,4 @@ The translation is held against the statements quoted above and not against a li
 
 An output under a `.claude/rules/` directory that is not at the root, such as `pkg/.claude/rules/{name}.md`, writes the Copilot form. Claude Code reads such a directory relative to `pkg/`, and a `governs` pattern is relative to the root. So neither form is correct there, and this record does not decide that case.
 
-Per-directory `CLAUDE.md` and `AGENTS.md` files are [#2197](https://github.com/headwater-ai/headwater/issues/2197). A projection of rule files for this repository is [#2198](https://github.com/headwater-ai/headwater/issues/2198).
+Per-directory `CLAUDE.md` and `AGENTS.md` files are [#2197](https://github.com/headwater-ai/headwater/issues/2197). [#2198](https://github.com/headwater-ai/headwater/issues/2198) declares the projection of rule files for this repository, over every shelf, in this form.

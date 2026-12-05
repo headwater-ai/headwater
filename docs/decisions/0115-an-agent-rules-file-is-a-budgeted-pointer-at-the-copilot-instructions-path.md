@@ -44,7 +44,7 @@ The owner ruled on 2026-11-25, in a comment on [#2026](https://github.com/headwa
 
 **A rule file is a marked derived artifact with no identity of its own.** For pruning, the rule is the satellite and its source document is the nucleus. Between two rules, the order is the derived reading precedence of their sources. A nucleus comes before its satellite, and a governing document comes before the document that it governs. The prune drops rules from the satellite end of that order until the total is at or below `aggregate`. So the rule of a satellite goes before the rule of its nucleus. This record adds no `agent_rule` kind and no `derives_from` edge.
 
-**`generate` is the one producer.** `headwater init --harness` writes no rule file. This repository does not generate rule files for itself in this release. That needs the census to read marked files outside `docs/`, which is a separate follow-up.
+**`generate` is the one producer.** `headwater init --harness` writes no rule file. This repository does not generate rule files for itself in this release. That needs the census to read marked files outside `docs/`, which is a separate follow-up. The census reads them now, and [#2198](https://github.com/headwater-ai/headwater/issues/2198) declares the projection for this repository in the Claude Code form.
 
 **The wording follows principle 11 of [the vision and scope](../spec/vision-and-scope.md).** A statement about a rule file says that it is "generated, budgeted, checked for regeneration; its effect on agents is unmeasured". No document claims that a rule file changes what an agent does until a measured arm exists, which is [#503](https://github.com/headwater-ai/headwater/issues/503).
 
