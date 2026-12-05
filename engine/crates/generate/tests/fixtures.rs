@@ -641,8 +641,8 @@ fn every_output_carries_its_own_marker() {
     }
 }
 
-/// This repository generates its twenty-five artifacts, and it says
-/// why for everything else.
+/// This repository generates its twenty-five artifacts and one agent rule
+/// for each document that governs code, and it says why for everything else.
 ///
 /// A property and not a recording, for the reason the query crate states about
 /// its own repository run: the corpus is prose somebody edits. What is asserted
@@ -693,6 +693,16 @@ fn every_output_carries_its_own_marker() {
 /// an index for one shelf this tree holds no document on, and the register is a
 /// function of the clock. Since #2227 three more do: the index of each probe
 /// shelf, and the `probe_result` projection, which has no transcript to grade.
+///
+/// **The agent rules are counted from the disk, not from a literal.** The
+/// overlay declares one `agent_rules` projection over every shelf (#2198, owner
+/// RULING 2 on that issue), and it is planned third, after the traceability
+/// matrix and before the overlay's shelf indexes. It writes one file under
+/// `.claude/rules/` for each document with a `governs` edge, so any change that
+/// adds such a document adds a file. A literal here would move with each of
+/// them. So the test asserts that the rules form one block in that place, that
+/// each one is under `.claude/rules/`, and that they are the files committed
+/// there. The byte gate at the end holds each one.
 ///
 /// **The order is the plan's order, and it is asserted.** A declared projection
 /// is planned before the engine-defined descriptor, so a taxonomy that declares
@@ -767,7 +777,47 @@ fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest
         "this repository holds no marked file at a path no declaration can write"
     );
 
-    let paths: Vec<&str> = plan.outputs.iter().map(|o| o.path.as_str()).collect();
+    let all: Vec<&str> = plan.outputs.iter().map(|o| o.path.as_str()).collect();
+    let rules: Vec<&str> = all
+        .iter()
+        .copied()
+        .filter(|path| path.starts_with(".claude/rules/"))
+        .collect();
+    let first_rule = all
+        .iter()
+        .position(|path| path.starts_with(".claude/rules/"))
+        .expect("this repository declares an `agent_rules` projection (#2198)");
+    assert_eq!(
+        first_rule, 2,
+        "the agent rules are planned after the decisions index and the traceability matrix"
+    );
+    assert!(
+        all[first_rule..first_rule + rules.len()]
+            .iter()
+            .all(|path| path.starts_with(".claude/rules/")),
+        "the agent rules are one block of the plan"
+    );
+    let mut committed: Vec<String> = std::fs::read_dir(root.join(".claude/rules"))
+        .expect("the committed agent rules read")
+        .map(|entry| {
+            format!(
+                ".claude/rules/{}",
+                entry.expect("an entry reads").file_name().to_string_lossy()
+            )
+        })
+        .collect();
+    committed.sort();
+    let mut planned: Vec<String> = rules.iter().map(|path| (*path).to_owned()).collect();
+    planned.sort();
+    assert_eq!(
+        planned, committed,
+        "the plan writes exactly the agent rules committed under `.claude/rules/`"
+    );
+    let paths: Vec<&str> = all
+        .iter()
+        .copied()
+        .filter(|path| !path.starts_with(".claude/rules/"))
+        .collect();
     assert_eq!(
         paths,
         vec![
@@ -819,7 +869,8 @@ fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest
     // corpus. `relation_view` was the fourth until #2018 gave it an emitter and
     // this corpus a declaration, which moved this literal from 8 to 7, and
     // `agent_rules` the third until #2089 gave it an emitter, which moved it
-    // from 7 to 6. This corpus declares no `agent_rules`. The last two are the shelves no `shelf_index`
+    // from 7 to 6. #2198 declared this corpus's `agent_rules`, which writes
+    // every rule it plans and so moved nothing here. The last two are the shelves no `shelf_index`
     // declaration names (#1988), which moved this literal from 6 to 8:
     // `interfaces`, which a `verb_index` indexes instead, and
     // `library_doctrine`. #2227 moved it from 6 to 9: the two probe shelves

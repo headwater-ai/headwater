@@ -834,7 +834,12 @@ tiers:
 # typed. A scenario without the hooks layer has no settings file at all.
 #
 # `tooling` is this repository's own instructions, skills, agents, commands,
-# hooks and Git hooks, which `headwater init` does not ship. `CLAUDE.md` is
+# hooks, Git hooks and agent rules, which `headwater init` does not ship.
+# `.claude/rules` is what this repository's own `agent_rules` declaration in
+# the overlay writes (#2198). It is tooling and not a layer, so every scenario
+# removes it and each scenario's tree is the one HW-DR-0112 measured before
+# the rules existed. Whether agent rules become a layer is the campaign's
+# question, not this declaration's. `CLAUDE.md` is
 # not a layer (HW-DR-0112), and `.githooks` stays repository tooling. Every
 # scenario removes each tooling path, scenario 6 included, so scenario 0 is
 # plain code and scenario 6 is what `headwater init` ships. `AGENTS.md` and
@@ -912,6 +917,7 @@ tooling:
   - .claude/hooks/fixtures-live.sh
   - .claude/hooks/fixtures.sh
   - .claude/hooks/wait.sh
+  - .claude/rules
   - .claude/run
   - .claude/tutorial
   - .githooks
