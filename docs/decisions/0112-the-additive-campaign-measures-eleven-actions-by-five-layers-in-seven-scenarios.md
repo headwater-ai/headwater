@@ -34,6 +34,7 @@ relations:
     - tools/probe/probe-record-fixtures.sh
     - tools/probe/phrasing.sh
     - tools/probe/campaign.sh
+    - tools/probe/plan-memo.sh
   supersedes:
     - HW-DR-0111
   traces_to:

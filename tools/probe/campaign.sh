@@ -488,6 +488,15 @@ esac
 root=$(cd "$invoked_from/../.." && pwd -P)
 engine=$root/engine/target/dev-release/headwater
 [ -x "$engine" ] || engine=$root/engine/target/release/headwater
+# `plan_memo` runs `headwater probe plan` once for each set of inputs where
+# the fixtures set `HW_PROBE_PLAN_MEMO`, and as itself otherwise. A copy of
+# this script that a fixture puts under a root of its own has no memo beside
+# it, and runs each plan as itself.
+if [ -f "$root/tools/probe/plan-memo.sh" ]; then
+    . "$root/tools/probe/plan-memo.sh"
+else
+    plan_memo() { "$@"; }
+fi
 
 if [ "$dry" = 1 ]; then
     HEADWATER_CAMPAIGN_RECORDED=${out:-} exec sh "$root/tools/probe/campaign-dry-run.sh" "$spec" "$repetitions" "$max_sessions"
@@ -565,9 +574,38 @@ fi
 # a screen), and otherwise spread over the repetitions. A batch written before
 # #1875 holds no count, and reads as a probe with no phrasing.
 task_of() {
-    o_count=$(cat "$out/tasks/$2.phrasings" 2>/dev/null)
+    # `phrasing.sh files` writes the count as one line, and the shell reads
+    # it with no process (#2249).
+    o_count=
+    if [ -r "$out/tasks/$2.phrasings" ]; then
+        read -r o_count < "$out/tasks/$2.phrasings" || :
+    fi
     o_rep=${1##*-r}
-    o_n=$(sh "$root/tools/probe/phrasing.sh" pick "$2" "$o_rep" "${o_count:-0}" ${HEADWATER_CAMPAIGN_DRAW:+"$HEADWATER_CAMPAIGN_DRAW"}) || return 5
+    # With no draw, `pick` is `(repetition - 1) % count + 1`, or 0 for a task
+    # with no phrasing, and this shell works it out for a whole repetition
+    # and count with no leading zero. A batch asks it of every job before it
+    # starts one, and a process for each was most of what that cost (#2249).
+    # Every other case asks `phrasing.sh pick`, which says what is wrong.
+    o_n=
+    if [ -z "${HEADWATER_CAMPAIGN_DRAW:-}" ]; then
+        case ${o_rep}:${o_count:-0} in
+            [1-9]*:0 | [1-9]*:[1-9]*)
+                case ${o_rep}${o_count:-0} in
+                    *[!0-9]*) ;;
+                    *)
+                        if [ "${o_count:-0}" = 0 ]; then
+                            o_n=0
+                        else
+                            o_n=$(((o_rep - 1) % o_count + 1))
+                        fi
+                        ;;
+                esac
+                ;;
+        esac
+    fi
+    if [ -z "$o_n" ]; then
+        o_n=$(sh "$root/tools/probe/phrasing.sh" pick "$2" "$o_rep" "${o_count:-0}" ${HEADWATER_CAMPAIGN_DRAW:+"$HEADWATER_CAMPAIGN_DRAW"}) || return 5
+    fi
     if [ "$o_n" = 0 ]; then
         echo "$out/tasks/$2.md"
     else
@@ -677,7 +715,9 @@ run_job() {
         if [ -f "$out/slice/halt" ]; then
             return 0
         fi
-        sleep 0.1
+        # A worker holds the lock for a few reads and one write, so a short
+        # poll costs little and a waiter starts soon after it is free (#2249).
+        sleep 0.02
     done
     # What one session in flight may still spend: `--session-cents` where the
     # batch set one, because the harness stops the session there, and the
@@ -1039,12 +1079,12 @@ plan_line() {
         p_set=$(python3 "$root/tools/probe/declared.py" "$root/.headwater/probe.yml" rounds \
             | awk -v r="$p_category" '$1 == r { print $2 }')
         # shellcheck disable=SC2086
-        "$engine" probe plan --root "$root" --tier "$p_tier" --arm "$p_arm" --set "${p_set:-$p_category}" \
+        plan_memo "$engine" probe plan --root "$root" --tier "$p_tier" --arm "$p_arm" --set "${p_set:-$p_category}" \
             $p_excludes ${p_repetitions:+--repetitions "$p_repetitions"} > "$p_file" 2>&1
         return
     fi
     # shellcheck disable=SC2086
-    "$engine" probe plan --root "$root" --tier "$p_tier" --category "$p_category" $p_excludes \
+    plan_memo "$engine" probe plan --root "$root" --tier "$p_tier" --category "$p_category" $p_excludes \
         ${p_repetitions:+--repetitions "$p_repetitions"} > "$p_file" 2>&1
 }
 
@@ -1456,10 +1496,14 @@ sort -u "$out/pairs.tmp" > "$out/pairs" && rm -f "$out/pairs.tmp"
 
 # The task of each probe: the body of `## Task` and nothing else (the recorder contract (docs/spec/the-recorder-contract.md)),
 # or of each `### Phrasing <n>` in a file of its own (HW-DR-0112).
-for probe in $probes; do
-    empty=$(extract_tasks "$probe" "$out/tasks")
-    [ -z "$empty" ] || { echo "campaign: $probe has no task body in $empty." >&2; exit 5; }
-done
+# One process writes them all, with one search of `docs/probes` (#2249), and
+# it stops at the first probe that wrote a file empty.
+# shellcheck disable=SC2086
+empty=$(sh "$root/tools/probe/phrasing.sh" files-each "$root" "$out/tasks" $probes)
+if [ -n "$empty" ]; then
+    echo "campaign: ${empty%% *} has no task body in ${empty#* }." >&2
+    exit 5
+fi
 
 # The trees, built once, by the two functions `--scenario-tree` builds with.
 if [ ! -d "$out/trees/oracle" ]; then

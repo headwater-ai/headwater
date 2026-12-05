@@ -1262,6 +1262,8 @@ anchors
     cited by HW-DR-0112
   code_path `tools/probe/phrasing.sh` via source-tree
     cited by HW-DR-0112
+  code_path `tools/probe/plan-memo.sh` via source-tree
+    cited by HW-DR-0112
   code_path `tools/probe/probe-oracle-fixtures.sh` via source-tree
     cited by HW-DR-0112
   code_path `tools/probe/probe-record-fixtures.sh` via source-tree

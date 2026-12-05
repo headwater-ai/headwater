@@ -21,6 +21,7 @@ paths:
   - 'tools/probe/probe-record-fixtures.sh'
   - 'tools/probe/phrasing.sh'
   - 'tools/probe/campaign.sh'
+  - 'tools/probe/plan-memo.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

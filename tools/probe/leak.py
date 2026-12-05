@@ -110,6 +110,7 @@
 # it beside the trees it keeps, so it is removed with them, and unsets it
 # where it keeps none. Each probe's hook ran for about a second, 22 times in
 # each of two scenarios of every additive dry run.
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -523,6 +524,7 @@ def main(argv):
     hooked = {}
     hook_raw = {}
     if (scenario or measure) and os.path.isfile(os.path.join(workspace, ".claude/hooks/intent.sh")):
+        tasks = []
         for probe in probes:
             task = task_of(checkout, probe)
             if task is None:
@@ -531,7 +533,13 @@ def main(argv):
                     file=sys.stderr,
                 )
                 return 3
-            text = hook_text(workspace, task, probe)
+            tasks.append((probe, task))
+        # Each probe's hook reads the tree and its own task and writes nothing
+        # the next one reads, so the hooks run at once, a few at a time, and
+        # their texts are read in the order of the probes (#2249).
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 1))) as pool:
+            texts = list(pool.map(lambda pair: hook_text(workspace, pair[1], pair[0]), tasks))
+        for (probe, _), text in zip(tasks, texts):
             if text is None:
                 print(f"seal: the hook of {workspace} did not run for {probe}, so the scenario text is not whole.", file=sys.stderr)
                 return 3

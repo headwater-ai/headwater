@@ -66,6 +66,12 @@ trap 'rm -rf "$scratch" "$outer" ${tmp_ws:+"$tmp_ws"}' EXIT HUP INT TERM
 mkdir -p "$outer/tmp" || exit 1
 TMPDIR=$outer/tmp
 export TMPDIR
+# The plans this suite's batches and sessions ask the engine for are kept
+# under `$scratch`, which the `trap` removes, by the key
+# `tools/probe/plan-memo.sh` states (#2249).
+mkdir -p "$scratch/plan-memo" || exit 1
+HW_PROBE_PLAN_MEMO=$scratch/plan-memo
+export HW_PROBE_PLAN_MEMO
 
 passed=0
 failed=0
