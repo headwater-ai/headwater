@@ -41,6 +41,7 @@ The headings and the second column are the groups and the summaries that `headwa
 | `infer` | report the debt this taxonomy raises over this corpus | `headwater infer` | [headwater infer](headwater-infer.md) |
 | `generate` | write every projection the taxonomy declares | `headwater generate` | [headwater generate](headwater-generate.md) |
 | `import` | write the edges a committed snapshot declares | `headwater import` | [headwater import](headwater-import.md) |
+| `split` | split a register table or headed sections into documents | `headwater split` | [headwater split](headwater-split.md) |
 | `export` | emit a declared export profile through an emitter target | `headwater export` | [headwater export](headwater-export.md) |
 
 ## Sampling, which never gates
