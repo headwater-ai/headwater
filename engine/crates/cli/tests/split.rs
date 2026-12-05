@@ -648,4 +648,22 @@ fn a_shelf_sections_projection_rebuilds_the_register_from_the_split_documents() 
     }
     let held = root.run(&["generate", "--check"]);
     assert_eq!(held.status.code(), Some(0), "{}", text(&held));
+
+    // The page is derived, not a snapshot: a retitled document makes it stale.
+    let retitled = root
+        .requirements()
+        .into_iter()
+        .find(|path| root.read(path).contains("The pump logs each start"))
+        .expect("a document holds the last row");
+    let edited = root
+        .read(&retitled)
+        .replace("The pump logs each start", "The pump logs every start");
+    root.write(&retitled, &edited);
+    let stale = root.run(&["generate", "--check"]);
+    assert_ne!(
+        stale.status.code(),
+        Some(0),
+        "a retitled document leaves the register page stale\n{}",
+        text(&stale)
+    );
 }
