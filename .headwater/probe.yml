@@ -29,11 +29,23 @@
 # again in an arm writes a copy with no probe in it, because the shelves are
 # gone.
 #
+# `.claude/rules` is here for the same reason (#2198). It is the generated
+# output of this repository's `agent_rules` declaration, and each rule
+# restates the summary of a document. Some summaries hold the leak string of
+# a probe, such as "corpus-wide fold" in the rule of HW-DR-0049, and the leak
+# check reads every rule as loaded. Each rule also has the file name of its
+# document, so a sealed document's name would read as one that another file
+# shares, and the seal would keep every line that names it. No arm measured
+# before the rules existed held them, so removing them from every arm keeps
+# each arm's tree as it was. Whether agent rules become a measured layer is
+# a question for the campaign, not for this list.
+#
 instrument:
   - docs/probes
   - docs/probe-runs
   - docs/probe-results
   - .headwater/export.json
+  - .claude/rules
 
 # Folds: the files outside `docs/` that name a probe by its identifier or its
 # slug and state neither its expectation nor its answer. Each is a derived

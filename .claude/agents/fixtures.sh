@@ -249,7 +249,10 @@ else
     superseded=''
     counted=0
     # Prose only. The shell suites under `.claude/` cite invented identifiers
-    # on purpose, to prove a refusal, and those are not citations.
+    # on purpose, to prove a refusal, and those are not citations. The agent
+    # rules under `.claude/rules/` are read too: each one copies the summary of
+    # a governing document (#2198), and an agent loads it, so a summary that
+    # cites a superseded record sends that agent to the old ruling.
     for id in $(grep -rhoE 'HW-(DR|PD|OBL)-[0-9]{4}|HW-EVAL-[a-z][a-z0-9-]*' "$root/.claude" --include='*.md' | sort -u); do
         counted=$((counted + 1))
         if ! grep -q "\"id\": \"$id\"" "$export_json"; then

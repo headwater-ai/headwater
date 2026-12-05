@@ -102,7 +102,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 ## 61 — How a recorded terminal demonstration is held against a run
 
-[HW-DR-0061](../decisions/0061-q61-how-a-recorded-terminal-demonstration-is-held-against-a-run.md) (superseded) — A recorded terminal demonstration is a figure under HW-DR-0039. It may show only the tutorial's scratch corpus, where a blocking step already holds every printed output against a run. (asserted, and no human has accepted it)
+[HW-DR-0061](../decisions/0061-q61-how-a-recorded-terminal-demonstration-is-held-against-a-run.md) (superseded) — A recorded terminal demonstration is a figure under principle 11 of the vision and scope. It may show only the tutorial's scratch corpus, where a blocking step already holds every printed output against a run. (asserted, and no human has accepted it)
 
 ## 97 — A figure on a hand-built page is measured when the site is published, and the committed page carries none
 

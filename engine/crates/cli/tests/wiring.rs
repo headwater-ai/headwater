@@ -2617,22 +2617,23 @@ fn probe_plan_instrument_prints_the_parsed_instrument() {
     let root = Root { at };
     let declared = std::fs::read_to_string(repository().join(".headwater/probe.yml"))
         .expect("this repository declares its probes");
-    let block = "instrument:\n  - docs/probes\n  - docs/probe-runs\n  - docs/probe-results\n  - .headwater/export.json\n";
+    let block = "instrument:\n  - docs/probes\n  - docs/probe-runs\n  - docs/probe-results\n  - .headwater/export.json\n  - .claude/rules\n";
     assert!(
         declared.contains(block),
         "the instrument block moved, so this case no longer rewrites it"
     );
-    let expected = "docs/probes\ndocs/probe-runs\ndocs/probe-results\n.headwater/export.json\n";
+    let expected =
+        "docs/probes\ndocs/probe-runs\ndocs/probe-results\n.headwater/export.json\n.claude/rules\n";
     for (form, written) in [
         ("block", block.to_string()),
         (
             "four-space block",
-            "instrument:\n    - docs/probes\n    - docs/probe-runs\n    - docs/probe-results\n    - .headwater/export.json\n"
+            "instrument:\n    - docs/probes\n    - docs/probe-runs\n    - docs/probe-results\n    - .headwater/export.json\n    - .claude/rules\n"
                 .to_string(),
         ),
         (
             "flow",
-            "instrument: [docs/probes, \"docs/probe-runs\", docs/probe-results, .headwater/export.json] # the answer key\n"
+            "instrument: [docs/probes, \"docs/probe-runs\", docs/probe-results, .headwater/export.json, .claude/rules] # the answer key\n"
                 .to_string(),
         ),
     ] {
