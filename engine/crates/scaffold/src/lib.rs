@@ -107,6 +107,7 @@ pub mod json;
 pub mod migrate;
 pub mod overlay;
 pub mod reading;
+pub mod split;
 pub mod tree;
 pub mod write;
 

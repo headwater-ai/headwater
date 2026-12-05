@@ -102,6 +102,18 @@ const ROWS: &[Row] = &[
     row("infer", At::Scratch, &["infer"]),
     row("generate", At::Scratch, &["generate", "--check"]),
     row("import", At::Scratch, &["import"]),
+    row(
+        "split",
+        At::Scratch,
+        &[
+            "split",
+            "register.md",
+            "--kind",
+            "answer",
+            "--title",
+            "Title",
+        ],
+    ),
     row("export", At::Scratch, &["export"]),
     row("sweep", At::Repository, &["sweep"]),
     row("sweep", At::Scratch, &["sweep", "plan"]),

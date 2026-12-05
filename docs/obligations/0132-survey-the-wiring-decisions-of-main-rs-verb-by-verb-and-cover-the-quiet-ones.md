@@ -4,7 +4,7 @@ status: discharged
 status_since: 2026-11-27
 last_verified: 2026-11-27
 title: "Survey the wiring decisions of main.rs, verb by verb, and cover the quiet ones"
-summary: "The survey of main.rs covers 51 command lines, and no quiet wiring decision is uncovered: the parser now holds the default of neighbors --top."
+summary: "The survey of main.rs covers 52 command lines, and no quiet wiring decision is uncovered: the parser now holds the default of neighbors --top."
 provenance:
   warrant: accepted
   agency: agent
@@ -27,7 +27,7 @@ Two further sites are already named. `probe stale` is the third caller of `Plan:
 
 ## Survey
 
-The second slice of [#1494](https://github.com/headwater-ai/headwater/issues/1494) made this survey on 2026-11-20. `main.rs` was then 9,227 lines. Its `dispatch` matches 27 arms of `Verb`, and four of them take a second word from `JsonWord`, `SweepWord`, `ProbeWord` or `TaxonomyWord` in `engine/crates/cli/src/lib.rs`. So the table has 50 rows. 23 rows are the arms that take no second word, and 23 rows are the second words. The other 4 rows are the four verbs given no second word. [#2024](https://github.com/headwater-ai/headwater/issues/2024) added the verb `observe` on 2026-11-24, which is a 28th arm and a 51st row. The Discharge section below says thirty verbs, which was the count when this record was filed. The 50 command lines are the unit that the table uses now.
+The second slice of [#1494](https://github.com/headwater-ai/headwater/issues/1494) made this survey on 2026-11-20. `main.rs` was then 9,227 lines. Its `dispatch` matches 27 arms of `Verb`, and four of them take a second word from `JsonWord`, `SweepWord`, `ProbeWord` or `TaxonomyWord` in `engine/crates/cli/src/lib.rs`. So the table has 50 rows. 23 rows are the arms that take no second word, and 23 rows are the second words. The other 4 rows are the four verbs given no second word. [#2024](https://github.com/headwater-ai/headwater/issues/2024) added the verb `observe` on 2026-11-24, which is a 28th arm and a 51st row. [#2281](https://github.com/headwater-ai/headwater/issues/2281) added the verb `split` on 2026-12-06, which is a 29th arm and a 52nd row. The Discharge section below says thirty verbs, which was the count when this record was filed. The 50 command lines are the unit that the table uses now.
 
 Two passes found the decisions. The first read each arm of `dispatch` and the function it calls. The second listed every site in `main.rs` that can turn a failure into a default: `.ok()`, `unwrap_or`, `unwrap_or_default`, `unwrap_or_else`, `filter_map` and `let _ =`. Such a site is a quiet failure when it is wrong. It found 81 sites. 37 of them are `let _ = writeln!` into a `String`, which cannot fail. The other 44 were read one at a time, and each decision they make is in a row below.
 
@@ -60,6 +60,7 @@ Two passes found the decisions. The first read each arm of `dispatch` and the fu
 | `probe <other>` | none | decides nothing | It refuses with exit status 1 |
 | `generate` | It gives the generator the plan and its refusal through `Loaded::runs()` | covered | `wiring.rs` `the_generator_is_handed_the_refusal_beside_the_selection` |
 | `import` | It chooses the declared imports to read | covered | `wiring.rs` `a_refusal_the_consumer_declaration_caused_does_not_name_the_grammar`, and `import_pin.rs` |
+| `split` | It loads the corpus and gives the loaded sources and the parsed flags to `headwater_cli::split::run`, which plans, reports and writes | covered | `split.rs` `a_table_splits_into_one_document_per_row_and_every_row_identifier_resolves`, and `printed.rs` `split-table` and `split-ragged` |
 | `export` | It writes the declared outputs, writes to standard output, or checks the outputs | covered | `export.rs` |
 | `init` | It chooses the harness, the git configuration, or the declaration and the overlay | covered | `init.rs`, `init_harness.rs`, `init_hooks.rs` |
 | `infer` | It sets `--until` to ninety days after the clock where no date is given, and it writes only under `--write` | covered | `wiring.rs` `infer_dates_its_debt_ninety_days_out_unless_until_names_a_date`, added by this slice, and `a_payload_this_verb_writes_loads_whatever_a_path_or_an_owner_holds` |

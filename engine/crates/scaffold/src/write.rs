@@ -184,7 +184,7 @@ const YAML_1_1_BOOLEANS: &[&str] = &[
 /// through it. A title with a colon in it is the ordinary case, and a payload
 /// that does not load is a payload the next command refuses against the wrong
 /// file.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for character in text.chars() {
