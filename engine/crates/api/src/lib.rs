@@ -395,12 +395,38 @@ impl Session {
         Session::against(root, Bound::of(lock))
     }
 
+    /// The same load, reading each Markdown file only to the end of its front
+    /// matter, for `headwater route` (#2225).
+    ///
+    /// The walk, the exclusions, the classification and the graph build are
+    /// the ones [`Session::open`] runs, for the reason it gives: a route about
+    /// a different tree would answer about a corpus no run evaluated. What
+    /// differs is what is read. No body is read, no row records a digest, and
+    /// the readings that only the checks take are not taken. See
+    /// [`census::Depth::FrontMatter`] for the one outcome that differs.
+    ///
+    /// It returns a [`FrontMatterSession`] and not a [`Session`], because a
+    /// row with no digest under a check run would put no content hash in a
+    /// cache key or a read set, and the type is what keeps one out.
+    pub fn open_front_matter(root: &Path) -> Result<FrontMatterSession, LoadError> {
+        let lock = headwater_lock::at(root).map_err(LoadError::Lock)?;
+        Session::load(root, Bound::of(lock), census::Depth::FrontMatter)
+            .map(|session| FrontMatterSession { session })
+    }
+
     /// The same load, against a taxonomy the caller already holds.
     ///
     /// One function rather than one per source of a taxonomy. `taxonomy diff` runs
     /// this twice over one tree, and a second walker built for the candidate would
     /// answer about a corpus that no run of `headwater check` evaluates.
     pub fn against(root: &Path, bound: Bound) -> Result<Session, LoadError> {
+        Session::load(root, bound, census::Depth::Full)
+    }
+
+    /// The one load, at a depth. Private, because a session at front-matter
+    /// depth leaves the API only as a [`FrontMatterSession`].
+    fn load(root: &Path, bound: Bound, depth: census::Depth) -> Result<Session, LoadError> {
+        let full = depth == census::Depth::Full;
         let consumer = headwater_resolve::package::consumer(root).map_err(LoadError::Consumer)?;
         // Read here, on every open, and carried by every refusal below. The
         // binary says it once per process, and a caller that opens many
@@ -492,7 +518,7 @@ impl Session {
                 .map_err(ambiguous)?;
         }
 
-        let mut census = census::take(&corpus, &taxonomy);
+        let mut census = census::take_at(&corpus, &taxonomy, depth);
         // An untyped file on a homogeneous shelf names the facets its kind
         // owes, so an author types it in place (#1984). The shape is the one
         // reader of that contract, and the census sits below it.
@@ -517,22 +543,23 @@ impl Session {
         // here, because `taxonomy validate` refuses it. Nothing is ignored,
         // because the check layer (docs/spec/check-layer.md) keeps every
         // version control command off the check loop.
-        let scope_coverage = {
+        // This reading, the lock against its sources and the agent budgets
+        // below are read by the checks alone, so a front-matter session,
+        // which runs none, takes none of them (#2225).
+        let scope_coverage = full.then(|| {
             let own = headwater_resolve::package::manifest_at(&corpus.base)
                 .map(|manifest| headwater_resolve::package::content_roots(&manifest))
                 .unwrap_or_default();
-            Some(
-                headwater_graph::scope::Scope::declared(&relations).coverage(
-                    &resolvers,
-                    &corpus.base,
-                    &bound.sources,
-                    &own,
-                    headwater_graph::scope::Ignored::default(),
-                ),
+            headwater_graph::scope::Scope::declared(&relations).coverage(
+                &resolvers,
+                &corpus.base,
+                &bound.sources,
+                &own,
+                headwater_graph::scope::Ignored::default(),
             )
-        };
+        });
         let pin = headwater_check::pin::Pin::read(root, &consumer);
-        let lock_stale = bound.lock.as_ref().and_then(|lock| {
+        let lock_stale = bound.lock.as_ref().filter(|_| full).and_then(|lock| {
             let recorded: Vec<(String, String)> = lock
                 .sources
                 .iter()
@@ -577,23 +604,27 @@ impl Session {
         //
         // A root in a subfolder writes its rule files at the top level of its
         // work tree, so the census reads the marked files there as well, and
-        // the reading measures the bytes the plan writes (HW-DR-0128).
-        session.agent_budgets = match headwater_generate::Projections::read(&session.bound.taxonomy)
-        {
-            Ok(projections) => {
-                if projections.declares_agent_rules() || below_a_work_tree(root) {
-                    session.prefix = headwater_vcs::show_prefix(root).unwrap_or_default();
-                    let nested = headwater_census::harness::nested(root, &session.prefix);
-                    let outside = &mut session.census.marked_outside;
-                    outside.extend(nested);
-                    outside.sort_by(|a, b| a.path.cmp(&b.path));
-                    outside.dedup_by(|a, b| a.path == b.path);
-                }
-                let projections = projections.under(session.prefix.clone());
-                headwater_generate::agent_rules::readings(&session.surface(), &projections)
-            }
-            Err(_) => Vec::new(),
-        };
+        // the reading measures the bytes the plan writes (HW-DR-0128). A
+        // front-matter session takes neither, so it asks git for no prefix
+        // (#2225).
+        if full {
+            session.agent_budgets =
+                match headwater_generate::Projections::read(&session.bound.taxonomy) {
+                    Ok(projections) => {
+                        if projections.declares_agent_rules() || below_a_work_tree(root) {
+                            session.prefix = headwater_vcs::show_prefix(root).unwrap_or_default();
+                            let nested = headwater_census::harness::nested(root, &session.prefix);
+                            let outside = &mut session.census.marked_outside;
+                            outside.extend(nested);
+                            outside.sort_by(|a, b| a.path.cmp(&b.path));
+                            outside.dedup_by(|a, b| a.path == b.path);
+                        }
+                        let projections = projections.under(session.prefix.clone());
+                        headwater_generate::agent_rules::readings(&session.surface(), &projections)
+                    }
+                    Err(_) => Vec::new(),
+                };
+        }
         Ok(session)
     }
 
@@ -859,6 +890,60 @@ impl Session {
     }
 }
 
+/// A load of a corpus at front-matter depth, for `headwater route` (#2225).
+///
+/// It offers what a route reads, the query surface and the consumer
+/// declaration, and nothing a check run reads. Its rows carry no digest and
+/// its documents carry no body, so a check over it would key its cache and
+/// record its read set on nothing, and report a verdict about bytes it never
+/// read. The session it holds is private for that reason: no caller outside
+/// this crate can reach [`Session::check_context`] or [`Session::declared`]
+/// through it.
+///
+/// The failing fixture of that rule is a program that must not compile, as in
+/// `headwater_check::scope`. Stable rustdoc does not check the error code, so
+/// the block has a twin that compiles, and the two differ only in the line
+/// that reaches for the check context:
+///
+/// ```compile_fail
+/// fn run(root: &std::path::Path, ctx: headwater_check::Context) {
+///     let loaded = headwater_api::Session::open_front_matter(root).expect("it loads");
+///     let _ = loaded.session.check_context(ctx, root);
+/// }
+/// ```
+///
+/// ```
+/// fn run(root: &std::path::Path, ctx: headwater_check::Context) {
+///     let loaded = headwater_api::Session::open_front_matter(root).expect("it loads");
+///     let _ = (loaded.surface(), ctx);
+/// }
+/// ```
+pub struct FrontMatterSession {
+    session: Session,
+}
+
+impl FrontMatterSession {
+    /// The query surface over this load, as [`Session::surface`] gives it.
+    pub fn surface(&self) -> Surface<'_> {
+        self.session.surface()
+    }
+
+    /// What this repository takes and what it walks.
+    pub fn consumer(&self) -> &headwater_resolve::package::Consumer {
+        &self.session.consumer
+    }
+
+    /// The census this load took, with no digest on any row.
+    pub fn census(&self) -> &census::Census {
+        &self.session.census
+    }
+
+    /// See [`Session::engine_unmet`].
+    pub fn engine_unmet(&self) -> Option<&str> {
+        self.session.engine_unmet()
+    }
+}
+
 /// One walk of the corpus for `headwater mcp`, owned, so that a refresh can
 /// replace it whole (#2195).
 ///
@@ -966,5 +1051,29 @@ impl headwater_query::mcp::Walk for McpWalk<'_> {
                 beside: &self.beside,
             },
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A load at front-matter depth takes none of the readings that only the
+    /// checks read: the governed scope, the lock against its sources and the
+    /// agent budgets (#2225). Each of them reads or renders files a route
+    /// never asks about, so taking one would cost the route and change no
+    /// answer. A load at full depth of the same tree takes the scope, which
+    /// shows that the absence is the depth's and not the tree's.
+    #[test]
+    fn a_front_matter_load_takes_no_reading_that_only_the_checks_read() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let shallow = Session::open_front_matter(&root).expect("this repository loads");
+        assert!(shallow.session.scope_coverage.is_none());
+        assert!(shallow.session.lock_stale.is_none());
+        assert!(shallow.session.agent_budgets.is_empty());
+        assert!(shallow.census().rows.iter().all(|row| row.digest.is_none()));
+        let full = Session::open(&root).expect("this repository loads");
+        assert!(full.scope_coverage.is_some());
+        assert!(full.lock_stale.is_some());
     }
 }

@@ -30,6 +30,17 @@ pub struct Split<'a> {
     pub body_offset: usize,
 }
 
+/// Whether `line`, read from the start of a line after the opening fence, is
+/// a closing fence: a `---` with nothing after it but a line end or the end of
+/// the file.
+///
+/// [`split`] decides with this rule, and so does a reader that stops at the
+/// end of the block without reading the rest of the file (#2225), so that the
+/// rule has one statement.
+pub fn closes_block(line: &[u8]) -> bool {
+    line.starts_with(b"---") && matches!(line.get(3), None | Some(b'\n') | Some(b'\r'))
+}
+
 /// Split a document.
 ///
 /// The opening fence is the first line of the file, which is what makes a
@@ -54,13 +65,7 @@ pub fn split(source: &str) -> Result<Split<'_>, ParseError> {
     // it. Checking what follows is what keeps a `---` inside the YAML — a
     // nested document marker, or a value that begins with three dashes — from
     // ending the block early.
-    let closes_here = |at: usize| {
-        rest[at..].starts_with("---")
-            && matches!(
-                rest[at + 3..].chars().next(),
-                None | Some('\n') | Some('\r')
-            )
-    };
+    let closes_here = |at: usize| closes_block(&rest.as_bytes()[at..]);
     // The empty block, `---` directly under `---`, has its closing fence at
     // offset zero, where there is no preceding newline to search for.
     let mut cursor = 0usize;
