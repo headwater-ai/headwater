@@ -541,9 +541,15 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             expect,
             write,
         } => import(root, name.as_deref(), expect.as_deref(), write),
-        Verb::Split(ask) => opened(root).map_or_else(|code| code, |loaded| {
-            headwater_cli::split::run(root, &ask, &loaded)
-        }),
+        Verb::Split(ask) => match opened(root) {
+            Ok(loaded) => {
+                let done = headwater_cli::split::run(root, &ask, &loaded);
+                print!("{}", done.out);
+                eprint!("{}", done.err);
+                ExitCode::from(u8::from(!done.ok))
+            }
+            Err(code) => code,
+        },
         Verb::Export {
             profile,
             format,

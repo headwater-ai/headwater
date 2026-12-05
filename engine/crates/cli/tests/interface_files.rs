@@ -87,6 +87,7 @@ const CASES: &[Case] = &[
     loads(&["infer"]),
     loads(&["generate"]),
     loads(&["import"]),
+    loads(&["split", "register.md", "--kind", "decision", "--title", "x"]),
     loads(&["export"]),
     loads(&["sweep", "plan"]),
     loads(&["sweep", "report", REPORT]),

@@ -65,6 +65,7 @@ nav:
               - "headwater route": "interfaces/headwater-route.md"
               - "headwater show": "interfaces/headwater-show.md"
               - "headwater site": "interfaces/headwater-site.md"
+              - "headwater split": "interfaces/headwater-split.md"
               - "headwater sweep": "interfaces/headwater-sweep.md"
               - "headwater taxonomy": "interfaces/headwater-taxonomy.md"
           - "Requirements":

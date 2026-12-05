@@ -10,7 +10,6 @@ use headwater_api::Session;
 use headwater_check::Date;
 use headwater_scaffold::split::{Ask, Fate, Shape};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 /// The flags of `headwater split`.
 #[derive(clap::Args, Debug)]
@@ -99,13 +98,8 @@ pub struct SplitArgs {
     pub now: Option<Date>,
 }
 
-fn refuse(message: &str) -> ExitCode {
-    eprintln!("headwater: {message}");
-    ExitCode::FAILURE
-}
-
 /// Run the verb over a loaded corpus.
-pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
+pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> Printed {
     let at = match args.file.is_absolute() {
         true => args.file.clone(),
         false => root.join(&args.file),
@@ -113,7 +107,7 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
     let file = args.file.to_string_lossy().replace('\\', "/");
     let text = match std::fs::read_to_string(&at) {
         Ok(text) => text,
-        Err(error) => return refuse(&format!("{file} could not be read: {error}")),
+        Err(error) => return Printed::refused(&format!("{file} could not be read: {error}")),
     };
     let now = match args
         .now
@@ -121,7 +115,7 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
     {
         Some(now) => now,
         None => {
-            return refuse(
+            return Printed::refused(
                 "the host clock is before the epoch, and this engine will not guess a date",
             )
         }
@@ -133,7 +127,7 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
                 fields.push((column.to_string(), facet.to_string()))
             }
             _ => {
-                return refuse(&format!(
+                return Printed::refused(&format!(
                     "`--field {mapping}` is not `column=facet`, so it names no facet to write"
                 ))
             }
@@ -149,7 +143,7 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
             }
         }
         (Some(_), _) => {
-            return refuse(
+            return Printed::refused(
                 "`--heading` splits headed sections, and `--title`, `--id`, `--field` and \
                  `--section` name the columns of a table. Pass one shape",
             )
@@ -161,7 +155,7 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
             sections: &args.section,
         },
         (None, _) => {
-            return refuse(
+            return Printed::refused(
                 "a table split takes `--title <column>`, and a split of headed sections takes \
                  `--heading <level>`",
             )
@@ -182,51 +176,85 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> ExitCode {
     let split = match headwater_scaffold::split::plan(&sources, &ask) {
         Ok(split) => split,
         Err(refused) => {
-            eprintln!(
-                "headwater: nothing was split, and {} of {file} could not be:",
+            let mut err = format!(
+                "headwater: nothing was split, and {} of {file} could not be:\n",
                 match refused.len() {
                     1 => "1 part".to_string(),
                     n => format!("{n} parts"),
                 }
             );
             for refusal in &refused {
-                eprintln!("  {refusal}");
+                err.push_str(&format!("  {refusal}\n"));
             }
-            return ExitCode::FAILURE;
+            return Printed::failed(String::new(), err);
         }
     };
-    print!("{}", split.render());
+    let mut out = split.render();
     let pending = split.pending();
     let already = split.entries.len() - pending;
     if pending == 0 {
-        println!("\nNothing to write: every entry already has its document.");
-        return ExitCode::SUCCESS;
+        out.push_str("\nNothing to write: every entry already has its document.\n");
+        return Printed::done(out);
     }
     if !args.write {
-        println!(
+        out.push_str(&format!(
             "\n{pending} document{} to write, {already} already split, and nothing was written. \
-             Run it again with `--write`.",
+             Run it again with `--write`.\n",
             plural(pending)
-        );
-        return ExitCode::SUCCESS;
+        ));
+        return Printed::done(out);
     }
     if let Err(unmade) = headwater_scaffold::split::write(root, &split) {
-        eprintln!("headwater: the split stopped, and nothing it planned stays written");
-        eprintln!("  {unmade}");
-        return ExitCode::FAILURE;
+        return Printed::failed(
+            out,
+            format!(
+                "headwater: the split stopped, and nothing it planned stays written\n  {unmade}\n"
+            ),
+        );
     }
     let claims = split
         .entries
         .iter()
         .filter(|entry| entry.fate == Fate::New && entry.claim.is_some())
         .count();
-    println!(
+    out.push_str(&format!(
         "\nwrote {pending} document{} and {claims} claim{}. {file} is unchanged: replace its \
-         entries with links to the new documents, or remove it, in the same change.",
+         entries with links to the new documents, or remove it, in the same change.\n",
         plural(pending),
         plural(claims)
-    );
-    ExitCode::SUCCESS
+    ));
+    Printed::done(out)
+}
+
+/// What a run of the verb prints on each stream, and whether it succeeded.
+/// The library prints nothing, and the shell writes these through the one
+/// writer that never panics on a full stream.
+pub struct Printed {
+    pub out: String,
+    pub err: String,
+    pub ok: bool,
+}
+
+impl Printed {
+    fn done(out: String) -> Printed {
+        Printed {
+            out,
+            err: String::new(),
+            ok: true,
+        }
+    }
+
+    fn failed(out: String, err: String) -> Printed {
+        Printed {
+            out,
+            err,
+            ok: false,
+        }
+    }
+
+    fn refused(message: &str) -> Printed {
+        Printed::failed(String::new(), format!("headwater: {message}\n"))
+    }
 }
 
 fn plural(count: usize) -> &'static str {
