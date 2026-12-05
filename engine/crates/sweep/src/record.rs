@@ -143,7 +143,10 @@ fn takes_owner(shape: &Shape, kind: &str) -> bool {
 
 /// The obligation record a confirmed reading proposes: one for a reading that
 /// disagrees and names an owner, and none for any other.
-pub fn obligation(shape: &Shape, reading: &Reading) -> Option<Record> {
+///
+/// `id` is the identifier of the document, which names it in the title where
+/// it has one, because a path makes a file name too long to read.
+pub fn obligation(shape: &Shape, reading: &Reading, id: Option<&str>) -> Option<Record> {
     if reading.verdict != Verdict::Disagrees {
         return None;
     }
@@ -185,8 +188,9 @@ pub fn obligation(shape: &Shape, reading: &Reading) -> Option<Record> {
     Some(Record {
         choices: choices(shape, &kind),
         title: format!(
-            "The document {} disagrees with the code at {}",
-            reading.document, reading.target
+            "{} disagrees with the code at {}",
+            id.unwrap_or(&reading.document),
+            reading.target
         ),
         summary: format!(
             "A reading found a sentence of {} that is not true of {}, and {owner} owns the \

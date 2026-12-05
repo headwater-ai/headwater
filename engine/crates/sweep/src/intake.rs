@@ -692,7 +692,12 @@ fn reading(
         owner,
         obligation: None,
     };
-    confirmed.obligation = crate::record::obligation(tree.shape, &confirmed);
+    let id = tree
+        .graph
+        .index
+        .by_path(&confirmed.document)
+        .and_then(|entry| entry.id.clone());
+    confirmed.obligation = crate::record::obligation(tree.shape, &confirmed, id.as_deref());
     Ok(confirmed)
 }
 
@@ -1341,7 +1346,7 @@ impl Report {
                 let _ = writeln!(
                     out,
                     "    {} `{}`, which nothing writes. To write it, run:",
-                    dim("proposes a", mode),
+                    dim("proposes one", mode),
                     record.kind
                 );
                 render_record(out, record, crate::record::OBLIGATION, mode);

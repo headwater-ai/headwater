@@ -16,8 +16,8 @@ depth: every_claim
     target_revision: sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75
     sentence: "The cache keeps one entry for each path." at docs/0001-the-cache.md:17
     owner: the cache team
-    proposes a `debt`, which nothing writes. To write it, run:
-      headwater new debt --title 'The document docs/0001-the-cache.md disagrees with the code at src/cache.txt' --summary 'A reading found a sentence of docs/0001-the-cache.md that is not true of src/cache.txt, and the cache team owns the repair.' --facet 'waiting=<ruling|build>'
+    proposes one `debt`, which nothing writes. To write it, run:
+      headwater new debt --title 'GV-SWP-0001 disagrees with the code at src/cache.txt' --summary 'A reading found a sentence of docs/0001-the-cache.md that is not true of src/cache.txt, and the cache team owns the repair.' --facet 'waiting=<ruling|build>'
     these kinds serve the purpose `obligation` too: pledge
     then add to its front matter:
         owner: the cache team

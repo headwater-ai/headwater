@@ -67,9 +67,9 @@
           "others": [
             "pledge"
           ],
-          "title": "The document docs/0001-the-cache.md disagrees with the code at src/cache.txt",
+          "title": "GV-SWP-0001 disagrees with the code at src/cache.txt",
           "summary": "A reading found a sentence of docs/0001-the-cache.md that is not true of src/cache.txt, and the cache team owns the repair.",
-          "command": "headwater new debt --title 'The document docs/0001-the-cache.md disagrees with the code at src/cache.txt' --summary 'A reading found a sentence of docs/0001-the-cache.md that is not true of src/cache.txt, and the cache team owns the repair.' --facet 'waiting=<ruling|build>'",
+          "command": "headwater new debt --title 'GV-SWP-0001 disagrees with the code at src/cache.txt' --summary 'A reading found a sentence of docs/0001-the-cache.md that is not true of src/cache.txt, and the cache team owns the repair.' --facet 'waiting=<ruling|build>'",
           "choices": [
             {
               "facet": "waiting",

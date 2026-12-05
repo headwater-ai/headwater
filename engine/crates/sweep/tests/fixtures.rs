@@ -1758,6 +1758,10 @@ fn a_disagreement_proposes_one_obligation_record_with_its_owner() {
         .as_ref()
         .expect("a disagreement proposes a record");
     assert_eq!(record.kind, "debt", "first by name, with a scheme");
+    assert_eq!(
+        record.title, "GV-SWP-0002 disagrees with the code at src/report.txt",
+        "the document is named by its identifier"
+    );
     assert_eq!(record.others, vec!["pledge".to_string()]);
     assert_eq!(
         record.choices,
@@ -1798,7 +1802,7 @@ fn a_disagreement_proposes_one_obligation_record_with_its_owner() {
 
     let text = report.render(ColorMode::Plain);
     assert_eq!(
-        text.matches("proposes a `debt`").count(),
+        text.matches("proposes one `debt`").count(),
         1,
         "exactly one record: {text}"
     );
@@ -1843,7 +1847,7 @@ fn an_agreement_proposes_no_record_and_the_evidence_record_lists_only_confirmed_
         .iter()
         .all(|reading| reading.obligation.is_none()));
     let text = report.render(ColorMode::Plain);
-    assert!(!text.contains("proposes a `debt`"), "{text}");
+    assert!(!text.contains("proposes one `debt`"), "{text}");
 
     let evidence = readings.evidence.as_ref().expect("one evidence record");
     assert_eq!(evidence.kind, "audit");
