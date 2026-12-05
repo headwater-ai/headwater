@@ -133,7 +133,7 @@ kept "a present arm loses the instrument and nothing else" \
     -- docs/probes docs/probe-runs .headwater/export.json
 
 same "ablate.sh lists the instrument the checkout declares" \
-    "docs/probes docs/probe-runs docs/probe-results .headwater/export.json" \
+    "docs/probes docs/probe-runs docs/probe-results .headwater/export.json .claude/rules" \
     "$(sh "$ablate" --instrument | tr '\n' ' ' | sed 's/ $//')"
 
 printf 'tiers:\n  regression:\n    budget_cents: 1\n    session_cost_cents: 1\n    repetitions: 1\n    arms: [present]\n' \

@@ -2745,6 +2745,11 @@ fn awaiting_findings(shelf: &[(String, Vec<String>)], awaiting: &[&str]) -> Vec<
 /// would hold it. That is the hidden difference of #1712. This case walks
 /// the directories that deliver a harness and fails on the first file that
 /// neither a layer path nor a tooling path holds.
+///
+/// The `instrument` counts too, because every arm removes it, so plain code
+/// holds none of it either. `.claude/rules` is there since #2198: the agent
+/// rules restate the summaries of documents, and the campaign measured every
+/// arm before they existed.
 #[test]
 fn every_harness_file_belongs_to_a_layer() {
     let root = repository_root();
@@ -2757,6 +2762,7 @@ fn every_harness_file_belongs_to_a_layer() {
         .iter()
         .flat_map(|layer| layer.paths.iter().chain(layer.arms.iter()))
         .chain(budgets.tooling.iter())
+        .chain(budgets.instrument.iter())
         .map(String::as_str)
         .collect();
     let in_a_layer = |file: &str| {

@@ -2,7 +2,7 @@
 id: HW-DR-0061
 status: superseded
 status_since: 2026-09-20
-summary: "A recorded terminal demonstration is a figure under HW-DR-0039. It may show only the tutorial's scratch corpus, where a blocking step already holds every printed output against a run."
+summary: "A recorded terminal demonstration is a figure under principle 11 of the vision and scope. It may show only the tutorial's scratch corpus, where a blocking step already holds every printed output against a run."
 last_verified: 2026-09-11
 title: "61 — How a recorded terminal demonstration is held against a run"
 provenance:

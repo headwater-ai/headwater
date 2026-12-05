@@ -1354,6 +1354,11 @@ projections:
       - proven_by
       - cited_in
     output: "{shelf}/traceability.md"
+  - kind: agent_rules
+    output: ".claude/rules/{name}.md"
+    budget:
+      per_file: 2048
+      aggregate: 163840
   - kind: shelf_index
     for:
       - spec_series

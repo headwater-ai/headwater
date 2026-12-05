@@ -1479,6 +1479,31 @@ add:
 add_to:
 
   projections:
+    # This repository's own agent rules, in the Claude Code form (owner ruling
+    # on #2026, 2026-12-01: "Claude Code rules."). One file under
+    # `.claude/rules/` for each document on any shelf that has a `governs`
+    # edge, so an agent that reads a governed file loads a pointer at the
+    # document that governs it (#2198).
+    #
+    # **The budget is the owner's figure, RULING 2 option A on #2198
+    # (2026-12-04).** `per_file: 2048` and `aggregate: 163840`. At a46ad9a5c
+    # this wrote 158 rules in 125,350 B with no `projection.budget.exceeded`.
+    # The package default of 600 / 8192 would withhold about 145 of them,
+    # because the body of a rule is mostly the label, the link and the summary
+    # of its source, and RULING 3 option A takes no compaction of that body.
+    # If a rule comes past the budget, `headwater check` reports it, and the
+    # remedy is a ruling on the figure, not a quiet raise.
+    #
+    # **The aggregate is bytes on disk, not context.** Claude Code loads a
+    # path-scoped rule only when an agent reads a file that matches it. At
+    # a46ad9a5c one edit loaded a median of 952 B (p90 1,625 B, at most about
+    # 21 KB on `engine/crates/cli/src/lib.rs`). Nothing measures that per-edit
+    # figure yet, so this aggregate is a bound on the size of the directory and
+    # not on what one agent pays.
+    - kind: agent_rules
+      output: ".claude/rules/{name}.md"
+      budget: {per_file: 2048, aggregate: 163840}
+
     # An index at the root of each shelf this corpus holds that no other
     # declaration covers. `{shelf}` is the shelf's directory, so one entry
     # writes one file per shelf and no two land on one path.
