@@ -160,7 +160,10 @@ pub enum Reason {
     /// A reading of a document and a target that no edge of the governance
     /// family joins. This is the HW-DR-0024 test: a code file reaches a sweep
     /// only as the target of an edge the graph declares from a member.
-    NotAPair { document: String, target: String },
+    NotAPair {
+        document: String,
+        target: String,
+    },
     /// A reading made against a revision of one end that this tree no longer
     /// holds.
     AnotherRevision {
@@ -170,7 +173,10 @@ pub enum Reason {
         tree: String,
     },
     /// A reading whose `code` excerpt is in no file the target covers.
-    CodeNotFound { target: String, code: String },
+    CodeNotFound {
+        target: String,
+        code: String,
+    },
 }
 
 impl std::fmt::Display for Reason {
@@ -355,7 +361,9 @@ impl Verdict {
     }
 
     pub fn read(name: &str) -> Option<Verdict> {
-        Verdict::ALL.into_iter().find(|verdict| verdict.name() == name)
+        Verdict::ALL
+            .into_iter()
+            .find(|verdict| verdict.name() == name)
     }
 }
 
@@ -548,11 +556,7 @@ impl Report {
 }
 
 /// The text of one document, read once per report.
-fn source_of<'s>(
-    sources: &'s mut BTreeMap<String, String>,
-    root: &Path,
-    path: &str,
-) -> &'s str {
+fn source_of<'s>(sources: &'s mut BTreeMap<String, String>, root: &Path, path: &str) -> &'s str {
     sources
         .entry(path.to_string())
         .or_insert_with(|| std::fs::read_to_string(root.join(path)).unwrap_or_default())
@@ -694,7 +698,10 @@ fn excerpt(
                         continue;
                     };
                     let offset = found.as_ptr() as usize - bytes.as_ptr() as usize;
-                    let before = bytes[..offset].iter().filter(|byte| **byte == b'\n').count();
+                    let before = bytes[..offset]
+                        .iter()
+                        .filter(|byte| **byte == b'\n')
+                        .count();
                     (found, before)
                 }
             };

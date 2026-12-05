@@ -1282,7 +1282,8 @@ fn read_of<'a>(pair: &'a headwater_sweep::governs::Pair, sentence: &'a str) -> R
 }
 
 fn readings_file(items: &[Read<'_>]) -> String {
-    let mut out = format!("taxonomy: {LOCK}\nslice: .\nseed: {LOCK}\ndepth: every_claim\nreadings:\n");
+    let mut out =
+        format!("taxonomy: {LOCK}\nslice: .\nseed: {LOCK}\ndepth: every_claim\nreadings:\n");
     for item in items {
         out.push_str(&item.yaml());
     }
@@ -1335,7 +1336,9 @@ fn a_reading_that_copies_its_pair_is_confirmed() {
         "{text}"
     );
     assert!(
-        text.contains("1 of 1 readings confirmed: 1 agrees, 0 disagrees, 0 cannot_tell. 0 refused."),
+        text.contains(
+            "1 of 1 readings confirmed: 1 agrees, 0 disagrees, 0 cannot_tell. 0 refused."
+        ),
         "{text}"
     );
     assert!(
@@ -1446,10 +1449,7 @@ fn each_broken_field_of_a_reading_is_refused_with_its_reason() {
         );
         let text = report.render(ColorMode::Plain);
         assert!(text.contains("reading 1 (line 6): "), "{case}: {text}");
-        assert!(
-            text.contains("0 of 1 readings confirmed"),
-            "{case}: {text}"
-        );
+        assert!(text.contains("0 of 1 readings confirmed"), "{case}: {text}");
     }
 }
 
@@ -1483,7 +1483,12 @@ fn an_excerpt_is_located_in_the_region_the_target_names_and_nowhere_else() {
     outside.code = Some("a line outside every region");
     let report = governs_report_in("governs-shared", &readings_file(&[inside, other, outside]));
     let readings = report.readings.as_ref().expect("readings");
-    assert_eq!(readings.confirmed.len(), 1, "{:?}", reading_refusals(&report));
+    assert_eq!(
+        readings.confirmed.len(),
+        1,
+        "{:?}",
+        reading_refusals(&report)
+    );
     let code = readings.confirmed[0].code.as_ref().expect("located");
     assert_eq!(
         (code.path.as_str(), code.line),
@@ -1531,7 +1536,9 @@ fn a_file_of_good_and_bad_readings_confirms_the_good_and_counts_by_verdict() {
     assert_eq!(readings.rejected[0].at, 2);
     let text = report.render(ColorMode::Plain);
     assert!(
-        text.contains("3 of 4 readings confirmed: 1 agrees, 1 disagrees, 1 cannot_tell. 1 refused."),
+        text.contains(
+            "3 of 4 readings confirmed: 1 agrees, 1 disagrees, 1 cannot_tell. 1 refused."
+        ),
         "{text}"
     );
     assert!(text.contains("1 of 4 readings did not reach you"), "{text}");
@@ -1565,7 +1572,10 @@ fn a_file_carries_findings_or_readings_or_both_and_never_neither() {
     );
     let both = governs_report(&both);
     let text = both.render(ColorMode::Plain);
-    assert!(text.contains("0 carried, 0 refused, of 0 the file held"), "{text}");
+    assert!(
+        text.contains("0 carried, 0 refused, of 0 the file held"),
+        "{text}"
+    );
     assert!(text.contains("1 of 1 readings confirmed"), "{text}");
     let json = headwater_sweep::json::render(&both);
     assert!(json.contains("\"confirmed\": 1"), "{json}");

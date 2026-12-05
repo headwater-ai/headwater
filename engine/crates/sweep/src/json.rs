@@ -163,7 +163,10 @@ fn readings(readings: &Readings) -> Json {
                         Json::object([
                             ("document", Json::string(&reading.document)),
                             ("target", Json::string(&reading.target)),
-                            ("document_revision", Json::string(&reading.document_revision)),
+                            (
+                                "document_revision",
+                                Json::string(&reading.document_revision),
+                            ),
                             ("target_revision", Json::string(&reading.target_revision)),
                             ("verdict", Json::string(reading.verdict.name())),
                             ("provenance", Json::string(PROVENANCE)),
