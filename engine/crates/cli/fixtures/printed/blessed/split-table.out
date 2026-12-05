@@ -1,0 +1,5 @@
+2 entries of register.md split into documents of the kind `answer`
+  register.md:3 -> docs/answers/first-answer.md (no identifier)
+  register.md:4 -> docs/answers/second-answer.md (no identifier)
+
+wrote 2 documents and 0 claims. register.md is unchanged: replace its entries with links to the new documents, or remove it, in the same change.

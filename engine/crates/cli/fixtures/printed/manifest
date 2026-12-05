@@ -469,6 +469,22 @@ tree = base
 setup = write .headwater/imports/upstream/snapshot.yml "snapshot:\n  format: 1\n  source: acme/work-items\n  fetched: 2026-01-11\n  items: []\n"
 run = import --root .
 
+# ---------------------------------------------------------------- split
+
+[split-table]
+row = headwater split
+outcome = pass
+tree = base
+setup = write register.md "| Title | Summary |\n|---|---|\n| First answer | The first answer. |\n| Second answer | The second answer. |\n"
+run = split --root . --now 2026-01-15 register.md --kind answer --title Title --field Summary=summary --write
+
+[split-ragged]
+row = headwater split
+outcome = refuse
+tree = base
+setup = write register.md "| Title | Summary |\n|---|---|\n| First answer | The first answer. |\n| Second answer | The second answer. | extra |\n"
+run = split --root . --now 2026-01-15 register.md --kind answer --title Title --field Summary=summary --write
+
 # ---------------------------------------------------------------- export
 
 [export-control]
