@@ -574,7 +574,12 @@ fi
 # a screen), and otherwise spread over the repetitions. A batch written before
 # #1875 holds no count, and reads as a probe with no phrasing.
 task_of() {
-    o_count=$(cat "$out/tasks/$2.phrasings" 2>/dev/null)
+    # `phrasing.sh files` writes the count as one line, and the shell reads
+    # it with no process (#2249).
+    o_count=
+    if [ -r "$out/tasks/$2.phrasings" ]; then
+        read -r o_count < "$out/tasks/$2.phrasings" || :
+    fi
     o_rep=${1##*-r}
     # With no draw, `pick` is `(repetition - 1) % count + 1`, or 0 for a task
     # with no phrasing, and this shell works it out for a whole repetition
