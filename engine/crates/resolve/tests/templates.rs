@@ -78,10 +78,16 @@ add:
       role: state
       values: [draft, current]
       volatility: mutable
+      guidance:
+        draft: the text is not agreed yet
+        current: the text is agreed and in force
     spec_layer:
       type: string
       values: [functional_spec, technical_spec]
       volatility: stable
+      guidance:
+        functional_spec: the document states what the component does
+        technical_spec: the document states how the component does it
   kinds:
     governed_document: {abstract: true}
     functional_spec: {is_a: governed_document, purpose: rationale}

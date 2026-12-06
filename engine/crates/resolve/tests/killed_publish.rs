@@ -70,8 +70,6 @@ impl Drop for Scratch {
 const TAXONOMY: &str = "\
 taxonomy: acme/fixture
 version: 1.0.0
-purposes:
-  rationale: {intent: explain why a choice was made and what it forecloses}
 ";
 
 /// How many files of filler the publisher carries beside its two real ones.
