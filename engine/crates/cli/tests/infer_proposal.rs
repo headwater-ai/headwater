@@ -461,6 +461,12 @@ fn a_directory_named_null_true_or_a_year_keeps_its_name_through_resolve() {
     root.resolve();
     let proposed = fragment(&root.infer());
     for name in NAMES {
+        for table in ["purposes", "kinds", "shelves"] {
+            assert!(
+                proposed.contains(&format!("  {table}.{name}:\n")),
+                "{table}.{name}:\n{proposed}"
+            );
+        }
         assert!(
             proposed.contains(&format!("    purpose: \"{name}\"\n")),
             "{name}:\n{proposed}"
