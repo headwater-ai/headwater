@@ -820,6 +820,51 @@ fn dangles(at: &str, taxonomy: &Mapping, said: &str) -> Result<(), Vec<ResolveEr
     Err(out)
 }
 
+/// Every other rule `taxonomy resolve` holds a taxonomy to, over what a publish
+/// would ship.
+///
+/// Until [#2258](https://github.com/headwater-ai/headwater/issues/2258) a
+/// publish asked [`dangles`] alone, so a package that resolved, declared every
+/// name it read and broke another rule published with exit 0, and the adopter
+/// met the refusal at `resolve`. [`crate::rules::publishable`] is the
+/// resolver's eighteen rules with the one clause a package cannot answer
+/// deferred to its consumer, and its doc comment carries the measurement over
+/// the three sets this repository ships.
+///
+/// It runs after [`dangles`], so a taxonomy that dangles is told the count of
+/// names first and is never told the same finding twice: by the time this runs,
+/// referential integrity has nothing left to say. The findings are the
+/// resolver's own, so the sentence after the lead is the sentence a consumer
+/// reads at `resolve`. The count is of rules, because one rule can refuse
+/// several addresses.
+fn refused_at_resolve(at: &str, taxonomy: &Mapping, said: &str) -> Result<(), Vec<ResolveError>> {
+    let found = crate::rules::publishable(taxonomy);
+    if found.is_empty() {
+        return Ok(());
+    }
+    let rules: std::collections::BTreeSet<&str> = found
+        .iter()
+        .filter_map(|one| match &one.kind {
+            ResolveErrorKind::Invalid { rule, .. } => Some(*rule),
+            _ => None,
+        })
+        .collect();
+    let counted = if rules.len() == 1 {
+        "one rule".to_string()
+    } else {
+        format!("{} rules", rules.len())
+    };
+    let mut out = refusal(
+        at,
+        &format!(
+            "{said} {counted} that every resolved taxonomy is held to. A consumer of this \
+             artifact is refused at `headwater taxonomy resolve`, so it is refused here:"
+        ),
+    );
+    out.extend(found);
+    Err(out)
+}
+
 /// The same rule over what a flattening publish is about to write.
 ///
 /// It reads the rendered `taxonomy.yml` back rather than asking the upstream
@@ -850,6 +895,14 @@ fn publish_assembly_referential(
         taxonomy,
         &format!(
             "this recipe selects [{}], and that selection reads",
+            recipe.from.bundles.join(", ")
+        ),
+    )?;
+    refused_at_resolve(
+        &at,
+        taxonomy,
+        &format!(
+            "this recipe selects [{}], and that selection breaks",
             recipe.from.bundles.join(", ")
         ),
     )?;
@@ -1743,6 +1796,15 @@ fn publish_at(
         &declared,
         &widest.taxonomy,
         "this package is published with every bundle it ships, and that set reads",
+    )?;
+    // Every other resolver rule over the same set, after referential integrity
+    // and for the same reason (#2258). Before the template reader below,
+    // because a taxonomy that a consumer cannot resolve is the first thing a
+    // publisher needs to hear.
+    refused_at_resolve(
+        &declared,
+        &widest.taxonomy,
+        "this package is published with every bundle it ships, and that set breaks",
     )?;
 
     // Before `--out` is observed, so a template refusal fires with no output

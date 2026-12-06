@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: Apache-2.0
+//! What `taxonomy resolve` and `taxonomy validate` refuse before a lock is
+//! written, because a later verb would refuse to read it. Moved out of
+//! `main.rs` with the register's refusals (#2103), so the shell does not grow.
+
+/// The heading `taxonomy resolve` prints over [`register_refusals`].
+pub const REGISTER_REFUSED: &str = "the taxonomy declares an obligation or a control that \
+                                    `headwater check` refuses, so no lock is written";
+
+/// The refusals of the obligations and controls, as `headwater check` reads
+/// them from the lock, and empty where the register reads.
+///
+/// `headwater check` reads the register from the lock on every run, so a
+/// declaration it refuses would stop every check of the corpus after the lock
+/// was written. Reading it here refuses the lock instead. `spares: [existing]`
+/// on a rule that does not read one document at a time is one such
+/// declaration (#2103). Each line is the message alone, for the reason
+/// [`projections_read`] gives.
+pub fn register_refusals(taxonomy: &headwater_yaml::Mapping) -> Vec<String> {
+    match headwater_check::Register::read(taxonomy) {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.into_iter().map(|error| error.message).collect(),
+    }
+}
+
+/// The generator's reader of `projections`, as the gate every publish runs
+/// over the taxonomy it would ship (#1743).
+///
+/// It takes each `DeclarationError`'s message and not its `Display`, which
+/// puts a byte offset in front: in the widest set an offset can point into a
+/// bundle file, so it would name a place the publisher cannot find.
+pub fn projections_read(taxonomy: &headwater_yaml::Mapping) -> Result<(), Vec<String>> {
+    headwater_generate::Projections::read(taxonomy)
+        .map(|_| ())
+        .map_err(|errors| errors.into_iter().map(|error| error.message).collect())
+}
+
+/// The generator's refusals of the resolved `projections`, each line prefixed
+/// with the source that wrote the refused entry (#1758).
+///
+/// `taxonomy resolve` and `taxonomy validate` read this before they reach a
+/// verdict, so neither writes or blesses a lock that `headwater generate` then
+/// refuses. The reader counts the merged list, so `projections.<i>` is mapped
+/// back to its author by [`headwater_resolve::list_owners`]. A message that
+/// carries no index, or an index the replay cannot answer, names every source
+/// that wrote to the list, and never none. Empty where the reader accepts.
+///
+/// The writers are never empty where the reader refuses: a refusal needs a
+/// `projections` list, and the list is there only because the base declared
+/// it or an operation wrote it, and each of those is a writer.
+pub fn projection_refusals(resolution: &headwater_resolve::Resolution) -> Vec<String> {
+    let Err(messages) = projections_read(&resolution.taxonomy) else {
+        return Vec::new();
+    };
+    let path = ["projections".to_string()];
+    let owners = headwater_resolve::list_owners(&resolution.base, &resolution.operations, &path);
+    let writers = headwater_resolve::list_writers(&resolution.base, &resolution.operations, &path);
+    let name = |index: usize| {
+        resolution
+            .sources
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| "the resolved taxonomy".to_string())
+    };
+    let everyone = writers
+        .iter()
+        .map(|&index| name(index))
+        .collect::<Vec<_>>()
+        .join(", ");
+    messages
+        .into_iter()
+        .map(|message| {
+            let owner = projection_index(&message)
+                .and_then(|at| owners.as_ref().and_then(|owners| owners.get(at)).copied());
+            match owner {
+                Some(source) => format!("{}: {message}", name(source)),
+                None => format!("{everyone}: {message}"),
+            }
+        })
+        .collect()
+}
+
+/// The `<i>` of the first `` `projections.<i> `` a message of the generator's
+/// reader names, which counts the merged list.
+fn projection_index(message: &str) -> Option<usize> {
+    let (_, after) = message.split_once("`projections.")?;
+    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
