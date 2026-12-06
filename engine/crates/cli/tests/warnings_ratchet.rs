@@ -70,6 +70,15 @@ fn root(label: &str, rule_control: &str, spare: &str) -> Root {
         let source = source.replacen("\nadd:\n", &format!("\nadd:\n{spare}"), 1);
         std::fs::write(&file, with_override(&source, &promote)).expect("the overlay writes");
     });
+    // The other claim files the stub root lacks, so that no error of
+    // `identifier.claim.missing` fails a strict run in place of the gate.
+    let fixed = root.run(&["check", "--fix"]);
+    assert_eq!(fixed.code, Some(0), "{fixed:?}");
+    assert_eq!(
+        std::fs::read_to_string(root.at.join(DOCUMENT)).expect("the decision reads"),
+        before(),
+        "`--fix` wrote nothing into the decision"
+    );
     root
 }
 
@@ -91,6 +100,20 @@ fn manifest(root: &Root, lines: &str) -> String {
     manifest.to_string_lossy().into_owned()
 }
 
+/// The JSON report of `check` over the root, narrowed to the decision. The
+/// stub root also holds `docs/taxonomies/README.md`, whose long sentences
+/// stand unchanged in every arm, so a count over the whole report would count
+/// them too.
+fn report(root: &Root, change: Option<&str>) -> String {
+    let mut args = vec!["check", "--format", "json", "--path", DOCUMENT];
+    if let Some(manifest) = change {
+        args.extend_from_slice(&["--change", manifest]);
+    }
+    let report = root.run(&args);
+    assert_eq!(report.code, Some(0), "{report:?}");
+    report.out
+}
+
 /// How many findings of a JSON report carry `member` with the value
 /// CT-LANG-1. The report is read with its white space taken out, so the count
 /// does not depend on the layout.
@@ -99,9 +122,12 @@ fn carrying(report: &str, member: &str) -> usize {
     compact.matches(&format!("\"{member}\":\"CT-LANG-1\"")).count()
 }
 
-/// The live `language.controlled.not_met` records of a text report.
-fn long_count(out: &str) -> usize {
-    out.matches("language.controlled.not_met (").count()
+/// The `language.controlled.not_met` findings of a JSON report.
+fn long_count(report: &str) -> usize {
+    let compact: String = report.chars().filter(|c| !c.is_whitespace()).collect();
+    compact
+        .matches("\"rule\":\"language.controlled.not_met\",\"severity\"")
+        .count()
 }
 
 /// Arm A: three short paragraphs land above the long sentence, and another
@@ -118,15 +144,17 @@ fn a_finding_that_stood_and_moved_passes_a_control_that_spares_existing() {
     let manifest = change(&root, &before(), &after);
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(0), "{}{}", checked.out, checked.err);
-    assert_eq!(long_count(&checked.out), 1, "{}", checked.out);
-    assert!(
-        !checked.out.contains("blocked by CT-LANG-1"),
-        "{}",
-        checked.out
-    );
-    let report = root.run(&["check", "--change", &manifest, "--format", "json"]);
-    assert_eq!(carrying(&report.out, "spared_by"), 1, "{}", report.out);
-    assert_eq!(carrying(&report.out, "blocked_by"), 0, "{}", report.out);
+    let report = report(&root, Some(&manifest));
+    assert_eq!(long_count(&report), 1, "{report}");
+    // The finding stands at the line the sentence moved to.
+    let line = 1 + after
+        .lines()
+        .position(|text| text == LONG)
+        .expect("the long sentence is in the document");
+    let compact: String = report.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(compact.contains(&format!("\"line\":{line},")), "{report}");
+    assert_eq!(carrying(&report, "spared_by"), 1, "{report}");
+    assert_eq!(carrying(&report, "blocked_by"), 0, "{report}");
 }
 
 /// Arm B: the change adds a second long sentence to the same document. The
@@ -139,10 +167,10 @@ fn a_second_finding_in_the_same_document_fails_a_control_that_spares_existing() 
     let manifest = change(&root, &before(), &after);
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
-    assert_eq!(long_count(&checked.out), 2, "{}", checked.out);
-    let report = root.run(&["check", "--change", &manifest, "--format", "json"]);
-    assert_eq!(carrying(&report.out, "blocked_by"), 1, "{}", report.out);
-    assert_eq!(carrying(&report.out, "spared_by"), 1, "{}", report.out);
+    let report = report(&root, Some(&manifest));
+    assert_eq!(long_count(&report), 2, "{report}");
+    assert_eq!(carrying(&report, "blocked_by"), 1, "{report}");
+    assert_eq!(carrying(&report, "spared_by"), 1, "{report}");
 }
 
 /// Arm C: the change adds the document. Nothing stood at its path, so its
@@ -153,11 +181,9 @@ fn a_finding_in_an_added_document_fails_a_control_that_spares_existing() {
     let manifest = manifest(&root, &format!("added\t{DOCUMENT}\n"));
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
-    assert!(
-        checked.out.contains("blocked by CT-LANG-1"),
-        "{}",
-        checked.out
-    );
+    let report = report(&root, Some(&manifest));
+    assert_eq!(carrying(&report, "blocked_by"), 1, "{report}");
+    assert_eq!(carrying(&report, "spared_by"), 0, "{report}");
 }
 
 /// A prior version that does not parse holds no finding that is known to
@@ -168,6 +194,8 @@ fn a_prior_version_that_does_not_parse_fails_a_control_that_spares_existing() {
     let manifest = change(&root, "---\nid: [unclosed\n---\n", &before());
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
+    let report = report(&root, Some(&manifest));
+    assert_eq!(carrying(&report, "blocked_by"), 1, "{report}");
 }
 
 /// Arm D: the same tree with no `--change`. A run without a change holds no
@@ -177,11 +205,17 @@ fn a_run_without_a_change_passes_and_says_why() {
     let root = root("ratchet-unscoped", PROMOTE, SPARE);
     let checked = root.run(&["check", "--strict"]);
     assert_eq!(checked.code, Some(0), "{}{}", checked.out, checked.err);
-    assert_eq!(long_count(&checked.out), 1, "{}", checked.out);
+    let report = report(&root, None);
+    assert_eq!(long_count(&report), 1, "{report}");
+    assert_eq!(carrying(&report, "spared_by"), 1, "{report}");
+    // The text report wraps its lines, so the words are compared and the
+    // breaks are not.
+    let words = checked.out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        checked
-            .out
-            .contains("spares existing: no change was given, so no finding of language.controlled.not_met is new"),
+        words.contains(
+            "spares existing: no change was given, so no finding of \
+             language.controlled.not_met is new and none blocks"
+        ),
         "{}",
         checked.out
     );
@@ -200,11 +234,9 @@ fn a_finding_that_stood_still_fails_a_control_that_spares_nothing() {
     let manifest = change(&root, &before(), &after);
     let checked = root.run(&["check", "--strict", "--change", &manifest]);
     assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
-    assert!(
-        checked.out.contains("blocked by CT-LANG-1"),
-        "{}",
-        checked.out
-    );
+    let report = report(&root, Some(&manifest));
+    assert_eq!(carrying(&report, "blocked_by"), 1, "{report}");
+    assert_eq!(carrying(&report, "spared_by"), 0, "{report}");
 }
 
 /// Arm E: `spares: [existing]` on CT-REL-6, whose rule reads one edge at a
@@ -212,16 +244,15 @@ fn a_finding_that_stood_still_fails_a_control_that_spares_nothing() {
 /// control, the rule and its scope.
 #[test]
 fn existing_on_an_edge_scoped_rule_is_refused_at_resolve() {
-    let root = Root::shaped("ratchet-edge", |at| {
-        let file = at.join(".headwater/overlay.yml");
-        let source = std::fs::read_to_string(&file).expect("the overlay reads");
-        let source = source.replacen(
-            "\nadd:\n",
-            "\nadd:\n  controls.CT-REL-6.spares: [existing]\n",
-            1,
-        );
-        std::fs::write(&file, source).expect("the overlay writes");
-    });
+    let root = Root::shaped("ratchet-edge", |_| {});
+    let file = root.at.join(".headwater/overlay.yml");
+    let source = std::fs::read_to_string(&file).expect("the overlay reads");
+    let source = source.replacen(
+        "\nadd:\n",
+        "\nadd:\n  controls.CT-REL-6.spares: [existing]\n",
+        1,
+    );
+    std::fs::write(&file, source).expect("the overlay writes");
     let resolved = root.run(&["taxonomy", "resolve"]);
     assert_ne!(resolved.code, Some(0), "{resolved:?}");
     let said = format!("{}{}", resolved.out, resolved.err);
