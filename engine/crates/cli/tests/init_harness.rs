@@ -751,12 +751,19 @@ fn the_authoring_skill_says_an_agent_rewrite_of_an_accepted_body_sets_asserted_a
     let section = &text[start..end];
     let rule = section.split("\n\n").find(|paragraph| {
         let named = spans(paragraph);
+        // The sentence that names the dated note states that it keeps the
+        // acceptance, and no negation in that sentence turns the rule round.
+        let keeps = paragraph.split(". ").any(|sentence| {
+            sentence.contains("dated note")
+                && sentence.contains("changes none")
+                && sentence.contains("keeps the acceptance")
+                && !sentence.contains(" not ")
+                && !sentence.contains("never")
+        });
         paragraph.contains("rewrite")
             && named.contains(&"warrant: asserted")
             && named.contains(&"accepted_by")
-            && paragraph.contains("dated note")
-            && paragraph.contains("changes none")
-            && paragraph.contains("keeps the acceptance")
+            && keeps
     });
     assert!(
         rule.is_some(),
