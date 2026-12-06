@@ -298,8 +298,22 @@ fn migrate_document() -> Ran {
     }
 }
 
+/// How many rows `documents()` has started a binary for in this process.
+///
+/// A count of this test target's own work, read by
+/// [`a_command_line_two_cases_ask_for_runs_once_in_a_process`]. It says nothing
+/// about the engine.
+static TEST_DOCUMENT_ROWS_STARTED: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 /// Every JSON document this binary writes, named.
 fn documents() -> Vec<(&'static str, Ran)> {
+    let rows = document_rows();
+    TEST_DOCUMENT_ROWS_STARTED.fetch_add(rows.len(), std::sync::atomic::Ordering::SeqCst);
+    rows
+}
+
+fn document_rows() -> Vec<(&'static str, Ran)> {
     let returned = sweep_return();
     let recorded = read_set();
     let source = repository().join("taxonomy-source/headwater-standard");
@@ -1097,6 +1111,27 @@ fn every_document_this_binary_writes_names_its_own_shape() {
             "`{name}` names its shape and not the engine that wrote it"
         );
     }
+}
+
+/// A command line that two cases ask for runs once in a process (#2291).
+///
+/// Three cases read `documents()`, and each of its thirteen rows is a whole run
+/// of the debug binary over this repository: two of them are `conformance`, at
+/// about 46 s each on Linux. Before #2291 each case started all thirteen again.
+/// The count is of rows started, by whichever thread started them, so a case
+/// that reads the rows in parallel with this one cannot move it past one set.
+#[test]
+fn a_command_line_two_cases_ask_for_runs_once_in_a_process() {
+    use std::sync::atomic::Ordering;
+    let first = documents().len();
+    let second = documents().len();
+    assert_eq!(first, second, "one list of rows");
+    let started = TEST_DOCUMENT_ROWS_STARTED.load(Ordering::SeqCst);
+    assert_eq!(
+        started, first,
+        "the {first} rows of `documents()` were started once in this process, not {started} times \
+         over"
+    );
 }
 
 /// A route with nothing to offer writes an empty pointer set, not no member.
