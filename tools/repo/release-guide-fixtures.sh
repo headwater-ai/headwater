@@ -1991,21 +1991,23 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# The tag rule for `headwater/standard` (#2270). The owner ruled on #2023 that
-# only the package version that raises `requires_engine` gets a tag, because
-# a tag on a version between two raises lets it install on an engine that
-# skips its rules (PR #2245). Nothing else reads that sentence, so a guide
-# that loses it, or loses the link to the ruling, passes every other group.
+# The tag rule for `headwater/standard` (#2270). The owner ruled on #2270,
+# refining the ruling on #2023, that a package version stays untagged when it
+# adds rules that an engine inside its `requires_engine` floor does not run,
+# and that every other version gets a tag, because a tag on such a version lets
+# it install on an engine that skips its rules (PR #2245). Nothing else reads
+# that sentence, so a guide that loses it, or loses the link to the ruling,
+# passes every other group.
 #
 # tag_rule_misses FILE — prints one line for each part of the rule FILE lacks:
 # the rule, the reason, and a link to the ruling.
 tag_rule_misses() {
-    grep -q 'Tag only the `headwater/standard` version that raises `requires_engine`, and leave the versions between two floor raises untagged' "$1" \
-        || echo "the guide does not say to tag only the version that raises requires_engine"
+    grep -q 'Leave a `headwater/standard` version untagged when it adds rules that an engine inside its `requires_engine` floor does not run, and tag every other version' "$1" \
+        || echo "the guide does not say which headwater/standard versions stay untagged"
     grep -q 'install on an engine that skips some of its rules' "$1" \
         || echo "the guide does not give the reason for the tag rule"
-    grep -qE 'issues/2023#issuecomment-(7370904507|7431740813)' "$1" \
-        || echo "the guide does not link the ruling on #2023"
+    grep -q 'issues/2270#issuecomment-7455323754' "$1" \
+        || echo "the guide does not link the ruling on #2270"
 }
 
 echo
@@ -2015,14 +2017,14 @@ same "the guide states the tag rule, its reason and the ruling" "" \
     "$(tag_rule_misses "$root/$guide_rel" | tr '\n' '|' | sed 's/|$//')"
 
 mkdir -p "$scratch/tr"
-grep -v 'Tag only the `headwater/standard` version' "$root/$guide_rel" > "$scratch/tr/guide.md"
+grep -v 'Leave a `headwater/standard` version untagged' "$root/$guide_rel" > "$scratch/tr/guide.md"
 same "a guide without the tag rule is red for the rule, the reason and the link" \
-    "the guide does not say to tag only the version that raises requires_engine|the guide does not give the reason for the tag rule|the guide does not link the ruling on #2023" \
+    "the guide does not say which headwater/standard versions stay untagged|the guide does not give the reason for the tag rule|the guide does not link the ruling on #2270" \
     "$(tag_rule_misses "$scratch/tr/guide.md" | tr '\n' '|' | sed 's/|$//')"
 
-sed -E 's/issues\/2023#issuecomment-(7370904507|7431740813)/issues\/2023/g' "$root/$guide_rel" > "$scratch/tr/guide.md"
+sed 's/issues\/2270#issuecomment-7455323754/issues\/2270/g' "$root/$guide_rel" > "$scratch/tr/guide.md"
 same "a guide that keeps the rule and drops the ruling link is red for the link alone" \
-    "the guide does not link the ruling on #2023" \
+    "the guide does not link the ruling on #2270" \
     "$(tag_rule_misses "$scratch/tr/guide.md" | tr '\n' '|' | sed 's/|$//')"
 
 echo
