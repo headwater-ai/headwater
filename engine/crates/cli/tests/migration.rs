@@ -493,7 +493,10 @@ impl Root {
                 std::fs::write(&at, text.replace(from, to)).expect("the bundle writes");
             }
         }
-        assert_eq!(moved, expected, "the bundles read `{from}` {expected} times");
+        assert_eq!(
+            moved, expected,
+            "the bundles read `{from}` {expected} times"
+        );
     }
 
     /// Rewrite one bundle of the package in place.

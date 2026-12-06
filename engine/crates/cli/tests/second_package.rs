@@ -744,10 +744,7 @@ fn a_package_that_resolve_refuses_is_refused_at_publish_with_the_resolvers_messa
         ],
     );
     assert_eq!(refused.code, Some(1), "{refused:?}");
-    assert!(
-        refused.err.contains("nothing was published"),
-        "{refused:?}"
-    );
+    assert!(refused.err.contains("nothing was published"), "{refused:?}");
     assert!(
         !refused.out.contains(&format!("published {name}")),
         "{refused:?}"
