@@ -244,7 +244,38 @@ fn a_finding_that_stood_still_fails_a_control_that_spares_nothing() {
     assert_eq!(carrying(&report, "spared_by"), 0, "{report}");
 }
 
-/// Arm E: `spares: [existing]` on CT-REL-6, whose rule reads one edge at a
+/// Arm F: severity decides on its own path. CT-FACET-2
+/// (`facet.value.not_permitted`, a document-scoped error) is promoted and
+/// spares `existing`, and a status outside the regime stood before a change
+/// that edits the body alone. The control spares the finding, and the run
+/// still fails `--strict`, because the finding is an error.
+#[test]
+fn an_error_that_stood_still_fails_strict() {
+    let root = root(
+        "ratchet-error",
+        "  controls.CT-FACET-2.posture: blocking\n",
+        "  controls.CT-FACET-2.spares: [existing]\n",
+    );
+    let stood = before().replace("status: current", "status: unheard_of");
+    let after = stood.replace("It holds one sentence.", "It holds one sentence, edited.");
+    let manifest = change(&root, &stood, &after);
+    let checked = root.run(&["check", "--strict", "--change", &manifest]);
+    assert_eq!(checked.code, Some(1), "{}{}", checked.out, checked.err);
+    let whole = root.run(&["check", "--format", "json", "--change", &manifest]);
+    let compact: String = whole.out.chars().filter(|c| !c.is_whitespace()).collect();
+    // No finding of the run is blocked, so the error alone fails the run.
+    assert!(!compact.contains("\"blocked_by\":"), "{}", whole.out);
+    assert!(
+        compact.contains(&format!(
+            "\"rule\":\"facet.value.not_permitted\",\"severity\":\"error\",\"obligation\":\
+             \"OB-FACET-2\",\"path\":\"{DOCUMENT}\""
+        )) && compact.contains("\"spared_by\":\"CT-FACET-2\""),
+        "{}",
+        whole.out
+    );
+}
+
+/// Arm E:`spares: [existing]` on CT-REL-6, whose rule reads one edge at a
 /// time, is refused when the taxonomy resolves, and the refusal names the
 /// control, the rule and its scope.
 #[test]
