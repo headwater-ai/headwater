@@ -1514,9 +1514,7 @@ fn read_control(id: &str, value: &Value, span: Span) -> Result<Control, Declarat
     // neighbourhood or the corpus cannot say what stood, and the declaration
     // is refused rather than read as a gate that spares everything (#2103).
     if spares.contains(&Spare::Existing) {
-        let grain = mechanism
-            .strip_prefix(CHECK)
-            .and_then(crate::grain_of);
+        let grain = mechanism.strip_prefix(CHECK).and_then(crate::grain_of);
         match grain {
             Some(crate::scope::Grain::Document) => {}
             Some(grain) => {
@@ -2123,7 +2121,8 @@ controls:
                 && edge.contains("one edge at a time"),
             "{edge}"
         );
-        let external = refusal("controls:\n  CT-1:\n    mechanism: ci:lint\n    spares: [existing]\n");
+        let external =
+            refusal("controls:\n  CT-1:\n    mechanism: ci:lint\n    spares: [existing]\n");
         assert!(external.contains("`ci:lint`"), "{external}");
         let document = register(
             "controls:\n  CT-1:\n    mechanism: check:language.controlled.not_met\n    \

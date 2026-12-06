@@ -1355,6 +1355,24 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    // The obligations and controls, read as `headwater check` reads them from
+    // the lock, so a declaration that every check would refuse is refused
+    // here, before a lock holds it. The register's reader carries the rules,
+    // and `spares: [existing]` on a rule that does not read one document at a
+    // time is one of them (#2103).
+    if let Err(errors) = headwater_check::Register::read(&repository.resolution.taxonomy) {
+        eprintln!(
+            "headwater: {}",
+            err(
+                "the taxonomy declares an obligation or a control that `headwater check` \
+                 refuses, so no lock is written"
+            )
+        );
+        for error in &errors {
+            eprintln!("  {}", err(&error.message));
+        }
+        return ExitCode::FAILURE;
+    }
     // The payload is the one authored part of the lock, so a resolve reads it
     // off the committed file and writes it back. A resolve that dropped it
     // would delete an adopter's accounting as a side effect of a taxonomy edit,

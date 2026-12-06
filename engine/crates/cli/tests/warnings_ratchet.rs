@@ -90,7 +90,10 @@ fn change(root: &Root, before: &str, after: &str) -> String {
     let source = prior.join("decision.md");
     std::fs::write(&source, before).expect("the prior version writes");
     std::fs::write(root.at.join(DOCUMENT), after).expect("the decision writes");
-    manifest(root, &format!("prior\t{DOCUMENT}\t{}\n", source.to_string_lossy()))
+    manifest(
+        root,
+        &format!("prior\t{DOCUMENT}\t{}\n", source.to_string_lossy()),
+    )
 }
 
 /// Write a manifest whose lines after the header are `lines`.
@@ -119,7 +122,9 @@ fn report(root: &Root, change: Option<&str>) -> String {
 /// does not depend on the layout.
 fn carrying(report: &str, member: &str) -> usize {
     let compact: String = report.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.matches(&format!("\"{member}\":\"CT-LANG-1\"")).count()
+    compact
+        .matches(&format!("\"{member}\":\"CT-LANG-1\""))
+        .count()
 }
 
 /// The `language.controlled.not_met` findings of a JSON report.
