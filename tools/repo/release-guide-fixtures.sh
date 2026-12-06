@@ -1990,6 +1990,41 @@ else
         "$(trace_misses "$scratch/t2/guide.md" | tr '\n' '|' | sed 's/|$//')"
 fi
 
+# ---------------------------------------------------------------------------
+# The tag rule for `headwater/standard` (#2270). The owner ruled on #2023 that
+# only the package version that raises `requires_engine` gets a tag, because
+# a tag on a version between two raises lets it install on an engine that
+# skips its rules (PR #2245). Nothing else reads that sentence, so a guide
+# that loses it, or loses the link to the ruling, passes every other group.
+#
+# tag_rule_misses FILE — prints one line for each part of the rule FILE lacks:
+# the rule, the reason, and a link to the ruling.
+tag_rule_misses() {
+    grep -q 'Tag only the `headwater/standard` version that raises `requires_engine`, and leave the versions between two floor raises untagged' "$1" \
+        || echo "the guide does not say to tag only the version that raises requires_engine"
+    grep -q 'install on an engine that skips some of its rules' "$1" \
+        || echo "the guide does not give the reason for the tag rule"
+    grep -qE 'issues/2023#issuecomment-(7370904507|7431740813)' "$1" \
+        || echo "the guide does not link the ruling on #2023"
+}
+
+echo
+echo "the guide says which headwater/standard versions get a tag"
+
+same "the guide states the tag rule, its reason and the ruling" "" \
+    "$(tag_rule_misses "$root/$guide_rel" | tr '\n' '|' | sed 's/|$//')"
+
+mkdir -p "$scratch/tr"
+grep -v 'Tag only the `headwater/standard` version' "$root/$guide_rel" > "$scratch/tr/guide.md"
+same "a guide without the tag rule is red for the rule, the reason and the link" \
+    "the guide does not say to tag only the version that raises requires_engine|the guide does not give the reason for the tag rule|the guide does not link the ruling on #2023" \
+    "$(tag_rule_misses "$scratch/tr/guide.md" | tr '\n' '|' | sed 's/|$//')"
+
+sed -E 's/issues\/2023#issuecomment-(7370904507|7431740813)/issues\/2023/g' "$root/$guide_rel" > "$scratch/tr/guide.md"
+same "a guide that keeps the rule and drops the ruling link is red for the link alone" \
+    "the guide does not link the ruling on #2023" \
+    "$(tag_rule_misses "$scratch/tr/guide.md" | tr '\n' '|' | sed 's/|$//')"
+
 echo
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]
