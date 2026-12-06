@@ -36,6 +36,7 @@ fn repository() -> PathBuf {
         .expect("the repository root resolves")
 }
 
+#[derive(Clone)]
 struct Ran {
     code: Option<i32>,
     out: Vec<u8>,
@@ -94,12 +95,78 @@ fn ran(arguments: &[&str], columns: Option<&str>) -> Ran {
     if let Some(value) = columns {
         process.env("COLUMNS", value);
     }
+    if columns.is_some_and(|value| value.starts_with(SHARING_PROBE)) {
+        TEST_PROBE_STARTS.fetch_add(1, Ordering::SeqCst);
+    }
     let output = process.output().expect("the binary runs");
     Ran {
         code: output.status.code(),
         out: output.stdout,
         err: output.stderr,
     }
+}
+
+/// One invocation, run once in this process for each pair of command line and
+/// `COLUMNS`, however many cases ask for it (#2291).
+///
+/// Each `check` over this repository is a whole run of the debug binary that
+/// `cargo test` builds, 12 to 14 s here, and several cases asked for the same
+/// line. Two runs whose `COLUMNS` differ are never one run, because the band
+/// cases compare exactly those. A case whose property is the run itself, such
+/// as one that reads a file the run writes, calls [`ran`].
+fn shared(arguments: &[&str], columns: Option<&str>) -> Ran {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    type Key = (Vec<String>, Option<String>);
+    type Runs = Mutex<HashMap<Key, Arc<OnceLock<Ran>>>>;
+    static RUNS: OnceLock<Runs> = OnceLock::new();
+    let key = (
+        arguments
+            .iter()
+            .map(|argument| argument.to_string())
+            .collect(),
+        columns.map(str::to_string),
+    );
+    let run = {
+        let mut runs = RUNS
+            .get_or_init(Runs::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(runs.entry(key).or_default())
+    };
+    run.get_or_init(|| ran(arguments, columns)).clone()
+}
+
+/// The prefix of a `COLUMNS` value that only
+/// [`a_line_is_run_once_for_each_columns_it_is_asked_under`] sets, and how many
+/// times [`ran`] has started the binary under one. A count of this test
+/// target's own work, and nothing about the engine.
+const SHARING_PROBE: &str = "sharing-probe";
+static TEST_PROBE_STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A line asked for twice under one `COLUMNS` runs once, and under a second
+/// `COLUMNS` it runs again (#2291).
+#[test]
+fn a_line_is_run_once_for_each_columns_it_is_asked_under() {
+    use std::sync::atomic::Ordering;
+    let one = shared(&["--version"], Some("sharing-probe-1"));
+    let two = shared(&["--version"], Some("sharing-probe-1"));
+    assert_eq!(
+        TEST_PROBE_STARTS.load(Ordering::SeqCst),
+        1,
+        "a line asked for twice under one COLUMNS is run once"
+    );
+    assert_eq!(
+        (one.code, &one.out),
+        (two.code, &two.out),
+        "both asks read the one run"
+    );
+    let _ = shared(&["--version"], Some("sharing-probe-2"));
+    assert_eq!(
+        TEST_PROBE_STARTS.load(Ordering::SeqCst),
+        2,
+        "the line under a second COLUMNS is a run of its own"
+    );
 }
 
 /// Every command line the tree answers to, root first.
@@ -376,7 +443,7 @@ fn both_spellings_of_a_machine_format_answer_a_width_the_same_way() {
     // Without `--wide`, both still write the same artifact, so the refusal above
     // is about the width flag and not about the format.
     let plain_one = ran(&["check", "--json", "--root", &root], None);
-    let plain_two = ran(&["check", "--format", "json", "--root", &root], None);
+    let plain_two = shared(&["check", "--format", "json", "--root", &root], None);
     assert_eq!(plain_one.code, Some(0));
     assert_eq!(
         plain_one.out, plain_two.out,
@@ -539,7 +606,7 @@ fn no_escape_byte_reaches_a_machine_format() {
     let root = repository();
     let root = root.to_str().expect("the path is text").to_string();
     for format in ["json", "sarif", "markdown"] {
-        let ran = ran(&["check", "--format", format, "--root", &root], None);
+        let ran = shared(&["check", "--format", format, "--root", &root], None);
         assert_eq!(ran.code, Some(0), "`--format {format}` ran");
         assert!(!ran.out.is_empty(), "`--format {format}` wrote a report");
         assert!(
@@ -908,12 +975,19 @@ fn no_color_s_own_text_states_the_new_behavior_and_no_banner_has_an_entry() {
 // under `--verbose` alone (#1990), so each case that reads it passes the flag.
 
 /// The report over this repository, as bytes, with the streams apart.
+///
+/// Shared with every other case that asks for the same line under the same
+/// `COLUMNS` (#2291), except a run that writes a read set, which a case reads
+/// from the file that run wrote.
 fn report(extra: &[&str], columns: Option<&str>) -> Ran {
     let root = repository();
     let root = root.to_str().expect("the path is text").to_string();
     let mut line: Vec<&str> = vec!["check", "--root", &root];
     line.extend_from_slice(extra);
-    ran(&line, columns)
+    if extra.contains(&"--read-set") {
+        return ran(&line, columns);
+    }
+    shared(&line, columns)
 }
 
 /// The default report leaves out the read set and the scope of each rule, and
