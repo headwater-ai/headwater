@@ -3,13 +3,14 @@ id: HW-DR-0114
 status: current
 status_since: 2026-11-25
 summary: "A relation view is a matrix with one row per path from each document of one shelf through an ordered chain of relations. A missing link is an empty cell, and a cell states the status, the stamp or freshness, and the observation of its document"
-last_verified: 2026-11-25
+last_verified: 2026-12-06
 title: "114 — A relation view follows an ordered chain of relations from every document of one shelf"
 provenance:
-  warrant: asserted
+  warrant: accepted
   agency: agent
   drafted_by: claude-opus-5.5
   activity: draft
+  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   governs:
@@ -63,6 +64,13 @@ The observation of a cell is the commit of the snapshot entry that names its doc
 - A `format` other than `markdown`, `csv` or `json`, and an output whose extension is not the format's extension. A `.csv` output on any other kind.
 
 **A view's `format` is not an export emitter.** The export emitters serialize the graph, and a view serializes its own rows. So `format: json` on a view does not put the entry in the emitter set of its profile. An output path may hold `{shelf}`, which is the directory of the start shelf, as it is for a `shelf_index`.
+
+**The owner accepted the four choices on 2026-11-25.** The ruling is a [comment on #2082](https://github.com/headwater-ai/headwater/issues/2082#issuecomment-7155484923).
+
+- Choice 1 is the owner's own ruling. One row for each chain is accepted. One row for each document would join several criteria in one cell. Such a cell cannot be filtered or compared line by line, and it cannot show the test of each criterion.
+- Choices 2, 3 and 4 were accepted under the owner's delegation, as built. The owner gave the three smaller choices to the session, and the session accepted all three. A citation in a code comment counts in the code column, because `// implements REQ-1` is the usual way that code points at a requirement. Without it, the column is empty for most adopters. The column says that a link exists, and not that the code is correct.
+
+The last sentence of choice 2 says that the owner did not rule it. That was true when this record was written, and the delegation above now covers choice 2. Nothing in `engine/crates/generate/src/relation_view.rs` changes, and no fixture moves.
 
 ## Consequences
 
