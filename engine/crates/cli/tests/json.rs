@@ -71,7 +71,7 @@ fn publish_out() -> PathBuf {
 
 /// The two streams held apart, because an artifact is on one and an account of
 /// a refusal is on the other.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Ran {
     code: Option<i32>,
     out: Vec<u8>,
@@ -103,6 +103,32 @@ fn ran(arguments: &[&str]) -> Ran {
         out: output.stdout,
         err: output.stderr,
     }
+}
+
+/// The binary over this repository, run once in this process for each command
+/// line, however many cases ask for it (#2291).
+///
+/// A whole-corpus run of the debug binary that `cargo test` builds takes 10 to
+/// 47 s, and the cases of this target asked for some lines three times. Two
+/// threads that ask for one line wait on one run. A case whose property is two
+/// runs, such as two spellings of one target, calls [`ran`] instead.
+fn shared(arguments: &[&str]) -> Ran {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    type Runs = Mutex<HashMap<Vec<String>, Arc<OnceLock<Ran>>>>;
+    static RUNS: OnceLock<Runs> = OnceLock::new();
+    let key = arguments
+        .iter()
+        .map(|argument| argument.to_string())
+        .collect();
+    let run = {
+        let mut runs = RUNS
+            .get_or_init(Runs::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(runs.entry(key).or_default())
+    };
+    run.get_or_init(|| ran(arguments)).clone()
 }
 
 /// A task this corpus answers, and one it does not.
@@ -306,72 +332,94 @@ fn migrate_document() -> Ran {
 static TEST_DOCUMENT_ROWS_STARTED: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-/// Every JSON document this binary writes, named.
-fn documents() -> Vec<(&'static str, Ran)> {
-    let rows = document_rows();
-    TEST_DOCUMENT_ROWS_STARTED.fetch_add(rows.len(), std::sync::atomic::Ordering::SeqCst);
-    rows
+/// Every JSON document this binary writes, named, written once in this process.
+///
+/// Three cases read these rows, and before #2291 each one ran all thirteen
+/// again. The rows run at once, because each is a separate process and most of
+/// them are a whole run over this repository.
+fn documents() -> &'static [(&'static str, Ran)] {
+    static ROWS: std::sync::OnceLock<Vec<(&'static str, Ran)>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let rows = document_rows();
+        TEST_DOCUMENT_ROWS_STARTED.fetch_add(rows.len(), std::sync::atomic::Ordering::SeqCst);
+        rows
+    })
 }
 
+/// One run of each row of [`documents`], on a thread of its own.
+///
+/// A row whose command line another case also runs comes from [`shared`].
 fn document_rows() -> Vec<(&'static str, Ran)> {
     let returned = sweep_return();
+    let returned = returned.to_str().expect("a path");
     let recorded = read_set();
+    let recorded = recorded.to_str().expect("a path");
     let source = repository().join("taxonomy-source/headwater-standard");
+    let source = source.to_str().expect("a path");
     let out = publish_out();
-    vec![
-        ("check --json", ran(&["check", "--json"])),
-        ("capture --json", ran(&["capture", "--json"])),
-        ("export --json", ran(&["export", "--json"])),
+    let out = out.to_str().expect("a path");
+    type Row<'a> = (&'static str, Box<dyn FnOnce() -> Ran + Send + 'a>);
+    let rows: Vec<Row<'_>> = vec![
+        ("check --json", Box::new(|| ran(&["check", "--json"]))),
+        ("capture --json", Box::new(|| ran(&["capture", "--json"]))),
+        ("export --json", Box::new(|| ran(&["export", "--json"]))),
         (
             "sweep report --json",
-            ran(&[
-                "sweep",
-                "report",
-                returned.to_str().expect("a path"),
-                "--json",
-            ]),
+            Box::new(|| ran(&["sweep", "report", returned, "--json"])),
         ),
         // The publisher's half of the handoff #353 is about. `--from` names the
         // maintained source rather than `--package`: the copy under `.headwater/packages/`
         // carries a release record, so it was vendored, and publish refuses it.
         (
             "taxonomy publish --json",
-            ran(&[
-                "taxonomy",
-                "publish",
-                "--json",
-                "--from",
-                source.to_str().expect("a path"),
-                "--out",
-                out.to_str().expect("a path"),
-            ]),
+            Box::new(|| {
+                ran(&[
+                    "taxonomy", "publish", "--json", "--from", source, "--out", out,
+                ])
+            }),
         ),
-        ("taxonomy diff --json", diff_document()),
-        ("taxonomy migrate --json", migrate_document()),
-        ("route --json, offered", ran(&["route", "--json", ANSWERED])),
+        ("taxonomy diff --json", Box::new(diff_document)),
+        ("taxonomy migrate --json", Box::new(migrate_document)),
+        (
+            "route --json, offered",
+            Box::new(|| shared(&["route", "--json", ANSWERED])),
+        ),
         (
             "route --json, silent",
-            ran(&["route", "--json", UNANSWERED]),
+            Box::new(|| shared(&["route", "--json", UNANSWERED])),
         ),
         (
             "explain --json",
-            ran(&["explain", "--json", "docs/spec/check-layer.md"]),
+            Box::new(|| shared(&["explain", "--json", "docs/spec/check-layer.md"])),
         ),
         (
             "gate --json",
-            ran(&[
-                "gate",
-                "--json",
-                "--read-set",
-                recorded.to_str().expect("a path"),
-            ]),
+            Box::new(|| shared(&["gate", "--json", "--read-set", recorded])),
         ),
-        ("conformance --json", ran(&["conformance", "--json"])),
+        (
+            "conformance --json",
+            Box::new(|| shared(&["conformance", "--json"])),
+        ),
         (
             "conformance --json --level",
-            ran(&["conformance", "--json", "--level", "L1"]),
+            Box::new(|| shared(&["conformance", "--json", "--level", "L1"])),
         ),
-    ]
+    ];
+    std::thread::scope(|scope| {
+        let started: Vec<_> = rows
+            .into_iter()
+            .map(|(name, run)| (name, scope.spawn(run)))
+            .collect();
+        started
+            .into_iter()
+            .map(|(name, running)| {
+                let run = running
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (name, run)
+            })
+            .collect()
+    })
 }
 
 /// The two spellings write the same bytes, on both streams, with one status.
@@ -555,7 +603,7 @@ fn refusals() -> Vec<(&'static str, Vec<&'static str>)> {
 #[test]
 fn a_refusal_writes_no_document_and_accounts_for_itself_on_the_other_stream() {
     for (name, arguments) in refusals() {
-        let refused = ran(&arguments);
+        let refused = shared(&arguments);
         assert_eq!(
             refused.code,
             Some(1),
@@ -970,11 +1018,33 @@ fn the_json_form_moves_no_exit_status() {
             vec!["conformance", "--level", "L99"],
         ),
     ];
-    for (name, base) in pairs {
-        let plain = ran(&base);
-        let mut with_flag = base.clone();
-        with_flag.push("--json");
-        let flagged = ran(&with_flag);
+    // The flag goes after the verb, which is the command line `documents()`
+    // and `refusals()` write, so the flagged half is their run and not a third
+    // one (#2291). Each pair runs on a thread of its own, and the assertions
+    // run in the order of the list.
+    let ran_pairs: Vec<(&str, Ran, Ran)> = std::thread::scope(|scope| {
+        let started: Vec<_> = pairs
+            .iter()
+            .map(|(name, base)| {
+                let running = scope.spawn(move || {
+                    let mut with_flag = base.clone();
+                    with_flag.insert(1, "--json");
+                    (ran(base), shared(&with_flag))
+                });
+                (*name, running)
+            })
+            .collect();
+        started
+            .into_iter()
+            .map(|(name, running)| {
+                let (plain, flagged) = running
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (name, plain, flagged)
+            })
+            .collect()
+    });
+    for (name, plain, flagged) in ran_pairs {
         assert_eq!(
             plain.code, flagged.code,
             "`{name}` exits alike with and without `--json`: {plain:?} against {flagged:?}"
