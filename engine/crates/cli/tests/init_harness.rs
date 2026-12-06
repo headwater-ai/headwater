@@ -749,21 +749,25 @@ fn the_authoring_skill_says_an_agent_rewrite_of_an_accepted_body_sets_asserted_a
         .map(|at| start + at)
         .unwrap_or_else(|| panic!("{path} has a paragraph that opens ``**The `status` line``"));
     let section = &text[start..end];
+    let negated = |sentence: &str| sentence.contains(" not ") || sentence.contains("never");
     let rule = section.split("\n\n").find(|paragraph| {
-        let named = spans(paragraph);
+        // One sentence names the rewrite and both of its verbs, each next to
+        // the code span it acts on, and no negation in it turns the rule round.
+        let drops = paragraph.split(". ").any(|sentence| {
+            sentence.contains("rewrite")
+                && sentence.contains("sets `warrant: asserted`")
+                && sentence.contains("removes `accepted_by`")
+                && !negated(sentence)
+        });
         // The sentence that names the dated note states that it keeps the
-        // acceptance, and no negation in that sentence turns the rule round.
+        // acceptance, under the same refusal of a negation.
         let keeps = paragraph.split(". ").any(|sentence| {
             sentence.contains("dated note")
                 && sentence.contains("changes none")
                 && sentence.contains("keeps the acceptance")
-                && !sentence.contains(" not ")
-                && !sentence.contains("never")
+                && !negated(sentence)
         });
-        paragraph.contains("rewrite")
-            && named.contains(&"warrant: asserted")
-            && named.contains(&"accepted_by")
-            && keeps
+        drops && keeps
     });
     assert!(
         rule.is_some(),
