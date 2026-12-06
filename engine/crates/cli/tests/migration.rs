@@ -53,7 +53,7 @@ fn fixtures() -> PathBuf {
 /// One value splits in two, one is renamed, and one is removed. The three are
 /// the three applications a step can have, and the committed payload carries one
 /// step of each.
-const CANDIDATE: [(&[&str], &[&str]); 3] = [
+const CANDIDATE: [(&[&str], &[&str]); 4] = [
     (
         &[
             "    - {value: draft,      role: initial}",
@@ -96,24 +96,81 @@ const CANDIDATE: [(&[&str], &[&str]); 3] = [
             "      transitions: {outline: [provisional, settled], provisional: [settled, superseded], settled: [superseded, discharged]}",
         ],
     ),
+    // The `standard` regime reads the same vocabulary, and a candidate that
+    // moved only the `obligation` regime named three states its own vocabulary
+    // no longer holds. `taxonomy resolve` refuses that, and since #2258 so does
+    // `taxonomy publish`, which ran referential integrity alone before it.
+    (
+        &[
+            "      initial: draft",
+            "      transitions: {draft: [current, deprecated], current: [superseded, deprecated]}",
+        ],
+        &[
+            "      initial: outline",
+            "      transitions: {outline: [provisional, settled], provisional: [settled, superseded], settled: [superseded]}",
+        ],
+    ),
 ];
+
+/// Every bundle line that reads `status: current`, which the candidate's
+/// vocabulary no longer holds, and the number of them.
+///
+/// Six expectations and one `require_when`, across five bundles. Each reads
+/// the live state, so each moves to `settled`, the value `current` mostly
+/// became. Left as they were, the candidate is a package that `taxonomy
+/// resolve` refuses for `expectation well-formedness` and `kind inheritance`,
+/// and since #2258 `taxonomy publish` refuses it for the same reasons.
+const READS_CURRENT: (&str, &str, usize) = ("{status: current", "{status: settled", 7);
 
 /// The candidate that renames a kind and moves no facet value.
 ///
-/// The bundle of this package addresses `kinds.decision.facets`, and that
-/// address survives the rename: an overlay entry over a kind the base no longer
+/// The adopter's overlay addresses `kinds.decision.language`, and that address
+/// survives the rename: an overlay entry over a kind the base no longer
 /// declares adds the kind back rather than failing to address anything. So
-/// `addressability` stays preserved, the candidate resolves, and
-/// `classification` is the one dimension that reports a document. That was
-/// measured rather than assumed, and the opposite was written down first.
+/// `addressability` stays preserved, and `classification` is the one dimension
+/// that reports a document. That was measured rather than assumed, and the
+/// opposite was written down first. The `decision-record` bundle addressed the
+/// kind too, and it moves with the rename ([`BUNDLE_FOLLOWS_KIND`]).
 ///
 /// The second edit names the kind the shelf carries and nothing else on that
 /// line, for the reason [`address`] gives: an edit that quotes a whole shelf
 /// declaration breaks on a member added to it that the case is not about.
-const KIND: [(&[&str], &[&str]); 2] = [
+///
+/// The last three are the three relations that name the kind. Until #2258 the
+/// `decision-record` bundle's `kinds.decision.facets` added a `decision` kind
+/// back, so they read a declared name and referential integrity passed. That
+/// kind had no purpose and no shelf, which `taxonomy resolve` refuses and the
+/// publish now refuses too.
+const KIND: [(&[&str], &[&str]); 5] = [
     (&["  decision:"], &["  ruling:"]),
     (&["kind: decision,"], &["kind: ruling,"]),
+    // `conflicts_with`, `constrains` and `overrides` name the kind at both
+    // ends, one edit each, because each edit replaces the first it meets.
+    (
+        &["    from: [decision]", "    to:   [decision]"],
+        &["    from: [ruling]", "    to:   [ruling]"],
+    ),
+    (
+        &["    from: [decision]", "    to:   [decision]"],
+        &["    from: [ruling]", "    to:   [ruling]"],
+    ),
+    (
+        &["    from: [decision]", "    to:   [decision]"],
+        &["    from: [ruling]", "    to:   [ruling]"],
+    ),
 ];
+
+/// The one bundle address that reads the kind [`KIND`] renames, renamed with
+/// it.
+///
+/// Left as it was, `kinds.decision.facets` in the `decision-record` bundle adds
+/// a `decision` kind back with facets and nothing else: no purpose and no shelf.
+/// A consumer who selects that bundle is refused at `taxonomy resolve` for
+/// `purpose completeness` and `coverage`, and since #2258 so is the publish,
+/// which reads every bundle the package ships. The rename belongs to the
+/// release, so the bundle moves with the base.
+const BUNDLE_FOLLOWS_KIND: [(&str, &str); 1] =
+    [("  kinds.decision.facets:", "  kinds.ruling.facets:")];
 
 /// The candidate that renames a kind one of the package's *bundles* declares.
 ///
@@ -388,6 +445,12 @@ impl Root {
             text.replacen("version: 1.0.0", "version: 2.0.0", 1),
         )
         .expect("the taxonomy writes");
+        if edits.iter().any(|(from, _)| *from == CANDIDATE[0].0) {
+            self.settle_bundles();
+        }
+        if edits.iter().any(|(from, _)| *from == KIND[0].0) {
+            self.in_bundle("decision-record", &BUNDLE_FOLLOWS_KIND);
+        }
 
         let manifest = self
             .at
@@ -408,6 +471,29 @@ impl Root {
             std::fs::write(directory.join("1-to-2.yml"), payload).expect("the payload writes");
         }
         std::fs::write(&manifest, text).expect("the manifest writes");
+    }
+
+    /// Move every bundle line that reads `status: current` to the value the
+    /// candidate's vocabulary holds in its place ([`READS_CURRENT`]).
+    fn settle_bundles(&self) {
+        let (from, to, expected) = READS_CURRENT;
+        let library = self.at.join("docs/taxonomies");
+        let mut moved = 0;
+        let mut entries: Vec<_> = std::fs::read_dir(&library)
+            .expect("the bundle library lists")
+            .map(|entry| entry.expect("the entry reads").path().join("bundle.yml"))
+            .filter(|path| path.is_file())
+            .collect();
+        entries.sort();
+        for at in entries {
+            let text = std::fs::read_to_string(&at).expect("the bundle reads");
+            let found = text.matches(from).count();
+            if found > 0 {
+                moved += found;
+                std::fs::write(&at, text.replace(from, to)).expect("the bundle writes");
+            }
+        }
+        assert_eq!(moved, expected, "the bundles read `{from}` {expected} times");
     }
 
     /// Rewrite one bundle of the package in place.

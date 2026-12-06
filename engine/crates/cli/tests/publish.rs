@@ -3212,7 +3212,7 @@ fn the_vendor_report_names_both_artifacts_of_one_version() {
     );
     write(
         &publisher.join(".headwater/packages/acme-fixture/taxonomy.yml"),
-        "taxonomy: acme/fixture\nversion: 4.2.0\npurposes:\n  rationale: {intent: explain why a choice was made and what it forecloses}\n",
+        "taxonomy: acme/fixture\nversion: 4.2.0\npurposes:\n  rationale: {intent: explain why a choice was made and what it forecloses}\nkinds:\n  memo: {purpose: rationale}\nshelves:\n  memos: {path: docs/memos/**, homogeneous: true, kind: memo}\n",
     );
     write(
         &publisher.join(".headwater/packages/acme-fixture/doctrine/method.md"),
@@ -3419,7 +3419,7 @@ fn published_fixture(root: &Root) -> (PathBuf, headwater_resolve::release::Relea
     );
     write(
         &publisher.join(".headwater/packages/acme-fixture/taxonomy.yml"),
-        "taxonomy: acme/fixture\nversion: 4.2.0\npurposes:\n  rationale: {intent: explain why a choice was made and what it forecloses}\n",
+        "taxonomy: acme/fixture\nversion: 4.2.0\npurposes:\n  rationale: {intent: explain why a choice was made and what it forecloses}\nkinds:\n  memo: {purpose: rationale}\nshelves:\n  memos: {path: docs/memos/**, homogeneous: true, kind: memo}\n",
     );
     write(
         &publisher.join(".headwater/packages/acme-fixture/doctrine/method.md"),
