@@ -30,6 +30,30 @@
 #   here, and neither is `HEADWATER_MOUNT_REQUIRED`. Those oracles and the
 #   mount-point cases skip on Windows, and the Linux job of `ci.yml` holds
 #   them.
+#
+# The suite runs on cargo-nextest (#2290). `cargo test` runs the test
+# programs one after another, so a program with two long tests holds two of
+# the runner's four CPUs while the other two wait; nextest runs the tests of
+# every program at once, one process per test. Three things follow from that:
+#
+# - nextest runs no doctests, so the doctests have their own `cargo test
+#   --doc` step.
+# - `headwater-resolve` stays on `cargo test --test-threads=1`, for the
+#   mount-point reason the same step of `ci.yml` states. That collision is
+#   between processes as much as between threads, so nextest would need a
+#   test group of one thread to keep the rule, and it would save nothing.
+# - nextest is a prebuilt binary, downloaded at a pinned version and checked
+#   against a pinned SHA-256, and not installed through a third-party action.
+#   HW-PD-0019 keeps actions outside the `actions` organization out of
+#   `ci.yml`, and this file follows it the way `integrations-jetbrains.yml`
+#   does for Gradle.
+#
+# The first step turns Windows Defender real-time scanning off before the
+# checkout and the cache write any file (#2290). The `windows-2025` image
+# already turns it off when the image is built, and excludes `C:\` and `D:\`,
+# so the step makes sure of that rather than expecting to change it. It
+# prints the state it read before it acts, so a run log says whether the
+# step did anything.
 name: Engine tests (Windows)
 
 on:
@@ -57,6 +81,28 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Defender real-time scanning is off
+        # First, so that nothing the job writes is scanned. The image turns
+        # real-time monitoring off already; this step reads the state, sets
+        # it off, and fails if it still reads as on. When
+        # `Get-MpComputerStatus` itself fails, Defender is not running, which
+        # is the state this step wants, so it says so and does not fail.
+        shell: pwsh
+        run: |
+          try {
+            $before = Get-MpComputerStatus -ErrorAction Stop
+          } catch {
+            Write-Output "Defender is not running ($($_.Exception.Message)); nothing to turn off."
+            exit 0
+          }
+          Write-Output "Before: RealTimeProtectionEnabled=$($before.RealTimeProtectionEnabled) AMRunningMode=$($before.AMRunningMode)"
+          Write-Output "Exclusions: $((Get-MpPreference).ExclusionPath -join ', ')"
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          $after = Get-MpComputerStatus
+          Write-Output "After: RealTimeProtectionEnabled=$($after.RealTimeProtectionEnabled) AMRunningMode=$($after.AMRunningMode)"
+          if ($after.RealTimeProtectionEnabled) {
+            throw "Defender real-time protection still reads as enabled"
+          }
       - name: Check out with the line ends as committed
         # Git for Windows defaults to `core.autocrlf=true`, which would write
         # every recorded fixture with CRLF line ends and fail each byte
@@ -84,21 +130,45 @@ jobs:
         run: |
           sh tools/ci/toolchain.sh
           cargo --version
+      - name: cargo-nextest, pinned by version and digest
+        # A prebuilt binary rather than a build from source or a third-party
+        # action, for the reason the header gives. The tarball holds one
+        # file, `cargo-nextest.exe`, and `~/.cargo/bin` is on `PATH`. The
+        # `tar` of Git Bash reads `D:\...` as a host name, so it is given a
+        # path that `cygpath -u` wrote.
+        env:
+          NEXTEST_VERSION: '0.9.152'
+          NEXTEST_SHA256: 0384fc89a5a547d4fd5e183fcc101d31dba2837feafd8e64d5ea003a0ddb1941
+        run: |
+          set -eu
+          tarball="$(cygpath -u "$RUNNER_TEMP")/cargo-nextest.tar.gz"
+          curl -sSfL -o "$tarball" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$NEXTEST_VERSION/cargo-nextest-$NEXTEST_VERSION-x86_64-pc-windows-msvc.tar.gz"
+          echo "$NEXTEST_SHA256  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$HOME/.cargo/bin"
+          cargo nextest --version
       - name: Every test target compiles
         # `--keep-going` so that one run names every compile error at once,
         # rather than the first crate's.
         run: cargo check --tests --workspace --locked --keep-going
         working-directory: engine
       - name: Test
-        # `--no-fail-fast` so that a failing test target does not stop the
-        # run, and one run measures every crate. This step and the next run
+        # `--no-fail-fast` so that a failing test does not stop the run, and
+        # one run measures every crate. This step and the two after it run
         # after a failed step above as well, for the same reason.
         if: ${{ !cancelled() }}
-        run: cargo test --locked --workspace --exclude headwater-resolve --no-fail-fast
+        run: cargo nextest run --locked --workspace --exclude headwater-resolve --no-fail-fast
+        working-directory: engine
+      - name: Doctests
+        # nextest runs no doctests, so they run here. `headwater-resolve`'s
+        # own doctests run in the next step.
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --workspace --exclude headwater-resolve --doc --no-fail-fast
         working-directory: engine
       - name: Test, headwater-resolve
-        # Split and single-threaded for the reason the same step of `ci.yml`
-        # states.
+        # On `cargo test` and single-threaded, for the reason the same step
+        # of `ci.yml` states. nextest runs each test as its own process, and
+        # the mount-point collision happens between processes too. This step
+        # runs the crate's doctests as well.
         if: ${{ !cancelled() }}
         run: cargo test --locked -p headwater-resolve --no-fail-fast -- --test-threads=1
         working-directory: engine
