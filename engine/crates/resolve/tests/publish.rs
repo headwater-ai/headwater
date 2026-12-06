@@ -50,6 +50,10 @@ taxonomy: acme/fixture
 version: 1.0.0
 purposes:
   rationale: {intent: explain why a choice was made and what it forecloses}
+kinds:
+  note: {purpose: rationale}
+shelves:
+  notes: {path: docs/notes/**, homogeneous: true, kind: note}
 ";
 
 /// The one bundle [`publisher`] ships.
@@ -73,6 +77,8 @@ extends: acme/fixture
 add:
   purposes.procedure:
     intent: state how a task is carried out
+  kinds.procedure_note: {purpose: procedure}
+  shelves.procedure_notes: {path: docs/procedures/**, homogeneous: true, kind: procedure_note}
 ";
 
 /// A publisher whose manifest points its bundles out of the package, the way
@@ -320,7 +326,7 @@ fn a_file_named_fixtures_at_a_bundle_root_is_carried() {
         "publisher/library/fixtures/bundle.yml",
         &BUNDLE
             .replace("bundle: extra", "bundle: fixtures")
-            .replace("purposes.procedure", "purposes.narrative"),
+            .replace("procedure", "narrative"),
     );
     scratch.write(
         "publisher/library/fixtures/fixtures",
@@ -2811,6 +2817,7 @@ purposes:
 kinds:
   governed_document: {abstract: true}
 shelves:
+  alphas: {path: docs/alphas/**, homogeneous: true, kind: alpha}
   betas: {path: docs/betas/**, homogeneous: true, kind: beta}
 ";
 
@@ -4611,6 +4618,10 @@ taxonomy: acme/headwater-taxonomy
 version: 3.2.0
 purposes:
   rationale: {intent: explain why a choice was made and what it forecloses}
+kinds:
+  memo: {purpose: rationale}
+shelves:
+  memos: {path: docs/memos/**, homogeneous: true, kind: memo}
 ",
     );
     scratch.write(
@@ -4625,6 +4636,8 @@ extends: acme/headwater-taxonomy
 add:
   purposes.procedure:
     intent: state how a task is carried out
+  kinds.procedure_note: {purpose: procedure}
+  shelves.procedure_notes: {path: docs/procedures/**, homogeneous: true, kind: procedure_note}
 ",
     );
     scratch.write(
