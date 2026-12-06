@@ -133,15 +133,31 @@ mod tests {
     use super::*;
 
     /// A scratch directory keyed on the case name, because cargo runs the
-    /// cases of one target as threads of one process.
-    fn scratch(label: &str) -> std::path::PathBuf {
+    /// cases of one target as threads of one process. It is removed when the
+    /// value drops, on a panic too (#2164).
+    struct Scratch(std::path::PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(label: &str) -> Scratch {
         let dir = std::env::temp_dir().join(format!(
             "headwater-vcs-attributes-{}-{label}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("the scratch directory is made");
-        dir
+        Scratch(dir)
     }
 
     /// Each form of a line the reader cannot rule out names the attribute,
@@ -171,7 +187,6 @@ mod tests {
                 ));
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
@@ -196,8 +211,6 @@ mod tests {
         std::fs::write(nested.join(".headwater/.gitattributes"), "* eol=crlf\n").expect("writes");
         let held = append_eol_line(&nested);
         let absent = nested.join(".gitattributes").exists();
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&nested);
 
         assert!(
             first.is_ok_and(|said| said.contains(EOL_LINE)),
