@@ -133,7 +133,7 @@ A validator check enforces this: an obligation with no cited defect class is a f
 
 ## Controls are data
 
-A control declares what discharges an obligation, when it runs, what posture it has, and which of the four classes above it acts in. A blocking control can also declare `spares`, the classes of finding that it leaves out of its gate. The two classes are `white_space` and `existing` ([the check layer](check-layer.md#severity-is-the-checks-posture-is-the-controls)).
+A control declares what discharges an obligation, when it runs, what posture it has, and which of the four classes above it acts in. A blocking control can also declare `spares`, the classes of finding that it leaves out of its gate. The three classes are `white_space`, `existing` and `leading_white_space`, and `leading_white_space` names the file patterns that it covers ([the check layer](check-layer.md#severity-is-the-checks-posture-is-the-controls)).
 
 ```yaml
 controls:
