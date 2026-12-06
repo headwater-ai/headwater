@@ -427,6 +427,53 @@ fn the_fragment_names_each_directory_once_and_resolves_where_names_collide() {
     );
 }
 
+/// #2250: a directory named for a YAML word keeps its name through resolve.
+///
+/// A plain `null` in the place of a string is YAML's null and has no text to
+/// fall back to, so before #2250 the pasted fragment failed to resolve. A plain
+/// `true`, `2024` or `0x1f` resolved only because the resolver types a scalar
+/// by the meta-schema; the textual assertions hold those, because the resolve
+/// alone passed for them.
+#[test]
+fn a_directory_named_null_true_or_a_year_keeps_its_name_through_resolve() {
+    const OLD: &str = "---\ntitle: An old decision\n---\n\n## Context\n\nThen.\n";
+    const NAMES: [&str; 4] = ["null", "true", "2024", "0x1f"];
+    let files: Vec<(String, &str)> = NAMES
+        .iter()
+        .flat_map(|name| {
+            [
+                (format!("docs/{name}/1.md"), OLD),
+                (format!("docs/{name}/2.md"), OLD),
+            ]
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    let root = Root::over("yaml-words", &files);
+    root.overlay("");
+    root.resolve();
+    let proposed = fragment(&root.infer());
+    for name in NAMES {
+        assert!(
+            proposed.contains(&format!("    purpose: \"{name}\"\n")),
+            "{name}:\n{proposed}"
+        );
+        assert!(
+            proposed.contains(&format!("    kind: \"{name}\"\n")),
+            "{name}:\n{proposed}"
+        );
+    }
+
+    root.overlay(&proposed);
+    root.resolve();
+    for name in NAMES {
+        let explained = text(&root.run(&["explain", &format!("docs/{name}/1.md")]).stdout);
+        assert!(
+            explained.contains(&format!("\n  kind {name}\n")),
+            "{name}:\n{explained}"
+        );
+    }
+}
+
 #[test]
 fn infer_proposes_nothing_where_every_file_is_shelved() {
     let root = Root::over(
