@@ -2918,6 +2918,16 @@ fn a_package_whose_widest_selection_reads_a_name_nothing_declares_does_not_publi
         message.contains("reads `beta`, and no kind of that name is declared"),
         "the publisher's message is not the consumer's: {message}"
     );
+    // Referential integrity runs before every other rule, and it alone counts
+    // the names, so a dangling package is told the count and not a rule count.
+    assert!(
+        message.contains("and that set reads one name nothing declares"),
+        "referential integrity is not the first reading: {message}"
+    );
+    assert!(
+        !message.contains("that every resolved taxonomy is held to"),
+        "a dangling package is told one finding twice: {message}"
+    );
     assert!(!out.exists(), "a refused publish writes no artifact");
 }
 
@@ -3029,6 +3039,37 @@ fn a_package_that_breaks_a_resolver_rule_other_than_referential_integrity_does_n
         !message.contains("nothing declares"),
         "a package with no referential finding is told a name count: {message}"
     );
+}
+
+/// The consumer's reading refuses a scheme that declares no namespace, and the
+/// publisher's reading of the same taxonomy does not.
+///
+/// `rules::check` is what `taxonomy resolve` runs, and #2258 must leave it as
+/// it was. `rules::publishable` is what a publish runs. One taxonomy, read by
+/// both, differs by exactly the one finding a package leaves to its consumer.
+#[test]
+fn the_consumer_reading_refuses_an_absent_namespace_and_the_publisher_reading_defers_it() {
+    let taxonomy = format!(
+        "{}{}",
+        READS_A_BUNDLE_KIND.replace(
+            "shelves:\n  alphas: {path: docs/alphas/**, homogeneous: true, kind: alpha}\n  betas: {path: docs/betas/**, homogeneous: true, kind: beta}\n",
+            "  note: {is_a: governed_document, purpose: rationale}\nshelves:\n  notes: {path: docs/notes/**, homogeneous: true, kind: note}\n",
+        ),
+        schemes(&[("x_id", None, "{namespace}-X-{seq:04d}")])
+    );
+    let loaded = headwater_yaml::load(&taxonomy).expect("the taxonomy parses");
+    let mapping = loaded.value.as_map().expect("the taxonomy is a mapping");
+    let consumer = headwater_resolve::rules::check(mapping);
+    let publisher = headwater_resolve::rules::publishable(mapping);
+    assert_eq!(consumer.len(), 1, "{consumer:?}");
+    assert_eq!(consumer[0].at, "identifier_schemes.x_id", "{consumer:?}");
+    assert!(
+        consumer[0]
+            .to_string()
+            .contains("carries no namespace after resolution"),
+        "{consumer:?}"
+    );
+    assert!(publisher.is_empty(), "{publisher:?}");
 }
 
 /// A scheme that declares no namespace, with `pattern`, beside the rest of the

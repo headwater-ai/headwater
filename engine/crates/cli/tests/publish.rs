@@ -205,6 +205,11 @@ enum Arm {
     /// "every key the manifest declares" a measurement. It also pins that every
     /// bad key is reported and not the first.
     UnwrittenMembers,
+    /// The recipe's glue relation is multinuclear and still names a nucleus,
+    /// which `relation coherence` refuses and referential integrity does not
+    /// see. The plain publish never reads an assembly's overlay, so only the
+    /// assembly path can refuse it (#2258).
+    BreaksARule,
     /// The recipe selects `alpha` alone, so `shelves.betas.kind` reads `beta`
     /// and only the `beta` bundle declares it.
     ///
@@ -264,11 +269,13 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
     let selected = match arm {
         Arm::UnselectableBundle => "[alpha, missing]",
         Arm::IncompleteSelection => "[alpha]",
-        Arm::Sound | Arm::UnwrittenMembers => "[alpha, beta]",
+        Arm::Sound | Arm::UnwrittenMembers | Arm::BreaksARule => "[alpha, beta]",
     };
     let glue = match arm {
         Arm::IncompleteSelection => "",
-        Arm::Sound | Arm::UnselectableBundle | Arm::UnwrittenMembers => "overlay: overlay.yml\n",
+        Arm::Sound | Arm::UnselectableBundle | Arm::UnwrittenMembers | Arm::BreaksARule => {
+            "overlay: overlay.yml\n"
+        }
     };
     write(
         &source.join("assemblies/starter/assembly.yml"),
@@ -276,9 +283,17 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
             "assembly: starter\npackage: acme/starter\nversion: 2.0.0\nfrom:\n  package: acme/fixture@1.0.0\n  bundles: {selected}\n{glue}"
         ),
     );
+    let blank = match arm {
+        Arm::BreaksARule => "    nuclearity: multinuclear\n",
+        Arm::Sound | Arm::UnselectableBundle | Arm::UnwrittenMembers | Arm::IncompleteSelection => {
+            ""
+        }
+    };
     write(
         &source.join("assemblies/starter/overlay.yml"),
-        "add:\n  relations.connects:\n    family: derivation\n    from: [alpha]\n    to: [beta]\n    nucleus: from\n    inverse: connected_by\n    reciprocal: required\n    created_by: scaffold\n",
+        &format!(
+            "add:\n  relations.connects:\n    family: derivation\n    from: [alpha]\n    to: [beta]\n    nucleus: from\n    inverse: connected_by\n    reciprocal: required\n    created_by: scaffold\n{blank}"
+        ),
     );
     match arm {
         Arm::UnwrittenMembers => {
@@ -295,7 +310,7 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
                 "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n  conformance: conformance.yml\n  glossary: glossary\n  bundles: bundles\n  assemblies: assemblies\n  doctrine: doctrine\n  templates: templates\n",
             );
         }
-        Arm::Sound | Arm::UnselectableBundle | Arm::IncompleteSelection => {
+        Arm::Sound | Arm::UnselectableBundle | Arm::IncompleteSelection | Arm::BreaksARule => {
             write(&source.join("doctrine/guide.md"), "# Fixture doctrine\n");
             write(&source.join("templates/decision.md"), "# Decision\n");
         }
@@ -1354,6 +1369,44 @@ fn publish_refuses_every_projection_the_generator_refuses_and_names_each_one() {
 /// which is [#579](https://github.com/headwater-ai/headwater/issues/579)'s
 /// recipe half arriving here. `!out.exists()` is the same disk claim every
 /// refusal on this path makes.
+/// An assembly whose flattened taxonomy breaks a resolver rule other than
+/// referential integrity does not publish (#2258).
+///
+/// The glue relation of the recipe declares `nuclearity: multinuclear` and
+/// keeps `nucleus: from`. Every name still resolves, so the referential reading
+/// passes it, and before #2258 the flattened artifact published with exit 0 and
+/// its consumer met `relation coherence` at `taxonomy resolve`. The plain publish of the same
+/// source passes, because it never reads the recipe's overlay: the assembly
+/// path is the only one that can refuse this.
+#[test]
+fn an_assembly_whose_flattened_taxonomy_breaks_a_resolver_rule_does_not_publish() {
+    let root = Root::scratch("assembly-breaks-a-rule");
+    let source = assembly_source(&root, Arm::BreaksARule);
+    let out = root.path().join("release");
+
+    let (code, _stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("nothing was published"), "{stderr}");
+    assert!(
+        stderr.contains(
+            "this recipe selects [alpha, beta], and that selection breaks one rule that every \
+             resolved taxonomy is held to"
+        ),
+        "the refusal names the recipe's selection and the count of rules: {stderr}"
+    );
+    assert!(
+        stderr.contains(
+            "`relations.connects.nucleus`: relation coherence: names `from`, and a multinuclear \
+             relation has no nucleus"
+        ),
+        "the refusal is the resolver's own sentence: {stderr}"
+    );
+    assert!(
+        !out.exists(),
+        "the refused run left partial output at {out:?}"
+    );
+}
+
 #[test]
 fn an_assembly_whose_selection_omits_a_bundle_another_bundle_needs_does_not_publish() {
     let root = Root::scratch("assembly-incomplete");
