@@ -988,6 +988,20 @@ impl Change {
         })
     }
 
+    /// The whole prior version of one document, where the change carries one
+    /// that parsed, and `None` otherwise. [`crate::existing`] runs a rule over
+    /// it, and nothing else reads the prior body (#2103).
+    pub(crate) fn prior_document(&self, path: &str) -> Option<&Document> {
+        let index = self
+            .entries
+            .binary_search_by(|(known, _)| known.as_str().cmp(path))
+            .ok()?;
+        match &self.entries[index].1 {
+            Held::Committed { document, .. } => Some(document),
+            _ => None,
+        }
+    }
+
     /// The prior version of one document, or the reason no check may be handed
     /// one.
     ///

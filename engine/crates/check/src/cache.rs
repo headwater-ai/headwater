@@ -256,6 +256,12 @@ pub struct Cache {
     /// bytes hashed are the bytes they were before the memo, and a cache that
     /// an older engine wrote is served in full.
     prefixes: HashMap<(&'static str, u32, Scope), Hasher>,
+    /// The prior findings of the rules a control spares `existing` for, and
+    /// `None` where no control does. It keys nothing and is never written: it
+    /// rides here because the cache is the one value every document-scoped
+    /// instance is handed by mutable reference (#2103). See
+    /// [`crate::existing`].
+    existing: Option<crate::existing::Pass>,
 }
 
 impl Cache {
@@ -268,6 +274,7 @@ impl Cache {
             used: BTreeMap::new(),
             report: Report::default(),
             prefixes: HashMap::new(),
+            existing: None,
         }
     }
 
@@ -295,7 +302,25 @@ impl Cache {
             used: BTreeMap::new(),
             report: Report::default(),
             prefixes: HashMap::new(),
+            existing: None,
         }
+    }
+
+    /// Start recording the prior findings of `pass`'s rules, for the run that
+    /// is about to walk its instances (#2103).
+    pub(crate) fn begin_existing(&mut self, pass: crate::existing::Pass) {
+        self.existing = Some(pass);
+    }
+
+    /// The pass that records the prior findings of `rule`, where the run
+    /// records them.
+    pub(crate) fn existing_for(&mut self, rule: &str) -> Option<&mut crate::existing::Pass> {
+        self.existing.as_mut().filter(|pass| pass.wants(rule))
+    }
+
+    /// What the pass recorded, which ends it.
+    pub(crate) fn take_existing(&mut self) -> crate::existing::Pass {
+        self.existing.take().unwrap_or_default()
     }
 
     /// The cache of a repository, keyed by the taxonomy lock and by the rule

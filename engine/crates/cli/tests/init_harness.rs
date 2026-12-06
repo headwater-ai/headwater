@@ -724,6 +724,57 @@ fn every_warrant_rule_the_engine_carries_is_named_in_the_provenance_paragraph_of
     );
 }
 
+/// The shipped authoring skill tells an agent that a rewrite of the body of
+/// an accepted document drops the acceptance, and that a dated note appended
+/// below the accepted text keeps it (#2272). HW-OBL-0030 and HW-OBL-0080
+/// kept `accepted_by` after an agent rewrote them, because the skill said
+/// only that an agent never moves a warrant to `accepted`. The owner ruled on
+/// 2026-12-05 (on #1492) that the rewrite drops the acceptance, and on
+/// 2026-12-06 (on #2272) that a dated note below the text keeps it.
+///
+/// This is a pin on the text of the provenance section, from
+/// `**The provenance block.**` to the paragraph that opens
+/// ``**The `status` line``. It does not read the corpus state of either
+/// record, because the owner's re-acceptance would turn such a case red.
+#[test]
+fn the_authoring_skill_says_an_agent_rewrite_of_an_accepted_body_sets_asserted_and_drops_accepted_by(
+) {
+    let path = "engine/crates/cli/harness/skills/headwater-authoring/SKILL.md";
+    let text = std::fs::read_to_string(repository().join(path)).expect("the skill reads");
+    let start = text
+        .find("**The provenance block.**")
+        .unwrap_or_else(|| panic!("{path} has a `**The provenance block.**` paragraph"));
+    let end = text[start..]
+        .find("**The `status` line")
+        .map(|at| start + at)
+        .unwrap_or_else(|| panic!("{path} has a paragraph that opens ``**The `status` line``"));
+    let section = &text[start..end];
+    let negated = |sentence: &str| sentence.contains(" not ") || sentence.contains("never");
+    let rule = section.split("\n\n").find(|paragraph| {
+        // One sentence names the rewrite and both of its verbs, each next to
+        // the code span it acts on, and no negation in it turns the rule round.
+        let drops = paragraph.split(". ").any(|sentence| {
+            sentence.contains("rewrite")
+                && sentence.contains("sets `warrant: asserted`")
+                && sentence.contains("removes `accepted_by`")
+                && !negated(sentence)
+        });
+        // The sentence that names the dated note states that it keeps the
+        // acceptance, under the same refusal of a negation.
+        let keeps = paragraph.split(". ").any(|sentence| {
+            sentence.contains("dated note")
+                && sentence.contains("changes none")
+                && sentence.contains("keeps the acceptance")
+                && !negated(sentence)
+        });
+        drops && keeps
+    });
+    assert!(
+        rule.is_some(),
+        "no paragraph of the provenance section of {path} says that an agent rewrite of an accepted body sets `warrant: asserted` and removes `accepted_by`, and that a dated note below the accepted text keeps the acceptance"
+    );
+}
+
 /// The first item under `## The stop rules` of `path`, up to its newline. It
 /// panics when the heading or the item is missing, so that a moved heading
 /// fails the case rather than passing it with nothing to read.
