@@ -11,6 +11,9 @@ provenance:
   drafted_by: claude-opus-5
   activity: measure+draft
   evidence_basis: evidenced
+relations:
+  traces_to:
+    - HW-OBL-0030
 ---
 
 # 59 — A transform over a harness session log is an observed transcript when the log arrives by a channel the model cannot write to
@@ -59,5 +62,7 @@ The values the log omits are derived after the session by named steps. `result` 
 **[AI integration](../spec/ai-integration.md#a-transcript-is-recorded-from-outside-the-session-and-never-written-back-by-the-agent) states the recorder as one process, and that sentence describes the driver alone.** [AI integration](../spec/ai-integration.md) and [the recorder contract](../spec/the-recorder-contract.md) are one kind on one shelf, so nothing structural separates them. The split above reaches [AI integration](../spec/ai-integration.md) as a matter of sequencing alone. [#530](https://github.com/headwater-ai/headwater/issues/530) carries that edit and stays open for it.
 
 **The debt this record does not discharge stays where it is.** [HW-OBL-0124](../obligations/0124-a-probe-result-is-printed-and-never-committed-so-nothing-regenerates-one.md) carries the missing transcript, and what remains under it is the transform and the first committed run. [HW-OBL-0030](../obligations/0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) carries `provenance.warrant`, which has no shape. A typed transcript and a transformed one are one file to every check here. So the channel is what a reader trusts in place of a warrant.
+
+**Noted on 2026-12-06.** [HW-OBL-0030](../obligations/0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) changed to `discharged` on 2026-11-28, in [PR #2151](https://github.com/headwater-ai/headwater/pull/2151) for [#1492](https://github.com/headwater-ai/headwater/issues/1492). The text above stays as history.
 
 **A budget question inherits a sharper subject.** The transform reaches no model and no network, and the driver reaches both. So the mechanism a probe budget would price is the driver, whatever the open ruling on budget scope decides.

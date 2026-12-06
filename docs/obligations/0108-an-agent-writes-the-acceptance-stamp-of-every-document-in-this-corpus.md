@@ -18,6 +18,7 @@ relations:
     - HW-SPEC-ai-integration
     - HW-SPEC-authoring-and-lifecycle
     - HW-DR-0034
+    - HW-OBL-0030
 ---
 
 # An agent writes the acceptance stamp of every document in this corpus
@@ -61,6 +62,8 @@ A ruling on which reading holds, in the decision register, because the two answe
 Under the second reading, the block owes a form that separates a proposed stamp from a merged one. A warrant of `asserted` at draft time and a promotion at merge is one shape. It needs an actor that this engine does not have. [HW-OBL-0105](0105-nothing-plays-the-hook-role-that-two-relations-name.md) already records that the `hook` actor plays no part anywhere.
 
 Under either reading, the block owes a declaration before a rule can read it, which is `HW-OBL-0030`.
+
+**Noted on 2026-12-06.** [HW-OBL-0030](0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) changed to `discharged` on 2026-11-28, in [PR #2151](https://github.com/headwater-ai/headwater/pull/2151) for [#1492](https://github.com/headwater-ai/headwater/issues/1492). The text above stays as history.
 
 ## The practice moved before the ruling arrived, and this is the count
 
