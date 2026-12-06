@@ -724,6 +724,46 @@ fn every_warrant_rule_the_engine_carries_is_named_in_the_provenance_paragraph_of
     );
 }
 
+/// The shipped authoring skill tells an agent that a rewrite of the body of
+/// an accepted document drops the acceptance, and that a dated note appended
+/// below the accepted text keeps it (#2272). HW-OBL-0030 and HW-OBL-0080
+/// kept `accepted_by` after an agent rewrote them, because the skill said
+/// only that an agent never moves a warrant to `accepted`. The owner ruled on
+/// 2026-12-05 (on #1492) that the rewrite drops the acceptance, and on
+/// 2026-12-06 (on #2272) that a dated note below the text keeps it.
+///
+/// This is a pin on the text of the provenance section, from
+/// `**The provenance block.**` to the paragraph that opens
+/// ``**The `status` line``. It does not read the corpus state of either
+/// record, because the owner's re-acceptance would turn such a case red.
+#[test]
+fn the_authoring_skill_says_an_agent_rewrite_of_an_accepted_body_sets_asserted_and_drops_accepted_by(
+) {
+    let path = "engine/crates/cli/harness/skills/headwater-authoring/SKILL.md";
+    let text = std::fs::read_to_string(repository().join(path)).expect("the skill reads");
+    let start = text
+        .find("**The provenance block.**")
+        .unwrap_or_else(|| panic!("{path} has a `**The provenance block.**` paragraph"));
+    let end = text[start..]
+        .find("**The `status` line")
+        .map(|at| start + at)
+        .unwrap_or_else(|| panic!("{path} has a paragraph that opens ``**The `status` line``"));
+    let section = &text[start..end];
+    let rule = section.split("\n\n").find(|paragraph| {
+        let named = spans(paragraph);
+        paragraph.contains("rewrite")
+            && named.contains(&"warrant: asserted")
+            && named.contains(&"accepted_by")
+            && paragraph.contains("dated note")
+            && paragraph.contains("changes none")
+            && paragraph.contains("keeps the acceptance")
+    });
+    assert!(
+        rule.is_some(),
+        "no paragraph of the provenance section of {path} says that an agent rewrite of an accepted body sets `warrant: asserted` and removes `accepted_by`, and that a dated note below the accepted text keeps the acceptance"
+    );
+}
+
 /// The first item under `## The stop rules` of `path`, up to its newline. It
 /// panics when the heading or the item is missing, so that a moved heading
 /// fails the case rather than passing it with nothing to read.
