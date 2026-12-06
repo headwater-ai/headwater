@@ -835,3 +835,39 @@ mod transitions {
         assert!(transition("10.0.0", "9.0.0").is_err());
     }
 }
+
+#[cfg(test)]
+mod sites {
+    use super::{kinded, Derivation, Site};
+    use headwater_census::resolve::{Outcome, Resolution};
+
+    /// A shelf's `default_kind` carries the kind of a document that states no
+    /// discriminator, so a migration that renames the kind rewrites the shelf
+    /// and no byte of the document (#2104).
+    #[test]
+    fn a_defaulted_kind_is_carried_by_the_shelf_that_declares_the_default() {
+        let derivation = Resolution {
+            outcome: Outcome::Typed("note".to_string()),
+            steps: vec![
+                Derivation::ShelfMatched {
+                    shelf: "notes".to_string(),
+                    pattern: "docs/notes/**".to_string(),
+                    beaten: Vec::new(),
+                },
+                Derivation::DiscriminatorDefaulted {
+                    shelf: "notes".to_string(),
+                    facet: "note_type".to_string(),
+                    kind: "note".to_string(),
+                },
+            ],
+            span: None,
+        };
+        assert_eq!(
+            kinded("docs/notes/plain.md", &derivation),
+            Site::Placement {
+                path: "docs/notes/plain.md".to_string(),
+                shelf: "notes".to_string(),
+            }
+        );
+    }
+}

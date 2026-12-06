@@ -1351,6 +1351,40 @@ mod tests {
         }
     }
 
+    /// The same file on the same shelf, once the shelf declares a default
+    /// kind (#2104). The file takes the default kind when it states nothing,
+    /// so placement names that kind, as a homogeneous shelf's does.
+    #[test]
+    fn a_file_with_no_front_matter_on_a_shelf_with_a_default_kind_is_placed_as_that_kind() {
+        let source = std::fs::read_to_string(fixtures().join("walk.taxonomy.yml"))
+            .expect("the walk taxonomy")
+            .replace(
+                "    kinds: [design_spec, decision_register]\n",
+                "    kinds: [design_spec, decision_register]\n    default_kind: design_spec\n",
+            );
+        let root = headwater_yaml::load(&source).expect("it loads");
+        let taxonomy = Taxonomy::read(root.value.as_map().expect("a mapping")).expect("it reads");
+        let census = take(&corpus(), &taxonomy);
+        let row = census
+            .rows
+            .iter()
+            .find(|row| row.path == "walk/spec/no-front-matter.md")
+            .expect("the fixture");
+        match &row.outcome {
+            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => {
+                assert_eq!(shelf, "spec_series");
+                assert_eq!(
+                    placement,
+                    &Placement::Kind {
+                        kind: "design_spec".to_string(),
+                        owed: Vec::new(),
+                    }
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn a_shelf_claimed_file_on_a_homogeneous_shelf_names_the_kind_and_the_facets_it_owes() {
         // `walk/evaluations/no-front-matter.md` sits on `evaluations`, a
