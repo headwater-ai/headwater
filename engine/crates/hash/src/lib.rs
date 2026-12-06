@@ -108,6 +108,58 @@ pub fn normalized(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Whether the bytes are text: no byte of the whole string is NUL (#2277).
+///
+/// It is the one rule that a CRLF-to-LF rewrite cannot change, because the
+/// rewrite adds and removes no NUL. Git converts no file that holds a NUL, so
+/// a string this rule calls binary has the same bytes in every clone. It reads
+/// the whole string and not a window of it: under a window, the CR bytes that
+/// a CRLF checkout adds can push a NUL out of it, and one file would then be
+/// text in one clone and binary in another.
+pub fn is_text(bytes: &[u8]) -> bool {
+    !bytes.contains(&0)
+}
+
+/// The bytes with each `\r\n` written as `\n`, and every other byte kept.
+///
+/// A `\r` that ends no line stays. Bytes with no `\r\n` come back borrowed,
+/// so a file in LF form costs no copy.
+pub fn lf(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if !bytes.windows(2).any(|pair| pair == b"\r\n") {
+        return std::borrow::Cow::Borrowed(bytes);
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut rest = bytes.iter().peekable();
+    while let Some(&byte) = rest.next() {
+        if byte == b'\r' && rest.peek() == Some(&&b'\n') {
+            continue;
+        }
+        out.push(byte);
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// The bytes a recorded digest of file content is computed over: [`lf`] of
+/// them where they are [`is_text`], and the bytes as they are otherwise.
+pub fn content(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if is_text(bytes) {
+        lf(bytes)
+    } else {
+        std::borrow::Cow::Borrowed(bytes)
+    }
+}
+
+/// The digest of file content that a repository commits and another clone
+/// compares, so that a line-ending conversion on checkout does not move it
+/// (#2277, #2224).
+///
+/// A text file is hashed in LF form, and a binary file byte for byte. For a
+/// text file with no `\r\n` it is exactly [`digest`] of the bytes, so every
+/// digest recorded over an LF tree before this rule still reads the same.
+pub fn content_digest(bytes: &[u8]) -> String {
+    digest(&content(bytes))
+}
+
 /// The initial hash value of FIPS 180-4, section 5.3.3.
 const INITIAL: [u32; 8] = [
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
@@ -267,7 +319,37 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{digest, hex, Hasher};
+    use super::{content_digest, digest, hex, is_text, lf, Hasher};
+
+    /// A text file in LF form hashes to the plain digest of its bytes, and is
+    /// not copied, so no digest recorded over an LF tree moves (#2277).
+    #[test]
+    fn an_lf_text_hashes_as_its_bytes_and_borrows_them() {
+        let bytes = b"a\nb\r c\n";
+        assert_eq!(content_digest(bytes), digest(bytes));
+        assert!(matches!(lf(bytes), std::borrow::Cow::Borrowed(_)));
+    }
+
+    /// CRLF and LF forms of one text give one digest, a lone CR stays, and a
+    /// changed content byte still moves the digest.
+    #[test]
+    fn a_crlf_text_hashes_as_its_lf_form() {
+        assert_eq!(content_digest(b"a\r\nb\r\n"), content_digest(b"a\nb\n"));
+        assert_eq!(&*lf(b"a\rb\r\r\n"), b"a\rb\r\n");
+        assert_ne!(content_digest(b"a\r\nb\r\n"), content_digest(b"a\nc\n"));
+    }
+
+    /// A NUL anywhere makes the bytes binary, and a binary is hashed byte for
+    /// byte, wherever the NUL falls.
+    #[test]
+    fn a_nul_anywhere_hashes_the_bytes_as_they_are() {
+        let mut late = vec![b'x'; 9000];
+        late.extend_from_slice(b"\r\n\0");
+        assert!(!is_text(&late));
+        assert!(is_text(b"a\r\n"));
+        assert_eq!(content_digest(&late), digest(&late));
+        assert_ne!(content_digest(b"\0a\r\n"), content_digest(b"\0a\n"));
+    }
 
     /// The named form is the hexadecimal one with the function in front of it.
     #[test]

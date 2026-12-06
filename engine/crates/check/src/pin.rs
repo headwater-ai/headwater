@@ -38,7 +38,10 @@ pub const SCOPE: Scope = Scope::taxonomy();
 /// Which edition of [`findings`] reached a verdict.
 ///
 /// Raise the rule version when a rule's behavior changes.
-pub const VERSION: u32 = 1;
+///
+/// 2: a text member is hashed in LF form, and a pin that only the raw digest
+/// of today's bytes meets passes at `Info` (#2224).
+pub const VERSION: u32 = 2;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -111,9 +114,30 @@ impl Pin {
     }
 }
 
-/// One error where a pin is declared and the vendored bytes do not hash to it.
+/// One error where a pin is declared and the vendored bytes do not hash to it,
+/// and one `Info` where only the digest an engine before #2224 computed over
+/// the same bytes meets the pin.
 pub fn findings(pin: Option<&Pin>) -> Vec<Finding> {
     let Some(pin) = pin else { return Vec::new() };
+    if pin.reading.as_ref().is_some_and(|reading| reading.legacy) {
+        return vec![Finding {
+            rule: RULE,
+            severity: Severity::Info,
+            obligation: None,
+            path: CONSUMER.to_string(),
+            line: 0,
+            column: 0,
+            message: format!(
+                "`{CONSUMER}` pins a digest of {} {} in the earlier form, which hashed each \
+                 text member with its CRLF line endings kept; the vendored bytes are the \
+                 pinned ones, and this engine now hashes a text member in LF form",
+                pin.package, pin.version
+            ),
+            remediation: "pin the digest `headwater taxonomy publish` prints for these bytes now"
+                .to_string(),
+            patch: None,
+        }];
+    }
     let Some(drift) = pin
         .reading
         .as_ref()
@@ -229,6 +253,45 @@ mod tests {
             "{}",
             found[0].message
         );
+    }
+
+    /// A member that a clone checked out with CRLF line endings meets a pin
+    /// over its LF form, with no finding (#2224).
+    #[test]
+    fn a_crlf_checkout_of_the_pinned_bytes_is_silent() {
+        let dir = package("crlf");
+        let pinned = digest(&dir);
+        std::fs::write(dir.join("doctrine/a.md"), "one\r\n").expect("the CRLF checkout");
+        let reading = release::pinned(Some(&*dir), &pinned);
+        assert_eq!(reading.drift, None);
+        assert!(!reading.legacy);
+        assert!(findings(Some(&pin(Some(reading), Some("pkgs/p")))).is_empty());
+    }
+
+    /// A pin in the earlier form, over the raw bytes of a CRLF member, passes
+    /// at `Info` and names the digest to pin now.
+    #[test]
+    fn a_pin_in_the_earlier_form_passes_at_info() {
+        let dir = package("legacy");
+        std::fs::write(dir.join("doctrine/a.md"), "one\r\n").expect("the CRLF member");
+        let raw = release::digest_of(&[
+            release::Member {
+                path: "doctrine/a.md".to_string(),
+                digest: headwater_hash::digest(b"one\r\n"),
+            },
+            release::Member {
+                path: "package.yml".to_string(),
+                digest: headwater_hash::digest(b"name: acme/pkg\n"),
+            },
+        ]);
+        assert_ne!(raw, digest(&dir));
+        let reading = release::pinned(Some(&*dir), &raw);
+        assert_eq!(reading.drift, None);
+        assert!(reading.legacy);
+        let found = findings(Some(&pin(Some(reading), Some("pkgs/p"))));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].severity, Severity::Info);
+        assert!(found[0].remediation.contains("taxonomy publish"));
     }
 
     #[test]
