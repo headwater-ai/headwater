@@ -3072,9 +3072,13 @@ fn the_consumer_reading_refuses_an_absent_namespace_and_the_publisher_reading_de
     assert!(publisher.is_empty(), "{publisher:?}");
 }
 
-/// A scheme that declares no namespace, with `pattern`, beside the rest of the
-/// fixture.
-fn schemes(declared: &[(&str, Option<&str>, &str)]) -> String {
+/// One identifier scheme of a fixture: its name, its namespace if it declares
+/// one, and its pattern.
+type Scheme<'a> = (&'a str, Option<&'a str>, &'a str);
+
+/// The `identifier_schemes` block that declares `declared`, to append to a
+/// fixture's base taxonomy.
+fn schemes(declared: &[Scheme<'_>]) -> String {
     let mut out = String::from("identifier_schemes:\n");
     for (scheme, namespace, pattern) in declared {
         match namespace {
@@ -3102,7 +3106,7 @@ fn schemes(declared: &[(&str, Option<&str>, &str)]) -> String {
 fn a_publish_defers_an_absent_namespace_and_reads_the_pattern_under_it() {
     let scratch = Scratch::new("deferred-namespace");
     let seq = "{namespace}-X-{seq:04d}";
-    let cases: [(&str, Vec<(&str, Option<&str>, &str)>, Option<&str>); 5] = [
+    let cases: [(&str, Vec<Scheme<'_>>, Option<&str>); 5] = [
         ("absent", vec![("x_id", None, seq)], None),
         (
             "empty",
