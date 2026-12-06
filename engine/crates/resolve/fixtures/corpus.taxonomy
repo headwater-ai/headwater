@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.8.1
+version: 5.9.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -222,6 +222,10 @@ facets:
     required: false
     type: string
     volatility: stable
+  owner:
+    required: false
+    type: string
+    volatility: mutable
   probe_category:
     guidance:
       consistency: "the probe asks whether two phrasings of one question reach one answer"
@@ -640,6 +644,8 @@ kinds:
     write_when: "a principle from outside this repository governs how the engine or the corpus is designed, and no page states it"
   obligation_record:
     facets:
+      optional:
+        - owner
       require:
         - title
       require_when:

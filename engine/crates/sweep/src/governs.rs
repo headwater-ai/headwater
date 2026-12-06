@@ -303,6 +303,10 @@ impl Pairs {
             out,
             "    code: <an excerpt, copied from the target>   # optional"
         );
+        let _ = writeln!(
+            out,
+            "    owner: <who answers for a disagreement>   # required for disagrees"
+        );
         let _ = writeln!(out, "```");
         let _ = writeln!(out);
 

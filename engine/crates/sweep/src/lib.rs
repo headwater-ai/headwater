@@ -74,6 +74,7 @@ pub mod governs;
 pub mod intake;
 pub mod json;
 pub mod plan;
+pub mod record;
 
 pub use intake::{Reading, Readings, Refusal, Rejected, Report, Tree, Verdict, Verified};
 pub use plan::Plan;

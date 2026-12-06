@@ -26,6 +26,7 @@
 //! warning.
 
 use crate::intake::{Readings, Report, Verdict};
+use crate::record::Record;
 use crate::PROVENANCE;
 use headwater_yaml::json::Json;
 
@@ -49,7 +50,13 @@ use headwater_yaml::json::Json;
 /// against the code it governs (#2021). It is `null` for a file that carries
 /// no `readings:` key, so a reader tells a file of findings from a file whose
 /// every reading was refused.
-pub const VERSION: &str = "1.3";
+///
+/// `1.4` added the two records a set of readings proposes (#2021). Each
+/// confirmed reading carries `owner` and `obligation`, and `readings` carries
+/// `evidence`. Each is `null` where the report proposes nothing, so a reader
+/// tells a reading that agrees from a lock that declares no obligation kind
+/// only by the verdict, which the same object carries.
+pub const VERSION: &str = "1.4";
 
 pub fn render(report: &Report) -> String {
     document(report).render_pretty()
@@ -138,6 +145,68 @@ fn evidence(found: &crate::intake::Evidence) -> Json {
     ])
 }
 
+/// A proposed record, or `null` where the report proposes none.
+fn record(record: Option<&Record>) -> Json {
+    let Some(record) = record else {
+        return Json::Raw("null".into());
+    };
+    Json::object([
+        ("kind", Json::string(&record.kind)),
+        (
+            "others",
+            Json::Array(record.others.iter().map(Json::string).collect()),
+        ),
+        ("title", Json::string(&record.title)),
+        ("summary", Json::string(&record.summary)),
+        ("command", Json::string(record.command())),
+        (
+            "choices",
+            Json::Array(
+                record
+                    .choices
+                    .iter()
+                    .map(|(facet, values)| {
+                        Json::object([
+                            ("facet", Json::string(facet)),
+                            (
+                                "values",
+                                Json::Array(values.iter().map(Json::string).collect()),
+                            ),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        (
+            "front_matter",
+            Json::Array(
+                record
+                    .front
+                    .iter()
+                    .map(|(key, value)| {
+                        Json::object([("key", Json::string(key)), ("value", Json::string(value))])
+                    })
+                    .collect(),
+            ),
+        ),
+        (
+            "sections",
+            Json::Array(
+                record
+                    .sections
+                    .iter()
+                    .map(|(heading, text)| {
+                        Json::object([
+                            ("heading", Json::string(heading)),
+                            ("text", Json::string(text)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
 fn readings(readings: &Readings) -> Json {
     Json::object([
         ("seed", optional(readings.seed.as_deref())),
@@ -178,6 +247,8 @@ fn readings(readings: &Readings) -> Json {
                                     None => Json::Raw("null".into()),
                                 },
                             ),
+                            ("owner", optional(reading.owner.as_deref())),
+                            ("obligation", record(reading.obligation.as_ref())),
                         ])
                     })
                     .collect(),
@@ -199,6 +270,7 @@ fn readings(readings: &Readings) -> Json {
                     .collect(),
             ),
         ),
+        ("evidence", record(readings.evidence.as_ref())),
     ])
 }
 
