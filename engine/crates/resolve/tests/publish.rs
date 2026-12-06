@@ -2878,13 +2878,17 @@ fn publisher_reading_a_bundle_kind(scratch: &Scratch, at: &str, ships: bool) -> 
 /// inside `crate::resolve`, before any rule runs. This one resolves cleanly and
 /// then reads a name that is not there.
 ///
-/// The refusal is scoped to referential integrity and to nothing else.
-/// `rules::check` runs eighteen rules and `identifier_integrity` is one of them:
-/// it refuses a scheme that declares no namespace, and its own message says a
-/// package leaves the namespace to the corpus that adopts it. Measured on
-/// `2bd1e96`, this repository's own package carries **seven** of those over its
-/// widest set and **zero** referential-integrity findings, so a publish that ran
-/// every rule would refuse the release of `headwater/standard`.
+/// Referential integrity runs first and is the only rule that tells its names
+/// counted. Since [#2258](https://github.com/headwater-ai/headwater/issues/2258)
+/// every other resolver rule runs after it, through `rules::publishable`, with
+/// one clause deferred: `identifier_integrity` refuses a scheme that declares no
+/// namespace, and a package leaves the namespace to the corpus that adopts it.
+/// Measured on `8f29580`, this repository's own package carries **14** of those
+/// over its widest set of eight bundles, one for each of its 14 schemes, and
+/// **zero** findings of any other rule. The doc comment on `rules::publishable`
+/// carries the whole measurement, and
+/// `a_package_that_breaks_a_resolver_rule_other_than_referential_integrity_does_not_publish`
+/// below is the case for a rule other than this one.
 #[test]
 fn a_package_whose_widest_selection_reads_a_name_nothing_declares_does_not_publish() {
     let scratch = Scratch::new("widest-dangles");
@@ -2934,6 +2938,161 @@ fn a_package_whose_widest_selection_declares_what_it_reads_still_publishes() {
             });
     assert_eq!(release.package, "acme/fixture");
     assert!(out.join("taxonomy.yml").is_file());
+}
+/// A publisher whose base and both bundles declare everything they read, with
+/// `base` appended to the base taxonomy and `alpha` in place of the `alpha`
+/// bundle, so that a case can break one rule other than referential integrity
+/// and change nothing else about the fixture.
+fn publisher_breaking_one_rule(scratch: &Scratch, at: &str, base: &str, alpha: &str) -> PathBuf {
+    let root = publisher_reading_a_bundle_kind(scratch, at, true);
+    scratch.write(
+        &format!("{at}/.headwater/packages/acme-fixture/taxonomy.yml"),
+        &format!("{READS_A_BUNDLE_KIND}{base}"),
+    );
+    scratch.write(
+        &format!("{at}/.headwater/packages/acme-fixture/bundles/alpha/bundle.yml"),
+        alpha,
+    );
+    root
+}
+
+/// Publish the fixture at `root` into a fresh `--out`, and return the rendered
+/// refusal, or `None` when it published. A refused publish writes no artifact,
+/// and every refusing case holds that here.
+fn published_or_refused(scratch: &Scratch, root: &Path, at: &str) -> Option<String> {
+    let out = scratch.path().join(format!("artifact-{at}"));
+    match package::publish_from(root, &root.join(".headwater/packages/acme-fixture"), &out) {
+        Ok(release) => {
+            assert_eq!(release.package, "acme/fixture");
+            assert!(out.join("taxonomy.yml").is_file());
+            None
+        }
+        Err(refused) => {
+            assert!(!out.exists(), "a refused publish writes no artifact");
+            Some(headwater_resolve::render_errors(&refused))
+        }
+    }
+}
+
+/// A bundle kind whose `write_when` is blank, which `purpose completeness`
+/// refuses and referential integrity does not see.
+const ALPHA_WITH_A_BLANK_WRITE_WHEN: &str = "\
+bundle: alpha
+extends: acme/fixture
+add:
+  kinds.alpha: {is_a: governed_document, purpose: rationale, write_when: \" \"}
+";
+
+/// A package that declares every name it reads and breaks another resolver rule
+/// does not publish, and the refusal is the resolver's own sentence.
+///
+/// The library half of
+/// [#2258](https://github.com/headwater-ai/headwater/issues/2258). Before it,
+/// a publish ran referential integrity alone, so this package published with
+/// exit 0 and its consumer met `purpose completeness` at `resolve`. The
+/// fixture has zero referential findings, which the absence of the name count
+/// below holds, so the refusal can only come from the wider reading.
+///
+/// The exemption of the absent-namespace clause is held by
+/// `the_package_in_this_repository_publishes_and_its_digest_covers_what_is_on_disk`,
+/// because `headwater/standard` declares no namespace on any of its 14 schemes,
+/// and by the deferred-namespace cases below.
+#[test]
+fn a_package_that_breaks_a_resolver_rule_other_than_referential_integrity_does_not_publish() {
+    let scratch = Scratch::new("breaks-a-rule");
+    let root = publisher_breaking_one_rule(&scratch, "blank", "", ALPHA_WITH_A_BLANK_WRITE_WHEN);
+    let message = published_or_refused(&scratch, &root, "blank")
+        .expect("a package that a consumer cannot resolve does not publish");
+    assert!(
+        message.contains(
+            "this package is published with every bundle it ships, and that set breaks one rule \
+             that every resolved taxonomy is held to"
+        ),
+        "the refusal does not say which question reached it: {message}"
+    );
+    assert!(
+        message.contains("is refused at `headwater taxonomy resolve`"),
+        "{message}"
+    );
+    assert!(
+        message.contains("purpose completeness: is blank, which tells a writer nothing"),
+        "the publisher's message is not the consumer's: {message}"
+    );
+    assert!(
+        !message.contains("nothing declares"),
+        "a package with no referential finding is told a name count: {message}"
+    );
+}
+
+/// A scheme that declares no namespace, with `pattern`, beside the rest of the
+/// fixture.
+fn schemes(declared: &[(&str, Option<&str>, &str)]) -> String {
+    let mut out = String::from("identifier_schemes:\n");
+    for (scheme, namespace, pattern) in declared {
+        match namespace {
+            Some(namespace) => out.push_str(&format!(
+                "  {scheme}: {{namespace: \"{namespace}\", pattern: \"{pattern}\", allocation: reconcile-first}}\n"
+            )),
+            None => out.push_str(&format!("  {scheme}: {{pattern: \"{pattern}\", allocation: reconcile-first}}\n")),
+        }
+    }
+    out
+}
+
+/// The identifier-integrity clauses a publisher is held to, in each direction.
+///
+/// The absent namespace is the one clause `resolve` refuses that a package
+/// cannot answer, so a publish defers it, and the scheme's pattern is still
+/// read under one placeholder namespace. A namespace that is the empty string
+/// is the package's own choice of nobody and is refused. A pattern the engine
+/// cannot read, and two deferred schemes that admit one string, are refused
+/// although the namespace is deferred, because the consumer's reading stops at
+/// the absence and would never have read them. A deferred scheme beside one
+/// that declares a namespace is a pair only the consumer's namespace decides,
+/// so it publishes even when the declared namespace spells the placeholder.
+#[test]
+fn a_publish_defers_an_absent_namespace_and_reads_the_pattern_under_it() {
+    let scratch = Scratch::new("deferred-namespace");
+    let seq = "{namespace}-X-{seq:04d}";
+    let cases: [(&str, Vec<(&str, Option<&str>, &str)>, Option<&str>); 5] = [
+        ("absent", vec![("x_id", None, seq)], None),
+        (
+            "empty",
+            vec![("x_id", Some(""), seq)],
+            Some("identifier integrity: is the empty string, which names nobody"),
+        ),
+        (
+            "unreadable",
+            vec![("x_id", None, "{namespace}-X-{bogus}")],
+            Some("identifier integrity: cannot be read"),
+        ),
+        (
+            "colliding",
+            vec![("x_id", None, seq), ("y_id", None, seq)],
+            Some("leaves its namespace to the consumer"),
+        ),
+        (
+            "mixed",
+            vec![("x_id", None, seq), ("y_id", Some("NAMESPACE"), seq)],
+            None,
+        ),
+    ];
+    for (at, declared, refused) in cases {
+        let root = publisher_breaking_one_rule(&scratch, at, &schemes(&declared), DECLARES_ALPHA);
+        let outcome = published_or_refused(&scratch, &root, at);
+        match (refused, outcome) {
+            (None, None) => {}
+            (None, Some(message)) => panic!("`{at}` does not publish: {message}"),
+            (Some(expected), None) => panic!("`{at}` publishes, and it should refuse `{expected}`"),
+            (Some(expected), Some(message)) => {
+                assert!(message.contains(expected), "`{at}`: {message}");
+                assert!(
+                    !message.contains("carries no namespace after resolution"),
+                    "`{at}` is refused for the clause a publish defers: {message}"
+                );
+            }
+        }
+    }
 }
 
 /// The bundle order the maximal selection is built in decides nothing.
