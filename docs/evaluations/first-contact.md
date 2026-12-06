@@ -222,6 +222,8 @@ That gives one mechanism where the entry expected two. It also gives first conta
 
 Q3 settled that `infer` and the `init` interview are one command with two evidence sources. It also settled that `infer` emits an overlay rather than a resolved taxonomy. The entry adds a report of what does not fit. The ruling above adds a third output, and it comes free because all three come from one read of the tree.
 
+**Note (2026-12-06): `infer` and the `init` interview are two verbs, not one command.** The first sentence above was true of Q3 when this evaluation was written, and it is not the direction now. The owner ruled on 2026-11-25 that `init` and `infer` stay two commands, and that no merged command is built. `infer` emits the three artifacts in the table below, and `init` writes the overlay skeleton that comes before them. [HW-DR-0129](../decisions/0129-init-and-infer-are-two-verbs-over-one-overlay-shape-and-no-merged-command-is-built.md) records the ruling, and this evaluation stays as written.
+
 | Artifact | What it is | Settled by |
 |---|---|---|
 | The overlay | The bundle selection and the shelf paths, as a patch over the base | [Q3](../spec/open-questions.md#3--how-much-of-the-default-taxonomy-ships-in-the-box) |

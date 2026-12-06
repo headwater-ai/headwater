@@ -7,11 +7,10 @@ last_verified: 2026-11-28
 waiting_on: build
 summary: "Authoring and lifecycle gives the provenance block to the engine and states no shape for it, so a read depends on a key that nothing validates."
 provenance:
-  warrant: accepted
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: draft+revise
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:

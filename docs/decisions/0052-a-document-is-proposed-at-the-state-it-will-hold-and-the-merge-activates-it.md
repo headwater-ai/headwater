@@ -48,6 +48,8 @@ Four whole shelves stand at `draft` entire. They are the nineteen interface cont
 
 **What no rule reads.** [HW-OBL-0030](../obligations/0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) records that no taxonomy declares the provenance block, so nothing reads the acceptance stamp. The state facet is declared, and `lifecycle.state.not_admitted` and `lifecycle.transition.not_permitted` both read it. Neither asks whether a merged document is finished, because neither has a merge to read. So this ruling rests on the process this repository runs rather than on a control the engine holds.
 
+**Noted on 2026-12-06.** [HW-OBL-0030](../obligations/0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) changed to `discharged` on 2026-11-28, in [PR #2151](https://github.com/headwater-ai/headwater/pull/2151) for [#1492](https://github.com/headwater-ai/headwater/issues/1492). The text above stays as history.
+
 **What this makes reportable.** [#569](https://github.com/headwater-ai/headwater/issues/569) holds a rule that would report a live document resting on one at a state whose role is `initial`. That rule is worth having once a `draft` document is rare, and it is noise while two thirds of a shelf stands there. This ruling is what makes the population small enough for the rule to say something.
 
 **What reopens this.** A kind whose documents are argued over on `main` for weeks would need `draft` to mean what it says on a merged document. No kind of this corpus works that way today.
