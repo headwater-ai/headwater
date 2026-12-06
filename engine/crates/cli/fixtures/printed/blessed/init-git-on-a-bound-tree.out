@@ -2,6 +2,7 @@ wrote .gitattributes
   .headwater/taxonomy.lock -merge
   .headwater/capture-cost.jsonl merge=union
   .headwater/adoption.jsonl merge=union
+appended `.headwater/** eol=lf` to .gitattributes, so every clone checks out .headwater/ with LF line ends
 
 git takes no merge driver from a repository, so run these once in each clone:
   git config merge.headwater-regenerate.name "regenerate a derived artifact"

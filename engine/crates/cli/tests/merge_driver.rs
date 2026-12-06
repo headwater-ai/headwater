@@ -1119,10 +1119,11 @@ fn the_git_step_writes_attributes_for_the_two_verb_producers_and_prints_the_conf
             ".headwater/taxonomy.lock -merge",
             ".headwater/capture-cost.jsonl merge=union",
             ".headwater/adoption.jsonl merge=union",
+            ".headwater/** eol=lf",
         ],
         "the attribute lines unset the merge of each fold of the two verb producers, \
-         the descriptor is one record per entity, and each append-only store takes \
-         the union:\n{attributes}"
+         the descriptor is one record per entity, each append-only store takes \
+         the union, and the files under `.headwater/` check out LF:\n{attributes}"
     );
     assert!(
         !tree.info_attributes().exists(),
@@ -2254,4 +2255,178 @@ fn the_driver_leaves_the_current_side_and_exits_non_zero() {
             "the current side is left byte for byte"
         );
     }
+}
+
+/// The line `init --git` appends so that every clone checks out the files
+/// under `.headwater/` with LF line ends (#2224).
+const EOL_LINE: &str = ".headwater/** eol=lf";
+
+/// `init --git` appends the eol line once, keeps every line of the adopter's
+/// file, and a second run writes nothing: the first two of the three cases of
+/// #2224 clause 3, with no file and with a file that sets no `eol` there.
+///
+/// Write the line on every run, and the second-run comparison goes red. Write
+/// nothing, and the count of the line goes red.
+#[test]
+fn the_git_step_appends_the_eol_line_once_and_keeps_the_adopter_s_lines() {
+    for (label, own) in [
+        ("eol-none", None),
+        (
+            "eol-other",
+            Some("# the adopter's own lines\n* text=auto\n*.png binary"),
+        ),
+    ] {
+        let tree = Tree::adopted(label);
+        if let Some(own) = own {
+            // No newline at the end, so the step must add one before its own.
+            tree.write(".gitattributes", own);
+        }
+        let first = tree.headwater_ok(&["init", "--git"]);
+        let attributes = tree.read(".gitattributes");
+        if let Some(own) = own {
+            assert!(
+                attributes.starts_with(&format!("{own}\n")),
+                "{label}: the adopter's lines are kept byte for byte:\n{attributes}"
+            );
+        }
+        let count = attributes.lines().filter(|line| *line == EOL_LINE).count();
+        assert_eq!(count, 1, "{label}: one eol line:\n{attributes}");
+        let stdout = String::from_utf8_lossy(&first.stdout);
+        assert!(
+            stdout.contains(EOL_LINE),
+            "{label}: the step names the line it wrote:\n{stdout}"
+        );
+        for path in [
+            LOCK,
+            ".headwater/taxonomy.yml",
+            ".headwater/packages/x/a.yml",
+        ] {
+            let answer = tree.git(&["check-attr", "eol", "--", path]);
+            assert!(
+                answer.trim_end().ends_with("eol: lf"),
+                "{label}: git reads eol=lf for {path}: {answer}"
+            );
+        }
+
+        let second = tree.headwater_ok(&["init", "--git"]);
+        assert_eq!(
+            tree.read(".gitattributes"),
+            attributes,
+            "{label}: a second run writes nothing:\n{}",
+            String::from_utf8_lossy(&second.stdout)
+        );
+    }
+}
+
+/// `init --git` writes no eol line where any line already sets `eol` for a
+/// file under `.headwater/`, in any form, by any pattern and in any file: the
+/// third case of #2224 clause 3. Git obeys the later of two lines for a path,
+/// so a line appended after the adopter's would override it.
+///
+/// Read the root file's literal `.headwater/**` lines alone, and the rows with
+/// a glob, a nested file and `!eol` go red.
+#[test]
+fn the_git_step_writes_no_eol_line_where_a_line_already_sets_eol() {
+    let rows: [(&str, &str, &str); 6] = [
+        ("eol-lf", ".gitattributes", ".headwater/** eol=lf\n"),
+        ("eol-crlf", ".gitattributes", ".headwater/** eol=crlf\n"),
+        ("eol-glob", ".gitattributes", "*.lock eol=crlf\n"),
+        ("eol-all", ".gitattributes", "* text=auto eol=lf\n"),
+        (
+            "eol-unset",
+            ".gitattributes",
+            ".headwater/taxonomy.yml !eol\n",
+        ),
+        ("eol-nested", ".headwater/.gitattributes", "* eol=crlf\n"),
+    ];
+    let mut wrong: Vec<String> = Vec::new();
+    for (label, file, own) in rows {
+        let tree = Tree::adopted(label);
+        tree.write(file, own);
+        let output = tree.headwater(&["init", "--git"]);
+        let attributes =
+            std::fs::read_to_string(tree.at.join(".gitattributes")).unwrap_or_default();
+        let ours = attributes.lines().filter(|line| *line == EOL_LINE).count();
+        let expected = usize::from(file == ".gitattributes" && own.starts_with(EOL_LINE));
+        if output.status.code() != Some(0) || ours != expected {
+            wrong.push(format!(
+                "{label} ({file}: {own:?}): exit {:?}, {ours} eol lines:\n{attributes}{}",
+                output.status.code(),
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The next component after `init --git` is git's checkout. A clone made with
+/// `core.autocrlf=true` checks out every file under `.headwater/` with LF line
+/// ends, a CRLF file added under `.headwater/` there is stored and checked out
+/// LF, and a file outside `.headwater/` still takes CRLF, which shows that the
+/// setting converted at all. The same clone of the tree before the step checks
+/// the declaration out with CRLF, so the case fails without the line.
+#[test]
+fn a_clone_with_autocrlf_checks_out_the_files_under_headwater_with_lf_after_the_git_step() {
+    let tree = Tree::adopted("eol-clone");
+    tree.git(&["add", "-A"]);
+    tree.git(&["commit", "-q", "-m", "adopted"]);
+    tree.headwater_ok(&["init", "--git"]);
+    tree.git(&["add", "-A"]);
+    tree.git(&["commit", "-q", "-m", "the git step"]);
+    let clone_of = |label: &str, rev: &str| -> Tree {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-cli-merge-driver-{}-{label}",
+            std::process::id()
+        ));
+        remove_all(&at);
+        let clone = Tree { at };
+        let source = tree.at.to_string_lossy().into_owned();
+        let target = clone.at.to_string_lossy().into_owned();
+        tree.git(&[
+            "-c",
+            "core.autocrlf=true",
+            "clone",
+            "-q",
+            "--no-checkout",
+            &source,
+            &target,
+        ]);
+        clone.git(&["config", "core.autocrlf", "true"]);
+        clone.git(&["config", "user.email", "adopter@example.com"]);
+        clone.git(&["config", "user.name", "An adopter"]);
+        clone.git(&["config", "maintenance.auto", "false"]);
+        clone.git(&["checkout", "-q", rev]);
+        clone
+    };
+    let crlf = |clone: &Tree, path: &str| clone.read(path).contains("\r\n");
+
+    let before = clone_of("eol-clone-before", "HEAD~1");
+    assert!(
+        crlf(&before, "docs/one.md") && crlf(&before, ".headwater/taxonomy.yml"),
+        "without the line, autocrlf converts the declaration too, so the case can fail"
+    );
+
+    let after = clone_of("eol-clone-after", "main");
+    assert!(
+        crlf(&after, "docs/one.md"),
+        "autocrlf converts outside .headwater/"
+    );
+    for path in [LOCK, ".headwater/taxonomy.yml", ".headwater/overlay.yml"] {
+        assert!(
+            !crlf(&after, path),
+            "{path} is checked out with LF line ends"
+        );
+    }
+    after.write(".headwater/added.yml", "a: 1\r\nb: 2\r\n");
+    after.git(&["add", ".headwater/added.yml"]);
+    after.git(&["commit", "-q", "-m", "a CRLF file"]);
+    let stored = after.git(&["show", "HEAD:.headwater/added.yml"]);
+    assert_eq!(stored, "a: 1\nb: 2\n", "git stores the added file with LF");
+    std::fs::remove_file(after.at.join(".headwater/added.yml")).expect("the file is removed");
+    after.git(&["checkout", "-q", "--", ".headwater/added.yml"]);
+    assert_eq!(
+        after.read(".headwater/added.yml"),
+        "a: 1\nb: 2\n",
+        "and checks it out LF"
+    );
 }

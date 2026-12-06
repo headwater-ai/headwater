@@ -58,10 +58,11 @@ The other 16 were defects in the test:
 
 The symlink case in `engine/crates/check/tests/outside_root.rs` now runs on Windows. It makes a file symlink and a directory symlink there, and the engine refuses both.
 
-Two items stay owed, and neither is an ignore:
+One item stays owed, and it is not an ignore:
 
 - **The Windows reading of a path that a reader types.** [HW-OBL-0061](0061-an-anchor-resolver-normalizes-and-nothing-states-how.md) owns it.
-- **The `.headwater/** eol=lf` line on a Windows clone.** Git for Windows checks a file out with `core.autocrlf=true` by default. The owner ruled on 2026-12-03 on [#1601](https://github.com/headwater-ai/headwater/issues/1601) that the hash reads CRLF as LF and that `headwater init` writes `.headwater/** eol=lf`. The first half is done. `taxonomy.lock.stale` and the digest pin read each source and member in LF form. So the lock of such a clone is not stale ([#2224](https://github.com/headwater-ai/headwater/issues/2224), [#2277](https://github.com/headwater-ai/headwater/issues/2277)). The `init` line stays owed on [#2224](https://github.com/headwater-ai/headwater/issues/2224).
+
+The CRLF case of a Windows clone is no longer owed. The owner ruled on 2026-12-03 on [#1601](https://github.com/headwater-ai/headwater/issues/1601) that the hash reads CRLF as LF and that `headwater init` writes `.headwater/** eol=lf`. `taxonomy.lock.stale` and the digest pin read each source and member in LF form ([#2277](https://github.com/headwater-ai/headwater/issues/2277)). `headwater init --git` appends the `eol` line ([#2224](https://github.com/headwater-ai/headwater/issues/2224)).
 
 ## Discharge
 
