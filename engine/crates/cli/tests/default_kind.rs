@@ -262,9 +262,13 @@ fn an_index_page_passes_and_a_plain_page_takes_the_default_kind_and_its_contract
         plain[0].contains("section.required.missing") && plain[0].contains("Context"),
         "the default typed the plain page `note`, so it owes `Context`\n{ran:?}"
     );
-    assert_eq!(ran.code, Some(1), "a strict run fails on the missing section");
-    let lock = std::fs::read_to_string(root.at.join(".headwater/taxonomy.lock"))
-        .expect("the lock reads");
+    assert_eq!(
+        ran.code,
+        Some(1),
+        "a strict run fails on the missing section"
+    );
+    let lock =
+        std::fs::read_to_string(root.at.join(".headwater/taxonomy.lock")).expect("the lock reads");
     assert!(
         !lock.contains("docs/notes/README.md"),
         "the index page carries no adoption entry"
@@ -276,12 +280,13 @@ fn an_index_page_passes_and_a_plain_page_takes_the_default_kind_and_its_contract
 #[test]
 fn a_plain_page_with_its_section_passes() {
     let root = Root::resolved("whole", DEFAULT);
-    root.write(
-        "docs/notes/plain.md",
-        &page(None, "plain", Some("Context")),
-    );
+    root.write("docs/notes/plain.md", &page(None, "plain", Some("Context")));
     let ran = root.run(&["check", "--strict"]);
-    assert_eq!(ran.about("docs/notes/plain.md"), Vec::<String>::new(), "{ran:?}");
+    assert_eq!(
+        ran.about("docs/notes/plain.md"),
+        Vec::<String>::new(),
+        "{ran:?}"
+    );
 }
 
 /// A stated value the shelf does not admit is still refused at its line, so the
@@ -293,8 +298,8 @@ fn a_discriminator_the_shelf_does_not_admit_is_still_unresolved() {
     let ran = root.run(&["check", "--strict"]);
     let odd = ran.about("docs/notes/odd.md");
     assert!(
-        odd.iter()
-            .any(|line| line.contains("docs/notes/odd.md:3:") && line.contains("shelf.discriminator.unresolved")),
+        odd.iter().any(|line| line.contains("docs/notes/odd.md:3:")
+            && line.contains("shelf.discriminator.unresolved")),
         "{ran:?}"
     );
 }

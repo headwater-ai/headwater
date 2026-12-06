@@ -454,13 +454,10 @@ shelves:
 
     #[test]
     fn an_abstract_default_kind_is_refused() {
-        let errors = read(
-            &SOURCE
-                .replace(
-                    "    kinds: [design_spec, decision_register]\n",
-                    "    kinds: [design_spec, governed_document]\n    default_kind: governed_document\n",
-                ),
-        )
+        let errors = read(&SOURCE.replace(
+            "    kinds: [design_spec, decision_register]\n",
+            "    kinds: [design_spec, governed_document]\n    default_kind: governed_document\n",
+        ))
         .expect_err("refused");
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].to_string().contains("abstract"), "{}", errors[0]);
