@@ -261,7 +261,8 @@ pub enum Untyped {
 /// matter, which is what the file must declare to be typed in place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Placement {
-    /// A homogeneous shelf types every file `kind`. `owed` is every facet a
+    /// A homogeneous shelf types every file `kind`, and so does a
+    /// heterogeneous shelf that declares `kind` as its `default_kind`. `owed` is every facet a
     /// document of that kind owes. The census does not read facet
     /// declarations, so [`take`] leaves `owed` empty and [`Census::owe`] fills
     /// it from the one reader of that contract,
@@ -270,9 +271,9 @@ pub enum Placement {
     /// [principle 2](../../../../docs/spec/vision-and-scope.md#design-principles)
     /// rules against.
     Kind { kind: String, owed: Vec<String> },
-    /// A heterogeneous shelf admits each of `kinds`, and the facet
-    /// `discriminator` says which one a file is. No fact this census reads
-    /// picks one for a file with no facets.
+    /// A heterogeneous shelf with no default kind admits each of `kinds`, and
+    /// the facet `discriminator` says which one a file is. No fact this census
+    /// reads picks one for a file with no facets.
     Admits {
         discriminator: String,
         kinds: Vec<String>,
@@ -476,9 +477,20 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
                                 kind: kind.clone(),
                                 owed: Vec::new(),
                             },
+                            // A default kind types a file that states no
+                            // discriminator, so placement states its kind as
+                            // a homogeneous shelf's does (#2104).
+                            crate::shelves::ShelfBody::Heterogeneous {
+                                default_kind: Some(kind),
+                                ..
+                            } => Placement::Kind {
+                                kind: kind.clone(),
+                                owed: Vec::new(),
+                            },
                             crate::shelves::ShelfBody::Heterogeneous {
                                 discriminator,
                                 kinds,
+                                default_kind: None,
                             } => Placement::Admits {
                                 discriminator: discriminator.clone(),
                                 kinds: kinds.clone(),

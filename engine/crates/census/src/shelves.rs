@@ -74,6 +74,11 @@ pub enum ShelfBody {
     Heterogeneous {
         discriminator: String,
         kinds: Vec<String>,
+        /// The kind a document takes when it states no discriminator (#2104).
+        /// It is always one of `kinds`, so a document that states the facet
+        /// still chooses among them, and a value the shelf does not admit is
+        /// still an error.
+        default_kind: Option<String>,
     },
 }
 
@@ -144,6 +149,28 @@ impl Taxonomy {
             }
         }
 
+        // A default kind is the kind a document takes, and no document is an
+        // abstract kind. The shelves are read before the kinds, so the check
+        // runs here, where both are known.
+        for shelf in &taxonomy.shelves {
+            if let ShelfBody::Heterogeneous {
+                default_kind: Some(default),
+                ..
+            } = &shelf.body
+            {
+                if taxonomy.kind(default).is_some_and(|kind| kind.is_abstract) {
+                    errors.push(DeclarationError {
+                        message: format!(
+                            "shelf `{}` declares the abstract kind `{default}` as its \
+                             `default_kind`, and no document is an abstract kind",
+                            shelf.name
+                        ),
+                        span: shelf.span,
+                    });
+                }
+            }
+        }
+
         if errors.is_empty() {
             Ok(taxonomy)
         } else {
@@ -204,6 +231,15 @@ fn read_shelf(name: &str, value: &Value, span: Span) -> Result<Shelf, Declaratio
             ),
             span,
         })?;
+        if map.get("default_kind").is_some() {
+            return Err(DeclarationError {
+                message: format!(
+                    "shelf `{name}` is homogeneous and declares a `default_kind`, \
+                     and placement already states its kind `{kind}`"
+                ),
+                span,
+            });
+        }
         ShelfBody::Homogeneous { kind }
     } else {
         let discriminator = scalar(map, "discriminator").ok_or_else(|| DeclarationError {
@@ -217,9 +253,23 @@ fn read_shelf(name: &str, value: &Value, span: Span) -> Result<Shelf, Declaratio
             message: format!("shelf `{name}` is heterogeneous and names no `kinds`"),
             span,
         })?;
+        let default_kind = scalar(map, "default_kind");
+        if let Some(default) = &default_kind {
+            if !kinds.contains(default) {
+                return Err(DeclarationError {
+                    message: format!(
+                        "shelf `{name}` declares the `default_kind` `{default}`, \
+                         which is not one of its `kinds` ({})",
+                        kinds.join(", ")
+                    ),
+                    span,
+                });
+            }
+        }
         ShelfBody::Heterogeneous {
             discriminator,
             kinds,
+            default_kind,
         }
     };
 
@@ -284,6 +334,7 @@ shelves:
             ShelfBody::Heterogeneous {
                 discriminator,
                 kinds,
+                ..
             } => {
                 assert_eq!(discriminator, "doc_type");
                 assert_eq!(kinds, &["design_spec", "decision_register"]);
@@ -341,6 +392,78 @@ shelves:
             "{}",
             errors[0]
         );
+    }
+
+    /// `default_kind` is read on a heterogeneous shelf, and a shelf that
+    /// declares none reads as `None`.
+    #[test]
+    fn a_default_kind_is_read_on_a_heterogeneous_shelf() {
+        let taxonomy = read(&SOURCE.replace(
+            "    kinds: [design_spec, decision_register]\n",
+            "    kinds: [design_spec, decision_register]\n    default_kind: design_spec\n",
+        ))
+        .expect("reads");
+        match &taxonomy.shelves[0].body {
+            ShelfBody::Heterogeneous { default_kind, .. } => {
+                assert_eq!(default_kind.as_deref(), Some("design_spec"));
+            }
+            other => panic!("{other:?}"),
+        }
+        match &read(SOURCE).expect("reads").shelves[0].body {
+            ShelfBody::Heterogeneous { default_kind, .. } => assert_eq!(default_kind, &None),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Placement already states the kind of a homogeneous shelf, so a default
+    /// there is a second statement of it.
+    #[test]
+    fn a_default_kind_on_a_homogeneous_shelf_is_refused_at_its_own_line() {
+        let errors = read(&SOURCE.replace(
+            "    kind: evaluation\n",
+            "    kind: evaluation\n    default_kind: evaluation\n",
+        ))
+        .expect_err("refused");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].span.start.line, 11);
+        assert!(
+            errors[0].to_string().contains("homogeneous")
+                && errors[0].to_string().contains("default_kind"),
+            "{}",
+            errors[0]
+        );
+    }
+
+    #[test]
+    fn a_default_kind_the_shelf_does_not_admit_is_refused() {
+        let errors = read(&SOURCE.replace(
+            "    kinds: [design_spec, decision_register]\n",
+            "    kinds: [design_spec, decision_register]\n    default_kind: evaluation\n",
+        ))
+        .expect_err("refused");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].span.start.line, 6);
+        assert!(
+            errors[0]
+                .to_string()
+                .contains("not one of its `kinds` (design_spec, decision_register)"),
+            "{}",
+            errors[0]
+        );
+    }
+
+    #[test]
+    fn an_abstract_default_kind_is_refused() {
+        let errors = read(
+            &SOURCE
+                .replace(
+                    "    kinds: [design_spec, decision_register]\n",
+                    "    kinds: [design_spec, governed_document]\n    default_kind: governed_document\n",
+                ),
+        )
+        .expect_err("refused");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].to_string().contains("abstract"), "{}", errors[0]);
     }
 
     #[test]

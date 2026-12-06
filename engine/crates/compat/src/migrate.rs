@@ -190,7 +190,7 @@ fn addressed(step: &Step, overlay: &Adopted) -> Vec<Site> {
 /// Which of the two shapes a typed row is, from the derivation that typed it.
 ///
 /// The last step of the derivation is the one that produced the kind, and the
-/// two arms that produce one are the two arms below. A derivation that reached
+/// three steps that produce one are the first two arms below. A derivation that reached
 /// a kind and ended on neither is a state `headwater_census::resolve` does not
 /// produce, and it reads here as a placement site named after no shelf rather
 /// than as a document this run would silently rewrite.
@@ -200,7 +200,13 @@ fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Sit
             path: path.to_string(),
             key: facet.clone(),
         },
-        Some(Derivation::PlacementCarriesTheKind { shelf, .. }) => Site::Placement {
+        // A shelf's `default_kind` carries the kind of a document that states
+        // no discriminator, so the shelf declaration is the site, as it is for
+        // a homogeneous shelf (#2104).
+        Some(
+            Derivation::PlacementCarriesTheKind { shelf, .. }
+            | Derivation::DiscriminatorDefaulted { shelf, .. },
+        ) => Site::Placement {
             path: path.to_string(),
             shelf: shelf.clone(),
         },

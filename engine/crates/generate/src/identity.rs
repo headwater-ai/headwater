@@ -447,6 +447,7 @@ fn placement(
         ShelfBody::Heterogeneous {
             discriminator,
             kinds,
+            ..
         } => match kinds.contains(&identity.kind) {
             true => Ok(Some((discriminator.clone(), identity.kind.clone()))),
             false => Err(format!(
