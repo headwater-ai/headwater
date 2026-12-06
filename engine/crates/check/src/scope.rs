@@ -2171,8 +2171,57 @@ pub fn over_documents<C: DocumentCheck>(
             || check.evaluate(&view),
         );
         instances.push(Instance::of(C::RULE, Grain::Document, reads, outcome));
+        // The prior version of the same document, where a control spares
+        // `existing` for this rule and the change carries a version that
+        // parsed. Never keyed, so it runs on a warm cache too (#2103).
+        if let Some(pass) = cache.existing_for(C::RULE) {
+            if let Some(before) = ctx
+                .change()
+                .and_then(|change| change.prior_document(&row.path))
+            {
+                let found = prior_findings(check, &view, before);
+                pass.record(C::RULE, &row.path, found.as_deref());
+            }
+        }
     }
     instances
+}
+
+/// What `check` finds over `before`, the prior version of the document `now`
+/// is a view of, and `None` where it cannot be run there.
+///
+/// A rule that reads phase A or the prior version is not run: phase A is the
+/// current graph's, and the version before the prior one is not in the
+/// change. Either would answer about a document other than the prior one, so
+/// the finding blocks instead (#2103).
+fn prior_findings<C: DocumentCheck>(
+    check: &C,
+    now: &DocumentView<'_>,
+    before: &headwater_doc::Document,
+) -> Option<Vec<crate::finding::Finding>> {
+    if C::NEEDS_PHASE_A || C::NEEDS_PRIOR {
+        return None;
+    }
+    let view = DocumentView {
+        path: now.path,
+        digest: None,
+        kind: now.kind,
+        placed_on: now.placed_on,
+        facets: &before.facets,
+        body: match C::NEEDS_BODY {
+            true => Some(&before.body),
+            false => None,
+        },
+        phase_a: None,
+        clock: now.clock,
+        prior: None,
+        regime: None,
+    };
+    match check.evaluate(&view) {
+        Outcome::Passed => Some(Vec::new()),
+        Outcome::Failed(found) => Some(found),
+        Outcome::Skipped(_) => None,
+    }
 }
 
 /// A document-scoped check that also reads a path outside the corpus root
