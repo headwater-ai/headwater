@@ -356,14 +356,20 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
     lines.push(format!("    answers: [{}]", quoted(&words)));
     lines.push(format!("  kinds.{name}:"));
     lines.push("    is_a: governed_document".to_owned());
-    lines.push(format!("    purpose: {name}"));
+    lines.push(format!("    purpose: {}", quoted(name)));
     if !require.is_empty() || !optional.is_empty() {
         lines.push("    facets:".to_owned());
         if !require.is_empty() {
-            lines.push(format!("      require: [{}]", list(&require)));
+            lines.push(format!(
+                "      require: [{}]",
+                quoted_list(require.iter().map(|key| key.as_str()).collect())
+            ));
         }
         if !optional.is_empty() {
-            lines.push(format!("      optional: [{}]", list(&optional)));
+            lines.push(format!(
+                "      optional: [{}]",
+                quoted_list(optional.iter().map(|key| key.as_str()).collect())
+            ));
         }
     }
     if !sections.is_empty() {
@@ -389,7 +395,7 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
         })
     ));
     lines.push("    homogeneous: true".to_owned());
-    lines.push(format!("    kind: {name}"));
+    lines.push(format!("    kind: {}", quoted(name)));
     lines
 }
 

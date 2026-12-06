@@ -7,11 +7,10 @@ waiting_on: ruling
 last_verified: 2026-12-04
 summary: "A warm commit hook misses its 200 ms budget by 383 ms, and a change-scoped flag stays refused because it hides a verdict input."
 provenance:
-  warrant: accepted
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: draft+revise
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:

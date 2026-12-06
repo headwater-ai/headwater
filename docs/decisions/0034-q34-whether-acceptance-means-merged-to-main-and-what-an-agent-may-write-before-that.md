@@ -16,6 +16,7 @@ relations:
   traces_to:
     - HW-SPEC-ai-integration
     - HW-OBL-0108
+    - HW-OBL-0030
 ---
 
 # 34 — Whether acceptance means merged to main, and what an agent may write before that
@@ -63,5 +64,7 @@ Two further obligations bear on the second reading and neither settles it. [HW-O
 **What this settles.** [HW-OBL-0108](../obligations/0108-an-agent-writes-the-acceptance-stamp-of-every-document-in-this-corpus.md) is discharged. The 181 documents that already carry `accepted_by` from the drafting agent needed no correction under either reading, and this ruling confirms it. The 24 that hold the stamp back needed none either, and this ruling does not ask that they be rewritten to match the older habit.
 
 **What stays open.** [HW-OBL-0030](../obligations/0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) is unaffected. The provenance block still answers to no taxonomy declaration. So no rule of this engine reads `accepted_by` or `warrant`, on either side of a merge, whatever this ruling says about what the field means. [HW-OBL-0105](../obligations/0105-nothing-plays-the-hook-role-that-two-relations-name.md) is unaffected in its own right, because it concerns `governs` and `traces_to` rather than the provenance block. This ruling removes the one case HW-OBL-0108 borrowed it for, which is the promotion actor a two-stage warrant would have needed.
+
+**Noted on 2026-12-06.** [HW-OBL-0030](../obligations/0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) changed to `discharged` on 2026-11-28, in [PR #2151](https://github.com/headwater-ai/headwater/pull/2151) for [#1492](https://github.com/headwater-ai/headwater/issues/1492). The text above stays as history.
 
 **What reopens this.** A branch-protection posture that lets a document reach `main` with no review would erase the line this ruling draws. Nothing in this engine enforces that posture today. So the ruling stands on the process this repository already runs, rather than on a control the engine holds.

@@ -869,10 +869,13 @@ definitions:
       # the control's too. `white_space` leaves out of a blocking gate a
       # finding whose change touched only line endings, trailing white space
       # and blank lines, where the prior bytes rebuild the recorded stamp
-      # (#2100). Optional, because a control that spares nothing blocks as its
-      # posture says. A package never declares it on a control it ships: an
-      # adopter adds it with an overlay `add`, which requires the key absent.
-      spares: {seq: {enum: [white_space]}}
+      # (#2100). `existing` leaves out a finding that stood before the change,
+      # so a rule can block while its old findings stand (#2103). The resolver
+      # admits it only on a rule that reads one document at a time. Optional,
+      # because a control that spares nothing blocks as its posture says. A
+      # package never declares it on a control it ships: an adopter adds it
+      # with an overlay `add`, which requires the key absent.
+      spares: {seq: {enum: [white_space, existing]}}
       # `acts` is the assurance model's (docs/spec/assurance-model.md) other vocabulary: the four control classes of its
       # opening table, which say *when* a control acts rather than how loudly.
       # It is required because the assurance model (docs/spec/assurance-model.md) gives every control one of the four, and
