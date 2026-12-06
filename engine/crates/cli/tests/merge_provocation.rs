@@ -77,7 +77,9 @@
 //! head: a case that is red for an unrelated reason measures nothing. A merge
 //! after the first costs one `headwater generate` where a new pair costs two
 //! more, and one `generate` of the debug binary over this repository took 16
-//! seconds on 2026-10-10.
+//! seconds on 2026-10-10 and 46 seconds on 2026-12-06. Two merges that leave
+//! one tree before the producers run share one run of them, keyed on the id of
+//! that tree (#2291).
 //!
 //! Over the main case's pair:
 //!
@@ -87,7 +89,9 @@
 //!   lines, and the resolver rewrites it.
 //!
 //! Over a pair whose two decisions are adjacent, after a control merge in which
-//! the decision shelf index conflicts:
+//! the decision shelf index conflicts. Arm B runs in the case that holds the
+//! control. Arms D, E and F run in a case of their own over a pair built the
+//! same way, so that the cases run at once (#2291):
 //!
 //! - Arm B gives the decision shelf index `merge=union`. Union keeps "ours, then
 //!   theirs" for the two adjacent rows, out of the fixed order, so the merge is
@@ -110,7 +114,8 @@
 mod common;
 use common::{fence, outside_base, repository};
 use headwater_census::derived::{self, Member, Population, Producer, Shape, Treatment};
-use std::collections::BTreeSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -221,6 +226,12 @@ impl Scratch {
     /// Git, isolated from the configuration of the machine running the suite
     /// and fenced at the scratch root.
     fn git_output(&self, args: &[&str]) -> Output {
+        self.git_output_over(args, None)
+    }
+
+    /// Git as [`Scratch::git_output`] runs it, over `index` in place of the
+    /// repository's own index where one is named.
+    fn git_output_over(&self, args: &[&str], index: Option<&Path>) -> Output {
         let mut command = Command::new("git");
         command
             .args(args)
@@ -230,8 +241,33 @@ impl Scratch {
             .env_remove("GIT_DIR")
             .env_remove("GIT_INDEX_FILE")
             .env_remove("GIT_WORK_TREE");
+        if let Some(index) = index {
+            command.env("GIT_INDEX_FILE", index);
+        }
         fence(&mut command, &self.at);
         command.output().expect("git runs")
+    }
+
+    /// The id of the tree the working copy holds, every file git does not
+    /// ignore included. It is written through a copy of the index, so the
+    /// repository's own index, conflicts and all, is left as the merge left it.
+    fn tree_of_work(&self) -> String {
+        let index = self
+            .at
+            .join(self.git(&["rev-parse", "--git-path", "index"]).trim_end());
+        let scratch = index.with_file_name("provocation-tree.index");
+        std::fs::copy(&index, &scratch).expect("the index copies");
+        let added = self.git_output_over(&["add", "-A"], Some(&scratch));
+        let written = self.git_output_over(&["write-tree"], Some(&scratch));
+        let _ = std::fs::remove_file(&scratch);
+        for (output, verb) in [(&added, "add -A"), (&written, "write-tree")] {
+            assert!(
+                output.status.success(),
+                "`git {verb}` succeeds over a copy of the index:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        String::from_utf8_lossy(&written.stdout).trim().to_string()
     }
 
     fn git(&self, args: &[&str]) -> String {
@@ -383,7 +419,16 @@ struct Pair {
     unprovokable: BTreeSet<String>,
     /// Shelf indexes with one editable row, which branch `a` alone edits.
     one_sided: BTreeSet<String>,
+    /// What `taxonomy resolve` and `generate` wrote over each merged tree,
+    /// keyed on the id of the tree they ran over (#2291). Two merges that leave
+    /// one tree are one producer run, because the producers are deterministic.
+    produced: RefCell<HashMap<String, Produced>>,
+    /// How many times the producers ran over a merged tree of this pair.
+    producer_runs: Cell<usize>,
 }
+
+/// Every member's bytes after the producers ran, `None` where there is no file.
+type Produced = Vec<(String, Option<Vec<u8>>)>;
 
 /// How a member's merge broke what its shape promises.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -546,6 +591,8 @@ impl Pair {
             moved_by,
             unprovokable,
             one_sided,
+            produced: RefCell::new(HashMap::new()),
+            producer_runs: Cell::new(0),
         })
     }
 
@@ -633,14 +680,19 @@ impl Pair {
                 copy.git(&["checkout", "HEAD", "--", path]);
             }
         }
-        copy.headwater_ok(&["taxonomy", "resolve"]);
-        copy.headwater_ok(&["generate"]);
+        let produced = self.produce(&copy.tree_of_work());
+        let produced_bytes = |path: &str| {
+            produced
+                .iter()
+                .find(|(listed, _)| listed == path)
+                .and_then(|(_, bytes)| bytes.clone())
+        };
         for member in &population.members {
             let producer = producer_of(population, member);
             if conflicted.contains(&member.path) || !runnable(producer) {
                 continue;
             }
-            if copy.bytes(&member.path) != merged_bytes(&member.path) {
+            if produced_bytes(&member.path) != merged_bytes(&member.path) {
                 findings.push((
                     member.path.clone(),
                     Finding::ProducerRewrites,
@@ -661,6 +713,31 @@ impl Pair {
             conflicted,
             findings,
         }
+    }
+}
+
+impl Pair {
+    /// Run both producers over the tree the working copy holds, whose id is
+    /// `tree`, and read every member back. A tree this pair already produced
+    /// over is read from the earlier run.
+    fn produce(&self, tree: &str) -> Produced {
+        if let Some(earlier) = self.produced.borrow().get(tree) {
+            return earlier.clone();
+        }
+        let copy = &self.copy;
+        copy.headwater_ok(&["taxonomy", "resolve"]);
+        copy.headwater_ok(&["generate"]);
+        self.producer_runs.set(self.producer_runs.get() + 1);
+        let produced: Produced = self
+            .population
+            .members
+            .iter()
+            .map(|member| (member.path.clone(), copy.bytes(&member.path)))
+            .collect();
+        self.produced
+            .borrow_mut()
+            .insert(tree.to_string(), produced.clone());
+        produced
     }
 }
 
@@ -946,10 +1023,19 @@ fn every_member_of_the_derived_population_merges_as_its_shape_promises() {
         "Arm C names the lock for a clean merge the resolver rewrites, and nothing else:\n{}",
         arm_c.report()
     );
+
+    // The main merge and both arms leave one tree before the producers run:
+    // the lock is put back to the current side in each, by `--ours` after a
+    // conflict or by `checkout HEAD` after a clean union. So the producers ran
+    // over a merged tree of this pair once, and not three times (#2291).
+    assert_eq!(
+        pair.producer_runs.get(),
+        1,
+        "the main merge, Arm A and Arm C leave one tree for the producers"
+    );
 }
 
-/// The decisive fixture, a record per entity whose treatment stops holding,
-/// and the two arms for the shapes no producer of the scratch tree writes.
+/// The decisive fixture, a record per entity whose treatment stops holding.
 ///
 /// The pair adds two decisions with adjacent file names, so that the decision
 /// shelf index takes one hunk on each side. With the committed attributes that
@@ -987,6 +1073,22 @@ fn a_record_or_a_store_whose_treatment_stops_holding_is_named() {
         "Arm B names the decision shelf index as bytes `headwater generate` rewrites, and nothing else:\n{}",
         arm_b.report()
     );
+}
+
+/// The arms for the shapes no producer of the scratch tree writes, over a pair
+/// built as the case above builds its own.
+///
+/// They run in a case of their own so that the two cases run at once, and the
+/// longer one costs five runs of `headwater generate` and not seven (#2291).
+/// The pair is the one whose control merge the case above holds to finding
+/// nothing: one base, the same two branches, adjacent decisions. Each arm still
+/// differs from that merge in one line of `info/attributes`, and asserts the
+/// exact set of paths and findings that line causes.
+#[test]
+fn a_store_or_a_recorded_fixture_whose_treatment_stops_holding_is_named() {
+    let Some(pair) = Pair::built("arms-d-e-f", Decisions::Adjacent) else {
+        return;
+    };
 
     // Arm D: an append store loses `merge=union`. Both branches appended at
     // its end, so a text merge conflicts.
