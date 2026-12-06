@@ -660,6 +660,136 @@ fn a_status_the_second_package_removes_breaks_the_record_that_carries_it() {
     assert_eq!(word(&document, &["missing_payload", "documents"]), "1");
 }
 
+/// The lifecycle of the `adr` regime as the second package ships it, and as the
+/// case below rewrites it once `superseded` is gone.
+const ADR_TRANSITIONS: &str =
+    "transitions: {proposed: [accepted, deprecated], accepted: [deprecated, superseded]}";
+const ADR_TRANSITIONS_WITHOUT_SUPERSEDED: &str =
+    "transitions: {proposed: [accepted, deprecated], accepted: [deprecated]}";
+
+/// The relation-coherence sentence that a taxonomy with no `superseded` state
+/// and a `supersedes` relation that still writes it earns, at either verb.
+const WRITES_A_STATE_THE_REGIME_NEVER_NAMES: &str = "relation coherence: writes `superseded`, and \
+     `kinds.decision_record` at the `to` end binds the `adr` lifecycle regime, which never names \
+     it";
+
+/// A package that `taxonomy resolve` refuses is refused at `taxonomy publish`,
+/// with the resolver's own sentence, and nothing is written.
+///
+/// The defect of #2258. The copy removes `superseded` from the vocabulary, the
+/// guidance and the `adr` regime, and leaves `relations.supersedes.on_target`
+/// writing it. Before the fix, `publish` ran one of the eighteen resolver
+/// rules, referential integrity, and exited 0 on this copy, and the consumer
+/// that vendored the artifact met the refusal at `resolve`. The second half of
+/// the case takes the sentence from a real `resolve` of the same defect, made
+/// by a consumer overlay over the unedited artifact, and asserts that `publish`
+/// prints that sentence byte for byte, so the two verbs are held to one
+/// wording and not to a string typed here.
+#[test]
+fn a_package_that_resolve_refuses_is_refused_at_publish_with_the_resolvers_message() {
+    let scratch = Scratch::new("publish-refuses");
+    let (name, version) = identity();
+    let to = later(&version, 0);
+
+    let source = scratch.path().join("source-no-superseded");
+    copy_tree(&repository().join(SOURCE), &source);
+    let stated = format!("version: {version}");
+    for file in ["package.yml", "taxonomy.yml"] {
+        let text = read(&source.join(file));
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.trim_end() == stated)
+                .count(),
+            1,
+            "{file} states `{stated}` on one line"
+        );
+        let mut moved = text.replacen(&stated, &format!("version: {to}"), 1);
+        if file == "taxonomy.yml" {
+            let kept: Vec<&str> = moved
+                .lines()
+                .filter(|line| {
+                    let line = line.trim();
+                    !line.starts_with("- {value: superseded,") && !line.starts_with("superseded: ")
+                })
+                .collect();
+            assert_eq!(
+                moved.lines().count() - kept.len(),
+                2,
+                "the vocabulary line and the guidance line of `superseded` are both in the source"
+            );
+            let joined = kept.join("\n") + "\n";
+            assert!(
+                joined.contains(ADR_TRANSITIONS),
+                "the lifecycle reads as this case expects"
+            );
+            assert!(
+                joined.contains("on_target: {set_state: superseded}"),
+                "the relation still writes the state the copy removes"
+            );
+            moved = joined.replace(ADR_TRANSITIONS, ADR_TRANSITIONS_WITHOUT_SUPERSEDED);
+        }
+        std::fs::write(source.join(file), moved).expect("the copy is written");
+    }
+
+    let out = scratch.path().join("release-no-superseded");
+    let refused = run(
+        &repository(),
+        &[
+            "taxonomy",
+            "publish",
+            "--from",
+            utf8(&source),
+            "--out",
+            utf8(&out),
+        ],
+    );
+    assert_eq!(refused.code, Some(1), "{refused:?}");
+    assert!(
+        refused.err.contains("nothing was published"),
+        "{refused:?}"
+    );
+    assert!(
+        !refused.out.contains(&format!("published {name}")),
+        "{refused:?}"
+    );
+    assert!(
+        refused.err.contains(WRITES_A_STATE_THE_REGIME_NEVER_NAMES),
+        "{refused:?}"
+    );
+    assert!(
+        refused
+            .err
+            .contains("A consumer of this artifact is refused at `headwater taxonomy resolve`"),
+        "{refused:?}"
+    );
+    assert!(!out.exists(), "a refused publish writes no artifact");
+
+    // The same defect, made by a consumer over the unedited artifact, and the
+    // sentence `resolve` prints for it.
+    let (consumer, _artifact, _name, _version, _digest) = adopted(&scratch);
+    write(
+        &consumer.join(".headwater/overlay.yml"),
+        &format!(
+            "add:\n  identifier_schemes.adr_id.namespace: ACME\noverride:\n  vocabularies.adr_status:\n    - {{value: proposed, role: initial}}\n    - {{value: accepted, role: live}}\n    - {{value: deprecated, role: terminal-retained}}\n  regimes.lifecycle.adr.{ADR_TRANSITIONS_WITHOUT_SUPERSEDED}\nremove:\n  - facets.status.guidance.superseded\n"
+        ),
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(1), "{resolved:?}");
+    let said: Vec<&str> = resolved
+        .err
+        .lines()
+        .filter(|line| line.contains(WRITES_A_STATE_THE_REGIME_NEVER_NAMES))
+        .collect();
+    assert_eq!(said.len(), 1, "{resolved:?}");
+    assert!(
+        refused.err.lines().any(|line| line == said[0]),
+        "`publish` and `resolve` print one sentence for one defect: resolve said {:?}, publish \
+         said {:?}",
+        said[0],
+        refused.err
+    );
+}
+
 /// How `taxonomy diff` ends its refusal of an artifact of another package.
 const NOT_A_DIFF: &str = "none of the six dimensions is a question about them";
 
