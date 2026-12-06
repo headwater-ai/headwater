@@ -379,8 +379,13 @@ impl EdgeCheck for Suspect<'_> {
     /// has not moved is offered the reading stamp, which drops the marker; a
     /// verdict cached at 12 over such an edge passed with no patch (#2076).
     ///
+    /// 14: each file a `source-tree` digest covers is hashed in LF form where
+    /// it is text, and a stamp in the earlier form over today's bytes passes
+    /// at `Info` with a patch that rewrites it (#2277). A verdict cached at 13
+    /// read every CRLF file byte for byte.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 13;
+    const VERSION: u32 = 14;
     /// The change decides the fix, and the clock decides nothing (#1259).
     const NEEDS_CLOCK: bool = false;
     /// The fix is offered only on a document the change re-verified, so the
@@ -582,7 +587,31 @@ impl EdgeCheck for Suspect<'_> {
             // fixed here, as on the moved path, so the gate names the source
             // tree.
             if !(edge.verified_as_baseline() && stamped && resolver == SOURCE_TREE) {
-                return Outcome::Passed;
+                // A stamp in the form an engine before #2277 wrote, over
+                // today's bytes: the read-compatibly rule passes it, reports
+                // it at `Info`, and the next `--fix` rewrites it.
+                let legacy = edge.legacy_stamp().filter(|_| resolver == SOURCE_TREE);
+                let Some((recorded, current)) = legacy else {
+                    return Outcome::Passed;
+                };
+                let Some(patch) = reforming(edge, current) else {
+                    return Outcome::Passed;
+                };
+                return Outcome::failed_with(finding(
+                    Severity::Info,
+                    legacy_form(
+                        &edge.source.id,
+                        &edge.name,
+                        &edge.raw_target,
+                        recorded,
+                        current,
+                    ),
+                    format!(
+                        "run `headwater check --fix` to record `{VERIFIED_REVISION}: {current}`, \
+                         the same content in the current form; the rewrite records no reading"
+                    ),
+                    Some(patch),
+                ));
             }
             let Some(patch) = recording(edge, current) else {
                 return Outcome::Passed;
@@ -778,6 +807,16 @@ fn baselining(edge: &Edge, current: &str) -> Option<Patch> {
         edge,
         &[(VERIFIED_REVISION, current), (VERIFIED_AS, BASELINE)],
     )
+}
+
+/// The patch that rewrites a stamp in the earlier digest form to `current`,
+/// and keeps `verified_as: baseline` where the entry has it, because the
+/// rewrite records no reading (#2277).
+fn reforming(edge: &Edge, current: &str) -> Option<Patch> {
+    match edge.verified_as_baseline() {
+        true => baselining(edge, current),
+        false => recording(edge, current),
+    }
 }
 
 /// The patch both stamps share: every other scalar attribute of the entry,
@@ -977,6 +1016,15 @@ fn baseline_reread(id: &str, name: &str, raw: &str, current: &str) -> String {
         "`{id}` declares `{name}: {raw}` with `{VERIFIED_REVISION}: {current}` recorded as a \
          baseline that records no reading, and the change states this edge was re-read, so the \
          digest can be recorded as a reading"
+    )
+}
+
+/// A stamp in the earlier digest form over today's bytes (#2277).
+fn legacy_form(id: &str, name: &str, raw: &str, recorded: &str, current: &str) -> String {
+    format!(
+        "`{id}` declares `{name}: {raw}` with `{VERIFIED_REVISION}: {recorded}`, which is the \
+         digest of the content it reaches now in the earlier form, which hashed CRLF line \
+         endings as they stand; this engine hashes a text file in LF form, as `{current}`"
     )
 }
 

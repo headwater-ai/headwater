@@ -195,6 +195,8 @@ fn class(base: &Path, path: &str, line: Touched<'_>) -> Class {
         }
         Err(_) => return Class::Content,
     };
+    // A file whose only move is CRLF to LF has equal digests and reads as
+    // `content`, which makes no edge suspect, because its revision did not move (#2277).
     match prior {
         Some(prior) if prior.raw != current.raw && prior.normalized == current.normalized => {
             Class::WhiteSpace

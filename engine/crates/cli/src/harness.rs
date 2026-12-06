@@ -254,8 +254,8 @@ pub fn classify_as(existing: Option<&[u8]>, current: &str, form: Form) -> Found 
     let Some(existing) = existing else {
         return Found::Absent;
     };
-    let read_as_lf = lf_line_endings(existing);
-    let existing = read_as_lf.as_slice();
+    let read_as_lf = headwater_hash::lf(existing);
+    let existing = &*read_as_lf;
     if existing == current.as_bytes() {
         return Found::Current;
     }
@@ -274,19 +274,6 @@ pub fn classify_as(existing: Option<&[u8]>, current: &str, form: Form) -> Found 
         Some(digest) if digest == headwater_hash::digest(above.as_bytes()) => Found::Earlier,
         _ => Found::Foreign,
     }
-}
-
-/// The bytes with each `\r\n` written as `\n`, and every other byte kept.
-fn lf_line_endings(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut rest = bytes.iter().peekable();
-    while let Some(&byte) = rest.next() {
-        if byte == b'\r' && rest.peek() == Some(&&b'\n') {
-            continue;
-        }
-        out.push(byte);
-    }
-    out
 }
 
 /// One hook entry that the step adds to `.claude/settings.json`.
