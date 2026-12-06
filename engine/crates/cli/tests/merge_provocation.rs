@@ -251,15 +251,19 @@ impl Scratch {
     /// The id of the tree the working copy holds, every file git does not
     /// ignore included. It is written through a copy of the index, so the
     /// repository's own index, conflicts and all, is left as the merge left it.
+    ///
+    /// Git gets the copy by the path relative to the scratch root, the
+    /// directory it runs in, and never joined to that root: on Windows the
+    /// root is canonical and spelled `\\?\`, and git cannot create a lock file
+    /// under that spelling. The copy is a fresh `git init` and not a linked
+    /// worktree, so its index is `.git/index`.
     fn tree_of_work(&self) -> String {
-        let index = self
-            .at
-            .join(self.git(&["rev-parse", "--git-path", "index"]).trim_end());
-        let scratch = index.with_file_name("provocation-tree.index");
-        std::fs::copy(&index, &scratch).expect("the index copies");
-        let added = self.git_output_over(&["add", "-A"], Some(&scratch));
-        let written = self.git_output_over(&["write-tree"], Some(&scratch));
-        let _ = std::fs::remove_file(&scratch);
+        let index = Path::new(".git/index");
+        let scratch = Path::new(".git/provocation-tree.index");
+        std::fs::copy(self.at.join(index), self.at.join(scratch)).expect("the index copies");
+        let added = self.git_output_over(&["add", "-A"], Some(scratch));
+        let written = self.git_output_over(&["write-tree"], Some(scratch));
+        let _ = std::fs::remove_file(self.at.join(scratch));
         for (output, verb) in [(&added, "add -A"), (&written, "write-tree")] {
             assert!(
                 output.status.success(),
