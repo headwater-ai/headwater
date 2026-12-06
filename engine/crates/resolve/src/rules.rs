@@ -408,57 +408,116 @@ const ROLES: [&str; 7] = [
 pub fn check(taxonomy: &Mapping) -> Vec<ResolveError> {
     let view = View::new(taxonomy);
     let mut out = Vec::new();
-    referential_integrity(&view, &mut out);
-    anchor_integrity(&view, &mut out);
-    identifier_integrity(&view, &mut out);
-    coverage(&view, &mut out);
-    kind_inheritance(&view, &mut out);
-    purpose_completeness(&view, &mut out);
-    determinism(&view, &mut out);
-    role_uniqueness(&view, &mut out);
-    lifecycle_soundness(&view, &mut out);
-    relation_coherence(&view, &mut out);
-    expectations(&view, &mut out);
-    facet_canons(&view, &mut out);
-    kind_rigidity(&view, &mut out);
-    attributes(&view, &mut out);
-    warrant_integrity(&view, &mut out);
-    context_safety(&view, &mut out);
-    mapping_integrity(&view, &mut out);
-    projection_targets(&view, &mut out);
+    every_rule(&view, AbsentNamespace::Refuse, &mut out);
     out
 }
 
-/// Referential integrity alone, for a publisher.
+/// What [`identifier_integrity`] does with a scheme that declares no namespace.
 ///
-/// [`check`] is the consumer's reading and it is not the publisher's, because
-/// one of the eighteen rules it runs is consumer-side by design.
-/// [`identifier_integrity`] refuses a scheme that declares no namespace, and its
-/// own message says why: a package leaves the namespace to the corpus that
-/// adopts it, so an overlay of that corpus has to declare one. A publisher
-/// cannot answer it and must not be refused for it.
+/// Two readers and not one rule with a filter on its messages. A consumer is
+/// refused for the absence, because its overlay is the one place the namespace
+/// can be declared. A publisher is not, because a package leaves the namespace
+/// to the corpus that adopts it, and so the publisher reads the scheme's
+/// pattern under [`DEFERRED_NAMESPACE`] instead. A filter over the consumer's
+/// findings would have hidden two clauses with the one it meant to drop: the
+/// consumer's reading stops at the absence and never reads the pattern, so a
+/// publisher who filtered it would never be told that the pattern is
+/// unreadable, or that it admits a string another scheme admits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AbsentNamespace {
+    /// The consumer's reading: the absence is a refusal, and the scheme is not
+    /// read further.
+    Refuse,
+    /// The publisher's reading: the absence is the consumer's to answer, and
+    /// the pattern is read under [`DEFERRED_NAMESPACE`].
+    Defer,
+}
+
+/// The namespace a publisher reads a pattern under when the package leaves the
+/// namespace to its consumer.
 ///
-/// Measured on `2bd1e96`, against this repository's own package: the base with
-/// all six shipped bundles carries **zero** referential-integrity findings and
-/// **seven** identifier-integrity ones, and the shipped `starter` recipe's
-/// flattened output carries zero and two. So a publish that called [`check`]
-/// would refuse the release of `headwater/standard` and of the one recipe [distribution and federation](../../../../docs/spec/distribution-and-federation.md)
-/// points a first adopter at.
+/// One value for every such scheme, because a consumer that adopts a package
+/// usually declares one namespace for all of its schemes, and two patterns that
+/// admit one string under one namespace are a defect of the package that such
+/// a consumer meets at `resolve`. It is upper case and wholly literal, as a
+/// declared namespace is.
+const DEFERRED_NAMESPACE: &str = "NAMESPACE";
+
+/// The eighteen rules, in the order [`check`] reports them.
+fn every_rule(view: &View, absent: AbsentNamespace, out: &mut Vec<ResolveError>) {
+    referential_integrity(view, out);
+    anchor_integrity(view, out);
+    identifier_integrity(view, absent, out);
+    coverage(view, out);
+    kind_inheritance(view, out);
+    purpose_completeness(view, out);
+    determinism(view, out);
+    role_uniqueness(view, out);
+    lifecycle_soundness(view, out);
+    relation_coherence(view, out);
+    expectations(view, out);
+    facet_canons(view, out);
+    kind_rigidity(view, out);
+    attributes(view, out);
+    warrant_integrity(view, out);
+    context_safety(view, out);
+    mapping_integrity(view, out);
+    projection_targets(view, out);
+}
+
+/// Referential integrity alone, which a publisher reads first.
 ///
-/// The rendering is [`referential_integrity`]'s and not a second one, so the
-/// sentence a publisher reads at `taxonomy publish` and the sentence an adopter
-/// reads at `taxonomy resolve` are the same bytes for the same defect. That is
-/// what [#582](https://github.com/headwater-ai/headwater/issues/582) asked for
-/// by "the same check": one rule, one traversal, one wording, two verbs.
-///
-/// Widening this to a second rule needs the same measurement taken against a
-/// third-party package this repository has never seen. Every one of the other
-/// seventeen is a candidate for the same false refusal, and a false refusal
-/// stops a publisher shipping.
+/// A publish runs it before [`publishable`], because its findings are
+/// addresses and the names they read are fewer, and the publisher is told how
+/// many names (`dangles` in `package.rs`). The rendering is
+/// [`referential_integrity`]'s and not a second one, so the sentence a
+/// publisher reads at `taxonomy publish` and the sentence an adopter reads at
+/// `taxonomy resolve` are the same bytes for the same defect. That is what
+/// [#582](https://github.com/headwater-ai/headwater/issues/582) asked for by
+/// "the same check": one rule, one traversal, one wording, two verbs.
 pub fn referential(taxonomy: &Mapping) -> Vec<ResolveError> {
     let view = View::new(taxonomy);
     let mut out = Vec::new();
     referential_integrity(&view, &mut out);
+    out
+}
+
+/// Every rule [`check`] runs, read the way a publisher is held to them.
+///
+/// [`check`] is the consumer's reading. One clause of the eighteen rules it
+/// runs is consumer-side by design: [`identifier_integrity`] refuses a scheme
+/// that declares no namespace, and its own message says why. A package leaves
+/// the namespace to the corpus that adopts it, so an overlay of that corpus
+/// has to declare one, and a publisher cannot answer it. So this reading runs
+/// the eighteen rules with that one clause deferred ([`AbsentNamespace`]), and
+/// reads the pattern of such a scheme under [`DEFERRED_NAMESPACE`]. A namespace
+/// that is the empty string is the package's own defect, and it is refused
+/// here as it is at `resolve`.
+///
+/// Until [#2258](https://github.com/headwater-ai/headwater/issues/2258) a
+/// publish ran [`referential`] alone, and a package that any other rule
+/// refused published with exit 0 and its consumer met the refusal at
+/// `resolve`. The comment on [`referential`] then set the condition for
+/// widening: the measurement taken again against a package this repository
+/// had not authored as its own. The nearest available was the second package,
+/// `headwater/decision-records`, authored on its own tree in #2199. Measured on
+/// `8f29580` with [`check`] in place of [`referential`] at both publish paths,
+/// over the three sets this repository ships:
+///
+/// - `headwater/standard` with all eight shipped bundles: **14** findings, and
+///   all 14 are the absent-namespace clause, one for each of its 14 schemes.
+/// - the `starter` recipe's flattened output: **2** findings, both that clause.
+/// - `headwater/decision-records`: **1** finding, that clause, for its 1 scheme.
+///
+/// Every other rule found **0** on each of the three. So this reading refuses
+/// none of them, which the publish cases of those three packages hold. Nothing
+/// outside this repository has been measured, and a package that trips a rule
+/// none of these three trips is refused at `publish` as its consumer would be
+/// at `resolve`, which is the behavior #2258 asks for.
+pub fn publishable(taxonomy: &Mapping) -> Vec<ResolveError> {
+    let view = View::new(taxonomy);
+    let mut out = Vec::new();
+    every_rule(&view, AbsentNamespace::Defer, &mut out);
     out
 }
 
@@ -1074,15 +1133,18 @@ fn anchor_integrity(view: &View, out: &mut Vec<ResolveError>) {
 /// already in this engine, one crate away, and this rule carrying a second and
 /// weaker reading of one grammar is what
 /// [#210](https://github.com/headwater-ai/headwater/issues/210) reports.
-fn identifier_integrity(view: &View, out: &mut Vec<ResolveError>) {
+fn identifier_integrity(view: &View, absent: AbsentNamespace, out: &mut Vec<ResolveError>) {
     const RULE: &str = "identifier integrity";
-    let mut parsed: Vec<(&str, &str, Template)> = Vec::new();
+    // The third member is whether the namespace was deferred, which only the
+    // publisher's reading does.
+    let mut parsed: Vec<(&str, &str, bool, Template)> = Vec::new();
     for (scheme, body) in view.members("identifier_schemes") {
         // Three states and not two. The meta-schema lets a package omit
         // `namespace`, so an absent key means the choice is open and an empty
         // one means a consumer answered it with nothing. Collapsing them into
         // one `Option` would report a package defect against a consumer.
-        let namespace = match text(body, "namespace") {
+        let (namespace, deferred) = match text(body, "namespace") {
+            None if absent == AbsentNamespace::Defer => (DEFERRED_NAMESPACE, true),
             None => {
                 out.push(refusal(
                     RULE,
@@ -1103,7 +1165,7 @@ fn identifier_integrity(view: &View, out: &mut Vec<ResolveError>) {
                 ));
                 continue;
             }
-            Some(found) => found,
+            Some(found) => (found, false),
         };
         // A pattern this engine cannot read is a scheme it can say nothing
         // about: not what it admits, and so not whether another scheme admits
@@ -1113,7 +1175,7 @@ fn identifier_integrity(view: &View, out: &mut Vec<ResolveError>) {
         // refused rather than reported around.
         let pattern = text(body, "pattern").unwrap_or_default();
         match Template::parse(pattern, namespace) {
-            Ok(template) => parsed.push((scheme, namespace, template)),
+            Ok(template) => parsed.push((scheme, namespace, deferred, template)),
             Err(why) => out.push(refusal(
                 RULE,
                 &format!("identifier_schemes.{scheme}.pattern"),
@@ -1145,7 +1207,7 @@ fn identifier_integrity(view: &View, out: &mut Vec<ResolveError>) {
             minted_by.entry(scheme).or_default().push(kind);
         }
     }
-    let describe = |scheme: &str, namespace: &str| {
+    let describe = |scheme: &str, namespace: &str, deferred: bool| {
         let minters = match minted_by.get(scheme).map(Vec::as_slice) {
             None | Some([]) => "no kind mints under it".to_string(),
             Some([kind]) => format!("kind `{kind}` mints under it"),
@@ -1158,10 +1220,24 @@ fn identifier_integrity(view: &View, out: &mut Vec<ResolveError>) {
                     .join(", ")
             ),
         };
-        format!("`{scheme}` is in namespace `{namespace}`, and {minters}")
+        if deferred {
+            format!(
+                "`{scheme}` leaves its namespace to the consumer, and is read here under one \
+                 namespace shared with every scheme that does, and {minters}"
+            )
+        } else {
+            format!("`{scheme}` is in namespace `{namespace}`, and {minters}")
+        }
     };
-    for (index, (scheme, namespace, template)) in parsed.iter().enumerate() {
-        for (other, other_namespace, other_template) in &parsed[index + 1..] {
+    for (index, (scheme, namespace, deferred, template)) in parsed.iter().enumerate() {
+        for (other, other_namespace, other_deferred, other_template) in &parsed[index + 1..] {
+            // A scheme whose namespace is deferred, beside one that declares
+            // its own, is a pair only the consumer's namespace decides: the
+            // placeholder would compare a real namespace with a word nobody
+            // declared. Two deferred schemes are compared, under one value.
+            if deferred != other_deferred {
+                continue;
+            }
             if !template.disjoint(other_template) {
                 out.push(refusal(
                     RULE,
@@ -1169,8 +1245,8 @@ fn identifier_integrity(view: &View, out: &mut Vec<ResolveError>) {
                     format!(
                         "and `identifier_schemes.{other}.pattern` admit one string, so two \
                          records could carry one identifier. {}. {}",
-                        describe(scheme, namespace),
-                        describe(other, other_namespace)
+                        describe(scheme, namespace, *deferred),
+                        describe(other, other_namespace, *other_deferred)
                     ),
                 ));
             }

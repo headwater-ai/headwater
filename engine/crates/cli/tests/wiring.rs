@@ -2960,7 +2960,7 @@ fn publish_acme_x(scratch: &Path, doctrine: Option<&str>) -> String {
     std::fs::write(package.join("package.yml"), manifest).expect("the manifest writes");
     std::fs::write(
         package.join("taxonomy.yml"),
-        "taxonomy: acme/x\nversion: 1.0.0\npurposes:\n  rationale: {intent: explain why a choice was made}\n",
+        "taxonomy: acme/x\nversion: 1.0.0\npurposes:\n  rationale: {intent: explain why a choice was made}\nkinds:\n  memo: {purpose: rationale}\nshelves:\n  memos: {path: docs/memos/**, homogeneous: true, kind: memo}\n",
     )
     .expect("the taxonomy source writes");
 
