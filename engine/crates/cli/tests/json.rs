@@ -48,17 +48,21 @@ fn repository() -> PathBuf {
         .expect("the repository root resolves")
 }
 
+/// This process's own directory. Keyed on the pid because cargo-nextest runs
+/// each case as its own process, several at once, and the Windows job runs the
+/// suite that way (#2290): a directory shared between processes let one case
+/// remove another's `taxonomy publish --out`.
 fn scratch() -> PathBuf {
-    let at = Path::new(env!("CARGO_TARGET_TMPDIR")).join("json");
+    let at = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("json-{}", std::process::id()));
     std::fs::create_dir_all(&at).expect("the directory is there");
     at
 }
 
 /// A fresh, absent directory for one `taxonomy publish --out`. That verb
 /// refuses a directory that exists and holds anything, and `documents()` runs
-/// once per case in one process. A counter rather than the pid: cargo runs a
+/// once per case. A counter inside the pid's directory: `cargo test` runs a
 /// target's cases as threads of one process, so the pid is one number for all
-/// of them.
+/// of them, and nextest runs each case as a process whose counter starts at 0.
 fn publish_out() -> PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -109,7 +113,8 @@ fn ran(arguments: &[&str]) -> Ran {
 const ANSWERED: &str = "what does a check know about the front matter of a document";
 const UNANSWERED: &str = "xyzzy plugh frobnicate quuxbar";
 
-/// A read set of this tree, written once per run of this target.
+/// A read set of this tree, written once per process: once per run of this
+/// target under `cargo test`, and once per case under nextest.
 fn read_set() -> PathBuf {
     let path = scratch().join("run.readset");
     if !path.exists() {
