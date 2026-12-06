@@ -385,10 +385,10 @@ fn the_fragment_names_each_directory_once_and_resolves_where_names_collide() {
         "one declaration:\n{proposed}"
     );
     assert!(!proposed.contains("facets.relations"), "{proposed}");
-    assert!(
-        !proposed.contains("require: [title, relations"),
-        "{proposed}"
-    );
+    // The facet lists quote each key, so a quoted `relations` anywhere is the
+    // key in a list.
+    assert!(proposed.contains("require: [\"title\""), "{proposed}");
+    assert!(!proposed.contains("\"relations\""), "{proposed}");
     assert!(!proposed.contains("facets.odd"), "{proposed}");
     assert!(
         proposed.contains("It leaves out relations, odd.key"),
@@ -447,7 +447,15 @@ fn a_directory_named_null_true_or_a_year_keeps_its_name_through_resolve() {
             ]
         })
         .collect();
-    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    // A front-matter key is a name the facet lists carry, so a key named
+    // `null` in every document and `true` and `2024` in one of them reach
+    // `require` and `optional` the same way.
+    const KEYS_ALL: &str =
+        "---\ntitle: Keys\nnull: a\ntrue: b\n2024: c\n---\n\n## Context\n\nThen.\n";
+    const KEYS_ONE: &str = "---\ntitle: Keys\nnull: a\n---\n\n## Context\n\nThen.\n";
+    let mut files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    files.push(("docs/keys/1.md", KEYS_ALL));
+    files.push(("docs/keys/2.md", KEYS_ONE));
     let root = Root::over("yaml-words", &files);
     root.overlay("");
     root.resolve();
@@ -462,9 +470,20 @@ fn a_directory_named_null_true_or_a_year_keeps_its_name_through_resolve() {
             "{name}:\n{proposed}"
         );
     }
+    assert!(
+        proposed.contains("      require: [\"title\", \"null\"]\n"),
+        "{proposed}"
+    );
+    assert!(
+        proposed.contains("      optional: [\"true\", \"2024\"]\n")
+            || proposed.contains("      optional: [\"2024\", \"true\"]\n"),
+        "{proposed}"
+    );
 
     root.overlay(&proposed);
     root.resolve();
+    let explained = text(&root.run(&["explain", "docs/keys/1.md"]).stdout);
+    assert!(explained.contains("\n  kind keys\n"), "{explained}");
     for name in NAMES {
         let explained = text(&root.run(&["explain", &format!("docs/{name}/1.md")]).stdout);
         assert!(
