@@ -3,7 +3,7 @@ id: HW-DR-0042
 status: current
 status_since: 2026-08-30
 summary: "\"One screen\" is retired as a claim about a terminal and replaced by a claim about content. The first screen carries one line per entry, and the ceiling that follows from it is 68 lines."
-last_verified: 2026-09-18
+last_verified: 2026-12-06
 title: "42 — What \"one screen\" means for the first help screen"
 provenance:
   warrant: accepted
@@ -40,6 +40,8 @@ relations:
 
 **The bar is testable in two forms, and this engine holds both.** The bar itself is the entry: every global flag occupies exactly one line of the first screen. The consequence is the height: the first screen is at most 68 lines. It was revised from 60 on 2026-09-18 and from 64 on 2026-11-24, for the reasons the Consequences section states. `every_global_flag_is_one_line_on_the_first_screen` in `engine/crates/cli/tests/help.rs` holds the first, and `the_first_screen_holds_the_height_the_ruling_names` holds the second.
 
+**Amendment (2026-12-06): the ceiling counts the screen without its masthead.** `headwater --help` prints a masthead of 3 lines before the screen: the name and version, a rule, and a blank line. The ceiling binds the lines from the `Usage:` line to the end, and not the masthead. That is what `render_help` writes and what `the_first_screen_holds_the_height_the_ruling_names` counts. `headwater --help | tail -n +4 | wc -l` gives the same count. `--no-banner` removes only the version and the rule, so no flag prints the counted screen alone. The owner ruled this on 2026-11-25 at 17:20 UTC+10, in a [comment on #2072](https://github.com/headwater-ai/headwater/issues/2072#issuecomment-7155486232): the test's count is the one that stands. Every height that this record states is a count of that kind.
+
 **The entry is the bar and the height is only its consequence, because the entry is what catches a flag added later.** A global flag with no entry in the table fails the case on the argument identifier that `clap` carries. An entry whose summary is too long to fit the column folds onto a second line and fails the case on the count. A height alone would pass both.
 
 **The second answer of #342 is refused.** A ruling that stated no height bar would leave the screen where it stands and change nothing a reader meets. It is cheaper by one small table. The 25 lines it would leave in place are 33 percent of the first screen. An adopter reads that screen before any other output of this engine.
@@ -53,6 +55,8 @@ relations:
 **The four lines of headroom were spent by 2026-09-18, and the ceiling moved to 64.** [#929](https://github.com/headwater-ai/headwater/issues/929) added the twenty-third verb, `change`, one line under an existing group heading. `headwater_verbs::VERBS` held twenty-two verbs by then, four more than the eighteen this record measured. So the headroom this record priced was already spent on growth this record never named. The new verb is one line, under a group that already existed, and it added no paragraph and no second line to any entry. That is a verb arriving, on the terms the paragraph above draws the line by, and not the screen stopping being a list. The ceiling moves to 64, three lines of fresh headroom rather than four. That is because the number this record can defend is a measurement of the tree in front of it. It is not a round figure chosen to last.
 
 **The three lines of headroom were spent by 2026-11-24, and the ceiling moved to 68.** [#2024](https://github.com/headwater-ai/headwater/issues/2024) added the verb `observe`, one line under the existing group `Checking a corpus`. Before it, the first screen was 64 lines, at the ceiling. So verbs that this record did not name spent the headroom of the 2026-09-18 revision. With `observe`, the screen is 65 lines. The new verb adds no paragraph and no second line to any entry. The rule of the paragraph above therefore applies again: a verb arrived, and the screen is still a list. The ceiling moves to 68, which is three lines of headroom over the measured 65, on the same terms as the 2026-09-18 revision.
+
+**On 2026-12-06 the screen is 67 lines, and the ceiling stays at 68.** [#2281](https://github.com/headwater-ai/headwater/issues/2281) added the verb `split`, one line under an existing group heading. Measured on that day with the `dev-release` binary, the counted screen is 67 lines, `headwater --help | wc -l` is 70, and `headwater --no-banner --help | wc -l` is 69. A verb arrived and the screen is still a list, so the rule above applies, and one line of headroom is left.
 
 **The summary is declared beside the description, at the flag.** `GLOBALS` in `engine/crates/cli/src/lib.rs` carries one entry per global flag, and each entry holds the `clap` identifier, the name, the one-line summary and the whole description. [HW-DR-0033](0033-q33-whether-the-command-line-is-derived-and-who-a-flag-belongs-to.md) rules that a flag belongs to the verb that reads it. It rules that the description of a flag is written at the declaration of that flag. A global flag is declared in that file, so its summary is declared there too. It is not declared on `headwater_verbs::Verb`, which is where the same pair is declared for a verb.
 

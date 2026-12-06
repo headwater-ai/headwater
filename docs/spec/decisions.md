@@ -66,6 +66,8 @@ YAML 1.2 is the concrete syntax, and Headwater owns the schema language, the ref
 
 The base package is minimal and derived from the core, and optional content ships as add-only bundles. The record is [HW-DR-0003](../decisions/0003-how-much-of-the-default-taxonomy-ships-in-the-box.md).
 
+`headwater init` and `headwater infer` are two verbs over one overlay shape, and no merged command is built. The record is [HW-DR-0129](../decisions/0129-init-and-infer-are-two-verbs-over-one-overlay-shape-and-no-merged-command-is-built.md), and it constrains HW-DR-0003.
+
 ## Q4 — Relation storage
 
 Front matter is authoritative, and a relation instance is an object rather than a pointer. The record is [HW-DR-0004](../decisions/0004-relation-storage.md).
@@ -149,6 +151,8 @@ A retired-term lexicon sits in the language regime, and a verdict reports the re
 ## Q22 — The integrity posture of a published package
 
 A package digest checks a fetched artifact against a pin that a person committed, and it is never a signature. The in-house SHA-256 is held against a second implementation rather than replaced by a dependency. The record is [HW-DR-0022](../decisions/0022-q22-the-integrity-posture-of-a-published-package.md).
+
+Every change to a published package takes a new version, and one version names one digest. The record is [HW-DR-0130](../decisions/0130-every-change-to-a-published-package-takes-a-new-version-and-one-version-names-one-digest.md), and it constrains HW-DR-0022.
 
 **This question arrived after the twenty-one above closed, and it did not come from the design phase.** [#77](https://github.com/headwater-ai/headwater/issues/77) built the publishing half of [distribution and federation](distribution-and-federation.md#publishing) and found a choice that would otherwise have been made by reflex. The engine already carried a SHA-256, and reaching for it would have settled what a fetched artifact is checked against without anybody stating it.
 
