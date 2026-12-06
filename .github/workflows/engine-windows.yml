@@ -34,7 +34,12 @@
 # The suite runs on cargo-nextest (#2290). `cargo test` runs the test
 # programs one after another, so a program with two long tests holds two of
 # the runner's four CPUs while the other two wait; nextest runs the tests of
-# every program at once, one process per test. Three things follow from that:
+# every program at once, one process per test. Two measured pairs on one
+# commit (#2290) ran the same 3,231 tests and found the job about four
+# minutes slower on nextest, not faster. nextest kept all four CPUs busy
+# (its test times add to four times its wall time), so the tests themselves
+# took longer in total. The pull request of #2290 holds the run IDs. Three
+# things follow from running on nextest:
 #
 # - nextest runs no doctests, so the doctests have their own `cargo test
 #   --doc` step.
@@ -53,7 +58,8 @@
 # already turns it off when the image is built, and excludes `C:\` and `D:\`,
 # so the step makes sure of that rather than expecting to change it. It
 # prints the state it read before it acts, so a run log says whether the
-# step did anything.
+# step did anything. On its first two runs (2026-12-06) it read
+# `RealTimeProtectionEnabled=False` before it acted, so it changed nothing.
 name: Engine tests (Windows)
 
 on:
