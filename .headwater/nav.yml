@@ -243,6 +243,7 @@ nav:
               - "A governs edge can end at a region of a file that the engine's own headwater:region markers bound": "decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md"
               - "127 — A harvests entry reads a corpus in the same repository live, and every corpus in a repository is checked for an identifier clash": "decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md"
               - "128 — A corpus root in a subfolder writes its agent rules under the harness directory at the top level": "decisions/0128-a-corpus-root-in-a-subfolder-writes-its-agent-rules-under-the-harness-directory-at-the-top-level.md"
+              - "131 — A heterogeneous shelf may declare a default kind": "decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
