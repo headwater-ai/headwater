@@ -48,17 +48,21 @@ fn repository() -> PathBuf {
         .expect("the repository root resolves")
 }
 
+/// This process's own directory. Keyed on the pid because a runner such as
+/// cargo-nextest runs each case as its own process, several at once (#2290):
+/// a directory shared between processes let one case remove another's
+/// `taxonomy publish --out`.
 fn scratch() -> PathBuf {
-    let at = Path::new(env!("CARGO_TARGET_TMPDIR")).join("json");
+    let at = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("json-{}", std::process::id()));
     std::fs::create_dir_all(&at).expect("the directory is there");
     at
 }
 
 /// A fresh, absent directory for one `taxonomy publish --out`. That verb
 /// refuses a directory that exists and holds anything, and `documents()` runs
-/// once per case in one process. A counter rather than the pid: cargo runs a
+/// once per case. A counter inside the pid's directory: `cargo test` runs a
 /// target's cases as threads of one process, so the pid is one number for all
-/// of them.
+/// of them, and nextest runs each case as a process whose counter starts at 0.
 fn publish_out() -> PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -71,7 +75,7 @@ fn publish_out() -> PathBuf {
 
 /// The two streams held apart, because an artifact is on one and an account of
 /// a refusal is on the other.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Ran {
     code: Option<i32>,
     out: Vec<u8>,
@@ -97,6 +101,9 @@ fn ran(arguments: &[&str]) -> Ran {
     if !arguments.contains(&"--root") {
         command.arg("--root").arg(repository());
     }
+    if arguments == SHARING_PROBE {
+        TEST_PROBE_STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
     let output = command.output().expect("the binary runs");
     Ran {
         code: output.status.code(),
@@ -105,11 +112,44 @@ fn ran(arguments: &[&str]) -> Ran {
     }
 }
 
+/// A command line that only [`a_command_line_two_cases_ask_for_runs_once_in_a_process`]
+/// asks for, and how many times [`ran`] has started the binary for it. A count
+/// of this test target's own work, and nothing about the engine.
+const SHARING_PROBE: &[&str] = &["route", "--json", "a task only the sharing case asks for"];
+static TEST_PROBE_STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The binary over this repository, run once in this process for each command
+/// line, however many cases ask for it (#2291).
+///
+/// A whole-corpus run of the debug binary that `cargo test` builds takes 10 to
+/// 47 s, and the cases of this target asked for some lines three times. Two
+/// threads that ask for one line wait on one run. A case whose property is two
+/// runs, such as two spellings of one target, calls [`ran`] instead.
+fn shared(arguments: &[&str]) -> Ran {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    type Runs = Mutex<HashMap<Vec<String>, Arc<OnceLock<Ran>>>>;
+    static RUNS: OnceLock<Runs> = OnceLock::new();
+    let key = arguments
+        .iter()
+        .map(|argument| argument.to_string())
+        .collect();
+    let run = {
+        let mut runs = RUNS
+            .get_or_init(Runs::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(runs.entry(key).or_default())
+    };
+    run.get_or_init(|| ran(arguments)).clone()
+}
+
 /// A task this corpus answers, and one it does not.
 const ANSWERED: &str = "what does a check know about the front matter of a document";
 const UNANSWERED: &str = "xyzzy plugh frobnicate quuxbar";
 
-/// A read set of this tree, written once per run of this target.
+/// A read set of this tree, written once per process: once per run of this
+/// target under `cargo test`, and once per case under nextest.
 fn read_set() -> PathBuf {
     let path = scratch().join("run.readset");
     if !path.exists() {
@@ -298,66 +338,102 @@ fn migrate_document() -> Ran {
     }
 }
 
-/// Every JSON document this binary writes, named.
-fn documents() -> Vec<(&'static str, Ran)> {
+/// How many rows `documents()` has started a binary for in this process.
+///
+/// A count of this test target's own work, read by
+/// [`a_command_line_two_cases_ask_for_runs_once_in_a_process`]. It says nothing
+/// about the engine.
+static TEST_DOCUMENT_ROWS_STARTED: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// Every JSON document this binary writes, named, written once in this process.
+///
+/// Three cases read these rows, and before #2291 each one ran all thirteen
+/// again. The rows run at once, because each is a separate process and most of
+/// them are a whole run over this repository.
+fn documents() -> &'static [(&'static str, Ran)] {
+    static ROWS: std::sync::OnceLock<Vec<(&'static str, Ran)>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let rows = document_rows();
+        TEST_DOCUMENT_ROWS_STARTED.fetch_add(rows.len(), std::sync::atomic::Ordering::SeqCst);
+        rows
+    })
+}
+
+/// One run of each row of [`documents`], on a thread of its own.
+///
+/// A row whose command line another case also runs comes from [`shared`].
+fn document_rows() -> Vec<(&'static str, Ran)> {
     let returned = sweep_return();
+    let returned = returned.to_str().expect("a path");
     let recorded = read_set();
+    let recorded = recorded.to_str().expect("a path");
     let source = repository().join("taxonomy-source/headwater-standard");
+    let source = source.to_str().expect("a path");
     let out = publish_out();
-    vec![
-        ("check --json", ran(&["check", "--json"])),
-        ("capture --json", ran(&["capture", "--json"])),
-        ("export --json", ran(&["export", "--json"])),
+    let out = out.to_str().expect("a path");
+    type Row<'a> = (&'static str, Box<dyn FnOnce() -> Ran + Send + 'a>);
+    let rows: Vec<Row<'_>> = vec![
+        ("check --json", Box::new(|| ran(&["check", "--json"]))),
+        ("capture --json", Box::new(|| ran(&["capture", "--json"]))),
+        ("export --json", Box::new(|| ran(&["export", "--json"]))),
         (
             "sweep report --json",
-            ran(&[
-                "sweep",
-                "report",
-                returned.to_str().expect("a path"),
-                "--json",
-            ]),
+            Box::new(|| ran(&["sweep", "report", returned, "--json"])),
         ),
         // The publisher's half of the handoff #353 is about. `--from` names the
         // maintained source rather than `--package`: the copy under `.headwater/packages/`
         // carries a release record, so it was vendored, and publish refuses it.
         (
             "taxonomy publish --json",
-            ran(&[
-                "taxonomy",
-                "publish",
-                "--json",
-                "--from",
-                source.to_str().expect("a path"),
-                "--out",
-                out.to_str().expect("a path"),
-            ]),
+            Box::new(|| {
+                ran(&[
+                    "taxonomy", "publish", "--json", "--from", source, "--out", out,
+                ])
+            }),
         ),
-        ("taxonomy diff --json", diff_document()),
-        ("taxonomy migrate --json", migrate_document()),
-        ("route --json, offered", ran(&["route", "--json", ANSWERED])),
+        ("taxonomy diff --json", Box::new(diff_document)),
+        ("taxonomy migrate --json", Box::new(migrate_document)),
+        (
+            "route --json, offered",
+            Box::new(|| shared(&["route", "--json", ANSWERED])),
+        ),
         (
             "route --json, silent",
-            ran(&["route", "--json", UNANSWERED]),
+            Box::new(|| shared(&["route", "--json", UNANSWERED])),
         ),
         (
             "explain --json",
-            ran(&["explain", "--json", "docs/spec/check-layer.md"]),
+            Box::new(|| shared(&["explain", "--json", "docs/spec/check-layer.md"])),
         ),
         (
             "gate --json",
-            ran(&[
-                "gate",
-                "--json",
-                "--read-set",
-                recorded.to_str().expect("a path"),
-            ]),
+            Box::new(|| shared(&["gate", "--json", "--read-set", recorded])),
         ),
-        ("conformance --json", ran(&["conformance", "--json"])),
+        (
+            "conformance --json",
+            Box::new(|| shared(&["conformance", "--json"])),
+        ),
         (
             "conformance --json --level",
-            ran(&["conformance", "--json", "--level", "L1"]),
+            Box::new(|| shared(&["conformance", "--json", "--level", "L1"])),
         ),
-    ]
+    ];
+    std::thread::scope(|scope| {
+        let started: Vec<_> = rows
+            .into_iter()
+            .map(|(name, run)| (name, scope.spawn(run)))
+            .collect();
+        started
+            .into_iter()
+            .map(|(name, running)| {
+                let run = running
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (name, run)
+            })
+            .collect()
+    })
 }
 
 /// The two spellings write the same bytes, on both streams, with one status.
@@ -541,7 +617,7 @@ fn refusals() -> Vec<(&'static str, Vec<&'static str>)> {
 #[test]
 fn a_refusal_writes_no_document_and_accounts_for_itself_on_the_other_stream() {
     for (name, arguments) in refusals() {
-        let refused = ran(&arguments);
+        let refused = shared(&arguments);
         assert_eq!(
             refused.code,
             Some(1),
@@ -956,11 +1032,33 @@ fn the_json_form_moves_no_exit_status() {
             vec!["conformance", "--level", "L99"],
         ),
     ];
-    for (name, base) in pairs {
-        let plain = ran(&base);
-        let mut with_flag = base.clone();
-        with_flag.push("--json");
-        let flagged = ran(&with_flag);
+    // The flag goes after the verb, which is the command line `documents()`
+    // and `refusals()` write, so the flagged half is their run and not a third
+    // one (#2291). Each pair runs on a thread of its own, and the assertions
+    // run in the order of the list.
+    let ran_pairs: Vec<(&str, Ran, Ran)> = std::thread::scope(|scope| {
+        let started: Vec<_> = pairs
+            .iter()
+            .map(|(name, base)| {
+                let running = scope.spawn(move || {
+                    let mut with_flag = base.clone();
+                    with_flag.insert(1, "--json");
+                    (ran(base), shared(&with_flag))
+                });
+                (*name, running)
+            })
+            .collect();
+        started
+            .into_iter()
+            .map(|(name, running)| {
+                let (plain, flagged) = running
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (name, plain, flagged)
+            })
+            .collect()
+    });
+    for (name, plain, flagged) in ran_pairs {
         assert_eq!(
             plain.code, flagged.code,
             "`{name}` exits alike with and without `--json`: {plain:?} against {flagged:?}"
@@ -1097,6 +1195,42 @@ fn every_document_this_binary_writes_names_its_own_shape() {
             "`{name}` names its shape and not the engine that wrote it"
         );
     }
+}
+
+/// A command line that two cases ask for runs once in a process (#2291).
+///
+/// Three cases read `documents()`, and each of its thirteen rows is a whole run
+/// of the debug binary over this repository: two of them are `conformance`, at
+/// about 46 s each on Linux. Before #2291 each case started all thirteen again.
+/// The count is of rows started, by whichever thread started them, so a case
+/// that reads the rows in parallel with this one cannot move it past one set.
+#[test]
+fn a_command_line_two_cases_ask_for_runs_once_in_a_process() {
+    use std::sync::atomic::Ordering;
+    let first = documents().len();
+    let second = documents().len();
+    assert_eq!(first, second, "one list of rows");
+    let started = TEST_DOCUMENT_ROWS_STARTED.load(Ordering::SeqCst);
+    assert_eq!(
+        started, first,
+        "the {first} rows of `documents()` were started once in this process, not {started} times \
+         over"
+    );
+
+    // And a line asked for twice through [`shared`] starts the binary once,
+    // and both asks read that one run.
+    let one = shared(SHARING_PROBE);
+    let two = shared(SHARING_PROBE);
+    assert_eq!(
+        TEST_PROBE_STARTS.load(Ordering::SeqCst),
+        1,
+        "a line asked for twice is run once"
+    );
+    assert_eq!(
+        (one.code, &one.out, &one.err),
+        (two.code, &two.out, &two.err),
+        "both asks read the one run"
+    );
 }
 
 /// A route with nothing to offer writes an empty pointer set, not no member.
