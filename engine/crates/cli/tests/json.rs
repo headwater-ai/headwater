@@ -48,10 +48,10 @@ fn repository() -> PathBuf {
         .expect("the repository root resolves")
 }
 
-/// This process's own directory. Keyed on the pid because cargo-nextest runs
-/// each case as its own process, several at once, and the Windows job runs the
-/// suite that way (#2290): a directory shared between processes let one case
-/// remove another's `taxonomy publish --out`.
+/// This process's own directory. Keyed on the pid because a runner such as
+/// cargo-nextest runs each case as its own process, several at once (#2290):
+/// a directory shared between processes let one case remove another's
+/// `taxonomy publish --out`.
 fn scratch() -> PathBuf {
     let at = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("json-{}", std::process::id()));
     std::fs::create_dir_all(&at).expect("the directory is there");
