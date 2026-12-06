@@ -270,6 +270,15 @@ fn the_fixture_tree_answers_the_recorded_reads() {
     );
 }
 
+/// Every case that reads this repository reads one build of it (#2291).
+#[test]
+fn every_case_reads_one_build_of_this_repository() {
+    assert!(
+        std::ptr::eq(this_repository(), this_repository()),
+        "two asks for this repository read one build"
+    );
+}
+
 /// Two surfaces over one corpus answer identically.
 ///
 /// [The check layer](../../../../docs/spec/check-layer.md#determinism-concretely)

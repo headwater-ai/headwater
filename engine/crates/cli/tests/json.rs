@@ -97,6 +97,9 @@ fn ran(arguments: &[&str]) -> Ran {
     if !arguments.contains(&"--root") {
         command.arg("--root").arg(repository());
     }
+    if arguments == SHARING_PROBE {
+        TEST_PROBE_STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
     let output = command.output().expect("the binary runs");
     Ran {
         code: output.status.code(),
@@ -104,6 +107,12 @@ fn ran(arguments: &[&str]) -> Ran {
         err: output.stderr,
     }
 }
+
+/// A command line that only [`a_command_line_two_cases_ask_for_runs_once_in_a_process`]
+/// asks for, and how many times [`ran`] has started the binary for it. A count
+/// of this test target's own work, and nothing about the engine.
+const SHARING_PROBE: &[&str] = &["route", "--json", "a task only the sharing case asks for"];
+static TEST_PROBE_STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// The binary over this repository, run once in this process for each command
 /// line, however many cases ask for it (#2291).
@@ -1201,6 +1210,21 @@ fn a_command_line_two_cases_ask_for_runs_once_in_a_process() {
         started, first,
         "the {first} rows of `documents()` were started once in this process, not {started} times \
          over"
+    );
+
+    // And a line asked for twice through [`shared`] starts the binary once,
+    // and both asks read that one run.
+    let one = shared(SHARING_PROBE);
+    let two = shared(SHARING_PROBE);
+    assert_eq!(
+        TEST_PROBE_STARTS.load(Ordering::SeqCst),
+        1,
+        "a line asked for twice is run once"
+    );
+    assert_eq!(
+        (one.code, &one.out, &one.err),
+        (two.code, &two.out, &two.err),
+        "both asks read the one run"
     );
 }
 

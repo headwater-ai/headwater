@@ -95,6 +95,9 @@ fn ran(arguments: &[&str], columns: Option<&str>) -> Ran {
     if let Some(value) = columns {
         process.env("COLUMNS", value);
     }
+    if columns.is_some_and(|value| value.starts_with(SHARING_PROBE)) {
+        TEST_PROBE_STARTS.fetch_add(1, Ordering::SeqCst);
+    }
     let output = process.output().expect("the binary runs");
     Ran {
         code: output.status.code(),
@@ -132,6 +135,38 @@ fn shared(arguments: &[&str], columns: Option<&str>) -> Ran {
         Arc::clone(runs.entry(key).or_default())
     };
     run.get_or_init(|| ran(arguments, columns)).clone()
+}
+
+/// The prefix of a `COLUMNS` value that only
+/// [`a_line_is_run_once_for_each_columns_it_is_asked_under`] sets, and how many
+/// times [`ran`] has started the binary under one. A count of this test
+/// target's own work, and nothing about the engine.
+const SHARING_PROBE: &str = "sharing-probe";
+static TEST_PROBE_STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A line asked for twice under one `COLUMNS` runs once, and under a second
+/// `COLUMNS` it runs again (#2291).
+#[test]
+fn a_line_is_run_once_for_each_columns_it_is_asked_under() {
+    use std::sync::atomic::Ordering;
+    let one = shared(&["--version"], Some("sharing-probe-1"));
+    let two = shared(&["--version"], Some("sharing-probe-1"));
+    assert_eq!(
+        TEST_PROBE_STARTS.load(Ordering::SeqCst),
+        1,
+        "a line asked for twice under one COLUMNS is run once"
+    );
+    assert_eq!(
+        (one.code, &one.out),
+        (two.code, &two.out),
+        "both asks read the one run"
+    );
+    let _ = shared(&["--version"], Some("sharing-probe-2"));
+    assert_eq!(
+        TEST_PROBE_STARTS.load(Ordering::SeqCst),
+        2,
+        "the line under a second COLUMNS is a run of its own"
+    );
 }
 
 /// Every command line the tree answers to, root first.

@@ -1073,6 +1073,15 @@ fn a_record_or_a_store_whose_treatment_stops_holding_is_named() {
         "Arm B names the decision shelf index as bytes `headwater generate` rewrites, and nothing else:\n{}",
         arm_b.report()
     );
+
+    // The control and Arm B leave two trees, so the producers ran twice. A
+    // key that took them for one tree would read Arm B against the control's
+    // bytes (#2291).
+    assert_eq!(
+        pair.producer_runs.get(),
+        2,
+        "the control and Arm B are two trees for the producers"
+    );
 }
 
 /// The arms for the shapes no producer of the scratch tree writes, over a pair
@@ -1157,5 +1166,13 @@ fn a_store_or_a_recorded_fixture_whose_treatment_stops_holding_is_named() {
         arm_f.dropped_by("b") && !arm_f.dropped_by("a"),
         "Arm F drops branch b's line, the current side's, and keeps branch a's:\n{}",
         arm_f.report()
+    );
+
+    // Each arm leaves a tree of its own: the store holds one side in D, and
+    // the fixture holds one side in E and the other in F (#2291).
+    assert_eq!(
+        pair.producer_runs.get(),
+        3,
+        "Arms D, E and F are three trees for the producers"
     );
 }
