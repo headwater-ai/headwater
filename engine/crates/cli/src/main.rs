@@ -7192,6 +7192,9 @@ const APPEND_ONLY_STORES: [&str; 2] = [
 /// that an earlier engine wrote gets a `-merge` line after it, which git reads
 /// as the later and so the winning line. A second run writes nothing.
 ///
+/// **The files under `.headwater/` take `eol=lf`** where no line sets `eol` for
+/// them yet, by [`headwater_vcs::attributes::append_eol_line`] (#2224).
+///
 /// Git takes no driver from a repository without the consent of the clone, and
 /// [HW-DR-0077](../../../../docs/decisions/0077-the-consumer-surface-is-what-an-adopter-receives-runs-and-must-have-installed-and-it-is-a-closed-and-declared-list.md)
 /// keeps that consent with the adopter.
@@ -7327,7 +7330,7 @@ fn init_git(root: &Path, configure: bool) -> ExitCode {
         }
         None => stores
             .iter()
-            .filter(|store| root_names_merge(root, store))
+            .filter(|store| headwater_vcs::attributes::root_names(root, store, "merge"))
             .cloned()
             .collect(),
     };
@@ -7435,6 +7438,11 @@ fn init_git(root: &Path, configure: bool) -> ExitCode {
         );
     }
 
+    let eol = headwater_vcs::attributes::append_eol_line(root);
+    match &eol {
+        Ok(said) => println!("{said}"),
+        Err(reason) => eprintln!("headwater: {}", err(reason)),
+    }
     let lines = [
         ("merge.headwater-regenerate.name", DRIVER_NAME),
         ("merge.headwater-regenerate.driver", DRIVER_LINE),
@@ -7514,38 +7522,10 @@ fn init_git(root: &Path, configure: bool) -> ExitCode {
         "\nthe driver runs `headwater`, so the binary must be on the PATH git runs with. Run the \
          step again after a producer writes a new file, and `headwater derived` names any it missed"
     );
-    if population.refused.is_some() || stores_unanswered {
+    if population.refused.is_some() || stores_unanswered || eol.is_err() {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
-}
-
-/// Whether a line of the root `.gitattributes` may name the merge attribute of
-/// `path`, read without git.
-///
-/// A literal line for the path counts in any form: `merge`, `-merge`,
-/// `!merge`, `merge=<value>` and `binary`. A line whose pattern carries a glob
-/// character and names a merge counts too, because this reader expands no
-/// pattern and a line it cannot rule out is one the step must not override.
-fn root_names_merge(root: &Path, path: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string(root.join(".gitattributes")) else {
-        return false;
-    };
-    text.lines()
-        .map(|line| line.trim().trim_start_matches('\u{feff}'))
-        .filter(|line| !line.starts_with('#'))
-        .any(|line| {
-            let mut fields = line.split_whitespace();
-            let Some(pattern) = fields.next() else {
-                return false;
-            };
-            let names = fields.any(|field| {
-                matches!(field, "merge" | "-merge" | "!merge" | "binary")
-                    || field.starts_with("merge=")
-            });
-            let pattern = pattern.trim_start_matches('/');
-            names && (pattern == path || pattern.contains(['*', '?', '[', '\\', '"']))
-        })
 }
 
 /// Append one driver line for each of `paths` to the clone's own attributes file.
