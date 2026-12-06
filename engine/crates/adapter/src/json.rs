@@ -116,7 +116,10 @@ use std::collections::HashSet;
 /// `spared_by` names the blocking control that leaves the finding out of its
 /// gate because it declares `spares: [white_space]`. A `1.7` document carried
 /// neither, so a consumer could not tell a white-space edit from a change of
-/// content (#2100, #2028).
+/// content (#2100, #2028). A `class` can also be `leading_white_space`, a
+/// re-indent, and `spared_by` can name a control that spares it at the file
+/// patterns it declares (#2278). That added a value and no member, so the
+/// version did not move, as `existing` did not move it (#2103).
 ///
 /// `1.9` added `filter`, a top-level member of a run that `check --path`
 /// narrowed: `patterns` as the command line wrote them, `held_back`, the
