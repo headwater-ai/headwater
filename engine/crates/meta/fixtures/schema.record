@@ -167,7 +167,8 @@ declarations
       discharges (required) seq of scalar:string
       trigger (required) scalar:string
       posture (required) enum[advisory blocking]
-      spares seq of enum[white_space existing]
+      spares seq of one of [scalar:string | members
+            leading_white_space (required) seq of scalar:string]
       acts (required) enum[preventive detective corrective adaptive]
       handoff scalar:string
       promotion one of [members
