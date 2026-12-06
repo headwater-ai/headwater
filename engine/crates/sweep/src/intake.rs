@@ -177,6 +177,12 @@ pub enum Reason {
         target: String,
         code: String,
     },
+    /// A reading that disagrees and names no owner. The obligation record it
+    /// proposes is the trial's second need, and that need is a record with an
+    /// owner (#2021).
+    NoOwner,
+    /// An `owner` that is not one line of text: what it is instead.
+    OwnerShape(&'static str),
 }
 
 impl std::fmt::Display for Reason {
@@ -256,6 +262,14 @@ impl std::fmt::Display for Reason {
                 "no file that `{target}` covers holds the excerpt {}",
                 quoted(code)
             ),
+            Reason::NoOwner => write!(
+                f,
+                "it disagrees and names no `owner`, and the obligation record it proposes needs \
+                 one"
+            ),
+            Reason::OwnerShape(what) => {
+                write!(f, "its `owner` {what}, and an owner is one line of text")
+            }
         }
     }
 }
@@ -386,6 +400,11 @@ pub struct Reading {
     pub sentence: Evidence,
     /// The excerpt, located in a file the target covers, when one was given.
     pub code: Option<Evidence>,
+    /// Who answers for the reading. A reading that disagrees always has one.
+    pub owner: Option<String>,
+    /// The obligation record the reading proposes: one for a reading that
+    /// disagrees, where the lock declares a kind for it, and none otherwise.
+    pub obligation: Option<crate::record::Record>,
 }
 
 /// The `readings:` sequence of one return file, read back.
@@ -398,6 +417,9 @@ pub struct Readings {
     /// The `seed` and the `depth` the file echoes from its briefing.
     pub seed: Option<String>,
     pub depth: Option<String>,
+    /// The one evidence record the confirmed readings propose, and none where
+    /// no reading is confirmed or the lock declares no kind for it.
+    pub evidence: Option<crate::record::Record>,
 }
 
 impl Readings {
@@ -549,6 +571,7 @@ impl Report {
                     Err(reason) => read.rejected.push(Rejected { at, line, reason }),
                 }
             }
+            read.evidence = crate::record::evidence(tree.shape, &read, &report.slice);
             report.readings = Some(read);
         }
         report
@@ -585,6 +608,10 @@ fn reading(
     let verdict = field("verdict")?;
     let sentence = field("sentence")?;
     let verdict = Verdict::read(&verdict).ok_or(Reason::UnknownVerdict(verdict))?;
+    let owner = owner(map)?;
+    if verdict == Verdict::Disagrees && owner.is_none() {
+        return Err(Reason::NoOwner);
+    }
 
     if !classified(tree.census, &document) {
         return Err(Reason::NotAMember(document));
@@ -654,7 +681,7 @@ fn reading(
         },
     };
 
-    Ok(Reading {
+    let mut confirmed = Reading {
         document,
         target,
         document_revision,
@@ -662,7 +689,39 @@ fn reading(
         verdict,
         sentence,
         code,
-    })
+        owner,
+        obligation: None,
+    };
+    let id = tree
+        .graph
+        .index
+        .by_path(&confirmed.document)
+        .and_then(|entry| entry.id.clone());
+    confirmed.obligation = crate::record::obligation(tree.shape, &confirmed, id.as_deref());
+    Ok(confirmed)
+}
+
+/// The `owner` of a reading: one line of text that is not blank, or nothing
+/// where the reading names none. The shapes refused are the ones
+/// `facet.value.blank` refuses in a document, plus a line break, because the
+/// value becomes one line of front matter and one word of a command.
+fn owner(map: &Mapping) -> Result<Option<String>, Reason> {
+    let Some(entry) = map.get("owner") else {
+        return Ok(None);
+    };
+    match &entry.value {
+        Value::Seq(_) => Err(Reason::OwnerShape("is a sequence")),
+        Value::Map(_) => Err(Reason::OwnerShape("is a mapping")),
+        Value::Scalar(scalar)
+            if headwater_yaml::core_schema::as_null(scalar) || scalar.text.trim().is_empty() =>
+        {
+            Err(Reason::OwnerShape("is blank"))
+        }
+        Value::Scalar(scalar) if scalar.text.contains(['\n', '\r']) => {
+            Err(Reason::OwnerShape("holds a line break"))
+        }
+        Value::Scalar(scalar) => Ok(Some(scalar.text.trim().to_string())),
+    }
 }
 
 /// Where an excerpt is in the bytes an anchor covers: the entry and the line.
@@ -1280,8 +1339,30 @@ impl Report {
                     code.line
                 );
             }
+            if let Some(owner) = &reading.owner {
+                let _ = writeln!(out, "    {} {owner}", dim("owner:", mode));
+            }
+            if let Some(record) = &reading.obligation {
+                let _ = writeln!(
+                    out,
+                    "    {} `{}`, which nothing writes. To write it, run:",
+                    dim("proposes one", mode),
+                    record.kind
+                );
+                render_record(out, record, crate::record::OBLIGATION, mode);
+            }
         }
         if !readings.confirmed.is_empty() {
+            let _ = writeln!(out);
+        }
+        // One line where the lock has no kind for a disagreement's record, and
+        // never one per reading.
+        if readings
+            .confirmed
+            .iter()
+            .any(|reading| reading.verdict == Verdict::Disagrees && reading.obligation.is_none())
+        {
+            let _ = writeln!(out, "{}", no_kind(crate::record::OBLIGATION));
             let _ = writeln!(out);
         }
         if !readings.rejected.is_empty() {
@@ -1317,6 +1398,75 @@ impl Report {
              reading, and it confirmed nothing about whether the verdict is right. Nothing here \
              writes a `verified_revision`: a person reads the code and accepts a reading."
         );
+        match &readings.evidence {
+            Some(record) => {
+                let _ = writeln!(out);
+                let _ = writeln!(
+                    out,
+                    "The {} confirmed readings propose one `{}`, which nothing writes. To write \
+                     it, run:",
+                    readings.confirmed.len(),
+                    record.kind
+                );
+                render_record(out, record, crate::record::EVIDENCE, mode);
+            }
+            None if !readings.confirmed.is_empty() => {
+                let _ = writeln!(out);
+                let _ = writeln!(out, "{}", no_kind(crate::record::EVIDENCE));
+            }
+            None => {}
+        }
+    }
+}
+
+/// The line a report prints where the lock declares no kind for a purpose.
+fn no_kind(purpose: &str) -> String {
+    format!(
+        "This taxonomy declares no kind with an identifier scheme that serves the purpose \
+         `{purpose}`, so the report proposes no record for it."
+    )
+}
+
+/// A proposed record, indented under the line that names it: the command, the
+/// front matter `headwater new` does not write, and the sections to paste.
+fn render_record(out: &mut String, record: &crate::record::Record, purpose: &str, mode: ColorMode) {
+    use std::fmt::Write;
+    let _ = writeln!(out, "      {}", record.command());
+    if !record.others.is_empty() {
+        let _ = writeln!(
+            out,
+            "    {} `{purpose}` too: {}",
+            dim("these kinds serve the purpose", mode),
+            record.others.join(", ")
+        );
+    }
+    if !record.front.is_empty() {
+        let _ = writeln!(out, "    {}", dim("then add to its front matter:", mode));
+        for (key, value) in &record.front {
+            let _ = writeln!(out, "        {key}: {}", crate::governs::scalar_yaml(value));
+        }
+    }
+    let _ = writeln!(
+        out,
+        "    {}",
+        dim("and put this text under its headings:", mode)
+    );
+    for (at, (heading, text)) in record.sections.iter().enumerate() {
+        if at > 0 {
+            let _ = writeln!(out);
+        }
+        let _ = writeln!(out, "        ## {heading}");
+        let _ = writeln!(out);
+        for line in text.lines() {
+            match line.is_empty() {
+                true => {
+                    let _ = writeln!(out);
+                }
+                false => {
+                    let _ = writeln!(out, "        {line}");
+                }
+            }
+        }
     }
 }
 

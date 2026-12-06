@@ -15,9 +15,37 @@ depth: every_claim
     document_revision: sha256:02152fe7d6c8d042bfeca782f43788cfe01ee1399cb81d9989c2618aa4e74d5a
     target_revision: sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75
     sentence: "The cache keeps one entry for each path." at docs/0001-the-cache.md:17
+    owner: the cache team
+    proposes one `debt`, which nothing writes. To write it, run:
+      headwater new debt --title 'GV-SWP-0001 disagrees with the code at src/cache.txt' --summary 'A reading found a sentence of docs/0001-the-cache.md that is not true of src/cache.txt, and the cache team owns the repair.' --facet 'waiting=<ruling|build>'
+    these kinds serve the purpose `obligation` too: pledge
+    then add to its front matter:
+        owner: the cache team
+    and put this text under its headings:
+        ## Context
+
+        A reading of `docs/0001-the-cache.md` against `src/cache.txt`, which the document governs, found that the two disagree. The reading was made at document revision `sha256:02152fe7d6c8d042bfeca782f43788cfe01ee1399cb81d9989c2618aa4e74d5a` and at target revision `sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75`. The sentence is at line 17 of the document:
+
+        > The cache keeps one entry for each path.
+
+        `headwater sweep report` confirmed the edge, both revisions and the sentence. It did not confirm the verdict, because an agent made the reading.
+
+        ## Obligation
+
+        The owner, the cache team, owes one change: make the sentence true of the code, or make the code do what the sentence says. A person reads both ends before this record is current.
 
 1 of 3 readings did not reach you, and each one is a defect in the reading rather than a fact about the corpus:
-  reading 3 (line 19): it was read against the target at sha256:0, and the target is at sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75 on this tree
+  reading 3 (line 20): it was read against the target at sha256:0, and the target is at sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75 on this tree
 
 2 of 3 readings confirmed: 1 agrees, 1 disagrees, 0 cannot_tell. 1 refused.
 The engine confirmed the edge, both revisions and the sentence of every confirmed reading, and it confirmed nothing about whether the verdict is right. Nothing here writes a `verified_revision`: a person reads the code and accepts a reading.
+
+The 2 confirmed readings propose one `audit`, which nothing writes. To write it, run:
+      headwater new audit --title 'Readings of documents against their code, seed fixture' --summary 'Of 2 confirmed readings in the slice ., 1 agree, 1 disagree and 0 cannot tell.'
+    and put this text under its headings:
+        ## Readings
+
+        `headwater sweep report` confirmed the edge, both revisions and the sentence of each reading below. It did not confirm a verdict, because an agent made each reading. The briefing used the seed `sha256:fixture` and the depth `every_claim`, over the slice `.`.
+
+        - `docs/0002-the-report.md` governs `src/report.txt`: agrees. Document revision `sha256:a7ba9c017c5cf03ae06c51c013d964bc334e6150cd523f7f3041a06a2d6f7c07`, target revision `sha256:9485ae103f23c684b6854b95b2bf14dd9258c990ded30d4fc6bd2676fcd285db`. The sentence at line 15: "The report prints one line for each finding."
+        - `docs/0001-the-cache.md` governs `src/cache.txt`: disagrees. Document revision `sha256:02152fe7d6c8d042bfeca782f43788cfe01ee1399cb81d9989c2618aa4e74d5a`, target revision `sha256:7315f591480f5aacd5d037e975722d59514b552f8c5c711861518d97139b5e75`. The sentence at line 17: "The cache keeps one entry for each path." The owner is the cache team.

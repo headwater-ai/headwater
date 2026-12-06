@@ -88,6 +88,12 @@ A record on this shelf states what the corpus owes and what would discharge it. 
 
 **A required facet with a closed value set and no role makes the scaffolder stop.** `headwater new obligation_record` refuses to write a record without a value and names the four. Every record filed after this declaration states what it waits on, or it is not written.
 
+### The `owner` facet, and why nothing requires it
+
+`waiting_on` says what a record waits on. `owner` says who answers for it: the person or the team that a reader asks while the debt is open. It is a free string, because the names belong to the adopter and no package can list them. It is optional, because most records in a real log name nobody. A required owner would make each of those records an error on the day that the package moved.
+
+`type: string` puts the facet in the population of `facet.value.blank`. So `owner:` with no value is an error, and a record that names nobody leaves the key out. `headwater sweep report` is the first reader that writes it. A reading that disagrees with its code must name an owner ([#2021](https://github.com/headwater-ai/headwater/issues/2021)). The report prints that owner in the obligation record that it proposes. headwater/standard 5.9.0 adds the facet. It narrows nothing, so the release is a minor.
+
 ## The lifecycle ladder maps, and two of its rungs do not
 
 The tradition's ladder is the reason this entry was chosen second. Proposed, then accepted, then superseded or deprecated, is what an ADR log is for. The base declares five states in `vocabularies.lifecycle_state`, and the four that `regimes.lifecycle.standard` names are the same graph. The fifth is `discharged`, which the base names in `regimes.lifecycle.obligation` and which `kinds.decision` therefore cannot reach.

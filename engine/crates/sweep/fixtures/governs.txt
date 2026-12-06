@@ -53,6 +53,7 @@ readings:
     verdict: <agrees | disagrees | cannot_tell>
     sentence: <the sentence, copied from the document>
     code: <an excerpt, copied from the target>   # optional
+    owner: <who answers for a disagreement>   # required for disagrees
 ```
 
 ## The verdicts

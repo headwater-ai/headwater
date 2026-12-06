@@ -85,6 +85,25 @@ add:
       measurement: an instrument exists and no run of it has been made
       adopter: an outside corpus has to exist before anything can move
 
+  # Who answers for an obligation record: the person or the team that a reader
+  # asks when the debt is still open. `waiting_on` says what the record waits
+  # on, and this says who acts when it moves. `headwater sweep report` asks a
+  # reader for an owner for each reading that disagrees with its code, and it
+  # prints the value here in the record it proposes (#2021).
+  #
+  # A free string and not a closed set, because the names are the adopter's
+  # and no package can list them. `type: string` puts the facet in the
+  # population of `facet.value.blank`, so `owner:` with no value, `owner: ""`
+  # and `owner: []` are each an error. A record that names nobody leaves the
+  # key out, and that is why the facet is optional.
+  #
+  # `mutable`, because an owner changes while the record stands. So it may not
+  # appear in an identifier pattern, a shelf path or a shelf layout.
+  facets.owner:
+    type: string
+    required: false
+    volatility: mutable
+
   # --- kinds ----------------------------------------------------------------
   # The base `decision` kind is this tradition's kind. `is_a: governed_document`,
   # `purpose: rationale`, `voice: declarative`, `lifecycle: standard`,
@@ -108,6 +127,8 @@ add:
     lifecycle: obligation
     facets:
       require: [title]
+      # A record may name who answers for it. Nothing requires one.
+      optional: [owner]
       # Owed while the record is open, and not after it is discharged
       # (HW-DR-0119). `headwater new` still asks for it, because a new record
       # is open.

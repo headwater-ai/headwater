@@ -18,6 +18,20 @@
 #   so an edge of it is never a pair, though its target is a code file.
 #
 # `src/orphan.txt` is the target of no edge, so it must never appear.
+#
+# The kinds after `governing_document` are what `sweep report` proposes for a
+# reading. No document has one of them, so neither the census nor any recorded
+# briefing moves for them. Two kinds with an identifier scheme serve the
+# purpose `obligation`, and `debt` comes first by name, so the report proposes
+# a `debt` and names `pledge`. `a_register` serves it too and comes first of
+# all, but it has no identifier scheme, so `headwater new` could not write one
+# and the report passes it over. `audit` is the one kind for `evidence`. A
+# test removes the `purposes` block to read the report of a lock that
+# declares no kind for either purpose.
+
+purposes:
+  obligation: {intent: say what the corpus owes}
+  evidence: {intent: say what was measured}
 
 facets:
   status:
@@ -32,6 +46,10 @@ facets:
   summary:
     role: scent
     required: true
+  waiting:
+    values: [ruling, build]
+  owner:
+    type: string
 
 identifier_schemes:
   fixture_id: {pattern: "GV-{namespace}-{seq:04d}", namespace: SWP, allocation: reconcile-first}
@@ -41,6 +59,22 @@ anchors:
 
 kinds:
   governing_document:
+    identifier: {scheme: fixture_id}
+    facets: {require: [status, status_since, summary]}
+  a_register:
+    purpose: obligation
+    facets: {require: [status, status_since, summary]}
+  debt:
+    purpose: obligation
+    identifier: {scheme: fixture_id}
+    facets: {require: [status, status_since, summary, waiting], optional: [owner]}
+    sections: {require: [Context, Obligation, Discharge]}
+  pledge:
+    purpose: obligation
+    identifier: {scheme: fixture_id}
+    facets: {require: [status, status_since, summary]}
+  audit:
+    purpose: evidence
     identifier: {scheme: fixture_id}
     facets: {require: [status, status_since, summary]}
 
