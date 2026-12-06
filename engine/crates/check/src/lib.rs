@@ -522,6 +522,16 @@ pub struct Serves {
     pub compared: Option<usize>,
 }
 
+/// The grain a rule of this engine reads at, and `None` for a name that is no
+/// rule of this engine. The register reads it to refuse `spares: [existing]`
+/// on a rule that does not read one document at a time (#2103).
+pub(crate) fn grain_of(rule: &str) -> Option<scope::Grain> {
+    registry()
+        .into_iter()
+        .find(|(name, ..)| *name == rule)
+        .map(|(_, scope, ..)| scope.grain())
+}
+
 /// The check registry: every rule, with the scope, the edition and the export
 /// targets that its declaration carries.
 ///

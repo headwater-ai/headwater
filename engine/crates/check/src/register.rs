@@ -244,15 +244,15 @@ pub struct Control {
     /// What [the assurance model](../../../../docs/spec/assurance-model.md) asks to be "recorded with the control", and `None` where a
     /// control records nothing.
     pub promotion: Option<Promotion>,
-    /// The classes of change whose finding this control does not block, and
-    /// empty where it spares none. [The check layer](../../../../docs/spec/check-layer.md) gives the gate to the control, so
-    /// an exemption from the gate is the control's too (#2100).
+    /// The classes of finding this control does not block, and empty where it
+    /// spares none. [The check layer](../../../../docs/spec/check-layer.md) gives the gate to the control, so an
+    /// exemption from the gate is the control's too (#2100, #2103).
     pub spares: Vec<Spare>,
     pub span: Span,
 }
 
-/// A class of change that a blocking control can leave out of its gate: a
-/// closed set of one (#2100).
+/// A class of finding that a blocking control can leave out of its gate: a
+/// closed set of two, `white_space` (#2100) and `existing` (#2103).
 ///
 /// A value outside the set is refused rather than ignored, for the reason a
 /// posture outside its set is: a typo would otherwise leave the gate as it was
@@ -263,6 +263,11 @@ pub enum Spare {
     /// line endings, trailing white space and blank lines. See
     /// [`crate::change::normalized`].
     WhiteSpace,
+    /// The finding stood before the change: the change does not carry its
+    /// document, or the prior version of the document held as many findings
+    /// with the same rule and message. Admitted only on a rule that reads one
+    /// document at a time. See [`crate::existing`].
+    Existing,
 }
 
 impl Spare {
@@ -270,12 +275,14 @@ impl Spare {
     pub fn name(self) -> &'static str {
         match self {
             Spare::WhiteSpace => "white_space",
+            Spare::Existing => "existing",
         }
     }
 
     fn read(text: &str) -> Option<Spare> {
         match text {
             "white_space" => Some(Spare::WhiteSpace),
+            "existing" => Some(Spare::Existing),
             _ => None,
         }
     }
@@ -1493,13 +1500,47 @@ fn read_control(id: &str, value: &Value, span: Span) -> Result<Control, Declarat
             .unwrap_or_default();
         let spare = Spare::read(&text).ok_or_else(|| DeclarationError {
             message: format!(
-                "control `{id}` spares `{text}`, and the one class a control can spare is \
-                 `white_space`"
+                "control `{id}` spares `{text}`, and a control can spare `white_space` or \
+                 `existing`"
             ),
             span,
         })?;
         if !spares.contains(&spare) {
             spares.push(spare);
+        }
+    }
+    // `existing` re-reads a rule over the prior version of one document, and a
+    // change supplies one document at a time. So a rule that reads an edge, a
+    // neighbourhood or the corpus cannot say what stood, and the declaration
+    // is refused rather than read as a gate that spares everything (#2103).
+    if spares.contains(&Spare::Existing) {
+        let grain = mechanism
+            .strip_prefix(CHECK)
+            .and_then(crate::grain_of);
+        match grain {
+            Some(crate::scope::Grain::Document) => {}
+            Some(grain) => {
+                return Err(DeclarationError {
+                    message: format!(
+                        "control `{id}` spares `existing`, and its rule `{rule}` reads one {scope} \
+                         at a time. `existing` compares one document with its prior version, so \
+                         it is admitted only on a rule that reads one document at a time",
+                        rule = mechanism.strip_prefix(CHECK).unwrap_or(&mechanism),
+                        scope = grain.name(),
+                    ),
+                    span,
+                })
+            }
+            None => {
+                return Err(DeclarationError {
+                    message: format!(
+                        "control `{id}` spares `existing`, and its mechanism `{mechanism}` names \
+                         no rule of this engine. `existing` is admitted only on a rule that reads \
+                         one document at a time"
+                    ),
+                    span,
+                })
+            }
         }
     }
     Ok(Control {
@@ -2052,23 +2093,50 @@ controls:
         );
     }
 
-    /// A control spares one class, `white_space`, an absent member spares
-    /// nothing, and any other value is refused with the control and the
-    /// admitted value named (#2100).
+    /// A control spares `white_space` (#2100) or `existing` (#2103), an
+    /// absent member spares nothing, and any other value is refused with the
+    /// control and both admitted values named.
     #[test]
-    fn a_control_spares_white_space_and_anything_else_is_refused() {
-        let register = register(
+    fn a_control_spares_white_space_or_existing_and_anything_else_is_refused() {
+        let read = register(
             "controls:\n  CT-1:\n    mechanism: check:r\n    posture: blocking\n    \
-             spares: [white_space]\n  CT-2:\n    mechanism: check:r\n",
+             spares: [white_space]\n  CT-2:\n    mechanism: check:r\n  CT-3:\n    \
+             mechanism: check:voice.forbidden_construction\n    posture: blocking\n    \
+             spares: [existing, white_space]\n",
         );
-        assert_eq!(register.controls[0].spares, vec![Spare::WhiteSpace]);
-        assert!(register.controls[1].spares.is_empty());
+        assert_eq!(read.controls[0].spares, vec![Spare::WhiteSpace]);
+        assert!(read.controls[1].spares.is_empty());
+        assert_eq!(
+            read.controls[2].spares,
+            vec![Spare::Existing, Spare::WhiteSpace]
+        );
+        assert_eq!(Spare::Existing.name(), "existing");
+        // `existing` is refused on a rule that does not read one document at
+        // a time, and on a mechanism that names no rule of this engine.
+        let edge = refusal(
+            "controls:\n  CT-1:\n    mechanism: check:relation.target.suspect\n    \
+             spares: [existing]\n",
+        );
+        assert!(
+            edge.contains("`CT-1`")
+                && edge.contains("`relation.target.suspect`")
+                && edge.contains("one edge at a time"),
+            "{edge}"
+        );
+        let external = refusal("controls:\n  CT-1:\n    mechanism: ci:lint\n    spares: [existing]\n");
+        assert!(external.contains("`ci:lint`"), "{external}");
+        let document = register(
+            "controls:\n  CT-1:\n    mechanism: check:language.controlled.not_met\n    \
+             spares: [existing]\n",
+        );
+        assert_eq!(document.controls[0].spares, vec![Spare::Existing]);
         let refused =
             refusal("controls:\n  CT-1:\n    mechanism: check:r\n    spares: [whitespace]\n");
         assert!(
             refused.contains("`CT-1`")
                 && refused.contains("`whitespace`")
-                && refused.contains("`white_space`"),
+                && refused.contains("`white_space`")
+                && refused.contains("`existing`"),
             "{refused}"
         );
     }
