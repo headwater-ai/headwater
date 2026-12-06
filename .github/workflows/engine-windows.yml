@@ -30,6 +30,20 @@
 #   here, and neither is `HEADWATER_MOUNT_REQUIRED`. Those oracles and the
 #   mount-point cases skip on Windows, and the Linux job of `ci.yml` holds
 #   them.
+#
+# The suite stays on `cargo test` (owner ruling on #2290, 2026-12-06).
+# Two measured pairs on one commit ran the same 3,231 tests with one process
+# per test and found the job about four minutes slower, not faster: the
+# four CPUs were already busy, and the tests took longer in total. The pull
+# request of #2290 holds the run IDs.
+#
+# The first step turns Windows Defender real-time scanning off before the
+# checkout and the cache write any file (#2290). The `windows-2025` image
+# already turns it off when the image is built, and excludes `C:\` and `D:\`,
+# so the step makes sure of that rather than expecting to change it. It
+# prints the state it read before it acts, so a run log says whether the
+# step did anything. On its first two runs (2026-12-06) it read
+# `RealTimeProtectionEnabled=False` before it acted, so it changed nothing.
 name: Engine tests (Windows)
 
 on:
@@ -57,6 +71,28 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Defender real-time scanning is off
+        # First, so that nothing the job writes is scanned. The image turns
+        # real-time monitoring off already; this step reads the state, sets
+        # it off, and fails if it still reads as on. When
+        # `Get-MpComputerStatus` itself fails, Defender is not running, which
+        # is the state this step wants, so it says so and does not fail.
+        shell: pwsh
+        run: |
+          try {
+            $before = Get-MpComputerStatus -ErrorAction Stop
+          } catch {
+            Write-Output "Defender is not running ($($_.Exception.Message)); nothing to turn off."
+            exit 0
+          }
+          Write-Output "Before: RealTimeProtectionEnabled=$($before.RealTimeProtectionEnabled) AMRunningMode=$($before.AMRunningMode)"
+          Write-Output "Exclusions: $((Get-MpPreference).ExclusionPath -join ', ')"
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          $after = Get-MpComputerStatus
+          Write-Output "After: RealTimeProtectionEnabled=$($after.RealTimeProtectionEnabled) AMRunningMode=$($after.AMRunningMode)"
+          if ($after.RealTimeProtectionEnabled) {
+            throw "Defender real-time protection still reads as enabled"
+          }
       - name: Check out with the line ends as committed
         # Git for Windows defaults to `core.autocrlf=true`, which would write
         # every recorded fixture with CRLF line ends and fail each byte
