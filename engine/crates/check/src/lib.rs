@@ -160,6 +160,7 @@ pub mod discriminator;
 pub mod duplicate;
 pub mod endpoint;
 pub mod enumerated;
+pub mod existing;
 pub mod facet_blank;
 pub mod facet_required;
 pub mod facet_type;
@@ -488,6 +489,11 @@ pub struct Run {
     /// [`Run::blocked_by`] is, so no finding and no cache key carries it
     /// (#2100). See [`spare`].
     pub classes: Vec<spare::Classified>,
+    /// Which live findings of a rule that a control spares `existing` for
+    /// stood before the change. A projection read after the rules, as
+    /// [`Run::classes`] is, so no finding and no cache key carries it (#2103).
+    /// See [`existing`].
+    pub existing: existing::Stood,
     /// How many entries of each lexical pattern set produced a finding, read
     /// from the findings before the adoption payload and the directives
     /// remove any. A projection, as [`Run::classes`] is, so no finding and no
@@ -520,6 +526,16 @@ pub struct Serves {
     /// graph on every run, cached or not, because the rule's outcome carries
     /// no count (#1347).
     pub compared: Option<usize>,
+}
+
+/// The grain a rule of this engine reads at, and `None` for a name that is no
+/// rule of this engine. The register reads it to refuse `spares: [existing]`
+/// on a rule that does not read one document at a time (#2103).
+pub(crate) fn grain_of(rule: &str) -> Option<scope::Grain> {
+    registry()
+        .into_iter()
+        .find(|(name, ..)| *name == rule)
+        .map(|(_, scope, ..)| scope.grain())
 }
 
 /// The check registry: every rule, with the scope, the edition and the export
@@ -998,6 +1014,21 @@ pub fn run(
     ctx: &Context,
     cache: &mut Cache,
 ) -> Run {
+    // The rules whose prior findings this run records, because a control
+    // spares `existing` for them. Set before any instance runs, so the walk
+    // over the documents records them as it goes (#2103).
+    cache.begin_existing(existing::Pass::over(
+        RULES
+            .iter()
+            .copied()
+            .filter(|rule| {
+                declared.register.controls.iter().any(|control| {
+                    control.spares.contains(&register::Spare::Existing)
+                        && control.mechanism.strip_prefix("check:") == Some(*rule)
+                })
+            })
+            .collect(),
+    ));
     // Registration, in full: every entry of [`RULES`], each named once. The scope trait each
     // one implements decides what it is handed, so this function cannot widen
     // a view by calling the wrong instantiation.
@@ -1758,6 +1789,7 @@ pub fn run(
     });
 
     let classes = spare::classify(&findings, graph, ctx.change(), ctx.base());
+    let existing = existing::Stood::classify(&findings, &cache.take_existing(), ctx.change());
     let run = Run {
         instances,
         coverage,
@@ -1779,6 +1811,7 @@ pub fn run(
             .scope_coverage
             .and_then(headwater_graph::scope::Coverage::notice),
         classes,
+        existing,
         saturation,
         cache: cache.report(),
     };
@@ -1975,10 +2008,18 @@ impl Run {
     /// rebuild the recorded stamp, and the next blocking control that names
     /// the rule is read instead. The finding stays live at its own severity
     /// and is reported (#2100). See [`Run::spared_by`].
+    ///
+    /// A blocking control that declares `spares: [existing]` passes over a
+    /// finding that stood before the change, on the same terms (#2103). See
+    /// [`existing`].
     pub fn blocked_by(&self, finding: &Finding) -> Option<&str> {
         let white_space = self.white_space(finding);
+        let stood = self.existing.stood(finding);
         self.blocking_controls(finding.rule)
-            .find(|control| !(white_space && control.spares.contains(&register::Spare::WhiteSpace)))
+            .find(|control| {
+                !(white_space && control.spares.contains(&register::Spare::WhiteSpace))
+                    && !(stood && control.spares.contains(&register::Spare::Existing))
+            })
             .map(|control| control.id.as_str())
     }
 
@@ -2098,6 +2139,11 @@ impl Run {
         // The governed scope that was not counted, beside coverage for its
         // reason: it says what this run did not read (#2099).
         if let Some(notice) = &self.scope_notice {
+            let _ = writeln!(out, "{notice}");
+        }
+        // A run without a change that a control spares `existing` in blocks
+        // no finding of that rule, and says why (#2103).
+        if let Some(notice) = self.existing.notice() {
             let _ = writeln!(out, "{notice}");
         }
         // Distribution and federation (docs/spec/distribution-and-federation.md) puts the count of open pairs "beside coverage", and the assurance model (docs/spec/assurance-model.md)
