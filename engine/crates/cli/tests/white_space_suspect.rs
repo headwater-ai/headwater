@@ -454,6 +454,66 @@ fn a_re_indent_is_spared_only_where_a_pattern_names_the_file() {
     }
 }
 
+/// A glob edge over a Java file and a second file, both touched. The control
+/// spares each file by one of its spares, file by file: a Java re-indent
+/// beside a trailing-space edit to a shell script passes under `white_space`
+/// and the Java pattern together, and a Java re-indent beside a Python
+/// re-indent fails, because no pattern names the Python file (#2278).
+#[test]
+fn every_touched_file_of_a_glob_edge_must_be_spared() {
+    let java = "class A {\n    void b();\n}\n";
+    for (label, other, before, after, spare, code) in [
+        (
+            "with-shell",
+            "a.sh",
+            "echo a\n",
+            "echo a  \n",
+            "  controls.CT-REL-6.spares: [white_space, {leading_white_space: [\"tools/**/*.java\"]}]\n",
+            0,
+        ),
+        (
+            "with-python",
+            "a.py",
+            "if x:\n    y()\n",
+            "if x:\n  y()\n",
+            SPARE_JAVA,
+            1,
+        ),
+    ] {
+        let root = root(
+            &format!("ws-lead-glob-{label}"),
+            "tools/*",
+            &[("A.java", java), (other, before)],
+            spare,
+        );
+        let manifest = change(&root, "A.java", java, "class A {\n  void b();\n}\n");
+        std::fs::write(root.at.join("tools").join(other), after).expect("the tool writes");
+        let prior = root.at.join("prior").join(other);
+        std::fs::write(&prior, before).expect("the prior version writes");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+        std::fs::write(
+            &manifest,
+            format!("{text}prior\ttools/{other}\t{}\n", prior.to_string_lossy()),
+        )
+        .expect("the manifest writes");
+        let checked = root.run(&["check", "--strict", "--change", &manifest]);
+        assert_eq!(
+            checked.code,
+            Some(code),
+            "{label}\n{}{}",
+            checked.out,
+            checked.err
+        );
+        let block = touched(&checked.out);
+        assert!(
+            block.contains("relation.target.suspect touched 2 of ")
+                && block.contains("tools/A.java leading_white_space"),
+            "{label}\n{}",
+            checked.out
+        );
+    }
+}
+
 /// A re-indent of a Java file the pattern names, after an earlier content
 /// edit that nobody re-read: the change alone is `leading_white_space`, and
 /// the run still fails, because the prior bytes do not rebuild the stamp.

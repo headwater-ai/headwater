@@ -386,6 +386,28 @@ mod tests {
             class(&base, "A.java", Touched::Prior(Some(&token))),
             Class::Content
         );
+        // An edge onto a region reads the same three classes over the
+        // region's bytes: a re-indent inside it is leading white space, and a
+        // changed token inside it is content (HW-DR-0126, #2278).
+        std::fs::write(
+            base.join("r.java"),
+            "x();\n// headwater:region r\nclass A {\n  b();\n}\n// headwater:endregion r\n",
+        )
+        .expect("a file");
+        let inside = Digests::of(
+            b"x();\n// headwater:region r\nclass A {\n    b();\n}\n// headwater:endregion r\n",
+        );
+        assert_eq!(
+            region_class(&base, "r.java", Touched::Prior(Some(&inside)), "r"),
+            Class::LeadingWhiteSpace
+        );
+        let edited = Digests::of(
+            b"x();\n// headwater:region r\nclass A {\n    c();\n}\n// headwater:endregion r\n",
+        );
+        assert_eq!(
+            region_class(&base, "r.java", Touched::Prior(Some(&edited)), "r"),
+            Class::Content
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }
