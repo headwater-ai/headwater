@@ -44,3 +44,5 @@ A second reader normalizes a path. The MCP tools `explain`, `related` and `gover
 The test `the_anchor_resolver_and_the_path_tools_agree_on_every_spelling_both_accept` in `engine/crates/query/tests/reads.rs` holds this rule. It fails on a difference that this section does not name.
 
 This is a meta-schema decision of the same class as [the shelf order](0060-the-most-specific-shelf-wins-names-no-order.md).
+
+**Note, 2026-12-07.** [HW-DR-0141](../decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md) follows the symbolic links on a corpus root, a shelf path and a projection output. It leaves anchor resolution lexical, so this record stays open.

@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Heterogeneous shelves whose paths bind facets, and three of them bind the
+# shelf's own discriminator (#2320).
+#
+# Kind resolution reads the discriminator from the front matter before any
+# folder binding, so a document on such a shelf must state it. A stated value
+# that equals the folder draws `shelf.placement_is_primary`, whose remedy is to
+# remove the line, and removing it un-types the document. So the shape has no
+# coherent reading, and validation refuses it under determinism, whether or not
+# the shelf names the facet `overridable` (HW-DR-0139, Out of scope).
+#
+# `mixed` binds the discriminator alone. `loose` binds it in the first of two
+# bound segments and names it `overridable`, and `nested` binds it in the last
+# of two. `areas` binds a different facet and names that one `overridable`, so
+# it shows that the refusal reads the discriminator and not every binding.
+
+taxonomy: acme/fixture
+version: 1.0.0
+
+purposes:
+  rationale: {intent: explain why a choice was made and what it forecloses}
+  record: {intent: keep what was said where a later reader can find it}
+
+vocabularies:
+  lifecycle_state:
+    - {value: draft,      role: initial}
+    - {value: current,    role: live}
+    - {value: superseded, role: terminal-retained}
+
+facets:
+  status:
+    role: state
+    values: $vocabularies.lifecycle_state
+    required: true
+    volatility: mutable
+    guidance:
+      draft: it is being argued over, and nothing may rely on it
+      current: it states what holds now
+      superseded: a later decision replaced it
+  doc_type:
+    values: [decision, note]
+    volatility: stable
+    guidance:
+      decision: it records a choice and what the choice forecloses
+      note: it records what was said and decides nothing
+  area:
+    volatility: stable
+
+regimes:
+  lifecycle:
+    standard:
+      initial: draft
+      transitions: {draft: [current], current: [superseded]}
+      retain_terminal: true
+
+kinds:
+  governed_document:
+    abstract: true
+    facets: {require: [status]}
+  decision:
+    is_a: governed_document
+    purpose: rationale
+    lifecycle: standard
+  note:
+    is_a: governed_document
+    purpose: record
+    lifecycle: standard
+
+shelves:
+  mixed:
+    path: docs/mixed/{doc_type}/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [decision, note]
+  loose:
+    path: docs/loose/{doc_type}/{area}/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [decision, note]
+    overridable: [doc_type]
+  nested:
+    path: docs/nested/{area}/{doc_type}/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [decision, note]
+  areas:
+    path: docs/areas/{area}/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [decision, note]
+    overridable: [area]
+
+core:
+  requires:
+    - facet_role: state

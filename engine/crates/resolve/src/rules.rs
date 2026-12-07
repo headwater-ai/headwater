@@ -416,7 +416,9 @@ pub fn check(taxonomy: &Mapping) -> Vec<ResolveError> {
 ///
 /// Two readers and not one rule with a filter on its messages. A consumer is
 /// refused for the absence, because its overlay is the one place the namespace
-/// can be declared. A publisher is not, because a package leaves the namespace
+/// can be declared, either for one scheme or once for every scheme through the
+/// corpus key that [`crate::resolve`] has already copied into each scheme that
+/// states none ([`crate::namespace`], #2029). A publisher is not, because a package leaves the namespace
 /// to the corpus that adopts it, and so the publisher reads the scheme's
 /// pattern under [`DEFERRED_NAMESPACE`] instead. A filter over the consumer's
 /// findings would have hidden two clauses with the one it meant to drop: the
@@ -1152,9 +1154,14 @@ fn identifier_integrity(view: &View, absent: AbsentNamespace, out: &mut Vec<Reso
                 out.push(refusal(
                     RULE,
                     &format!("identifier_schemes.{scheme}"),
-                    "carries no namespace after resolution. A package leaves the namespace to \
-                     the corpus that adopts it, so an overlay of this corpus has to declare one"
-                        .to_string(),
+                    format!(
+                        "carries no namespace after resolution. A package leaves the namespace \
+                         to the corpus that adopts it, so an overlay of this corpus has to \
+                         declare one. Write `namespace: <PREFIX>` once at the top of the overlay \
+                         to cover every scheme that states none, or \
+                         `identifier_schemes.{scheme}.namespace: <PREFIX>` under `add` to cover \
+                         this scheme alone"
+                    ),
                 ));
                 continue;
             }
@@ -1699,6 +1706,27 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
                      could give it two values"
                 ),
             ));
+        }
+        // A shelf that binds its own discriminator (HW-DR-0139, Out of scope).
+        // Kind resolution reads the discriminator from the front matter before
+        // any folder binding, so the document must state it. A stated value
+        // equal to the folder then draws `shelf.placement_is_primary`, whose
+        // remedy is to remove the line, and removing it un-types the document.
+        // `overridable` changes none of that, so the refusal does not read it.
+        if let Some(discriminator) = text(body, "discriminator") {
+            if bound.iter().any(|(_, facet)| *facet == discriminator) {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "binds `{discriminator}`, the discriminator of this shelf, in `{path}`. \
+                         Kind resolution reads the discriminator from the front matter before \
+                         any folder binding, so the folder could never decide the kind, and a \
+                         stated value that equals the folder is a restatement whose remedy \
+                         un-types the document"
+                    ),
+                ));
+            }
         }
     }
     let shelves: Vec<(&str, Pattern)> = view

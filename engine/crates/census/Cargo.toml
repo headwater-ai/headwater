@@ -58,10 +58,12 @@ headwater-paint = { workspace = true }
 # reason `git status` mid-merge still answers.
 headwater-vcs = { workspace = true }
 
-[dev-dependencies]
-# The census of this repository needs this repository's taxonomy resolved. The
-# library takes an already-resolved taxonomy and knows nothing about where one
-# comes from, so the dependency is the fixture's rather than the crate's.
+# Where a path leads through its symbolic links. `walk::within` and the
+# readers of a declared path (HW-DR-0141) follow links by one function,
+# `headwater_resolve::containment::physical`, so the census and `taxonomy
+# resolve` cannot give two answers for one link. The library still takes an
+# already-resolved taxonomy and calls nothing that resolves one; the census
+# of this repository in the tests resolves its taxonomy through this crate.
 headwater-resolve = { workspace = true }
 
 [lints]

@@ -1,4 +1,4 @@
-headwater/taxonomy 0.17.0
+headwater/taxonomy 0.19.0
 
 declarations
   taxonomy (required) scalar:string
@@ -200,6 +200,7 @@ operations
   bundle scalar:string
   extends scalar:string
   requires seq of scalar:string
+  namespace scalar:string
   add map addressable:false of free (the shape at the addressed node decides this)
   override map addressable:false of free (the shape at the addressed node decides this)
   add_to map addressable:false of free (the shape at the addressed node decides this)

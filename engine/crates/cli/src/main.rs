@@ -1337,34 +1337,33 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The generator's reader of `projections`, over the resolved taxonomy and
-    // before any lock work, so the write path and `--check` both refuse a lock
-    // that `headwater generate` would refuse to read (#1758). The resolver's
-    // own rules read three of the generator's refusals and no more, so a
-    // declaration in any source could pass here and fail at the next verb.
-    let refused = projection_refusals(&repository.resolution);
-    if !refused.is_empty() {
-        eprintln!(
-            "headwater: {}",
-            err(
-                "the taxonomy declares a projection that `headwater generate` refuses, so no \
-                 lock is written"
-            )
-        );
-        for refusal in &refused {
-            eprintln!("  {}", err(refusal));
+    // Three readers of a later verb, over the resolved taxonomy and before any
+    // lock work, so the write path and `--check` both refuse a lock that verb
+    // would refuse to read. The generator's reader of `projections` (#1758):
+    // the resolver's own rules read three of its refusals and no more. The
+    // register as `headwater check` reads it from the lock, so a control every
+    // check would refuse never reaches a lock (#2103). The walk the lock reader
+    // runs over shelf paths and projection outputs, which refuses one that
+    // leads out through a symbolic link (HW-DR-0141).
+    let taxonomy = &repository.resolution.taxonomy;
+    for (heading, refused) in [
+        (
+            refusals::PROJECTION_REFUSED,
+            projection_refusals(&repository.resolution),
+        ),
+        (refusals::REGISTER_REFUSED, register_refusals(taxonomy)),
+        (
+            refusals::LINKED_REFUSED,
+            refusals::linked_refusals(root, taxonomy),
+        ),
+    ] {
+        if !refused.is_empty() {
+            eprintln!("headwater: {}", err(heading));
+            for refusal in &refused {
+                eprintln!("  {}", err(refusal));
+            }
+            return ExitCode::FAILURE;
         }
-        return ExitCode::FAILURE;
-    }
-    // The register as `headwater check` reads it from the lock, so a control
-    // every check would refuse never reaches a lock (#2103). See the function.
-    let refused = register_refusals(&repository.resolution.taxonomy);
-    if !refused.is_empty() {
-        eprintln!("headwater: {}", err(refusals::REGISTER_REFUSED));
-        for refusal in &refused {
-            eprintln!("  {}", err(refusal));
-        }
-        return ExitCode::FAILURE;
     }
     // The payload is the one authored part of the lock, so a resolve reads it
     // off the committed file and writes it back. A resolve that dropped it
@@ -7707,17 +7706,17 @@ corpus:
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# `add` states a value the package leaves unstated, and `override` replaces one
-# the package already states, so the operation follows the package rather than
-# the taste of the writer. `{package}` declares `decision_id` with no namespace
-# and gives `decision` that scheme, so the namespace below is an `add` on a leaf
-# the package leaves empty, and the kind below is an `override` because `add`
-# over a value the package already states is refused. Replace ACME with the
-# prefix this corpus uses.
+# A package leaves each scheme's namespace to the corpus, and the top-level
+# `namespace` line below answers it once: every scheme that states none takes
+# it, in `{package}` and in any bundle selected later. A scheme can still
+# state its own at `identifier_schemes.<scheme>.namespace`. `{package}`
+# gives `decision` the scheme `decision_id`, so the kind below is an
+# `override`, because `add` over a value the package already states is
+# refused. Replace ACME with the prefix this corpus uses.
 #
+#   namespace: ACME
 #   add:
-#     identifier_schemes.doc_id: {{pattern: \"{{namespace}}-DOC-{{slug}}\", namespace: ACME, allocation: minted-once}}
-#     identifier_schemes.decision_id.namespace: ACME
+#     identifier_schemes.doc_id: {{pattern: \"{{namespace}}-DOC-{{slug}}\", allocation: minted-once}}
 #   override:
 #     kinds.decision.identifier: {{scheme: doc_id}}
 #

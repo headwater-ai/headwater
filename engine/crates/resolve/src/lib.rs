@@ -77,6 +77,7 @@ pub mod error;
 pub mod flatten;
 pub mod merge;
 pub mod migration;
+pub mod namespace;
 pub mod operation;
 pub mod order;
 pub mod package;
@@ -439,6 +440,10 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         return Err(errors);
     }
 
+    // The corpus namespace, which only the adopter's overlay may declare
+    // (HW-DR-0025, #2029). It is read here and written after the merge.
+    let corpus_namespace = namespace::corpus(sources)?;
+
     // The application order: input order, which the consumer path makes name
     // order (`package::selected`, #1432), except that a bundle waits until
     // every bundle it names in `requires` has applied (HW-DR-0095), and the
@@ -501,6 +506,13 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
     // 3. Apply.
     let (applied, founded) = apply(&start, &operations, &names)?;
     let merged = merge::canonical(Some(&start), &applied);
+    // Every scheme that states no namespace of its own takes the corpus one.
+    // A scheme's own value always wins, and the fill is no operation, so it
+    // takes no part in confluence or in what an operation founded.
+    let merged = match &corpus_namespace {
+        Some(value) => namespace::fill(merged, value),
+        None => merged,
+    };
 
     // A `remove` that left a reference reading nothing is reported against the
     // removal, because that is the edit a reader has to reconsider. This is the

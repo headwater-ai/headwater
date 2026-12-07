@@ -774,14 +774,30 @@ printf '\n# write.sh and read.sh, on PreToolUse: they fail open, and the control
 # nothing. The control is what makes the silence mean something, and a control
 # that goes quiet is reported as a failure of the case rather than of the hook.
 if [ -x "$engine" ]; then
-    # A root the sabotage can act on. The corpus is shared with the real tree by
-    # symlink, because a copy of it would be a second corpus that drifts, and
-    # `engine/crates` is shared too because a `code_path` anchor binds on the
-    # file existing. What is not shared is `engine/target/release`, which is the
-    # one directory a sabotage has to own.
+    # A root the sabotage can act on. `engine/crates` is shared with the real
+    # tree by symlink, because a `code_path` anchor binds on the file existing.
+    # What is not shared is `engine/target/release`, which is the one directory
+    # a sabotage has to own. The engine refuses a corpus root, a shelf path or
+    # a projection output that leads out of its root through a link
+    # (HW-DR-0141). So `docs`, the corpus root that holds the shelves, is
+    # copied for this run, and so are the two outputs elsewhere,
+    # `.claude/rules` and `.headwater/nav.yml`. Every other member of `.claude`
+    # and `.headwater` is shared by symlink, because `.claude` holds the
+    # worktrees of a main checkout.
     open_root=$(mktemp -d "$cases/failopen-XXXXXX")
-    for shared in docs packages .headwater .githooks .claude; do
+    for shared in packages .githooks; do
         [ -e "$root/$shared" ] && ln -s "$root/$shared" "$open_root/$shared"
+    done
+    cp -R "$root/docs" "$open_root/docs"
+    for directory in .claude .headwater; do
+        mkdir -p "$open_root/$directory"
+        for member in "$root/$directory"/* "$root/$directory"/.[!.]*; do
+            [ -e "$member" ] || continue
+            case "${member##*/}" in
+                rules | nav.yml) cp -R "$member" "$open_root/$directory/" ;;
+                *) ln -s "$member" "$open_root/$directory/${member##*/}" ;;
+            esac
+        done
     done
     mkdir -p "$open_root/engine/target/release" "$open_root/bin"
     ln -s "$root/engine/crates" "$open_root/engine/crates"

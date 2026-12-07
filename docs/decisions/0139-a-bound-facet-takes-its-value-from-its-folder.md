@@ -3,7 +3,7 @@ id: HW-DR-0139
 status: current
 status_since: 2026-12-07
 summary: "A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning."
-last_verified: 2026-12-07
+last_verified: 2026-12-08
 title: "139 — A bound facet takes its value from its folder"
 provenance:
   warrant: asserted
@@ -18,6 +18,10 @@ relations:
   governs:
     - engine/crates/check/src/bound_facet.rs
     - engine/crates/check/src/placement.rs
+    - engine/crates/census/src/census.rs
+    - engine/crates/census/src/resolve.rs
+    - engine/crates/census/src/shelves.rs
+    - engine/crates/generate/src/identity.rs
 ---
 
 # 139 — A bound facet takes its value from its folder
@@ -60,4 +64,4 @@ The ruling does not supersede or override a record, because no record held the r
 
 **What reopens the restatement half.** Reopen the severity when an adopter shows that the warnings cost more than the second truth they prevent. Silence is the alternative. It is cheaper for an adopter who stated every value. But a stated value that agrees with the folder today can go stale after a move, and then nothing reports it. The patch half opens when a writer for key deletion in front matter lands under HW-OBL-0103.
 
-**Out of scope.** A shelf that binds its own discriminator still resolves the kind from the front matter. The folder binding comes after the kind and decides no kind.
+**Out of scope.** A shelf that binds its own discriminator still resolves the kind from the front matter. The folder binding comes after the kind and decides no kind. So `taxonomy validate` refuses such a shelf under `determinism`. A document on it must state the discriminator, and the remedy of `shelf.placement_is_primary` for that restatement would remove the line and un-type the document.
