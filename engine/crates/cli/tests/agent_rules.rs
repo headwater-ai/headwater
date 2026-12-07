@@ -1725,3 +1725,273 @@ fn a_leftover_rule_inside_a_subfolder_roots_corpus_is_a_marker_no_declaration_cl
     );
     assert!(checked.out.contains(RULE), "{checked:?}");
 }
+
+/// The Codex form (HW-DR-0140): one `AGENTS.md` in each directory that a
+/// source of the `standards` shelf governs.
+const AGENTS_PROJECTION: &str = "    - kind: agent_rules\n      for: [standards]\n      output: \"{dir}/AGENTS.md\"\n      budget: {per_file: 4096, aggregate: 16384}\n";
+
+/// The per-directory file under the API code of the Beacon corpus.
+const API_AGENTS: &str = "src/api/AGENTS.md";
+
+/// A file at [`API_AGENTS`] that a person wrote: no marker.
+const HAND_AGENTS: &str = "# API\n\nWritten by a person. Run the API tests before you commit.\n";
+
+/// What the report says of a per-directory path that a hand-written file
+/// holds (HW-DR-0140).
+const YIELDED: &str = "never writes over one (HW-DR-0140)";
+
+/// Adds `pattern` to the `governs` list of the API design standard, after the
+/// `src/api/**` that [`govern`] wrote, with a file it matches so that it binds.
+fn govern_also(consumer: &Path, pattern: &str, matched: &str) {
+    let path = consumer.join("docs/standards/api-design.md");
+    let text = read(&path);
+    assert!(text.contains("    - src/api/**\n"), "{text}");
+    let text = text.replacen(
+        "    - src/api/**\n",
+        &format!("    - src/api/**\n    - {pattern}\n"),
+        1,
+    );
+    std::fs::write(&path, text).expect("the document is rewritten");
+    write(&consumer.join(matched), "fn main() {}\n");
+}
+
+/// The report lines that name `path`, with the verdict line under each.
+fn verdict_of(out: &str, path: &str) -> Vec<String> {
+    let lines: Vec<&str> = out.lines().collect();
+    lines
+        .windows(2)
+        .filter(|window| window[0].trim() == format!("agent_rules {path}"))
+        .map(|window| window[1].trim().to_string())
+        .collect()
+}
+
+/// The decisive case of #2197 (HW-DR-0140, the owner's "Skip and report"): a
+/// hand-written `src/api/AGENTS.md` keeps every byte, the report names its
+/// path as yielded and not as occupied, the second governed directory gets
+/// its marked file, and neither `generate` nor `generate --check` fails.
+#[test]
+fn a_hand_written_agents_file_survives_generate_byte_for_byte_and_is_reported_as_yielded() {
+    let root = Root::scratch("agents-yield");
+    let consumer = beacon_declaring(&root, AGENTS_PROJECTION);
+    govern_also(&consumer, "lib/**", "lib/y.rs");
+    write(&consumer.join(API_AGENTS), HAND_AGENTS);
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert_eq!(
+        read(&consumer.join(API_AGENTS)),
+        HAND_AGENTS,
+        "the hand-written file keeps its bytes\n{generated:?}"
+    );
+    let lib = read(&consumer.join("lib/AGENTS.md"));
+    assert!(lib.contains("headwater:generated"), "{lib}");
+    assert!(
+        lib.contains("(`docs/standards/api-design.md`) governs `lib/**`."),
+        "the entry names the source and the patterns it maps here\n{lib}"
+    );
+    assert!(
+        lib.contains("](../docs/standards/api-design.md)"),
+        "the link is counted from the directory of the file\n{lib}"
+    );
+    let verdict = verdict_of(&generated.out, API_AGENTS);
+    assert_eq!(verdict.len(), 1, "{generated:?}");
+    assert!(verdict[0].contains(YIELDED), "{verdict:?}");
+    assert!(!verdict[0].contains("will not overwrite it"), "{verdict:?}");
+
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+    assert!(
+        verdict_of(&checked.out, API_AGENTS)
+            .first()
+            .is_some_and(|line| line.contains(YIELDED)),
+        "{checked:?}"
+    );
+    assert_eq!(read(&consumer.join(API_AGENTS)), HAND_AGENTS);
+}
+
+/// Two sources that govern one directory share its one file, in reading
+/// precedence, and a `per_file` that holds the first entry alone drops the
+/// second with a reason that names the figure (HW-DR-0140).
+#[test]
+fn two_sources_share_one_directory_file_and_per_file_drops_the_later_entry() {
+    let root = Root::scratch("agents-share");
+    let consumer = beacon_declaring(&root, AGENTS_PROJECTION);
+    govern(&consumer.join("docs/standards/logging-baseline.md"));
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let both = read(&consumer.join(API_AGENTS));
+    let api = both
+        .find("(`docs/standards/api-design.md`)")
+        .unwrap_or_else(|| panic!("{both}"));
+    let logging = both
+        .find("(`docs/standards/logging-baseline.md`)")
+        .unwrap_or_else(|| panic!("{both}"));
+    assert!(api < logging, "precedence order, then path order\n{both}");
+    assert_eq!(both.matches("headwater:generated").count(), 1, "{both}");
+
+    // One byte short of both entries holds the first and not the second.
+    let figure = both.len() - 1;
+    write(
+        &consumer.join(".headwater/overlay.yml"),
+        &read(&consumer.join(".headwater/overlay.yml"))
+            .replace("per_file: 4096", &format!("per_file: {figure}")),
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let cut = run(&consumer, &["generate"]);
+    assert_eq!(cut.code, Some(0), "{cut:?}");
+    let first = read(&consumer.join(API_AGENTS));
+    assert!(first.contains("(`docs/standards/api-design.md`)"), "{first}");
+    assert!(
+        !first.contains("logging-baseline"),
+        "the later entry is dropped\n{first}"
+    );
+    assert!(
+        cut.out
+            .contains(&format!("`budget.per_file`, which is {figure}")),
+        "the drop names the figure\n{cut:?}"
+    );
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+}
+
+/// A pattern whose directory is the root is withheld with the reason, and no
+/// root `AGENTS.md` is written, because Codex reads one in every session
+/// (HW-DR-0140). The patterns below the root still write.
+#[test]
+fn a_pattern_at_the_root_is_withheld_with_a_reason() {
+    let root = Root::scratch("agents-top");
+    let consumer = beacon_declaring(&root, AGENTS_PROJECTION);
+    govern_also(&consumer, "Cargo.toml", "Cargo.toml");
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(
+        !consumer.join("AGENTS.md").exists(),
+        "no file at the root\n{generated:?}"
+    );
+    assert!(
+        generated.out.contains("governs `Cargo.toml`, whose directory is the root"),
+        "{generated:?}"
+    );
+    assert!(consumer.join(API_AGENTS).exists(), "{generated:?}");
+}
+
+/// `generate --check` holds a per-directory file: clean after `generate`, and
+/// stale after an edit of the summary its entry carries.
+#[test]
+fn generate_check_holds_a_per_directory_file() {
+    let root = Root::scratch("agents-check");
+    let consumer = beacon_declaring(&root, AGENTS_PROJECTION);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+
+    let standard = consumer.join("docs/standards/api-design.md");
+    std::fs::write(
+        &standard,
+        read(&standard).replacen(
+            "summary: The rules every Beacon component",
+            "summary: The edited rules every Beacon component",
+            1,
+        ),
+    )
+    .expect("the summary is edited");
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert!(
+        verdict_of(&stale.out, API_AGENTS)
+            .first()
+            .is_some_and(|line| line.contains("not what this corpus")),
+        "{stale:?}"
+    );
+}
+
+/// A marked `AGENTS.md` that no declaration writes any more is named by
+/// `generate --check` as an orphan, as a leftover rule file is (#2091,
+/// HW-DR-0140). A hand-written one beside it is not named.
+#[test]
+fn a_per_directory_file_whose_declaration_is_removed_is_named_as_an_orphan() {
+    let root = Root::scratch("agents-orphan");
+    let consumer = beacon_declaring(&root, AGENTS_PROJECTION);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(read(&consumer.join(API_AGENTS)).contains("headwater:generated"));
+    write(&consumer.join("lib/AGENTS.md"), HAND_AGENTS);
+
+    write(
+        &consumer.join(".headwater/overlay.yml"),
+        "add:\n  identifier_schemes.standard_id.namespace: SCR\n  identifier_schemes.functional_spec_id.namespace: SCR\n  identifier_schemes.technical_spec_id.namespace: SCR\n  identifier_schemes.decision_id.namespace: SCR\n",
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    let lines: Vec<&str> = checked.out.lines().collect();
+    assert!(
+        lines.windows(3).any(
+            |window| window[0] == "marked, and written by no declaration"
+                && window[1].trim() == API_AGENTS
+                && window[2].contains("no declaration writes this path")
+        ),
+        "`--check` names the leftover AGENTS.md as an orphan\n{checked:?}"
+    );
+    assert!(!checked.out.contains("lib/AGENTS.md"), "{checked:?}");
+}
+
+/// A symlink at the path is yielded and never followed: neither a link to a
+/// marked file nor a dangling link is written through, and the target keeps
+/// its bytes (HW-DR-0140).
+#[cfg(unix)]
+#[test]
+fn a_symlinked_agents_file_is_yielded_and_not_followed() {
+    let root = Root::scratch("agents-link");
+    let consumer = beacon_declaring(&root, AGENTS_PROJECTION);
+    govern_also(&consumer, "lib/**", "lib/y.rs");
+    let target = consumer.join("elsewhere/marked.md");
+    let marked = "---\n\"headwater:generated\": \"x\"\n---\n\nleft by hand\n";
+    write(&target, marked);
+    std::os::unix::fs::symlink(&target, consumer.join(API_AGENTS)).expect("linked");
+    std::os::unix::fs::symlink(consumer.join("nowhere.md"), consumer.join("lib/AGENTS.md"))
+        .expect("linked");
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert_eq!(read(&target), marked, "the target keeps its bytes");
+    for path in [API_AGENTS, "lib/AGENTS.md"] {
+        let link = std::fs::symlink_metadata(consumer.join(path)).expect("the link is there");
+        assert!(link.file_type().is_symlink(), "{path} is still a link");
+        assert!(
+            verdict_of(&generated.out, path)
+                .first()
+                .is_some_and(|line| line.contains(YIELDED)),
+            "{path}\n{generated:?}"
+        );
+    }
+    assert!(!consumer.join("nowhere.md").exists(), "{generated:?}");
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+}
+
+/// `{dir}` is admitted only as the whole template `{dir}/AGENTS.md`, so
+/// `{dir}/CLAUDE.md` is refused with a reason that cites HW-DR-0140, and
+/// writes nothing.
+#[test]
+fn a_dir_output_with_another_file_name_is_refused() {
+    let root = Root::scratch("agents-claude");
+    let consumer = beacon_declaring(
+        &root,
+        "    - kind: agent_rules\n      for: [standards]\n      output: \"{dir}/CLAUDE.md\"\n      budget: {per_file: 4096, aggregate: 16384}\n",
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert!(
+        !consumer.join("src/api/CLAUDE.md").exists(),
+        "{generated:?}"
+    );
+    assert!(
+        generated.out.contains("HW-DR-0140 admits it only as the whole"),
+        "{generated:?}"
+    );
+}
