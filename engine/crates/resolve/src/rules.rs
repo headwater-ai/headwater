@@ -1700,6 +1700,27 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
                 ),
             ));
         }
+        // A shelf that binds its own discriminator (HW-DR-0139, Out of scope).
+        // Kind resolution reads the discriminator from the front matter before
+        // any folder binding, so the document must state it. A stated value
+        // equal to the folder then draws `shelf.placement_is_primary`, whose
+        // remedy is to remove the line, and removing it un-types the document.
+        // `overridable` changes none of that, so the refusal does not read it.
+        if let Some(discriminator) = text(body, "discriminator") {
+            if bound.iter().any(|(_, facet)| *facet == discriminator) {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "binds `{discriminator}`, the discriminator of this shelf, in `{path}`. \
+                         Kind resolution reads the discriminator from the front matter before \
+                         any folder binding, so the folder could never decide the kind, and a \
+                         stated value that equals the folder is a restatement whose remedy \
+                         un-types the document"
+                    ),
+                ));
+            }
+        }
     }
     let shelves: Vec<(&str, Pattern)> = view
         .members("shelves")

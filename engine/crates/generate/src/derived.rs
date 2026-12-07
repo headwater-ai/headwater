@@ -169,8 +169,10 @@ pub(crate) struct Members {
     /// `(facet, cause)`. The cause is a clause that names where the repair is.
     ///
     /// A required facet that is in neither list is one this module does not
-    /// read at all: no role it derives and no layout names it. That cause is
-    /// the taxonomy's, and [`crate::identity`] keeps that wording for it.
+    /// read at all: no role it derives and no layout names it. A facet the
+    /// shelf path binds never reaches it, because [`crate::identity`] counts it
+    /// written by omission (#2320). Any other such cause is the taxonomy's, and
+    /// [`crate::identity`] keeps that wording for it.
     /// A facet here is different. Its role or its layout is one this module
     /// reads, so the repair is where the value should have come from (#820).
     pub unsupplied: Vec<(String, String)>,
