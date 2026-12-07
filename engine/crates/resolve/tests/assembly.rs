@@ -376,8 +376,8 @@ fn an_assembly_overlay_add_over_a_declared_key_is_refused_and_override_is_the_re
         ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml",
         "override:\n  purposes.behavior.intent: a second statement\n",
     );
-    let resolved = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
-        .unwrap_or_else(|errors| {
+    let resolved =
+        assembly::resolve(&scratch.0, &directory, &manifest, &recipe).unwrap_or_else(|errors| {
             panic!(
                 "the override resolves: {}",
                 headwater_resolve::render_errors(&errors)
@@ -406,8 +406,8 @@ fn an_assembly_relation_between_kinds_of_one_bundle_resolves() {
     let recipe =
         assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
 
-    let resolved = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
-        .unwrap_or_else(|errors| {
+    let resolved =
+        assembly::resolve(&scratch.0, &directory, &manifest, &recipe).unwrap_or_else(|errors| {
             panic!(
                 "the one-bundle relation resolves: {}",
                 headwater_resolve::render_errors(&errors)
