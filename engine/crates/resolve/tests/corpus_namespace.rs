@@ -327,7 +327,10 @@ fn a_specifier_and_a_namespace_no_segment_can_hold_are_refused() {
     .expect_err("a specifier on the lower form is refused");
     let refused = located(&refused);
     assert_eq!(refused.len(), 1, "{refused:?}");
-    assert!(refused[0].contains("shelves.decisions.layout"), "{refused:?}");
+    assert!(
+        refused[0].contains("shelves.decisions.layout"),
+        "{refused:?}"
+    );
 
     for value in ["AC/ME", "AC ME", "..", "AC*"] {
         let refused = resolve(&[

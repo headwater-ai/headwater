@@ -824,7 +824,11 @@ fn the_shelf_members_of(lock: &str, shelf: &str) -> Vec<(String, String)> {
             if let Some((key, value)) = line.trim().split_once(':') {
                 members.push((
                     key.to_string(),
-                    value.trim().trim_matches('"').trim_matches('\'').to_string(),
+                    value
+                        .trim()
+                        .trim_matches('"')
+                        .trim_matches('\'')
+                        .to_string(),
                 ));
             }
         }
