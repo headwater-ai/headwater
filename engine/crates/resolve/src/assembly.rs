@@ -136,7 +136,7 @@ pub fn pinned(
     let digest = recipe.from.digest.as_deref().ok_or_else(|| {
         refusal(
             &source_name,
-            "a recipe outside the package it selects from declares `from.digest`",
+            "this recipe pins no release by `from.digest`, so no upstream directory can be held to it",
         )
     })?;
     if let Err(error) = crate::release::verify(directory, digest) {

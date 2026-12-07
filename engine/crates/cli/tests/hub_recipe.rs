@@ -237,12 +237,55 @@ fn a_hub_recipe_that_pins_another_release_is_refused_with_both_digests() {
     assert!(stderr.contains(&actual), "{stderr}");
     assert!(!out.exists(), "a refused publish wrote at --out");
 
-    // `--from` names upstream explicitly, and the digest is verified there too.
-    let from = vendored(&hub);
-    let (code, _stdout, stderr) = publish(&hub, &out, &["--from", from.to_str().expect("UTF-8")]);
+    // The right digest and the wrong version: the digest holds, and the recipe
+    // is then held to the manifest of the release it pinned.
+    write(
+        &hub.join("hub/acme/assembly.yml"),
+        &recipe("1.0.0", "9.9.9", &actual),
+    );
+    let (code, _stdout, stderr) = publish(&hub, &out, &[]);
     assert_eq!(code, Some(1), "{stderr}");
-    assert!(stderr.contains(&wrong), "{stderr}");
+    assert!(
+        stderr.contains("headwater/standard@9.9.9") && stderr.contains("pins by digest"),
+        "{stderr}"
+    );
     assert!(!out.exists(), "a refused publish wrote at --out");
+}
+
+#[test]
+fn a_hub_recipe_given_upstream_by_from_verifies_it_there_before_it_reads_the_manifest() {
+    let root = Root::new("from");
+    let hub = hub(&root, &upstream());
+
+    // A second copy of upstream, not under `.headwater/packages/`, whose manifest
+    // no YAML reader can parse. The vendored copy is unedited, so a publish that
+    // ignored `--from` would publish, and one that read the manifest before the
+    // digest would name a parse error rather than the file that moved.
+    // It sits inside the hub, because a package's `contents.bundles` resolves
+    // inside the repository that publishes it.
+    let elsewhere = hub.join("upstream-copy");
+    copy(&upstream(), &elsewhere);
+    let manifest = elsewhere.join("package.yml");
+    let mut bytes = std::fs::read(&manifest).expect("the manifest reads");
+    bytes.extend_from_slice(b"\n: [unclosed\n");
+    std::fs::write(&manifest, bytes).expect("the manifest is edited");
+
+    let out = root.path().join("out");
+    let (code, stdout, stderr) =
+        publish(&hub, &out, &["--from", elsewhere.to_str().expect("UTF-8")]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("package.yml was published as"),
+        "the refusal names the moved manifest, which it never parsed: {stderr}"
+    );
+    assert!(!out.exists(), "a refused publish wrote at --out");
+
+    // The same `--from` over an unedited copy publishes.
+    copy(&upstream(), &elsewhere);
+    let (code, stdout, stderr) =
+        publish(&hub, &out, &["--from", elsewhere.to_str().expect("UTF-8")]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("published acme/taxonomy 1.0.0"), "{stdout}");
 }
 
 #[test]
@@ -261,7 +304,10 @@ fn a_hub_recipe_without_a_digest_is_refused() {
     let out = root.path().join("out");
     let (code, _stdout, stderr) = publish(&hub, &out, &[]);
     assert_eq!(code, Some(1), "{stderr}");
-    assert!(stderr.contains("declares `from.digest`"), "{stderr}");
+    assert!(
+        stderr.contains("the digest is what ties the recipe to those bytes"),
+        "{stderr}"
+    );
     assert!(!out.exists(), "a refused publish wrote at --out");
 }
 
