@@ -45,8 +45,9 @@
 # 5. `engine/target` is never carried between self-hosted jobs (HW-PD-0019).
 #
 # 6. The `route` job can only move a `push` or `merge_group` run to a
-#    hosted runner. Keep the `!cancelled()` prefix on the `if:` of `engine`
-#    and `headwater`, and give `route` no `if:` of its own (HW-PD-0018).
+#    hosted runner, and a `push` run keeps one slot free for merge groups.
+#    Keep the `!cancelled()` prefix on the `if:` of `engine` and
+#    `headwater`, and give `route` no `if:` of its own (HW-PD-0018).
 #
 # 7. `CI_RUNNER` is an opt-in that only a `push` or a `merge_group` reads,
 #    and unset means `ubuntu-latest` (HW-PD-0016). Concurrency is per ref,
@@ -105,9 +106,24 @@ jobs:
     # ask for the `headwater` label instead of the runners that serve it.
     permissions:
       actions: read
+      contents: read
     outputs:
       overflow: ${{ steps.measure.outputs.overflow }}
     steps:
+      # The router is `tools/ci/route.sh`, so that `tools/ci/route-fixtures.sh`
+      # can hold it, and this checkout fetches that one file. If it fails,
+      # the step below finds no script, its `continue-on-error` absorbs that,
+      # and the output is empty, which routes by `vars.CI_RUNNER` alone: the
+      # error path this job always had. A fork's `pull_request` run runs the
+      # fork's copy of the script, and that is safe, because the guard is the
+      # `runs-on` expression of `engine` and `headwater`, which sends every
+      # `pull_request` run to `ubuntu-latest` whatever this job writes.
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          sparse-checkout: tools/ci/route.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Measure the self-hosted pool
         id: measure
         # Belt and braces for header rule 6: the script below already exits
@@ -132,45 +148,12 @@ jobs:
         # at once finishes sooner on a hosted runner. Two routers that read
         # the pool at the same moment can both choose it, and that costs one
         # wait, which is what every run paid before this job existed.
-        run: |
-          fallback() {
-            echo "route: $1; falling back to vars.CI_RUNNER"
-            echo "overflow=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          }
-          if [ "$EVENT" != push ] && [ "$EVENT" != merge_group ]; then
-            echo "route: a $EVENT run never reaches self-hosted -> hosted"
-            echo "overflow=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          case $SLOTS in ''|*[!0-9]*) fallback "CI_SELF_HOSTED_SLOTS is '$SLOTS', not a count" ;; esac
-          runs=
-          for status in queued in_progress waiting pending requested; do
-            page=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=$status&per_page=100" --jq '.workflow_runs[].id') \
-              || fallback "listing $status runs failed"
-            runs="$runs $page"
-          done
-          queued=0
-          busy=0
-          for id in $(printf '%s\n' $runs | sort -u); do
-            [ "$id" = "$GITHUB_RUN_ID" ] && continue
-            counts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest&per_page=100" \
-              --jq '[.jobs[] | select(.labels | index("headwater"))] | "\(map(select(.status == "queued" or .status == "waiting" or .status == "pending")) | length) \(map(select(.status == "in_progress")) | length)"') \
-              || fallback "listing the jobs of run $id failed"
-            case $counts in
-              *[!0-9\ ]*|'') fallback "the jobs of run $id read '$counts'" ;;
-            esac
-            set -- $counts
-            queued=$((queued + $1))
-            busy=$((busy + $2))
-          done
-          if [ "$queued" -eq 0 ] && [ $((busy + 2)) -le "$SLOTS" ]; then
-            route=self-hosted overflow=false
-          else
-            route=hosted overflow=true
-          fi
-          echo "route: $busy in progress, $queued queued, $SLOTS slots -> $route"
-          echo "overflow=$overflow" >> "$GITHUB_OUTPUT"
+        # A `push` run keeps one slot free for merge groups, so it routes
+        # self-hosted only when its two jobs plus that one slot fit. A
+        # `merge_group` run keeps none. The kept slot is half of a merge
+        # group's two jobs, so a merge group still overflows while one push
+        # run holds two slots (HW-PD-0018, owner 2026-12-07).
+        run: sh tools/ci/route.sh
 
   engine:
     # A context the `Protect main` ruleset requires, so it stays a literal
@@ -769,6 +752,22 @@ jobs:
         # makes every verdict it reports worthless. It writes only under a
         # temporary directory.
         run: sh tools/ci/beside-fixtures.sh
+      - name: The router sends a push to hosted on a pool that a merge group may still enter
+        # `tools/ci/route.sh` is the `route` job's script, and that job must
+        # never fail, so a broken rule shows only as runs on the wrong
+        # runner. This suite runs it against a stub `gh` on planted pools: a
+        # `push` and a `merge_group` on the same counts, a full pool, a
+        # queued job, an unlabeled job, the router's own run, and each error
+        # that falls back. A runner without `jq` skips with a warning. It
+        # writes only under a temporary directory.
+        run: |
+          status=0
+          sh tools/ci/route-fixtures.sh || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::warning title=Router fixtures skipped::No jq on this runner, so none of these cases ran."
+            exit 0
+          fi
+          exit "$status"
       - name: Four suites start here and run at the same time
         # These four suites took 387 seconds of this job, one after another
         # (medians of 143, 32, 82 and 130 seconds over 55 self-hosted runs,
