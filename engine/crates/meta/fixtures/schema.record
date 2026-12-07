@@ -1,4 +1,4 @@
-headwater/taxonomy 0.14.0
+headwater/taxonomy 0.15.0
 
 declarations
   taxonomy (required) scalar:string
@@ -70,6 +70,7 @@ declarations
       kind scalar:string
       discriminator scalar:string
       kinds seq of scalar:string
+      default_kind scalar:string
       group_by scalar:string
       layout scalar:string
       title scalar:string

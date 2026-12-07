@@ -48,8 +48,10 @@
 //!
 //! It reads that the warrant is `accepted`, and never who wrote the acceptor.
 //! [HW-OBL-0108](../../../../docs/obligations/0108-an-agent-writes-the-acceptance-stamp-of-every-document-in-this-corpus.md)
-//! records that an agent writes every acceptance stamp in this corpus, and a
-//! rule that reads a name cannot tell who wrote it.
+//! records that the drafting agent typed the stamp on the agent-drafted
+//! documents it counted, and HW-DR-0034 permits that where a named human
+//! reviews the pull request before the merge. A rule that reads a name cannot
+//! tell who wrote it.
 
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;

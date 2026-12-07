@@ -535,3 +535,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 123 — A long-lived server answers from a walk it names, says when the tree has left it, and walks again on refresh
 
 [HW-DR-0123](../decisions/0123-a-long-lived-server-answers-from-a-walk-it-names-says-when-the-tree-has-left-it-and-walks-again-on-refresh.md) — Every answer of a long-lived headwater mcp names its walk. A stale walk that the server can see says so and names refresh. A write or a refresh ends the walk, and not the server. (asserted, and no human has accepted it)
+
+## 131 — A heterogeneous shelf may declare a default kind
+
+[HW-DR-0131](../decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md) — A heterogeneous shelf may name a `default_kind`, the kind of a document that states no discriminator. So only the exception pages state a kind, and a stated value still chooses among the shelf's `kinds`. (asserted, and no human has accepted it)

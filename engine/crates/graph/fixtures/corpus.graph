@@ -670,6 +670,10 @@ anchors
     cited by HW-DR-0049
   code_path `engine/crates/census/src/derived.rs` via source-tree
     cited by HW-IFACE-headwater-derived
+  code_path `engine/crates/census/src/resolve.rs` via source-tree
+    cited by HW-DR-0131
+  code_path `engine/crates/census/src/shelves.rs` via source-tree
+    cited by HW-DR-0131
   code_path `engine/crates/census/src/walk.rs` via source-tree
     cited by HW-IFACE-headwater-explain
   code_path `engine/crates/census/src/walk.rs` via source-tree
@@ -988,6 +992,8 @@ anchors
     cited by HW-DR-0025
   code_path `engine/crates/meta/meta-schema.yml` via source-tree
     cited by HW-DR-0040
+  code_path `engine/crates/meta/meta-schema.yml` via source-tree
+    cited by HW-DR-0131
   code_path `engine/crates/meta/src/**` via source-tree
     cited by HW-SPEC-taxonomy-resolution
   code_path `engine/crates/meta/src/identifier.rs` via source-tree
