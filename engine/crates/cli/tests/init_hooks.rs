@@ -645,6 +645,10 @@ fn the_shipped_review_hook_blocks_on_a_warning_a_blocking_control_discharges_in_
         "the review hook names the path, the rule and the control:\n{stderr}"
     );
     assert!(
+        stderr.contains("▲ warn"),
+        "the review hook prints the warning itself, with its message, after the record:\n{stderr}"
+    );
+    assert!(
         stderr.contains("a finding a blocking control discharges"),
         "the message names the class of finding it prints:\n{stderr}"
     );
