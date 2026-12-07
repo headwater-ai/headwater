@@ -253,6 +253,7 @@ nav:
               - "136 — A body edit under a reading stamp is a warning, and it removes no stamp": "decisions/0136-a-body-edit-under-a-reading-stamp-is-a-warning-and-it-removes-no-stamp.md"
               - "137 — A register entry is one document, headwater split turns a table into documents, and an addressable row or block is not built": "decisions/0137-a-register-entry-is-one-document-headwater-split-turns-a-table-into-documents-and-an-addressable-row-or-block-is-not-built.md"
               - "139 — A bound facet takes its value from its folder": "decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md"
+              - "140 — A Codex AGENTS.md is the agent rules pointer in each governed directory and yields to a hand-written one": "decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"

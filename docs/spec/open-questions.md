@@ -516,6 +516,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0124](../decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md) — An agent_rules output under .claude/rules/ writes a Claude Code rule. Its paths list holds the governs patterns, single-quoted and translated to Claude Code's glob. Every other output keeps applyTo (asserted, and no human has accepted it)
 
+## 140 — A Codex AGENTS.md is the agent rules pointer in each governed directory and yields to a hand-written one
+
+[HW-DR-0140](../decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md) — An agent_rules output of {dir}/AGENTS.md writes one Codex file in each directory that a source governs, with one pointer entry per source. It yields to a file a person wrote there and reports the path, and it withholds the root (asserted, and no human has accepted it)
+
 ## 115 — An agent rules file is a budgeted pointer at the Copilot instructions path
 
 [HW-DR-0115](../decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md) — An agent_rules file is one Copilot .instructions.md file for each source document with a governs edge. Its applyTo is the governs patterns, its marker is in its front matter, and its body points at the source. The projection declares a byte budget for one file and for all of them (asserted, and no human has accepted it)

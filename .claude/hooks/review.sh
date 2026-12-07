@@ -12,6 +12,11 @@
 # that the session did not write is not this session's to fix, and the hook
 # leaves it to the commit and the pull request.
 #
+# An engine outside the range the corpus asks for fails a strict run with no
+# finding, and writes one line about it on standard error (#1600). The hook
+# blocks the turn on that line, ahead of any finding, through the same
+# channel as a finding, rather than ending the turn with no word (#2318).
+#
 # What a refusal means: the harness does not let the turn end, and the agent
 # reads the findings. Claude Code and Codex block on exit 2 with the report on
 # standard error. The Copilot CLI ends the turn on exit 2, and blocks on a
@@ -47,7 +52,20 @@ touched=$(hw_touched_file "$session") || exit 0
 [ -s "$touched" ] || exit 0
 
 engine=$(hw_engine) || exit 0
-report=$("$engine" check --strict --no-color --root "$hw_root" 2>/dev/null) && exit 0
+# Standard error goes to a file of its own and never into the report, because
+# a line of it between two lines of the report could end a section early.
+errors=$(mktemp 2>/dev/null) || errors=
+report=$("$engine" check --strict --no-color --root "$hw_root" 2>"${errors:-/dev/null}") && {
+    [ -n "$errors" ] && rm -f "$errors"
+    exit 0
+}
+# The line the engine writes when it is outside the range the corpus asks
+# for. The hook matches the engine's words and parses no range itself.
+engine_line=
+if [ -n "$errors" ]; then
+    engine_line=$(grep -F 'this corpus asks for engine' "$errors" 2>/dev/null | head -n 1)
+    rm -f "$errors"
+fi
 
 # The blocks of the report under a head line `  <path> ✗ error` or
 # `  <path>:<line>:<column> ✗ error`, for each path the session wrote. A block
@@ -99,11 +117,21 @@ findings=$(printf '%s\n' "$report" | awk -v list="$touched" '
         if (n > 0) printf "blocks a strict run\n"
         for (i = 1; i <= n; i++) printf "%s%s", record[i], detail[at[i]]
     }')
-[ -n "$findings" ] || exit 0
+[ -n "$findings" ] || [ -n "$engine_line" ] || exit 0
 
-message="Headwater: \`headwater check --strict\` reports an error, or a finding a blocking control discharges, on a file this session wrote. Fix it before the turn ends.
+message=
+if [ -n "$engine_line" ]; then
+    message="$engine_line
+Headwater: \`headwater check --strict\` fails because this engine is outside the range that \`.headwater/taxonomy.yml\` asks for. Run an engine in that range, or move the \`engine\` line on purpose."
+fi
+if [ -n "$findings" ]; then
+    [ -n "$message" ] && message="$message
+
+"
+    message="${message}Headwater: \`headwater check --strict\` reports an error, or a finding a blocking control discharges, on a file this session wrote. Fix it before the turn ends.
 
 $findings"
+fi
 
 if [ -n "${COPILOT_CLI:-}" ]; then
     quoted=$(hw_quote "$message") || exit 0
@@ -113,4 +141,4 @@ fi
 
 printf '%s\n' "$message" >&2
 exit 2
-# installed by headwater init --harness, digest sha256:d2c0457f899b4a6206603c57848c496d19eaf29ae37cdc3bd8046195b63bef47
+# installed by headwater init --harness, digest sha256:f6f3c1b5a96aa4075f06e89ef3731102130f8350c965b18792735491be7c23af

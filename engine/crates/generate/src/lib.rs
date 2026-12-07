@@ -1122,6 +1122,19 @@ pub struct Output {
     pub declared: Option<String>,
 }
 
+impl Output {
+    /// Whether this output yields its path to a file that is there and is not
+    /// this engine's: an `agent_rules` file of the per-directory form, which
+    /// HW-DR-0140 rules is written only where no hand-written file is.
+    pub fn yields(&self) -> bool {
+        self.kind == Kind::AgentRules
+            && self
+                .declared
+                .as_deref()
+                .is_some_and(agent_rules::per_directory)
+    }
+}
+
 /// A projection that produced no file, and why.
 ///
 /// Reported rather than dropped. A generator that silently emitted nothing for
@@ -2080,6 +2093,12 @@ pub enum Verdict {
     /// A write only: the marked file at a path that an `agent_rules` budget
     /// withholds was removed (#2090).
     Removed,
+    /// Not written and not compared: a per-directory `agent_rules` file
+    /// (HW-DR-0140), and something other than a marked regular file is at its
+    /// path. A file a person wrote there is the normal state of a repository
+    /// that keeps its own `AGENTS.md`, so the projection yields to it, and a
+    /// symlink is never followed or written through.
+    Yielded,
 }
 
 impl Verdict {
@@ -2087,7 +2106,10 @@ impl Verdict {
     ///
     /// `Occupied` fails a write and a check alike. A projection whose path an
     /// authored document holds is a schema defect, and it is the one the marker
-    /// rule exists to surface rather than to work around.
+    /// rule exists to surface rather than to work around. `Yielded` is the one
+    /// departure, and it is on purpose: for a per-directory `AGENTS.md` a file
+    /// a person wrote is not a defect, and HW-DR-0140 rules that the
+    /// projection skips it and reports it.
     pub fn is_error(&self) -> bool {
         matches!(
             self,
@@ -2144,6 +2166,10 @@ impl Verdict {
                  agent would keep loading it. `headwater generate` removes it"
                 .to_string(),
             Verdict::Removed => "removed, because the budget withholds it".to_string(),
+            Verdict::Yielded => "not written: a file that carries no generated-file marker \
+                 is there, and a per-directory `AGENTS.md` never writes over one (HW-DR-0140). \
+                 The pointers it would hold are not in this directory"
+                .to_string(),
         }
     }
 }
@@ -2713,6 +2739,18 @@ fn escapes(plan: &Plan, kind: Kind, path: &str) -> bool {
     headwater_resolve::containment::escapes(held).is_some()
 }
 
+/// Whether `path` holds something a per-directory output yields to: a
+/// symlink, a directory or any other entry that is not a regular file, or a
+/// regular file with no marker. Nothing at the path yields nothing.
+fn yields_to(path: &Path, relative: &str) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Err(_) => false,
+        Ok(metadata) if !metadata.is_file() => true,
+        Ok(_) => !std::fs::read_to_string(path)
+            .is_ok_and(|text| headwater_mark::carries_marker(relative, &text)),
+    }
+}
+
 fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     let checking = mode == Mode::Check;
     // Before any artifact's bytes are compared, and only under `--check`: a
@@ -2788,6 +2826,19 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             continue;
         }
         let path = root.join(&output.path);
+        // A per-directory file yields to anything at its path that is not a
+        // marked regular file, and the type is read before the content, so
+        // that a symlink, even one to a marked file, is never followed
+        // (HW-DR-0140).
+        if output.yields() && yields_to(&path, &output.path) {
+            report.wrote.push(Wrote {
+                path: output.path.clone(),
+                kind: output.kind,
+                verdict: Verdict::Yielded,
+                digest: None,
+            });
+            continue;
+        }
         let committed = std::fs::read_to_string(&path).ok();
         let verdict = match (&committed, checking) {
             (Some(text), _) if text == &output.bytes => Verdict::Unchanged,
@@ -2829,8 +2880,12 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             continue;
         }
         let path = root.join(pruned);
-        let marked = std::fs::read_to_string(&path)
-            .is_ok_and(|text| headwater_mark::carries_marker(pruned, &text));
+        // A symlink is neither followed nor removed, even one to a marked
+        // file: the link is not this engine's output.
+        let regular = std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file());
+        let marked = regular
+            && std::fs::read_to_string(&path)
+                .is_ok_and(|text| headwater_mark::carries_marker(pruned, &text));
         if !marked {
             continue;
         }

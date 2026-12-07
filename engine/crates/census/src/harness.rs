@@ -15,9 +15,20 @@
 //! These files are **not census rows**, for the reason [`crate::outside`]
 //! gives: a row is a member of the denominator every coverage guarantee is
 //! computed over. An unmarked file is authored, and it is not kept. A symlink is
-//! not followed, in either direction, as [`crate::outside`] refuses one. A
-//! marked file elsewhere outside the root is not read, because no harness loads
-//! it.
+//! not followed, in either direction, as [`crate::outside`] refuses one.
+//!
+//! # A file in each directory
+//!
+//! [HW-DR-0140](../../../../docs/decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md)
+//! adds a third form: one [`DIRECTORY_FILE`] in each directory that a source
+//! governs, which Codex reads by the working directory of a session. Such a
+//! file can be in any directory of the work tree, so [`take`] also walks the
+//! whole tree from the base, outside the corpus roots, and keeps each marked
+//! regular file with that name. The walk skips `.git` and every subdirectory
+//! that holds a consumer declaration of its own. HW-DR-0140 names the
+//! condition that reopens a walk of the tree in place of a list from git. A
+//! marked file with any other name elsewhere outside the root is not read,
+//! because no harness loads it.
 //!
 //! # Roots in subfolders
 //!
@@ -36,6 +47,11 @@ use std::path::Path;
 /// relative to the repository root: GitHub Copilot's and Claude Code's.
 pub const RULE_DIRECTORIES: &[&str] = &[".github/instructions", ".claude/rules"];
 
+/// The file name Codex reads in each directory from the project root down to
+/// the working directory of a session, which an `agent_rules` output of
+/// `{dir}/AGENTS.md` writes (HW-DR-0140).
+pub const DIRECTORY_FILE: &str = "AGENTS.md";
+
 /// The consumer declaration, relative to a root, whose presence makes a
 /// directory a root of its own. The resolver names the same path, and a test
 /// of this module holds the two equal, because this crate does not depend on
@@ -52,7 +68,8 @@ pub struct MarkedOutside {
 }
 
 /// Every marked file under [`RULE_DIRECTORIES`] that is outside the corpus
-/// root, in path order. A directory that does not exist gives nothing.
+/// root, and every marked [`DIRECTORY_FILE`] outside it, in path order. A
+/// directory that does not exist gives nothing.
 pub fn take(corpus: &Corpus) -> Vec<MarkedOutside> {
     let mut found = Vec::new();
     for directory in RULE_DIRECTORIES {
@@ -66,9 +83,55 @@ pub fn take(corpus: &Corpus) -> Vec<MarkedOutside> {
         };
         scan.visit(directory, &mut found);
     }
+    directory_files(&corpus.base, "", &corpus.roots, &mut found);
     found.sort_by(|a, b| a.path.cmp(&b.path));
     found.dedup_by(|a, b| a.path == b.path);
     found
+}
+
+/// Every marked regular [`DIRECTORY_FILE`] at or below `relative` in the work
+/// tree at `top`, outside `roots` (HW-DR-0140). `.git` is skipped, and so is
+/// a subdirectory that holds a consumer declaration, because its files are
+/// another root's. A symlink is neither followed nor kept.
+fn directory_files(top: &Path, relative: &str, roots: &[String], found: &mut Vec<MarkedOutside>) {
+    let Ok(entries) = std::fs::read_dir(top.join(relative)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let path = match relative.is_empty() {
+            true => name.clone(),
+            false => format!("{relative}/{name}"),
+        };
+        if name == ".git" || within_root(roots, &path) {
+            continue;
+        }
+        // `DirEntry::metadata` does not follow a symlink, so a link is neither
+        // a directory nor a regular file here.
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.is_dir() {
+            if !top.join(&path).join(CONSUMER).is_file() {
+                directory_files(top, &path, roots, found);
+            }
+            continue;
+        }
+        if !metadata.is_file() || name != DIRECTORY_FILE {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        if headwater_mark::carries_marker(&path, &text) {
+            found.push(MarkedOutside {
+                projection: headwater_mark::kind_named(&path, &text),
+                path,
+            });
+        }
+    }
 }
 
 /// Every marked file under `<rule dir>/<prefix>` at the top level of the work
@@ -317,6 +380,35 @@ mod tests {
         assert_eq!(CONSUMER, headwater_resolve::package::CONSUMER);
     }
 
+    /// A marked `AGENTS.md` anywhere outside the root is kept, at any depth
+    /// and at the top level (HW-DR-0140). An unmarked one, one under `.git`,
+    /// one inside the root, one under another root, and a marked file with
+    /// another name are not.
+    #[test]
+    fn a_marked_agents_file_anywhere_outside_the_root_is_kept() {
+        let scratch = Scratch::new("directory");
+        let marked = format!(
+            "---\n{}\n---\n\nbody\n",
+            headwater_mark::marker_member("agent_rules")
+        );
+        scratch.write("src/api/AGENTS.md", &marked);
+        scratch.write("AGENTS.md", &marked);
+        scratch.write("lib/AGENTS.md", "Written by a person.\n");
+        scratch.write("lib/OTHER.md", &marked);
+        scratch.write(".git/x/AGENTS.md", &marked);
+        scratch.write("docs/AGENTS.md", &marked);
+        scratch.write("ctx/.headwater/taxonomy.yml", "taxonomy: {}\n");
+        scratch.write("ctx/AGENTS.md", &marked);
+        let found: Vec<String> = take(&Corpus::new(&scratch.0, "docs"))
+            .into_iter()
+            .map(|marked| marked.path)
+            .collect();
+        assert_eq!(
+            found,
+            vec!["AGENTS.md".to_string(), "src/api/AGENTS.md".to_string()]
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_symlink_is_not_followed() {
@@ -334,6 +426,19 @@ mod tests {
             scratch.0.join(".github/instructions/dir"),
         )
         .expect("linked");
-        assert!(take(&Corpus::new(&scratch.0, "docs")).is_empty());
+        scratch.write("elsewhere/AGENTS.md", &marked());
+        std::fs::create_dir_all(scratch.0.join("src")).expect("made");
+        std::os::unix::fs::symlink(
+            scratch.0.join("elsewhere/AGENTS.md"),
+            scratch.0.join("src/AGENTS.md"),
+        )
+        .expect("linked");
+        std::os::unix::fs::symlink(scratch.0.join("elsewhere"), scratch.0.join("linked"))
+            .expect("linked");
+        let found: Vec<String> = take(&Corpus::new(&scratch.0, "docs"))
+            .into_iter()
+            .map(|marked| marked.path)
+            .collect();
+        assert_eq!(found, vec!["elsewhere/AGENTS.md".to_string()]);
     }
 }
