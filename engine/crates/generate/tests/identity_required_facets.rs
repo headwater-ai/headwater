@@ -471,7 +471,10 @@ fn a_required_facet_the_shelf_path_binds_is_omitted_and_read_from_the_folder() {
     let plan = plan_over("bound.taxonomy.yml");
 
     assert!(
-        !plan.unwritten.iter().any(|unwritten| unwritten.at == OUTPUT),
+        !plan
+            .unwritten
+            .iter()
+            .any(|unwritten| unwritten.at == OUTPUT),
         "`{OUTPUT}` was refused, and the shelf path `generate/{{tier}}/**` binds `tier`, so \
          the folder supplies it. The refusal read: {:?}",
         plan.unwritten
