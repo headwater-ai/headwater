@@ -202,6 +202,63 @@ fn an_edit_that_changes_no_resolution_is_silent() {
     assert_eq!(other_errors(&control), other_errors(&edited));
 }
 
+/// A lock that filled `{root}` into a shelf path records the root it filled
+/// (#2340, HW-DR-0146), so a change of the corpus root with no resolve is one
+/// error on the consumer declaration: every `{root}` shelf would still read
+/// from the old root. The same edit on a corpus with no `{root}` shelf moves
+/// no resolution and stays silent, and `./docs` for `docs` is no change.
+#[test]
+fn a_moved_corpus_root_is_stale_only_where_the_lock_filled_one() {
+    let declaration = |root: &Root, from: &str, to: &str| {
+        let path = root.at.join(CONSUMER);
+        let text = std::fs::read_to_string(&path).expect("the declaration reads");
+        assert_eq!(text.matches(from).count(), 1, "the declaration carries `{from}`");
+        std::fs::write(&path, text.replacen(from, to, 1)).expect("the declaration writes");
+    };
+    let filled = Root::new("lock-stale-root-filled");
+    let path = filled.at.join(OVERLAY);
+    let text = std::fs::read_to_string(&path).expect("the overlay reads");
+    std::fs::write(
+        &path,
+        text.replacen(
+            "\nadd:\n",
+            "\nadd:\n  shelves.shared_proposals:\n    path: \"{root}/proposals/**\"\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n",
+            1,
+        ),
+    )
+    .expect("the overlay writes");
+    let resolved = filled.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "the root resolves: {resolved:?}");
+    let (_, control) = strict(&filled);
+    assert!(stale(&control).is_empty(), "{:?}", stale(&control));
+
+    declaration(&filled, "  root: docs\n", "  root: ./docs/\n");
+    let (_, same) = strict(&filled);
+    assert!(stale(&same).is_empty(), "one root in two spellings: {:?}", stale(&same));
+
+    declaration(&filled, "  root: ./docs/\n", "  root: docs/decisions\n");
+    let (code, edited) = strict(&filled);
+    let found = stale(&edited);
+    assert_eq!(found.len(), 1, "one stale-lock finding: {found:?}");
+    assert_eq!(found[0].path, CONSUMER, "on the declaration: {found:?}");
+    assert_eq!(found[0].severity, "error");
+    assert!(
+        found[0].text.contains("`docs/decisions`") && found[0].text.contains("`docs`"),
+        "it names the root now and the root the lock filled: {}",
+        found[0].text
+    );
+    assert_eq!(code, Some(1), "strict fails");
+
+    let plain = Root::new("lock-stale-root-plain");
+    declaration(&plain, "  root: docs\n", "  root: docs/decisions\n");
+    let (_, edited) = strict(&plain);
+    assert!(
+        stale(&edited).is_empty(),
+        "a lock that filled no root is not moved by the root: {:?}",
+        stale(&edited)
+    );
+}
+
 /// A version the lock was not resolved from is named against the lock, and
 /// not only as a package that does not resolve.
 #[test]
