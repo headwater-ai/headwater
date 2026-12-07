@@ -537,6 +537,37 @@ fn a_required_facet_the_shelf_path_binds_is_omitted_and_read_from_the_folder() {
     );
 }
 
+/// The path binding is read before the shelf layout, so a layout that also
+/// names the bound facet writes no line for it (#2320).
+///
+/// `bound-layout.taxonomy.yml` adds `layout: "{tier}.md"` to the `archive`
+/// shelf of `bound.taxonomy.yml`, so the file name `RETIRED.md` reads `tier` as
+/// `RETIRED`. Were the binding read after the layout derivation, the block would
+/// state `tier: RETIRED`, a value that contradicts the folder.
+#[test]
+fn a_bound_facet_a_layout_also_names_is_still_omitted() {
+    let plan = plan_over("bound-layout.taxonomy.yml");
+    let output = plan
+        .outputs
+        .iter()
+        .find(|output| output.path == OUTPUT)
+        .unwrap_or_else(|| {
+            panic!(
+                "`{OUTPUT}` was not written. The plan declined: {:?}",
+                plan.unwritten
+                    .iter()
+                    .map(|unwritten| (unwritten.at.as_str(), unwritten.reason.as_str()))
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert!(
+        !output.bytes.lines().any(|line| line.starts_with("tier:")),
+        "`{OUTPUT}` states `tier`, which its folder binds, from the shelf layout. The file \
+         reads:\n{}",
+        output.bytes
+    );
+}
+
 /// The sentence the refusal gives a facet in no role this engine reads.
 const NO_ROLE: &str = "carries no role this engine reads";
 
