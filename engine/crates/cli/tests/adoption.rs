@@ -236,11 +236,16 @@ impl Root {
     ///
     /// A path rather than a file name, because a pair of the `adoption` block is
     /// matched against the path a finding carries.
+    /// The document [`Root::corpus`] wrote, found by its section, because
+    /// [`Root::corpus_with_error`] writes a second one on the same shelf.
     fn document(&self) -> String {
         let at = std::fs::read_dir(self.at.join("docs/spec"))
             .expect("the spec shelf is there")
             .map(|entry| entry.expect("the entry reads").path())
-            .next()
+            .find(|path| {
+                std::fs::read_to_string(path)
+                    .is_ok_and(|text| text.contains("\n## A scratch section\n"))
+            })
             .expect("the corpus was built first");
         let name = at.file_name().expect("the document has a name");
         format!("docs/spec/{}", name.to_string_lossy())
@@ -294,6 +299,55 @@ impl Root {
              twenty five word limit that the regime sets for a sentence of running prose.\n",
         );
         std::fs::write(&at, text).expect("the document writes");
+    }
+
+    /// [`Root::corpus`], and a second document that raises one error: a
+    /// contraction, which the house profile holds as an error.
+    ///
+    /// The error is on its own document, because a pair is a path and a rule,
+    /// and the contraction and the long sentence are findings of one rule. On
+    /// one document the pair that parks the error would hold the warning too.
+    /// `infer --write` proposes only what fails a strict run (#1989), so a
+    /// corpus that raises a warning alone gives it nothing to write.
+    fn corpus_with_error(&self) {
+        self.corpus();
+        let made = self.run(&["new", "design_spec", "--title", "An erring part"]);
+        assert_eq!(
+            made.code,
+            Some(0),
+            "the second document scaffolds\n{}{}",
+            made.out,
+            made.err
+        );
+        let at = self.at.join(self.erring());
+        let mut text = std::fs::read_to_string(&at)
+            .expect("the document reads")
+            .replace(
+                headwater_check::placeholder::SECTION_PROMPT,
+                "The author wrote this section.",
+            )
+            .replace(headwater_check::placeholder::SCENT_PROMPT, "An erring part");
+        text.push_str("\n## An erring section\n\nThis part doesn't spell its words out.\n");
+        std::fs::write(&at, text).expect("the document writes");
+    }
+
+    /// The document [`Root::corpus_with_error`] wrote beside the first.
+    fn erring(&self) -> String {
+        let first = self.document();
+        let at = std::fs::read_dir(self.at.join("docs/spec"))
+            .expect("the spec shelf is there")
+            .map(|entry| entry.expect("the entry reads").path())
+            .map(|path| {
+                format!(
+                    "docs/spec/{}",
+                    path.file_name()
+                        .expect("the document has a name")
+                        .to_string_lossy()
+                )
+            })
+            .find(|path| *path != first)
+            .expect("the second document was written");
+        at
     }
 
     fn run(&self, arguments: &[&str]) -> Ran {
@@ -715,6 +769,108 @@ fn a_second_and_a_third_infer_write_change_nothing() {
     assert!(
         after.contains("id: AD-9") && after.contains("until: 2027-06-30"),
         "the declared task survived all three runs:\n{after}"
+    );
+}
+
+/// `infer --write` parks the error and leaves the warning live, and the next
+/// `check` says what it holds (#1989).
+///
+/// The defect: `infer` parked every live finding, whatever its severity, and
+/// the next report read `0 findings`. A warning fails no strict run, so parking
+/// one gates nothing and only hides it. The corpus here raises one error on
+/// one document and one warning on another. The write proposes the error's
+/// pair alone. The next `check --strict` passes, reports the warning as a live
+/// finding, and states the held count by severity under the total. The
+/// per-pair record of the held finding is behind `--verbose`.
+#[test]
+fn an_infer_write_parks_the_error_and_leaves_the_warning_live() {
+    let root = Root::new("infer-parks-the-error");
+    root.corpus_with_error();
+    let warned = root.document();
+    let erring = root.erring();
+
+    let ran = root.run(&["infer", "--owner", "t", "--until", FAR, "--write"]);
+    assert_eq!(ran.code, Some(0), "the write runs\n{}{}", ran.out, ran.err);
+    assert!(
+        ran.out.contains("1 pairs of debt, in 1 task"),
+        "the write proposes the one pair whose finding fails a strict run:\n{}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .contains("1 advisory finding stays live in the report and is not proposed"),
+        "the write says it saw the warning and left it live:\n{}",
+        ran.out
+    );
+    let lock = root.text();
+    assert!(
+        lock.contains(&erring),
+        "the lock holds the error's pair:\n{lock}"
+    );
+    assert!(
+        !lock.contains(&warned),
+        "the lock holds no pair of the warning:\n{lock}"
+    );
+    assert_eq!(
+        lock.matches("rule: \"language.controlled.not_met\"").count()
+            + lock.matches("rule: language.controlled.not_met").count(),
+        1,
+        "the lock holds exactly one pair:\n{lock}"
+    );
+    // A task states no count, so nothing in the lock goes stale as the debt
+    // is worked down. The ledger line is the count that moves.
+    let statement = lock
+        .lines()
+        .find(|line| line.contains("statement:"))
+        .expect("the task has a statement");
+    assert!(
+        statement.contains("findings of language.controlled.not_met, raised when")
+            && !statement.chars().any(|c| c.is_ascii_digit()),
+        "the task's statement carries no count: {statement}"
+    );
+
+    let checked = root.run(&["check", "--strict"]);
+    assert_eq!(
+        checked.code,
+        Some(0),
+        "a strict run passes once the error is parked\n{}{}",
+        checked.out,
+        checked.err
+    );
+    assert!(
+        checked.out.contains("\n  1 findings\n"),
+        "the warning is live and counted in the total:\n{}",
+        checked.out
+    );
+    assert!(
+        checked.out.contains(&format!("{warned}:")) && checked.out.contains("holds prose to 25"),
+        "the warning is reported as a live finding:\n{}",
+        checked.out
+    );
+    assert!(
+        checked.out.contains("\n    1 held as debt: 1 error, 0 warnings\n"),
+        "the report states the held count by severity under the total:\n{}",
+        checked.out
+    );
+    assert!(
+        !checked.out.contains("not reported (migration-pending)"),
+        "the default report lists no held pair:\n{}",
+        checked.out
+    );
+
+    let verbose = root.run(&["check", "--strict", "--verbose"]);
+    assert_eq!(
+        verbose.code,
+        Some(0),
+        "the verbose run passes too\n{}{}",
+        verbose.out,
+        verbose.err
+    );
+    assert_eq!(
+        verbose.out.matches("not reported (migration-pending)").count(),
+        1,
+        "`--verbose` lists the one held finding:\n{}",
+        verbose.out
     );
 }
 
