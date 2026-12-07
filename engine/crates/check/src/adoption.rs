@@ -680,6 +680,55 @@ fn verb(count: usize, singular: &'static str, plural: &'static str) -> &'static 
     }
 }
 
+/// The findings of a run that `headwater infer` proposes as debt, one task
+/// per rule in report order, and the count of the live findings it leaves out.
+///
+/// One task per rule. A rule is the unit an adopter works down, because the
+/// fix for every pair under it is the same fix, and it is the unit the
+/// coverage report already counts by.
+///
+/// `run.findings` is what a reader of the report sees, so a finding an author
+/// already suppressed does not enter the payload. The precedence the assurance
+/// model (docs/spec/assurance-model.md) fixes runs in one direction only when
+/// it is applied once, and a pair in both inventories would be the double
+/// count that precedence exists to prevent.
+///
+/// And only a finding that would fail `check --strict` enters it, which is
+/// [`crate::Run::fails_strict_on`]: an error, or a finding of any severity
+/// that a blocking control discharges (#1989). A warning gates nothing, so
+/// parking one buys no green build and only hides the warning from the next
+/// report. It stays live, and the second value counts it. An adopter who
+/// wants a warning parked anyway can still write its pair by hand, because
+/// [`read`] takes a pair of any rule the engine carries.
+pub fn proposal(run: &crate::Run) -> (Vec<(&'static str, Vec<&Finding>)>, usize) {
+    let mut tasks: Vec<(&'static str, Vec<&Finding>)> = Vec::new();
+    let mut advisory = 0usize;
+    for finding in &run.findings {
+        if !run.fails_strict_on(finding) {
+            advisory += 1;
+            continue;
+        }
+        match tasks.iter_mut().find(|(rule, _)| *rule == finding.rule) {
+            Some((_, held)) => held.push(finding),
+            None => tasks.push((finding.rule, vec![finding])),
+        }
+    }
+    (tasks, advisory)
+}
+
+/// The line `headwater infer` prints beside its count of debt when it left
+/// advisory findings live, so a reader knows they were seen and not dropped.
+/// `None` when it left none out (#1989).
+pub fn left_live(advisory: usize) -> Option<String> {
+    match advisory {
+        0 => None,
+        1 => Some("1 advisory finding stays live in the report and is not proposed".to_string()),
+        _ => Some(format!(
+            "{advisory} advisory findings stay live in the report and are not proposed"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

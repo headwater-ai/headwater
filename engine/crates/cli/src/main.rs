@@ -6317,34 +6317,9 @@ fn infer(
 
     let run = loaded.check(root, &loaded.declared(), &ctx, &mut Cache::disabled());
 
-    // One task per rule. A rule is the unit an adopter works down, because the
-    // fix for every pair under it is the same fix, and it is the unit the
-    // coverage report already counts by.
-    //
-    // `run.findings` is what a reader of the report sees, so a finding an
-    // author already suppressed does not enter the payload. The precedence
-    // the assurance model (docs/spec/assurance-model.md) fixes runs in one direction only when it is applied once, and a pair in
-    // both inventories would be the double count that precedence exists to
-    // prevent.
-    //
-    // And only a finding that would fail `check --strict` enters it: an
-    // error, or a finding a blocking control discharges (#1989). A warning
-    // gates nothing, so parking one buys no green build and only hides the
-    // warning from the next report. It stays live, and the count of what was
-    // left out is said below. An adopter who wants a warning parked anyway can
-    // still write its pair by hand, because `adoption::read` takes any rule.
-    let mut tasks: Vec<(&'static str, Vec<&headwater_check::Finding>)> = Vec::new();
-    let mut advisory = 0usize;
-    for finding in &run.findings {
-        if !run.fails_strict_on(finding) {
-            advisory += 1;
-            continue;
-        }
-        match tasks.iter_mut().find(|(rule, _)| *rule == finding.rule) {
-            Some((_, held)) => held.push(finding),
-            None => tasks.push((finding.rule, vec![finding])),
-        }
-    }
+    // One task per rule, of the findings that fail a strict run, and the count
+    // of the advisory findings left live. `adoption::proposal` says why (#1989).
+    let (tasks, advisory) = headwater_check::adoption::proposal(&run);
 
     let owner =
         match (&owner, write) {
@@ -6378,9 +6353,8 @@ fn infer(
     payload.push_str("tasks:\n");
     for (rule, held) in &tasks {
         payload.push_str(&format!("  - id: {}\n", mint(&mut taken)));
-        // No count in the statement. It is authored text that nothing
-        // rewrites, so a count there stayed put while the ledger's live
-        // `holding N` beside it moved (#1989). The ledger is the count.
+        // No count: authored text that nothing rewrites stayed put while the
+        // ledger's live `holding N` moved (#1989).
         payload.push_str(&format!(
             "    statement: {}\n",
             quoted(&format!(
@@ -6469,20 +6443,10 @@ fn infer(
             }
         ),
     }
-    // Said beside the count of debt, so a reader knows the advisory findings
-    // were seen and left live rather than dropped (#1989).
-    if advisory > 0 {
-        println!(
-            "{advisory} advisory {} live in the report and {} not proposed",
-            match advisory {
-                1 => "finding stays",
-                _ => "findings stay",
-            },
-            match advisory {
-                1 => "is",
-                _ => "are",
-            }
-        );
+    // Beside the count of debt, so a reader knows the advisory findings were
+    // seen and left live rather than dropped (#1989).
+    if let Some(line) = headwater_check::adoption::left_live(advisory) {
+        println!("{line}");
     }
 
     // What the tree holds that the taxonomy does not explain, and the overlay

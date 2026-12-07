@@ -17,13 +17,17 @@ relations:
 
     headwater infer [--owner <name>] [--until <date>] [--write] [--now <date>] [--root <path>]
 
-The command reports findings that no existing adoption task accounts for, grouped into document and rule pairs. It also proposes a shelf and a kind for each directory of documents that no shelf claims. It names each file that the proposal leaves untyped.
+The command reports the findings that would fail `headwater check --strict` and that no existing adoption task accounts for, grouped into document and rule pairs. It also proposes a shelf and a kind for each directory of documents that no shelf claims. It names each file that the proposal leaves untyped.
 
 ## Description
 
 Without `--write`, the command prints the proposed payload and changes nothing. With `--write`, it appends new tasks to the authored adoption block in `.headwater/taxonomy.lock`.
 
 It mints identifiers above every declared one, deduplicates pairs by document and rule, and prints what it carried through. A second run with the same inputs proposes no new task.
+
+The payload records only the pairs whose findings would fail `check --strict`. These are the errors, and each finding of any severity that a `posture: blocking` control discharges. An advisory finding stays live in the report, because it fails no strict run, and a pair for it would only hide it ([#1989](https://github.com/headwater-ai/headwater/issues/1989)). Where the run leaves advisory findings out, the command prints their count on one line after the count of pairs. No option changes this. An author who wants an advisory pair held can write it into the block by hand, because the block accepts a pair of any rule that the engine carries.
+
+The statement of each task names the rule and states no count. The statement is authored text that no run rewrites, so a count in it would not move as the debt is worked down. The `adoption` ledger of [`headwater check`](headwater-check.md) gives the live count for each task.
 
 ### The overlay fragment
 
