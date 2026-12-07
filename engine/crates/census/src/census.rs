@@ -197,6 +197,26 @@ pub struct Row {
     /// file, so every row it takes holds `None` here (#2225). A digest of the
     /// prefix would be a cache key for a file that no run read.
     pub digest: Option<String>,
+    /// The front matter with the values its folder supplies filled in, where
+    /// the folder supplies one the front matter does not state (HW-DR-0139).
+    /// `None` where it supplies nothing, which is every row of a taxonomy
+    /// whose shelves bind no facet. Read it through [`Row::facets`].
+    pub resolved: Option<headwater_yaml::Mapping>,
+}
+
+impl Row {
+    /// The facets every reader reads: the front matter, with each value a
+    /// bound shelf's folder supplies where the front matter states none
+    /// (HW-DR-0139). `None` where the row read no document.
+    ///
+    /// [`headwater_doc::Document::facets`] stays the front matter as
+    /// declared, because a check about what the file says, and every writer
+    /// of the file, reads that.
+    pub fn facets(&self) -> Option<&headwater_yaml::Mapping> {
+        self.resolved
+            .as_ref()
+            .or_else(|| self.document.as_ref().map(|document| &document.facets))
+    }
 }
 
 /// What became of one file. Closed, and matched exhaustively everywhere.
@@ -354,11 +374,13 @@ pub fn take_at(corpus: &Corpus, taxonomy: &Taxonomy, depth: Depth) -> Census {
         .into_iter()
         .map(|entry| {
             let read = outcome_of(&entry, taxonomy, depth);
+            let resolved = filled(&read.outcome, read.document.as_deref());
             Row {
                 outcome: read.outcome,
                 document: read.document,
                 digest: read.digest,
                 path: entry.path,
+                resolved,
             }
         })
         .collect();
@@ -367,6 +389,24 @@ pub fn take_at(corpus: &Corpus, taxonomy: &Taxonomy, depth: Depth) -> Census {
         outside: crate::outside::Outside::default(),
         marked_outside: crate::harness::take(corpus),
     }
+}
+
+/// The front matter with the values the folder supplies, where it supplies
+/// one. See [`Row::resolved`].
+fn filled(
+    outcome: &Outcome,
+    document: Option<&headwater_doc::Document>,
+) -> Option<headwater_yaml::Mapping> {
+    let derivation = match outcome {
+        Outcome::Typed { derivation, .. } => derivation,
+        Outcome::Generated {
+            derivation: Some(derivation),
+            ..
+        } => derivation,
+        _ => return None,
+    };
+    let document = document?;
+    derivation.fill(&document.facets, document.block)
 }
 
 /// What one file gave this walk: an outcome, the document if it parsed, and
@@ -1551,6 +1591,7 @@ mod tests {
             outcome: Outcome::NotADocument,
             document: None,
             digest: None,
+            resolved: None,
         });
         assert_ne!(added.tree_digest(), tree, "a row that read no bytes");
 
@@ -1598,6 +1639,7 @@ mod tests {
             outcome: Outcome::NotADocument,
             document: None,
             digest: None,
+            resolved: None,
         };
         let base = take(&corpus(), &taxonomy());
         let class = Outcome::NotADocument.class();

@@ -540,6 +540,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0131](../decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md) — A heterogeneous shelf may name a `default_kind`, the kind of a document that states no discriminator. So only the exception pages state a kind, and a stated value still chooses among the shelf's `kinds`. (asserted, and no human has accepted it)
 
+## 139 — A bound facet takes its value from its folder
+
+[HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)
+
 ## 142 — An error stands on a mechanical remedy or on a value the declaration requires or admits
 
 [HW-DR-0142](../decisions/0142-an-error-stands-on-a-mechanical-remedy-or-on-a-value-the-declaration-requires-or-admits.md) — An error stands on a mechanical remedy or on a value that the declaration requires or admits and the document does not give. The owner ruled it on 2026-12-07, and a test in editions.rs lists each error with no patch under its ground. (asserted, and no human has accepted it)

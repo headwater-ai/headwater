@@ -686,6 +686,8 @@ anchors
     cited by HW-VER-0002
   code_path `engine/crates/check/src/**` via source-tree
     cited by HW-SPEC-checks-and-cache
+  code_path `engine/crates/check/src/bound_facet.rs` via source-tree
+    cited by HW-DR-0139
   code_path `engine/crates/check/src/citation.rs` via source-tree
     cited by HW-DR-0122
   code_path `engine/crates/check/src/citation.rs` via source-tree
@@ -736,6 +738,8 @@ anchors
     cited by HW-IFACE-headwater-observe
   code_path `engine/crates/check/src/pin.rs` via source-tree
     cited by HW-IFACE-headwater-check
+  code_path `engine/crates/check/src/placement.rs` via source-tree
+    cited by HW-DR-0139
   code_path `engine/crates/check/src/reciprocity.rs` via source-tree
     cited by HW-SPEC-check-layer
   code_path `engine/crates/check/src/scope.rs` via source-tree
@@ -1198,6 +1202,10 @@ anchors
     cited by HW-DR-0104
   code_path `tools/cap-run` via source-tree
     cited by HW-EVAL-one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it
+  code_path `tools/ci/route-fixtures.sh` via source-tree
+    cited by HW-PD-0018
+  code_path `tools/ci/route.sh` via source-tree
+    cited by HW-PD-0018
   code_path `tools/cite/check-citations-fixtures.sh` via source-tree
     cited by HW-DR-0092
   code_path `tools/engine/clippy-fixtures.sh` via source-tree

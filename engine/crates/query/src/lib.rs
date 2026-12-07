@@ -337,7 +337,7 @@ impl<'a> Surface<'a> {
                 .index
                 .by_path(&row.path)
                 .and_then(|entry| entry.id.as_deref()),
-            facets: &document.facets,
+            facets: row.facets().unwrap_or(&document.facets),
             derivation,
         })
     }

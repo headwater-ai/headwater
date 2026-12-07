@@ -2018,6 +2018,7 @@ fn a_row_no_check_reads_moves_the_tree_in_every_format_and_no_read_set_entry() {
         outcome: census::Outcome::NotADocument,
         document: None,
         digest: None,
+        resolved: None,
     });
     let before = ran.census.tree_digest();
     let after = grown.census.tree_digest();

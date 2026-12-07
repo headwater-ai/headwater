@@ -958,7 +958,7 @@
     {
       "rule": "facet.required.missing",
       "scope": "document",
-      "version": 2,
+      "version": 3,
       "obligations": [
         "OB-FIX-3"
       ]
@@ -966,7 +966,7 @@
     {
       "rule": "facet.value.not_permitted",
       "scope": "document",
-      "version": 3,
+      "version": 4,
       "obligations": [
         "OB-FIX-4"
       ]
@@ -994,7 +994,7 @@
     {
       "rule": "shelf.placement_is_primary",
       "scope": "document",
-      "version": 2,
+      "version": 3,
       "obligations": [
         "OB-FIX-2"
       ]
@@ -1002,7 +1002,7 @@
     {
       "rule": "shelf.bound_facet.disagrees",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": []
     },
     {

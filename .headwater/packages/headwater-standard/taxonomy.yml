@@ -149,6 +149,25 @@ taxonomy: headwater/standard
 # on load where they differ, and it names both files and both numbers. A bump
 # moves both or neither. `package.yml` states why the value is declared twice.
 #
+# 5.10.0 restates one obligation, `OB-PLACE-2`, and the promotion threshold
+# of its control, `CT-PLACE-2` (#2302). A bound facet now takes its value
+# from its folder: a document that states none is complete, and every
+# reader reads the folder's value. So `OB-PLACE-2` asks only that a stated
+# value does not differ from a strictly bound folder. A shelf declares a
+# binding that a stated value may override with `overridable`, a member
+# of the meta-schema at 0.16.0. A stated value that equals the folder is a
+# restatement, and `CT-PLACE-1` carries it: `shelf.placement_is_primary`
+# reports it as a warning, so a strict run stays green on upgrade. This
+# reverses the 4.30.0 statement that the facet was the one exception to
+# `OB-PLACE-1`. HW-DR-0139 records why. No rule id is added or removed, so
+# it is a minor. `requires_engine` does not move in this source: the floor
+# can name the engine release that ships #2302 only once the workspace
+# carries that version, which is the release commit.
+# Migration: none before the upgrade. After it, a value that a document
+# states and that equals its folder is a warning, and the remedy is to
+# delete the line. A value that differs from a strictly bound folder was an
+# error before and is one now.
+#
 # 5.9.0 changes one bundle and nothing in this file but the version. The
 # decision-record bundle adds a facet, `owner`, a free string with `type:
 # string`, and `obligation_record` names it under `facets.optional`. It is the
@@ -585,7 +604,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.9.0
+version: 5.10.0
 
 purposes:
   rationale:
@@ -920,8 +939,8 @@ obligations:
     severity: medium
 
   OB-PLACE-2:
-    statement: A document on a shelf whose path binds a facet declares that facet with the value its folder states, or a finding names both
-    rationale: The folder and the front matter each answer which value the document carries. A reader of the tree and a reader of the metadata get two answers once they differ, and only the front matter reaches query, generate and the export, so the value is stated there and held against the folder
+    statement: A document on a shelf whose path strictly binds a facet declares no value for that facet that differs from its folder, or a finding names both
+    rationale: The folder supplies the value of a bound facet, and every reader reads it, so a document that states none is complete. A stated value that differs gives a reader of the tree and a reader of the metadata two answers, unless the shelf declares the facet overridable
     class: cohesion
     prevents: content.inconsistent
     severity: medium
@@ -1479,7 +1498,7 @@ controls:
     promotion:
       criteria:
         window: one release of the taxonomy over an adopting corpus
-        threshold: no false positive, because the rule compares one front-matter value with the one path segment the shelf binds, on the shelf that kind resolution chose for the path, so a finding is a document whose folder and value differ or whose value is absent
+        threshold: no false positive, because the rule compares one front-matter value with the one path segment the shelf strictly binds, on the shelf that kind resolution chose for the path, so a finding is a document whose folder and stated value differ
         sample: every finding of one run over the adopting corpus, adjudicated once
 
   CT-FACET-1:

@@ -1081,6 +1081,11 @@ pub struct DocumentView<'a> {
     kind: &'a str,
     placed_on: Option<&'a str>,
     facets: &'a Mapping,
+    /// The front matter with the values a bound folder supplies, and the
+    /// front matter itself where the folder supplies none (HW-DR-0139).
+    resolved: &'a Mapping,
+    /// The derivation the census recorded, and nothing outside the root.
+    derivation: Option<&'a headwater_census::resolve::Resolution>,
     body: Option<&'a Body>,
     phase_a: Option<Trouble<'a>>,
     clock: Option<Date>,
@@ -1118,9 +1123,24 @@ impl<'a> DocumentView<'a> {
         self.placed_on
     }
 
-    /// The front matter, as the author declared it.
+    /// The front matter, as the author declared it. A rule about what the
+    /// file says reads this, and so does every writer of the file.
     pub fn facets(&self) -> &'a Mapping {
         self.facets
+    }
+
+    /// The facets every other reader reads: the front matter, with each value
+    /// a bound shelf's folder supplies where the front matter states none
+    /// (HW-DR-0139). A supplied entry carries the span of the front-matter
+    /// block, so a finding about it reports at line 1.
+    pub fn resolved(&self) -> &'a Mapping {
+        self.resolved
+    }
+
+    /// The derivation the census recorded for this document, and nothing for
+    /// a path outside the corpus root.
+    pub fn derivation(&self) -> Option<&'a headwater_census::resolve::Resolution> {
+        self.derivation
     }
 
     /// The body, and only for a check that declared `NEEDS_BODY`.
@@ -2136,6 +2156,8 @@ pub fn over_documents<C: DocumentCheck>(
                 _ => None,
             }),
             facets: &document.facets,
+            resolved: row.facets().unwrap_or(&document.facets),
+            derivation: Some(derivation),
             body: match C::NEEDS_BODY {
                 true => Some(&document.body),
                 false => None,
@@ -2202,12 +2224,19 @@ fn prior_findings<C: DocumentCheck>(
     if C::NEEDS_PHASE_A || C::NEEDS_PRIOR {
         return None;
     }
+    // The prior version sits at the same path, so the folder supplies the
+    // same values to it where it states none.
+    let filled = now
+        .derivation
+        .and_then(|derivation| derivation.fill(&before.facets, before.block));
     let view = DocumentView {
         path: now.path,
         digest: None,
         kind: now.kind,
         placed_on: now.placed_on,
         facets: &before.facets,
+        resolved: filled.as_ref().unwrap_or(&before.facets),
+        derivation: now.derivation,
         body: match C::NEEDS_BODY {
             true => Some(&before.body),
             false => None,
@@ -2287,6 +2316,10 @@ pub fn over_outside_root<C: OutsideCheck>(
             // some is read as written, and the scent facet reaches the rules
             // exactly as it does for a document under the root.
             facets: &document.facets,
+            // No shelf binds a path outside the root, so the folder supplies
+            // nothing.
+            resolved: &document.facets,
+            derivation: None,
             body: match C::NEEDS_BODY {
                 true => Some(&document.body),
                 false => None,
