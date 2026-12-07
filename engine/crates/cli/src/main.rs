@@ -5898,7 +5898,7 @@ fn fix_over(root: &Path, ctx: &Context, format: Format) -> Result<Written, Strin
     // The same audit the verb fails a run on. A caller here holds one artifact
     // rather than a terminal, so a finding that reached no output is invisible
     // to it.
-    let audited = headwater_adapter::census(&run, format, &artifact);
+    let audited = headwater_adapter::census_at(&run, format, &artifact, false);
     if audited.is_defective() {
         return Err(audited.complaint(format));
     }
@@ -6130,7 +6130,7 @@ fn checked(root: &Path, asked: Asked) -> Result<ExitCode, ExitCode> {
     // graph emitters. A finding that reached no output and that no loss
     // reason covers is a defect in the adapter, and it fails the run the
     // way a defective projection census does.
-    let audited = headwater_adapter::census(&run, format, &artifact);
+    let audited = headwater_adapter::census_at(&run, format, &artifact, verbose);
     if audited.is_defective() {
         say(&format!("headwater: {}", err(&audited.complaint(format))))?;
         return Ok(ExitCode::FAILURE);
@@ -6326,8 +6326,20 @@ fn infer(
     // the assurance model (docs/spec/assurance-model.md) fixes runs in one direction only when it is applied once, and a pair in
     // both inventories would be the double count that precedence exists to
     // prevent.
+    //
+    // And only a finding that would fail `check --strict` enters it: an
+    // error, or a finding a blocking control discharges (#1989). A warning
+    // gates nothing, so parking one buys no green build and only hides the
+    // warning from the next report. It stays live, and the count of what was
+    // left out is said below. An adopter who wants a warning parked anyway can
+    // still write its pair by hand, because `adoption::read` takes any rule.
     let mut tasks: Vec<(&'static str, Vec<&headwater_check::Finding>)> = Vec::new();
+    let mut advisory = 0usize;
     for finding in &run.findings {
+        if !run.fails_strict_on(finding) {
+            advisory += 1;
+            continue;
+        }
         match tasks.iter_mut().find(|(rule, _)| *rule == finding.rule) {
             Some((_, held)) => held.push(finding),
             None => tasks.push((finding.rule, vec![finding])),
@@ -6366,15 +6378,13 @@ fn infer(
     payload.push_str("tasks:\n");
     for (rule, held) in &tasks {
         payload.push_str(&format!("  - id: {}\n", mint(&mut taken)));
+        // No count in the statement. It is authored text that nothing
+        // rewrites, so a count there stayed put while the ledger's live
+        // `holding N` beside it moved (#1989). The ledger is the count.
         payload.push_str(&format!(
             "    statement: {}\n",
             quoted(&format!(
-                "{} {} of {rule}, {}",
-                held.len(),
-                match held.len() {
-                    1 => "finding",
-                    _ => "findings",
-                },
+                "findings of {rule}, {}",
                 match standing {
                     // The wording of first contact, which is what Q12 makes
                     // this verb about.
@@ -6441,7 +6451,10 @@ fn infer(
     }
     match tasks.is_empty() {
         true => match standing {
-            0 => println!("no finding, so no debt to declare"),
+            0 => match advisory {
+                0 => println!("no finding, so no debt to declare"),
+                _ => println!("no finding fails a strict run, so no debt to declare"),
+            },
             _ => println!(
                 "no finding this run raised is outside those tasks, so there is no new debt to \
                  declare"
@@ -6455,6 +6468,21 @@ fn infer(
                 _ => "tasks",
             }
         ),
+    }
+    // Said beside the count of debt, so a reader knows the advisory findings
+    // were seen and left live rather than dropped (#1989).
+    if advisory > 0 {
+        println!(
+            "{advisory} advisory {} live in the report and {} not proposed",
+            match advisory {
+                1 => "finding stays",
+                _ => "findings stay",
+            },
+            match advisory {
+                1 => "is",
+                _ => "are",
+            }
+        );
     }
 
     // What the tree holds that the taxonomy does not explain, and the overlay

@@ -504,6 +504,40 @@ impl Ledger {
         self.tasks.iter().map(|task| task.held).sum()
     }
 
+    /// The held findings counted by severity, as the one line the report
+    /// prints under its total: `N held as debt: E errors, W warnings`, with
+    /// `, I infos` added only when an info is held. `None` when the payload
+    /// holds nothing, and then the report prints no line (#1989).
+    ///
+    /// Counted off [`Ledger::pending`], the findings themselves, because a
+    /// task's statement is authored text and states no count that moves.
+    pub fn held_by_severity(&self) -> Option<String> {
+        if self.pending.is_empty() {
+            return None;
+        }
+        let count = |severity: Severity| {
+            self.pending
+                .iter()
+                .filter(|finding| finding.severity == severity)
+                .count()
+        };
+        let (errors, warnings, infos) = (
+            count(Severity::Error),
+            count(Severity::Warn),
+            count(Severity::Info),
+        );
+        let mut line = format!(
+            "{} held as debt: {errors} {}, {warnings} {}",
+            self.pending.len(),
+            verb(errors, "error", "errors"),
+            verb(warnings, "warning", "warnings"),
+        );
+        if infos > 0 {
+            line.push_str(&format!(", {infos} {}", verb(infos, "info", "infos")));
+        }
+        Some(line)
+    }
+
     /// Declared pairs that raised no finding, which is the payload shrinking.
     pub fn closed(&self) -> usize {
         self.tasks

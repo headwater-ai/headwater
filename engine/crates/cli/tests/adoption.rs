@@ -580,7 +580,7 @@ const FAR: &str = "2035-01-01";
 fn an_infer_write_keeps_every_task_the_lock_already_declared() {
     let root = Root::new("infer-keeps-the-task");
     root.author();
-    root.corpus();
+    root.corpus_with_error();
 
     let ran = root.run(&[
         "infer",
@@ -632,7 +632,7 @@ fn an_infer_write_keeps_every_task_the_lock_already_declared() {
 fn the_identifier_a_run_mints_is_one_no_declared_task_holds() {
     let root = Root::new("identifier-not-taken");
     root.author_as("AD-1");
-    root.corpus();
+    root.corpus_with_error();
 
     let proposed = root.run(&["infer", "--until", FAR]);
     assert_eq!(
@@ -697,7 +697,7 @@ fn the_identifier_a_run_mints_is_one_no_declared_task_holds() {
 fn a_second_and_a_third_infer_write_change_nothing() {
     let root = Root::new("infer-run-twice");
     root.author();
-    root.corpus();
+    root.corpus_with_error();
 
     let first = root.run(&[
         "infer",
@@ -884,7 +884,7 @@ fn an_infer_write_parks_the_error_and_leaves_the_warning_live() {
 fn an_adoption_block_with_no_tasks_stops_an_infer_write() {
     let root = Root::new("no-tasks-sequence");
     root.author();
-    root.corpus();
+    root.corpus_with_error();
     let broken = root.text().replacen(
         PAYLOAD,
         "\nadoption:\n  note: this block declares no tasks\n",
