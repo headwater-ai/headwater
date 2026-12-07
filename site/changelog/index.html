@@ -153,6 +153,8 @@
 
   <p>Upgrading: a document whose value differs from a strictly bound folder was an error before and is still one. A document that restates the value of its folder now gets a warning, and <code>headwater check --strict</code> still exits 0. To clear the warnings, delete the line from each document of the folder, for example with <code>sed -i '/^context: billing$/d'</code>. To keep a stated value that differs from its folder, add the facet to <code>overridable</code> on the shelf. The overlay meta-schema moves to 0.16.0 for the new member.</p>
 
+  <p>A suppression directive now takes <code>scope=sentence</code> beside <code>file</code> and <code>block</code>. It covers the sentence just before the comment in its block, so write the comment after that sentence, and the other sentences of the paragraph stay checked. A comment with no sentence before it in its block suppresses nothing, and the <code>suppressions</code> block reports it as refused. HW-DR-0143 records why the place of the comment selects the sentence.</p>
+
   <h2>v0.8.9</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.8.9">A patch release</a>, written on 2026-12-06, adds <code>headwater split</code>, which turns a register into one document per entry. It makes a checkout with CRLF line ends read the same as one with LF, and it lets a reader record what a sweep of documents against their code found. The package in its tree is <code>headwater/standard</code> 5.9.0, which adds an optional <code>owner</code> facet. That version gets no tag of its own, so 5.8.1 stays the current tagged release.</p>

@@ -2,9 +2,10 @@
 //! Suppression, and the inventory that makes it observable.
 //!
 //! [The assurance model](../../../../docs/spec/assurance-model.md#suppression) states the
-//! whole mechanism in one sentence, and every clause of it is a constraint here.
-//! "Suppression is permitted, bounded, and observable. It is scoped to a file or
-//! block, it carries an expiry, and it states a reason from a closed set." The
+//! whole mechanism in a few sentences, and every clause of it is a constraint
+//! here. "Suppression is permitted, bounded, and observable. It is scoped to a
+//! file, a block or one sentence, or to one pair of corpora in the repository
+//! file […]. It carries an expiry, and it states a reason from a closed set." The
 //! reasons are `false_positive`, which says the finding is wrong, and
 //! `accepted_deviation`, which says it is right and tolerated for now.
 //!
