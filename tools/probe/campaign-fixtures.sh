@@ -2432,12 +2432,13 @@ awk '$0 == "    approved_cents: 70000" { print; print "    open: none"; next } {
 python3 "$declared_py" "$scratch/open-screening.yml" approved > /dev/null 2> "$scratch/open-screening.err"
 same "and refuse open on any round but tuning, with 2" "2 1" \
     "$? $(grep -c 'only the tuning round declares `open`' "$scratch/open-screening.err")"
-# The invalidator list is the owner's ruling of 2026-10-20: six entries, and
-# neither seal.sh nor leak.py. Each entry names at least one tracked path, so
-# no entry is a typo that matches nothing.
+# The invalidator list is the owner's rulings of 2026-10-20, with neither
+# seal.sh nor leak.py, and of 2026-11-23 on #1897, which put phrasing.sh on
+# it and took probe-transform.sh off it: six entries. Each entry names at
+# least one tracked path, so no entry is a typo that matches nothing.
 python3 "$declared_py" "$root/.headwater/probe.yml" base_invalidators > "$scratch/invalidators.out" 2> /dev/null
 same "declared.py base_invalidators prints the six entries the owner ruled" \
-    "0 engine/crates/*/src/** tools/probe/probe-record.sh tools/probe/probe-transform.sh tools/probe/egress-proxy.py tools/probe/campaign.sh tools/probe/ablate.sh" \
+    "0 engine/crates/*/src/** tools/probe/probe-record.sh tools/probe/phrasing.sh tools/probe/egress-proxy.py tools/probe/campaign.sh tools/probe/ablate.sh" \
     "$? $(tr '\n' ' ' < "$scratch/invalidators.out" | sed 's/ $//')"
 same "and each entry names at least one tracked path" "0" \
     "$(while IFS= read -r entry; do
