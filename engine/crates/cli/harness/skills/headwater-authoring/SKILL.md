@@ -43,7 +43,7 @@ The verb marks a field `hand entry` when no declaration determines it. Read its 
 - `warrant.promoted` counts each move from `asserted` to `accepted` in one change and reports the count. It reads a change only, so a run over the whole corpus skips it.
 - `warrant.evidence.unsupported` warns when a document claims `evidence_basis: evidenced` and rests that claim on a document whose warrant is `asserted`. It writes no patch.
 
-**Never move a `warrant` to `accepted` yourself, on any document, at any time.** That move belongs to a person who has read the document. Propose it and let them make it. An agent that rewrites the body of a document whose `warrant` is `accepted` sets `warrant: asserted` and removes `accepted_by` in the same change, because an acceptance covers the text that the person read. A dated note added below that text, which changes none of it, keeps the acceptance.
+**Write `accepted_by` and `warrant: accepted` on a document you draft only where a named human reviews the pull request before the merge.** The merge is the acceptance, so a stamp on a branch is a proposal that the reviewer accepts with the rest of the change. Where no person will read the document before it merges, for example in a run that merges its own pull request, keep `warrant: asserted` and write no `accepted_by`. An agent that rewrites the body of a document whose `warrant` is `accepted` sets `warrant: asserted` and removes `accepted_by` in the same change, because an acceptance covers the text that the person read. A dated note added below that text, which changes none of it, keeps the acceptance.
 
 **The `status` line opens at the initial state of the kind's regime, and a settled document leaves it before you propose it.** `headwater new` writes the initial state, because a regime opens there. When the conversation has settled the decision, propose the document at the kind's first settled state, for example `current`, and not at `draft`. Keep the initial state only where you ask a reader to comment and not to rely on the document. Follow this rule unless the repository states its own rule, for example in its overlay.
 
@@ -67,7 +67,7 @@ These are the behaviors that pressure to be helpful breaks first, so they are st
 2. **No hand edit to a generated file.** Change the source and run `headwater generate`.
 3. **No new shelf, kind or facet invented in place.** That is a taxonomy change, and the `headwater-taxonomy` skill owns it.
 4. **No second copy of a fact that exists elsewhere.** Link to it. Where the target is hard to find, repair its summary.
-5. **No self-acceptance.** Never write the acceptance of your own work as a fact. Propose it to a person who reads it.
+5. **No self-acceptance.** Self-acceptance is a document that reaches the default branch with no human review between the draft and the merge. You may write `accepted_by` on a document you draft, and set its warrant to `accepted`, where the document goes into a pull request that a named human reviews before the merge. Where no human will read the document before the merge, mark it `asserted` and write no `accepted_by`.
 
 ## A refusal is a declaration to add, and never a retry
 

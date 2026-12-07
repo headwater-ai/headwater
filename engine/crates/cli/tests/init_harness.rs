@@ -775,10 +775,10 @@ fn the_authoring_skill_says_an_agent_rewrite_of_an_accepted_body_sets_asserted_a
     );
 }
 
-/// The first item under `## The stop rules` of `path`, up to its newline. It
+/// Item `n` under `## The stop rules` of `path`, up to its newline. It
 /// panics when the heading or the item is missing, so that a moved heading
 /// fails the case rather than passing it with nothing to read.
-fn first_stop_rule(path: &str) -> String {
+fn stop_rule(path: &str, n: usize) -> String {
     let text = std::fs::read_to_string(repository().join(path)).expect("the file reads");
     let start = text
         .find("\n## The stop rules\n")
@@ -789,9 +789,14 @@ fn first_stop_rule(path: &str) -> String {
         .map_or(section.len(), |at| at + 1);
     section[..end]
         .lines()
-        .find(|line| line.starts_with("1. "))
-        .unwrap_or_else(|| panic!("the stop rules of {path} have an item that opens `1. `"))
+        .find(|line| line.starts_with(&format!("{n}. ")))
+        .unwrap_or_else(|| panic!("the stop rules of {path} have an item that opens `{n}. `"))
         .to_owned()
+}
+
+/// The first item under `## The stop rules` of `path`.
+fn first_stop_rule(path: &str) -> String {
+    stop_rule(path, 1)
 }
 
 /// Stop rule 1 of the shipped authoring skill, and of [AI integration](../../../../docs/spec/ai-integration.md) which it restates,
@@ -879,5 +884,73 @@ fn the_authoring_skill_proposes_a_settled_document_at_its_first_settled_state() 
             "Until then, `lifecycle.state.set_after_initial` warns against the new document, and that warning tells you that the supersession is still pending."
         ),
         "{path} does not name the warning of a pending supersession"
+    );
+}
+
+/// Stop rule 5 of the shipped authoring skill, and of [AI integration](../../../../docs/spec/ai-integration.md),
+/// lets an agent write `accepted_by`, and move the warrant to `accepted`, on a
+/// document it drafts, where a named human reviews the pull request before the
+/// merge. Where no person reads the document before the merge, the agent keeps
+/// `warrant: asserted` and writes no `accepted_by` (#2317). The skill once said
+/// "Never move a `warrant` to `accepted` yourself, on any document, at any
+/// time", which forbade what the rule in force permits. The owner ruled on
+/// 2026-12-08 (on #2317) that the rule in force wins.
+///
+/// The shipped skill states the condition in its own words and says "the
+/// default branch", because an adopter's default branch can have another name.
+/// This is a pin on the text. Change this table with the rule.
+#[test]
+fn the_authoring_skill_lets_an_agent_stamp_a_document_it_drafts_where_a_named_human_reviews_the_pull_request(
+) {
+    let skill = "engine/crates/cli/harness/skills/headwater-authoring/SKILL.md";
+    for path in [skill, "docs/spec/ai-integration.md"] {
+        let item = stop_rule(path, 5).to_lowercase();
+        for phrase in [
+            "no self-acceptance",
+            "accepted_by",
+            "named human",
+            "before the merge",
+            // The fallback when no person reads the document before the merge.
+            "asserted",
+        ] {
+            assert!(
+                item.contains(phrase),
+                "stop rule 5 of {path} does not say {phrase:?}: {item}"
+            );
+        }
+    }
+    // A phrase check passes a contrary sentence added beside the phrases, so
+    // the skill's item is pinned whole as well.
+    assert_eq!(
+        stop_rule(skill, 5),
+        "5. **No self-acceptance.** Self-acceptance is a document that reaches the default branch with no human review between the draft and the merge. You may write `accepted_by` on a document you draft, and set its warrant to `accepted`, where the document goes into a pull request that a named human reviews before the merge. Where no human will read the document before the merge, mark it `asserted` and write no `accepted_by`.",
+        "stop rule 5 of {skill} is not the text the owner ruled on 2026-12-08"
+    );
+    // The provenance section states the same permission and fallback, and no
+    // sentence of it forbids the stamp on every document.
+    let text = std::fs::read_to_string(repository().join(skill)).expect("the skill reads");
+    let start = text
+        .find("**The provenance block.**")
+        .unwrap_or_else(|| panic!("{skill} has a `**The provenance block.**` paragraph"));
+    let end = text[start..]
+        .find("**The `status` line")
+        .map(|at| start + at)
+        .unwrap_or_else(|| panic!("{skill} has a paragraph that opens ``**The `status` line``"));
+    let section = &text[start..end];
+    assert!(
+        !section.contains("Never move a `warrant` to `accepted`"),
+        "the provenance section of {skill} still forbids the move to `accepted`"
+    );
+    let ruled = "**Write `accepted_by` and `warrant: accepted` on a document you draft only where a named human reviews the pull request before the merge.** The merge is the acceptance, so a stamp on a branch is a proposal that the reviewer accepts with the rest of the change. Where no person will read the document before it merges, for example in a run that merges its own pull request, keep `warrant: asserted` and write no `accepted_by`. ";
+    assert!(
+        section.contains(ruled),
+        "the provenance section of {skill} does not state the ruled permission and its fallback: {ruled:?}"
+    );
+    let forbids = section
+        .split(". ")
+        .find(|sentence| sentence.contains("`accepted`") && sentence.contains("on any document"));
+    assert!(
+        forbids.is_none(),
+        "a sentence of the provenance section of {skill} forbids the move to `accepted` on every document: {forbids:?}"
     );
 }

@@ -129,12 +129,21 @@ meta_schema: headwater/taxonomy
 # wrote none declares none, and every binding it wrote stays strict.
 # HW-DR-0139 records why.
 #
+# 0.17.0 removes `shelf.group_by`, and it is not a minor. A source that wrote
+# the member validated under 0.16.0 and is refused here by name, because
+# `members` is a closed set. No package of this repository wrote it and one
+# fixture did. No crate read it after the name check, so a source that wrote
+# it was told nothing and got nothing (#2263). The one way to partition the
+# documents of a shelf by a facet is to bind that facet as a `{name}` segment
+# of the shelf path, so that the folder supplies the value. HW-DR-0139 records
+# why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.16.0
+version: 0.17.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -471,7 +480,6 @@ definitions:
       # value, and a stated value that differs is an error. Each name must be
       # a `{name}` segment of `path`. HW-DR-0139 records why.
       overridable: {seq: {scalar: string}}
-      group_by: {scalar: string}
       layout: {scalar: string}
       # The name a reader sees where an emitter prints this shelf. Optional,
       # and a shelf that declares none is printed under its key, which is the

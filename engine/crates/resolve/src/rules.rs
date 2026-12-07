@@ -984,10 +984,8 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
         for facet in strings(body, "overridable") {
             reads(at("overridable"), "facet", &facet, &facets);
         }
-        for member in ["discriminator", "group_by"] {
-            if let Some(facet) = text(body, member) {
-                reads(at(member), "facet", facet, &facets);
-            }
+        if let Some(facet) = text(body, "discriminator") {
+            reads(at("discriminator"), "facet", facet, &facets);
         }
     }
 
@@ -2581,10 +2579,8 @@ fn facets_read(view: &View) -> BTreeSet<String> {
         }
     }
     for (_, body) in view.members("shelves") {
-        for member in ["discriminator", "group_by"] {
-            if let Some(facet) = text(body, member) {
-                out.insert(facet.to_string());
-            }
+        if let Some(facet) = text(body, "discriminator") {
+            out.insert(facet.to_string());
         }
         for member in ["path", "layout"] {
             if let Some(text) = text(body, member) {

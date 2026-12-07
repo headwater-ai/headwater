@@ -168,6 +168,13 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
+# 5.10.1 changes prose and no rule. The diataxis doctrine and the comment of
+# its bundle stop recommending `shelves.<s>.group_by`, which meta-schema
+# 0.17.0 removes, because no crate read it (#2263). They name a
+# `{reader_mode}` segment of a shelf path instead, so that the folder supplies
+# the value (HW-DR-0139). No rule id is added or removed, so it is a patch,
+# and `requires_engine` does not move. Migration: none.
+#
 # 5.9.0 changes one bundle and nothing in this file but the version. The
 # decision-record bundle adds a facet, `owner`, a free string with `type:
 # string`, and `obligation_record` names it under `facets.optional`. It is the
@@ -604,7 +611,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.10.0
+version: 5.10.1
 
 purposes:
   rationale:
