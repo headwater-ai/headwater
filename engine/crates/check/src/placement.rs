@@ -35,6 +35,28 @@
 //! mechanical and total: the shelf already carries the kind, so removing the
 //! key loses nothing.
 //!
+//! # The second half: a restated bound facet
+//!
+//! A shelf path can bind a facet to a folder, and
+//! [HW-DR-0139](../../../../docs/decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md)
+//! rules that the folder supplies its value. So a document that states the
+//! folder's value restates its placement, which is the same fact as a
+//! restated kind. This rule reports it on every shelf that binds the facet,
+//! strict or `overridable`, at the restated key.
+//!
+//! It reports it at `warn`, and a restated kind stays an `error`. The owner
+//! ruled on 2026-12-07 that a restated bound value is advice and never
+//! blocks, because until #2302 the ruling on #2101 asked every adopter to
+//! state that value, and a strict run must stay green on the upgrade that
+//! reverses it. A value that *differs* from a strict binding is
+//! `shelf.bound_facet.disagrees`, and an error.
+//!
+//! The derivation the census recorded carries one
+//! [`Step::FolderBindsFacet`] for each bound facet, so this half reads the
+//! folder's value from it and needs no shelf of its own. On a heterogeneous
+//! shelf that binds a facet, the instance is a check and not the skip above,
+//! because a bound facet was compared.
+//!
 //! # The scope, and what it costs this check
 //!
 //! [`DocumentCheck`] is the whole declaration: one document, and the front
@@ -49,6 +71,7 @@
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{DocumentCheck, DocumentView};
+use headwater_census::resolve::Step;
 use headwater_census::shelves::{ShelfBody, Taxonomy};
 
 pub const RULE: &str = "shelf.placement_is_primary";
@@ -85,14 +108,20 @@ impl DocumentCheck for Placement {
     /// Which edition of this rule reached a verdict. Raise the rule version
     /// when a rule's behavior changes, because that is what invalidates the
     /// cached verdicts of the edition before it ([`crate::cache`]).
-    const VERSION: u32 = 2;
+    ///
+    /// Version 3 adds the second half, a restated bound facet (HW-DR-0139).
+    const VERSION: u32 = 3;
 
     fn evaluate(&self, view: &DocumentView<'_>) -> Outcome {
+        let (binds, mut findings) = restated_bindings(view);
         // Which of the two bodies the shelf has, from the derivation the
         // census recorded. Reading it back costs nothing and it cannot
         // disagree with the resolution that produced the kind.
         let Some(shelf) = view.placed_on() else {
-            return Outcome::Skipped(HETEROGENEOUS.to_string());
+            return match binds {
+                true => Outcome::failed(findings),
+                false => Outcome::Skipped(HETEROGENEOUS.to_string()),
+            };
         };
 
         let restated = std::iter::once("kind")
@@ -100,7 +129,7 @@ impl DocumentCheck for Placement {
             .find_map(|facet| view.facets().entry(facet).map(|entry| (facet, entry)));
 
         let Some((facet, entry)) = restated else {
-            return Outcome::Passed;
+            return Outcome::failed(findings);
         };
 
         let (line, column) = at(Some(entry.key.span));
@@ -111,7 +140,7 @@ impl DocumentCheck for Placement {
             .map(|scalar| scalar.text.clone())
             .unwrap_or_else(|| entry.value.value.kind_name().to_string());
         let kind = view.kind();
-        Outcome::failed_with(Finding {
+        findings.insert(0, Finding {
             rule: self::RULE,
             severity: Severity::Error,
             obligation: None,
@@ -133,6 +162,58 @@ impl DocumentCheck for Placement {
             // [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)
             // holds the remainder.
             patch: None,
-        })
+        });
+        Outcome::failed(findings)
     }
+}
+
+/// Whether the shelf binds a facet, and a `warn` finding for each bound facet
+/// whose stated value equals the folder's (HW-DR-0139).
+///
+/// The folder's value comes from the derivation, and the stated value from
+/// [`DocumentView::facets`], the front matter as written. The derivation is
+/// the current document's, and a prior version under `--change` sits at the
+/// same path, so the folder's value is the same for both.
+fn restated_bindings(view: &DocumentView<'_>) -> (bool, Vec<Finding>) {
+    let Some(derivation) = view.derivation() else {
+        return (false, Vec::new());
+    };
+    let mut binds = false;
+    let mut findings = Vec::new();
+    for step in &derivation.steps {
+        let Step::FolderBindsFacet {
+            shelf,
+            facet,
+            value: folder,
+            ..
+        } = step
+        else {
+            continue;
+        };
+        binds = true;
+        let Some(entry) = view.facets().entry(facet) else {
+            continue;
+        };
+        let stated = entry.value.value.as_scalar().map(|scalar| scalar.text.as_str());
+        if stated != Some(folder.as_str()) {
+            continue;
+        }
+        let (line, column) = at(Some(entry.key.span));
+        findings.push(Finding {
+            rule: self::RULE,
+            severity: Severity::Warn,
+            obligation: None,
+            path: view.path().to_string(),
+            line,
+            column,
+            message: format!(
+                "`{shelf}` binds `{facet}` to the folder `{folder}`, \
+                 and this document restates it"
+            ),
+            remediation: format!("remove `{facet}` from the front matter of {}", view.path()),
+            // No patch, for the reason the restated kind above has none.
+            patch: None,
+        });
+    }
+    (binds, findings)
 }

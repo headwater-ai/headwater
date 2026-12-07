@@ -394,6 +394,7 @@ mod tests {
             outcome: Walked::NotADocument,
             document: None,
             digest: None,
+            resolved: None,
         }
     }
 

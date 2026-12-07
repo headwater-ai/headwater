@@ -54,6 +54,11 @@ pub struct Shelf {
     /// [principle 2](../../../../docs/spec/vision-and-scope.md#design-principles)
     /// rules against, so this is the reader and there is no other.
     pub layout: Option<String>,
+    /// `overridable`, the bound facets whose front-matter value may differ
+    /// from the folder (HW-DR-0139). Every binding is strict unless the shelf
+    /// names it here, so a taxonomy that writes none keeps every binding
+    /// strict. `read_shelf` refuses a name the path does not bind.
+    pub overridable: Vec<String>,
     pub body: ShelfBody,
     /// The span of the shelf's name, which is what a finding about the
     /// *declaration* points at.
@@ -273,11 +278,26 @@ fn read_shelf(name: &str, value: &Value, span: Span) -> Result<Shelf, Declaratio
         }
     };
 
+    let pattern = Pattern::shelf(&path);
+    let overridable = sequence(map, "overridable").unwrap_or_default();
+    for facet in &overridable {
+        if !pattern.bound().iter().any(|(_, bound)| bound == facet) {
+            return Err(DeclarationError {
+                message: format!(
+                    "shelf `{name}` declares `{facet}` overridable, \
+                     and its path `{path}` binds no `{{{facet}}}` segment"
+                ),
+                span,
+            });
+        }
+    }
+
     Ok(Shelf {
         name: name.to_string(),
         title: scalar(map, "title"),
-        pattern: Pattern::shelf(&path),
+        pattern,
         layout: scalar(map, "layout"),
+        overridable,
         body,
         span,
     })
@@ -461,6 +481,38 @@ shelves:
         .expect_err("refused");
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].to_string().contains("abstract"), "{}", errors[0]);
+    }
+
+    /// `overridable` names the bound facets whose stated value may differ
+    /// from the folder (HW-DR-0139). A shelf that writes none keeps every
+    /// binding strict.
+    #[test]
+    fn an_overridable_bound_facet_is_read() {
+        let taxonomy = read(&SOURCE.replace(
+            "    path: docs/evaluations/**\n",
+            "    path: docs/evaluations/{area}/**\n    overridable: [area]\n",
+        ))
+        .expect("reads");
+        assert_eq!(taxonomy.shelves[1].overridable, ["area"]);
+        assert!(read(SOURCE).expect("reads").shelves[1].overridable.is_empty());
+    }
+
+    /// A facet the path does not bind has no folder to override, so naming
+    /// it is a mistake the declaration can see.
+    #[test]
+    fn an_overridable_facet_the_path_does_not_bind_is_refused() {
+        let errors = read(&SOURCE.replace(
+            "    path: docs/evaluations/**\n",
+            "    path: docs/evaluations/{area}/**\n    overridable: [team]\n",
+        ))
+        .expect_err("refused");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].to_string().contains("`team` overridable")
+                && errors[0].to_string().contains("binds no `{team}`"),
+            "{}",
+            errors[0]
+        );
     }
 
     #[test]

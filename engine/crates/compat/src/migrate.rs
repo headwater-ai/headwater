@@ -189,13 +189,20 @@ fn addressed(step: &Step, overlay: &Adopted) -> Vec<Site> {
 
 /// Which of the two shapes a typed row is, from the derivation that typed it.
 ///
-/// The last step of the derivation is the one that produced the kind, and the
-/// three steps that produce one are the first two arms below. A derivation that reached
+/// The last step of the derivation before any folder binding is the one that
+/// produced the kind, and the three steps that produce one are the first two
+/// arms below. A [`Derivation::FolderBindsFacet`] step comes after the kind
+/// and decides no kind (HW-DR-0139), so it is passed over. A derivation that reached
 /// a kind and ended on neither is a state `headwater_census::resolve` does not
 /// produce, and it reads here as a placement site named after no shelf rather
 /// than as a document this run would silently rewrite.
 fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Site {
-    match derivation.steps.last() {
+    let produced = derivation
+        .steps
+        .iter()
+        .rev()
+        .find(|step| !matches!(step, Derivation::FolderBindsFacet { .. }));
+    match produced {
         Some(Derivation::DiscriminatorRead { facet, .. }) => Site::Front {
             path: path.to_string(),
             key: facet.clone(),
@@ -214,10 +221,12 @@ fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Sit
             path: path.to_string(),
             shelf: shelf.clone(),
         },
-        Some(Derivation::Stopped(_)) | None => Site::Placement {
+        Some(Derivation::Stopped(_) | Derivation::FolderBindsFacet { .. }) | None => {
+            Site::Placement {
             path: path.to_string(),
             shelf: "no derivation step named one".to_string(),
-        },
+            }
+        }
     }
 }
 

@@ -130,6 +130,22 @@ pub enum Step {
         facet: String,
         kind: String,
     },
+    /// After a kind: the shelf's path binds a facet, and the folder gives its
+    /// value (HW-DR-0139). One step per bound facet, in pattern order. It is
+    /// not step 4 of kind resolution, because it decides no kind.
+    FolderBindsFacet {
+        shelf: String,
+        facet: String,
+        /// The folder's value.
+        value: String,
+        /// The value the front matter states, where it differs from the
+        /// folder's. `None` where the document states the folder's value or
+        /// states none.
+        stated: Option<String>,
+        /// Whether the shelf names this facet `overridable`, so that a stated
+        /// value that differs is the resolved value.
+        overridable: bool,
+    },
     /// Where the derivation stopped, if it did not reach a kind.
     Stopped(Untyped),
 }
@@ -165,6 +181,28 @@ impl std::fmt::Display for Step {
                 "`{shelf}` is heterogeneous and the document states no `{facet}`, \
                  so the shelf's default kind `{kind}` applies"
             ),
+            Step::FolderBindsFacet {
+                shelf,
+                facet,
+                value,
+                stated,
+                overridable,
+            } => {
+                write!(f, "`{shelf}` binds `{facet}` to the folder `{value}`")?;
+                match (stated, overridable) {
+                    (None, _) => Ok(()),
+                    (Some(stated), true) => write!(
+                        f,
+                        ", and the stated `{facet}: {stated}` overrides it, \
+                         because the shelf declares `{facet}` overridable"
+                    ),
+                    (Some(stated), false) => write!(
+                        f,
+                        ", and the document states `{facet}: {stated}`, \
+                         which the strict binding refuses"
+                    ),
+                }
+            }
             Step::Stopped(reason) => write!(f, "stopped: {reason}"),
         }
     }
@@ -189,6 +227,48 @@ impl Resolution {
         }
     }
 
+    /// The facets the folder supplies because the front matter states none,
+    /// as `(facet, value)` pairs in pattern order (HW-DR-0139). Empty where
+    /// the shelf binds nothing, or where the document states every bound
+    /// facet.
+    pub fn supplied(&self, facets: &Mapping) -> Vec<(&str, &str)> {
+        self.steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::FolderBindsFacet { facet, value, .. } if facets.get(facet).is_none() => {
+                    Some((facet.as_str(), value.as_str()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The front matter with every value the folder supplies filled in, or
+    /// `None` where the folder supplies nothing and the front matter is the
+    /// answer as it stands. Each supplied entry carries `at`, which is the
+    /// span a finding about a value that is not in the file points at: the
+    /// front-matter block.
+    pub fn fill(&self, facets: &Mapping, at: Span) -> Option<Mapping> {
+        let supplied = self.supplied(facets);
+        if supplied.is_empty() {
+            return None;
+        }
+        let mut entries = facets.entries().to_vec();
+        for (facet, value) in supplied {
+            entries.push(headwater_yaml::Entry {
+                key: headwater_yaml::Spanned::new(facet.to_string(), at),
+                value: headwater_yaml::Spanned::new(
+                    headwater_yaml::Value::Scalar(headwater_yaml::Scalar {
+                        text: value.to_string(),
+                        style: headwater_yaml::Style::Plain,
+                    }),
+                    at,
+                ),
+            });
+        }
+        Some(Mapping::new(entries))
+    }
+
     /// The derivation, one step per line, in the order the steps ran.
     pub fn explain(&self) -> String {
         use std::fmt::Write;
@@ -205,6 +285,45 @@ impl Resolution {
 /// `path` is relative to the repository root and written with `/`, because that
 /// is the form a shelf pattern is written in and the form a finding reports.
 pub fn resolve(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Resolution {
+    let (mut resolution, shelf) = resolve_kind(path, facets, taxonomy);
+    if let (Some(shelf), Some(_)) = (shelf, resolution.kind()) {
+        resolution.steps.extend(folder_binds(path, facets, shelf));
+    }
+    resolution
+}
+
+/// One [`Step::FolderBindsFacet`] for each facet the shelf's path binds.
+fn folder_binds(path: &str, facets: &Mapping, shelf: &Shelf) -> Vec<Step> {
+    let Some(bindings) = shelf.pattern.bindings(path) else {
+        return Vec::new();
+    };
+    bindings
+        .into_iter()
+        .map(|(facet, value)| {
+            let stated = facets
+                .get(&facet)
+                .map(|declared| match declared.value.as_scalar() {
+                    Some(scalar) => scalar.text.clone(),
+                    None => declared.value.kind_name().to_string(),
+                })
+                .filter(|stated| *stated != value);
+            Step::FolderBindsFacet {
+                shelf: shelf.name.clone(),
+                overridable: shelf.overridable.contains(&facet),
+                facet,
+                value,
+                stated,
+            }
+        })
+        .collect()
+}
+
+/// Steps 1 to 3, and the shelf they ran on where step 1 found one.
+fn resolve_kind<'t>(
+    path: &str,
+    facets: &Mapping,
+    taxonomy: &'t Taxonomy,
+) -> (Resolution, Option<&'t Shelf>) {
     let mut steps = Vec::new();
 
     // --- step 1: the most specific shelf pattern that matches --------------
@@ -213,7 +332,7 @@ pub fn resolve(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Resolution 
             steps.push(step);
             shelf
         }
-        ShelfMatch::Stopped(stop) => return stopped(steps, stop.reason, stop.span),
+        ShelfMatch::Stopped(stop) => return (stopped(steps, stop.reason, stop.span), None),
     };
 
     // --- steps 2 and 3: placement, or the discriminator -------------------
@@ -239,34 +358,46 @@ pub fn resolve(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Resolution 
                         facet: discriminator.clone(),
                         kind: default.clone(),
                     });
-                    return finish(steps, default.clone(), None, taxonomy);
+                    return (
+                        finish(steps, default.clone(), None, taxonomy),
+                        Some(shelf),
+                    );
                 }
-                return stopped(
-                    steps,
-                    Untyped::MissingDiscriminator {
-                        facet: discriminator.clone(),
-                    },
-                    Some(shelf.span),
+                return (
+                    stopped(
+                        steps,
+                        Untyped::MissingDiscriminator {
+                            facet: discriminator.clone(),
+                        },
+                        Some(shelf.span),
+                    ),
+                    None,
                 );
             };
             let Some(scalar) = declared.value.as_scalar() else {
-                return stopped(
-                    steps,
-                    Untyped::DiscriminatorNotAScalar {
-                        facet: discriminator.clone(),
-                    },
-                    Some(declared.span),
+                return (
+                    stopped(
+                        steps,
+                        Untyped::DiscriminatorNotAScalar {
+                            facet: discriminator.clone(),
+                        },
+                        Some(declared.span),
+                    ),
+                    None,
                 );
             };
             if !kinds.contains(&scalar.text) {
-                return stopped(
-                    steps,
-                    Untyped::UnknownDiscriminator {
-                        facet: discriminator.clone(),
-                        value: scalar.text.clone(),
-                        permitted: kinds.clone(),
-                    },
-                    Some(declared.span),
+                return (
+                    stopped(
+                        steps,
+                        Untyped::UnknownDiscriminator {
+                            facet: discriminator.clone(),
+                            value: scalar.text.clone(),
+                            permitted: kinds.clone(),
+                        },
+                        Some(declared.span),
+                    ),
+                    None,
                 );
             }
             steps.push(Step::DiscriminatorRead {
@@ -278,7 +409,7 @@ pub fn resolve(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Resolution 
         }
     };
 
-    finish(steps, kind, span, taxonomy)
+    (finish(steps, kind, span, taxonomy), Some(shelf))
 }
 
 /// The checks that run on a kind whichever step produced it.
@@ -415,6 +546,72 @@ shelves:
             .as_map()
             .expect("a mapping")
             .clone()
+    }
+
+    /// The evaluations shelf with its path binding `area`, and `overridable`
+    /// as the argument says.
+    fn bound(overridable: &str) -> Taxonomy {
+        taxonomy(&TAXONOMY.replace(
+            "    path: docs/evaluations/**\n",
+            &format!("    path: docs/evaluations/{{area}}/**\n{overridable}"),
+        ))
+    }
+
+    /// HW-DR-0139: after the kind, one step per bound facet records the
+    /// folder's value, and `fill` supplies it where the front matter states
+    /// none, at the span the caller names.
+    #[test]
+    fn a_bound_folder_supplies_the_value_the_front_matter_omits() {
+        let stated = facets("id: HW-EVAL-naming\n");
+        let resolved = resolve(
+            "docs/evaluations/billing/naming-survey.md",
+            &stated,
+            &bound(""),
+        );
+        assert_eq!(resolved.kind(), Some("evaluation"));
+        assert_eq!(
+            resolved.steps.last(),
+            Some(&Step::FolderBindsFacet {
+                shelf: "evaluations".to_string(),
+                facet: "area".to_string(),
+                value: "billing".to_string(),
+                stated: None,
+                overridable: false,
+            })
+        );
+        assert!(resolved
+            .explain()
+            .ends_with("`evaluations` binds `area` to the folder `billing`\n"));
+        let at = Span::default();
+        let filled = resolved.fill(&stated, at).expect("the folder supplies a value");
+        let entry = filled.entry("area").expect("the value is filled");
+        assert_eq!(entry.value.value.as_scalar().map(|s| s.text.as_str()), Some("billing"));
+        assert_eq!(entry.key.span, at);
+        assert!(filled.entry("id").is_some(), "the stated entries stay");
+    }
+
+    /// A stated value is the front matter's: `fill` supplies nothing, and the
+    /// step records a value that differs, with whether the shelf lets it
+    /// override.
+    #[test]
+    fn a_stated_bound_value_is_not_filled_and_a_differing_one_is_recorded() {
+        let same = facets("id: HW-EVAL-naming\narea: billing\n");
+        let resolved = resolve("docs/evaluations/billing/n.md", &same, &bound(""));
+        assert!(resolved.fill(&same, Span::default()).is_none());
+
+        let other = facets("id: HW-EVAL-naming\narea: shipping\n");
+        let strict = resolve("docs/evaluations/billing/n.md", &other, &bound(""));
+        assert!(strict.explain().contains("which the strict binding refuses"));
+        let open = resolve(
+            "docs/evaluations/billing/n.md",
+            &other,
+            &bound("    overridable: [area]\n"),
+        );
+        assert!(matches!(
+            open.steps.last(),
+            Some(Step::FolderBindsFacet { stated: Some(s), overridable: true, .. }) if s == "shipping"
+        ));
+        assert!(open.fill(&other, Span::default()).is_none());
     }
 
     #[test]
