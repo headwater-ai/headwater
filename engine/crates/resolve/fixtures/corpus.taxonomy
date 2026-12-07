@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.9.0
+version: 5.10.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1483,8 +1483,8 @@ obligations:
     prevents: content.inconsistent
     severity: medium
   OB-PLACE-2:
-    statement: "A document on a shelf whose path binds a facet declares that facet with the value its folder states, or a finding names both"
-    rationale: "The folder and the front matter each answer which value the document carries. A reader of the tree and a reader of the metadata get two answers once they differ, and only the front matter reaches query, generate and the export, so the value is stated there and held against the folder"
+    statement: "A document on a shelf whose path strictly binds a facet declares no value for that facet that differs from its folder, or a finding names both"
+    rationale: "The folder supplies the value of a bound facet, and every reader reads it, so a document that states none is complete. A stated value that differs gives a reader of the tree and a reader of the metadata two answers, unless the shelf declares the facet overridable"
     class: cohesion
     prevents: content.inconsistent
     severity: medium
@@ -1961,7 +1961,7 @@ controls:
     promotion:
       criteria:
         window: "one release of the taxonomy over an adopting corpus"
-        threshold: "no false positive, because the rule compares one front-matter value with the one path segment the shelf binds, on the shelf that kind resolution chose for the path, so a finding is a document whose folder and value differ or whose value is absent"
+        threshold: "no false positive, because the rule compares one front-matter value with the one path segment the shelf strictly binds, on the shelf that kind resolution chose for the path, so a finding is a document whose folder and stated value differ"
         sample: "every finding of one run over the adopting corpus, adjudicated once"
   CT-FACET-1:
     mechanism: "check:facet.required.missing"

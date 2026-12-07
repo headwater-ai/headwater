@@ -901,8 +901,7 @@ fn descends_from(shape: &Shape, kind: &str, ancestor: &str) -> bool {
 
 /// The freshness date a document declares, when it declares a readable one.
 fn verified(row: &Row, facet: &str) -> Option<Date> {
-    let document = row.document.as_ref()?;
-    let value = document.facets.get(facet)?;
+    let value = row.facets()?.get(facet)?;
     Date::parse(&value.value.as_scalar()?.text)
 }
 
@@ -1060,8 +1059,7 @@ fn values(classified: &[&Row], facet: &str) -> Vec<(String, String)> {
     classified
         .iter()
         .filter_map(|row| {
-            let document = row.document.as_ref()?;
-            let value = document.facets.get(facet)?;
+            let value = row.facets()?.get(facet)?;
             let text = value.value.as_scalar()?.text.clone();
             Some((row.path.clone(), text))
         })

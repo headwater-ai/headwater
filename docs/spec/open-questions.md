@@ -540,6 +540,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0131](../decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md) — A heterogeneous shelf may name a `default_kind`, the kind of a document that states no discriminator. So only the exception pages state a kind, and a stated value still chooses among the shelf's `kinds`. (asserted, and no human has accepted it)
 
+## 139 — A bound facet takes its value from its folder
+
+[HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)
+
 ## 143 — A sentence-scoped suppression covers the sentence before its comment
 
 [HW-DR-0143](../decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md) — A `scope=sentence` directive covers the last sentence of its block that starts before the comment. The comment's place is the anchor, so the directive moves with its sentence, and a sentence index or a quoted fragment was rejected. (asserted, and no human has accepted it)

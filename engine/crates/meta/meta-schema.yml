@@ -124,12 +124,17 @@ meta_schema: headwater/taxonomy
 # a source that wrote none declares none, and every document on its shelves
 # states its kind as it did before. HW-DR-0131 records why.
 #
+# 0.16.0 adds `shelf.overridable`, the bound facets whose front-matter value
+# may differ from the folder (#2302). It is a minor, because a source that
+# wrote none declares none, and every binding it wrote stays strict.
+# HW-DR-0139 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.15.0
+version: 0.16.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -453,6 +458,12 @@ definitions:
       # it, because placement already states that shelf's kind. A stated
       # discriminator still chooses among `kinds`. HW-DR-0131 records why.
       default_kind: {scalar: string}
+      # The facets the path binds whose stated value may differ from the
+      # folder, so the stated value is the one every reader reads (#2302).
+      # Every binding is strict unless named here: the folder supplies the
+      # value, and a stated value that differs is an error. Each name must be
+      # a `{name}` segment of `path`. HW-DR-0139 records why.
+      overridable: {seq: {scalar: string}}
       group_by: {scalar: string}
       layout: {scalar: string}
       # The name a reader sees where an emitter prints this shelf. Optional,
