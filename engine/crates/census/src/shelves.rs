@@ -494,7 +494,9 @@ shelves:
         ))
         .expect("reads");
         assert_eq!(taxonomy.shelves[1].overridable, ["area"]);
-        assert!(read(SOURCE).expect("reads").shelves[1].overridable.is_empty());
+        assert!(read(SOURCE).expect("reads").shelves[1]
+            .overridable
+            .is_empty());
     }
 
     /// A facet the path does not bind has no folder to override, so naming

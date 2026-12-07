@@ -358,10 +358,7 @@ fn resolve_kind<'t>(
                         facet: discriminator.clone(),
                         kind: default.clone(),
                     });
-                    return (
-                        finish(steps, default.clone(), None, taxonomy),
-                        Some(shelf),
-                    );
+                    return (finish(steps, default.clone(), None, taxonomy), Some(shelf));
                 }
                 return (
                     stopped(
@@ -583,9 +580,14 @@ shelves:
             .explain()
             .ends_with("`evaluations` binds `area` to the folder `billing`\n"));
         let at = Span::default();
-        let filled = resolved.fill(&stated, at).expect("the folder supplies a value");
+        let filled = resolved
+            .fill(&stated, at)
+            .expect("the folder supplies a value");
         let entry = filled.entry("area").expect("the value is filled");
-        assert_eq!(entry.value.value.as_scalar().map(|s| s.text.as_str()), Some("billing"));
+        assert_eq!(
+            entry.value.value.as_scalar().map(|s| s.text.as_str()),
+            Some("billing")
+        );
         assert_eq!(entry.key.span, at);
         assert!(filled.entry("id").is_some(), "the stated entries stay");
     }
@@ -601,7 +603,9 @@ shelves:
 
         let other = facets("id: HW-EVAL-naming\narea: shipping\n");
         let strict = resolve("docs/evaluations/billing/n.md", &other, &bound(""));
-        assert!(strict.explain().contains("which the strict binding refuses"));
+        assert!(strict
+            .explain()
+            .contains("which the strict binding refuses"));
         let open = resolve(
             "docs/evaluations/billing/n.md",
             &other,

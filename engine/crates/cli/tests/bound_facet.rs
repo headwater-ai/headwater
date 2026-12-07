@@ -334,7 +334,11 @@ fn an_absent_value_is_read_from_the_folder_by_check_and_by_the_export() {
             .into_iter()
             .filter(|found| found.starts_with(TITLED) || found.starts_with(C))
             .collect();
-        assert!(about.is_empty(), "{rule} reported an omitted bound value\n{}", ran.out);
+        assert!(
+            about.is_empty(),
+            "{rule} reported an omitted bound value\n{}",
+            ran.out
+        );
     }
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
 
@@ -370,7 +374,12 @@ fn exported_facet(export: &str, path: &str, facet: &str) -> Option<String> {
     member(member(&parsed.value, "graph")?, "documents")?
         .as_seq()?
         .iter()
-        .find(|one| member(&one.value, "path").and_then(headwater_yaml::Value::as_scalar).map(|s| s.text.as_str()) == Some(path))
+        .find(|one| {
+            member(&one.value, "path")
+                .and_then(headwater_yaml::Value::as_scalar)
+                .map(|s| s.text.as_str())
+                == Some(path)
+        })
         .and_then(|one| member(&one.value, "facets"))
         .and_then(|facets| member(facets, facet))
         .and_then(headwater_yaml::Value::as_scalar)
@@ -395,7 +404,13 @@ fn a_value_that_agrees_with_its_folder_is_advice_to_remove_it() {
     for named in ["`contracts`", "`context`", "`billing`", "remove `context`"] {
         assert!(found[0].contains(named), "it names {named}\n{}", found[0]);
     }
-    assert_eq!(ran.code, Some(0), "advice fails no strict run\n{}{}", ran.out, ran.err);
+    assert_eq!(
+        ran.code,
+        Some(0),
+        "advice fails no strict run\n{}{}",
+        ran.out,
+        ran.err
+    );
 }
 
 /// Clause 2 of #2302: a document that omits the bound value gets no finding,
@@ -472,7 +487,14 @@ fn a_restated_value_on_an_overridable_shelf_is_advice_too() {
     let ran = root.strict();
     let found = ran.of(PLACEMENT);
     assert_eq!(found.len(), 1, "{}", ran.out);
-    assert!(found[0].lines().next().is_some_and(|head| head.ends_with("warn")), "{}", found[0]);
+    assert!(
+        found[0]
+            .lines()
+            .next()
+            .is_some_and(|head| head.ends_with("warn")),
+        "{}",
+        found[0]
+    );
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
 }
 
@@ -505,7 +527,11 @@ fn generate_filters_on_the_folder_value() {
     let overlay =
         std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
     let anchor = "\nadd_to:\n\n  projections:\n";
-    assert_eq!(overlay.matches(anchor).count(), 1, "the overlay appends to its projections");
+    assert_eq!(
+        overlay.matches(anchor).count(),
+        1,
+        "the overlay appends to its projections"
+    );
     root.write(
         ".headwater/overlay.yml",
         &overlay.replacen(
@@ -524,7 +550,10 @@ fn generate_filters_on_the_folder_value() {
     assert_eq!(generated.code, Some(0), "{generated:?}");
     let written = std::fs::read_to_string(root.at.join("exports/partner.json"))
         .expect("generate wrote the export");
-    assert!(!written.contains(C), "the billing contract was carried\n{written}");
+    assert!(
+        !written.contains(C),
+        "the billing contract was carried\n{written}"
+    );
     assert_eq!(
         exported_facet(&written, SHIPPED, "context").as_deref(),
         Some("shipping"),

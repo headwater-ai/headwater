@@ -140,29 +140,32 @@ impl DocumentCheck for Placement {
             .map(|scalar| scalar.text.clone())
             .unwrap_or_else(|| entry.value.value.kind_name().to_string());
         let kind = view.kind();
-        findings.insert(0, Finding {
-            rule: self::RULE,
-            severity: Severity::Error,
-            obligation: None,
-            path: view.path().to_string(),
-            line,
-            column,
-            message: format!(
-                "`{shelf}` is homogeneous and carries the kind `{kind}`, \
+        findings.insert(
+            0,
+            Finding {
+                rule: self::RULE,
+                severity: Severity::Error,
+                obligation: None,
+                path: view.path().to_string(),
+                line,
+                column,
+                message: format!(
+                    "`{shelf}` is homogeneous and carries the kind `{kind}`, \
                  and this document restates it as `{facet}: {value}`"
-            ),
-            remediation: format!("remove `{facet}` from the front matter of {}", view.path()),
-            // No patch, and this rule used to claim one. The remedy is
-            // mechanical — the check layer (docs/spec/check-layer.md) puts "normalize front-matter key order"
-            // among its own examples — and the engine does not write it. What
-            // [`crate::Patch`] carries is what `check --fix` will do, so the
-            // claim goes with the capability. A deletion inside front matter
-            // needs a read-back guard over a mapping, and the two shapes that
-            // ship guard a run of prose and a `relations:` block.
-            // [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)
-            // holds the remainder.
-            patch: None,
-        });
+                ),
+                remediation: format!("remove `{facet}` from the front matter of {}", view.path()),
+                // No patch, and this rule used to claim one. The remedy is
+                // mechanical — the check layer (docs/spec/check-layer.md) puts "normalize front-matter key order"
+                // among its own examples — and the engine does not write it. What
+                // [`crate::Patch`] carries is what `check --fix` will do, so the
+                // claim goes with the capability. A deletion inside front matter
+                // needs a read-back guard over a mapping, and the two shapes that
+                // ship guard a run of prose and a `relations:` block.
+                // [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)
+                // holds the remainder.
+                patch: None,
+            },
+        );
         Outcome::failed(findings)
     }
 }
@@ -194,7 +197,11 @@ fn restated_bindings(view: &DocumentView<'_>) -> (bool, Vec<Finding>) {
         let Some(entry) = view.facets().entry(facet) else {
             continue;
         };
-        let stated = entry.value.value.as_scalar().map(|scalar| scalar.text.as_str());
+        let stated = entry
+            .value
+            .value
+            .as_scalar()
+            .map(|scalar| scalar.text.as_str());
         if stated != Some(folder.as_str()) {
             continue;
         }

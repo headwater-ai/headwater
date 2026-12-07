@@ -223,8 +223,8 @@ fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Sit
         },
         Some(Derivation::Stopped(_) | Derivation::FolderBindsFacet { .. }) | None => {
             Site::Placement {
-            path: path.to_string(),
-            shelf: "no derivation step named one".to_string(),
+                path: path.to_string(),
+                shelf: "no derivation step named one".to_string(),
             }
         }
     }
