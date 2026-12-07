@@ -7,5 +7,5 @@
 28:3: anchors: `work item` cannot be addressed: the character ` ` is not allowed in a segment; a segment holds letters, digits, `_` and `-`. Every declared key is a segment of an address, because an overlay has to be able to name it
 32:25: kinds.decision.sections.require: a sequence belongs here, and this is a scalar
 39:5: shelves.guides: `group_by` is not declared here; a declaration takes the members the meta-schema gives it and no others
-42:5: core.requires: a sequence belongs here, and this is a mapping
+43:5: core.requires: a sequence belongs here, and this is a mapping
 0:0: : `taxonomy` is required here and it is absent

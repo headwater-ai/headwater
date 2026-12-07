@@ -106,7 +106,6 @@ shelves:
     path: docs/decisions/**
     homogeneous: true
     kind: decision
-    group_by: domain
   governance:
     path: docs/governance/**
     homogeneous: false
