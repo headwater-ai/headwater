@@ -1366,6 +1366,27 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    // The walk the lock reader runs over the same declarations, so neither
+    // mode writes or accepts a lock that the next verb would refuse because a
+    // shelf path or a projection output leads out through a symbolic link
+    // (HW-DR-0141).
+    let linked = headwater_resolve::containment::linked_out(root, &repository.resolution.taxonomy);
+    if !linked.is_empty() {
+        eprintln!(
+            "headwater: {}",
+            err(
+                "the taxonomy declares a path that leaves the repository through a symbolic \
+                 link, so no lock is written"
+            )
+        );
+        for (key, path, found) in &linked {
+            eprintln!(
+                "  {}",
+                err(&format!("`{key}` is `{path}`, {}", found.reason()))
+            );
+        }
+        return ExitCode::FAILURE;
+    }
     // The payload is the one authored part of the lock, so a resolve reads it
     // off the committed file and writes it back. A resolve that dropped it
     // would delete an adopter's accounting as a side effect of a taxonomy edit,

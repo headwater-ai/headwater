@@ -10,9 +10,11 @@
 //! The census states that every file under the root yields exactly one entry.
 //! Two roots where one is the other, or where one lies under the other, would
 //! walk one file twice, so a duplicate and an overlap are refused here rather
-//! than deduplicated later. The test is lexical, as [`crate::containment`] is:
-//! it opens no file, so two names for one directory through a symlink are not
-//! this test's to see.
+//! than deduplicated later. The overlap test is lexical: it opens no file, so
+//! two names for one directory through a symlink are not this test's to see.
+//! A root that leads out of the repository through a symlink is refused by
+//! the caller, [`crate::package::consumer`], which holds the repository root
+//! (HW-DR-0141).
 
 use headwater_yaml::Mapping;
 
