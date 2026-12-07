@@ -382,8 +382,13 @@ mod tests {
         link(&format!("{out}/not-yet"), &root.join("docs/dangling-out"));
         link("../staging", &root.join("docs/dangling-in"));
         link("loop", &root.join("docs/loop"));
+        // A name spelled like a pattern. `docs/[x]/**` matches `docs/x`, which
+        // is inside, so the segment is a pattern and not the link it spells.
+        std::fs::create_dir_all(root.join("docs/x")).expect("a directory");
+        link(&out, &root.join("docs/[x]"));
 
         for path in [
+            "docs/[x]/**",
             "docs",
             "docs/inside/**",
             "docs/dangling-in/**",
