@@ -8,10 +8,17 @@
 //! `docs/contexts/{context}/contracts/**` (#2101). Before the binding existed,
 //! `{context}` was a literal segment, so no document was on that shelf, and a
 //! contract under `billing/` that declared `context: shipping` passed a strict
-//! run. The owner's ruling on the issue makes the disagreement a finding, and
-//! a document on the shelf with no value a finding too: the engine does not
-//! fill the value in from the folder. The rule `shelf.bound_facet.disagrees`
-//! is that finding.
+//! run. The rule `shelf.bound_facet.disagrees` makes the disagreement a
+//! finding.
+//!
+//! # The folder supplies the value (HW-DR-0139, #2302)
+//!
+//! The owner's ruling on #2101 also asked every document to state the value.
+//! #2302 reverses that half: the folder supplies the value, every reader reads
+//! it, and a document that states none gets no finding. A stated value that
+//! equals the folder is a restatement, which `shelf.placement_is_primary`
+//! reports at `warn`, so a strict run stays green on the upgrade. A shelf that
+//! names a facet `overridable` takes a stated value that differs.
 //!
 //! # Why these cases drive the binary
 //!
@@ -68,6 +75,25 @@ const OVERLAY: &str = "
     volatility: stable
   shelves.two:
     path: docs/two/{team}/{title}/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+  shelves.open:
+    path: docs/open/{context}/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+    overridable: [context]
+  facets.zone:
+    type: string
+    required: false
+    volatility: stable
+    values: [north, south]
+    guidance:
+      north: a document about the northern zone
+      south: a document about the southern zone
+  shelves.zoned:
+    path: docs/zoned/{zone}/**
     homogeneous: false
     discriminator: doc_type
     kinds: [review_record]
@@ -252,7 +278,7 @@ fn record(slug: &str, lines: &str) -> String {
 #[test]
 fn a_value_that_disagrees_with_its_folder_fails_a_strict_run() {
     let root = Root::new("disagrees");
-    root.write(A, &record("a", "context: billing\n"));
+    root.write(A, &record("a", ""));
     root.write(B, &record("b", "context: shipping\n"));
     let ran = root.strict();
     assert_eq!(
@@ -281,50 +307,229 @@ fn a_value_that_disagrees_with_its_folder_fails_a_strict_run() {
     );
 }
 
-/// The control: an agreeing document alone raises nothing from this rule, and
-/// the strict run passes, so the decisive case's exit is this rule's.
+const PLACEMENT: &str = "shelf.placement_is_primary";
+
+/// The decisive case of #2302: two documents state no bound value, one of a
+/// facet the kind requires (`title` on `titled`) and one of a facet it does
+/// not (`context` on `contracts`). A strict run passes with no finding about
+/// either, and the JSON export, which reads the census through the query
+/// crate, carries the folder's value for each. `explain` prints the step
+/// that supplied it.
+///
+/// Before #2302 the first assertion fails, because the required rule and the
+/// absent arm of `shelf.bound_facet.disagrees` both fire. A build that taught
+/// only `check` to read the folder still fails, at the export.
 #[test]
-fn a_value_that_agrees_with_its_folder_raises_nothing() {
+fn an_absent_value_is_read_from_the_folder_by_check_and_by_the_export() {
+    let root = Root::new("folder-supplies");
+    root.write(
+        TITLED,
+        &record("t", "").replace("title: A contract t\n", ""),
+    );
+    root.write(C, &record("c", ""));
+    let ran = root.strict();
+    for rule in [RULE, "facet.required.missing", PLACEMENT] {
+        let about: Vec<String> = ran
+            .of(rule)
+            .into_iter()
+            .filter(|found| found.starts_with(TITLED) || found.starts_with(C))
+            .collect();
+        assert!(about.is_empty(), "{rule} reported an omitted bound value\n{}", ran.out);
+    }
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+
+    let exported = root.run(&["export", "--format", "json"]);
+    assert_eq!(exported.code, Some(0), "{exported:?}");
+    assert_eq!(
+        exported_facet(&exported.out, TITLED, "title").as_deref(),
+        Some("probe"),
+        "the export carries the folder's `title`\n{}",
+        exported.out
+    );
+    assert_eq!(
+        exported_facet(&exported.out, C, "context").as_deref(),
+        Some("billing"),
+        "the export carries the folder's `context`\n{}",
+        exported.out
+    );
+
+    let explained = root.run(&["explain", C]);
+    assert_eq!(explained.code, Some(0), "{explained:?}");
+    assert!(
+        explained
+            .out
+            .contains("`contracts` binds `context` to the folder `billing`"),
+        "explain prints the step that supplied the value\n{}",
+        explained.out
+    );
+}
+
+/// The value one document carries for one facet in a JSON export.
+fn exported_facet(export: &str, path: &str, facet: &str) -> Option<String> {
+    let parsed = headwater_yaml::load(export).expect("the export parses");
+    member(member(&parsed.value, "graph")?, "documents")?
+        .as_seq()?
+        .iter()
+        .find(|one| member(&one.value, "path").and_then(headwater_yaml::Value::as_scalar).map(|s| s.text.as_str()) == Some(path))
+        .and_then(|one| member(&one.value, "facets"))
+        .and_then(|facets| member(facets, facet))
+        .and_then(headwater_yaml::Value::as_scalar)
+        .map(|scalar| scalar.text.clone())
+}
+
+/// A restated value that equals the folder is `shelf.placement_is_primary`
+/// at `warn`, at the restated key, with the remedy that removes it. It is
+/// advice: the owner ruled on 2026-12-07 that a strict run stays green on the
+/// upgrade, so `--strict` exits 0. This rule reports nothing about it.
+#[test]
+fn a_value_that_agrees_with_its_folder_is_advice_to_remove_it() {
     let root = Root::new("agrees");
     root.write(A, &record("a", "context: billing\n"));
     let ran = root.strict();
     assert!(ran.of_rule().is_empty(), "{}", ran.out);
+    let found = ran.of(PLACEMENT);
+    assert_eq!(found.len(), 1, "one finding of {PLACEMENT}\n{}", ran.out);
+    assert!(found[0].starts_with(&format!("{A}:2:")), "{}", ran.out);
+    let head = found[0].lines().next().expect("the finding has a location");
+    assert!(head.ends_with("warn"), "the restatement is advice\n{head}");
+    for named in ["`contracts`", "`context`", "`billing`", "remove `context`"] {
+        assert!(found[0].contains(named), "it names {named}\n{}", found[0]);
+    }
+    assert_eq!(ran.code, Some(0), "advice fails no strict run\n{}{}", ran.out, ran.err);
+}
+
+/// Clause 2 of #2302: a document that omits the bound value gets no finding,
+/// and the strict run passes.
+#[test]
+fn an_absent_value_is_no_finding() {
+    let root = Root::new("absent");
+    root.write(C, &record("c", ""));
+    let ran = root.strict();
+    assert!(ran.of_rule().is_empty(), "{}", ran.out);
+    assert!(ran.of(PLACEMENT).is_empty(), "{}", ran.out);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
 }
 
-/// Owner ruling 2 on #2101: no value is a finding, and the engine does not
-/// read the value off the folder in its place.
+/// A facet the kind requires is supplied by the folder, so
+/// `facet.required.missing` does not fire on a document that omits it.
 #[test]
-fn an_absent_value_is_the_same_finding() {
-    let root = Root::new("absent");
-    root.write(A, &record("a", "context: billing\n"));
-    root.write(C, &record("c", ""));
-    let ran = root.strict();
-    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
-    let found = ran.of_rule();
-    assert_eq!(found.len(), 1, "one finding of {RULE}\n{}", ran.out);
-    assert!(found[0].starts_with(&format!("{C}:1:")), "{}", ran.out);
-    assert!(found[0].contains("`billing`"), "{}", found[0]);
-}
-
-/// A facet the kind already requires has its absence reported by
-/// `facet.required.missing`, and one fact gives one finding.
-#[test]
-fn an_absent_required_value_is_reported_once_by_the_required_rule() {
+fn an_absent_required_value_is_supplied_by_the_folder() {
     let root = Root::new("required");
     root.write(
         TITLED,
         &record("t", "").replace("title: A contract t\n", ""),
     );
     let ran = root.strict();
-    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
     assert!(ran.of_rule().is_empty(), "{}", ran.out);
     let required: Vec<String> = ran
         .of("facet.required.missing")
         .into_iter()
         .filter(|found| found.starts_with(TITLED))
         .collect();
-    assert_eq!(required.len(), 1, "{}", ran.out);
+    assert!(required.is_empty(), "{}", ran.out);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}
+
+/// Clause 3 of #2302: a shelf that names `context` overridable takes a
+/// stated value that differs from the folder, and every reader reads the
+/// stated one. The same document on the strict `contracts` shelf is refused.
+#[test]
+fn an_overridable_binding_takes_the_stated_value_and_a_strict_one_refuses_it() {
+    const OPEN: &str = "docs/open/billing/o.md";
+    let root = Root::new("overridable");
+    root.write(OPEN, &record("o", "context: shipping\n"));
+    let ran = root.strict();
+    assert!(ran.of_rule().is_empty(), "{}", ran.out);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let exported = root.run(&["export", "--format", "json"]);
+    assert_eq!(
+        exported_facet(&exported.out, OPEN, "context").as_deref(),
+        Some("shipping"),
+        "{}",
+        exported.out
+    );
+    let explained = root.run(&["explain", OPEN]);
+    assert!(
+        explained.out.contains("overrides it"),
+        "explain says the stated value overrides the folder\n{}",
+        explained.out
+    );
+
+    root.write(B, &record("b", "context: shipping\n"));
+    let refused = root.strict();
+    assert_eq!(refused.code, Some(1), "{}{}", refused.out, refused.err);
+    let found = refused.of_rule();
+    assert_eq!(found.len(), 1, "{}", refused.out);
+    assert!(found[0].starts_with(&format!("{B}:2:")), "{}", refused.out);
+}
+
+/// A restatement on an overridable shelf is still a restatement: the stated
+/// value equals the folder, so it says nothing the folder does not.
+#[test]
+fn a_restated_value_on_an_overridable_shelf_is_advice_too() {
+    let root = Root::new("overridable-restated");
+    root.write("docs/open/billing/o.md", &record("o", "context: billing\n"));
+    let ran = root.strict();
+    let found = ran.of(PLACEMENT);
+    assert_eq!(found.len(), 1, "{}", ran.out);
+    assert!(found[0].lines().next().is_some_and(|head| head.ends_with("warn")), "{}", found[0]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}
+
+/// A folder whose name the facet's value set does not admit is
+/// `facet.value.not_permitted`, at line 1, because the value is the folder's
+/// and the front matter holds no line for it. Without this a misspelled folder
+/// would write an inadmissible value into every export with no finding.
+#[test]
+fn a_folder_the_value_set_does_not_admit_is_not_permitted() {
+    const Z: &str = "docs/zoned/nroth/z.md";
+    let root = Root::new("zoned");
+    root.write("docs/zoned/north/y.md", &record("y", ""));
+    root.write(Z, &record("z", ""));
+    let ran = root.strict();
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let found = ran.of("facet.value.not_permitted");
+    assert_eq!(found.len(), 1, "{}", ran.out);
+    assert!(found[0].starts_with(&format!("{Z}:1:")), "{}", ran.out);
+    assert!(found[0].contains("nroth"), "{}", found[0]);
+}
+
+/// Clause 1 of #2302, the `generate` reader: an export profile whose filter
+/// excludes `context: billing` withholds a document that states no `context`
+/// and sits under `billing/`, because the filter reads the folder's value.
+/// The control is the document under `shipping/`, which the profile carries.
+#[test]
+fn generate_filters_on_the_folder_value() {
+    const SHIPPED: &str = "docs/contexts/shipping/contracts/s.md";
+    let root = Root::new("generate");
+    let overlay =
+        std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
+    let anchor = "\nadd_to:\n\n  projections:\n";
+    assert_eq!(overlay.matches(anchor).count(), 1, "the overlay appends to its projections");
+    root.write(
+        ".headwater/overlay.yml",
+        &overlay.replacen(
+            anchor,
+            &format!(
+                "{anchor}    - kind: graph_export\n      profile: partner\n      format: json\n      output: exports/partner.json\n      filter: {{exclude: {{context: [billing]}}}}\n      tombstone: counted\n\n"
+            ),
+            1,
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    root.write(C, &record("c", ""));
+    root.write(SHIPPED, &record("s", ""));
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let written = std::fs::read_to_string(root.at.join("exports/partner.json"))
+        .expect("generate wrote the export");
+    assert!(!written.contains(C), "the billing contract was carried\n{written}");
+    assert_eq!(
+        exported_facet(&written, SHIPPED, "context").as_deref(),
+        Some("shipping"),
+        "{written}"
+    );
 }
 
 /// The kind instantiates on every shelf, and a shelf that binds nothing asks
@@ -369,9 +574,9 @@ fn a_required_value_that_disagrees_is_this_rule() {
 }
 
 /// One document on a shelf that binds two facets: `team` disagrees with its
-/// folder and `title`, which the kind requires, is absent. The absence is
-/// `facet.required.missing`'s, and the disagreement is still this rule's: the
-/// required facet does not turn the whole document over to the other rule.
+/// folder and `title`, which the kind requires, is absent. The folder `x`
+/// supplies the absent `title` (HW-DR-0139), so no rule reports it, and the
+/// disagreement of `team` is still this rule's.
 #[test]
 fn a_disagreement_beside_an_absent_required_value_is_still_this_rule() {
     const D: &str = "docs/two/core/x/d.md";
@@ -393,7 +598,7 @@ fn a_disagreement_beside_an_absent_required_value_is_still_this_rule() {
         .into_iter()
         .filter(|found| found.starts_with(D))
         .collect();
-    assert_eq!(required.len(), 1, "{}", ran.out);
+    assert!(required.is_empty(), "{}", ran.out);
 }
 
 /// A value that is no folder name, a null or a sequence, is the same finding,
@@ -409,7 +614,10 @@ fn a_value_that_names_no_folder_has_one_remedy() {
     let found = ran.of_rule();
     assert_eq!(found.len(), 2, "{}", ran.out);
     for one in &found {
-        assert!(one.contains("set `context: billing`"), "{one}");
+        assert!(
+            one.contains("remove `context`") && one.contains("supplies `billing`"),
+            "{one}"
+        );
         assert!(!one.contains("move the document"), "{one}");
         assert!(!one.contains("`~`"), "{one}");
         assert!(!one.contains("`a sequence`"), "{one}");
