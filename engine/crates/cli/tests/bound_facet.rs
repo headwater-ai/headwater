@@ -932,3 +932,106 @@ fn a_path_filter_narrows_what_fix_writes() {
     assert_eq!(all.code, Some(0), "{}{}", all.out, all.err);
     assert!(read(OUTSIDE).contains(AMERICAN), "{}", all.err);
 }
+
+/// A control that spares `existing` runs each rule over the prior version of
+/// a changed document (#2103). The prior version sits in the same folder, so
+/// the folder supplies its value there too, and a finding that rests on that
+/// value stood before the change. Here the folder `nroth` is outside the
+/// value set of `zone` in both versions, and the change edits only the body,
+/// so CT-FACET-2 spares the finding rather than blocks it.
+#[test]
+fn a_folder_value_that_stood_before_the_change_is_spared() {
+    const Z: &str = "docs/zoned/nroth/z.md";
+    let root = Root::new("zoned-spared");
+    let file = root.at.join(".headwater/overlay.yml");
+    let source = std::fs::read_to_string(&file).expect("the overlay reads");
+    let source = source.replacen(
+        "\nadd:\n",
+        "\nadd:\n  controls.CT-FACET-2.spares: [existing]\n",
+        1,
+    );
+    let source = format!(
+        "{}\n  controls.CT-FACET-2.posture: blocking\n",
+        source.trim_end()
+    );
+    std::fs::write(&file, source).expect("the overlay writes");
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}{}", resolved.out, resolved.err);
+
+    let before = record("z", "");
+    let prior = root.at.join("prior.md");
+    std::fs::write(&prior, &before).expect("the prior version writes");
+    root.write(
+        Z,
+        &before.replace("This is a contract.", "This is an edited contract."),
+    );
+    let manifest = root.at.join("manifest");
+    std::fs::write(
+        &manifest,
+        format!("headwater change 1\nprior\t{Z}\t{}\n", prior.to_string_lossy()),
+    )
+    .expect("the manifest writes");
+    let manifest = manifest.to_string_lossy().into_owned();
+
+    let ran = root.run(&[
+        "check",
+        "--format",
+        "json",
+        "--no-cache",
+        "--path",
+        Z,
+        "--change",
+        &manifest,
+    ]);
+    let compact: String = ran.out.chars().filter(|c| !c.is_whitespace()).collect();
+    assert_eq!(
+        compact
+            .matches("\"rule\":\"facet.value.not_permitted\",\"severity\"")
+            .count(),
+        1,
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+    assert_eq!(
+        compact.matches("\"spared_by\":\"CT-FACET-2\"").count(),
+        1,
+        "{}",
+        ran.out
+    );
+    assert_eq!(
+        compact.matches("\"blocked_by\":\"CT-FACET-2\"").count(),
+        0,
+        "{}",
+        ran.out
+    );
+}
+
+/// The audit counts a value the folder supplies as a value the document
+/// carries, so a bound facet that no document states still reads as a facet
+/// that separates its documents.
+#[test]
+fn the_audit_counts_the_folder_value() {
+    let root = Root::new("audit");
+    root.write("docs/zoned/north/y.md", &record("y", ""));
+    root.write("docs/zoned/south/x.md", &record("x", ""));
+    let ran = root.run(&["taxonomy", "audit"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let lines: Vec<&str> = ran.out.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with("zone "))
+        .unwrap_or_else(|| panic!("the audit lists `zone`\n{}", ran.out));
+    assert!(
+        lines[at].contains("2 of "),
+        "{}\n{}",
+        lines[at],
+        lines[at + 1]
+    );
+    assert!(
+        lines[at + 1].contains("2 distinct values in use"),
+        "{}\n{}",
+        lines[at],
+        lines[at + 1]
+    );
+}

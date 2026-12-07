@@ -879,4 +879,41 @@ mod sites {
             }
         );
     }
+
+    /// A folder-binds step comes after the step that produced the kind and
+    /// decides no kind (HW-DR-0139), so a kind read from the front matter is
+    /// still rewritten at its front-matter key.
+    #[test]
+    fn a_folder_binding_after_the_kind_leaves_the_kind_site_alone() {
+        let derivation = Resolution {
+            outcome: Outcome::Typed("contract".to_string()),
+            steps: vec![
+                Derivation::ShelfMatched {
+                    shelf: "contracts".to_string(),
+                    pattern: "docs/{context}/contracts/**".to_string(),
+                    beaten: Vec::new(),
+                },
+                Derivation::DiscriminatorRead {
+                    shelf: "contracts".to_string(),
+                    facet: "doc_type".to_string(),
+                    value: "contract".to_string(),
+                },
+                Derivation::FolderBindsFacet {
+                    shelf: "contracts".to_string(),
+                    facet: "context".to_string(),
+                    value: "billing".to_string(),
+                    stated: None,
+                    overridable: false,
+                },
+            ],
+            span: None,
+        };
+        assert_eq!(
+            kinded("docs/billing/contracts/a.md", &derivation),
+            Site::Front {
+                path: "docs/billing/contracts/a.md".to_string(),
+                key: "doc_type".to_string(),
+            }
+        );
+    }
 }
