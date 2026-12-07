@@ -18,6 +18,7 @@ relations:
     - to: tools/ci/route.sh
       verified_revision: sha256:b596d2e3dbf3cb75a53ede4d5624352bd95ad586826b06f6951967e91125e4dd
     - to: tools/ci/route-fixtures.sh
+      verified_revision: sha256:ff1ba9c16be21ccfff50c8324794955a37426c860b35a46ff45c43744bafd22f
 ---
 
 # A router sends a push or merge group run to a hosted runner when the self-hosted pool is full, and it can only take work away
