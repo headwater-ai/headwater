@@ -840,7 +840,7 @@ shelves:
                     assert_eq!(shelf.name, "architecture", "{path}");
                     match step {
                         Step::ShelfMatched { beaten, .. } => {
-                            assert_eq!(beaten, vec!["technical".to_string()], "{path}")
+                            assert_eq!(beaten, vec!["technical".to_string()], "{path}");
                         }
                         other => panic!("{path}: {other:?}"),
                     }
