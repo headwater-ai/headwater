@@ -185,7 +185,7 @@ pub fn linked_out(root: &Path, taxonomy: &Mapping) -> Vec<(String, String, Linke
     };
     let mut out = Vec::new();
     if let Some(shelves) = taxonomy.get("shelves").and_then(|node| node.value.as_map()) {
-        for entry in shelves.iter() {
+        for entry in shelves {
             let Some(path) = entry
                 .value
                 .value
