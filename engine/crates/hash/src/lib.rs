@@ -80,8 +80,10 @@ pub fn hex(bytes: &[u8]) -> String {
 ///
 /// CRLF becomes LF. Trailing spaces and tabs are removed from each line, a
 /// line that is then empty is dropped, and the lines left are joined with LF.
-/// Leading white space is content, because indentation carries meaning in
-/// many languages. It works on bytes and reads no language and no encoding,
+/// Leading white space is content here, because indentation carries meaning
+/// in many languages. [`dedented`] takes it out as well, for the one place
+/// that may disregard it: a control that spares `leading_white_space` at the
+/// file patterns it names (#2278). It works on bytes and reads no language and no encoding,
 /// so it decodes nothing. A Markdown hard break written as two trailing
 /// spaces is therefore white space here, which is acceptable because a
 /// control spares the class only when an adopter declares it.
@@ -104,6 +106,33 @@ pub fn normalized(bytes: &[u8]) -> Vec<u8> {
             out.push(b'\n');
         }
         out.extend_from_slice(&line[..end]);
+    }
+    out
+}
+
+/// [`normalized`] with the leading spaces and tabs of each line taken out as
+/// well, which is what two versions share when they differ in white space and
+/// indentation alone (#2278).
+///
+/// It strips a line after [`normalized`] has removed its `\r` and its
+/// trailing white space, so a CRLF line loses its `\r` to the same step as
+/// today and never to this one. A line of white space alone was already
+/// dropped. Nothing hashes this into a stored digest: only the
+/// classification of a change reads it, and a control spares the class only
+/// at the file patterns an adopter names, because indentation is syntax in
+/// some languages.
+pub fn dedented(bytes: &[u8]) -> Vec<u8> {
+    let normal = normalized(bytes);
+    let mut out = Vec::with_capacity(normal.len());
+    for line in normal.split(|byte| *byte == b'\n') {
+        let start = line
+            .iter()
+            .position(|byte| !matches!(byte, b' ' | b'\t'))
+            .unwrap_or(line.len());
+        if !out.is_empty() {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(&line[start..]);
     }
     out
 }
