@@ -48,7 +48,7 @@
 //! and the repair is the kind rather than the declaration
 //! ([#409](https://github.com/headwater-ai/headwater/issues/409)).
 //!
-//! # The four fixture taxonomies
+//! # The fixture taxonomies
 //!
 //! `fixtures/unsuppliable.taxonomy.yml` is `generate.taxonomy.yml` with one
 //! difference: the `guide` kind requires `title`, the facet in the `name` role.
@@ -60,6 +60,11 @@
 //! a facet with no role at all and requires it of the same kind, so no member of
 //! the block writes it and no derivation computes it. There the repair is a
 //! change to the taxonomy rather than to the declaration.
+//!
+//! `fixtures/bound.taxonomy.yml` is `unrolled` with the `archive` shelf at
+//! `generate/{tier}/**`. The path binds `tier`, so the folder is its value
+//! (HW-DR-0139). The block omits the facet, and the census fills it for every
+//! reader, so nothing is refused (#2320).
 //!
 //! `fixtures/unsourced.taxonomy.yml` is the opposite of `unrolled`. Its facet
 //! is in the `freshness` role, which the engine derives, and no source document
@@ -126,6 +131,12 @@
 //! `a_required_facet_whose_role_finds_no_value_in_the_sources_names_the_sources`
 //! failed on the wording: the refusal said that `last_verified` carries no role
 //! this engine reads, and it is in the `freshness` role.
+//!
+//! At `2ea7d0f6`, with `bound.taxonomy.yml` in the tree and no path binding read
+//! in `identity::front_matter`,
+//! `a_required_facet_the_shelf_path_binds_is_omitted_and_read_from_the_folder`
+//! failed with `generate/archive/RETIRED.md` refused: the refusal said that
+//! `tier` carries no role this engine reads, and the shelf path binds it.
 
 use headwater_census::census::{self, Census};
 use headwater_census::shelves::Taxonomy;

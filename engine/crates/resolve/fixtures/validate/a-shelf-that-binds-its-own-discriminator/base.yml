@@ -41,6 +41,9 @@ facets:
   doc_type:
     values: [decision, note]
     volatility: stable
+    guidance:
+      decision: it records a choice and what the choice forecloses
+      note: it records what was said and decides nothing
   area:
     volatility: stable
 
