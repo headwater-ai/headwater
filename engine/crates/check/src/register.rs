@@ -293,7 +293,7 @@ impl Provenance {
                 return;
             }
             if let Some(map) = value.as_map() {
-                for entry in map.iter() {
+                for entry in map {
                     let depth = path.len();
                     path.extend(entry.key.value.split('.').map(str::to_string));
                     walk(path, &entry.value.value, out);
@@ -306,7 +306,7 @@ impl Provenance {
             let Some(map) = overlay.get(operation).and_then(|node| node.value.as_map()) else {
                 continue;
             };
-            for entry in map.iter() {
+            for entry in map {
                 let mut path: Vec<String> =
                     entry.key.value.split('.').map(str::to_string).collect();
                 walk(&mut path, &entry.value.value, &mut out);
