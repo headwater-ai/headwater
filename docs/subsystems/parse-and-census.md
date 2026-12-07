@@ -59,7 +59,7 @@ The public Rust API of each crate is not in this spec ([HW-DR-0098](../decisions
 
 The front matter loads through `headwater_yaml`, so the parser has no second YAML tree builder. The loader takes one parameter for this crate: empty front matter is an untyped document and not an unreadable file. A block that loads to a sequence or a scalar is `Reason::NotAMapping`, because facets have names. A block that nests its collections more than 256 deep does not load, and the census records the file as unreadable. The record gives the line and column of the first collection past that bound. `headwater check` and `headwater generate` both name such a file in their reports.
 
-`parse` refuses a file with no front matter, and the census uses it for every file under the corpus root. `parse_prose` reads a file with no block as an empty mapping. It is for prose outside the corpus root that a language regime lists ([HW-DR-0084](../decisions/0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md)), and for the read-back of `check --fix`.
+`parse` refuses a file with no front matter, and the census uses it for every Markdown file under the corpus root. `parse_commented` reads a comment header in place of a `---` block. The census uses it for a file that is not Markdown, on a shelf that declares a comment form. `parse_prose` reads a file with no block as an empty mapping. It is for prose outside the corpus root that a language regime lists ([HW-DR-0084](../decisions/0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md)), and for the read-back of `check --fix`.
 
 ### A CommonMark parse, not a regular expression
 

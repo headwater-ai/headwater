@@ -4,6 +4,7 @@ paths:
   - 'engine/crates/census/src/census.rs'
   - 'engine/crates/census/src/shelves.rs'
   - 'engine/crates/meta/meta-schema.yml'
+  - 'engine/crates/scaffold/src/fix.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

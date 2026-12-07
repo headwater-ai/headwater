@@ -16,6 +16,7 @@ relations:
     - engine/crates/census/src/census.rs
     - engine/crates/census/src/shelves.rs
     - engine/crates/meta/meta-schema.yml
+    - engine/crates/scaffold/src/fix.rs
 ---
 
 # 149 — A shelf may declare a comment form, and a file on it that is not Markdown carries its front matter in a comment header
@@ -26,7 +27,7 @@ relations:
 
 [HW-DR-0029](0029-q29-whether-a-corpus-root-may-contain-code-and-what-an-interface-contract-may-reach.md) holds that a path is corpus content only where a file with no front matter is a defect. Under that test, a code file was never corpus content, because nothing let it carry front matter.
 
-The owner ruled on #2106 on 2026-12-08: "Comment header per folder". A file that is not Markdown carries its kind, its status and its relations in a comment block at the top of the file. The comment form is the one that its folder declares. The owner refused a sidecar file.
+The owner ruled on #2106 on 2026-12-07 (UTC): "Comment header per folder". A file that is not Markdown carries its kind, its status and its relations in a comment block at the top of the file. The comment form is the one that its folder declares. The owner refused a sidecar file.
 
 ## Decision
 
