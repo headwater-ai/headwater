@@ -116,6 +116,23 @@ pool() {
     printf '%s\n' "$list" > "$dir/runs.queued.json"
 }
 
+# only <name> <run status> <job status> <count>: plants <count> runs that
+# only the `<run status>` list names, each with one `headwater` job at
+# `<job status>`. A router that does not list runs at that status counts
+# none of them.
+only() {
+    dir=$scratch/pool.$1
+    mkdir -p "$dir"
+    ids=
+    i=0
+    while [ "$i" -lt "$4" ]; do
+        i=$((i + 1))
+        printf '{"jobs":[{"status":"%s","labels":["headwater"]}]}\n' "$3" > "$dir/jobs.$i.json"
+        ids="$ids${ids:+,}{\"id\":$i}"
+    done
+    printf '{"workflow_runs":[%s]}\n' "$ids" > "$dir/runs.$2.json"
+}
+
 # route <pool> <event> <slots> [<own run id>]: runs the router and leaves its
 # standard output in `$log`, its exit status in `$status` and the value of
 # its `overflow=` line in `$overflow`.
@@ -181,6 +198,25 @@ same "the router's own run is not counted" false "$overflow"
 pool unlabeled 0 0 1
 route unlabeled push 3
 same "a job without the headwater label is not counted" false "$overflow"
+
+# A run that only one status list names is still counted, for each of the
+# five statuses the router lists, and a job that waits at `waiting` or
+# `pending` counts as queued.
+only waiting waiting waiting 1
+route waiting merge_group 3
+same "a run listed only as waiting, its job waiting: hosted" true "$overflow"
+only pending pending pending 1
+route pending merge_group 3
+same "a run listed only as pending, its job pending: hosted" true "$overflow"
+only requested requested in_progress 2
+route requested merge_group 3
+same "two runs listed only as requested, each with a job running: hosted" true "$overflow"
+only qonly queued queued 1
+route qonly merge_group 3
+same "a run listed only as queued, its job queued: hosted" true "$overflow"
+only ionly in_progress in_progress 2
+route ionly merge_group 3
+same "two runs listed only as in progress, each with a job running: hosted" true "$overflow"
 
 route empty push x
 same "slots not a count: falls back" false "$overflow"
