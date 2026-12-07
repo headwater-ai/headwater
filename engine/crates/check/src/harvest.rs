@@ -39,8 +39,16 @@ pub const SCOPE: Scope = Scope::taxonomy();
 
 /// Which edition of [`findings`] reached a verdict.
 ///
-/// Raise the rule version when a rule's behavior changes.
-pub const VERSION: u32 = 1;
+/// Raise the rule version when a rule's behavior changes. Edition 2 (#2305):
+/// a pin is compared with the digest of the export in LF form, so a CRLF
+/// checkout of an export is no longer an error, and a pin in the earlier
+/// form, the digest of the CRLF bytes as they stand, is one `Info`.
+pub const VERSION: u32 = 2;
+
+/// Which edition of [`unstated`] reached a verdict. It is apart from
+/// [`VERSION`] since edition 2 of [`RULE`], which changed nothing that
+/// [`unstated`] reports.
+pub const UNSTATED_VERSION: u32 = 1;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -58,6 +66,10 @@ pub struct Harvest {
     /// Why the export binds nothing, in the words its resolver refuses every
     /// string with, and `None` where it read.
     pub unread: Option<String>,
+    /// For a pin that read only because it is in the earlier form, the digest
+    /// of the CRLF bytes as they stand, the digest to pin now: that of the
+    /// bytes in LF form. `None` for every other reading.
+    pub legacy: Option<String>,
     /// The identifier schemes the export states, for a pin that read, and
     /// `None` where it states none: an export below version 1.4, and one that
     /// leaves `identifier_schemes` out. `None` for a live entry too, whose
@@ -79,12 +91,36 @@ impl Harvest {
     }
 }
 
-/// One error for each pin whose export did not read, in declaration order.
+/// One error for each pin whose export did not read, and one `Info` for each
+/// pin that read only in the earlier form, in declaration order.
 pub fn findings(harvests: &[Harvest]) -> Vec<Finding> {
     harvests
         .iter()
         .filter(|harvest| harvest.live.is_none())
         .filter_map(|harvest| {
+            if let (None, Some(now)) = (&harvest.unread, &harvest.legacy) {
+                return Some(Finding {
+                    rule: RULE,
+                    severity: Severity::Info,
+                    obligation: None,
+                    path: CONSUMER.to_string(),
+                    line: 0,
+                    column: 0,
+                    message: format!(
+                        "`harvests.{}` pins the export at `{}` in the earlier form, the digest \
+                         of its bytes with their CRLF line endings kept; the bytes are the \
+                         pinned ones, and this engine now digests an export in LF form, \
+                         which is {now}",
+                        harvest.name, harvest.at
+                    ),
+                    remediation: format!(
+                        "pin `{now}` as `harvests.{}.digest`, the digest `headwater export` \
+                         prints for these bytes",
+                        harvest.name
+                    ),
+                    patch: None,
+                });
+            }
             let why = harvest.unread.as_ref()?;
             Some(Finding {
                 rule: RULE,
@@ -149,6 +185,7 @@ mod tests {
             at: format!("harvest/{name}.json"),
             digest: None,
             unread: unread.map(str::to_string),
+            legacy: None,
             schemes: None,
             live: None,
         }
@@ -220,6 +257,31 @@ mod tests {
             state: crate::harvest_live::State::Unread("it did not read".to_string()),
         });
         assert!(findings(&[live]).is_empty());
+    }
+
+    /// #2305: a pin in the earlier form read, so it is one `Info` that names
+    /// the digest to pin now, and never an error. A pin in the current form
+    /// that read is silent beside it.
+    #[test]
+    fn a_pin_in_the_earlier_form_is_one_info_that_names_the_digest_to_pin_now() {
+        let mut earlier = harvest("repo-b", None);
+        earlier.legacy = Some("sha256:lf".to_string());
+        let found = findings(&[harvest("repo-a", None), earlier]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, RULE);
+        assert_eq!(found[0].severity, Severity::Info);
+        assert!(
+            found[0].message.starts_with("`harvests.repo-b`")
+                && found[0].message.contains("earlier form")
+                && found[0].message.contains("sha256:lf"),
+            "{}",
+            found[0].message
+        );
+        assert!(
+            found[0].remediation.contains("`sha256:lf`"),
+            "{}",
+            found[0].remediation
+        );
     }
 
     #[test]

@@ -424,22 +424,41 @@ fn a_crlf_checkout_of_a_pinned_export_outside_headwater_binds_and_an_earlier_for
 
     // The earlier form: the pin is the digest of the CRLF bytes as they stand.
     declare(&root, &lf_pin, &raw);
-    let ran = root.run(&["check", "--strict"]);
+    let ran = root.run(&["check"]);
     assert_eq!(unresolved(&ran), Vec::<String>::new(), "{ran:?}");
     assert_eq!(ran.code, Some(0), "{ran:?}");
-    let pins: Vec<&str> = ran
-        .out
-        .lines()
-        .filter(|line| line.contains(PIN_RULE))
-        .collect();
-    assert_eq!(pins.len(), 1, "one finding, for B alone: {ran:?}");
-    assert!(
-        pins[0].contains("info") && !pins[0].contains("error"),
-        "the finding is an Info: {ran:?}"
+    assert_eq!(
+        Root::errors_on(&ran, ".headwater/taxonomy.yml"),
+        Vec::<String>::new(),
+        "{ran:?}"
+    );
+    let flat = ran.out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(
+        flat.matches(&format!("info {PIN_RULE} ")).count(),
+        1,
+        "one Info, for B alone: {ran:?}"
+    );
+    assert_eq!(
+        flat.matches(&format!("{PIN_RULE} (")).count(),
+        1,
+        "no other finding of the rule: {ran:?}"
     );
     assert!(
-        ran.out.contains("`harvests.repo-b`") && ran.out.contains(&lf_pin),
+        flat.contains("`harvests.repo-b` pins the export at `harvest/repo-b.json` in the earlier form")
+            && flat.contains(&format!("pin `{lf_pin}`")),
         "the finding names the pin and the LF digest to pin now: {ran:?}"
+    );
+    // `CT-PIN-3` of `headwater/standard` names this rule at `posture:
+    // blocking`, and a blocking control stops a strict run on a finding of
+    // any severity (#2015). So the earlier-form `Info` stops a strict run
+    // until the pin is rewritten, as the earlier-form `Info` of
+    // `taxonomy.pin.diverged` does under `CT-PIN-1`. The anchors still bind.
+    let strict = root.run(&["check", "--strict"]);
+    assert_eq!(unresolved(&strict), Vec::<String>::new(), "{strict:?}");
+    assert_eq!(strict.code, Some(1), "{strict:?}");
+    assert!(
+        strict.out.contains(&format!("{PIN_RULE} blocked by CT-PIN-3")),
+        "{strict:?}"
     );
 }
 
