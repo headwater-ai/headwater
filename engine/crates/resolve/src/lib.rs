@@ -119,7 +119,60 @@ pub struct Resolution {
     /// Every operation that made the declaration it addresses into, rather
     /// than reaching into one that was there. See [`Founding`].
     pub founded: Vec<Founding>,
+    /// Every `override` and `remove` that a selected bundle holds, in
+    /// application order. See [`Rewrite`].
+    pub rewrites: Vec<Rewrite>,
 }
+
+/// An `override` or a `remove` that a bundle holds.
+///
+/// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#publishing)
+/// states that a bundle holds neither, and the resolver applied both until
+/// #2342. The role is the source's [`Source::selected_as`], which is `Some`
+/// exactly for a bundle. A base, an adopter's overlay and an assembly overlay
+/// are `None`, so none of them is read here. `add_to` and `remove_from` are
+/// not rewrites: whether a bundle may write into a list is open under
+/// HW-OBL-0031.
+///
+/// `taxonomy publish` refuses a package whose bundles hold one. `taxonomy
+/// resolve` and `taxonomy validate` warn and do not refuse, for one engine
+/// minor release, so that a consumer of an artifact an older engine published
+/// still resolves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rewrite {
+    /// Index into [`Resolution::sources`]: the bundle that holds it.
+    pub source: usize,
+    /// The operation as the bundle writes it, such as
+    /// `override.kinds.obligation_record.lifecycle`.
+    pub at: String,
+    pub span: Span,
+}
+
+impl Rewrite {
+    /// The rewrites among `operations`, read against the ordered `sources`.
+    fn among(operations: &[Operation], sources: &[Source]) -> Vec<Rewrite> {
+        operations
+            .iter()
+            .filter(|op| matches!(op.kind, OpKind::Override | OpKind::Remove))
+            .filter(|op| {
+                sources
+                    .get(op.source)
+                    .is_some_and(|source| source.selected_as.is_some())
+            })
+            .map(|op| Rewrite {
+                source: op.source,
+                at: op.at(),
+                span: op.span,
+            })
+            .collect()
+    }
+}
+
+/// The rule a [`Rewrite`] breaks, and the remedy, as every message states it.
+pub const REWRITE_REMEDY: &str = "A bundle holds no `override` and no `remove` (distribution \
+     and federation). Move each one into an assembly overlay, the hub layer (HW-DR-0145), which \
+     applies after every bundle it selects, or into the adopter's overlay, which applies after \
+     every bundle";
 
 /// An operation that creates the declaration its address reaches into.
 ///
@@ -371,6 +424,30 @@ impl Resolution {
         }
         out
     }
+
+    /// The warning `taxonomy resolve` and `taxonomy validate` print for each
+    /// [`Rewrite`], or the empty string where there is none: one line per
+    /// operation, the bundle and then the operation, under one lead.
+    pub fn rewrites(&self) -> String {
+        if self.rewrites.is_empty() {
+            return String::new();
+        }
+        let mut out = format!(
+            "warning: a selected bundle holds an `override` or a `remove`: {}\n",
+            self.rewrites.len()
+        );
+        for rewrite in &self.rewrites {
+            out.push_str(&format!(
+                "  {}  {}\n",
+                self.sources[rewrite.source], rewrite.at
+            ));
+        }
+        out.push_str(&format!(
+            "  {REWRITE_REMEDY}. `taxonomy publish` refuses such a bundle. `taxonomy resolve` \
+             still applies it in this engine minor release, and refuses it from the next.\n"
+        ));
+        out
+    }
 }
 
 /// A repository resolved: what it walks, and the taxonomy it walks it with.
@@ -465,6 +542,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
     if !errors.is_empty() {
         return Err(errors);
     }
+    let rewrites = Rewrite::among(&operations, &sources);
 
     let start = base
         .root
@@ -578,6 +656,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         operations,
         base: start,
         founded,
+        rewrites,
     })
 }
 
