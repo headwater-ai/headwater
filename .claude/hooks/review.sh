@@ -6,9 +6,11 @@
 # It reads the paths the touch hook recorded for this session. A session that
 # wrote nothing ends its turn with no check, because it could not have caused
 # what the tree already fails. Otherwise it runs `headwater check --strict`,
-# keeps the error findings on the paths the session wrote, and prints them.
-# An error on a file that the session did not write is not this session's to
-# fix, and the hook leaves it to the commit and the pull request.
+# keeps the findings that fail it on the paths the session wrote, and prints
+# them: each error, and each finding that a `posture: blocking` control
+# discharges, which fails a strict run at any severity. A finding on a file
+# that the session did not write is not this session's to fix, and the hook
+# leaves it to the commit and the pull request.
 #
 # What a refusal means: the harness does not let the turn end, and the agent
 # reads the findings. Claude Code and Codex block on exit 2 with the report on
@@ -51,17 +53,38 @@ report=$("$engine" check --strict --no-color --root "$hw_root" 2>/dev/null) && e
 # `  <path>:<line>:<column> ✗ error`, for each path the session wrote. A block
 # that the report marks `not reported` does not fail the check, so it is not
 # printed.
+#
+# Then the records of the section `blocks a strict run`, for each path the
+# session wrote. A finding whose control is `posture: blocking` fails a strict
+# run at any severity, so a run can fail with no error at all, and that
+# section is then the one place the reason is written. Its record is a head
+# line `  <path>:<line>:<column>` with no severity and a line
+# `    <rule> blocked by <control>`. Each record is followed by the block of
+# the report at the same place, which carries the message of the finding.
+# A column-0 line opens the section or ends it (#2048).
 findings=$(printf '%s\n' "$report" | awk -v list="$touched" '
     BEGIN { while ((getline line < list) > 0) wrote[line] = 1 }
-    function flush() { if (block != "" && !held) out = out block; block = ""; held = 0; on = 0 }
+    function flush() {
+        if (block != "" && !held) {
+            if (kind == "error") out = out block
+            else if (kind == "blocked") { n++; at[n] = place; record[n] = block }
+            else detail[place] = detail[place] block
+        }
+        block = ""; held = 0; on = 0; kind = ""
+    }
+    /^blocks a strict run$/ { flush(); blocks = 1; next }
+    /^[^ ]/ { flush(); blocks = 0; next }
     /^  [^ ]/ {
         flush()
-        if ($0 ~ / ✗ error$/) {
-            path = substr($0, 3)
-            sub(/ ✗ error$/, "", path)
-            sub(/:[0-9]+:[0-9]+$/, "", path)
-            if (path in wrote) { on = 1; block = $0 "\n" }
-        }
+        place = substr($0, 3)
+        if (blocks) kind = "blocked"
+        else if ($0 ~ / ✗ error$/) kind = "error"
+        else if ($0 ~ / (▲|·) [a-z]+$/) kind = "detail"
+        else next
+        sub(/ (✗|▲|·) [a-z]+$/, "", place)
+        path = place
+        sub(/:[0-9]+:[0-9]+$/, "", path)
+        if (path in wrote) { on = 1; block = $0 "\n" }
         next
     }
     on && /^    / {
@@ -70,10 +93,15 @@ findings=$(printf '%s\n' "$report" | awk -v list="$touched" '
         next
     }
     { flush() }
-    END { flush(); printf "%s", out }')
+    END {
+        flush()
+        printf "%s", out
+        if (n > 0) printf "blocks a strict run\n"
+        for (i = 1; i <= n; i++) printf "%s%s", record[i], detail[at[i]]
+    }')
 [ -n "$findings" ] || exit 0
 
-message="Headwater: \`headwater check --strict\` reports an error on a file this session wrote. Fix it before the turn ends.
+message="Headwater: \`headwater check --strict\` reports an error, or a finding a blocking control discharges, on a file this session wrote. Fix it before the turn ends.
 
 $findings"
 
@@ -85,4 +113,4 @@ fi
 
 printf '%s\n' "$message" >&2
 exit 2
-# installed by headwater init --harness, digest sha256:00354b00995d382f8707e12ee73cc49c392c019da7f9416cd203fae460afac65
+# installed by headwater init --harness, digest sha256:d2c0457f899b4a6206603c57848c496d19eaf29ae37cdc3bd8046195b63bef47
