@@ -59,6 +59,15 @@ fn a_schemes_own_namespace_wins_over_the_corpus_one() {
         Some("OWN")
     );
     assert_eq!(texts(&resolution.validate()), Vec::<String>::new());
+    // One `namespace` line per scheme in what the lock renders: a fill that
+    // appended a second key beside a scheme's own would read as `OWN` through
+    // a lookup and still write two lines.
+    let rendered = render(&resolution.taxonomy);
+    assert_eq!(
+        rendered.matches("namespace: ").count(),
+        2,
+        "{rendered}"
+    );
 }
 
 /// The order mutant of (a): the key written after the operation rather than
