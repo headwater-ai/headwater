@@ -52,8 +52,10 @@
 //!
 //! It checks that `accepted_by` names somebody, and never that it names a
 //! human. [HW-OBL-0108](../../../../docs/obligations/0108-an-agent-writes-the-acceptance-stamp-of-every-document-in-this-corpus.md)
-//! records that an agent writes every acceptance stamp in this corpus, and a
-//! rule that reads a name cannot tell who wrote it. The marker and snapshot
+//! records that the drafting agent typed the stamp on the agent-drafted
+//! documents it counted, and HW-DR-0034 permits that where a named human
+//! reviews the pull request before the merge. A rule that reads a name cannot
+//! tell who wrote it. The marker and snapshot
 //! requirements of the `regenerated` and `transcribed` rows are not read here
 //! either. A misspelled `warrant` key reads as an absent warrant here, and
 //! [`crate::provenance_shape`] reports it, with every other member outside the
