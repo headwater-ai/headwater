@@ -571,6 +571,7 @@ impl Session {
                 &lock.package,
                 &lock.version,
                 &recorded,
+                &lock.corpus_roots,
             )
         });
         let mut session = Session {

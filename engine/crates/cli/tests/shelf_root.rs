@@ -281,9 +281,18 @@ fn a_repository_relative_shelf_keeps_its_meaning() {
         Some("plain_proposals")
     );
     let lock = repository.read(".headwater/taxonomy.lock");
-    assert!(lock.contains("docs/planner/plain/**"), "the path is kept byte for byte");
-    assert!(!lock.contains("docs/planner/docs/planner"), "it is not read from the root");
-    assert!(!lock.contains("corpus_roots:"), "a lock that filled nothing records no roots");
+    assert!(
+        lock.contains("docs/planner/plain/**"),
+        "the path is kept byte for byte"
+    );
+    assert!(
+        !lock.contains("docs/planner/docs/planner"),
+        "it is not read from the root"
+    );
+    assert!(
+        !lock.contains("corpus_roots:"),
+        "a lock that filled nothing records no roots"
+    );
 }
 
 /// The determinism rule reads the filled path: a `{root}` shelf and a
@@ -332,7 +341,11 @@ fn a_root_shelf_under_several_roots_is_refused_with_its_remedy() {
     // The remedy: an override of the shelf's path in the overlay.
     let remedied = Root::new("remedied", roots, SHARED);
     let overlay = remedied.read(".headwater/overlay.yml");
-    assert_eq!(overlay.matches("\noverride:\n").count(), 1, "the overlay has one `override` block");
+    assert_eq!(
+        overlay.matches("\noverride:\n").count(),
+        1,
+        "the overlay has one `override` block"
+    );
     remedied.write(
         ".headwater/overlay.yml",
         &overlay.replacen(
@@ -376,7 +389,10 @@ fn a_published_root_shelf_stays_unfilled_and_diff_reads_the_same_base() {
     let package = ".headwater/packages/headwater-standard/taxonomy.yml";
     let text = repository.read(package);
     let anchor = "  specifications: {path: docs/specifications/**, homogeneous: true, kind: specification, title: Specifications}\n";
-    assert!(text.contains(anchor), "the package declares its specifications shelf");
+    assert!(
+        text.contains(anchor),
+        "the package declares its specifications shelf"
+    );
     repository.write(
         package,
         &text.replacen(

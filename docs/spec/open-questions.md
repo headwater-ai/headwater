@@ -551,3 +551,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 139 — A bound facet takes its value from its folder
 
 [HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)
+
+## 146 — A shelf path that opens with `{root}` is read from the corpus root
+
+[HW-DR-0146](../decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md) — A shelf path whose first segment is `{root}` is read from the corpus root. `taxonomy resolve` writes the filled path and the roots into the lock. A publisher keeps `{root}`. A `{root}` shelf under several roots is refused, and the refusal names the remedy. `root` is reserved and never binds a facet. (asserted, and no human has accepted it)

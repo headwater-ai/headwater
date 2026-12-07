@@ -87,6 +87,7 @@ pub mod render;
 pub mod roots;
 pub mod rules;
 pub mod selection;
+pub mod shelf_path;
 pub mod source;
 pub mod spelling;
 pub mod template;
@@ -119,6 +120,10 @@ pub struct Resolution {
     /// Every operation that made the declaration it addresses into, rather
     /// than reaching into one that was there. See [`Founding`].
     pub founded: Vec<Founding>,
+    /// The corpus roots a `{root}` shelf path was filled with, and empty
+    /// unless at least one shelf path held `{root}` ([`shelf_path`]). The lock
+    /// records them, so that a change of the corpus root is a stale lock.
+    pub filled_roots: Vec<String>,
 }
 
 /// An operation that creates the declaration its address reaches into.
@@ -384,7 +389,7 @@ pub struct Repository {
 pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
     let consumer = package::consumer(root)?;
     let sources = package::sources(root, &consumer)?;
-    let resolution = resolve(&sources)?;
+    let resolution = resolve_corpus(&sources, &consumer.corpus_roots)?;
     Ok(Repository {
         consumer,
         resolution,
@@ -400,7 +405,27 @@ pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
 /// (#2022, [`order`]). The order is fixed so that one resolution produces
 /// one lock, and [`Resolution::sources`] records it. The confluence check is
 /// what makes the rest of the choice a formality rather than a decision.
+///
+/// This is the publisher's reading: no consumer declaration was read, so a
+/// shelf path that opens with `{root}` keeps it ([`shelf_path`]). A consumer
+/// resolves with [`resolve_corpus`].
 pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
+    resolve_in(sources, None)
+}
+
+/// Resolve a consumer's sources under its corpus roots: as [`resolve`], and
+/// every shelf path that opens with `{root}` is read from the corpus root.
+pub fn resolve_corpus(
+    sources: &[Source],
+    roots: &[String],
+) -> Result<Resolution, Vec<ResolveError>> {
+    resolve_in(sources, Some(roots))
+}
+
+fn resolve_in(
+    sources: &[Source],
+    roots: Option<&[String]>,
+) -> Result<Resolution, Vec<ResolveError>> {
     let schema = MetaSchema::shipped().map_err(|error| {
         vec![ResolveError::new(
             ResolveErrorKind::SourceRefused(error.to_string()),
@@ -513,6 +538,25 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         Some(value) => namespace::fill(merged, value),
         None => merged,
     };
+    // A shelf path that opens with `{root}` reads from the corpus root
+    // (HW-DR-0146). Like the namespace fill, it is no operation. A refusal
+    // names the source that wrote the path, because that is the line to edit.
+    let (merged, filled) =
+        shelf_path::fill(merged, &shelf_path::Placeholders { roots }).map_err(|mut errors| {
+            for error in &mut errors {
+                let path: Vec<String> = error.at.split('.').map(str::to_string).collect();
+                if let Some(name) =
+                    value_owner(&start, &operations, &path).and_then(|index| names.get(index))
+                {
+                    error.source = name.clone();
+                }
+            }
+            errors
+        })?;
+    let filled_roots = match roots {
+        Some(roots) if filled.roots => roots.to_vec(),
+        _ => Vec::new(),
+    };
 
     // A `remove` that left a reference reading nothing is reported against the
     // removal, because that is the edit a reader has to reconsider. This is the
@@ -578,6 +622,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         operations,
         base: start,
         founded,
+        filled_roots,
     })
 }
 

@@ -249,6 +249,7 @@ nav:
               - "139 — A bound facet takes its value from its folder": "decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md"
               - "140 — A Codex AGENTS.md is the agent rules pointer in each governed directory and yields to a hand-written one": "decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md"
               - "141 — A configured path is judged by where its symbolic links lead, and one that leads out of the repository is refused": "decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md"
+              - "146 — A shelf path that opens with `{root}` is read from the corpus root": "decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"

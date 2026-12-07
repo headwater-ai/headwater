@@ -212,7 +212,11 @@ fn a_moved_corpus_root_is_stale_only_where_the_lock_filled_one() {
     let declaration = |root: &Root, from: &str, to: &str| {
         let path = root.at.join(CONSUMER);
         let text = std::fs::read_to_string(&path).expect("the declaration reads");
-        assert_eq!(text.matches(from).count(), 1, "the declaration carries `{from}`");
+        assert_eq!(
+            text.matches(from).count(),
+            1,
+            "the declaration carries `{from}`"
+        );
         std::fs::write(&path, text.replacen(from, to, 1)).expect("the declaration writes");
     };
     let filled = Root::new("lock-stale-root-filled");
@@ -234,7 +238,11 @@ fn a_moved_corpus_root_is_stale_only_where_the_lock_filled_one() {
 
     declaration(&filled, "  root: docs\n", "  root: ./docs/\n");
     let (_, same) = strict(&filled);
-    assert!(stale(&same).is_empty(), "one root in two spellings: {:?}", stale(&same));
+    assert!(
+        stale(&same).is_empty(),
+        "one root in two spellings: {:?}",
+        stale(&same)
+    );
 
     declaration(&filled, "  root: ./docs/\n", "  root: docs/decisions\n");
     let (code, edited) = strict(&filled);
