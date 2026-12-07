@@ -253,7 +253,66 @@ enum Ground {
 /// read its severity from the taxonomy (HW-OBL-0076), an adopter can raise a
 /// rule to an error that this table does not list, and the table still pins
 /// only the defaults.
-const GROUNDS: &[(&str, Ground)] = &[];
+const GROUNDS: &[(&str, Ground)] = &[
+    // A lapsed `until` is a date that the adoption block no longer admits on
+    // the run's clock: move it, or close the pairs and delete the task.
+    ("adoption.task.expired", Ground::DeclaredValue),
+    // Two schemes that one string fits: the namespace or the pattern changes.
+    ("corpus.identifier.clash", Ground::DeclaredValue),
+    // The source pin names no readable export or snapshot at its path.
+    ("corpus.search.unread", Ground::DeclaredValue),
+    ("facet.required.missing", Ground::DeclaredValue),
+    // A blank value, or a sequence where the declaration says `string`.
+    ("facet.value.blank", Ground::DeclaredValue),
+    ("facet.value.not_permitted", Ground::DeclaredValue),
+    // Delete the marker line: the file is not one a declaration writes.
+    ("generated.marker.unclaimed", Ground::Mechanical),
+    ("harvest.live.cycle", Ground::DeclaredValue),
+    ("harvest.live.outside_export", Ground::DeclaredValue),
+    ("harvest.live.unread", Ground::DeclaredValue),
+    ("harvest.pin.schemes_unstated", Ground::DeclaredValue),
+    ("harvest.pin.unread", Ground::DeclaredValue),
+    ("identifier.pattern.not_met", Ground::DeclaredValue),
+    ("identifier.unusable", Ground::DeclaredValue),
+    ("import.pin.unread", Ground::DeclaredValue),
+    // A contraction whose expansion a reader of the sentence settles, and a
+    // British spelling: the error half of the rule, with no patch on that path.
+    ("language.controlled.not_met", Ground::Mechanical),
+    ("language.outside_root.refused", Ground::DeclaredValue),
+    // A retired term that names its replacement.
+    ("language.retired_term.used", Ground::Mechanical),
+    // Join the lines of a block written over more than one.
+    ("language.source_form.not_met", Ground::Mechanical),
+    ("lifecycle.state.not_admitted", Ground::DeclaredValue),
+    // Set the state that the edge sets.
+    ("lifecycle.state.not_set_by_edge", Ground::Mechanical),
+    // The check layer's dead references: repoint the reference, or restore
+    // what it named.
+    ("link.fragment.unresolved", Ground::Mechanical),
+    ("link.identifier.mismatch", Ground::Mechanical),
+    ("link.path.unresolved", Ground::Mechanical),
+    ("relation.declaration.unusable", Ground::DeclaredValue),
+    ("relation.endpoint.not_permitted", Ground::DeclaredValue),
+    // The far half is owed. The engine writes it on every path but the one
+    // where the edge names its own document.
+    ("relation.reciprocity.missing", Ground::Mechanical),
+    ("relation.scope.unmatched", Ground::DeclaredValue),
+    ("relation.target.is_source", Ground::DeclaredValue),
+    ("relation.target.unresolved", Ground::Mechanical),
+    // Add the heading: src/placeholder.rs says why adding it is the one
+    // repair, and the content under it is a person's to write.
+    ("section.required.missing", Ground::Mechanical),
+    ("shelf.bound_facet.disagrees", Ground::DeclaredValue),
+    ("shelf.discriminator.unresolved", Ground::DeclaredValue),
+    // Remove the restated key: it says nothing the shelf does not.
+    ("shelf.placement_is_primary", Ground::Mechanical),
+    // A path token or a program that the consumer surface does not declare.
+    ("surface.command.undeclared", Ground::DeclaredValue),
+    ("surface.local_path.instructed", Ground::DeclaredValue),
+    // Resolve again, or vendor again: one output follows from the sources.
+    ("taxonomy.lock.stale", Ground::Mechanical),
+    ("taxonomy.pin.diverged", Ground::Mechanical),
+];
 
 fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
