@@ -551,3 +551,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 139 — A bound facet takes its value from its folder
 
 [HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)
+
+## 148 — An engine rule can run only where a control names it
+
+[HW-DR-0148](../decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md) — An engine rule can be opt-in: it makes an instance only where a control of the lock names it. Where no control names it, the register does not count it as unbound. `census.document.untyped` is the first such rule, so a file that no shelf claims stays a census row and no finding by default. (asserted, and no human has accepted it)

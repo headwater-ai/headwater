@@ -221,6 +221,8 @@ Four more inputs are not about time, and no document digest covers any of them. 
 
 **The corpora of the repository** are not an injected input either. The caller searches the git work tree for every corpus and passes what it found ([HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)). `corpus.identifier.clash` and `corpus.search.unread` read the result, and `harvest.pin.schemes_unstated` reads the pinned exports that the caller already read. No instance reads those files, so the three rules create no instance and write no cache entry. The lock of each other corpus and the repository file join the read set with the digest of their bytes. The set of found paths joins it as one input. A gate hashes each one again from the git top level. So a gate carries a verdict across a repository in which no corpus moved, and it voids the verdict when one did.
 
+**The caller digests a pinned export in LF form** when its bytes are text. So a CRLF checkout of an export reads under the pin that `headwater export` printed. A pin in the earlier form, the digest of the bytes as they stand, also reads, and `harvest.pin.unread` reports it at `Info` ([#2305](https://github.com/headwater-ai/headwater/issues/2305)).
+
 The corpus-scoped view carries four more `NEEDS_` constants that are not `Scope` flags. The [Checks and cache](../subsystems/checks-and-cache.md#the-four-corpus-view-constants-that-are-not-scope-flags) spec says which of them join the cache key.
 
 ## Instances, and why coverage needs them
