@@ -64,7 +64,9 @@
 //! `fixtures/bound.taxonomy.yml` is `unrolled` with the `archive` shelf at
 //! `generate/{tier}/**`. The path binds `tier`, so the folder is its value
 //! (HW-DR-0139). The block omits the facet, and the census fills it for every
-//! reader, so nothing is refused (#2320).
+//! reader, so nothing is refused (#2320). `fixtures/bound-two.taxonomy.yml`
+//! binds two required facets in one path, and `fixtures/bound-layout.taxonomy.yml`
+//! adds a layout that names the bound facet too.
 //!
 //! `fixtures/unsourced.taxonomy.yml` is the opposite of `unrolled`. Its facet
 //! is in the `freshness` role, which the engine derives, and no source document
@@ -566,6 +568,73 @@ fn a_bound_facet_a_layout_also_names_is_still_omitted() {
          reads:\n{}",
         output.bytes
     );
+}
+
+/// Every facet a shelf path binds is omitted, and not only the first or the
+/// last (#2320).
+///
+/// `bound-two.taxonomy.yml` puts the `archive` shelf at `{root}/{tier}/**` and
+/// has the `guide` kind require both facets. A reader that took one binding
+/// would leave the other to the refusal, which names it as a facet in no role.
+#[test]
+fn every_facet_a_shelf_path_binds_is_omitted_and_read_from_the_folder() {
+    let plan = plan_over("bound-two.taxonomy.yml");
+    let output = plan
+        .outputs
+        .iter()
+        .find(|output| output.path == OUTPUT)
+        .unwrap_or_else(|| {
+            panic!(
+                "`{OUTPUT}` was not written, and its shelf path binds both facets its kind \
+                 requires. The plan declined: {:?}",
+                plan.unwritten
+                    .iter()
+                    .map(|unwritten| (unwritten.at.as_str(), unwritten.reason.as_str()))
+                    .collect::<Vec<_>>()
+            )
+        });
+    let block = output
+        .bytes
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .map(|(block, _)| block)
+        .unwrap_or_else(|| {
+            panic!(
+                "`{OUTPUT}` opens with no front-matter block:\n{}",
+                output.bytes
+            )
+        });
+    for facet in ["root", "tier"] {
+        assert!(
+            !block
+                .lines()
+                .any(|line| line.starts_with(&format!("{facet}:"))),
+            "`{OUTPUT}` states `{facet}`, which its folder binds. The block reads:\n{block}"
+        );
+    }
+    let facets = headwater_yaml::load(block)
+        .unwrap_or_else(|errors| panic!("the block of `{OUTPUT}` does not parse: {errors:?}"))
+        .value
+        .as_map()
+        .expect("the block is a mapping")
+        .clone();
+    let taxonomy = Taxonomy::read(&load_map(&fixtures_dir().join("bound-two.taxonomy.yml")))
+        .expect("the taxonomy reads");
+    let at = facets.entries()[0].key.span;
+    let filled = headwater_census::resolve::resolve(OUTPUT, &facets, &taxonomy)
+        .fill(&facets, at)
+        .unwrap_or_else(|| panic!("the census supplies no folder value for `{OUTPUT}`"));
+    for (facet, value) in [("root", "generate"), ("tier", "archive")] {
+        let read = filled
+            .get(facet)
+            .and_then(|declared| declared.value.as_scalar())
+            .map(|scalar| scalar.text.clone());
+        assert_eq!(
+            read.as_deref(),
+            Some(value),
+            "the census does not read `{facet}: {value}` from the folder of `{OUTPUT}`"
+        );
+    }
 }
 
 /// The sentence the refusal gives a facet in no role this engine reads.
