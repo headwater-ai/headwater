@@ -160,17 +160,17 @@ const OVERLAY: &str = r#"# The adopter overlay, written by `headwater init`. It 
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# `add` states a value the package leaves unstated, and `override` replaces one
-# the package already states, so the operation follows the package rather than
-# the taste of the writer. `headwater/standard` declares `decision_id` with no namespace
-# and gives `decision` that scheme, so the namespace below is an `add` on a leaf
-# the package leaves empty, and the kind below is an `override` because `add`
-# over a value the package already states is refused. Replace ACME with the
-# prefix this corpus uses.
+# A package leaves each scheme's namespace to the corpus, and the top-level
+# `namespace` line below answers it once: every scheme that states none takes
+# it, in `headwater/standard` and in any bundle selected later. A scheme can still
+# state its own at `identifier_schemes.<scheme>.namespace`. `headwater/standard`
+# gives `decision` the scheme `decision_id`, so the kind below is an
+# `override`, because `add` over a value the package already states is
+# refused. Replace ACME with the prefix this corpus uses.
 #
+#   namespace: ACME
 #   add:
-#     identifier_schemes.doc_id: {pattern: "{namespace}-DOC-{slug}", namespace: ACME, allocation: minted-once}
-#     identifier_schemes.decision_id.namespace: ACME
+#     identifier_schemes.doc_id: {pattern: "{namespace}-DOC-{slug}", allocation: minted-once}
 #   override:
 #     kinds.decision.identifier: {scheme: doc_id}
 #
@@ -669,6 +669,134 @@ fn the_overlay_example_the_interview_prints_reaches_a_lock() {
         "the example `INTERVIEW 2` prints resolves:\n{stderr}\nthe overlay it was run \
          against:\n{patched}"
     );
+}
+
+/// Every identifier scheme a resolved lock declares, each with the namespace
+/// it carries, read from the lock rather than typed here.
+///
+/// A scheme is a key at four spaces of indent under `  identifier_schemes:`,
+/// and its namespace is `namespace:` at six spaces under it. A scheme with no
+/// such line carries `None`.
+fn the_scheme_namespaces_of(lock: &str) -> Vec<(String, Option<String>)> {
+    let mut schemes: Vec<(String, Option<String>)> = Vec::new();
+    let mut inside = false;
+    for line in lock.lines() {
+        if line == "  identifier_schemes:" {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if !line.trim().is_empty() && indent <= 2 {
+            break;
+        }
+        if indent == 4 {
+            if let Some(name) = line.trim().strip_suffix(':') {
+                schemes.push((name.to_string(), None));
+            }
+        } else if indent == 6 {
+            if let Some(value) = line.trim().strip_prefix("namespace:") {
+                if let Some(last) = schemes.last_mut() {
+                    last.1 = Some(value.trim().trim_matches('"').to_string());
+                }
+            }
+        }
+    }
+    schemes
+}
+
+/// One `namespace:` line at the top of the overlay covers every scheme of every
+/// bundle the adopter selects.
+///
+/// # The defect this case exists for
+///
+/// [#2029]. An outside trial selected bundles after `init`, and `resolve`
+/// refused once for each scheme the selection brought, nine times, each time
+/// asking for the same value. The only remedy was one
+/// `identifier_schemes.<s>.namespace` line per scheme, and each bundle selected
+/// later brought the refusal back for every scheme it added.
+///
+/// # What it holds
+///
+/// Two bundles of the maintained package, `brd-prd` and `standards-spec`, with
+/// the base's `decision_id`, leave the namespace unset on six schemes. The
+/// control half runs first: with no namespace, `resolve` refuses six times, so
+/// the selection reached the bundles' schemes. Then one top-level
+/// `namespace: ACME` is added, `resolve` writes a lock, and every scheme the
+/// lock declares carries `namespace: ACME`.
+///
+/// [#2029]: https://github.com/headwater-ai/headwater/issues/2029
+#[test]
+fn one_corpus_namespace_covers_every_scheme_of_two_selected_bundles() {
+    let root = a_root_the_vendor_route_reached("corpus-namespace");
+
+    let declaration = root.read(".headwater/taxonomy.yml");
+    assert!(
+        declaration.contains("  bundles: []\n"),
+        "the declaration selects no bundle yet:\n{declaration}"
+    );
+    root.write(
+        ".headwater/taxonomy.yml",
+        &declaration.replace("  bundles: []\n", "  bundles: [brd-prd, standards-spec]\n"),
+    );
+
+    // The control: the overlay `init` wrote, with no namespace anywhere.
+    let overlay = root.read(".headwater/overlay.yml");
+    assert!(
+        overlay.trim_end_matches('\n').ends_with("add: {}"),
+        "the overlay ends with an empty `add`:\n{overlay}"
+    );
+    let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+    assert_ne!(
+        code,
+        Some(0),
+        "a selection that leaves every namespace unset is refused:\n{stderr}"
+    );
+    let refused = stderr
+        .matches("carries no namespace after resolution")
+        .count();
+    assert_eq!(
+        refused, 6,
+        "the selection reaches six schemes that leave the namespace unset, one refusal \
+         each:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("`namespace: <PREFIX>` once at the top of the overlay"),
+        "the refusal names the one-line remedy:\n{stderr}"
+    );
+
+    // The remedy: one line, at the top of the overlay.
+    root.write(
+        ".headwater/overlay.yml",
+        &format!("{}\nnamespace: ACME\n", overlay.trim_end_matches('\n')),
+    );
+    let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+    assert_eq!(
+        code,
+        Some(0),
+        "one corpus namespace covers every scheme of the selection:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("carries no namespace"),
+        "no scheme is refused for its namespace:\n{stderr}"
+    );
+
+    let lock = root.read(".headwater/taxonomy.lock");
+    let schemes = the_scheme_namespaces_of(&lock);
+    assert_eq!(
+        schemes.len(),
+        6,
+        "the lock declares the six schemes of the selection:\n{schemes:?}"
+    );
+    for (scheme, namespace) in &schemes {
+        assert_eq!(
+            namespace.as_deref(),
+            Some("ACME"),
+            "`identifier_schemes.{scheme}` carries the corpus namespace in the lock"
+        );
+    }
 }
 
 /// Every kind a resolved lock declares that is not `abstract`, read from the

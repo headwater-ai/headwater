@@ -248,6 +248,7 @@ nav:
               - "131 — A heterogeneous shelf may declare a default kind": "decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md"
               - "139 — A bound facet takes its value from its folder": "decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md"
               - "140 — A Codex AGENTS.md is the agent rules pointer in each governed directory and yields to a hand-written one": "decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md"
+              - "141 — A configured path is judged by where its symbolic links lead, and one that leads out of the repository is refused": "decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md"
               - "143 — A sentence-scoped suppression covers the sentence before its comment": "decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"

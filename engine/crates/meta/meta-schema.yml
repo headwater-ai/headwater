@@ -138,12 +138,18 @@ meta_schema: headwater/taxonomy
 # of the shelf path, so that the folder supplies the value. HW-DR-0139 records
 # why.
 #
+# 0.18.0 adds the overlay key `namespace`, the corpus namespace that every
+# identifier scheme with no namespace of its own takes after the merge
+# (#2029). It is a minor, because an overlay that wrote none declares none,
+# and every scheme then needs its own namespace as it did before. HW-DR-0025
+# still rules who may write it: the adopter's overlay alone.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.17.0
+version: 0.18.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -232,6 +238,13 @@ operations:
   # where it writes into one the selection lacks. It never adds a bundle to a
   # selection, and a source not selected as a bundle is not read. Q40, Q67.
   requires: {seq: {scalar: string}}
+  # The engine reads this key for #2029, and it is no operation. It is the
+  # corpus namespace: after the merge, every identifier scheme that states no
+  # namespace of its own takes this one, and a scheme that states one keeps it.
+  # Only the adopter's overlay may write it. A bundle, an assembly's glue
+  # overlay and every source a publisher resolves is refused for it, because a
+  # published source declares no namespace (HW-DR-0025).
+  namespace: {scalar: string}
 
   # The key of an operation is an address rather than a segment, so it holds
   # dots, and the value is decided by the shape at the node the address names.

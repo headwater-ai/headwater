@@ -7,6 +7,25 @@
 pub const REGISTER_REFUSED: &str = "the taxonomy declares an obligation or a control that \
                                     `headwater check` refuses, so no lock is written";
 
+/// The heading `taxonomy resolve` prints over [`projection_refusals`].
+pub const PROJECTION_REFUSED: &str = "the taxonomy declares a projection that `headwater \
+                                      generate` refuses, so no lock is written";
+
+/// The heading `taxonomy resolve` prints over [`linked_refusals`].
+pub const LINKED_REFUSED: &str = "the taxonomy declares a path that leaves the repository \
+                                  through a symbolic link, so no lock is written";
+
+/// Each shelf path and projection output of `taxonomy` that leads out of the
+/// repository at `root` through a symbolic link, one line each, and empty
+/// where none does. `headwater_lock::at` runs the same walk, so a lock that
+/// `taxonomy resolve` writes is one the next verb reads (HW-DR-0141).
+pub fn linked_refusals(root: &std::path::Path, taxonomy: &headwater_yaml::Mapping) -> Vec<String> {
+    headwater_resolve::containment::linked_out(root, taxonomy)
+        .into_iter()
+        .map(|(key, path, found)| format!("`{key}` is `{path}`, {}", found.reason()))
+        .collect()
+}
+
 /// The refusals of the obligations and controls, as `headwater check` reads
 /// them from the lock, and empty where the register reads.
 ///

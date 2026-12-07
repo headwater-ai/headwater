@@ -901,8 +901,9 @@ fn a_declaration_with_no_corpus_root_names_both_keys() {
 /// The other direction of the same gate: a corpus root that stays inside the
 /// repository still resolves and checks, when it walks back with `..` to a
 /// place inside the root and when it is a symlink inside the repository to a
-/// directory inside it. The test is lexical, so the link is not followed to
-/// decide (#1967). Two disjoint roots under `corpus.roots` resolve too (#2105).
+/// directory inside it. The link is followed, and it leads inside, so it
+/// passes (#1967, HW-DR-0141). Two disjoint roots under `corpus.roots`
+/// resolve too (#2105).
 #[cfg(unix)]
 #[test]
 fn a_corpus_root_inside_the_repository_still_resolves() {
@@ -923,6 +924,192 @@ fn a_corpus_root_inside_the_repository_still_resolves() {
         let checked = root.run(&["check"]);
         assert_eq!(checked.code, Some(0), "{label}: {checked:?}");
         assert!(!checked.err.contains("corpus.root"), "{label}: {checked:?}");
+    }
+}
+
+/// A directory symlink at `at` to `target`, which is spelled with `/` or is
+/// an absolute path of this host. Windows makes a directory link, which its
+/// runner allows (HW-OBL-0275), so the table below runs there too.
+fn link_dir(target: &str, at: &Path) {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, at);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_dir(target.replace('/', "\\"), at);
+    made.unwrap_or_else(|error| {
+        panic!(
+            "the link {} cannot be made: {error}. On Windows a symlink needs an administrator \
+             or Developer Mode",
+            at.display()
+        )
+    });
+}
+
+/// A configured path that is clean as written and passes through a symbolic
+/// link out of the repository is refused, because the readers follow the link
+/// (HW-DR-0141, the owner's ruling "Resolve and refuse" on #2037). The rows
+/// rewrite no declaration: each one makes one link. A corpus root is refused
+/// by `taxonomy resolve` and by `check`, which both read the consumer
+/// declaration. A shelf path is refused by `taxonomy resolve` and its
+/// `--check`, which write and accept no lock, and by the lock reader, which a
+/// link made after the lock was written reaches, so `new` writes nothing
+/// outside. A dangling link is judged by its text, and a loop by being one.
+/// The directory outside is a sibling of the fixture root, emptied before and
+/// after each row.
+#[test]
+fn a_configured_path_that_leads_out_of_the_repository_through_a_symlink_is_refused() {
+    // Every facet `new probe` requires, so that before HW-DR-0141 the verb
+    // reached its write and the row saw where the document landed.
+    const NEW_PROBE: &[&str] = &[
+        "new",
+        "probe",
+        "--title",
+        "Escape",
+        "--facet",
+        "probe_category=discovery",
+        "--facet",
+        "expectation=opened",
+        "--facet",
+        "action=ask_or_locate",
+    ];
+    #[derive(Clone, Copy, PartialEq)]
+    enum Row {
+        CorpusRootLinkedOut,
+        ShelfLinkedOutAfterResolve,
+        ShelfLinkedOut,
+        ShelfDanglingOut,
+        ShelfLoop,
+        ShelfDanglingIn,
+    }
+    for (label, row) in [
+        ("corpus-root-linked-out", Row::CorpusRootLinkedOut),
+        (
+            "shelf-linked-out-after-resolve",
+            Row::ShelfLinkedOutAfterResolve,
+        ),
+        ("shelf-linked-out", Row::ShelfLinkedOut),
+        ("shelf-dangling-out", Row::ShelfDanglingOut),
+        ("shelf-loop", Row::ShelfLoop),
+        ("shelf-dangling-in", Row::ShelfDanglingIn),
+    ] {
+        let root = Root::new(label);
+        let outside = root
+            .at
+            .parent()
+            .expect("the root has a parent")
+            .join(format!(
+                "headwater-cli-validate-{}-{label}-outside",
+                std::process::id()
+            ));
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&outside).expect("the outside directory is made");
+        std::fs::write(outside.join("stray.md"), "# Outside\n").expect("the stray writes");
+        let outside_text = outside.to_string_lossy().into_owned();
+        let lock = root.at.join(".headwater/taxonomy.lock");
+        let first = root.run(&["taxonomy", "resolve"]);
+        assert_eq!(
+            first.code,
+            Some(0),
+            "{label}: the fixture resolves: {first:?}"
+        );
+        let written = std::fs::read(&lock).expect("the fixture resolved once");
+        let shelf = root.at.join("docs/probes");
+        let not_yet = outside.join("not-yet");
+
+        match row {
+            Row::CorpusRootLinkedOut => {
+                link_dir(&outside_text, &root.at.join("linked"));
+                rewrite_line(
+                    &root,
+                    ".headwater/taxonomy.yml",
+                    "  root: docs\n",
+                    "  root: linked\n",
+                );
+                let resolved = root.run(&["taxonomy", "resolve"]);
+                assert_eq!(resolved.code, Some(1), "{label}: {resolved:?}");
+                assert!(
+                    resolved.err.contains("corpus.root")
+                        && resolved.err.contains("`linked`")
+                        && resolved.err.contains("leads outside the repository"),
+                    "{label}: the refusal names `corpus.root` and the link: {resolved:?}"
+                );
+                assert_eq!(std::fs::read(&lock).expect("the lock"), written, "{label}");
+                let strict = root.run(&["check", "--strict"]);
+                assert_eq!(strict.code, Some(1), "{label}: {strict:?}");
+                assert!(strict.err.contains("`linked`"), "{label}: {strict:?}");
+                for verb in [
+                    NEW_PROBE,
+                    &["generate"][..],
+                    &["export", "--format", "json"][..],
+                ] {
+                    let ran = root.run(verb);
+                    assert_eq!(ran.code, Some(1), "{label} {verb:?}: {ran:?}");
+                    assert!(ran.err.contains("`linked`"), "{label} {verb:?}: {ran:?}");
+                }
+            }
+            Row::ShelfLinkedOutAfterResolve => {
+                link_dir(&outside_text, &shelf);
+                for verb in [NEW_PROBE, &["generate"][..]] {
+                    let ran = root.run(verb);
+                    assert_eq!(ran.code, Some(1), "{label} {verb:?}: {ran:?}");
+                    assert!(
+                        ran.err.contains("leaves the repository")
+                            && ran.err.contains("shelves.probes.path")
+                            && ran.err.contains("`docs/probes`"),
+                        "{label} {verb:?}: the lock reader names the key and the link: {ran:?}"
+                    );
+                    let landed: Vec<_> = std::fs::read_dir(&outside)
+                        .expect("the outside directory reads")
+                        .map(|entry| entry.expect("an entry").file_name())
+                        .collect();
+                    assert_eq!(
+                        landed,
+                        vec![std::ffi::OsString::from("stray.md")],
+                        "{label} {verb:?}: nothing was written outside the repository"
+                    );
+                }
+            }
+            Row::ShelfLinkedOut | Row::ShelfDanglingOut | Row::ShelfLoop => {
+                let target = match row {
+                    Row::ShelfLinkedOut => outside_text.clone(),
+                    Row::ShelfDanglingOut => not_yet.to_string_lossy().into_owned(),
+                    _ => "probes".to_string(),
+                };
+                link_dir(&target, &shelf);
+                let resolved = root.run(&["taxonomy", "resolve"]);
+                assert_eq!(resolved.code, Some(1), "{label}: {resolved:?}");
+                assert!(
+                    resolved.err.contains("shelves.probes.path")
+                        && resolved.err.contains("`docs/probes`"),
+                    "{label}: the refusal names the key and the link: {resolved:?}"
+                );
+                let said = match row {
+                    Row::ShelfLoop => "cannot be followed",
+                    _ => "leads outside the repository",
+                };
+                assert!(
+                    resolved.err.contains(said),
+                    "{label}: says `{said}`: {resolved:?}"
+                );
+                assert_eq!(std::fs::read(&lock).expect("the lock"), written, "{label}");
+                let checked = root.run(&["taxonomy", "resolve", "--check"]);
+                assert_eq!(checked.code, Some(1), "{label}: {checked:?}");
+                let made = root.run(NEW_PROBE);
+                assert_eq!(made.code, Some(1), "{label}: {made:?}");
+                assert!(
+                    !not_yet.exists(),
+                    "{label}: nothing made {}",
+                    not_yet.display()
+                );
+            }
+            Row::ShelfDanglingIn => {
+                link_dir("../staging", &shelf);
+                let resolved = root.run(&["taxonomy", "resolve"]);
+                assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
+                let checked = root.run(&["taxonomy", "resolve", "--check"]);
+                assert_eq!(checked.code, Some(0), "{label}: {checked:?}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&outside);
     }
 }
 
