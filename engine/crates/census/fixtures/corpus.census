@@ -272,6 +272,18 @@ docs/decisions/0129-init-and-infer-are-two-verbs-over-one-overlay-shape-and-no-m
   typed: decision
 docs/decisions/0130-every-change-to-a-published-package-takes-a-new-version-and-one-version-names-one-digest.md
   typed: decision
+docs/decisions/0132-every-verb-that-prints-a-document-value-writes-it-through-headwater-paint-visible.md
+  typed: decision
+docs/decisions/0133-spares-is-a-member-of-the-control-and-indentation-is-content-unless-the-adopter-names-the-file.md
+  typed: decision
+docs/decisions/0134-the-pinned-export-resolver-reads-no-export-above-export-major-and-export-major-is-the-major-of-the-export-the-binary-writes.md
+  typed: decision
+docs/decisions/0135-a-refusal-of-init-check-or-generate-names-the-front-matter-the-directive-or-the-declaration-that-caused-it.md
+  typed: decision
+docs/decisions/0136-a-body-edit-under-a-reading-stamp-is-a-warning-and-it-removes-no-stamp.md
+  typed: decision
+docs/decisions/0137-a-register-entry-is-one-document-headwater-split-turns-a-table-into-documents-and-an-addressable-row-or-block-is-not-built.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
@@ -1583,6 +1595,10 @@ docs/process/decisions/0024-a-document-that-moves-to-a-process-shelf-keeps-its-i
 docs/process/decisions/0025-a-paid-try-runs-under-its-own-command-and-never-under-the-build-order.md
   typed: process_decision
 docs/process/decisions/0026-we-pivot-rather-than-carry-debt-forward.md
+  typed: process_decision
+docs/process/decisions/0027-ci-installs-the-exact-rust-version-that-tools-ci-rust-version-pins-because-rustup-update-fails-with-exdev-on-the-self-hosted-runner.md
+  typed: process_decision
+docs/process/decisions/0028-the-n8n-fixture-figures-are-held-against-a-real-run-and-written-by-headwater-bless-never-typed.md
   typed: process_decision
 docs/process/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census

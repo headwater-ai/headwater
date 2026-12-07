@@ -4,6 +4,7 @@ status: current
 status_since: 2026-12-07
 summary: "A CI job that judges a branch installs the one Rust version that `tools/ci/rust-version` names. So a new stable release cannot change the verdict on a branch that nobody touched. It installs that version by name, because `rustup update` fails with EXDEV in the container of the self-hosted runner."
 last_verified: 2026-12-07
+title: "CI installs the exact Rust version that tools/ci/rust-version pins, because rustup update fails with EXDEV on the self-hosted runner"
 provenance:
   warrant: asserted
   agency: agent

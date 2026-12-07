@@ -645,8 +645,8 @@ nav:
           - "A document that moves to a process shelf keeps its identifier": "process/decisions/0024-a-document-that-moves-to-a-process-shelf-keeps-its-identifier.md"
           - "A paid try runs under its own command and never under the build order": "process/decisions/0025-a-paid-try-runs-under-its-own-command-and-never-under-the-build-order.md"
           - "We pivot rather than carry debt forward": "process/decisions/0026-we-pivot-rather-than-carry-debt-forward.md"
-          - "HW-PD-0027": "process/decisions/0027-ci-installs-the-exact-rust-version-that-tools-ci-rust-version-pins-because-rustup-update-fails-with-exdev-on-the-self-hosted-runner.md"
-          - "HW-PD-0028": "process/decisions/0028-the-n8n-fixture-figures-are-held-against-a-real-run-and-written-by-headwater-bless-never-typed.md"
+          - "CI installs the exact Rust version that tools/ci/rust-version pins, because rustup update fails with EXDEV on the self-hosted runner": "process/decisions/0027-ci-installs-the-exact-rust-version-that-tools-ci-rust-version-pins-because-rustup-update-fails-with-exdev-on-the-self-hosted-runner.md"
+          - "The n8n fixture figures are held against a real run and written by HEADWATER_BLESS, never typed": "process/decisions/0028-the-n8n-fixture-figures-are-held-against-a-real-run-and-written-by-headwater-bless-never-typed.md"
       - "Process evaluations":
           - "Process evaluations": "process/evaluations/README.md"
           - "One clone, many agents: how this repository isolates the sessions that build it": "process/evaluations/one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it.md"

@@ -4,6 +4,7 @@ status: current
 status_since: 2026-12-07
 summary: "Each figure that the n8n fixture READMEs and the n8n evaluation state is held against a real run of the engine in CI. `HEADWATER_BLESS=1` writes the figures from that run, so nobody types one by hand. The bless refuses to run under `CI`, because a write there would hide the mismatch that the job exists to catch."
 last_verified: 2026-12-07
+title: "The n8n fixture figures are held against a real run and written by HEADWATER_BLESS, never typed"
 provenance:
   warrant: asserted
   agency: agent
