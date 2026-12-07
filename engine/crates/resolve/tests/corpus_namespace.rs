@@ -53,7 +53,10 @@ const OWN_AND_CORPUS: &str =
 fn a_schemes_own_namespace_wins_over_the_corpus_one() {
     let resolution = resolve(&[base(), overlay("overlay.yml", OWN_AND_CORPUS).adopter()])
         .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
-    assert_eq!(namespace_of(&resolution, "open_id").as_deref(), Some("ACME"));
+    assert_eq!(
+        namespace_of(&resolution, "open_id").as_deref(),
+        Some("ACME")
+    );
     assert_eq!(
         namespace_of(&resolution, "answered_with_nothing_id").as_deref(),
         Some("OWN")
@@ -63,11 +66,7 @@ fn a_schemes_own_namespace_wins_over_the_corpus_one() {
     // appended a second key beside a scheme's own would read as `OWN` through
     // a lookup and still write two lines.
     let rendered = render(&resolution.taxonomy);
-    assert_eq!(
-        rendered.matches("namespace: ").count(),
-        2,
-        "{rendered}"
-    );
+    assert_eq!(rendered.matches("namespace: ").count(), 2, "{rendered}");
 }
 
 /// The order mutant of (a): the key written after the operation rather than
@@ -75,7 +74,13 @@ fn a_schemes_own_namespace_wins_over_the_corpus_one() {
 /// resolve to the same taxonomy.
 #[test]
 fn the_corpus_namespace_does_not_depend_on_where_it_is_written() {
-    let bundle = || overlay("bundle.yml", "add:\n  purposes.extra: {intent: say something else}\n").selected_as("extra");
+    let bundle = || {
+        overlay(
+            "bundle.yml",
+            "add:\n  purposes.extra: {intent: say something else}\n",
+        )
+        .selected_as("extra")
+    };
     let after_operation =
         "override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\nnamespace: ACME\n";
     let first = resolve(&[
@@ -101,7 +106,10 @@ fn a_scheme_an_overlay_adds_takes_the_corpus_namespace() {
     let text = "namespace: ACME\nadd:\n  identifier_schemes.added_id: {pattern: \"{namespace}-ADD-{seq:04d}\", allocation: reconcile-first}\noverride:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n";
     let resolution = resolve(&[base(), overlay("overlay.yml", text).adopter()])
         .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
-    assert_eq!(namespace_of(&resolution, "added_id").as_deref(), Some("ACME"));
+    assert_eq!(
+        namespace_of(&resolution, "added_id").as_deref(),
+        Some("ACME")
+    );
 }
 
 /// (b) An explicit `namespace: ""` on a scheme is the scheme's own value, so
@@ -109,8 +117,11 @@ fn a_scheme_an_overlay_adds_takes_the_corpus_namespace() {
 /// nobody. The scheme that states none takes the corpus key and is not refused.
 #[test]
 fn an_explicit_empty_namespace_on_a_scheme_is_still_refused() {
-    let resolution = resolve(&[base(), overlay("overlay.yml", "namespace: ACME\n").adopter()])
-        .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    let resolution = resolve(&[
+        base(),
+        overlay("overlay.yml", "namespace: ACME\n").adopter(),
+    ])
+    .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
     assert_eq!(
         namespace_of(&resolution, "answered_with_nothing_id").as_deref(),
         Some("")
@@ -118,10 +129,7 @@ fn an_explicit_empty_namespace_on_a_scheme_is_still_refused() {
     let refused = texts(&resolution.validate());
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].contains("which names nobody"), "{refused:?}");
-    assert!(
-        !refused[0].contains("carries no namespace"),
-        "{refused:?}"
-    );
+    assert!(!refused[0].contains("carries no namespace"), "{refused:?}");
 }
 
 /// (c) HW-DR-0025 as a test against the new key: a bundle that carries the key
@@ -149,8 +157,11 @@ fn a_published_source_that_carries_the_corpus_namespace_is_refused() {
 /// inherits it.
 #[test]
 fn an_empty_corpus_namespace_is_refused() {
-    let refused = resolve(&[base(), overlay("overlay.yml", "namespace: \"\"\n").adopter()])
-        .expect_err("an empty corpus namespace is refused");
+    let refused = resolve(&[
+        base(),
+        overlay("overlay.yml", "namespace: \"\"\n").adopter(),
+    ])
+    .expect_err("an empty corpus namespace is refused");
     let refused = texts(&refused);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].contains("names nobody"), "{refused:?}");
@@ -160,8 +171,8 @@ fn an_empty_corpus_namespace_is_refused() {
 /// refused, and the refusal names the one line that covers every scheme.
 #[test]
 fn with_no_corpus_namespace_the_refusal_names_the_one_line_remedy() {
-    let resolution = resolve(&[base()])
-        .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    let resolution =
+        resolve(&[base()]).unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
     assert_eq!(namespace_of(&resolution, "open_id"), None);
     let refused = texts(&resolution.validate());
     let absent: Vec<&String> = refused

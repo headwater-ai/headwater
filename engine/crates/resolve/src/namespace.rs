@@ -34,12 +34,7 @@ pub fn corpus(sources: &[Source]) -> Result<Option<Spanned<Value>>, Vec<ResolveE
     let mut found = None;
     let mut errors = Vec::new();
     for source in sources.iter().filter(|source| source.role == Role::Overlay) {
-        let Some(entry) = source
-            .root
-            .value
-            .as_map()
-            .and_then(|map| map.entry(KEY))
-        else {
+        let Some(entry) = source.root.value.as_map().and_then(|map| map.entry(KEY)) else {
             continue;
         };
         if !source.adopter {

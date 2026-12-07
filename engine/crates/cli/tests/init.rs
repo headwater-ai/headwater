@@ -746,10 +746,7 @@ fn one_corpus_namespace_covers_every_scheme_of_two_selected_bundles() {
     );
     root.write(
         ".headwater/taxonomy.yml",
-        &declaration.replace(
-            "  bundles: []\n",
-            "  bundles: [brd-prd, standards-spec]\n",
-        ),
+        &declaration.replace("  bundles: []\n", "  bundles: [brd-prd, standards-spec]\n"),
     );
 
     // The control: the overlay `init` wrote, with no namespace anywhere.
@@ -764,7 +761,9 @@ fn one_corpus_namespace_covers_every_scheme_of_two_selected_bundles() {
         Some(0),
         "a selection that leaves every namespace unset is refused:\n{stderr}"
     );
-    let refused = stderr.matches("carries no namespace after resolution").count();
+    let refused = stderr
+        .matches("carries no namespace after resolution")
+        .count();
     assert_eq!(
         refused, 6,
         "the selection reaches six schemes that leave the namespace unset, one refusal \
