@@ -114,8 +114,10 @@ impl DocumentCheck for Required {
     /// Raise the rule version when a rule's behavior changes.
     ///
     /// Edition 2 reads `facets.require_when`: a facet owed under a condition
-    /// is reported only where the condition holds (#2161).
-    const VERSION: u32 = 2;
+    /// is reported only where the condition holds (#2161). Edition 3 reads
+    /// [`DocumentView::resolved`], so a facet a bound folder supplies is
+    /// stated (HW-DR-0139).
+    const VERSION: u32 = 3;
     /// A required facet becomes a member of the `required` array of the kind
     /// that owes it, and a validator reports one error for each member that a
     /// document does not state. That is the same document and the same facet,
@@ -137,14 +139,14 @@ impl DocumentCheck for Required {
             .iter()
             .filter(|(_, condition)| {
                 condition.iter().all(|(facet, value)| {
-                    view.facets()
+                    view.resolved()
                         .get(facet)
                         .and_then(|node| node.value.as_scalar())
                         .is_some_and(|scalar| &scalar.text == value)
                 })
             })
             .map(|(facet, _)| facet)
-            .filter(|facet| view.facets().entry(facet).is_none())
+            .filter(|facet| view.resolved().entry(facet).is_none())
             .map(|facet| Finding {
                 rule: self::RULE,
                 severity: Severity::Error,

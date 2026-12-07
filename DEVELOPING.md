@@ -34,9 +34,11 @@ The engine is a cargo workspace under `engine/`, and the corpus it reads is the 
 
 ## The loop
 
-From `engine/`, in debug:
+From `engine/`:
 
     cargo test
+
+`cargo test` builds with the `test` profile, which is the debug profile at `opt-level = 1` ([#2298](https://github.com/headwater-ai/headwater/issues/2298)). Many of the engine's tests spawn the `headwater` binary, so the time the tests run outweighs the extra compile. At opt-level 1 the engine's CI jobs took about 40% of their opt-level 0 time on the self-hosted runner and about half on Windows, and the local edit-and-test loop did not get slower. `engine/Cargo.toml` carries the table and the condition that reopens the choice. A plain `cargo build`, `cargo check` and `cargo clippy` stay at opt-level 0.
 
 That is the whole workspace, which is the bar CI holds you to. Shorten a loop by naming one crate, or one test file inside it:
 
@@ -63,7 +65,7 @@ Cargo runs the cases of one test target as threads of one process. So a test hel
 
     cargo build --release -p headwater-cli --manifest-path engine/Cargo.toml --locked
 
-This builds the binary a person runs by hand. It is **not** a verification step. `lto = true` and `codegen-units = 1` cost minutes on the link, and a debug `cargo check` and `cargo test` prove the same fix in seconds. Reach for `--release` when the session needs the binary itself: to hand it to somebody, to run a verb against a real corpus, or to measure a performance claim, which debug and release answer differently by roughly an order of magnitude. `--profile dev-release` links faster at a smaller optimization cost.
+This builds the binary a person runs by hand. It is **not** a verification step. `lto = true` and `codegen-units = 1` cost minutes on the link, and a debug `cargo check` and a `cargo test` on the `test` profile prove the same fix in seconds. Reach for `--release` when the session needs the binary itself: to hand it to somebody, to run a verb against a real corpus, or to measure a performance claim, which debug and release answer differently by roughly an order of magnitude. `--profile dev-release` links faster at a smaller optimization cost.
 
 That link is **single threaded**, which is what makes it expensive rather than merely slow. Measured on an eight core host: a one crate relink costs 153 seconds of CPU under `release` and 25 under `dev-release`, and the `release` figure is one core held for two and a half minutes rather than eight cores held for twenty seconds. On a machine running anything else at the time, that is the difference the other work feels. `lto = "thin"` is not the answer either, and it was measured before it was ruled out: 287 seconds of CPU against 153, spread over more cores, so it halves the wall clock and nearly doubles the load.
 
@@ -79,7 +81,7 @@ Every verb of that binary takes `--root`, which names the corpus to read. Withou
 
 Two things to know before you run it.
 
-**sccache cannot cache an incremental build.** `cargo check` and `cargo test` use incremental compilation by default, so sccache does close to nothing for them; cargo's own incremental cache already covers that case. It earns its place on `--release`, on `--profile dev-release`, and on a clean or cross-branch rebuild. `mold` helps every link.
+**sccache cannot cache an incremental build.** `cargo check` and `cargo test` use incremental compilation by default, so sccache does close to nothing for them; cargo's own incremental cache already covers that case. It earns its place on `--release`, on `--profile dev-release`, and on a clean or cross-branch rebuild. `mold` helps every link. `cargo build` and `cargo test` also do not share dependency artifacts, because the `test` profile compiles at a different `opt-level`, so a target directory that runs both keeps two copies of each dependency.
 
 **sccache shares one object cache across every checkout on the machine, and some test binaries bake their own path in.** A test that resolves a fixture directory from `env!("CARGO_MANIFEST_DIR")` compiles that absolute path into the object. Compile it inside a worktree, delete the worktree, and a later run in the main checkout can get a cache hit on the stale object and fail on a path that no longer exists. **A cargo test failure that quotes a path under `.claude/worktrees/` is a cache hit, not a defect in your change.** The remedy is one command:
 
@@ -102,7 +104,7 @@ Two measurements set both halves, taken here on 2026-09-11 while a build-order r
 
 **The slot's lock does not reach cargo.** A rustc wrapper such as sccache starts a server from inside the build, and the server inherits every open descriptor and outlives the build. The tool therefore runs cargo with the lock's descriptor closed, so a server cannot hold a slot after its build. `sh tools/hw-cargo-fixtures.sh` holds that with a fake cargo that leaves a background process behind.
 
-After a build it copies the engine back to `engine/target/<profile>/headwater` inside your checkout, which is where the commit gate, every hook under `.claude/hooks/` and several scripts under `tools/` look for it. It writes only the profile you built, because the gate takes the newer of `release` and `dev-release`. `--status` prints the pool and the size of each slot, and `--prune` removes all of it.
+After a build it copies the engine back to `engine/target/<profile>/headwater` inside your checkout, which is where the commit gate, every hook under `.claude/hooks/` and several scripts under `tools/` look for it. It writes only the profile you built, because the gate takes the newer of `release` and `dev-release`. `--status` prints the pool and the size of each slot, and `--prune` removes all of it. Run `sh tools/hw-cargo --prune` once after the `test` profile changes its `opt-level`, as it did in [#2298](https://github.com/headwater-ai/headwater/issues/2298): a slot keeps the test artifacts of the old level beside the new ones until it is pruned.
 
 ## Where state lives when several sessions run at once
 
