@@ -7706,17 +7706,17 @@ corpus:
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# `add` states a value the package leaves unstated, and `override` replaces one
-# the package already states, so the operation follows the package rather than
-# the taste of the writer. `{package}` declares `decision_id` with no namespace
-# and gives `decision` that scheme, so the namespace below is an `add` on a leaf
-# the package leaves empty, and the kind below is an `override` because `add`
-# over a value the package already states is refused. Replace ACME with the
-# prefix this corpus uses.
+# A package leaves each scheme's namespace to the corpus, and the top-level
+# `namespace` line below answers it once: every scheme that states none takes
+# it, in `{package}` and in any bundle selected later. A scheme can still
+# state its own at `identifier_schemes.<scheme>.namespace`. `{package}`
+# gives `decision` the scheme `decision_id`, so the kind below is an
+# `override`, because `add` over a value the package already states is
+# refused. Replace ACME with the prefix this corpus uses.
 #
+#   namespace: ACME
 #   add:
-#     identifier_schemes.doc_id: {{pattern: \"{{namespace}}-DOC-{{slug}}\", namespace: ACME, allocation: minted-once}}
-#     identifier_schemes.decision_id.namespace: ACME
+#     identifier_schemes.doc_id: {{pattern: \"{{namespace}}-DOC-{{slug}}\", allocation: minted-once}}
 #   override:
 #     kinds.decision.identifier: {{scheme: doc_id}}
 #
