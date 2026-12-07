@@ -38,7 +38,7 @@ From `engine/`:
 
     cargo test
 
-`cargo test` builds with the `test` profile, which is the debug profile at `opt-level = 2` ([#2298](https://github.com/headwater-ai/headwater/issues/2298)). Eighty-four test files under `engine/crates` spawn the `headwater` binary, so the time the tests run outweighs the extra compile. At opt-level 2 the engine's CI jobs took about 40% of their opt-level 0 time on the self-hosted runner and 70% on Windows, and the local edit-and-test loop stayed level. `engine/Cargo.toml` carries the table and the condition that reopens the choice. A plain `cargo build`, `cargo check` and `cargo clippy` stay at opt-level 0.
+`cargo test` builds with the `test` profile, which is the debug profile at `opt-level = 1` ([#2298](https://github.com/headwater-ai/headwater/issues/2298)). Many of the engine's tests spawn the `headwater` binary, so the time the tests run outweighs the extra compile. At opt-level 1 the engine's CI jobs took about 40% of their opt-level 0 time on the self-hosted runner and about half on Windows, and the local edit-and-test loop did not get slower. `engine/Cargo.toml` carries the table and the condition that reopens the choice. A plain `cargo build`, `cargo check` and `cargo clippy` stay at opt-level 0.
 
 That is the whole workspace, which is the bar CI holds you to. Shorten a loop by naming one crate, or one test file inside it:
 

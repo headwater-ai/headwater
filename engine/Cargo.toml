@@ -266,19 +266,22 @@ debug = "line-tables-only"
 #
 # Measured on 2026-12-07 against `main` at 8f2c8a50d (#2298), opt-level 0, 1
 # and 2, each the mean of the runs the issue records:
-#   `Engine tests` on the self-hosted runner, warm: 1,226 s, 534 s, 462 s.
-#   `Engine tests (Windows)`, cold: 3,496 s, 2,007 s, 2,443 s.
+#   `Engine tests` on the self-hosted runner, warm: 1,226 s, 495 s, 489 s,
+#   the last two from runs that alternated 1 and 2 so that host load fell on
+#   both alike.
+#   `Engine tests (Windows)`, cold, two runs each: 3,495 s, 1,857 s, 2,172 s.
 #   The local loop (one-line edit in `headwater-check`, then its tests):
 #   41.7 s, 33.7 s, 42.5 s. CI target size, Linux: 7.2, 8.4, 8.2 GB.
 # A setting qualified when both CI totals fell by 10% or more, the local loop
-# grew by no more than 25%, and the target grew by no more than 1.5x. Both
-# qualified, and 2 has the lower Linux total, which is the required check.
+# grew by no more than 25%, and the target grew by no more than 1.5x. Both 1
+# and 2 qualified. Their Linux totals, the required check, are within 5% of
+# each other, so the lower Windows total decides, and that is 1.
 # Measure again, opt-level 0 against this one on the self-hosted runner, when
 # the suite or the runner changes enough to move either total by more than 10%.
 # The cache keys in `.github/workflows/ci.yml` and `engine-windows.yml` name
 # this level, so a change here changes them too.
 [profile.test]
-opt-level = 2
+opt-level = 1
 
 [profile.release]
 opt-level = 3

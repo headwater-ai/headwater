@@ -220,7 +220,7 @@ jobs:
         # artifacts and the job below builds a release binary. One key over
         # both would have each run evict the other's `target`.
         #
-        # `test-o2` is the `opt-level` of `[profile.test]` in
+        # `test-o1` is the `opt-level` of `[profile.test]` in
         # `engine/Cargo.toml` (#2298). A profile change keeps the lock hash,
         # so without it an exact hit restores a target built at the old
         # level, every crate compiles again, and `actions/cache` saves
@@ -240,8 +240,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             engine/target
-          key: cargo-${{ runner.os }}-engine-test-o2-${{ hashFiles('engine/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-engine-test-o2-
+          key: cargo-${{ runner.os }}-engine-test-o1-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-engine-test-o1-
       - name: The toolchain this build needs
         # Rust 1.91 or later, which `[workspace.package]` in `engine/Cargo.toml`
         # declares and `tools/engine/engine-readme-fixtures.sh` holds against the lock.
