@@ -48,6 +48,8 @@ pub const VERSION: u32 = 2;
 /// Which edition of [`unstated`] reached a verdict. It is apart from
 /// [`VERSION`] since edition 2 of [`RULE`], which changed nothing that
 /// [`unstated`] reports.
+///
+/// Raise the rule version when a rule's behavior changes.
 pub const UNSTATED_VERSION: u32 = 1;
 
 /// Empty: a front-matter schema has no instance to hold this against.
