@@ -265,26 +265,50 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// `explain` on a comment file names its kind, its status and its outbound
-/// edge.
+/// `explain` on a comment file names its kind and its outbound edge, and the
+/// JSON export carries the status its header states.
 fn assert_explained(root: &Root, path: &str) {
     let explained = root.run(&["explain", path]);
     assert_eq!(explained.code, Some(0), "{explained:?}");
     assert!(
-        explained.out.contains("scenario"),
+        explained.out.contains("kind scenario"),
         "{path} is typed `scenario`\n{}",
         explained.out
     );
     assert!(
-        explained.out.contains("draft"),
-        "{path} holds the status `draft`\n{}",
-        explained.out
-    );
-    assert!(
-        explained.out.contains("traces_to") && explained.out.contains("HW-SC-target"),
+        explained.out.contains("to HW-SC-target traces_to"),
         "{path} is the source of a `traces_to` edge\n{}",
         explained.out
     );
+    let exported = root.run(&["export", "--format", "json"]);
+    assert_eq!(exported.code, Some(0), "{}", exported.err);
+    assert_eq!(
+        exported_facet(&exported.out, path, "status").as_deref(),
+        Some("draft"),
+        "{path} holds the status its header states"
+    );
+}
+
+/// The value one document carries for one facet in a JSON export.
+fn exported_facet(export: &str, path: &str, facet: &str) -> Option<String> {
+    let parsed = headwater_yaml::load(export).expect("the export parses");
+    member(member(&parsed.value, "graph")?, "documents")?
+        .as_seq()?
+        .iter()
+        .find(|one| {
+            member(&one.value, "path")
+                .and_then(headwater_yaml::Value::as_scalar)
+                .map(|s| s.text.as_str())
+                == Some(path)
+        })
+        .and_then(|one| member(&one.value, "facets"))
+        .and_then(|facets| member(facets, facet))
+        .and_then(headwater_yaml::Value::as_scalar)
+        .map(|scalar| scalar.text.clone())
+}
+
+fn member<'a>(value: &'a headwater_yaml::Value, key: &str) -> Option<&'a headwater_yaml::Value> {
+    value.as_map()?.get(key).map(|spanned| &spanned.value)
 }
 
 /// The decisive case. Both comment files are found, hold a status, are the
@@ -300,7 +324,8 @@ fn a_comment_file_on_a_comment_shelf_is_a_document_with_a_status_and_an_edge() {
     let target = root.run(&["explain", TARGET]);
     assert_eq!(target.code, Some(0), "{target:?}");
     assert!(
-        target.out.contains("HW-SC-login") && target.out.contains("HW-SC-report"),
+        target.out.contains(&format!("from {FEATURE} traces_to"))
+            && target.out.contains(&format!("from {SQL} traces_to")),
         "the target names both edges inbound\n{}",
         target.out
     );
@@ -327,19 +352,23 @@ fn without_the_declaration_the_file_is_not_a_document() {
 
     let explained = root.run(&["explain", FEATURE]);
     assert!(
+        explained.out.contains("not a Markdown file"),
+        "an undeclared comment file is not a document\n{explained:?}"
+    );
+    assert!(
         !explained.out.contains("traces_to"),
         "an undeclared comment file holds no edge\n{explained:?}"
     );
     let target = root.run(&["explain", TARGET]);
     assert!(
-        !target.out.contains("HW-SC-login"),
+        !target.out.contains(FEATURE),
         "the target names no edge from the undeclared file\n{}",
         target.out
     );
     // The SQL shelf still declares its form, so the control is the line and
     // nothing else.
     assert!(
-        target.out.contains("HW-SC-report"),
+        target.out.contains(&format!("from {SQL} traces_to")),
         "the declared SQL file still traces to the target\n{}",
         target.out
     );

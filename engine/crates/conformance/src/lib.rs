@@ -1164,10 +1164,14 @@ pub fn corpus_classified(census: &Census) -> Verdict {
             // leaving the path bare. The no-shelf-claims-this-path case, and
             // every unreadable file, keep the plain path: nothing here has
             // decided a placement for either.
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => format!(
+            Outcome::Untyped(Untyped::NoFrontMatter {
+                shelf,
+                placement,
+                comment,
+            }) => format!(
                 "{} ({})",
                 row.path,
-                no_front_matter_message(shelf, placement)
+                no_front_matter_message(shelf, placement, *comment)
             ),
             _ => row.path.clone(),
         })

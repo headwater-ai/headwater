@@ -94,7 +94,9 @@
 //!    a file outranks anything the engine would work out about it;
 //! 3. the file is not Markdown, so it is not a document, unless it is in a
 //!    format a projection writes and it carries the marker, which makes it
-//!    generated;
+//!    generated, or the one shelf that claims it declares a comment form, which
+//!    makes it a document whose front matter is a comment header in that form
+//!    (HW-DR-0149) and sends it on to step 4;
 //! 4. the bytes will not read as text;
 //! 5. the first line marks the file as this engine's own output;
 //! 6. the front matter will not load — a defect in the file, and it outranks
@@ -138,6 +140,19 @@
 //! other extension, and because it writes no output whose marker this step
 //! would not read back: a `graph_export` at a `.yml` path is JSON, and it is
 //! refused rather than written (`Verdict::MarkerUnread` in the generator).
+//!
+//! **Step 3 lets a shelf claim files that are not Markdown.** A shelf may
+//! declare `comment: hash` or `comment: double_dash` (HW-DR-0149). A file that
+//! is not Markdown, and that exactly one shelf claims with such a form, is
+//! read, and its front matter is the comment header at its top
+//! ([`headwater_doc::parse_commented`]). It then meets steps 4 to 10 as any
+//! document does: bytes that are not text are unreadable, a broken header is
+//! unreadable, no header is untyped on that shelf, and a header that loads goes
+//! to kind resolution. The marker is tested before the header is read, so a
+//! projection output on such a shelf is still `generated`. A file that two
+//! shelves claim equally, or that only a shelf with no comment form claims,
+//! stays `not a document`. A `.md` file on a comment shelf keeps its `---`
+//! block.
 
 use crate::resolve::{self, Resolution};
 use crate::shelves::Taxonomy;
@@ -268,8 +283,14 @@ pub enum Untyped {
     /// never a defect on its own — but a shelf claimed it, so the census
     /// already knows what front matter would type the file where it stands.
     /// `shelf` is that shelf's name, and `placement` is what the shelf says
-    /// about the kind (#1984).
-    NoFrontMatter { shelf: String, placement: Placement },
+    /// about the kind (#1984). `comment` is the shelf's comment form where
+    /// the file is not Markdown, so the remedy names a comment header rather
+    /// than a `---` block (HW-DR-0149).
+    NoFrontMatter {
+        shelf: String,
+        placement: Placement,
+        comment: Option<headwater_doc::CommentStyle>,
+    },
     /// Resolution ran and stopped, and it says where.
     Unresolved {
         reason: resolve::Untyped,
@@ -450,13 +471,23 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
     // a case-insensitive test would be a rule that behaves differently on two
     // filesystems, and the census would then disagree with itself across
     // machines.
-    if !entry.path.ends_with(".md") {
-        return not_a_document(entry);
-    }
+    //
+    // A file that is not Markdown is a document only where the one shelf that
+    // claims it declares a comment form (HW-DR-0149). It is then read in that
+    // form and goes through the steps below as any document does.
+    let comment = match entry.path.ends_with(".md") {
+        true => None,
+        false => match comment_form(&entry.path, taxonomy) {
+            Some(style) => Some(style),
+            None => return not_a_document(entry),
+        },
+    };
 
-    let read = match depth {
-        Depth::Full => std::fs::read(&entry.on_disk),
-        Depth::FrontMatter => std::fs::File::open(&entry.on_disk)
+    let read = match (depth, comment) {
+        // A comment file is read whole at both depths: its header has its own
+        // fences, and such files are small.
+        (Depth::Full, _) | (Depth::FrontMatter, Some(_)) => std::fs::read(&entry.on_disk),
+        (Depth::FrontMatter, None) => std::fs::File::open(&entry.on_disk)
             .and_then(|file| front_matter_of(std::io::BufReader::new(file))),
     };
     let bytes = match read {
@@ -483,7 +514,12 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
     // The predicate is `headwater-mark`'s and not this module's: the generator
     // writes the marker, this reads it, and a second copy of the rule here is
     // how the two would come to disagree about which files this engine wrote.
-    if headwater_mark::carries_marker(&entry.path, &source) && !marked_in_front_matter(&source) {
+    // A comment file carries the marker only in its format's own first-line
+    // form, so the test for a marker inside a block does not apply to it, and
+    // a marked one is generated before its header is read, as step 3 has it.
+    if headwater_mark::carries_marker(&entry.path, &source)
+        && (comment.is_some() || !marked_in_front_matter(&source))
+    {
         return hashed(
             Outcome::Generated {
                 projection: headwater_mark::kind_named(&entry.path, &source),
@@ -497,7 +533,11 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
     // The one distinction this module exists to keep: a file with no block is
     // an untyped document, and a file whose block will not load is a file the
     // engine could not read.
-    let parsed = match headwater_doc::parse_shared(&source) {
+    let parsed = match comment {
+        None => headwater_doc::parse_shared(&source),
+        Some(style) => headwater_doc::parse_commented_shared(&source, style),
+    };
+    let parsed = match parsed {
         Ok(document) => Some(document),
         Err(errors) => match errors.iter().any(|e| e.reason == Reason::NoFrontMatter) {
             true => None,
@@ -512,6 +552,7 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
                 resolve::ShelfMatch::Matched { shelf, .. } => {
                     Outcome::Untyped(Untyped::NoFrontMatter {
                         shelf: shelf.name.clone(),
+                        comment,
                         placement: match &shelf.body {
                             crate::shelves::ShelfBody::Homogeneous { kind } => Placement::Kind {
                                 kind: kind.clone(),
@@ -642,6 +683,17 @@ fn marked_in_front_matter(source: &str) -> bool {
     !headwater_mark::carries_marker("a.md", source.lines().next().unwrap_or_default())
 }
 
+/// The comment form of the one shelf that claims `path`, where that shelf
+/// declares one (HW-DR-0149). A path no shelf claims, a path two shelves claim
+/// equally and a path on a shelf with no comment form have none, so the file
+/// stays `not a document`.
+fn comment_form(path: &str, taxonomy: &Taxonomy) -> Option<headwater_doc::CommentStyle> {
+    match resolve::shelf_for(path, taxonomy) {
+        resolve::ShelfMatch::Matched { shelf, .. } => shelf.comment,
+        resolve::ShelfMatch::Stopped(_) => None,
+    }
+}
+
 /// Step 3: a file that is not a Markdown document, and the one question the
 /// census still asks of it.
 ///
@@ -760,9 +812,11 @@ impl Outcome {
                     (None, Some(kind)) => format!("resolved as `{kind}`, and {held}"),
                 }
             }
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => {
-                no_front_matter_message(shelf, placement)
-            }
+            Outcome::Untyped(Untyped::NoFrontMatter {
+                shelf,
+                placement,
+                comment,
+            }) => no_front_matter_message(shelf, placement, *comment),
             Outcome::Untyped(Untyped::Unresolved { reason, .. }) => reason.to_string(),
             Outcome::Unreadable(Unreadable::NotText) => "the bytes are not UTF-8".to_string(),
             Outcome::Unreadable(Unreadable::FrontMatter(errors)) => errors
@@ -805,13 +859,24 @@ impl Outcome {
 /// `headwater new`, which writes a new file and never overwrites one, so the
 /// file it names would stay untyped. The last clause says that much, because
 /// a reader who knows the verb would otherwise reach for it.
-pub fn no_front_matter_message(shelf: &str, placement: &Placement) -> String {
+pub fn no_front_matter_message(
+    shelf: &str,
+    placement: &Placement,
+    comment: Option<headwater_doc::CommentStyle>,
+) -> String {
     let opening = "no front matter, so nobody has typed this file";
+    // A file that is not Markdown takes a comment header in its shelf's form,
+    // and a `---` block would be advice to break its code (HW-DR-0149).
+    let (fence, holder) = match comment {
+        None => ("---".to_string(), "block"),
+        Some(style) => (format!("{} ---", style.prefix()), "comment header"),
+    };
     match placement {
         Placement::Kind { kind, owed } => {
-            let block = match owed.is_empty() {
-                true => "a `---` front matter block".to_string(),
-                false => format!("a `---` block that gives {}", listed(owed)),
+            let block = match (owed.is_empty(), comment) {
+                (true, None) => "a `---` front matter block".to_string(),
+                (true, Some(_)) => format!("a `{fence}` {holder}"),
+                (false, _) => format!("a `{fence}` {holder} that gives {}", listed(owed)),
             };
             format!(
                 "{opening}. It sits on the `{shelf}` shelf, which types every file `{kind}`. \
@@ -824,7 +889,7 @@ pub fn no_front_matter_message(shelf: &str, placement: &Placement) -> String {
             kinds,
         } => format!(
             "{opening}. It sits on the `{shelf}` shelf, which admits {}. Type it in place: \
-             open it with a `---` block whose `{discriminator}` facet names one of those \
+             open it with a `{fence}` {holder} whose `{discriminator}` facet names one of those \
              kinds, and give the facets that kind requires. `headwater new <kind>` writes a \
              new file and never overwrites this one",
             listed(kinds)
@@ -1380,7 +1445,9 @@ mod tests {
             .find(|row| row.path == "walk/spec/no-front-matter.md")
             .expect("the fixture");
         match &row.outcome {
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => {
+            Outcome::Untyped(Untyped::NoFrontMatter {
+                shelf, placement, ..
+            }) => {
                 assert_eq!(shelf, "spec_series");
                 assert!(
                     matches!(placement, Placement::Admits { .. }),
@@ -1411,7 +1478,9 @@ mod tests {
             .find(|row| row.path == "walk/spec/no-front-matter.md")
             .expect("the fixture");
         match &row.outcome {
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => {
+            Outcome::Untyped(Untyped::NoFrontMatter {
+                shelf, placement, ..
+            }) => {
                 assert_eq!(shelf, "spec_series");
                 assert_eq!(
                     placement,
@@ -1441,7 +1510,9 @@ mod tests {
             .find(|row| row.path == "walk/evaluations/no-front-matter.md")
             .expect("the fixture");
         match &row.outcome {
-            Outcome::Untyped(Untyped::NoFrontMatter { shelf, placement }) => {
+            Outcome::Untyped(Untyped::NoFrontMatter {
+                shelf, placement, ..
+            }) => {
                 assert_eq!(shelf, "evaluations");
                 assert_eq!(
                     placement,
@@ -1469,6 +1540,7 @@ mod tests {
                 discriminator: "type".to_string(),
                 kinds: vec!["spec".to_string(), "rationale".to_string()],
             },
+            None,
         );
         assert!(
             message.contains("which admits `spec` and `rationale`")
@@ -1476,6 +1548,102 @@ mod tests {
             "{message}"
         );
         assert!(!message.contains("instead"), "{message}");
+    }
+
+    /// A file that is not Markdown, on the one shelf that claims it with a
+    /// comment form, is read in that form and meets the steps after step 3
+    /// as any document does (HW-DR-0149). The same bytes on a shelf with no
+    /// form, or on two tied shelves, stay `not a document`. Each case holds at
+    /// both depths, because a comment file is read whole at both.
+    #[test]
+    fn a_file_on_a_comment_shelf_is_read_in_its_form_at_both_depths() {
+        for depth in [Depth::Full, Depth::FrontMatter] {
+            let census = take_at(&corpus(), &taxonomy(), depth);
+            let outcome = |path: &str| {
+                &census
+                    .rows
+                    .iter()
+                    .find(|row| row.path == path)
+                    .unwrap_or_else(|| panic!("the fixture {path}"))
+                    .outcome
+            };
+            for path in [
+                "walk/scenarios/typed.feature",
+                "walk/scenarios/run.sh",
+                "walk/scenarios/document.md",
+                "walk/drafts/typed.sql",
+            ] {
+                assert!(
+                    matches!(outcome(path), Outcome::Typed { kind, .. } if kind == "evaluation"),
+                    "{path} at {depth:?}: {:?}",
+                    outcome(path)
+                );
+            }
+            assert!(
+                matches!(
+                    outcome("walk/scenarios/no-header.feature"),
+                    Outcome::Untyped(Untyped::NoFrontMatter { shelf, .. }) if shelf == "scenarios"
+                ),
+                "{:?}",
+                outcome("walk/scenarios/no-header.feature")
+            );
+            assert!(
+                matches!(
+                    outcome("walk/scenarios/broken-header.feature"),
+                    Outcome::Unreadable(Unreadable::FrontMatter(errors))
+                        if errors[0].reason == Reason::UncommentedHeaderLine("#")
+                ),
+                "{:?}",
+                outcome("walk/scenarios/broken-header.feature")
+            );
+            assert!(
+                matches!(
+                    outcome("walk/scenarios/marked.yml"),
+                    Outcome::Generated { kind: None, .. }
+                ),
+                "{:?}",
+                outcome("walk/scenarios/marked.yml")
+            );
+            for path in [
+                "walk/evaluations/typed.feature",
+                "walk/tied/scenario.feature",
+            ] {
+                assert!(
+                    matches!(outcome(path), Outcome::NotADocument),
+                    "{path} at {depth:?}: {:?}",
+                    outcome(path)
+                );
+            }
+        }
+        // The remedy for a file with no header names a header in the shelf's
+        // form, never a `---` block, which would break the file's code.
+        let census = take(&corpus(), &taxonomy());
+        let untyped = census
+            .rows
+            .iter()
+            .find(|row| row.path == "walk/scenarios/no-header.feature")
+            .expect("the fixture");
+        let detail = untyped.outcome.detail();
+        assert!(
+            detail.contains("open it with a `# ---` comment header") && !detail.contains("`---` "),
+            "{detail}"
+        );
+        // The typed file carries the document it read, with the identifier
+        // its header states.
+        let row = census
+            .rows
+            .iter()
+            .find(|row| row.path == "walk/drafts/typed.sql")
+            .expect("the fixture");
+        let document = row.document.as_ref().expect("a document");
+        assert_eq!(
+            document
+                .facets
+                .get("id")
+                .and_then(|id| id.as_scalar())
+                .map(|id| id.text.as_str()),
+            Some("EVAL-FIX-sql")
+        );
     }
 
     #[test]
