@@ -144,18 +144,12 @@ meta_schema: headwater/taxonomy
 # and every scheme then needs its own namespace as it did before. HW-DR-0025
 # still rules who may write it: the adopter's overlay alone.
 #
-# 0.19.0 adds `shelf.comment`, the comment form in which a file on the
-# shelf that is not Markdown carries its front matter (#2106). It is a
-# minor, because a source that wrote none declares none, and a file that
-# is not Markdown is still not a document on each of its shelves.
-# HW-DR-0149 records why.
-#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.19.0
+version: 0.18.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
