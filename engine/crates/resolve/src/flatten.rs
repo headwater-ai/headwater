@@ -366,6 +366,13 @@ fn distribution(recipe: &Assembly, sources: &[Source]) -> Result<Mapping, Vec<Re
     let mut from = vec![
         entry("package", scalar(&recipe.from.package)),
         entry("version", scalar(&recipe.from.version)),
+    ];
+    // A recipe outside its package pins upstream's release by digest, and the
+    // pin is provenance like every other line here (HW-DR-0145).
+    if let Some(pinned) = &recipe.from.digest {
+        from.push(entry("package_digest", scalar(pinned)));
+    }
+    from.extend([
         entry("taxonomy_digest", scalar(&digest(base.text.as_bytes()))),
         entry(
             "selection_digest",
@@ -373,7 +380,7 @@ fn distribution(recipe: &Assembly, sources: &[Source]) -> Result<Mapping, Vec<Re
         ),
         entry("bundles", Value::Seq(bundles)),
         entry("recipe_digest", scalar(&digest(&read(&recipe.at)?))),
-    ];
+    ]);
     if let Some(overlay) = &recipe.overlay {
         from.push(entry("overlay_digest", scalar(&digest(&read(overlay)?))));
     }

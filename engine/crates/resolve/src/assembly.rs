@@ -2,7 +2,9 @@
 //! Named selections of one package's bundles.
 //!
 //! An assembly is authored beside the package that owns its base taxonomy and
-//! bundles. This module reads its recipe and resolves that explicit selection.
+//! bundles, or in a folder of its own that pins that package by digest
+//! ([`recipe_at`] and [`pinned`]). This module reads its recipe and resolves
+//! that explicit selection.
 //! It does not write a flattened package; publication takes the resulting
 //! resolution as its input.
 
@@ -45,6 +47,12 @@ pub struct From {
     pub version: String,
     /// The complete explicit selection, in recipe order.
     pub bundles: Vec<String>,
+    /// The digest of the source package's release, as `from.digest` states it.
+    ///
+    /// A recipe outside the package must declare it, and a recipe inside the
+    /// package may not, because the recipe is then a member of the release it
+    /// would pin (HW-DR-0145).
+    pub digest: Option<String>,
 }
 
 /// Read a named assembly under a source package directory.
@@ -78,6 +86,91 @@ pub fn read(
             &format!("assembly `{name}` is not a directory inside `contents.{ASSEMBLIES}`"),
         ));
     }
+    let recipe = parse(&assembly_directory, name, Place::Inside)?;
+    held(root, directory, manifest, recipe)
+}
+
+/// Read a recipe that lives outside the package it selects from.
+///
+/// A hub keeps its recipe in a folder it owns and vendors upstream unedited
+/// (HW-DR-0145, its second amendment of HW-DR-0053). The recipe's name is the
+/// name of its directory, and its `from` must declare `digest`, because the
+/// digest is what ties the recipe to one release of upstream where co-location
+/// in a directory no longer does. This reads the recipe alone. The caller finds
+/// upstream by `from.package` and passes it to [`pinned`], which verifies the
+/// digest before it reads anything of upstream.
+pub fn recipe_at(recipe_directory: &Path) -> Result<Assembly, Vec<ResolveError>> {
+    let shown = crate::spelling::slash(recipe_directory);
+    if !recipe_directory.join(MANIFEST).is_file() {
+        return Err(refusal(
+            &shown,
+            &format!("this directory holds no `{MANIFEST}`, so it is not an assembly recipe"),
+        ));
+    }
+    let name = settled(recipe_directory)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
+        .ok_or_else(|| {
+            refusal(
+                &shown,
+                "an assembly recipe directory has a name, and the recipe's `assembly` value is that name",
+            )
+        })?;
+    parse(recipe_directory, &name, Place::Outside)
+}
+
+/// Hold a recipe from outside the package to the upstream directory it pins.
+///
+/// The order is the guarantee. `release::verify` compares `directory` with
+/// `from.digest` first, so an upstream that is another release, or one with an
+/// edited file, is refused before its manifest, its taxonomy or any bundle is
+/// read. Only then is the manifest read, and the recipe held to it as a recipe
+/// inside the package is: the `from.package` pin and every selected bundle.
+pub fn pinned(
+    root: &Path,
+    directory: &Path,
+    recipe: Assembly,
+) -> Result<(Mapping, Assembly), Vec<ResolveError>> {
+    let source_name = crate::spelling::slash(&recipe.at);
+    let digest = recipe.from.digest.as_deref().ok_or_else(|| {
+        refusal(
+            &source_name,
+            "a recipe outside the package it selects from declares `from.digest`",
+        )
+    })?;
+    if let Err(error) = crate::release::verify(directory, digest) {
+        let shown = crate::spelling::slash(directory);
+        let message = match &error {
+            crate::release::ReleaseError::NotPinned { pinned, actual } => format!(
+                "`from.digest` pins {pinned}, and {shown} is the release {actual}. A recipe outside its package reads only the release it pins, so nothing of it was read"
+            ),
+            other => format!(
+                "`from.digest` pins {digest}, and {shown} is not that release: {other}. Nothing of it was read, so vendor it again with `headwater taxonomy vendor --expect {digest}`"
+            ),
+        };
+        return Err(refusal(&source_name, &message));
+    }
+    let manifest = package::manifest_at(directory)?;
+    let recipe = held(root, directory, &manifest, recipe)?;
+    Ok((manifest, recipe))
+}
+
+/// Where a recipe sits relative to the package it selects from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Under the package's own `contents.assemblies`.
+    Inside,
+    /// In a folder the package does not carry, pinned by digest.
+    Outside,
+}
+
+/// Parse the keys of one recipe file, and nothing of the package it names.
+fn parse(
+    assembly_directory: &Path,
+    name: &str,
+    place: Place,
+) -> Result<Assembly, Vec<ResolveError>> {
     let at = assembly_directory.join(MANIFEST);
     let source_name = crate::spelling::slash(&at);
     let loaded = crate::source::load(&at)?;
@@ -104,21 +197,8 @@ pub fn read(
     }
     let package = required_text(map, "package", &source_name)?;
     let version = required_text(map, "version", &source_name)?;
-    let from = required_from(map, &source_name)?;
-
-    let source_package = required_text(manifest, "package", &manifest_name)?;
-    let source_version = required_text(manifest, "version", &manifest_name)?;
-    if from.package != source_package || from.version != source_version {
-        return Err(refusal(
-            &source_name,
-            &format!(
-                "`from.package` pins {}@{}, but this recipe is under `contents.{}`, whose manifest declares {}@{}. An assembly reads the package that carries it",
-                from.package, from.version, ASSEMBLIES, source_package, source_version
-            ),
-        ));
-    }
-    verify_bundles(root, directory, manifest, &from, &source_name)?;
-    let overlay = optional_overlay(&assembly_directory, map, &source_name)?;
+    let from = required_from(map, &source_name, place)?;
+    let overlay = optional_overlay(assembly_directory, map, &source_name)?;
 
     Ok(Assembly {
         name: declared_name,
@@ -128,6 +208,34 @@ pub fn read(
         overlay,
         at,
     })
+}
+
+/// Hold a parsed recipe to the package it selects from: the pin and the bundles.
+fn held(
+    root: &Path,
+    directory: &Path,
+    manifest: &Mapping,
+    recipe: Assembly,
+) -> Result<Assembly, Vec<ResolveError>> {
+    let manifest_name = crate::spelling::slash(&directory.join(package::MANIFEST));
+    let source_name = crate::spelling::slash(&recipe.at);
+    let source_package = required_text(manifest, "package", &manifest_name)?;
+    let source_version = required_text(manifest, "version", &manifest_name)?;
+    if recipe.from.package != source_package || recipe.from.version != source_version {
+        let place = match recipe.from.digest {
+            None => format!("this recipe is under `contents.{ASSEMBLIES}`, whose manifest"),
+            Some(_) => format!("the package at {}", crate::spelling::slash(directory)),
+        };
+        return Err(refusal(
+            &source_name,
+            &format!(
+                "`from.package` pins {}@{}, but {place} declares {}@{}. An assembly reads the package that carries it, or the package it pins by digest",
+                recipe.from.package, recipe.from.version, source_package, source_version
+            ),
+        ));
+    }
+    verify_bundles(root, directory, manifest, &recipe.from, &source_name)?;
+    Ok(recipe)
 }
 
 /// Resolve one assembly's base, explicit bundle selection, and optional glue.
@@ -375,12 +483,28 @@ fn declared_directory(
     Ok(at)
 }
 
-fn required_from(map: &Mapping, source: &str) -> Result<From, Vec<ResolveError>> {
+fn required_from(map: &Mapping, source: &str, place: Place) -> Result<From, Vec<ResolveError>> {
     let from = map
         .get("from")
         .and_then(|node| node.value.as_map())
         .ok_or_else(|| refusal(source, "`from` is a mapping with `package` and `bundles`"))?;
-    unknown_keys(from, source, &["package", "bundles"])?;
+    unknown_keys(from, source, &["package", "digest", "bundles"])?;
+    let digest = match (from.get("digest").is_some(), place) {
+        (false, Place::Inside) => None,
+        (false, Place::Outside) => {
+            return Err(refusal(
+                source,
+                "a recipe outside the package it selects from declares `from.digest`, the digest of the release that `from.package` pins, because the digest is what ties the recipe to those bytes",
+            ))
+        }
+        (true, Place::Inside) => {
+            return Err(refusal(
+                source,
+                "a recipe inside the package it selects from is a member of that release, so it cannot pin the release's digest. Take `from.digest` out, or move the recipe to a folder outside the package",
+            ))
+        }
+        (true, Place::Outside) => Some(required_text(from, "digest", source)?),
+    };
     let pinned = required_text(from, "package", source)?;
     let (package, version) = pinned.rsplit_once('@').ok_or_else(|| {
         refusal(
@@ -422,6 +546,7 @@ fn required_from(map: &Mapping, source: &str) -> Result<From, Vec<ResolveError>>
         package: package.to_string(),
         version: version.to_string(),
         bundles: names,
+        digest,
     })
 }
 
