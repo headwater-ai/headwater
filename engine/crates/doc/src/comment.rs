@@ -322,6 +322,20 @@ mod tests {
         );
     }
 
+    /// A fence is the prefix, one space and `---`, as a header line is the
+    /// prefix and one space. `#---` closes nothing, and it is a broken line.
+    #[test]
+    fn a_fence_without_the_space_is_not_a_fence() {
+        assert_eq!(
+            reasons(parse_commented("#---\n# id: SC-1\n#---\n", CommentStyle::Hash)),
+            vec![Reason::NoFrontMatter]
+        );
+        assert_eq!(
+            reasons(parse_commented("# ---\n# id: SC-1\n#---\n", CommentStyle::Hash)),
+            vec![Reason::UncommentedHeaderLine("#")]
+        );
+    }
+
     #[test]
     fn an_unterminated_header_is_refused() {
         let source = "# ---\n# id: SC-1\n";
