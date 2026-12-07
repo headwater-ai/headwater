@@ -85,7 +85,11 @@ pub enum Ran {
 ///
 /// 4: `context safety` refuses an `agent_rules` projection that states no
 /// `budget` (#2088).
-pub const RULE_SET: u32 = 4;
+///
+/// 5: `determinism` ranks a literal segment above a wildcard at the same
+/// position before the first `**`, so it accepts a shelf pair behind a leading
+/// wildcard that it refused as a tie before (#2343, HW-DR-0150).
+pub const RULE_SET: u32 = 5;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
 /// lists for `taxonomy validate`, in [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s own order, and where each runs.

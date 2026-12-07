@@ -62,11 +62,19 @@
 //! Two shelves can match one path, and one of them has to win without a coin
 //! flip. A pattern is more specific than another when it fixes more of the path:
 //!
-//! 1. first by the number of leading segments that hold no wildcard,
+//! 1. first by the literal segments before the first `**`, compared position
+//!    by position from the left: a literal segment beats a wildcard segment, or
+//!    no segment, at the same position;
 //! 2. then by the count of literal characters in the whole pattern.
 //!
 //! So `docs/spec/**` beats `docs/**` on the first test, and `docs/spec/*.md`
-//! beats `docs/spec/**` on the second. A bound segment ranks as a glob segment
+//! beats `docs/spec/**` on the second. Behind a leading wildcard the first test
+//! still decides: `docs/*/specifications/architecture/**` beats
+//! `docs/*/specifications/*/technical.md` at the fourth position. The positions
+//! stop at the first `**`, because after it one index names no one path
+//! segment in both patterns, so `docs/**/a/**` and `docs/**/b/**` tie.
+//! HW-DR-0150 records the order, and why a comparison of two patterns at a
+//! time is not used: it is not transitive. A bound segment ranks as a glob segment
 //! with no literal character in it, so `docs/contexts/{context}/contracts/**`
 //! and `docs/contexts/*/contracts/**` tie, and the determinism rule refuses the
 //! two together. Two patterns that tie on both are a tie,
@@ -79,6 +87,23 @@
 //! it, because it holds a path in its hand. The determinism rule asks it with no
 //! corpus at all, and a rule that waited for a corpus would report a schema
 //! defect only on the day that somebody wrote the file which triggers it.
+
+/// How much of a path a pattern fixes, as [`Pattern::specificity`] reads it.
+///
+/// The derived order is the order of specificity, field by field: first the
+/// literal positions before the first `**`, compared from the left, and then
+/// the count of literal characters in the whole pattern. A larger value is more
+/// specific, and two equal values are a tie. It is a value for each pattern and
+/// not a comparison of two, so the order is transitive (HW-DR-0150).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Specificity {
+    /// One entry for each segment before the first `**`, `true` for a literal
+    /// segment, with the trailing `false` entries removed.
+    literal_positions: Vec<bool>,
+    /// The literal characters in the whole pattern. A `*`, a `?`, a bound
+    /// segment and `**` add none.
+    literal_chars: usize,
+}
 
 /// A compiled path pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,13 +172,20 @@ impl Pattern {
     }
 
     /// How much of a path this pattern fixes. Ordered, so a larger value is
-    /// more specific, and equal values are a tie.
-    pub fn specificity(&self) -> (usize, usize) {
-        let leading = self
+    /// more specific, and equal values are a tie. The module doc under
+    /// *Specificity* states the order, and HW-DR-0150 records why.
+    pub fn specificity(&self) -> Specificity {
+        let mut literal_positions: Vec<bool> = self
             .segments
             .iter()
-            .take_while(|segment| matches!(segment, Segment::Literal(_)))
-            .count();
+            .take_while(|segment| !matches!(segment, Segment::AnyDepth))
+            .map(|segment| matches!(segment, Segment::Literal(_)))
+            .collect();
+        // A missing position reads as a wildcard, so `[true, false]` and
+        // `[true]` must compare equal: trim the trailing wildcards.
+        while literal_positions.last() == Some(&false) {
+            literal_positions.pop();
+        }
         let literal_chars = self
             .segments
             .iter()
@@ -164,7 +196,10 @@ impl Pattern {
                 Segment::Bound(_) => 0,
             })
             .sum();
-        (leading, literal_chars)
+        Specificity {
+            literal_positions,
+            literal_chars,
+        }
     }
 
     /// Every facet this pattern binds, with the index of its segment in the
@@ -684,7 +719,11 @@ mod tests {
         ranked.sort_by_key(|pattern| std::cmp::Reverse(pattern.specificity()));
         assert_eq!(
             ranked.map(Pattern::source),
-            ["d/*/x/*", "d/*/*/*bbbbbbbbbbbbbbbbbbbbbbb*", "d/**/*aaaaaaaaaaaaa*"]
+            [
+                "d/*/x/*",
+                "d/*/*/*bbbbbbbbbbbbbbbbbbbbbbb*",
+                "d/**/*aaaaaaaaaaaaa*"
+            ]
         );
         assert!(q.specificity() > r.specificity());
         assert!(r.specificity() > p.specificity());

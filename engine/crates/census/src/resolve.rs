@@ -829,7 +829,10 @@ shelves:
         };
         for (prefix, path) in [
             ("docs/", "docs/specifications/architecture/technical.md"),
-            ("docs/*/", "docs/team/specifications/architecture/technical.md"),
+            (
+                "docs/*/",
+                "docs/team/specifications/architecture/technical.md",
+            ),
         ] {
             let taxonomy = pair(prefix);
             match shelf_for(path, &taxonomy) {
