@@ -52,6 +52,14 @@ The verb takes no operand. A word after `check` is refused, and the message name
 
 **The `suppressions` block names where the directive form is shown when no directive applied.** At zero, it prints one line after the count that names `headwater help check`. That page shows the directive and its `scope`, `until` and `reason` fields. A count above zero prints no such line.
 
+**A directive covers a file, a block or one sentence.** A directive is an HTML comment in the document that holds the finding, and its text is `headwater allow=<rule> scope=<scope> until=<YYYY-MM-DD> reason=<reason> note=<prose>`. The keys can come in any order, and `note` runs to the end of the comment. `allow`, `scope`, `until` and `reason` are required, and `note` is optional. `reason` is `false_positive` or `accepted_deviation`. `scope` is `file`, `block` or `sentence`:
+
+- `scope=file` covers the whole document.
+- `scope=block` covers the block that holds the comment. When the comment is a block of its own, it covers the next block.
+- `scope=sentence` covers the last sentence of its block that starts before the comment. Write the comment directly after the sentence that it exempts, with a space after the period. The sentence after the comment starts at the comment, so that sentence stays checked. Without the space, the two sentences are one sentence, and the directive covers both. A comment with no sentence before it in its block covers nothing, and the `suppressions` block reports it as refused. [HW-DR-0143](../decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md) records why the place of the comment selects the sentence.
+
+A directive suppresses nothing when it names an unknown rule or scope. It also suppresses nothing when a key is missing, or when its date or its reason does not read. The `suppressions` block reports each one as refused. A sentence directive is counted with the other directives in the same counts.
+
 **The run is advisory unless `--strict` is passed.** A finding of any severity leaves the exit status at 0, which [the engine architecture](../spec/engine-architecture.md#cli) fixes as the default and gives the reason for.
 
 **Two streams carry two different facts, and a caller that merges them reads a correct report as a broken one.** The report goes to standard output. The cache accounting goes to standard error, because it is a fact about the disk of one machine rather than about the corpus. `--fix` puts its account of what it wrote on standard error for the same reason. A cached run and a `--no-cache` run write the same bytes to standard output. A line about the cache on that stream is the one thing that would make the two differ.
