@@ -43,8 +43,7 @@ fn digest_of(directory: &Path) -> String {
 
 /// The `version` a package manifest declares.
 fn version_of(directory: &Path) -> String {
-    let manifest =
-        headwater_resolve::package::manifest_at(directory).expect("the manifest reads");
+    let manifest = headwater_resolve::package::manifest_at(directory).expect("the manifest reads");
     manifest
         .get("version")
         .and_then(|node| node.value.as_scalar())
@@ -150,7 +149,14 @@ fn hub(root: &Root, artifact: &Path) -> PathBuf {
 
 fn publish(hub: &Path, out: &Path, extra: &[&str]) -> (Option<i32>, String, String) {
     let out = out.to_str().expect("the output path is UTF-8");
-    let mut arguments = vec!["taxonomy", "publish", "--assembly", "hub/acme", "--out", out];
+    let mut arguments = vec![
+        "taxonomy",
+        "publish",
+        "--assembly",
+        "hub/acme",
+        "--out",
+        out,
+    ];
     arguments.extend_from_slice(extra);
     run(hub, hub, &arguments)
 }
@@ -177,7 +183,10 @@ fn a_hub_recipe_outside_the_package_publishes_over_an_unedited_vendored_upstream
         "the flattened manifest records the release it was derived from: {manifest}"
     );
     let taxonomy = std::fs::read_to_string(out.join("taxonomy.yml")).expect("the taxonomy reads");
-    assert!(taxonomy.contains("acme_tracks"), "the overlay reached the artifact");
+    assert!(
+        taxonomy.contains("acme_tracks"),
+        "the overlay reached the artifact"
+    );
 
     // One changed byte in the vendored taxonomy, and one that leaves it as
     // YAML no reader can parse. A refusal that names a parse error would
@@ -189,7 +198,11 @@ fn a_hub_recipe_outside_the_package_publishes_over_an_unedited_vendored_upstream
 
     let refused = root.path().join("acme-refused");
     let (code, stdout, stderr) = publish(&hub, &refused, &[]);
-    assert_eq!(code, Some(1), "an edited upstream publishes: {stdout}{stderr}");
+    assert_eq!(
+        code,
+        Some(1),
+        "an edited upstream publishes: {stdout}{stderr}"
+    );
     assert!(stderr.contains("nothing was published"), "{stderr}");
     assert!(
         stderr.contains("taxonomy.yml was published as"),
@@ -226,8 +239,7 @@ fn a_hub_recipe_that_pins_another_release_is_refused_with_both_digests() {
 
     // `--from` names upstream explicitly, and the digest is verified there too.
     let from = vendored(&hub);
-    let (code, _stdout, stderr) =
-        publish(&hub, &out, &["--from", from.to_str().expect("UTF-8")]);
+    let (code, _stdout, stderr) = publish(&hub, &out, &["--from", from.to_str().expect("UTF-8")]);
     assert_eq!(code, Some(1), "{stderr}");
     assert!(stderr.contains(&wrong), "{stderr}");
     assert!(!out.exists(), "a refused publish wrote at --out");
@@ -284,7 +296,10 @@ fn a_recipe_inside_its_package_that_pins_a_digest_is_refused() {
         ],
     );
     assert_eq!(code, Some(1), "{stderr}");
-    assert!(stderr.contains("cannot pin the release's digest"), "{stderr}");
+    assert!(
+        stderr.contains("cannot pin the release's digest"),
+        "{stderr}"
+    );
     assert!(!out.exists(), "a refused publish wrote at --out");
 }
 
@@ -355,7 +370,11 @@ fn an_upstream_upgrade_changes_the_recipe_pin_and_version_and_no_other_hub_file(
             next.to_str().expect("UTF-8"),
         ],
     );
-    assert_eq!(code, Some(0), "the next upstream release publishes: {stderr}");
+    assert_eq!(
+        code,
+        Some(0),
+        "the next upstream release publishes: {stderr}"
+    );
     let new_digest = digest_of(&next);
     let old_digest = digest_of(&upstream());
     assert_ne!(new_digest, old_digest);
@@ -377,7 +396,10 @@ fn an_upstream_upgrade_changes_the_recipe_pin_and_version_and_no_other_hub_file(
     // The recipe that still pins the old release is refused over the new one.
     let (code, _stdout, stderr) = publish(&hub, &root.path().join("stale"), &[]);
     assert_eq!(code, Some(1), "a stale pin publishes: {stderr}");
-    assert!(stderr.contains(&old_digest) && stderr.contains(&new_digest), "{stderr}");
+    assert!(
+        stderr.contains(&old_digest) && stderr.contains(&new_digest),
+        "{stderr}"
+    );
 
     // The upgrade is three lines of the recipe.
     let path = hub.join("hub/acme/assembly.yml");

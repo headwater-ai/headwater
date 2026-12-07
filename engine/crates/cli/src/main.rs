@@ -2155,13 +2155,9 @@ fn publish(
         // A recipe outside its package names upstream itself, by `from.package`
         // and `from.digest`, so neither `--package` nor this repository's own
         // pin decides what it reads (HW-DR-0145).
-        (Some(recipe), from) => headwater_resolve::package::publish_recipe(
-            root,
-            &recipe,
-            from,
-            out,
-            &projections_read,
-        ),
+        (Some(recipe), from) => {
+            headwater_resolve::package::publish_recipe(root, &recipe, from, out, &projections_read)
+        }
         (None, Some(directory)) => match assembly {
             Some(name) => headwater_resolve::package::publish_assembly_from(
                 root,

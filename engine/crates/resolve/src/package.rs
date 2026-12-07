@@ -1553,7 +1553,14 @@ pub fn publish_assembly(
     gate: Gate<'_>,
 ) -> Result<Published, Vec<ResolveError>> {
     let (directory, manifest) = find(root, name)?;
-    publish_assembly_at(root, &directory, &manifest, Recipe::Named(assembly), out, gate)
+    publish_assembly_at(
+        root,
+        &directory,
+        &manifest,
+        Recipe::Named(assembly),
+        out,
+        gate,
+    )
 }
 
 /// Write the flattened artifact a recipe outside its package derives.
@@ -1603,7 +1610,14 @@ pub fn publish_assembly_from(
     gate: Gate<'_>,
 ) -> Result<Published, Vec<ResolveError>> {
     let manifest = manifest_at(directory)?;
-    publish_assembly_at(root, directory, &manifest, Recipe::Named(assembly), out, gate)
+    publish_assembly_at(
+        root,
+        directory,
+        &manifest,
+        Recipe::Named(assembly),
+        out,
+        gate,
+    )
 }
 
 /// What [`clear_killed`] removed.
