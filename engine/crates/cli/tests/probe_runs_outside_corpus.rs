@@ -15,7 +15,7 @@
 //! # The case
 //!
 //! One transcript is edited in a copy of this repository's declarations and
-//! corpus. `headwater check --strict` writes the same standard output before and
+//! corpus. `headwater check --strict --verbose` writes the same standard output before and
 //! after the edit, the `tree` digest in its header included, and exits the same.
 //! The resolved lock does not move. The census types no `probe_transcript` and
 //! reports every file under each of the two folders as excluded. Standard error
@@ -150,7 +150,7 @@ fn files_under(root: &Path, folder: &str) -> Vec<String> {
 fn an_edited_transcript_moves_nothing_a_check_reports() {
     let root = Root::new("edit");
     let lock_before = root.lock();
-    let before = root.run(&["check", "--strict"]);
+    let before = root.run(&["check", "--strict", "--verbose"]);
 
     assert_eq!(
         typed_line(&before.out, "probe_transcript"),
@@ -183,7 +183,7 @@ fn an_edited_transcript_moves_nothing_a_check_reports() {
     text.push_str("\nAn edit that no rule of this corpus reads.\n");
     std::fs::write(&path, text).expect("the transcript writes");
 
-    let after = root.run(&["check", "--strict"]);
+    let after = root.run(&["check", "--strict", "--verbose"]);
     assert_eq!(after.code, before.code, "the exit status does not move");
     assert!(
         after.out == before.out,
