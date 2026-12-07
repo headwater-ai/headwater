@@ -968,7 +968,10 @@ fn a_folder_value_that_stood_before_the_change_is_spared() {
     let manifest = root.at.join("manifest");
     std::fs::write(
         &manifest,
-        format!("headwater change 1\nprior\t{Z}\t{}\n", prior.to_string_lossy()),
+        format!(
+            "headwater change 1\nprior\t{Z}\t{}\n",
+            prior.to_string_lossy()
+        ),
     )
     .expect("the manifest writes");
     let manifest = manifest.to_string_lossy().into_owned();
