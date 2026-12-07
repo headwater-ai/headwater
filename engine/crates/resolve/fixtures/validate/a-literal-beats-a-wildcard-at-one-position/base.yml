@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Specificity past a leading wildcard (#2343). Before the first `**`, a literal
+# segment beats a wildcard at the same position, so the pair behind `docs/*/`
+# resolves the way the pair at `docs/` does, and `architecture` wins both.
+# After the first `**` no position names the same path segment in both
+# patterns, so `docs/**/a/**` and `docs/**/b/**` stay a tie and are refused.
+#
+#   docs/specifications/architecture/**     beats docs/specifications/*/technical.md
+#   docs/*/specifications/architecture/**   beats docs/*/specifications/*/technical.md
+#   docs/**/a/**                            ties  docs/**/b/**
+
+taxonomy: acme/fixture
+version: 1.0.0
+
+purposes:
+  rationale: {intent: explain why a choice was made and what it forecloses}
+
+facets:
+  status:
+    role: state
+    values: [draft, current]
+    required: true
+    volatility: mutable
+    guidance: {draft: it is being argued over, current: it states what holds now}
+
+kinds:
+  decision:
+    purpose: rationale
+    facets: {require: [status]}
+
+shelves:
+  architecture: {path: "docs/specifications/architecture/**", homogeneous: true, kind: decision}
+  technical: {path: "docs/specifications/*/technical.md", homogeneous: true, kind: decision}
+  team-architecture: {path: "docs/*/specifications/architecture/**", homogeneous: true, kind: decision}
+  team-technical: {path: "docs/*/specifications/*/technical.md", homogeneous: true, kind: decision}
+  under-a: {path: "docs/**/a/**", homogeneous: true, kind: decision}
+  under-b: {path: "docs/**/b/**", homogeneous: true, kind: decision}
+
+core:
+  requires:
+    - facet_role: state

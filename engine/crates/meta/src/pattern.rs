@@ -630,6 +630,67 @@ mod tests {
         );
     }
 
+    /// #2343: before the first `**`, a literal segment beats a wildcard at
+    /// the same position, and after it no position is compared.
+    #[test]
+    fn a_literal_beats_a_wildcard_at_one_position_before_the_first_any_depth() {
+        let rank = |source: &str| Pattern::new(source).specificity();
+        let shelf = |source: &str| Pattern::shelf(source).specificity();
+        // The adopter's pair, at the root and behind a leading wildcard.
+        assert!(
+            rank("docs/specifications/architecture/**")
+                > rank("docs/specifications/*/technical.md")
+        );
+        assert!(
+            rank("docs/*/specifications/architecture/**")
+                > rank("docs/*/specifications/*/technical.md")
+        );
+        // The order does not hang on a length: `arch` is shorter than
+        // `technical.md`, and the literal position still decides.
+        assert!(
+            rank("docs/*/specifications/arch/**") > rank("docs/*/specifications/*/technical.md")
+        );
+        // After the first `**` the index of a segment names no one path
+        // segment, so these stay ties.
+        assert_eq!(rank("docs/**/a/**"), rank("docs/**/b/**"));
+        assert_eq!(rank("docs/*/**"), rank("docs/**/*"));
+        assert_eq!(
+            rank("**/specifications/architecture/**"),
+            rank("**/specifications/*/technical.md")
+        );
+        // A bound segment ranks as a wildcard (HW-DR-0139).
+        assert_eq!(
+            shelf("docs/contexts/{context}/contracts/**"),
+            rank("docs/contexts/*/contracts/**")
+        );
+        // The deliberate flip: the literal position beats a longer literal.
+        assert!(rank("x/*/a/**") > rank("x/*/*/longliteral.md"));
+        // A trailing wildcard position does not beat a shorter pattern.
+        assert!(rank("docs/spec/**") > rank("docs/*/**"));
+        assert_eq!(rank("docs/*.md"), rank("docs/*.md"));
+    }
+
+    /// The pairwise comparator that stops at the first `**` in either pattern
+    /// is not transitive on this triple. A per-pattern key is, so the three
+    /// order the same way whichever pair is asked.
+    #[test]
+    fn specificity_is_transitive_on_the_triple_a_pairwise_comparator_cycles_on() {
+        let p = Pattern::new("d/**/*aaaaaaaaaaaaa*");
+        let q = Pattern::new("d/*/x/*");
+        let r = Pattern::new("d/*/*/*bbbbbbbbbbbbbbbbbbbbbbb*");
+        let path = "d/z/x/aaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbb";
+        assert!(p.matches(path) && q.matches(path) && r.matches(path));
+        let mut ranked = [&p, &q, &r];
+        ranked.sort_by_key(|pattern| std::cmp::Reverse(pattern.specificity()));
+        assert_eq!(
+            ranked.map(Pattern::source),
+            ["d/*/x/*", "d/*/*/*bbbbbbbbbbbbbbbbbbbbbbb*", "d/**/*aaaaaaaaaaaaa*"]
+        );
+        assert!(q.specificity() > r.specificity());
+        assert!(r.specificity() > p.specificity());
+        assert!(q.specificity() > p.specificity());
+    }
+
     // The matcher before the memo, copied verbatim with its own parse, so that
     // the tables below compare the rewrite with the answers it replaced and not
     // with itself. The parse keeps every `**` segment, so a collapse in
