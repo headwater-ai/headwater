@@ -189,13 +189,20 @@ fn addressed(step: &Step, overlay: &Adopted) -> Vec<Site> {
 
 /// Which of the two shapes a typed row is, from the derivation that typed it.
 ///
-/// The last step of the derivation is the one that produced the kind, and the
-/// three steps that produce one are the first two arms below. A derivation that reached
+/// The last step of the derivation before any folder binding is the one that
+/// produced the kind, and the three steps that produce one are the first two
+/// arms below. A [`Derivation::FolderBindsFacet`] step comes after the kind
+/// and decides no kind (HW-DR-0139), so it is passed over. A derivation that reached
 /// a kind and ended on neither is a state `headwater_census::resolve` does not
 /// produce, and it reads here as a placement site named after no shelf rather
 /// than as a document this run would silently rewrite.
 fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Site {
-    match derivation.steps.last() {
+    let produced = derivation
+        .steps
+        .iter()
+        .rev()
+        .find(|step| !matches!(step, Derivation::FolderBindsFacet { .. }));
+    match produced {
         Some(Derivation::DiscriminatorRead { facet, .. }) => Site::Front {
             path: path.to_string(),
             key: facet.clone(),
@@ -214,10 +221,12 @@ fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Sit
             path: path.to_string(),
             shelf: shelf.clone(),
         },
-        Some(Derivation::Stopped(_)) | None => Site::Placement {
-            path: path.to_string(),
-            shelf: "no derivation step named one".to_string(),
-        },
+        Some(Derivation::Stopped(_) | Derivation::FolderBindsFacet { .. }) | None => {
+            Site::Placement {
+                path: path.to_string(),
+                shelf: "no derivation step named one".to_string(),
+            }
+        }
     }
 }
 
@@ -867,6 +876,43 @@ mod sites {
             Site::Placement {
                 path: "docs/notes/plain.md".to_string(),
                 shelf: "notes".to_string(),
+            }
+        );
+    }
+
+    /// A folder-binds step comes after the step that produced the kind and
+    /// decides no kind (HW-DR-0139), so a kind read from the front matter is
+    /// still rewritten at its front-matter key.
+    #[test]
+    fn a_folder_binding_after_the_kind_leaves_the_kind_site_alone() {
+        let derivation = Resolution {
+            outcome: Outcome::Typed("contract".to_string()),
+            steps: vec![
+                Derivation::ShelfMatched {
+                    shelf: "contracts".to_string(),
+                    pattern: "docs/{context}/contracts/**".to_string(),
+                    beaten: Vec::new(),
+                },
+                Derivation::DiscriminatorRead {
+                    shelf: "contracts".to_string(),
+                    facet: "doc_type".to_string(),
+                    value: "contract".to_string(),
+                },
+                Derivation::FolderBindsFacet {
+                    shelf: "contracts".to_string(),
+                    facet: "context".to_string(),
+                    value: "billing".to_string(),
+                    stated: None,
+                    overridable: false,
+                },
+            ],
+            span: None,
+        };
+        assert_eq!(
+            kinded("docs/billing/contracts/a.md", &derivation),
+            Site::Front {
+                path: "docs/billing/contracts/a.md".to_string(),
+                key: "doc_type".to_string(),
             }
         );
     }

@@ -762,6 +762,7 @@ fn row(path: &str, outcome: Outcome) -> Row {
         outcome,
         document: None,
         digest: None,
+        resolved: None,
     }
 }
 

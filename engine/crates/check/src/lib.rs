@@ -1072,7 +1072,7 @@ pub fn run(
     let placement = placement::Placement::over(declared.taxonomy);
     // A facet a shelf path binds, against the value the document declares.
     // See [`bound_facet`].
-    let bound = bound_facet::BoundFacet::over(declared.taxonomy, declared.shape);
+    let bound = bound_facet::BoundFacet::over(declared.taxonomy);
     let targets = target::Targets::over(declared.relations);
     // An entry that names the document that declares it. See [`self_target`].
     let self_targets = self_target::SelfTarget::over(declared.relations);

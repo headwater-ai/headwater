@@ -104,6 +104,9 @@ jobs:
       - name: The cargo cache
         # The same shape as the hosted cache of the `engine` job in `ci.yml`,
         # keyed on the runner's OS so that it never restores a Linux target.
+        # `test-o1` is the `opt-level` of `[profile.test]` in
+        # `engine/Cargo.toml`, for the reason the `ci.yml` step states: a
+        # profile change keeps the lock hash. Change it when the level changes.
         uses: actions/cache@v4
         with:
           path: |
@@ -111,8 +114,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             engine/target
-          key: cargo-${{ runner.os }}-engine-windows-${{ hashFiles('engine/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-engine-windows-
+          key: cargo-${{ runner.os }}-engine-windows-test-o1-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-engine-windows-test-o1-
       - name: The toolchain this build needs
         # The version `tools/ci/rust-version` pins, installed by the script the
         # jobs of `ci.yml` run. Git for Windows supplies the `bash` this step

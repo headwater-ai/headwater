@@ -979,6 +979,9 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
                 reads(at("path"), "facet", facet, &facets);
             }
         }
+        for facet in strings(body, "overridable") {
+            reads(at("overridable"), "facet", &facet, &facets);
+        }
         for member in ["discriminator", "group_by"] {
             if let Some(facet) = text(body, member) {
                 reads(at(member), "facet", facet, &facets);
