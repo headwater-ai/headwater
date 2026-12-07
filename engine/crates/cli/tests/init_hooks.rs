@@ -316,6 +316,18 @@ fn hook(root: &Path, name: &str, payload: &str) -> Output {
 /// [`hook`] with options for `sh` before the script, such as `-x`, so a case
 /// that fails on one host can print each line the hook ran.
 fn run_hook(root: &Path, name: &str, payload: &str, options: &[&str]) -> Output {
+    run_hook_with(root, name, payload, options, &[])
+}
+
+/// [`run_hook`] with extra variables in the environment of the hook, such as
+/// `COPILOT_CLI`, which selects the Copilot CLI's channel for a block.
+fn run_hook_with(
+    root: &Path,
+    name: &str,
+    payload: &str,
+    options: &[&str],
+    environment: &[(&str, &str)],
+) -> Output {
     let mut child = Command::new("sh")
         .args(options)
         .arg(shell(
@@ -328,6 +340,7 @@ fn run_hook(root: &Path, name: &str, payload: &str, options: &[&str]) -> Output 
         .env("CLAUDE_PROJECT_DIR", root)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .envs(environment.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -442,6 +455,10 @@ fn the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_
     assert!(
         !stderr.contains("docs/answers/other.md"),
         "the review hook prints an error on a file the session did not write:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("outside the range"),
+        "an engine inside the range is not named as outside it (#2318):\n{stderr}"
     );
 
     // A session that wrote nothing, and a stop the harness already blocked
@@ -922,13 +939,10 @@ fn the_shipped_intent_hook_routes_a_task_and_is_silent_on_a_notification() {
     assert!(notification.stdout.is_empty());
 }
 
-/// An engine outside the range the corpus asks for says so on standard error,
-/// and the intent hook carries that line into the agent's context ahead of the
-/// pointers, rather than discarding it with the rest of standard error (#1600).
-#[test]
-fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
-    let scratch = an_adopter("intent-engine");
-    let root = &scratch.0;
+/// Move the `engine` line of the adopter's consumer to `">=1.9 <2"`, a range
+/// this engine is outside and the package still overlaps, and resolve, so
+/// every verb from here on refuses on version (#1600).
+fn ask_for_an_engine_this_is_not(root: &Path) {
     let consumer = root.join(".headwater/taxonomy.yml");
     let source = std::fs::read_to_string(&consumer).expect("the consumer reads");
     let moved: String = source
@@ -949,6 +963,16 @@ fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
         &headwater(root, &["taxonomy", "resolve"]),
         "`headwater taxonomy resolve` on a range that overlaps the package",
     );
+}
+
+/// An engine outside the range the corpus asks for says so on standard error,
+/// and the intent hook carries that line into the agent's context ahead of the
+/// pointers, rather than discarding it with the rest of standard error (#1600).
+#[test]
+fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
+    let scratch = an_adopter("intent-engine");
+    let root = &scratch.0;
+    ask_for_an_engine_this_is_not(root);
     let routed = hook(
         root,
         "intent",
@@ -984,6 +1008,100 @@ fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
     assert_eq!(out.lines().count(), 1, "{out}");
     assert!(
         out.contains("this corpus asks for engine \">=1.9 <2\""),
+        "{out}"
+    );
+}
+
+/// An engine outside the range the corpus asks for fails `check --strict`
+/// with no finding, and says so on standard error alone. The review hook
+/// blocks the turn on that line, through the channel it uses for a finding,
+/// rather than ending the turn with no word (#2318). The line comes first,
+/// and the findings on the files the session wrote follow it.
+#[test]
+fn the_shipped_review_hook_blocks_on_an_engine_outside_the_corpus_range() {
+    let scratch = an_adopter("review-engine");
+    let root = &scratch.0;
+    ask_for_an_engine_this_is_not(root);
+    let asks = "this corpus asks for engine \">=1.9 <2\"";
+
+    // The refusal alone: the session wrote a file with no finding, so the
+    // version is the only reason the strict run fails.
+    succeeded(
+        &hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Edit", "e1", "src/other.rs"),
+        ),
+        "the touch hook",
+    );
+    let review = hook(root, "review", &stop_payload(root, "e1", false));
+    let stderr = text(&review.stderr);
+    assert_eq!(
+        review.status.code(),
+        Some(2),
+        "the review hook blocks the turn on the engine's refusal:\n{stderr}\n{}",
+        text(&review.stdout)
+    );
+    assert!(
+        stderr.contains(asks) && stderr.contains(headwater_resolve::release::ENGINE),
+        "the review hook carries the engine's line verbatim:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("on a file this session wrote"),
+        "a refusal with no finding names no finding:\n{stderr}"
+    );
+    assert!(review.stdout.is_empty(), "{}", text(&review.stdout));
+
+    // A stop the harness already blocked once ends the turn, so a range the
+    // agent cannot change in the turn blocks once and does not loop.
+    let again = hook(root, "review", &stop_payload(root, "e1", true));
+    succeeded(&again, "the review hook on a second stop of the turn");
+    assert!(again.stdout.is_empty() && again.stderr.is_empty());
+
+    // A session that wrote nothing still ends its turn with no check.
+    let idle = hook(root, "review", &stop_payload(root, "e9", false));
+    succeeded(&idle, "the review hook over a session that wrote nothing");
+    assert!(idle.stdout.is_empty() && idle.stderr.is_empty());
+
+    // The refusal with a finding: the line of the engine first, then the
+    // error on the file the session wrote.
+    succeeded(
+        &hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Write", "e2", "docs/answers/bad.md"),
+        ),
+        "the touch hook",
+    );
+    answer(root, "bad.md", "AC-A-0002", None, "");
+    let both = hook(root, "review", &stop_payload(root, "e2", false));
+    let stderr = text(&both.stderr);
+    assert_eq!(both.status.code(), Some(2), "{stderr}");
+    let line = stderr.find(asks);
+    let finding = stderr.find("facet.required.missing");
+    assert!(
+        matches!((line, finding), (Some(line), Some(finding)) if line < finding),
+        "the engine's line comes before the finding:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("docs/answers/bad.md") && stderr.contains("on a file this session wrote"),
+        "{stderr}"
+    );
+
+    // The Copilot CLI blocks on a JSON object on standard output at exit 0,
+    // and the same message is its reason.
+    let copilot = run_hook_with(
+        root,
+        "review",
+        &stop_payload(root, "e1", false),
+        &[],
+        &[("COPILOT_CLI", "1")],
+    );
+    succeeded(&copilot, "the review hook under the Copilot CLI");
+    let out = text(&copilot.stdout);
+    assert!(
+        out.contains("\"decision\":\"block\"")
+            && out.contains("this corpus asks for engine \\\">=1.9 <2\\\""),
         "{out}"
     );
 }
