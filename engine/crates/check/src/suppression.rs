@@ -45,7 +45,7 @@
 //! A directive is an HTML comment in the body of the document it acts on:
 //!
 //! ```text
-//! <!-- headwater allow=<rule> scope=file|block until=<YYYY-MM-DD>
+//! <!-- headwater allow=<rule> scope=file|block|sentence until=<YYYY-MM-DD>
 //!      reason=false_positive|accepted_deviation note=<free prose> -->
 //! ```
 //!
@@ -90,6 +90,21 @@
 //! comments of `tools/ste-lint.py` have, so a corpus can move from one to the
 //! other without rewriting where its hatches sit.
 //!
+//! `scope=sentence` covers the last sentence of its own block that starts
+//! before the comment does, so an author writes the comment directly after the
+//! sentence it exempts. A paragraph is one source line in a corpus that does
+//! not hard-wrap, so a block is the whole paragraph, and this is the one scope
+//! that leaves the other sentences of it checked. The splitter starts a new
+//! sentence at a code run, so in `S1. <!-- … --> S2.` the second sentence
+//! starts at the comment and stays checked. A comment that opens its block, or
+//! that stands alone, has no sentence before it, and the directive is refused.
+//! The comment's place in the text is the anchor, so the directive moves with
+//! its sentence when other text is edited, and turns `unused` when the
+//! sentence is reworded until the rule no longer matches it
+//! ([HW-DR-0143](../../../../docs/decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md)).
+//! Sentences are segmented only for a document that holds a directive that
+//! names this scope, and once for that document.
+//!
 //! **Expiry.** An expired directive suppresses nothing. The findings come back
 //! and the inventory says which directive lapsed. [The assurance model](../../../../docs/spec/assurance-model.md) made expiry mandatory
 //! for a stated reason: the local mechanism, "the one that an individual author
@@ -129,7 +144,7 @@ use crate::context::Date;
 use crate::finding::Finding;
 use headwater_census::census::{Census, Outcome as Classification};
 use headwater_census::resolve::Step;
-use headwater_doc::body::{Block, BlockKind};
+use headwater_doc::body::{Block, BlockKind, Run};
 
 /// Why a finding is suppressed. The closed set [the assurance model](../../../../docs/spec/assurance-model.md) declares, and nothing
 /// else reaches this type.
@@ -166,16 +181,25 @@ pub enum Extent {
     File,
     /// One block, as a line range that a finding's line falls inside.
     Block { from: usize, to: usize },
+    /// One sentence, as the `(line, column)` it starts at and the one it ends
+    /// at. A finding's position falls inside it or does not.
+    Sentence {
+        from: (usize, usize),
+        to: (usize, usize),
+    },
 }
 
 impl Extent {
-    fn covers(self, line: usize) -> bool {
+    fn covers(self, line: usize, column: usize) -> bool {
         match self {
             Extent::File => true,
             // A finding with no line is a finding about the document rather
             // than about a place in it, and a block-scoped directive is a
             // statement about a place. So it does not reach one.
             Extent::Block { from, to } => line >= from && line <= to && line > 0,
+            // The same holds for a sentence. Tuples compare line first, then
+            // column, which is the order of positions in a file.
+            Extent::Sentence { from, to } => line > 0 && (line, column) >= from && (line, column) <= to,
         }
     }
 }
@@ -289,18 +313,30 @@ fn scan(
     found: &mut Vec<Suppression>,
     refused: &mut Vec<Refused>,
 ) {
+    // Segmented on the first directive that names a sentence scope, and kept
+    // for the rest of the document. Most documents hold none, and they pay
+    // nothing for this.
+    let mut sentences: Option<Vec<headwater_doc::sentences::Sentence>> = None;
     for (at, block) in document.body.blocks.iter().enumerate() {
-        for text in comments(block) {
-            let Some(directive) = directive(text) else {
+        for run in comments(block) {
+            let Some(directive) = directive(run.text.trim()) else {
                 continue;
             };
             let line = block.span.start.line;
+            let sentence = match names_sentence_scope(&directive) {
+                true => {
+                    let sentences = sentences.get_or_insert_with(|| document.body.sentences());
+                    sentence_before(sentences, block, run)
+                }
+                false => None,
+            };
             match read(
                 &directive,
                 path,
                 shelf.clone(),
                 line,
                 extent(document.body.blocks.as_slice(), at, block),
+                sentence,
                 rules,
             ) {
                 Ok(suppression) => found.push(suppression),
@@ -445,7 +481,8 @@ pub fn apply_between(
                 && suppression.rule == finding.rule
                 && match &suppression.between {
                     None => {
-                        suppression.path == finding.path && suppression.extent.covers(finding.line)
+                        suppression.path == finding.path
+                            && suppression.extent.covers(finding.line, finding.column)
                     }
                     Some(between) => pairs.iter().any(|pair| {
                         pair.rule == finding.rule
@@ -634,15 +671,49 @@ impl Inventory {
 /// [`headwater_doc::body::Ownership::Code`] inside the block it interrupts, and
 /// a directive is legitimate in both places. See
 /// [`headwater_doc::body`] for why the parser keeps it at all.
-fn comments(block: &Block) -> impl Iterator<Item = &str> {
+///
+/// Each comment comes back as its run, because a sentence-scoped directive
+/// reads where in the block the comment sits.
+fn comments(block: &Block) -> impl Iterator<Item = &Run> {
     block
         .runs
         .iter()
-        .map(|run| run.text.trim())
         // Filtered before anything is owned. This runs over every run of text
         // in the corpus, and a `String` per run is the whole cost of a scan
         // that ends up reading two comments.
-        .filter(|text| text.starts_with("<!--") && text.ends_with("-->"))
+        .filter(|run| {
+            let text = run.text.trim();
+            text.starts_with("<!--") && text.ends_with("-->")
+        })
+}
+
+/// Whether a directive's fields name `scope=sentence`, read the way [`read`]
+/// reads them: one token per field, up to `note=`, which runs to the end.
+fn names_sentence_scope(directive: &str) -> bool {
+    directive
+        .split_whitespace()
+        .take_while(|token| !token.starts_with("note="))
+        .any(|token| token == "scope=sentence")
+}
+
+/// The sentence a `scope=sentence` directive written as `comment` inside
+/// `block` covers: the last sentence of the block that starts before the
+/// comment does. `None` when no sentence of the block starts before it, which
+/// is a comment that opens its block or stands alone.
+fn sentence_before(
+    sentences: &[headwater_doc::sentences::Sentence],
+    block: &Block,
+    comment: &Run,
+) -> Option<Extent> {
+    let within = block.span.start.offset..comment.span.start.offset;
+    sentences
+        .iter()
+        .filter(|sentence| within.contains(&sentence.span.start.offset))
+        .max_by_key(|sentence| sentence.span.start.offset)
+        .map(|sentence| Extent::Sentence {
+            from: (sentence.span.start.line, sentence.span.start.col),
+            to: (sentence.span.end.line, sentence.span.end.col),
+        })
 }
 
 /// The inside of a comment, when it is one of ours.
@@ -685,6 +756,7 @@ fn read(
     shelf: Option<String>,
     line: usize,
     block: Extent,
+    sentence: Option<Extent>,
     rules: &[&'static str],
 ) -> Result<Suppression, String> {
     let mut allow: Option<String> = None;
@@ -736,7 +808,14 @@ fn read(
     let extent = match scope.as_deref() {
         Some("file") => Extent::File,
         Some("block") => block,
-        Some(other) => return Err(format!("`scope={other}` is neither `file` nor `block`")),
+        Some("sentence") => sentence.ok_or(
+            "`scope=sentence` covers the sentence before the comment in its block, and none comes before it",
+        )?,
+        Some(other) => {
+            return Err(format!(
+                "`scope={other}` is not `file`, `block` or `sentence`"
+            ));
+        }
         None => return Err("it states no scope, so `scope=` is missing".to_string()),
     };
     let until = until.ok_or("it states no expiry, so `until=` is missing")?;
@@ -776,16 +855,54 @@ mod tests {
         Date::parse(text).expect("a date")
     }
 
+    /// The sentence [`one`] hands a directive: line 5 from column 1 to 40.
+    const SENTENCE: Extent = Extent::Sentence {
+        from: (5, 1),
+        to: (5, 40),
+    };
+
     fn one(text: &str) -> Result<Suppression, String> {
+        one_with(text, Some(SENTENCE))
+    }
+
+    fn one_with(text: &str, sentence: Option<Extent>) -> Result<Suppression, String> {
         read(
             &directive(text).expect("a directive"),
             "a.md",
             Some("specification".to_string()),
             3,
             Extent::Block { from: 5, to: 7 },
+            sentence,
             &RULES,
         )
     }
+
+    /// Every directive in `body`, scanned as [`scan`] scans a document.
+    fn scanned(body: &str) -> (Vec<Suppression>, Vec<Refused>) {
+        let document = headwater_doc::parse_prose(body).expect("the body parses");
+        let (mut found, mut refused) = (Vec::new(), Vec::new());
+        scan(&document, "a.md", None, &RULES, &mut found, &mut refused);
+        (found, refused)
+    }
+
+    /// A finding of `rule` at `line` and `column` of `a.md`.
+    fn at(rule: &'static str, line: usize, column: usize) -> Finding {
+        Finding {
+            column,
+            ..finding(rule, line)
+        }
+    }
+
+    /// The column, one-based, at which `needle` first appears in `line`.
+    fn column(line: &str, needle: &str) -> usize {
+        line.find(needle).expect("the needle is in the line") + 1
+    }
+
+    const VOICE: &str = "voice.forbidden_construction";
+
+    /// A sentence-scoped directive, written as a comment in a paragraph.
+    const HATCH: &str = "<!-- headwater allow=voice.forbidden_construction scope=sentence \
+                         until=2099-12-31 reason=false_positive -->";
 
     fn finding(rule: &'static str, line: usize) -> Finding {
         Finding {
@@ -850,7 +967,7 @@ mod tests {
             (
                 "<!-- headwater allow=voice.forbidden_construction scope=paragraph \
                  until=2027-01-01 reason=false_positive -->",
-                "`scope=paragraph` is neither `file` nor `block`",
+                "`scope=paragraph` is not `file`, `block` or `sentence`",
             ),
             (
                 "<!-- headwater allow=voice.forbidden_construction scope=file \
@@ -937,6 +1054,173 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].line, 8);
         assert_eq!(inventory.hidden(), 2);
+    }
+
+    /// `scope=sentence` reads, and takes the sentence extent it is handed.
+    #[test]
+    fn a_sentence_scoped_directive_reads_its_sentence() {
+        let read = one(HATCH).expect("it reads");
+        assert_eq!(read.extent, SENTENCE);
+    }
+
+    /// With no sentence before the comment, a sentence-scoped directive is
+    /// refused rather than read as covering nothing, so the inventory says so.
+    #[test]
+    fn a_sentence_scoped_directive_with_no_sentence_before_it_is_refused() {
+        assert_eq!(
+            one_with(HATCH, None).expect_err("it is refused"),
+            "`scope=sentence` covers the sentence before the comment in its block, and none comes before it"
+        );
+        // The other scopes do not read the sentence at all.
+        let block = one_with(
+            "<!-- headwater allow=voice.forbidden_construction scope=block until=2099-12-31 \
+             reason=false_positive -->",
+            None,
+        )
+        .expect("a block directive reads");
+        assert_eq!(block.extent, Extent::Block { from: 5, to: 7 });
+    }
+
+    /// A sentence-scoped directive reaches a finding inside its sentence and
+    /// none outside it, on the same line included. A block on that line would
+    /// reach all of them, which is the difference this scope exists for.
+    #[test]
+    fn a_sentence_scoped_directive_covers_its_sentence_alone() {
+        let (kept, inventory) = apply(
+            vec![
+                at(VOICE, 5, 1),
+                at(VOICE, 5, 40),
+                at(VOICE, 5, 41),
+                at(VOICE, 4, 1),
+                at(VOICE, 0, 0),
+            ],
+            vec![one(HATCH).expect("it reads")],
+            Vec::new(),
+            day("2026-08-12"),
+        );
+        assert_eq!(inventory.hidden(), 2);
+        let left: Vec<_> = kept.iter().map(|f| (f.line, f.column)).collect();
+        assert_eq!(left, vec![(5, 41), (4, 1), (0, 0)]);
+    }
+
+    /// The comment written after a sentence covers that sentence, and the
+    /// sentence after the comment starts at the comment and stays checked.
+    #[test]
+    fn a_trailing_comment_covers_the_sentence_before_it_and_not_the_one_after() {
+        let line = format!("An item no longer holds. {HATCH} The record no longer names it.");
+        let (found, refused) = scanned(&line);
+        assert!(refused.is_empty(), "{refused:?}");
+        let (kept, inventory) = apply(
+            vec![at(VOICE, 1, 1), at(VOICE, 1, column(&line, "<!--"))],
+            found,
+            Vec::new(),
+            day("2026-08-12"),
+        );
+        assert_eq!(inventory.hidden(), 1);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].column, column(&line, "<!--"));
+    }
+
+    /// Between three sentences, the comment covers the middle one it follows,
+    /// and neither the first nor the third.
+    #[test]
+    fn a_comment_between_three_sentences_covers_the_one_before_it() {
+        let line = format!("One stays. Two goes. {HATCH} Three stays.");
+        let (found, refused) = scanned(&line);
+        assert!(refused.is_empty(), "{refused:?}");
+        let (kept, inventory) = apply(
+            vec![
+                at(VOICE, 1, 1),
+                at(VOICE, 1, column(&line, "Two")),
+                at(VOICE, 1, column(&line, "<!--")),
+            ],
+            found,
+            Vec::new(),
+            day("2026-08-12"),
+        );
+        assert_eq!(inventory.hidden(), 1);
+        let left: Vec<_> = kept.iter().map(|f| f.column).collect();
+        assert_eq!(left, vec![1, column(&line, "<!--")]);
+    }
+
+    /// Two directives in one block each cover the sentence before their own
+    /// comment. Swapping which sentence each follows swaps what each covers.
+    #[test]
+    fn two_comments_in_one_block_each_cover_their_own_sentence() {
+        let line = format!("One goes. {HATCH} Two stays. Three goes. {HATCH} Four stays.");
+        let (found, refused) = scanned(&line);
+        assert!(refused.is_empty(), "{refused:?}");
+        assert_eq!(found.len(), 2);
+        let first = column(&line, "<!--");
+        let second = line.rfind("<!--").expect("a second comment") + 1;
+        let starts: Vec<_> = found
+            .iter()
+            .map(|suppression| match suppression.extent {
+                Extent::Sentence { from, .. } => from,
+                other => panic!("a sentence extent: {other:?}"),
+            })
+            .collect();
+        assert_eq!(starts, vec![(1, 1), (1, column(&line, "Three"))]);
+        let (kept, inventory) = apply(
+            vec![
+                at(VOICE, 1, 1),
+                at(VOICE, 1, first),
+                at(VOICE, 1, column(&line, "Three")),
+                at(VOICE, 1, second),
+            ],
+            found,
+            Vec::new(),
+            day("2026-08-12"),
+        );
+        assert_eq!(inventory.hidden(), 2);
+        let left: Vec<_> = kept.iter().map(|f| f.column).collect();
+        assert_eq!(left, vec![first, second]);
+    }
+
+    /// A comment that opens its block, and a comment that stands alone as a
+    /// block, have no sentence before them in their block, so each is refused.
+    /// The sentence of an earlier block does not count. A paragraph cannot
+    /// open with a comment, nor can a list item, because CommonMark reads that
+    /// line as raw HTML, so the opening case is a heading.
+    #[test]
+    fn a_comment_with_no_sentence_before_it_in_its_block_is_refused() {
+        for body in [
+            format!("An earlier paragraph.\n\n## {HATCH} The record no longer names it"),
+            format!("An earlier paragraph.\n\n{HATCH}\n\nThe record no longer names it."),
+        ] {
+            let (found, refused) = scanned(&body);
+            assert!(found.is_empty(), "{body}");
+            assert_eq!(refused.len(), 1, "{body}");
+            assert!(
+                refused[0].why.starts_with("`scope=sentence` covers the sentence before"),
+                "{refused:?}"
+            );
+        }
+    }
+
+    /// With no space after the period the splitter does not split, so the
+    /// comment sits inside one sentence and covers all of it.
+    #[test]
+    fn a_comment_with_no_space_before_it_covers_the_merged_sentence() {
+        let line = format!("One goes.{HATCH} Two goes too.");
+        let (found, refused) = scanned(&line);
+        assert!(refused.is_empty(), "{refused:?}");
+        assert_eq!(found.len(), 1);
+        let Extent::Sentence { from, .. } = found[0].extent else {
+            panic!("a sentence extent: {:?}", found[0].extent);
+        };
+        assert_eq!(from, (1, 1));
+    }
+
+    /// A note may mention `scope=sentence` without making the directive one.
+    #[test]
+    fn only_the_scope_field_names_a_sentence_scope() {
+        assert!(names_sentence_scope(
+            "allow=x scope=sentence until=2099-12-31 reason=false_positive"
+        ));
+        assert!(!names_sentence_scope(
+            "allow=x scope=block until=2099-12-31 reason=false_positive note=not scope=sentence"
+        ));
     }
 
     /// An expired directive suppresses nothing, and the inventory says which
