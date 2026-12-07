@@ -152,10 +152,12 @@ impl DocumentCheck for Values {
     /// `facets.values`, so a warm cache written by 1 holds the verdict of a
     /// rule that admitted the whole declared set on every kind. 3 reads each
     /// scalar item of a list (#1873), so a warm cache written by 2 holds a pass
-    /// for a list with an item outside the set.
+    /// for a list with an item outside the set. 4 reads
+    /// [`DocumentView::resolved`], so a folder name that a bound shelf
+    /// supplies is held against the set, at line 1 (HW-DR-0139).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     /// A declared value set becomes an `enum` over the same members, under a
     /// guard that lets a mapping through and enumerates each scalar item of a
     /// list. The guard is what makes the translation equivalent rather than
@@ -177,7 +179,7 @@ impl DocumentCheck for Values {
                 // Absent is the required-facet rule's business, and a value
                 // this engine cannot read as a scalar is the meta-schema's. A
                 // list is read item by item (#1873).
-                let read: Vec<_> = match view.facets().entry(facet) {
+                let read: Vec<_> = match view.resolved().entry(facet) {
                     None => Vec::new(),
                     Some(entry) => {
                         match (entry.value.value.as_scalar(), entry.value.value.as_seq()) {
