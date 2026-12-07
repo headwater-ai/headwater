@@ -50,6 +50,7 @@
 //! | an edge between kinds the relation forbids | `relation.endpoint.not_permitted` | [`Refusal::EndpointNotPermitted`] |
 //! | a target that resolves to nothing | `relation.target.unresolved` | [`Refusal::TargetUnresolved`] |
 //! | a facet value outside its set | `facet.value.not_permitted` | [`Refusal::FacetUndeterminable`] |
+//! | a document under no corpus root | none: the census never reads it, so no rule can (#2253) | [`Refusal::ShelfOutsideRoots`] |
 //! | a missing required section | `section.required.missing` | none needed: the headings are written |
 //! | a section or a facet still holding the prompt | `scaffold.placeholder.unwritten` | none: the prompt is for a person, and the finding is a warning |
 //!
