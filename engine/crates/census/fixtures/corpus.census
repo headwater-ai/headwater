@@ -272,6 +272,8 @@ docs/decisions/0129-init-and-infer-are-two-verbs-over-one-overlay-shape-and-no-m
   typed: decision
 docs/decisions/0130-every-change-to-a-published-package-takes-a-new-version-and-one-version-names-one-digest.md
   typed: decision
+docs/decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md
+  typed: decision
 docs/decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md
   typed: decision
 docs/decisions/README.md

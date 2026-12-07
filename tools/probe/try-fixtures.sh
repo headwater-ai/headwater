@@ -544,6 +544,31 @@ echo 'leak again' >> "$CASE/tree-head/tools/probe/leak.py"
 run plan "$CASE/root"
 check "base: a change to seal.sh and leak.py alone exits 0" code_is 0
 
+# The committed list: the owner ruled on 2026-11-23 (#1897) that a change to
+# phrasing.sh makes a base stale, and that probe-transform.sh, which only
+# writes a record after a session ends, does not. Each case reads the list
+# from .headwater/probe.yml, so it fails if that list loses or gains a path.
+committed_invalidators() {
+    awk '/^base_invalidators:$/ { skip = 1; next } skip && /^  - / { next } { skip = 0; print }' "$CASE/probe.yml" > "$CASE/probe.yml.new"
+    echo 'base_invalidators:' >> "$CASE/probe.yml.new"
+    python3 "$here/declared.py" "$here/../../.headwater/probe.yml" base_invalidators | sed 's/^/  - /' >> "$CASE/probe.yml.new"
+    mv "$CASE/probe.yml.new" "$CASE/probe.yml"
+}
+new_case
+committed_invalidators
+echo 'phrasing' > "$CASE/tree-pin/tools/probe/phrasing.sh"
+echo 'phrasing, reworded' > "$CASE/tree-head/tools/probe/phrasing.sh"
+run plan "$CASE/root"
+check "base: against the committed list, a change to phrasing.sh exits 4" code_is 4
+check "base: and names phrasing.sh" out_has "invalidates: tools/probe/phrasing.sh (tools/probe/phrasing.sh)"
+new_case
+committed_invalidators
+echo 'transform' > "$CASE/tree-pin/tools/probe/probe-transform.sh"
+echo 'transform, rewritten' > "$CASE/tree-head/tools/probe/probe-transform.sh"
+run plan "$CASE/root"
+check "base: against the committed list, a change to probe-transform.sh alone exits 0" code_is 0
+check "base: and lists probe-transform.sh as differing" out_has "differs: tools/probe/probe-transform.sh"
+
 new_case
 mkdir -p "$CASE/tree-head/tools/probe"
 echo 'new' > "$CASE/tree-head/tools/probe/ablate.sh"

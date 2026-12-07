@@ -245,6 +245,7 @@ nav:
               - "128 — A corpus root in a subfolder writes its agent rules under the harness directory at the top level": "decisions/0128-a-corpus-root-in-a-subfolder-writes-its-agent-rules-under-the-harness-directory-at-the-top-level.md"
               - "129 — init and infer are two verbs over one overlay shape, and no merged command is built": "decisions/0129-init-and-infer-are-two-verbs-over-one-overlay-shape-and-no-merged-command-is-built.md"
               - "130 — Every change to a published package takes a new version, and one version names one digest": "decisions/0130-every-change-to-a-published-package-takes-a-new-version-and-one-version-names-one-digest.md"
+              - "131 — A heterogeneous shelf may declare a default kind": "decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md"
               - "140 — A Codex AGENTS.md is the agent rules pointer in each governed directory and yields to a hand-written one": "decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
