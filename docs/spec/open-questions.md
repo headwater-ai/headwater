@@ -539,3 +539,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 131 — A heterogeneous shelf may declare a default kind
 
 [HW-DR-0131](../decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md) — A heterogeneous shelf may name a `default_kind`, the kind of a document that states no discriminator. So only the exception pages state a kind, and a stated value still chooses among the shelf's `kinds`. (asserted, and no human has accepted it)
+
+## 142 — An error stands on a mechanical remedy or on a value the declaration requires or admits
+
+[HW-DR-0142](../decisions/0142-an-error-stands-on-a-mechanical-remedy-or-on-a-value-the-declaration-requires-or-admits.md) — An error stands on a mechanical remedy or on a value that the declaration requires or admits and the document does not give. The owner ruled it on 2026-12-07, and a test in editions.rs lists each error with no patch under its ground. (asserted, and no human has accepted it)
