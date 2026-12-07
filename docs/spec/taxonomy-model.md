@@ -185,6 +185,11 @@ shelves:
     homogeneous: true
     kind: specification
     layout: "{domain}/{component}/{aspect}.md"
+  scenarios:
+    path: docs/scenarios/**
+    homogeneous: true
+    kind: scenario
+    comment: hash                      # a file that is not Markdown carries its front matter in a `# ---` header
   governance:
     path: docs/governance/**
     homogeneous: false
@@ -684,6 +689,8 @@ A `default_kind` changes the cost of the discriminator and not this risk. A shel
 The mitigation is structural, not detective. Kinds that share a shelf should not diverge so far in obligation cost that arbitrage pays. `taxonomy audit` reports the discriminator distribution and its drift, so a shelf that quietly migrates toward its cheapest kind is visible.
 
 **A bound facet takes its value from its folder, and it is no exception to this rule.** A shelf path can bind a facet to a folder, as `docs/decisions/{domain}/**` does above. A document on that shelf does not have to state the value. The folder supplies it, and every reader of a facet reads the folder's value: `check`, the query crate, `explain`, `generate` and the JSON export. `headwater explain` prints the step that supplied it. A value that the front matter states and that differs from the folder is an error from `shelf.bound_facet.disagrees`. A shelf can name a bound facet in `overridable`, and then a stated value that differs is the value that every reader reads. Every binding is strict unless the shelf names it there. A stated value that equals the folder is a restatement, and `shelf.placement_is_primary` reports it as a warning with the remedy to remove the line. It is a warning and not an error, so a strict run stays green for an adopter that stated the value under the earlier ruling. [HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) records the ruling, which reverses the ruling on #2101 that asked every document to state the value. A placeholder inside a segment, such as `ctx-{context}`, is not a binding, and validation refuses it. Validation also refuses a facet bound twice in one path, and a `mutable` facet in any shelf path, as the Permanence canon below states. **This changes how an older taxonomy reads.** Before headwater/standard 4.30.0, a segment that is exactly `{name}` named a folder with that literal name, and now it binds the facet `name`. Where no facet `name` is declared, validation refuses the shelf and says that the segment now binds a facet. Where the facet is declared, a document in a folder literally called `{name}` gets the value `{name}` from its folder. The check reports a stated value that disagrees. Rename the folder and the segment before you adopt that release.
+
+**A shelf may declare a comment form, and a file on it that is not Markdown is then a document.** The member is `comment`, and its two values are `hash` (`#`) and `double_dash` (`--`). Such a file carries its front matter in a comment header at the top of the file. The header opens and closes with a `# ---` line, and each line between holds the prefix, one space and YAML. A `hash` header may come after one `#!` line. The code after the header is not Markdown, so no section, link or language rule reads it. A broken header is unreadable, and a file with no header is untyped on its shelf. A file that is not Markdown on a shelf with no comment form, or on two tied shelves, is not a document. A Markdown file on a comment shelf keeps its `---` block. The values are names because an unquoted `#` starts a YAML comment. [HW-DR-0149](../decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-on-it-that-is-not-markdown-carries-its-front-matter-in-a-comment-header.md) records the ruling and the form of the header.
 
 ## Facet acceptance tests
 

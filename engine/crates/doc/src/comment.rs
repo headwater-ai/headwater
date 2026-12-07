@@ -3,7 +3,7 @@
 //!
 //! A shelf may declare a comment form, and a file on that shelf that is not
 //! Markdown carries its facets in a block of comment lines at the top
-//! ([HW-DR-0149](../../../../docs/decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-that-is-not-markdown-carries-its-front-matter-in-a-comment-header.md)):
+//! ([HW-DR-0149](../../../../docs/decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-on-it-that-is-not-markdown-carries-its-front-matter-in-a-comment-header.md)):
 //!
 //! ```text
 //! # ---
