@@ -28,3 +28,5 @@ Nothing records whether the two should call `escapes`, or why their verdicts dif
 ## Discharge
 
 This record discharges when the two census functions call `headwater_resolve::containment::escapes`, or when a change records why each keeps its own rule.
+
+**Note, 2026-12-07.** [HW-DR-0141](../decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md) adds an on-disk test, `leads_out`, beside `escapes` in `containment.rs`, and moves `physical` and `settled` there from the census. It changes neither census function that this record names, so this record stays open. `import::contained` is a fourth test that reads the disk, and it passes a dangling link that leads out, which HW-DR-0141 refuses.

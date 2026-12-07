@@ -11,7 +11,9 @@ relations:
     - engine/crates/generate/src/lib.rs
     - .headwater/corpus.json
   traces_to:
+    - HW-DR-0108
     - HW-DR-0115
+    - HW-DR-0117
     - HW-DR-0124
 ---
 
@@ -46,7 +48,7 @@ Three failures can still come after a write, because no check before the first w
 
 **A `graph_export` that declares `committed: false` is not written and not compared.** The tree does not hold that file, because `headwater export` builds it at publish time. The run names the path with the line `built at publish time by headwater export, and not written or compared here`, and that line is not an error. The command does not read a copy that a local export left at the path, and it does not report that copy as orphaned.
 
-**The command also refuses a declaration whose kind requires what the generated file cannot carry, and it writes no file for that declaration.** Two refusals have this shape. The first reads the `facets.require` list of the declared kind. The front-matter block states the identifier, the discriminator of a heterogeneous shelf, and the facet in the `name` role. The command derives the state, the two dates and the summary. A required facet outside that set is one that no author can add, because the only writer of a generated document is this engine.
+**The command also refuses a declaration whose kind requires what the generated file cannot carry, and it writes no file for that declaration.** Two refusals have this shape. The first reads the `facets.require` list of the declared kind. The front-matter block states the identifier, the discriminator of a heterogeneous shelf, and the facet in the `name` role. The command derives the state, the two dates and the summary. A facet that the path of the claiming shelf binds is omitted, because the folder supplies its value. A required facet outside that set is one that no author can add, because the only writer of a generated document is this engine.
 
 The second reads the `sections.require` list of the same kind against the body that the emitter composes. No emitter of this engine reads a section contract. The headings of a generated body are the name of a shelf and the names of the documents on it. So a required section that no heading answers is also one that no author can add. Each refusal names the kind and the requirement, and the run prints it under *what this verb does not write, and why*.
 
@@ -92,7 +94,7 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 
 **A declaration states that identity in three scalars: the identifier, the kind and the name.** All three are declarations, so the taxonomy holds them. A summary, a status, a date and a body are prose, and no member of the block carries one. An open mapping of facets would admit prose again, and the refusal of a template would then be about syntax only.
 
-**Every other facet that the kind requires is derived** ([HW-DR-0063](../decisions/0063-every-required-facet-of-a-generated-document-is-derived-and-the-emitter-composes-the-summary.md)). The shelf gives the kind on a heterogeneous shelf. The graph gives the reciprocal half of each incoming edge. The engine reads a facet role and not a facet name, so a taxonomy that renames every facet reads the same. A facet that the shelf `layout` names comes from the output path. The emitter composes the summary. The command refuses a required facet in no role and in no layout, as the refusal above states.
+**Every other facet that the kind requires is derived** ([HW-DR-0063](../decisions/0063-every-required-facet-of-a-generated-document-is-derived-and-the-emitter-composes-the-summary.md)). The shelf gives the kind on a heterogeneous shelf. The graph gives the reciprocal half of each incoming edge. The engine reads a facet role and not a facet name, so a taxonomy that renames every facet reads the same. A facet that the shelf `layout` names comes from the output path. A facet that the path of the claiming shelf binds is omitted from the block. The census supplies the value of the folder to every reader, as [HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) rules. The written file gets no warning for the absent line, because no check reads a generated document. The emitter composes the summary. The command refuses a required facet in no role, in no layout and in no path binding, as the refusal above states.
 
 **One test says which files are documents.** The identifier index, the edge builder and a shelf index all read it. So a shelf index holds a row for a generated document on its shelf. Two derivations would disagree about the files that a projection took over. A byte diff would then be the only report of the drop.
 
@@ -103,6 +105,12 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 **A generated document declares no edge, and it carries the reciprocal halves that it owes.** [Q4](../spec/decisions.md#q4--relation-storage) makes front matter the one place where an author writes an edge. A generated document has no author. So the engine derives each owed half from the edge that another document wrote, and it derives no other edge.
 
 **The warrant does not change.** [Authoring and lifecycle](../spec/authoring-and-lifecycle.md#lifecycle) exempts a generated projection from acceptance and holds it to regeneration, and the census derives that warrant from the marker. A node carries the same value, and its declaration answers who stands behind it.
+
+### A site navigation
+
+**A `site_nav` lists the documents of a shelf in path order, unless the declaration names the shelf under `precedence`.** Path order is numeric order on a shelf of numbered files ([HW-DR-0108](../decisions/0108-the-site-sidebar-lists-a-shelf-in-path-order-and-the-shelf-index-keeps-the-reading-order.md)). `precedence` is a list of shelf names. A shelf on that list reads in the reading order that its shelf index prints, and the relation family derives that order ([HW-DR-0117](../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md)). Every other shelf keeps path order.
+
+**The member changes only the order of the documents in a shelf.** It does not change which documents or shelves the file lists, the labels, or the order of the shelves and sections. The command refuses `precedence` on a declaration of another kind, and a `precedence` that is not a list. When `precedence` names a shelf that the taxonomy does not declare, the command does not write the file. The run gives the reason `` names a shelf `<name>` this taxonomy does not declare `` under *what this verb does not write, and why*.
 
 ### A verb index
 
@@ -185,7 +193,7 @@ The command reads no environment variable.
 
 | Path | How this verb treats it |
 |---|---|
-| `.headwater/taxonomy.lock`, corpus and configuration | Read to build the projection plan. |
+| `.headwater/taxonomy.lock`, corpus and configuration | Read to build the projection plan. The verb follows each symbolic link on a corpus root, a shelf path and a projection output ([HW-DR-0141](../decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md)). A link that leads out of the repository stops the verb with exit 1, and the message names the link. So does a loop of links. |
 | `.headwater/imports/` | Read where `.headwater/taxonomy.yml` declares an import, for the anchors that an imported snapshot supplies. An `imports` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. |
 | the path each `harvests.<name>.at` names | Read where `.headwater/taxonomy.yml` declares a pinned corpus export, for the anchors that export supplies. A `harvests` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. A pin with no digest binds no anchor. An absent file binds no anchor, and neither does a file that fails the pinned digest or is not an export. |
 | the lock of the corpus each `harvests.<name>.corpus` names | Read where `.headwater/taxonomy.yml` declares a live entry. A live entry names a corpus in the same repository and one export of that corpus. The path is from the top level of the git work tree. The verb reads `.headwater/taxonomy.lock` of that corpus, and it binds an anchor that one identifier scheme of that lock admits. To find a cycle, it also reads `.headwater/taxonomy.yml` of each corpus that a chain of live entries reaches. It reads no document of that corpus, unless it runs the rules of [`headwater check`](headwater-check.md#files), which read them. An entry that also names `at`, `digest` or `channel` stops the verb with exit 1. So does an entry that names `corpus` or `export` alone. A corpus that does not resolve binds no anchor, and neither does an entry outside a git work tree. |

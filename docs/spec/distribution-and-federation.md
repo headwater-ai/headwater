@@ -273,12 +273,12 @@ assembly: starter
 package: headwater/starter
 version: 0.1.0
 from:
-  package: headwater/standard@5.10.0
+  package: headwater/standard@5.10.1
   bundles: [design-spec, evidence-and-obligation, decision-record]
 ```
 
 ```text
-headwater/standard@5.10.0
+headwater/standard@5.10.1
 |-- base taxonomy
 |-- bundle: design-spec ---------------\
 |-- bundle: evidence-and-obligation ----+--> assembly: starter
@@ -324,7 +324,7 @@ The selection is `design-spec`, `evidence-and-obligation` and `decision-record`.
 - **It shares one artifact with `headwater infer`, which reads the second evidence source.** [Q12](decisions.md#q12--migration-path-for-an-existing-corpus) makes `infer` propose a taxonomy from a tree that already exists. The two are separate verbs over one overlay shape. `init` asks the interview questions and writes the overlay skeleton. `infer` then reads the tree and prints an overlay fragment, with a shelf and a kind for each directory that no shelf claims. The adopter puts the fragment under `add:`. After the resolve, a second `infer --write` run records the findings that the fragment causes as adoption tasks. On an empty repository the tree contributes nothing, so the interview asks everything and `infer` has nothing to propose. The blank-schema case is thus the degenerate one rather than a special one. One command with two inputs is not built ([HW-DR-0129](../decisions/0129-init-and-infer-are-two-verbs-over-one-overlay-shape-and-no-merged-command-is-built.md)).
 - **`infer` emits three artifacts, and one read of the tree produces all three.** The overlay fragment above, which the adopter puts under `add:` in the skeleton that `init` wrote. A report of what the tree holds that no proposed shelf or kind explains. And the [adoption payload](#first-contact-adoption-is-a-migration-from-no-taxonomy), which is the set of findings that the proposal expects to fail. `infer` cannot weaken the base to fit the corpus, and that is structural rather than a rule to police. A bundle selection is add-only, and an add-only overlay carries no operation that removes a base rule.
 - **Every question is about the corpus, and none is about the taxonomy.** "Do you write runbooks?" needs no model in the reader's head. "Do you want a `procedure` purpose?" needs the whole of [the taxonomy model](taxonomy-model.md) first. Each answer selects a bundle or supplies a value that the corpus alone holds, and no answer exposes a declaration name.
-- **A question that an existing ruling answers is deleted, and a question that no ruling can answer is asked.** [Authoring and lifecycle](authoring-and-lifecycle.md#identifiers) rules that an identifier always carries a namespace, so the interview never asks whether the adopter wants identifiers. It asks what the namespace is. No package can supply that value. A package that named one would give it to every corpus that adopts it, and a stand-in such as `repo` names nobody at all. The interview is the first moment at which the owner of the corpus is present to answer. It is the one answer that selects no bundle, and it lands in the overlay as `identifier_schemes.<scheme>.namespace` on every scheme the selection reaches.
+- **A question that an existing ruling answers is deleted, and a question that no ruling can answer is asked.** [Authoring and lifecycle](authoring-and-lifecycle.md#identifiers) rules that an identifier always carries a namespace, so the interview never asks whether the adopter wants identifiers. It asks what the namespace is. No package can supply that value. A package that named one would give it to every corpus that adopts it, and a stand-in such as `repo` names nobody at all. The interview is the first moment at which the owner of the corpus is present to answer. It is the one answer that selects no bundle. It lands in the overlay as one top-level `namespace` line. Every scheme that the selection reaches takes it, unless the scheme states its own ([the taxonomy model](taxonomy-model.md#the-immutable-core)).
 
 The interview asks only what changes the selection, and the one value that no package can hold. Everything else waits for a corpus that `taxonomy audit` can measure, because a day-one guess about facet orthogonality is worse than a day-thirty measurement of it.
 

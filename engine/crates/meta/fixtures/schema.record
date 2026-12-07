@@ -1,4 +1,4 @@
-headwater/taxonomy 0.16.0
+headwater/taxonomy 0.18.0
 
 declarations
   taxonomy (required) scalar:string
@@ -72,7 +72,6 @@ declarations
       kinds seq of scalar:string
       default_kind scalar:string
       overridable seq of scalar:string
-      group_by scalar:string
       layout scalar:string
       title scalar:string
   kinds map of members
@@ -200,6 +199,7 @@ operations
   bundle scalar:string
   extends scalar:string
   requires seq of scalar:string
+  namespace scalar:string
   add map addressable:false of free (the shape at the addressed node decides this)
   override map addressable:false of free (the shape at the addressed node decides this)
   add_to map addressable:false of free (the shape at the addressed node decides this)
