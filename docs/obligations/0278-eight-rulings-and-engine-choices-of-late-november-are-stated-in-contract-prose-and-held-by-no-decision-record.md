@@ -3,7 +3,7 @@ id: HW-OBL-0278
 status: current
 status_since: 2026-12-05
 summary: "Eight owner rulings and engine choices from 2026-11-26 to 2026-12-05 are stated in interface and spec prose, and no decision record holds the reason."
-last_verified: 2026-12-05
+last_verified: 2026-12-07
 title: "Eight rulings and engine choices of late November are stated in contract prose and held by no decision record"
 waiting_on: build
 provenance:
@@ -37,3 +37,14 @@ Each item owes a decision record through `headwater-authoring`, or a sentence in
 ## Discharge
 
 Each item discharges when a decision record or an amendment that states it is merged and names the issue it came from. This record discharges when all eight have discharged, or when the owner rules that an item needs no record and the ruling is quoted here.
+
+**2026-12-07.** Six items discharged in [#2304](https://github.com/headwater-ai/headwater/issues/2304). The owner ruled "Agent drafts, you accept" on 2026-12-07, so each record went to the owner for a veto before the merge.
+
+- Item 2 is discharged by [HW-DR-0132](../decisions/0132-every-verb-that-prints-a-document-value-writes-it-through-headwater-paint-visible.md) (#1970, #2069).
+- Item 3 is discharged by [HW-DR-0133](../decisions/0133-spares-is-a-member-of-the-control-and-indentation-is-content-unless-the-adopter-names-the-file.md) (#2100, #2103, #2278).
+- Item 4 is discharged by [HW-DR-0134](../decisions/0134-the-pinned-export-resolver-reads-no-export-above-export-major-and-export-major-is-the-major-of-the-export-the-binary-writes.md) (#1469). It constrains HW-DR-0100.
+- Item 5 is discharged by [HW-DR-0135](../decisions/0135-a-refusal-of-init-check-or-generate-names-the-front-matter-the-directive-or-the-declaration-that-caused-it.md) (#1984).
+- Item 6 is discharged by [HW-DR-0136](../decisions/0136-a-body-edit-under-a-reading-stamp-is-a-warning-and-it-removes-no-stamp.md) (#2020). Its reason is reconstructed, and the record names the point where the owner may veto it.
+- Item 8 is discharged by [HW-PD-0027](../process/decisions/0027-ci-installs-the-exact-rust-version-that-tools-ci-rust-version-pins-because-rustup-update-fails-with-exdev-on-the-self-hosted-runner.md) and [HW-PD-0028](../process/decisions/0028-the-n8n-fixture-figures-are-held-against-a-real-run-and-written-by-headwater-bless-never-typed.md) (#2165). The `governs` half of HW-OBL-0231 covers two subjects, so each has its own record.
+
+Items 1 and 7 stay open, so this record stays `current`.

@@ -544,6 +544,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0132](../decisions/0132-every-verb-that-prints-a-document-value-writes-it-through-headwater-paint-visible.md) — Every verb that prints a value from a document as prose writes it through `headwater_paint::visible`. A control character is an instruction to a terminal or a CI log. `check` did so from #1970, and `explain`, `route`, `show` and `generate` did so from #2069. (asserted, and no human has accepted it)
 
+## 133 — spares is a member of the control, and indentation is content unless the adopter names the file
+
+[HW-DR-0133](../decisions/0133-spares-is-a-member-of-the-control-and-indentation-is-content-unless-the-adopter-names-the-file.md) — A blocking control, and not its check, declares `spares`, the findings that its gate leaves out. The classes are `white_space`, `existing` and `leading_white_space`. Indentation is content unless the adopter names the file, because indentation is syntax in some languages. (asserted, and no human has accepted it)
+
 ## 135 — A refusal of init, check or generate names the front matter, the directive or the declaration that caused it
 
 [HW-DR-0135](../decisions/0135-a-refusal-of-init-check-or-generate-names-the-front-matter-the-directive-or-the-declaration-that-caused-it.md) — A message that stops an adopter names the thing that the adopter must change. That is the front matter of an untyped file, the directive form, the missing `init` step, or the `output` that owns a path. The author can act only on what a message names, and #1984 found two messages that named a step that failed. (asserted, and no human has accepted it)
