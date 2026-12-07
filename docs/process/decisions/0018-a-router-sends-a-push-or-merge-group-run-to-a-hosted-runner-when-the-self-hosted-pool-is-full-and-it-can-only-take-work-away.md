@@ -14,8 +14,9 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:098c09e854da7d3403360deb522a7bd46e3b4f184b3d51500a89cd74c6108be0
+      verified_revision: sha256:148eccf1a83ac324be1d0ec8407c9ec42c1e2e2d0e3193209e10b8633e5dc4cc
     - to: tools/ci/route.sh
+      verified_revision: sha256:b596d2e3dbf3cb75a53ede4d5624352bd95ad586826b06f6951967e91125e4dd
 ---
 
 # A router sends a push or merge group run to a hosted runner when the self-hosted pool is full, and it can only take work away
