@@ -445,6 +445,30 @@ fn an_assembly_overlay_overrides_and_removes_what_a_selected_bundle_adds() {
     assert!(!text.contains("  beta:"), "{text}");
 }
 
+/// An overlay the meta-schema refuses is named for what is wrong with it, and
+/// not as an empty overlay, even when it holds no operation. The meta-schema
+/// check runs before the count of operations for this reason.
+#[test]
+fn an_assembly_overlay_the_meta_schema_refuses_is_not_called_empty() {
+    let scratch = Scratch::new("invalid-hub");
+    publisher(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml",
+        "bogus: 1\n",
+    );
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+
+    let refused = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
+        .expect_err("an overlay with an unknown key is refused");
+    let text = headwater_resolve::render_errors(&refused);
+    assert!(text.contains("bogus"), "{text}");
+    assert!(text.contains("assemblies/starter/overlay.yml"), "{text}");
+    assert!(!text.contains("changes nothing"), "{text}");
+}
+
 /// An empty hub layer changes nothing, so it is refused and the refusal says
 /// to declare no `overlay` key.
 #[test]

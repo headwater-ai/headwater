@@ -12,7 +12,7 @@ use crate::package::{self, ASSEMBLIES, BUNDLES};
 use crate::source::{Role, Source};
 use crate::Resolution;
 use headwater_meta::MetaSchema;
-use headwater_yaml::{Mapping, Span, Value};
+use headwater_yaml::{Mapping, Span};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
@@ -162,11 +162,18 @@ pub fn resolve(
     let Some(path) = &recipe.overlay else {
         return Ok(without_hub);
     };
-    let name = display(root, path);
-    let hub = Source::read(path, &name, Role::Overlay)?.hub();
+    let hub = hub_layer(root, path)?;
     validate_hub(sources.len(), &hub)?;
     sources.push(hub);
     crate::resolve(&sources)
+}
+
+/// Read a recipe's overlay as the hub layer: named by its path below `root`,
+/// and marked with [`Source::hub`] so that the resolver orders it after every
+/// selected bundle. [`resolve`] and the flattened package's provenance both
+/// read the overlay through this one function, so the two never differ.
+pub fn hub_layer(root: &Path, path: &Path) -> Result<Source, Vec<ResolveError>> {
+    Ok(Source::read(path, &display(root, path), Role::Overlay)?.hub())
 }
 
 /// Read the base taxonomy and the recipe's explicitly named bundles.

@@ -123,10 +123,7 @@ fn assembly_sources(
 ) -> Result<Vec<Source>, Vec<ResolveError>> {
     let mut sources = assembly::sources(root, directory, source_manifest, recipe)?;
     if let Some(path) = &recipe.overlay {
-        let name = crate::spelling::slash(path.strip_prefix(root).unwrap_or(path));
-        // Marked as `assembly::resolve` marks it (HW-DR-0145), so that no
-        // reader can tell this copy from the one that resolution read.
-        sources.push(Source::read(path, &name, crate::source::Role::Overlay)?.hub());
+        sources.push(assembly::hub_layer(root, path)?);
     }
     Ok(sources)
 }
