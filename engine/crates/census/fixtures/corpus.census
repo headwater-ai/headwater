@@ -276,6 +276,8 @@ docs/decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md
   typed: decision
 docs/decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md
   typed: decision
+docs/decisions/0142-an-error-stands-on-a-mechanical-remedy-or-on-a-value-the-declaration-requires-or-admits.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
