@@ -205,9 +205,11 @@ jobs:
       - name: The cargo cache, on a hosted runner only
         # A hosted runner starts empty, so with no cache the registry is
         # refetched and every dependency is rebuilt on every run. The
-        # self-hosted runner needs none of it, because `~/.cargo` and
-        # `engine/target` persist on its disk between runs. Hence the
-        # condition rather than a comment asking somebody to remember.
+        # self-hosted runner does not use this cache: its container is one
+        # job long and carries no `engine/target` from one job to the next,
+        # and its sccache serves the dependencies instead (HW-PD-0019).
+        # Hence the condition rather than a comment asking somebody to
+        # remember.
         #
         # The key is the lock file, so a dependency change starts a new cache
         # rather than patching an old one. `restore-keys` then falls back to
@@ -217,6 +219,14 @@ jobs:
         # The job name is in the key because this job builds test and debug
         # artifacts and the job below builds a release binary. One key over
         # both would have each run evict the other's `target`.
+        #
+        # `test-o2` is the `opt-level` of `[profile.test]` in
+        # `engine/Cargo.toml` (#2298). A profile change keeps the lock hash,
+        # so without it an exact hit restores a target built at the old
+        # level, every crate compiles again, and `actions/cache` saves
+        # nothing on an exact hit, until the next lock change. It is a
+        # literal and not a hash of `Cargo.toml`, because every release
+        # edits the version there. Change it when the level changes.
         #
         # A restored `engine/target` reaches nothing that reads it but cargo,
         # which decides for itself what is stale. `.githooks/fixtures.sh`
@@ -230,8 +240,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             engine/target
-          key: cargo-${{ runner.os }}-engine-${{ hashFiles('engine/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-engine-
+          key: cargo-${{ runner.os }}-engine-test-o2-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-engine-test-o2-
       - name: The toolchain this build needs
         # Rust 1.91 or later, which `[workspace.package]` in `engine/Cargo.toml`
         # declares and `tools/engine/engine-readme-fixtures.sh` holds against the lock.

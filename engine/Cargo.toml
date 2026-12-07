@@ -257,6 +257,29 @@ broken_intra_doc_links = "deny"
 [profile.dev]
 debug = "line-tables-only"
 
+# `cargo test` uses this profile, and it inherits everything above but the
+# optimization level. It reaches the dependencies, the test binaries and the
+# `headwater` binary that a test spawns. A plain `cargo build`, `check` and
+# `clippy` stay on `dev` at opt-level 0, and `dev-release` is not affected.
+# One cost follows: `cargo build` and `cargo test` no longer share dependency
+# artifacts, so a target directory holds both sets.
+#
+# Measured on 2026-12-07 against `main` at 8f2c8a50d (#2298), opt-level 0, 1
+# and 2, each the mean of the runs the issue records:
+#   `Engine tests` on the self-hosted runner, warm: 1,226 s, 534 s, 462 s.
+#   `Engine tests (Windows)`, cold: 3,496 s, 2,007 s, 2,443 s.
+#   The local loop (one-line edit in `headwater-check`, then its tests):
+#   41.7 s, 33.7 s, 42.5 s. CI target size, Linux: 7.2, 8.4, 8.2 GB.
+# A setting qualified when both CI totals fell by 10% or more, the local loop
+# grew by no more than 25%, and the target grew by no more than 1.5x. Both
+# qualified, and 2 has the lower Linux total, which is the required check.
+# Measure again, opt-level 0 against this one on the self-hosted runner, when
+# the suite or the runner changes enough to move either total by more than 10%.
+# The cache keys in `.github/workflows/ci.yml` and `engine-windows.yml` name
+# this level, so a change here changes them too.
+[profile.test]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = true
