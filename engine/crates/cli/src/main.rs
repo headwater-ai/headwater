@@ -1337,34 +1337,33 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The generator's reader of `projections`, over the resolved taxonomy and
-    // before any lock work, so the write path and `--check` both refuse a lock
-    // that `headwater generate` would refuse to read (#1758). The resolver's
-    // own rules read three of the generator's refusals and no more, so a
-    // declaration in any source could pass here and fail at the next verb.
-    let refused = projection_refusals(&repository.resolution);
-    if !refused.is_empty() {
-        eprintln!(
-            "headwater: {}",
-            err(
-                "the taxonomy declares a projection that `headwater generate` refuses, so no \
-                 lock is written"
-            )
-        );
-        for refusal in &refused {
-            eprintln!("  {}", err(refusal));
+    // Three readers of a later verb, over the resolved taxonomy and before any
+    // lock work, so the write path and `--check` both refuse a lock that verb
+    // would refuse to read. The generator's reader of `projections` (#1758):
+    // the resolver's own rules read three of its refusals and no more. The
+    // register as `headwater check` reads it from the lock, so a control every
+    // check would refuse never reaches a lock (#2103). The walk the lock reader
+    // runs over shelf paths and projection outputs, which refuses one that
+    // leads out through a symbolic link (HW-DR-0141).
+    let taxonomy = &repository.resolution.taxonomy;
+    for (heading, refused) in [
+        (
+            refusals::PROJECTION_REFUSED,
+            projection_refusals(&repository.resolution),
+        ),
+        (refusals::REGISTER_REFUSED, register_refusals(taxonomy)),
+        (
+            refusals::LINKED_REFUSED,
+            refusals::linked_refusals(root, taxonomy),
+        ),
+    ] {
+        if !refused.is_empty() {
+            eprintln!("headwater: {}", err(heading));
+            for refusal in &refused {
+                eprintln!("  {}", err(refusal));
+            }
+            return ExitCode::FAILURE;
         }
-        return ExitCode::FAILURE;
-    }
-    // The register as `headwater check` reads it from the lock, so a control
-    // every check would refuse never reaches a lock (#2103). See the function.
-    let refused = register_refusals(&repository.resolution.taxonomy);
-    if !refused.is_empty() {
-        eprintln!("headwater: {}", err(refusals::REGISTER_REFUSED));
-        for refusal in &refused {
-            eprintln!("  {}", err(refusal));
-        }
-        return ExitCode::FAILURE;
     }
     // The payload is the one authored part of the lock, so a resolve reads it
     // off the committed file and writes it back. A resolve that dropped it

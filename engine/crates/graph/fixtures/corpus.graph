@@ -1086,6 +1086,8 @@ anchors
     cited by HW-SPEC-taxonomy-resolution
   code_path `engine/crates/resolve/src/confluence.rs` via source-tree
     cited by HW-DR-0095
+  code_path `engine/crates/resolve/src/containment.rs` via source-tree
+    cited by HW-DR-0141
   code_path `engine/crates/resolve/src/lib.rs` via source-tree
     cited by HW-IFACE-headwater-taxonomy
   code_path `engine/crates/resolve/src/order.rs` via source-tree

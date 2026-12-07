@@ -33,6 +33,7 @@
 //!   files under it are lost, and an entry is the only place that can say so.
 
 use headwater_meta::pattern::Pattern;
+use headwater_resolve::containment::{physical, settled};
 use std::path::{Path, PathBuf};
 
 /// The corpus roots, and what the corpus declares outside itself.
@@ -264,7 +265,10 @@ pub fn typed(root: &Path, target: &str) -> Option<String> {
 /// a corpus root stays inside when it lands under where that root leads,
 /// and a new document under a linked corpus root is a path of the corpus, as
 /// it will be once the walk reads it. A symlink below the corpus root is not
-/// followed, and one that leads out still makes the path outside.
+/// followed, and one that leads out still makes the path outside. The
+/// consumer declaration refuses a corpus root that leads out of the
+/// repository (HW-DR-0141), so a linked corpus root that reaches the walk
+/// leads to a directory inside it.
 ///
 /// It reads the filesystem: every symlink along the path is followed, one
 /// that dangles as well, and where the path leads is compared with the
@@ -336,7 +340,7 @@ pub fn symlink_under(root: &Path, relative: &str) -> Option<String> {
 /// makes the path outside, and a link to a place under the root not written
 /// yet does not ([#1367](https://github.com/headwater-ai/headwater/issues/1367)).
 /// A path that [`physical`] cannot resolve, a loop of links or a chain longer
-/// than [`LINK_HOPS`], is outside, because it is not a path a reader can read.
+/// than [`LINK_HOPS`](headwater_resolve::containment::LINK_HOPS), is outside, because it is not a path a reader can read.
 fn escapes(root: &Path, corpus_roots: &[impl AsRef<str>], relative: &str) -> bool {
     let Ok(canonical_root) = root.canonicalize() else {
         return false;
@@ -357,27 +361,6 @@ fn escapes(root: &Path, corpus_roots: &[impl AsRef<str>], relative: &str) -> boo
             .as_ref()
             .is_some_and(|corpus| resolved.starts_with(corpus));
     !inside
-}
-
-/// `path` with the longest leading part that exists made canonical and the
-/// rest joined back on by name, or `path` itself where no part of it exists.
-///
-/// [`physical`] follows every symlink but keeps each name as the path spelled
-/// it, and on Windows a name can differ from the canonical one with no link
-/// between them. `C:\Users\RUNNER~1` and `\\?\C:\Users\runneradmin` are one
-/// directory: the first is the short name that `std::env::temp_dir()` returns
-/// on a runner, and the second is what `canonicalize` returns for it. The
-/// verbatim `\\?\` prefix makes every non-canonical root differ as well, so
-/// before this a path under a root such as `.` was outside the repository on
-/// Windows (#1601). The part [`physical`] resolved has no link left in it, so
-/// on a host where a name has one spelling this changes nothing.
-fn settled(path: &Path) -> PathBuf {
-    path.ancestors()
-        .find_map(|at| {
-            let canonical = at.canonicalize().ok()?;
-            Some(canonical.join(path.strip_prefix(at).ok()?))
-        })
-        .unwrap_or_else(|| path.to_path_buf())
 }
 
 /// `path` made canonical, without the verbatim `\\?\` prefix that
@@ -407,64 +390,6 @@ fn unverbatim(path: &Path) -> Option<PathBuf> {
     let drive =
         bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
     drive.then(|| PathBuf::from(rest))
-}
-
-/// The most symlinks [`physical`] follows in one path, as `SYMLOOP_MAX` is
-/// on Linux.
-const LINK_HOPS: usize = 40;
-
-/// Where the absolute `path` leads on disk, with every symlink followed,
-/// whether or not anything is at its target. The part that exists is read as
-/// the filesystem reads it, and the rest is joined on by name. A symlink whose
-/// target is missing is followed to that target, and a relative target is
-/// read against the directory that holds the link. `None` for a link that
-/// cannot be read and for more than [`LINK_HOPS`] links, which a loop is.
-/// A `..` climbs the directory the path has reached, which is on disk, until
-/// a part is missing, and then it takes that part back off by name.
-fn physical(path: &Path) -> Option<PathBuf> {
-    use std::path::Component;
-
-    let mut pending: Vec<std::ffi::OsString> = Vec::new();
-    let mut at = PathBuf::new();
-    let mut hops = 0;
-    let mut queue: std::collections::VecDeque<PathBuf> = path
-        .components()
-        .map(|part| PathBuf::from(part.as_os_str()))
-        .collect();
-    while let Some(part) = queue.pop_front() {
-        match part.components().next() {
-            Some(Component::Prefix(_) | Component::RootDir) => at.push(part),
-            Some(Component::CurDir) | None => {}
-            Some(Component::ParentDir) => match pending.pop() {
-                Some(_) => {}
-                None => {
-                    at.pop();
-                }
-            },
-            Some(Component::Normal(name)) => {
-                if !pending.is_empty() {
-                    pending.push(name.to_os_string());
-                    continue;
-                }
-                let next = at.join(name);
-                match std::fs::symlink_metadata(&next) {
-                    Ok(meta) if meta.file_type().is_symlink() => {
-                        hops += 1;
-                        if hops > LINK_HOPS {
-                            return None;
-                        }
-                        let target = std::fs::read_link(&next).ok()?;
-                        for part in target.components().rev() {
-                            queue.push_front(PathBuf::from(part.as_os_str()));
-                        }
-                    }
-                    Ok(_) => at = next,
-                    Err(_) => pending.push(name.to_os_string()),
-                }
-            }
-        }
-    }
-    Some(pending.into_iter().fold(at, |at, name| at.join(name)))
 }
 
 /// Where a path falls in a corpus, decided by name alone — the closed set

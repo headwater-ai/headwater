@@ -253,6 +253,21 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     // two that overlap would walk one file twice (#2105). [`crate::roots`]
     // holds every refusal.
     let corpus_roots = crate::roots::read(corpus).map_err(|why| refusal(name, &why))?;
+    // The census walks a corpus root wherever it leads, so a root that is
+    // clean as written and passes through a symbolic link out of the
+    // repository would walk, and `new` would write, outside it (HW-DR-0141).
+    let key = match corpus.get("root") {
+        Some(_) => crate::roots::ROOT,
+        None => crate::roots::ROOTS,
+    };
+    for corpus_root in &corpus_roots {
+        if let Some(found) = crate::containment::leads_out(root, corpus_root) {
+            return Err(refusal(
+                name,
+                &format!("`{key}` names `{corpus_root}`, {}", found.reason()),
+            ));
+        }
+    }
 
     let mut exclusions = Vec::new();
     if let Some(items) = corpus.get("exclude").and_then(|node| node.value.as_seq()) {

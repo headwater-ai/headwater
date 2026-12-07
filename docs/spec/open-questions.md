@@ -200,6 +200,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0074](../decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md) — A `code_path` anchor is a pattern in the shelf language or a list of them, and a bare path matches one entry. An edge binds when every pattern matches at least one entry, and a query matches a path against the patterns.
 
+## 141 — A configured path is judged by where its symbolic links lead, and one that leads out of the repository is refused
+
+[HW-DR-0141](../decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md) — The readers follow every symbolic link on the literal part of a corpus root, a shelf path or a projection output. They refuse a path that leads out of the repository through a link. A dangling link is judged by its text, and a loop is refused. The owner ruled it on 2026-12-07. (asserted, and no human has accepted it)
+
 ## 84 — A language rule reaches front-door prose outside the corpus root, and no other rule does
 
 [HW-DR-0084](../decisions/0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md) — A language regime lists the paths outside the corpus root that it binds, and only the three language rules read them. Such a path is not a document, so no facet, voice, link or relation rule reaches a README. (asserted, and no human has accepted it)
