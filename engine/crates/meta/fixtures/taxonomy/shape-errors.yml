@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # A declaration that is not there, a member that is not declared, a required
-# member left out, a form written for another form, and a declared key that no
-# address can reach.
+# member left out, a form written for another form, a declared key that no
+# address can reach, and a member the meta-schema removed (`shelf.group_by`,
+# removed in 0.17.0 for #2263), which is refused by name like any other.
 version: 1.0.0
 
 sequences:
@@ -29,6 +30,13 @@ anchors:
 kinds:
   decision:
     sections: {require: Context}
+
+shelves:
+  guides:
+    path: docs/guides/**
+    homogeneous: true
+    kind: decision
+    group_by: domain
 
 core:
   requires:

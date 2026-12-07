@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Agent rules: one path-scoped rule file for each document that governs
-//! code, in the GitHub Copilot form or the Claude Code form.
+//! code, in the GitHub Copilot form or the Claude Code form, or one
+//! `AGENTS.md` in each governed directory, in the Codex form.
 //!
 //! [HW-DR-0115](../../../../docs/decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md)
 //! states the Copilot form, the body and the budget, and
 //! [HW-DR-0124](../../../../docs/decisions/0124-a-claude-code-rule-file-is-the-agent-rules-pointer-under-claude-rules-with-a-translated-paths-list.md)
-//! states the Claude Code form. This module implements both and restates
-//! neither. A change to a form, the body or the budget figures is a change to
+//! states the Claude Code form.
+//! [HW-DR-0140](../../../../docs/decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md)
+//! states the Codex form. This module implements the three and restates none
+//! of them. A change to a form, the body or the budget figures is a change to
 //! the record before it is a change here.
 //!
 //! # Which form
@@ -16,6 +19,9 @@
 //! pattern with no `/` gains a leading `/`, and `[` is escaped `\[`. A
 //! source with a pattern that holds `{` or `\` is withheld, and its path
 //! joins [`Plan::pruned`], because Claude Code documents no escape for either.
+//! An output of exactly `{dir}/AGENTS.md` writes one file for each directory
+//! that a source governs, and holds one pointer entry for each source there,
+//! as [`directories`] says. Every other output that holds `{dir}` is refused.
 //! Every other output writes `applyTo`, as the rest of this header says.
 //!
 //! # Which documents are sources
@@ -89,14 +95,17 @@
 use crate::{
     label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Plan, Projections, Unwritten,
 };
-use headwater_census::harness::RULE_DIRECTORIES;
+use headwater_census::harness::{DIRECTORY_FILE, RULE_DIRECTORIES};
 use headwater_graph::declarations::Direction;
 use headwater_graph::Target;
 use headwater_query::Surface;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The placeholder for the source's file stem in `output`.
 pub(crate) const NAME: &str = "{name}";
+
+/// The placeholder for a governed directory in `output` (HW-DR-0140).
+pub(crate) const DIR: &str = "{dir}";
 
 /// The relation a source governs code by.
 const GOVERNS: &str = "governs";
@@ -105,6 +114,15 @@ const GOVERNS: &str = "governs";
 /// repository root. An output under it is written in the Claude Code form
 /// (HW-DR-0124).
 pub(crate) const CLAUDE_RULES: &str = ".claude/rules/";
+
+/// Whether `output` writes one `AGENTS.md` in each governed directory
+/// (HW-DR-0140). Only the exact template `{dir}/AGENTS.md` does.
+pub(crate) fn per_directory(output: &str) -> bool {
+    output
+        .strip_prefix(DIR)
+        .and_then(|rest| rest.strip_prefix('/'))
+        == Some(DIRECTORY_FILE)
+}
 
 /// Where the rule file of one source lands, for a root whose path below the
 /// top level of its work tree is a given prefix (HW-DR-0128).
@@ -230,6 +248,13 @@ pub struct Measured {
     /// pattern that holds `{` or `\` (HW-DR-0124). Not measured, because
     /// neither is a rule.
     pub untranslatable: Vec<Unwritten>,
+    /// The patterns a per-directory output does not write, because their
+    /// directory is the root, where a file loads in every session
+    /// (HW-DR-0140). Not pruned, because no run writes that path.
+    pub withheld: Vec<Unwritten>,
+    /// Whether each candidate is one entry of a per-directory file, so that
+    /// several candidates share one path (HW-DR-0140).
+    pub per_directory: bool,
     /// The bytes of every candidate that is not past `per_file`, together.
     pub total: u64,
     pub budget: Option<Budget>,
@@ -247,13 +272,25 @@ pub struct Measured {
 /// `prefix` is the root's path below the top level of its work tree, which
 /// [`Projections::prefix`] carries, and [`placed`] says what it moves.
 ///
-/// `Err` where the output names no `{name}`, which is no measurement at all.
+/// `Err` where the output names no `{name}` and is not `{dir}/AGENTS.md`, or
+/// holds `{dir}` in any other template, which is no measurement at all.
 pub fn measure(
     surface: &Surface<'_>,
     declaration: &Declaration,
     prefix: &str,
 ) -> Result<Measured, Unwritten> {
-    if !declaration.output.contains(NAME) {
+    if declaration.output.contains(DIR) && !per_directory(&declaration.output) {
+        return Err(Unwritten {
+            at: declaration.output.clone(),
+            kind: Kind::AgentRules,
+            reason: format!(
+                "the output holds `{DIR}`, and HW-DR-0140 admits it only as the whole \
+                 template `{DIR}/{DIRECTORY_FILE}`, the file Codex reads in each directory. \
+                 Write `{DIR}/{DIRECTORY_FILE}`, or name the file by `{NAME}`"
+            ),
+        });
+    }
+    if !declaration.output.contains(NAME) && !per_directory(&declaration.output) {
         return Err(Unwritten {
             at: declaration.output.clone(),
             kind: Kind::AgentRules,
@@ -278,6 +315,9 @@ pub fn measure(
         })
         .collect();
     sources.sort_by(|a, b| a.0.path.cmp(b.0.path));
+    if per_directory(&declaration.output) {
+        return Ok(directories(surface, declaration, sources));
+    }
 
     let mut by_path: BTreeMap<String, Vec<_>> = BTreeMap::new();
     for (document, patterns) in sources {
@@ -381,9 +421,209 @@ pub fn measure(
         candidates,
         collisions,
         untranslatable,
+        withheld: Vec::new(),
+        per_directory: false,
         total,
         budget: declaration.budget,
     })
+}
+
+/// The directory a `governs` pattern maps to, relative to the root: its
+/// segments before the first that holds `*` or `?`, the two characters the
+/// pattern language reads as a wildcard. A pattern with neither names one
+/// path, and maps to its parent. Empty for the root itself (HW-DR-0140).
+fn directory_of(pattern: &str) -> String {
+    let segments: Vec<&str> = pattern.split('/').collect();
+    let end = segments
+        .iter()
+        .position(|segment| segment.contains(['*', '?']))
+        .unwrap_or(segments.len().saturating_sub(1));
+    segments[..end]
+        .iter()
+        .filter(|segment| !segment.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The opening of every per-directory file, before its first entry: the
+/// marker in front matter, as [`render`] writes it, and one sentence that
+/// says what the entries are.
+fn directory_head() -> String {
+    format!(
+        "---\n{}\n---\n\nEach document below governs files in this directory or below it. \
+         Read the document before you edit a file that it governs.\n\n",
+        headwater_mark::marker_member(Kind::AgentRules.name())
+    )
+}
+
+/// One entry of the per-directory file in `directory`: the pointer to one
+/// source, with the patterns of that source that map to the directory, so
+/// that a reader can tell which files of the directory it governs.
+fn directory_entry(
+    directory: &str,
+    pointer: &headwater_query::Pointer,
+    patterns: &[String],
+) -> String {
+    let link = shelf_index::relative(directory, &pointer.path);
+    let named: Vec<String> = patterns
+        .iter()
+        .map(|pattern| format!("`{pattern}`"))
+        .collect();
+    let mut out = format!(
+        "- [{}]({link}) (`{}`) governs {}.",
+        label(pointer),
+        pointer.path,
+        named.join(", ")
+    );
+    if let Some(summary) = pointer.summary.as_deref() {
+        out.push_str(&format!(" {summary}"));
+    }
+    if pointer.unwarranted {
+        out.push_str(" No person has accepted that document.");
+    }
+    out.push('\n');
+    out
+}
+
+/// The bytes of the per-directory file that holds `entries`, in order.
+pub(crate) fn directory_file<'e>(entries: impl Iterator<Item = &'e str>) -> String {
+    let mut out = directory_head();
+    for entry in entries {
+        out.push_str(entry);
+    }
+    out
+}
+
+/// Measure a per-directory output (HW-DR-0140): one candidate for each pair
+/// of a source and a directory that one of its patterns maps to, in derived
+/// reading precedence of the sources, and in path order of the directories of
+/// one source. The bytes of a candidate are its entry alone, and
+/// [`directory_file`] adds the head once for each file.
+///
+/// `per_file` bounds one directory file, its head included: the entries of
+/// one file are admitted in the reading order, and the first that does not
+/// fit drops it and every entry after it, as [`measure`] drops a satellite
+/// before its nucleus. `aggregate` bounds every file together, and the prune
+/// drops entries from the satellite end of the global order. A file with no
+/// entry left is not written. A pattern whose directory is the root is
+/// withheld.
+fn directories<'a>(
+    surface: &Surface<'a>,
+    declaration: &Declaration,
+    sources: Vec<(headwater_query::Document<'a>, Vec<String>)>,
+) -> Measured {
+    let mut withheld = Vec::new();
+    let mut mapped: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    let mut pointers = Vec::new();
+    for (document, patterns) in sources {
+        let mut by_directory: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut top = Vec::new();
+        for pattern in patterns {
+            let directory = directory_of(&pattern);
+            match directory.is_empty() {
+                true => top.push(format!("`{pattern}`")),
+                false => by_directory.entry(directory).or_default().push(pattern),
+            }
+        }
+        if !top.is_empty() {
+            withheld.push(Unwritten {
+                at: DIRECTORY_FILE.to_string(),
+                kind: Kind::AgentRules,
+                reason: format!(
+                    "`{}` governs {}, whose directory is the root. Codex reads an \
+                     `{DIRECTORY_FILE}` there in every session, so a pointer there is \
+                     standing context and not scoped context. HW-DR-0140 withholds it. \
+                     Govern a path below the root",
+                    document.path,
+                    top.join(", ")
+                ),
+            });
+        }
+        if by_directory.is_empty() {
+            continue;
+        }
+        let pointer = surface.pointer(&document);
+        mapped.insert(pointer.path.clone(), by_directory);
+        pointers.push(pointer);
+    }
+    surface.by_precedence(&mut pointers);
+
+    let mut candidates = Vec::new();
+    for pointer in &pointers {
+        let Some(by_directory) = mapped.remove(&pointer.path) else {
+            continue;
+        };
+        for (directory, patterns) in by_directory {
+            candidates.push(Candidate {
+                path: format!("{directory}/{DIRECTORY_FILE}"),
+                source: pointer.path.clone(),
+                bytes: directory_entry(&directory, pointer, &patterns),
+                fate: Fate::Written,
+            });
+        }
+    }
+
+    let head = directory_head().len() as u64;
+    let mut total = 0;
+    match declaration.budget {
+        Some(budget) => {
+            let mut filled: BTreeMap<String, (u64, bool)> = BTreeMap::new();
+            for candidate in &mut candidates {
+                let (size, full) = filled
+                    .entry(candidate.path.clone())
+                    .or_insert((head, false));
+                if *full || *size + candidate.size() > budget.per_file {
+                    *full = true;
+                    candidate.fate = Fate::OverFile;
+                    continue;
+                }
+                *size += candidate.size();
+            }
+            // `counted` holds the files whose head `total` has read, and
+            // `opened` the files whose head the kept entries already paid.
+            let mut counted: BTreeSet<String> = BTreeSet::new();
+            let mut opened: BTreeSet<String> = BTreeSet::new();
+            let mut kept = 0;
+            let mut full = false;
+            for candidate in &mut candidates {
+                if candidate.fate == Fate::OverFile {
+                    continue;
+                }
+                let opening = |set: &BTreeSet<String>| match set.contains(&candidate.path) {
+                    true => 0,
+                    false => head,
+                };
+                total += candidate.size() + opening(&counted);
+                let cost = candidate.size() + opening(&opened);
+                counted.insert(candidate.path.clone());
+                if full || kept + cost > budget.aggregate {
+                    full = true;
+                    candidate.fate = Fate::Pruned;
+                    continue;
+                }
+                kept += cost;
+                opened.insert(candidate.path.clone());
+            }
+        }
+        None => {
+            let files: BTreeSet<&str> = candidates
+                .iter()
+                .map(|candidate| candidate.path.as_str())
+                .collect();
+            total = candidates.iter().map(Candidate::size).sum::<u64>() + head * files.len() as u64;
+        }
+    }
+
+    Measured {
+        candidates,
+        collisions: Vec::new(),
+        untranslatable: Vec::new(),
+        withheld,
+        per_directory: true,
+        total,
+        budget: declaration.budget,
+    }
 }
 
 /// The budget reading of every `agent_rules` declaration that states a budget,
@@ -404,16 +644,19 @@ pub fn readings(
         .filter_map(|(index, declaration)| {
             let budget = declaration.budget?;
             let measured = measure(surface, declaration, &projections.prefix).ok()?;
-            let mut over: Vec<headwater_check::agent_budget::Over> = measured
-                .candidates
-                .iter()
-                .filter(|candidate| candidate.fate == Fate::OverFile)
-                .map(|candidate| headwater_check::agent_budget::Over {
-                    path: candidate.path.clone(),
-                    source: candidate.source.clone(),
-                    bytes: candidate.size(),
-                })
-                .collect();
+            let mut over: Vec<headwater_check::agent_budget::Over> = match measured.per_directory {
+                true => over_directories(&measured),
+                false => measured
+                    .candidates
+                    .iter()
+                    .filter(|candidate| candidate.fate == Fate::OverFile)
+                    .map(|candidate| headwater_check::agent_budget::Over {
+                        path: candidate.path.clone(),
+                        source: candidate.source.clone(),
+                        bytes: candidate.size(),
+                    })
+                    .collect(),
+            };
             over.sort_by(|a, b| a.path.cmp(&b.path));
             Some(headwater_check::agent_budget::Reading {
                 index,
@@ -430,6 +673,33 @@ pub fn readings(
             })
         })
         .collect()
+}
+
+/// One reading for each per-directory file that `per_file` cuts short
+/// (HW-DR-0140): the bytes the file would hold with the first entry that did
+/// not fit, and the source of that entry. One for each file and not one for
+/// each entry, because the entries after the first that did not fit are
+/// dropped for its sake and not for their own size.
+fn over_directories(measured: &Measured) -> Vec<headwater_check::agent_budget::Over> {
+    let head = directory_head().len() as u64;
+    let mut admitted: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut over: Vec<headwater_check::agent_budget::Over> = Vec::new();
+    for candidate in &measured.candidates {
+        let size = admitted.entry(candidate.path.as_str()).or_insert(head);
+        if candidate.fate != Fate::OverFile {
+            *size += candidate.size();
+            continue;
+        }
+        if over.iter().any(|reading| reading.path == candidate.path) {
+            continue;
+        }
+        over.push(headwater_check::agent_budget::Over {
+            path: candidate.path.clone(),
+            source: candidate.source.clone(),
+            bytes: *size + candidate.size(),
+        });
+    }
+    over
 }
 
 /// The measurement of every `agent_rules` declaration of one plan, taken
@@ -456,10 +726,12 @@ impl Measurements {
         for (index, result) in &measured {
             let Ok(measured) = result else { continue };
             for candidate in &measured.candidates {
-                by_path
-                    .entry(candidate.path.clone())
-                    .or_default()
-                    .push(*index);
+                let indices = by_path.entry(candidate.path.clone()).or_default();
+                // A per-directory declaration names one path once for each
+                // entry, and it is still one declaration (HW-DR-0140).
+                if indices.last() != Some(index) {
+                    indices.push(*index);
+                }
             }
         }
         by_path.retain(|_, indices| indices.len() > 1);
@@ -492,9 +764,14 @@ pub(crate) fn emit(
     };
     let mut written: Vec<Output> = Vec::new();
     let mut withheld: Vec<Unwritten> = Vec::new();
+    // The entries of each per-directory file that it writes, in the reading
+    // order, and every path that dropped an entry (HW-DR-0140).
+    let mut entries: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    let mut dropped: BTreeSet<String> = BTreeSet::new();
+    let mut reported: BTreeSet<&str> = BTreeSet::new();
     for candidate in &measured.candidates {
         if let Some(indices) = measurements.shared.get(&candidate.path) {
-            if indices.first() == Some(&index) {
+            if indices.first() == Some(&index) && reported.insert(candidate.path.as_str()) {
                 plan.pruned.push(candidate.path.clone());
                 let named: Vec<String> = indices
                     .iter()
@@ -518,6 +795,13 @@ pub(crate) fn emit(
             aggregate: u64::MAX,
         });
         let reason = match candidate.fate {
+            Fate::Written if measured.per_directory => {
+                entries
+                    .entry(candidate.path.clone())
+                    .or_default()
+                    .push(&candidate.bytes);
+                continue;
+            }
             Fate::Written => {
                 written.push(Output {
                     bytes: candidate.bytes.clone(),
@@ -528,6 +812,13 @@ pub(crate) fn emit(
                 });
                 continue;
             }
+            Fate::OverFile if measured.per_directory => format!(
+                "the entry for `{}` would take this file past `budget.per_file`, which is {}, \
+                 so it is not written here, and neither is any entry after it. HW-DR-0140 \
+                 keeps the longest head of the reading order that fits. Trim the `summary` \
+                 of `{}`, or raise `budget.per_file`",
+                candidate.source, budget.per_file, candidate.source
+            ),
             Fate::OverFile => format!(
                 "the rule for `{}` is {} bytes, and `budget.per_file` is {}, so it is not \
                  written. Trim the `summary` of `{}`, or raise `budget.per_file`",
@@ -543,11 +834,33 @@ pub(crate) fn emit(
                 declaration.output, measured.total, budget.aggregate, candidate.source
             ),
         };
-        plan.pruned.push(candidate.path.clone());
+        match measured.per_directory {
+            true => {
+                dropped.insert(candidate.path.clone());
+            }
+            false => plan.pruned.push(candidate.path.clone()),
+        }
         withheld.push(Unwritten {
             at: candidate.path.clone(),
             kind: Kind::AgentRules,
             reason,
+        });
+    }
+    // A file that keeps an entry is written with the entries it keeps. A file
+    // that keeps none is pruned, so that a marked copy an earlier run wrote is
+    // stale under `--check` and removed by a write.
+    plan.pruned.extend(
+        dropped
+            .into_iter()
+            .filter(|path| !entries.contains_key(path)),
+    );
+    for (path, kept) in entries {
+        written.push(Output {
+            bytes: directory_file(kept.into_iter()),
+            path,
+            kind: Kind::AgentRules,
+            committed: true,
+            declared: Some(declaration.output.clone()),
         });
     }
     // Path order, as before the budget, so that the plan does not move with
@@ -557,6 +870,7 @@ pub(crate) fn emit(
     plan.outputs.extend(written);
     plan.unwritten.extend(withheld);
     plan.unwritten.extend(measured.collisions);
+    plan.unwritten.extend(measured.withheld);
     for refused in measured.untranslatable {
         plan.pruned.push(refused.at.clone());
         plan.unwritten.push(refused);
@@ -676,7 +990,41 @@ fn render(
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_to, paths, untranslated, Form};
+    use super::{apply_to, directory_of, paths, per_directory, untranslated, Form};
+
+    /// A pattern maps to its segments before the first wildcard, and a
+    /// literal path to its parent. `[` and `{` are literal in the pattern
+    /// language, so they do not end the directory (HW-DR-0140).
+    #[test]
+    fn a_pattern_maps_to_the_directory_before_its_first_wildcard() {
+        for (pattern, directory) in [
+            ("src/api/**", "src/api"),
+            ("src/**/*.rs", "src"),
+            ("src/a?/x.rs", "src"),
+            ("engine/crates/cli/src/lib.rs", "engine/crates/cli/src"),
+            ("src/[v1]/{x}/**", "src/[v1]/{x}"),
+            ("Cargo.toml", ""),
+            ("*.toml", ""),
+            ("**", ""),
+        ] {
+            assert_eq!(directory_of(pattern), directory, "{pattern}");
+        }
+    }
+
+    /// Only the whole template `{dir}/AGENTS.md` is the per-directory form.
+    #[test]
+    fn only_the_whole_template_is_the_per_directory_form() {
+        assert!(per_directory("{dir}/AGENTS.md"));
+        for output in [
+            "{dir}/CLAUDE.md",
+            "x/{dir}/AGENTS.md",
+            "{dir}/{name}/AGENTS.md",
+            "{dir}AGENTS.md",
+            ".github/instructions/{name}.instructions.md",
+        ] {
+            assert!(!per_directory(output), "{output}");
+        }
+    }
 
     /// Each item of the `paths` member loads back as a string, translated: a
     /// slash-less pattern anchored with `/`, a `[` escaped `\[`, and a `'`
