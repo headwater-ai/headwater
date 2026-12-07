@@ -11,6 +11,12 @@
 //! changes no digest and no stamp: the comparison is the same, and only the
 //! gate may read the class.
 //!
+//! A re-indent is its own class, `leading_white_space`, because indentation
+//! is syntax in some languages and not in others. No control spares it with
+//! `white_space`. A control spares it only at the file patterns it names in a
+//! `leading_white_space` spare, and [`crate::Run::blocked_by`] reads each
+//! touched file's path against those patterns (#2278).
+//!
 //! # A run-level projection, read after the rules
 //!
 //! The classification is computed once over the run's live findings, as
@@ -20,9 +26,10 @@
 //!
 //! # The guard against earlier drift
 //!
-//! A white-space-only change is spared only where the value the edge had
-//! before this change, rebuilt from the prior digests of the touched files and
-//! the current digests of the rest, equals the recorded stamp. A content edit
+//! A white-space-only change, or a re-indent, is spared only where the value
+//! the edge had before this change, rebuilt from the prior digests of the
+//! touched files and the current digests of the rest, equals the recorded
+//! stamp. A content edit
 //! that landed earlier and was never re-read leaves the stamp behind the prior
 //! value, and then the edge still blocks: this change did not move it, and an
 //! earlier one did, unread.
@@ -42,6 +49,11 @@ pub enum Class {
     /// Its raw bytes moved, and the bytes with white space taken out did not.
     /// See [`crate::change::normalized`].
     WhiteSpace,
+    /// Its bytes with white space taken out moved, and the same bytes with
+    /// each line's indentation taken out as well did not: a re-indent. See
+    /// [`crate::change::dedented`]. Only a control that names the file in a
+    /// `leading_white_space` pattern spares it (#2278).
+    LeadingWhiteSpace,
     /// Anything else: a change of content, or a prior version that did not
     /// open, or bytes this run could not read.
     Content,
@@ -54,6 +66,7 @@ impl Class {
             Class::Added => "added",
             Class::Removed => "removed",
             Class::WhiteSpace => "white_space",
+            Class::LeadingWhiteSpace => "leading_white_space",
             Class::Content => "content",
         }
     }
@@ -76,6 +89,12 @@ pub struct Classified {
     /// rebuilt from the prior digests equals the recorded stamp. Only then may
     /// a control that spares `white_space` leave the finding out of its gate.
     pub white_space: bool,
+    /// The value rebuilt from the prior digests equals the recorded stamp, so
+    /// this change, and no earlier unread one, moved the edge. A control that
+    /// spares `leading_white_space` reads this beside each file's class and
+    /// path, because whether it spares a file depends on its own patterns
+    /// (#2278).
+    pub rebuilds: bool,
 }
 
 impl Classified {
@@ -166,9 +185,10 @@ fn one(
         Some((path, name)) => rebuilt_region(path, name, &reached),
         None => rebuilt(base, &union, &reached),
     };
+    let rebuilds = prior.as_deref() == Some(verified);
     let white_space = !classes.is_empty()
         && classes.iter().all(|(_, class)| *class == Class::WhiteSpace)
-        && prior.as_deref() == Some(verified);
+        && rebuilds;
     Some(Classified {
         path: finding.path.clone(),
         line: finding.line,
@@ -176,6 +196,7 @@ fn one(
         touched: classes,
         matched: union.len(),
         white_space,
+        rebuilds,
     })
 }
 
@@ -197,9 +218,22 @@ fn class(base: &Path, path: &str, line: Touched<'_>) -> Class {
     };
     // A file whose only move is CRLF to LF has equal digests and reads as
     // `content`, which makes no edge suspect, because its revision did not move (#2277).
+    compared(prior, &current)
+}
+
+/// The class of a file whose prior digests are `prior` and current digests
+/// are `current`: `white_space` where only the raw digest moved,
+/// `leading_white_space` where the normalized one moved too and the dedented
+/// one did not, and `content` otherwise, a missing prior included.
+fn compared(prior: Option<&Digests>, current: &Digests) -> Class {
     match prior {
         Some(prior) if prior.raw != current.raw && prior.normalized == current.normalized => {
             Class::WhiteSpace
+        }
+        Some(prior)
+            if prior.normalized != current.normalized && prior.dedented == current.dedented =>
+        {
+            Class::LeadingWhiteSpace
         }
         _ => Class::Content,
     }
@@ -227,12 +261,7 @@ fn region_class(base: &Path, path: &str, line: Touched<'_>, name: &str) -> Class
         return Class::Content;
     };
     let current = Digests::of(region);
-    match prior.and_then(|prior| prior.region(name)) {
-        Some(prior) if prior.raw != current.raw && prior.normalized == current.normalized => {
-            Class::WhiteSpace
-        }
-        _ => Class::Content,
-    }
+    compared(prior.and_then(|prior| prior.region(name)), &current)
 }
 
 /// The value an edge onto region `name` of `path` had before this change:
@@ -250,8 +279,9 @@ fn rebuilt_region(path: &str, name: &str, reached: &[(&str, Touched<'_>)]) -> Op
 
 /// The value the edge had before this change: the manifest digest over its
 /// matched union, with each touched file's prior raw digest in place of the
-/// current one. Read only where every touched file is white space, so no file
-/// was added or removed and the prior matched set is the current one.
+/// current one. A gate reads it only where every touched file is white space
+/// or leading white space, so no file was added or removed and the prior
+/// matched set is the current one.
 fn rebuilt(base: &Path, union: &[String], reached: &[(&str, Touched<'_>)]) -> Option<String> {
     let given = |path: &str| {
         reached.iter().find_map(|(known, line)| match line {
@@ -304,10 +334,10 @@ mod tests {
         dir
     }
 
-    /// Each of the four classes, from what the line said, the prior digests
-    /// and the bytes at the path now (#2100).
+    /// Each of the five classes, from what the line said, the prior digests
+    /// and the bytes at the path now (#2100, #2278).
     #[test]
-    fn a_touched_file_takes_one_of_four_classes() {
+    fn a_touched_file_takes_one_of_five_classes() {
         let base = scratch("class");
         std::fs::write(base.join("a.sh"), "echo a  \r\n").expect("a file");
         let prior = Digests::of(b"echo a\n");
@@ -335,6 +365,47 @@ mod tests {
         );
         assert_eq!(
             class(&base, "gone.sh", Touched::Prior(None)),
+            Class::Content
+        );
+        // A re-indent is leading white space, a re-indent with trailing
+        // white space as well still is, and a re-indent that changes a token
+        // is content (#2278).
+        std::fs::write(base.join("A.java"), "class A {\n  b();\n}\n").expect("a file");
+        let indented = Digests::of(b"class A {\n    b();\n}\n");
+        assert_eq!(
+            class(&base, "A.java", Touched::Prior(Some(&indented))),
+            Class::LeadingWhiteSpace
+        );
+        let trailing = Digests::of(b"class A {  \r\n\tb();\r\n}\r\n");
+        assert_eq!(
+            class(&base, "A.java", Touched::Prior(Some(&trailing))),
+            Class::LeadingWhiteSpace
+        );
+        let token = Digests::of(b"class A {\n    c();\n}\n");
+        assert_eq!(
+            class(&base, "A.java", Touched::Prior(Some(&token))),
+            Class::Content
+        );
+        // An edge onto a region reads the same three classes over the
+        // region's bytes: a re-indent inside it is leading white space, and a
+        // changed token inside it is content (HW-DR-0126, #2278).
+        std::fs::write(
+            base.join("r.java"),
+            "x();\n// headwater:region r\nclass A {\n  b();\n}\n// headwater:endregion r\n",
+        )
+        .expect("a file");
+        let inside = Digests::of(
+            b"x();\n// headwater:region r\nclass A {\n    b();\n}\n// headwater:endregion r\n",
+        );
+        assert_eq!(
+            region_class(&base, "r.java", Touched::Prior(Some(&inside)), "r"),
+            Class::LeadingWhiteSpace
+        );
+        let edited = Digests::of(
+            b"x();\n// headwater:region r\nclass A {\n    c();\n}\n// headwater:endregion r\n",
+        );
+        assert_eq!(
+            region_class(&base, "r.java", Touched::Prior(Some(&edited)), "r"),
             Class::Content
         );
         let _ = std::fs::remove_dir_all(&base);

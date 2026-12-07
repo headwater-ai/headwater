@@ -123,7 +123,7 @@ use crate::finding::{Finding, Severity};
 use crate::scope::Scope;
 use crate::suppression::Inventory;
 use headwater_census::shelves::DeclarationError;
-use headwater_yaml::{Mapping, Span, Value};
+use headwater_yaml::{Mapping, Span, Spanned, Value};
 
 /// The prefix of a mechanism that names a rule of this engine.
 const CHECK: &str = "check:";
@@ -252,17 +252,25 @@ pub struct Control {
 }
 
 /// A class of finding that a blocking control can leave out of its gate: a
-/// closed set of two, `white_space` (#2100) and `existing` (#2103).
+/// closed set of three, `white_space` (#2100), `existing` (#2103) and
+/// `leading_white_space` (#2278).
 ///
 /// A value outside the set is refused rather than ignored, for the reason a
 /// posture outside its set is: a typo would otherwise leave the gate as it was
 /// and say nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spare {
     /// Every file the change touched differs from its prior version only in
     /// line endings, trailing white space and blank lines. See
-    /// [`crate::change::normalized`].
+    /// [`crate::change::normalized`]. Indentation is content to this class.
     WhiteSpace,
+    /// Every file the change touched differs from its prior version only in
+    /// white space and in the indentation of its lines, and stands at a path
+    /// one of these patterns matches. See [`crate::change::dedented`]. It is
+    /// declared with its patterns and never bare, because indentation is
+    /// syntax in some languages, so the adopter names the files where it is
+    /// not (#2278, option a). The list is never empty.
+    LeadingWhiteSpace(Vec<headwater_meta::Pattern>),
     /// The finding stood before the change: the change does not carry its
     /// document, or the prior version of the document held as many findings
     /// with the same rule and message. Admitted only on a rule that reads one
@@ -272,19 +280,92 @@ pub enum Spare {
 
 impl Spare {
     /// The value as the taxonomy writes it.
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &'static str {
         match self {
             Spare::WhiteSpace => "white_space",
             Spare::Existing => "existing",
+            Spare::LeadingWhiteSpace(_) => "leading_white_space",
         }
     }
 
-    fn read(text: &str) -> Option<Spare> {
-        match text {
-            "white_space" => Some(Spare::WhiteSpace),
-            "existing" => Some(Spare::Existing),
-            _ => None,
+    /// Whether this spare leaves a file of class `class` at `path` out of a
+    /// gate on a suspect finding: `white_space` spares a white-space file
+    /// anywhere, and `leading_white_space` spares a white-space or a
+    /// leading-white-space file at a path one of its patterns matches.
+    pub fn spares_file(&self, class: crate::spare::Class, path: &str) -> bool {
+        use crate::spare::Class;
+        match self {
+            Spare::WhiteSpace => class == Class::WhiteSpace,
+            Spare::LeadingWhiteSpace(patterns) => {
+                matches!(class, Class::WhiteSpace | Class::LeadingWhiteSpace)
+                    && patterns.iter().any(|pattern| pattern.matches(path))
+            }
+            Spare::Existing => false,
         }
+    }
+}
+
+/// The classes a control can spare, as a refusal names them.
+const SPARE_CLASSES: &str =
+    "`white_space`, `existing` or `{leading_white_space: [<file pattern>, ...]}`";
+
+/// One item of a control's `spares`: a bare class, or the one-key mapping
+/// `{leading_white_space: [<pattern>, ...]}` with at least one pattern.
+fn read_spare(id: &str, item: &Spanned<Value>, span: Span) -> Result<Spare, DeclarationError> {
+    let refused = |what: String| DeclarationError {
+        message: format!("control `{id}` spares {what}, and a control can spare {SPARE_CLASSES}"),
+        span,
+    };
+    if let Some(map) = item.value.as_map() {
+        let [entry] = map.entries() else {
+            return Err(refused(format!("a mapping of {} keys", map.len())));
+        };
+        let key = entry.key.value.as_str();
+        if key != "leading_white_space" {
+            return Err(refused(format!("`{{{key}: ...}}`")));
+        }
+        let patterns: Vec<String> = entry
+            .value
+            .value
+            .as_seq()
+            .into_iter()
+            .flatten()
+            .filter_map(|pattern| pattern.value.as_scalar().map(|scalar| scalar.text.clone()))
+            .collect();
+        if patterns.is_empty() {
+            return Err(DeclarationError {
+                message: format!(
+                    "control `{id}` spares `leading_white_space` with no file pattern. It \
+                     spares a re-indent only at the files its patterns name, so name at least \
+                     one: `{{leading_white_space: [\"**/*.java\"]}}`"
+                ),
+                span,
+            });
+        }
+        return Ok(Spare::LeadingWhiteSpace(
+            patterns
+                .iter()
+                .map(|pattern| headwater_meta::Pattern::new(pattern))
+                .collect(),
+        ));
+    }
+    let text = item
+        .value
+        .as_scalar()
+        .map(|scalar| scalar.text.clone())
+        .unwrap_or_default();
+    match text.as_str() {
+        "white_space" => Ok(Spare::WhiteSpace),
+        "existing" => Ok(Spare::Existing),
+        "leading_white_space" => Err(DeclarationError {
+            message: format!(
+                "control `{id}` spares `leading_white_space` with no file pattern. Indentation \
+                 is syntax in some languages, so the class is declared with the files it \
+                 covers: `{{leading_white_space: [\"**/*.java\"]}}`"
+            ),
+            span,
+        }),
+        _ => Err(refused(format!("`{text}`"))),
     }
 }
 
@@ -1486,27 +1567,33 @@ fn read_control(id: &str, value: &Value, span: Span) -> Result<Control, Declarat
             span,
         })?),
     };
-    let mut spares = Vec::new();
+    let mut spares: Vec<Spare> = Vec::new();
     for item in map
         .get("spares")
         .and_then(|node| node.value.as_seq())
         .into_iter()
         .flatten()
     {
-        let text = item
-            .value
-            .as_scalar()
-            .map(|scalar| scalar.text.clone())
-            .unwrap_or_default();
-        let spare = Spare::read(&text).ok_or_else(|| DeclarationError {
-            message: format!(
-                "control `{id}` spares `{text}`, and a control can spare `white_space` or \
-                 `existing`"
-            ),
-            span,
-        })?;
-        if !spares.contains(&spare) {
-            spares.push(spare);
+        // Two `leading_white_space` items are one spare over both lists.
+        match (
+            read_spare(id, item, span)?,
+            spares.iter_mut().find_map(|known| match known {
+                Spare::LeadingWhiteSpace(patterns) => Some(patterns),
+                _ => None,
+            }),
+        ) {
+            (Spare::LeadingWhiteSpace(more), Some(patterns)) => {
+                for pattern in more {
+                    if !patterns.contains(&pattern) {
+                        patterns.push(pattern);
+                    }
+                }
+            }
+            (spare, _) => {
+                if !spares.contains(&spare) {
+                    spares.push(spare);
+                }
+            }
         }
     }
     // `existing` re-reads a rule over the prior version of one document, and a
@@ -2135,9 +2222,59 @@ controls:
             refused.contains("`CT-1`")
                 && refused.contains("`whitespace`")
                 && refused.contains("`white_space`")
-                && refused.contains("`existing`"),
+                && refused.contains("`existing`")
+                && refused.contains("{leading_white_space: ["),
             "{refused}"
         );
+    }
+
+    /// `leading_white_space` is a one-key mapping with at least one file
+    /// pattern. Two such items are one spare over both lists, and a spare
+    /// covers a re-indent only at a path its patterns match. Bare, empty and
+    /// under another key it is refused with the control named (#2278).
+    #[test]
+    fn a_control_spares_leading_white_space_only_with_its_file_patterns() {
+        use crate::spare::Class;
+        let read = register(
+            "controls:\n  CT-1:\n    mechanism: check:r\n    posture: blocking\n    \
+             spares: [white_space, {leading_white_space: [\"**/*.java\"]}, \
+             {leading_white_space: [\"**/*.kt\", \"**/*.java\"]}]\n",
+        );
+        let spares = &read.controls[0].spares;
+        assert_eq!(spares.len(), 2, "{spares:?}");
+        assert_eq!(spares[0], Spare::WhiteSpace);
+        let lead = &spares[1];
+        assert_eq!(lead.name(), "leading_white_space");
+        assert_eq!(
+            *lead,
+            Spare::LeadingWhiteSpace(vec![
+                headwater_meta::Pattern::new("**/*.java"),
+                headwater_meta::Pattern::new("**/*.kt"),
+            ])
+        );
+        assert!(lead.spares_file(Class::LeadingWhiteSpace, "src/A.java"));
+        assert!(lead.spares_file(Class::WhiteSpace, "src/B.kt"));
+        assert!(!lead.spares_file(Class::LeadingWhiteSpace, "src/a.py"));
+        assert!(!lead.spares_file(Class::Content, "src/A.java"));
+        assert!(!Spare::WhiteSpace.spares_file(Class::LeadingWhiteSpace, "src/A.java"));
+        assert!(!Spare::Existing.spares_file(Class::WhiteSpace, "src/A.java"));
+        for (label, spares, said) in [
+            ("bare", "[leading_white_space]", "no file pattern"),
+            ("empty", "[{leading_white_space: []}]", "no file pattern"),
+            (
+                "key",
+                "[{indentation: [\"**/*.java\"]}]",
+                "`{indentation: ...}`",
+            ),
+        ] {
+            let refused = refusal(&format!(
+                "controls:\n  CT-1:\n    mechanism: check:r\n    spares: {spares}\n"
+            ));
+            assert!(
+                refused.contains("`CT-1`") && refused.contains(said),
+                "{label}: {refused}"
+            );
+        }
     }
 
     /// A suppression does not undo a control, so it does not move a
