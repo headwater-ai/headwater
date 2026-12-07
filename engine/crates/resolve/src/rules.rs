@@ -964,8 +964,10 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
 
     for (shelf, body) in view.members("shelves") {
         let at = |member: &str| format!("shelves.{shelf}.{member}");
-        if let Some(kind) = text(body, "kind") {
-            reads(at("kind"), "kind", kind, &kinds);
+        for member in ["kind", "default_kind"] {
+            if let Some(kind) = text(body, member) {
+                reads(at(member), "kind", kind, &kinds);
+            }
         }
         for kind in strings(body, "kinds") {
             reads(at("kinds"), "kind", &kind, &kinds);

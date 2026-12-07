@@ -1233,22 +1233,32 @@ approvals:
     cents: 105000
     issue: 1881
 
-# The paths whose change can make a measured base stale, as the owner ruled
-# them on 2026-10-20 (HW-DR-0111): the engine's source and the scripts that
-# record, transform, contain, run and ablate a session. A base is stale when
-# a commit after the one it was measured at changes one of these paths in a
-# way that alters what a session measures: the engine, the grader or the
-# harness (#1777). A change that alters no session does not make a base
-# stale by itself, and a refusal that `campaign.sh` makes before it builds a
-# tree is such a change. `tools/probe/seal.sh` and `tools/probe/leak.py` are
-# not on the list, by the same ruling, and the owner's acceptance on
-# 2026-10-20 of the 30 paths by which the scenario-0 trees at 2d212a26 and
-# 2e3d71a7 differ stands. `tools/probe/declared.py <declaration>
+# The paths whose change can make a measured base stale (HW-DR-0112): the
+# engine's source and the scripts that start, word, contain, run and ablate a
+# session. A base is stale when a commit after the one it was measured at
+# changes one of these paths in a way that alters what a session does: the
+# engine, the wording of its task or the harness (#1777). A change that
+# alters no session does not make a base stale by itself, and a refusal that
+# `campaign.sh` makes before it builds a tree is such a change. The owner
+# ruled the first list on 2026-10-20 (HW-DR-0111, superseded): it left
+# `tools/probe/seal.sh` and `tools/probe/leak.py` off, and the owner's
+# acceptance that day of the 30 paths by which the scenario-0 trees at
+# 2d212a26 and 2e3d71a7 differ stands. On 2026-11-23 the owner ruled on
+# #1897 that `tools/probe/phrasing.sh`, which picks each session's wording,
+# is on the list, and that a tool which only writes a record after a session
+# ends is not, because the recorded logs of the base can be read again. So
+# `tools/probe/probe-transform.sh` is off the list. `probe-record.sh` and
+# `campaign.sh` stay on it, because each also starts or runs a session, and
+# their record-only parts are exceptions: the three read-only modes of
+# `probe-record.sh` (`--identity-only`, `--provider-only`, `--answer-only`)
+# and the oracle-record arguments of `campaign.sh`. `try.sh plan` matches
+# whole paths, so it reports a change confined to such a part as stale, and
+# `try.sh accept` with the owner's ruling clears it. `tools/probe/declared.py <declaration>
 # base_invalidators` prints the list.
 base_invalidators:
   - engine/crates/*/src/**
   - tools/probe/probe-record.sh
-  - tools/probe/probe-transform.sh
+  - tools/probe/phrasing.sh
   - tools/probe/egress-proxy.py
   - tools/probe/campaign.sh
   - tools/probe/ablate.sh

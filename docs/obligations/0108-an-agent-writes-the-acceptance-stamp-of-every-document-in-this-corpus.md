@@ -5,13 +5,12 @@ status: discharged
 status_since: 2026-08-24
 waiting_on: ruling
 last_verified: 2026-08-24
-summary: "Stop rule 5 forbids an agent to write `accepted_by`, and 161 of the 161 agent-drafted documents here carry one that the drafting agent typed."
+summary: "161 of the 161 agent-drafted documents counted here carry an `accepted_by` that the drafting agent typed. HW-DR-0034 permits that stamp where a named human reviews the pull request before the merge."
 provenance:
-  warrant: accepted
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:
@@ -64,6 +63,8 @@ Under the second reading, the block owes a form that separates a proposed stamp 
 Under either reading, the block owes a declaration before a rule can read it, which is `HW-OBL-0030`.
 
 **Noted on 2026-12-06.** [HW-OBL-0030](0030-the-provenance-block-belongs-to-the-engine-and-nothing-states.md) changed to `discharged` on 2026-11-28, in [PR #2151](https://github.com/headwater-ai/headwater/pull/2151) for [#1492](https://github.com/headwater-ai/headwater/issues/1492). The text above stays as history.
+
+**Noted on 2026-12-07.** The summary was rewritten under the owner's ruling on [#1950](https://github.com/headwater-ai/headwater/issues/1950), "Rule in force wins", so that it matches stop rule 5 and [HW-DR-0034](../decisions/0034-q34-whether-acceptance-means-merged-to-main-and-what-an-agent-may-write-before-that.md). The bar in Context states the rule as it stood when this record measured it, and it stays as history. The rewrite of the summary removed the acceptance, because an acceptance covers the text that the person read.
 
 ## The practice moved before the ruling arrived, and this is the count
 

@@ -1159,6 +1159,7 @@ fn shelves(classified: &[&Row], taxonomy: &Taxonomy) -> Vec<ShelfReading> {
             let ShelfBody::Heterogeneous {
                 discriminator,
                 kinds,
+                ..
             } = &shelf.body
             else {
                 return None;

@@ -481,6 +481,8 @@
 # check of its tools runs. A copy with a region that reaches it, or an
 # unclosed region, exits 2. `tools/probe/seal.sh` and `tools/probe/leak.py`
 # are not on the list (owner, #1819).
+# `tools/probe/phrasing.sh` is on it, and `tools/probe/probe-transform.sh`
+# is off it (owner, #1897).
 #
 # `HEADWATER_TRY_DECLARATION`, `HEADWATER_TRY_DRIVER`,
 # `HEADWATER_TRY_CAMPAIGN`, `HEADWATER_TRY_REPO` and `HEADWATER_TRY_ENGINE`
