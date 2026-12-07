@@ -557,6 +557,9 @@ fn a_corpus_rooted_at_the_repository_root_refuses_no_shelf() {
         &["corpus/"],
         &["./corpus"],
         &["corpus", "corpus-b/"],
+        // No root at all declares no corpus, which no resolved declaration
+        // reaches, and refuses nothing.
+        &[],
     ] {
         let loaded = Loaded::over_roots(
             &fixtures_dir(),
