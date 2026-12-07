@@ -748,6 +748,8 @@ anchors
     cited by HW-OBL-0272
   code_path `engine/crates/check/src/self_target.rs` via source-tree
     cited by HW-SPEC-taxonomy-model
+  code_path `engine/crates/check/src/suppression.rs` via source-tree
+    cited by HW-DR-0143
   code_path `engine/crates/check/src/suspect.rs` via source-tree
     cited by HW-SPEC-distribution-and-federation
   code_path `engine/crates/check/src/target.rs` via source-tree
