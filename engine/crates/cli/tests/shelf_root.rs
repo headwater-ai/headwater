@@ -323,6 +323,50 @@ fn determinism_reads_the_filled_path() {
     apart.resolved();
 }
 
+/// The census tie reads the filled path: where a `{root}` shelf and a
+/// repository-relative shelf both match a document, the more specific filled
+/// pattern takes it, in each direction.
+#[test]
+fn the_census_tie_reads_the_filled_path() {
+    let overlay = "
+  shelves.root_deep:
+    path: \"{root}/proposals/deep/**\"
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+  shelves.plain_proposals:
+    path: docs/proposals/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+  shelves.root_notes:
+    path: \"{root}/notes/**\"
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+  shelves.plain_deep_notes:
+    path: docs/notes/deep/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+";
+    let repository = Root::new("census-tie", &one_root("docs"), overlay);
+    repository.resolved();
+    for (path, shelf) in [
+        ("docs/proposals/deep/x.md", "root_deep"),
+        ("docs/proposals/x.md", "plain_proposals"),
+        ("docs/notes/deep/x.md", "plain_deep_notes"),
+        ("docs/notes/x.md", "root_notes"),
+    ] {
+        repository.write(path, &record(shelf));
+        assert_eq!(
+            repository.shelf_of(path).as_deref(),
+            Some(shelf),
+            "`{path}` takes the more specific filled pattern"
+        );
+    }
+}
+
 /// Several roots: a `{root}` shelf is refused and the refusal names the
 /// remedy, and the same repository with that shelf overridden to one
 /// repository-relative path resolves.
