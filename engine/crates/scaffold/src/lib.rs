@@ -681,6 +681,15 @@ pub enum Refusal {
         why: String,
         removed: Option<Result<(), String>>,
     },
+    /// The shelf placed the document under none of the corpus roots the
+    /// consumer declares, so the census would never read it: no check would
+    /// govern it and no finding would name it (#2253).
+    ShelfOutsideRoots {
+        shelf: String,
+        pattern: String,
+        path: String,
+        roots: Vec<String>,
+    },
     PathTaken {
         path: String,
     },
@@ -948,6 +957,22 @@ impl std::fmt::Display for Refusal {
                 f,
                 "`{id}` is already declared on {path}, and an identifier is never reused"
             ),
+            Refusal::ShelfOutsideRoots {
+                shelf,
+                pattern,
+                path,
+                roots,
+            } => write!(
+                f,
+                "the shelf `{shelf}` declares `{pattern}`, which places {path} under none of the \
+                 corpus roots ({}), so no check would read it. Add the directory to \
+                 `corpus.roots` in `.headwater/taxonomy.yml`, or correct the shelf's `path`",
+                roots
+                    .iter()
+                    .map(|root| format!("`{root}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Refusal::PathTaken { path } => write!(
                 f,
                 "{path} is already there, and this verb never overwrites a document"
@@ -1107,6 +1132,17 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     // trips two of them reports first.
     let minting = mint(sources, kind, shelf, &slug)?;
     let path = place(&placement, shelf, &fields, &slug, minting.as_ref())?;
+
+    // The census reads only what lies under a declared root, so a document
+    // placed elsewhere is written and then governed by nothing (#2253).
+    if !under_a_root(&path, sources.roots) {
+        return Err(Refusal::ShelfOutsideRoots {
+            shelf: shelf.name.clone(),
+            pattern: shelf.pattern.source().to_string(),
+            path,
+            roots: sources.roots.to_vec(),
+        });
+    }
 
     if sources.index.by_path(&path).is_some() {
         return Err(Refusal::PathTaken { path });
@@ -1426,6 +1462,25 @@ fn place(
             placeholder,
         }),
     }
+}
+
+/// Whether `path` lies under one of `roots`, compared by segments. An empty
+/// list declares no corpus, so it holds every path.
+///
+/// The segments are read as `headwater_resolve::roots` reads a root: an empty
+/// segment and `.` are dropped, so `.`, `./` and an empty root hold every path,
+/// and a trailing slash makes no difference. A string prefix would read
+/// `corpus-b/x.md` as under `corpus`, and would read nothing as under `.`.
+/// A root that climbs out with `..` is refused by the resolver before it
+/// reaches here, and a placed path never carries one.
+fn under_a_root(path: &str, roots: &[String]) -> bool {
+    fn segments(path: &str) -> Vec<&str> {
+        path.split(['/', '\\'])
+            .filter(|segment| !matches!(*segment, "" | "."))
+            .collect()
+    }
+    let path = segments(path);
+    roots.is_empty() || roots.iter().any(|root| path.starts_with(&segments(root)))
 }
 
 /// A zero-padding specifier on a value, which is the one form a layout writes.

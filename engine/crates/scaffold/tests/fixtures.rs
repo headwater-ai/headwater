@@ -770,6 +770,7 @@ branches![
     MintRefused,
     Unnameable,
     IdentifierTaken,
+    ShelfOutsideRoots,
     PathTaken,
     PlacementDoesNotResolve,
     RelationUnknown,
