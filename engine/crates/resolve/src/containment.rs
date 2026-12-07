@@ -345,9 +345,22 @@ mod tests {
         made.unwrap_or_else(|error| panic!("the link {} is made: {error}", at.display()));
     }
 
-    /// A repository root and a sibling directory outside it, both empty, in a
-    /// scratch directory of the case's own.
-    fn scratch(case: &str) -> (PathBuf, PathBuf) {
+    /// A repository root and a sibling directory outside it, in a scratch
+    /// directory of the case's own that is removed when the case ends, failed
+    /// or not.
+    struct Scratch {
+        top: PathBuf,
+        root: PathBuf,
+        outside: PathBuf,
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.top);
+        }
+    }
+
+    fn scratch(case: &str) -> Scratch {
         let top = std::env::temp_dir().join(format!(
             "headwater-containment-{}-{case}",
             std::process::id()
@@ -356,12 +369,13 @@ mod tests {
         let (root, outside) = (top.join("repo"), top.join("outside"));
         std::fs::create_dir_all(root.join("docs")).expect("the root is made");
         std::fs::create_dir_all(&outside).expect("the outside is made");
-        (root, outside)
+        Scratch { top, root, outside }
     }
 
     #[test]
     fn a_link_is_followed_to_decide() {
-        let (root, outside) = scratch("followed");
+        let scratch = scratch("followed");
+        let (root, outside) = (&scratch.root, &scratch.outside);
         let out = outside.to_string_lossy().into_owned();
         link("../docs", &root.join("docs/inside"));
         link(&out, &root.join("docs/out"));
@@ -378,10 +392,10 @@ mod tests {
             "docs/*/out/**",
             ".",
         ] {
-            assert_eq!(leads_out(&root, path), None, "{path}");
+            assert_eq!(leads_out(root, path), None, "{path}");
         }
         // A path the lexical test refuses is that test's to report.
-        assert_eq!(leads_out(&root, "../outside"), None);
+        assert_eq!(leads_out(root, "../outside"), None);
 
         for (path, link_at, target, lead) in [
             ("docs/out/**", "docs/out", Some(out.clone()), Lead::Outside),
@@ -405,7 +419,7 @@ mod tests {
                 Lead::Unfollowable,
             ),
         ] {
-            let found = leads_out(&root, path).unwrap_or_else(|| panic!("{path} leads out"));
+            let found = leads_out(root, path).unwrap_or_else(|| panic!("{path} leads out"));
             assert_eq!(found.link, link_at, "{path}");
             assert_eq!(
                 found.target.map(|text| text.replace('\\', "/")),
@@ -418,26 +432,26 @@ mod tests {
             !outside.join("not-yet").exists(),
             "following a dangling link creates nothing"
         );
-        let _ = std::fs::remove_dir_all(root.parent().expect("the scratch top"));
     }
 
     /// The first link that leads out is named, not the first link on the
     /// path: `docs/hop` leads inside to `docs/next`, which leads out.
     #[test]
     fn the_link_that_leads_out_is_named() {
-        let (root, outside) = scratch("named");
+        let scratch = scratch("named");
+        let (root, outside) = (&scratch.root, &scratch.outside);
         std::fs::create_dir_all(root.join("docs/real")).expect("a directory");
         link(&outside.to_string_lossy(), &root.join("docs/real/out"));
         link("real", &root.join("docs/hop"));
-        let found = leads_out(&root, "docs/hop/out/**").expect("it leads out");
+        let found = leads_out(root, "docs/hop/out/**").expect("it leads out");
         assert_eq!(found.link, "docs/hop/out");
         assert_eq!(found.lead, Lead::Outside);
-        let _ = std::fs::remove_dir_all(root.parent().expect("the scratch top"));
     }
 
     #[test]
     fn linked_out_names_each_shelf_and_projection_key() {
-        let (root, outside) = scratch("walk");
+        let scratch = scratch("walk");
+        let (root, outside) = (&scratch.root, &scratch.outside);
         link(&outside.to_string_lossy(), &root.join("docs/probes"));
         let taxonomy = headwater_yaml::load(
             "shelves:\n  probes:\n    path: docs/probes/**\n  notes:\n    path: docs/notes/**\n\
@@ -445,7 +459,7 @@ mod tests {
         )
         .expect("the taxonomy loads");
         let map = taxonomy.value.as_map().expect("a mapping");
-        let keys: Vec<(String, String)> = linked_out(&root, map)
+        let keys: Vec<(String, String)> = linked_out(root, map)
             .into_iter()
             .map(|(key, path, _)| (key, path))
             .collect();
@@ -462,6 +476,5 @@ mod tests {
                 ),
             ]
         );
-        let _ = std::fs::remove_dir_all(root.parent().expect("the scratch top"));
     }
 }
