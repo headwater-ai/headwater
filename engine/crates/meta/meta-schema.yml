@@ -119,12 +119,17 @@ meta_schema: headwater/taxonomy
 # that wrote none declares none, and every requirement it wrote stays
 # unconditional. HW-DR-0119 records why.
 #
+# 0.15.0 adds `shelf.default_kind`, the kind a document on a heterogeneous
+# shelf takes when it states no discriminator (#2104). It is a minor, because
+# a source that wrote none declares none, and every document on its shelves
+# states its kind as it did before. HW-DR-0131 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.14.0
+version: 0.15.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -442,6 +447,12 @@ definitions:
       kind: {scalar: string}
       discriminator: {scalar: string}
       kinds: {seq: {scalar: string}}
+      # The kind a document on a heterogeneous shelf takes when it states no
+      # discriminator, so only the exception pages state it (#2104). It must
+      # be one of `kinds` and never abstract, and a homogeneous shelf refuses
+      # it, because placement already states that shelf's kind. A stated
+      # discriminator still chooses among `kinds`. HW-DR-0131 records why.
+      default_kind: {scalar: string}
       group_by: {scalar: string}
       layout: {scalar: string}
       # The name a reader sees where an emitter prints this shelf. Optional,

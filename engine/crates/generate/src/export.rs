@@ -889,6 +889,7 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
             headwater_census::shelves::ShelfBody::Heterogeneous {
                 discriminator,
                 kinds,
+                ..
             } => {
                 bindings.push(Json::object([
                     ("path", Json::string(shelf.pattern.source())),

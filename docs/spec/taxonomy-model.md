@@ -189,6 +189,7 @@ shelves:
     homogeneous: false
     discriminator: doc_type            # facet naming the kind
     kinds: [standard, methodology, runbook, reference, register, values]
+    default_kind: standard             # the kind of a document that states no doc_type
 
 kinds:
   decision:
@@ -664,7 +665,7 @@ Given a document path and its front matter, the engine resolves a kind in four s
 
 1. It matches the path against shelf patterns — the most specific wins, and ties are a schema-validation error, not a runtime coin-flip. A whole segment written `{name}` matches any one folder and binds the facet `name` to it. It ranks as a wildcard segment with no literal character, so `docs/decisions/{domain}/**` and `docs/decisions/*/**` tie, and validation refuses the pair.
 2. If the shelf is homogeneous, it takes the declared kind.
-3. If the shelf is heterogeneous, it reads the discriminator facet. A missing or unrecognized value is a finding whose severity the shelf declares. The rule `shelf.discriminator.unresolved` reports it. No shelf schema has a field for the severity yet, so the engine reports the finding as an error.
+3. If the shelf is heterogeneous, it reads the discriminator facet. When the document states no discriminator and the shelf declares a `default_kind`, the document takes that kind. A stated value still chooses among the shelf's `kinds`, so the default never stands in for a value that the shelf does not admit. A `default_kind` is one of the shelf's `kinds` and is never abstract, and a homogeneous shelf refuses one, because placement already states its kind. Where the shelf declares no default, a missing value is a finding, and an unrecognized value is a finding on every shelf. The shelf declares the severity of this finding. The rule `shelf.discriminator.unresolved` reports it. No shelf schema has a field for the severity yet, so the engine reports the finding as an error.
 4. It applies any path-pattern refinement that the shelf declares (for instance `functional.md` and `technical.md` resolve to different kinds within one component directory).
 
 `headwater explain <path>` prints this derivation — which shelf matched, which rule fired, and the kind's declared purpose. It also prints which facets and sections are consequently required, and which relations are permitted. Classification is never a black box, for a human or an agent.
@@ -676,6 +677,8 @@ Directory placement carries the primary classification. It is the signal that a 
 This produces one rule with real teeth: **a homogeneous shelf forbids the discriminator facet.** If the directory already says what a document is, a restatement in front matter creates a second truth that can disagree with the first. The `shelf.placement_is_primary` check enforces the prohibition and does not trust authors to notice.
 
 Heterogeneous shelves carry the inverse risk, named here so that audits watch it. The discriminator is self-asserted, and kind determines every obligation downstream — sections, facets, voice, relations, expectations. An author who types `doc_type: reference` instead of `standard` buys out of the standard's entire contract. No check can cross-examine prose genre unless it crosses the semantic boundary that [the conceptual model](conceptual-model.md) draws.
+
+A `default_kind` changes the cost of the discriminator and not this risk. A shelf of one main kind and a few exception pages states the discriminator on the exception pages only. The main kind keeps its whole contract, because a document that states nothing takes the default kind. An author who states the cheaper kind still buys out of the contract. The audit below counts each document as the kind that it resolves to. [HW-DR-0131](../decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md) records why the default is on a heterogeneous shelf and not an extra kind on a homogeneous one.
 
 The mitigation is structural, not detective. Kinds that share a shelf should not diverge so far in obligation cost that arbitrage pays. `taxonomy audit` reports the discriminator distribution and its drift, so a shelf that quietly migrates toward its cheapest kind is visible.
 

@@ -190,7 +190,7 @@ fn addressed(step: &Step, overlay: &Adopted) -> Vec<Site> {
 /// Which of the two shapes a typed row is, from the derivation that typed it.
 ///
 /// The last step of the derivation is the one that produced the kind, and the
-/// two arms that produce one are the two arms below. A derivation that reached
+/// three steps that produce one are the first two arms below. A derivation that reached
 /// a kind and ended on neither is a state `headwater_census::resolve` does not
 /// produce, and it reads here as a placement site named after no shelf rather
 /// than as a document this run would silently rewrite.
@@ -200,7 +200,13 @@ fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Sit
             path: path.to_string(),
             key: facet.clone(),
         },
-        Some(Derivation::PlacementCarriesTheKind { shelf, .. }) => Site::Placement {
+        // A shelf's `default_kind` carries the kind of a document that states
+        // no discriminator, so the shelf declaration is the site, as it is for
+        // a homogeneous shelf (#2104).
+        Some(
+            Derivation::PlacementCarriesTheKind { shelf, .. }
+            | Derivation::DiscriminatorDefaulted { shelf, .. },
+        ) => Site::Placement {
             path: path.to_string(),
             shelf: shelf.clone(),
         },
@@ -827,5 +833,41 @@ mod transitions {
     fn the_ordering_is_numeric_and_not_lexical() {
         assert_eq!(transition("9.0.0", "10.0.0"), Ok(()));
         assert!(transition("10.0.0", "9.0.0").is_err());
+    }
+}
+
+#[cfg(test)]
+mod sites {
+    use super::{kinded, Derivation, Site};
+    use headwater_census::resolve::{Outcome, Resolution};
+
+    /// A shelf's `default_kind` carries the kind of a document that states no
+    /// discriminator, so a migration that renames the kind rewrites the shelf
+    /// and no byte of the document (#2104).
+    #[test]
+    fn a_defaulted_kind_is_carried_by_the_shelf_that_declares_the_default() {
+        let derivation = Resolution {
+            outcome: Outcome::Typed("note".to_string()),
+            steps: vec![
+                Derivation::ShelfMatched {
+                    shelf: "notes".to_string(),
+                    pattern: "docs/notes/**".to_string(),
+                    beaten: Vec::new(),
+                },
+                Derivation::DiscriminatorDefaulted {
+                    shelf: "notes".to_string(),
+                    facet: "note_type".to_string(),
+                    kind: "note".to_string(),
+                },
+            ],
+            span: None,
+        };
+        assert_eq!(
+            kinded("docs/notes/plain.md", &derivation),
+            Site::Placement {
+                path: "docs/notes/plain.md".to_string(),
+                shelf: "notes".to_string(),
+            }
+        );
     }
 }

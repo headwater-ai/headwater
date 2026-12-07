@@ -121,6 +121,8 @@ Give each facet that the line names. A facet with a closed set of values, such a
 
 A shelf that admits more than one kind names a discriminator facet instead. The line then names that facet and the kinds that the shelf admits. Write the facet with the kind that the page is, and then the facets of that kind.
 
+A directory can hold one main kind and a few other pages, such as one index page in a directory of design notes. Declare the shelf heterogeneous, and give it a `default_kind` that names the main kind. Write the discriminator facet on the other pages only. A page that writes no discriminator takes the main kind and all of its required sections. Do not make the discriminator facet required, because then each page of the main kind must write it again.
+
 ### Split a register table into one document per row
 
 A register is one page that keeps many entries, such as a table with one requirement in each row. The checks read a document, so a row inside a register is invisible to them. Run [`headwater split`](../interfaces/headwater-split.md) without `--write` first, and read the plan:
