@@ -7707,17 +7707,24 @@ corpus:
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
+# A package declares its identifier schemes with no namespace, and the corpus
+# that adopts it declares one. The top-level `namespace` line below is that
+# answer, written once: every scheme that states no namespace of its own takes
+# it, in `{package}` and in every bundle this corpus selects later. A scheme
+# that needs a different prefix states its own, as
+# `identifier_schemes.<scheme>.namespace` under `add`, and keeps it. Replace
+# ACME with the prefix this corpus uses.
+#
 # `add` states a value the package leaves unstated, and `override` replaces one
 # the package already states, so the operation follows the package rather than
-# the taste of the writer. `{package}` declares `decision_id` with no namespace
-# and gives `decision` that scheme, so the namespace below is an `add` on a leaf
-# the package leaves empty, and the kind below is an `override` because `add`
-# over a value the package already states is refused. Replace ACME with the
-# prefix this corpus uses.
+# the taste of the writer. `{package}` gives `decision` the scheme
+# `decision_id`, so the kind below is an `override`, because `add` over a value
+# the package already states is refused. The new scheme `doc_id` states no
+# namespace, so it takes the corpus one too.
 #
+#   namespace: ACME
 #   add:
-#     identifier_schemes.doc_id: {{pattern: \"{{namespace}}-DOC-{{slug}}\", namespace: ACME, allocation: minted-once}}
-#     identifier_schemes.decision_id.namespace: ACME
+#     identifier_schemes.doc_id: {{pattern: \"{{namespace}}-DOC-{{slug}}\", allocation: minted-once}}
 #   override:
 #     kinds.decision.identifier: {{scheme: doc_id}}
 #

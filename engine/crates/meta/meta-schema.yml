@@ -223,6 +223,13 @@ operations:
   # where it writes into one the selection lacks. It never adds a bundle to a
   # selection, and a source not selected as a bundle is not read. Q40, Q67.
   requires: {seq: {scalar: string}}
+  # The engine reads this key for #2029, and it is no operation. It is the
+  # corpus namespace: after the merge, every identifier scheme that states no
+  # namespace of its own takes this one, and a scheme that states one keeps it.
+  # Only the adopter's overlay may write it. A bundle, an assembly's glue
+  # overlay and every source a publisher resolves is refused for it, because a
+  # published source declares no namespace (HW-DR-0025).
+  namespace: {scalar: string}
 
   # The key of an operation is an address rather than a segment, so it holds
   # dots, and the value is decided by the shape at the node the address names.
