@@ -278,7 +278,9 @@ pub enum LockError {
     /// The digest matched, so the lock was edited by hand and re-digested, or
     /// written by an engine that did not run this rule. `taxonomy resolve`
     /// refuses the same path, so no lock this engine writes reaches here
-    /// (#1967).
+    /// (#1967). [`at`] also refuses a path whose literal part passes through
+    /// a symbolic link out of the repository, which a link made after the
+    /// lock was written reaches (HW-DR-0141).
     Escapes {
         /// The key that declares the path, as `shelves.probes.path`.
         key: String,
@@ -670,7 +672,25 @@ fn behind(why: LockError, text: &str) -> Authored {
 pub fn at(root: &Path) -> Result<Lock, LockError> {
     let path = root.join(LOCK);
     match lock_text(&path)? {
-        Some(text) => read(&text),
+        Some(text) => {
+            let lock = read(&text)?;
+            // `read` holds each declared path by its text, and has no tree to
+            // read. Here the tree is under the lock, so a shelf path or a
+            // projection output that passes through a symbolic link out of
+            // the repository is refused before any verb reads or writes
+            // through it (HW-DR-0141).
+            if let Some((key, path, found)) =
+                headwater_resolve::containment::linked_out(root, &lock.taxonomy)
+                    .into_iter()
+                    .next()
+            {
+                return Err(LockError::Escapes {
+                    key,
+                    why: format!("is `{path}`, {}", found.reason()),
+                });
+            }
+            Ok(lock)
+        }
         // Read only once no lock is there, so a lock that reads never pays
         // for the second look. `LOCK` names a file inside `.headwater/`, so
         // its parent is that directory.

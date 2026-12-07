@@ -543,7 +543,7 @@ fn the_spec_span_reader_cuts_at_the_backtick_skips_a_fence_and_scopes_the_list_t
 /// into a library and not into `main.rs`, and a change that adds lines here
 /// without moving as many out fails the case below. 9,227 lines before the
 /// corpus load moved into `headwater-api`.
-const MAIN_RS_LINES: usize = 8101;
+const MAIN_RS_LINES: usize = 8100;
 
 /// `src/main.rs` holds no more lines than [`MAIN_RS_LINES`].
 #[test]

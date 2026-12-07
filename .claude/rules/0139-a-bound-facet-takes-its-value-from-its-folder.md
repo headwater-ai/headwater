@@ -2,6 +2,10 @@
 paths:
   - 'engine/crates/check/src/bound_facet.rs'
   - 'engine/crates/check/src/placement.rs'
+  - 'engine/crates/census/src/census.rs'
+  - 'engine/crates/census/src/resolve.rs'
+  - 'engine/crates/census/src/shelves.rs'
+  - 'engine/crates/generate/src/identity.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

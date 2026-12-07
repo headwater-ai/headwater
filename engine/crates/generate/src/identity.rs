@@ -234,6 +234,17 @@ pub(crate) fn front_matter(
         out.push_str(&format!("{facet}: {name}\n"));
         written.push(facet.to_string());
     }
+    // A facet the claiming shelf's path binds is written by omission. The
+    // folder is its value (HW-DR-0139), and the census fills that value for a
+    // generated row as it does for a typed one, so every reader reads it.
+    // Stating it would be the second truth that ruling removes. It counts as
+    // written so that neither the layout derivation below nor the refusal
+    // after it answers for it again (#2320).
+    for facet in bound_by_folder(surface, output) {
+        if !written.contains(&facet) {
+            written.push(facet);
+        }
+    }
     let derived = crate::derived::members(surface, identity, output, composed, &written)?;
     for (facet, value) in derived.values {
         out.push_str(&format!("{facet}: {value}\n"));
@@ -256,14 +267,25 @@ pub(crate) fn front_matter(
     Ok(out)
 }
 
+/// Every facet that the path of the shelf claiming `output` binds, in pattern
+/// order. Empty where no shelf claims the path or its pattern binds nothing.
+fn bound_by_folder(surface: &Surface<'_>, output: &str) -> Vec<String> {
+    crate::shelf_of(output, surface)
+        .and_then(|shelf| shelf.pattern.bindings(output))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(facet, _)| facet)
+        .collect()
+}
+
 /// The reason no block can be written when the kind requires a facet that
 /// nothing writing this file can answer.
 ///
 /// # What this reads
 ///
 /// The whole required set of the kind, against everything the file actually
-/// carries: the three members of this block, and every facet
-/// [`crate::derived`] computed. A facet left in the gap is one no author can
+/// carries: the three members of this block, every facet the path of the
+/// claiming shelf binds, and every facet [`crate::derived`] computed. A facet left in the gap is one no author can
 /// add, because a generated document's only writer is this engine, and one no
 /// check reads, because the census excuses a marked file from every document
 /// rule. So it would be silently absent forever, which is what
@@ -274,9 +296,11 @@ pub(crate) fn front_matter(
 /// inherit all four, and `decision_register` adds `doc_type`, `sequence` and
 /// `title`. The block writes three of those, the derivation writes the rest, and
 /// the two declarations this corpus makes are written whole. What this refusal
-/// now guards is a taxonomy that requires a facet in no role this engine reads
-/// and in no shelf layout: `tier` and `arm` on a probe transcript are that
-/// shape, and no projection writes one.
+/// now guards is a taxonomy that requires a facet in no role this engine reads,
+/// in no shelf layout and in no shelf path binding: `tier` and `arm` on a probe
+/// transcript are that shape, and no projection writes one. A facet the shelf
+/// path binds is written by omission, because the folder is its value
+/// (HW-DR-0139, #2320).
 ///
 /// # Why the refusal is here and not at the read
 ///
@@ -289,8 +313,8 @@ pub(crate) fn front_matter(
 ///
 /// # Two causes, and two sentences
 ///
-/// A facet in no role this engine reads and no shelf layout is the taxonomy's
-/// defect, and the sentence below says so. A facet in a role the engine derives,
+/// A facet in no role this engine reads, no shelf layout and no path binding is
+/// the taxonomy's defect, and the sentence below says so. A facet in a role the engine derives,
 /// whose sources carry no value, is not: the repair is a value on a source
 /// document, and `unsupplied` carries that cause from [`crate::derived`]. Until
 /// #820 both got the first sentence, which sent the reader to a taxonomy where
@@ -346,8 +370,9 @@ fn unwritable(
             "declares the kind `{kind}`, and `{kind}` requires the facet {facets}, which nothing \
          writing this file can supply. This block writes the identifier, the discriminator of a \
          heterogeneous shelf and the facet in the `name` role, and the engine derives a state, \
-         the two dates and the summary. A facet outside all of those carries no role this engine \
-         reads and no shelf layout names it. A generated document is the one document whose only \
+         the two dates and the summary, and it omits a facet the shelf path binds because the \
+         folder supplies it. A facet outside all of those carries no role this engine reads, no \
+         shelf layout names it and no shelf path binds it. A generated document is the one document whose only \
          writer is this engine, so such a facet is one no author can add and no check reads"
         ),
     );
