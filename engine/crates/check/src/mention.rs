@@ -321,4 +321,77 @@ mod tests {
     fn a_pair_is_unordered() {
         assert_eq!(pair("OBL-1", "DEC-1"), pair("DEC-1", "OBL-1"));
     }
+
+    /// A taxonomy over the relations given, in the order given, where both
+    /// `obligation` and `decision` are `is_a: governed_document`.
+    fn taxonomy(relations: &[&str]) -> String {
+        format!(
+            "\
+relations:
+{relations}kinds:
+  governed_document:
+    abstract: true
+  obligation:
+    is_a: governed_document
+  decision:
+    is_a: governed_document
+",
+            relations = relations.concat()
+        )
+    }
+
+    /// One relation of the `succession` family.
+    const SUPERSEDES: &str = "  supersedes:
+    family: succession
+    from: [governed_document]
+    to:   [governed_document]
+";
+
+    /// One relation of another family.
+    const TRACES_TO: &str = "  traces_to:
+    family: evidence
+    from: [governed_document]
+    to:   [governed_document]
+";
+
+    /// One relation that declares no family.
+    const CITES: &str = "  cites:
+    from: [governed_document]
+    to:   [governed_document]
+";
+
+    /// What the rule offers an obligation that names a decision.
+    fn offered(source: &str) -> Vec<String> {
+        let root = headwater_yaml::load(source).expect("the source loads");
+        let root = root.value.as_map().expect("a mapping");
+        let shape = Shape::read(root).expect("the shape reads");
+        let declarations = Declarations::read(root).expect("the declarations read");
+        Mentioned::over(&declarations, &shape)
+            .candidates(&mention(Some("obligation"), Some("decision")))
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The owner's ruling on #2049: a mention is never offered a relation of
+    /// the `succession` family, read from the family each relation declares,
+    /// and a relation that declares no family stays in the offer. Where the
+    /// succession relation is declared does not move the rest of the offer.
+    #[test]
+    fn a_relation_of_the_succession_family_is_never_offered_for_a_mention() {
+        let first = taxonomy(&[SUPERSEDES, TRACES_TO, CITES]);
+        assert_eq!(offered(&first), ["traces_to", "cites"]);
+        let last = taxonomy(&[TRACES_TO, CITES, SUPERSEDES]);
+        assert_eq!(offered(&last), ["traces_to", "cites"]);
+    }
+
+    /// A pair that only a succession relation admits has nothing to offer,
+    /// so it gets no note.
+    #[test]
+    fn a_pair_only_a_succession_relation_admits_gets_no_finding() {
+        let only = offered(&taxonomy(&[SUPERSEDES]));
+        assert!(only.is_empty(), "{only:?}");
+        let candidates: Vec<&str> = only.iter().map(String::as_str).collect();
+        assert!(finding(&mention(Some("obligation"), Some("decision")), &candidates).is_none());
+    }
 }
