@@ -1842,7 +1842,10 @@ fn two_sources_share_one_directory_file_and_per_file_drops_the_later_entry() {
     let cut = run(&consumer, &["generate"]);
     assert_eq!(cut.code, Some(0), "{cut:?}");
     let first = read(&consumer.join(API_AGENTS));
-    assert!(first.contains("(`docs/standards/api-design.md`)"), "{first}");
+    assert!(
+        first.contains("(`docs/standards/api-design.md`)"),
+        "{first}"
+    );
     assert!(
         !first.contains("logging-baseline"),
         "the later entry is dropped\n{first}"
@@ -1871,7 +1874,9 @@ fn a_pattern_at_the_root_is_withheld_with_a_reason() {
         "no file at the root\n{generated:?}"
     );
     assert!(
-        generated.out.contains("governs `Cargo.toml`, whose directory is the root"),
+        generated
+            .out
+            .contains("governs `Cargo.toml`, whose directory is the root"),
         "{generated:?}"
     );
     assert!(consumer.join(API_AGENTS).exists(), "{generated:?}");
@@ -1991,7 +1996,9 @@ fn a_dir_output_with_another_file_name_is_refused() {
         "{generated:?}"
     );
     assert!(
-        generated.out.contains("HW-DR-0140 admits it only as the whole"),
+        generated
+            .out
+            .contains("HW-DR-0140 admits it only as the whole"),
         "{generated:?}"
     );
 }
