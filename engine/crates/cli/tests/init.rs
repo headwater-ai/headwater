@@ -799,6 +799,147 @@ fn one_corpus_namespace_covers_every_scheme_of_two_selected_bundles() {
     }
 }
 
+/// The members of `shelves.<shelf>` in a resolved lock, read from the lock
+/// rather than typed here: a shelf is a key at four spaces of indent under
+/// `  shelves:`, and its members sit at six.
+fn the_shelf_members_of(lock: &str, shelf: &str) -> Vec<(String, String)> {
+    let mut members = Vec::new();
+    let mut inside_shelves = false;
+    let mut inside = false;
+    for line in lock.lines() {
+        if line == "  shelves:" {
+            inside_shelves = true;
+            continue;
+        }
+        if !inside_shelves {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if !line.trim().is_empty() && indent <= 2 {
+            break;
+        }
+        if indent == 4 {
+            inside = line.trim() == format!("{shelf}:");
+        } else if inside && indent == 6 {
+            if let Some((key, value)) = line.trim().split_once(':') {
+                members.push((
+                    key.to_string(),
+                    value.trim().trim_matches('"').trim_matches('\'').to_string(),
+                ));
+            }
+        }
+    }
+    members
+}
+
+/// The overlay lines the next case adds, the same bytes in every corpus except
+/// the `namespace:` line.
+const NAMESPACED_SHELF: &str = "override:\n  shelves.decisions.path: \"docs/decisions/{namespace_lower}-*.md\"\n  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\n";
+
+/// One overlay text names the decision files of each corpus by that corpus's
+/// own namespace.
+///
+/// # The defect this case exists for
+///
+/// [#2339]. An organization that shares one taxonomy across many repositories
+/// names its decision files `acme-0001-…` in one and `beta-0001-…` in
+/// another. Before this change a shelf could not write the corpus namespace:
+/// `{namespace_lower}-*.md` was refused at `resolve` as a placeholder inside a
+/// segment, so every repository overrode its decision shelf by hand to change
+/// one word.
+///
+/// # What it holds
+///
+/// Two scratch corpora take the same overlay lines, byte for byte, except the
+/// `namespace:` line. After `taxonomy resolve`, the lock of each carries the
+/// literal path and layout of its own namespace. `new decision` under `ACME`
+/// writes `docs/decisions/acme-0001-a-first-one.md`, and `check --strict`
+/// passes. Then the namespace changes with no resolve, and `check` refuses the
+/// lock as stale: the namespace is a line of the overlay, which the lock
+/// already hashes, so no new stale clause is needed.
+///
+/// [#2339]: https://github.com/headwater-ai/headwater/issues/2339
+#[test]
+fn one_overlay_text_names_each_corpus_decision_files_by_its_own_namespace() {
+    let mut roots = Vec::new();
+    for (label, namespace, lower) in [
+        ("shelf-namespace-acme", "ACME", "acme"),
+        ("shelf-namespace-beta", "BETA", "beta"),
+    ] {
+        let root = a_root_the_vendor_route_reached(label);
+        let overlay = root.read(".headwater/overlay.yml");
+        assert!(
+            overlay.trim_end_matches('\n').ends_with("add: {}"),
+            "the overlay ends with an empty `add`:\n{overlay}"
+        );
+        assert!(
+            !overlay.lines().any(|line| line == "override:"),
+            "the overlay `init` wrote carries no `override` of its own:\n{overlay}"
+        );
+        root.write(
+            ".headwater/overlay.yml",
+            &format!(
+                "{}\n{NAMESPACED_SHELF}namespace: {namespace}\n",
+                overlay.trim_end_matches('\n')
+            ),
+        );
+        let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+        assert_eq!(
+            code,
+            Some(0),
+            "a shelf that writes the corpus namespace resolves under {namespace}:\n{stderr}"
+        );
+
+        let members = the_shelf_members_of(&root.read(".headwater/taxonomy.lock"), "decisions");
+        let member = |name: &str| {
+            members
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(
+            member("path").as_deref(),
+            Some(format!("docs/decisions/{lower}-*.md").as_str()),
+            "the lock carries the literal path under {namespace}: {members:?}"
+        );
+        assert_eq!(
+            member("layout").as_deref(),
+            Some(format!("{lower}-{{seq:04d}}-{{slug}}.md").as_str()),
+            "the lock carries the literal layout under {namespace}: {members:?}"
+        );
+        roots.push(root);
+    }
+
+    let acme = &roots[0];
+    let (code, stderr) = acme.run(&["new", "decision", "--title", "A first one"], None);
+    assert_eq!(code, Some(0), "`new decision` writes under ACME:\n{stderr}");
+    assert!(
+        acme.at
+            .join("docs/decisions/acme-0001-a-first-one.md")
+            .is_file(),
+        "`new decision` names the file by the filled layout:\n{stderr}"
+    );
+    let (code, stderr) = acme.run(&["check", "--strict"], None);
+    assert_eq!(
+        code,
+        Some(0),
+        "the corpus with its first decision passes the strict check:\n{stderr}"
+    );
+
+    // The namespace moves with no resolve: the lock is stale.
+    let overlay = acme.read(".headwater/overlay.yml");
+    acme.write(
+        ".headwater/overlay.yml",
+        &overlay.replace("namespace: ACME\n", "namespace: BETA\n"),
+    );
+    let (code, stderr) = acme.run(&["check", "--strict"], None);
+    assert_ne!(code, Some(0), "a moved namespace with no resolve fails");
+    assert!(
+        stderr.contains("taxonomy.lock.stale"),
+        "the refusal is the stale lock:\n{stderr}"
+    );
+}
+
 /// Every kind a resolved lock declares that is not `abstract`, read from the
 /// lock rather than typed here.
 ///

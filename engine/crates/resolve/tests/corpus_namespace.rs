@@ -189,3 +189,220 @@ fn with_no_corpus_namespace_the_refusal_names_the_one_line_remedy() {
         "{refused:?}"
     );
 }
+
+// --- the corpus namespace in a shelf path and layout (#2339) ----------------
+//
+// A shelf `path` and `layout` may write `{namespace}` and `{namespace_lower}`.
+// `resolve` fills both from the corpus namespace into the lock, so one overlay
+// text serves every corpus that declares its own `namespace:`. A scheme's own
+// namespace never reaches a shelf.
+
+/// The text `shelves.<shelf>.<member>` carries in the resolved taxonomy.
+fn shelf_member(resolution: &Resolution, shelf: &str, member: &str) -> Option<String> {
+    resolution
+        .taxonomy
+        .get("shelves")
+        .and_then(|shelves| shelves.value.as_map())
+        .and_then(|shelves| shelves.get(shelf))
+        .and_then(|body| body.value.as_map())
+        .and_then(|body| body.get(member))
+        .and_then(|node| node.value.as_scalar())
+        .map(|scalar| scalar.text.clone())
+}
+
+/// An adopter's overlay that writes `path` and `layout` on the base
+/// `decisions` shelf, with `namespace` as its corpus namespace when one is
+/// given. It answers the empty scheme on its own, so the only finding left is
+/// the one a case is about.
+fn shelf_overlay(namespace: Option<&str>, path: &str, layout: &str) -> Source {
+    let corpus = namespace.map_or(String::new(), |value| format!("namespace: \"{value}\"\n"));
+    let text = format!(
+        "{corpus}override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  \
+         shelves.decisions.path: \"{path}\"\nadd:\n  shelves.decisions.layout: \"{layout}\"\n"
+    );
+    overlay("overlay.yml", &text).adopter()
+}
+
+/// (1) The adopter's full form keeps its facet binding: `{domain}` survives
+/// the fill, and only the namespace placeholder takes the corpus value.
+#[test]
+fn the_adopter_shelf_keeps_its_facet_binding_and_takes_the_corpus_namespace() {
+    let text = "namespace: ACME\noverride:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  shelves.decisions.path: \"docs/design/{domain}/{namespace_lower}-*.md\"\nadd:\n  facets.domain: {type: string, required: false, volatility: stable}\n";
+    let resolution = resolve(&[base(), overlay("overlay.yml", text).adopter()])
+        .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    assert_eq!(
+        shelf_member(&resolution, "decisions", "path").as_deref(),
+        Some("docs/design/{domain}/acme-*.md")
+    );
+    assert_eq!(texts(&resolution.validate()), Vec::<String>::new());
+}
+
+/// (2) With no corpus namespace, a shelf that writes the placeholder is
+/// refused once for each member that writes it, and the refusal names the
+/// one-line remedy, not the in-segment refusal of a facet.
+#[test]
+fn a_shelf_that_writes_the_namespace_with_no_corpus_namespace_is_refused() {
+    let text = "override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  shelves.decisions.path: \"docs/decisions/{namespace_lower}-*.md\"\nadd:\n  identifier_schemes.open_id.namespace: OWN\n  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\n";
+    let resolution = resolve(&[base(), overlay("overlay.yml", text).adopter()])
+        .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    let refused = texts(&resolution.validate());
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    for (text, member) in refused.iter().zip(["path", "layout"]) {
+        assert!(
+            text.contains(&format!("shelves.decisions.{member}")),
+            "{member}: {refused:?}"
+        );
+        assert!(
+            text.contains("this corpus declares none"),
+            "{member}: {refused:?}"
+        );
+        assert!(
+            text.contains("`namespace: <PREFIX>` once at the top of the overlay"),
+            "{member}: {refused:?}"
+        );
+        assert!(
+            !text.contains("binds a facet only as a whole segment"),
+            "{member}: {refused:?}"
+        );
+    }
+}
+
+/// (3) A scheme that states its own namespace keeps it, and the shelf still
+/// takes the corpus namespace: a shelf can carry several kinds, so it reads
+/// no scheme.
+#[test]
+fn a_schemes_own_namespace_does_not_reach_a_shelf() {
+    let text = "namespace: ACME\noverride:\n  identifier_schemes.answered_with_nothing_id.namespace: HW\n  shelves.decisions.path: \"docs/decisions/{namespace_lower}-*.md\"\n";
+    let resolution = resolve(&[base(), overlay("overlay.yml", text).adopter()])
+        .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    assert_eq!(
+        namespace_of(&resolution, "answered_with_nothing_id").as_deref(),
+        Some("HW")
+    );
+    assert_eq!(
+        namespace_of(&resolution, "open_id").as_deref(),
+        Some("ACME")
+    );
+    assert_eq!(
+        shelf_member(&resolution, "decisions", "path").as_deref(),
+        Some("docs/decisions/acme-*.md")
+    );
+}
+
+/// (4) A format specifier is refused, and so is a corpus namespace that cannot
+/// sit inside one path segment, but only where a shelf reads it.
+#[test]
+fn a_specifier_and_a_namespace_no_segment_can_hold_are_refused() {
+    let refused = resolve(&[
+        base(),
+        shelf_overlay(
+            Some("ACME"),
+            "docs/decisions/{namespace:04d}-*.md",
+            "{seq:04d}-{slug}.md",
+        ),
+    ])
+    .expect_err("a specifier is refused");
+    let refused = texts(&refused);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("shelves.decisions.path"), "{refused:?}");
+    assert!(refused[0].contains("{namespace:04d}"), "{refused:?}");
+
+    let refused = resolve(&[
+        base(),
+        shelf_overlay(
+            Some("ACME"),
+            "docs/decisions/**",
+            "{namespace_lower:x}-{slug}.md",
+        ),
+    ])
+    .expect_err("a specifier on the lower form is refused");
+    let refused = texts(&refused);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("shelves.decisions.layout"), "{refused:?}");
+
+    for value in ["AC/ME", "AC ME", "..", "AC*"] {
+        let refused = resolve(&[
+            base(),
+            shelf_overlay(
+                Some(value),
+                "docs/decisions/{namespace_lower}-*.md",
+                "{seq:04d}-{slug}.md",
+            ),
+        ])
+        .expect_err("a namespace no segment can hold is refused where a shelf reads it");
+        let refused = texts(&refused);
+        assert_eq!(refused.len(), 1, "{value}: {refused:?}");
+        assert!(
+            refused[0].contains(&format!("`{value}`")),
+            "{value}: {refused:?}"
+        );
+        assert!(
+            refused[0].contains("shelves.decisions.path"),
+            "{value}: {refused:?}"
+        );
+    }
+
+    // The same value with no shelf that reads it resolves.
+    resolve(&[
+        base(),
+        shelf_overlay(Some("AC/ME"), "docs/decisions/**", "{seq:04d}-{slug}.md"),
+    ])
+    .unwrap_or_else(|errors| {
+        panic!(
+            "an identifier-only namespace resolves: {:?}",
+            texts(&errors)
+        )
+    });
+}
+
+/// (5) The publisher's reading: a package whose shelves write the placeholder,
+/// in a segment and as a whole segment, is refused by no rule, and the
+/// taxonomy it would publish still holds the placeholders for each consumer
+/// to fill.
+#[test]
+fn a_publisher_reads_the_placeholder_under_the_deferred_namespace() {
+    let text = "override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  shelves.decisions.path: \"docs/decisions/{namespace_lower}-*.md\"\nadd:\n  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\n  shelves.grouped: {path: \"docs/{namespace}/**\"}\n";
+    let resolution = resolve(&[base(), overlay("bundle.yml", text).selected_as("named")])
+        .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    assert_eq!(
+        shelf_member(&resolution, "decisions", "path").as_deref(),
+        Some("docs/decisions/{namespace_lower}-*.md")
+    );
+    assert_eq!(
+        shelf_member(&resolution, "grouped", "path").as_deref(),
+        Some("docs/{namespace}/**")
+    );
+    let taxonomy = &resolution.taxonomy;
+    assert_eq!(
+        texts(&headwater_resolve::rules::referential(taxonomy)),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        texts(&headwater_resolve::rules::publishable(taxonomy)),
+        Vec::<String>::new()
+    );
+}
+
+/// (6) `{namespace}` writes the corpus namespace as declared, beside
+/// `{namespace_lower}`, which writes its ASCII lower case.
+#[test]
+fn the_upper_and_lower_placeholders_fill_side_by_side() {
+    let resolution = resolve(&[
+        base(),
+        shelf_overlay(
+            Some("ACME"),
+            "docs/{namespace}/{namespace_lower}-*.md",
+            "{namespace}-{seq:04d}-{slug}.md",
+        ),
+    ])
+    .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    assert_eq!(
+        shelf_member(&resolution, "decisions", "path").as_deref(),
+        Some("docs/ACME/acme-*.md")
+    );
+    assert_eq!(
+        shelf_member(&resolution, "decisions", "layout").as_deref(),
+        Some("ACME-{seq:04d}-{slug}.md")
+    );
+    assert_eq!(texts(&resolution.validate()), Vec::<String>::new());
+}
