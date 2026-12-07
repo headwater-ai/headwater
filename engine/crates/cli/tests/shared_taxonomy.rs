@@ -866,15 +866,19 @@ fn assert_only_the_pin_moved(
 ) {
     for ((path, was), (_, is)) in before.iter().zip(after) {
         let moved = changed_lines(was, is);
-        let expected: Vec<String> = if *path == ".headwater/taxonomy.yml" {
+        // The two pin lines in the order they sort, so that a declaration that
+        // writes `digest:` above `version:` is held to the same two lines.
+        let mut expected: Vec<String> = if *path == ".headwater/taxonomy.yml" {
             vec![
-                format!("  version: {}", release.version),
                 format!("  digest: {}", release.digest),
+                format!("  version: {}", release.version),
             ]
         } else {
             Vec::new()
         };
-        let landed: Vec<String> = moved.iter().map(|(_, is)| is.clone()).collect();
+        expected.sort();
+        let mut landed: Vec<String> = moved.iter().map(|(_, is)| is.clone()).collect();
+        landed.sort();
         assert_eq!(
             landed, expected,
             "{name}: the upgrade moved other lines of {path}: {moved:?}"
