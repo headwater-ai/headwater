@@ -153,6 +153,10 @@
 
   <p>Upgrading: a document whose value differs from a strictly bound folder was an error before and is still one. A document that restates the value of its folder now gets a warning, and <code>headwater check --strict</code> still exits 0. To clear the warnings, delete the line from each document of the folder, for example with <code>sed -i '/^context: billing$/d'</code>. To keep a stated value that differs from its folder, add the facet to <code>overridable</code> on the shelf. The overlay meta-schema moves to 0.16.0 for the new member.</p>
 
+  <p>The meta-schema moves to 0.17.0 and removes the shelf member <code>group_by</code>. No part of the engine ever read it, so a taxonomy that declared it was told nothing and got nothing. A shelf path segment such as <code>{reader_mode}</code> is now the one way to partition the documents of a shelf by a facet. The package <code>headwater/standard</code> 5.10.1 changes only prose: its <code>diataxis</code> doctrine and bundle stop recommending <code>group_by</code> and name the path segment instead.</p>
+
+  <p>Upgrading: <code>headwater taxonomy validate</code> and <code>headwater taxonomy resolve</code> now refuse <code>shelves.&lt;s&gt;.group_by</code> by name and exit 1, in a package source and in an overlay. Delete the line. If you meant to partition the shelf by that facet, bind it in the shelf path instead, for example <code>path: docs/{reader_mode}/**</code>, and the folder supplies the value.</p>
+
   <p>A suppression directive now takes <code>scope=sentence</code> beside <code>file</code> and <code>block</code>. It covers the sentence just before the comment in its block, so write the comment after that sentence, and the other sentences of the paragraph stay checked. A comment with no sentence before it in its block suppresses nothing, and the <code>suppressions</code> block reports it as refused. HW-DR-0143 records why the place of the comment selects the sentence.</p>
 
   <h2>v0.8.9</h2>

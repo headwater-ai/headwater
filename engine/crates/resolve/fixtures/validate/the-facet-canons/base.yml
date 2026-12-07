@@ -8,6 +8,10 @@
 #   permanence       `owner` declares no volatility, and `slug` is mutable and
 #                    written into a shelf layout, an identifier pattern and,
 #                    as a bound segment, a shelf path
+#
+# `form` is the counter-case to `audience`: no kind requires it and it carries
+# no role, and the one thing that reads it is a shelf that discriminates on it.
+# That read alone is relevance, so `form` has no line in the record (#2263).
 
 taxonomy: acme/fixture
 version: 1.0.0
@@ -33,6 +37,10 @@ facets:
     type: string
     required: true
     volatility: mutable
+  form:
+    type: string
+    required: false
+    volatility: stable
 
 kinds:
   decision:
@@ -48,6 +56,11 @@ shelves:
     homogeneous: true
     kind: decision
     layout: "{slug}.md"
+  notes:
+    path: docs/notes/**
+    homogeneous: false
+    discriminator: form
+    kinds: [decision]
 
 core:
   requires:

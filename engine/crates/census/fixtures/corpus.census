@@ -276,6 +276,8 @@ docs/decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md
   typed: decision
 docs/decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md
   typed: decision
+docs/decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md
+  typed: decision
 docs/decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md
   typed: decision
 docs/decisions/README.md
