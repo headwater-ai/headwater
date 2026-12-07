@@ -210,6 +210,15 @@ fn shelf_member(resolution: &Resolution, shelf: &str, member: &str) -> Option<St
         .map(|scalar| scalar.text.clone())
 }
 
+/// Each refusal prefixed with the address it is raised at, which its text
+/// does not carry.
+fn located(errors: &[ResolveError]) -> Vec<String> {
+    errors
+        .iter()
+        .map(|error| format!("{}: {error}", error.at))
+        .collect()
+}
+
 /// An adopter's overlay that writes `path` and `layout` on the base
 /// `decisions` shelf, with `namespace` as its corpus namespace when one is
 /// given. It answers the empty scheme on its own, so the only finding left is
@@ -218,7 +227,7 @@ fn shelf_overlay(namespace: Option<&str>, path: &str, layout: &str) -> Source {
     let corpus = namespace.map_or(String::new(), |value| format!("namespace: \"{value}\"\n"));
     let text = format!(
         "{corpus}override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  \
-         shelves.decisions.path: \"{path}\"\nadd:\n  shelves.decisions.layout: \"{layout}\"\n"
+         shelves.decisions.path: \"{path}\"\n  shelves.decisions.layout: \"{layout}\"\n"
     );
     overlay("overlay.yml", &text).adopter()
 }
@@ -242,10 +251,10 @@ fn the_adopter_shelf_keeps_its_facet_binding_and_takes_the_corpus_namespace() {
 /// one-line remedy, not the in-segment refusal of a facet.
 #[test]
 fn a_shelf_that_writes_the_namespace_with_no_corpus_namespace_is_refused() {
-    let text = "override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  shelves.decisions.path: \"docs/decisions/{namespace_lower}-*.md\"\nadd:\n  identifier_schemes.open_id.namespace: OWN\n  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\n";
+    let text = "override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  shelves.decisions.path: \"docs/decisions/{namespace_lower}-*.md\"\n  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\nadd:\n  identifier_schemes.open_id.namespace: OWN\n";
     let resolution = resolve(&[base(), overlay("overlay.yml", text).adopter()])
         .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
-    let refused = texts(&resolution.validate());
+    let refused = located(&resolution.validate());
     assert_eq!(refused.len(), 2, "{refused:?}");
     for (text, member) in refused.iter().zip(["path", "layout"]) {
         assert!(
@@ -302,7 +311,7 @@ fn a_specifier_and_a_namespace_no_segment_can_hold_are_refused() {
         ),
     ])
     .expect_err("a specifier is refused");
-    let refused = texts(&refused);
+    let refused = located(&refused);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].contains("shelves.decisions.path"), "{refused:?}");
     assert!(refused[0].contains("{namespace:04d}"), "{refused:?}");
@@ -316,7 +325,7 @@ fn a_specifier_and_a_namespace_no_segment_can_hold_are_refused() {
         ),
     ])
     .expect_err("a specifier on the lower form is refused");
-    let refused = texts(&refused);
+    let refused = located(&refused);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].contains("shelves.decisions.layout"), "{refused:?}");
 
@@ -330,7 +339,7 @@ fn a_specifier_and_a_namespace_no_segment_can_hold_are_refused() {
             ),
         ])
         .expect_err("a namespace no segment can hold is refused where a shelf reads it");
-        let refused = texts(&refused);
+        let refused = located(&refused);
         assert_eq!(refused.len(), 1, "{value}: {refused:?}");
         assert!(
             refused[0].contains(&format!("`{value}`")),
@@ -361,7 +370,7 @@ fn a_specifier_and_a_namespace_no_segment_can_hold_are_refused() {
 /// to fill.
 #[test]
 fn a_publisher_reads_the_placeholder_under_the_deferred_namespace() {
-    let text = "override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  shelves.decisions.path: \"docs/decisions/{namespace_lower}-*.md\"\nadd:\n  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\n  shelves.grouped: {path: \"docs/{namespace}/**\"}\n";
+    let text = "override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  shelves.decisions.path: \"docs/decisions/{namespace_lower}-*.md\"\n  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\nadd:\n  shelves.grouped: {path: \"docs/{namespace}/**\", homogeneous: true, kind: decision}\n";
     let resolution = resolve(&[base(), overlay("bundle.yml", text).selected_as("named")])
         .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
     assert_eq!(

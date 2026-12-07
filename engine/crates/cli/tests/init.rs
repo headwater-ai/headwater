@@ -932,11 +932,22 @@ fn one_overlay_text_names_each_corpus_decision_files_by_its_own_namespace() {
         ".headwater/overlay.yml",
         &overlay.replace("namespace: ACME\n", "namespace: BETA\n"),
     );
-    let (code, stderr) = acme.run(&["check", "--strict"], None);
-    assert_ne!(code, Some(0), "a moved namespace with no resolve fails");
+    // `check` writes its findings to standard output, which `Root::run` does
+    // not return.
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["check", "--strict", "--root"])
+        .arg(&acme.at)
+        .output()
+        .expect("the binary runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_ne!(
+        output.status.code(),
+        Some(0),
+        "a moved namespace with no resolve fails:\n{stdout}"
+    );
     assert!(
-        stderr.contains("taxonomy.lock.stale"),
-        "the refusal is the stale lock:\n{stderr}"
+        stdout.contains("taxonomy.lock.stale"),
+        "the refusal is the stale lock:\n{stdout}"
     );
 }
 
