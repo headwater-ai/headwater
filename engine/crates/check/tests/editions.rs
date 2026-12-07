@@ -226,7 +226,7 @@ const UNCOVERED: &[(&str, &str)] = &[
 
 /// Why a rule may report an error that carries no patch.
 ///
-/// [The check layer](../../../docs/spec/check-layer.md#fixability) states two
+/// [The check layer](../../../../docs/spec/check-layer.md#fixability) states two
 /// grounds for an error, and HW-DR-0142 rules them. A patch is not one of the
 /// grounds: a defect whose remedy is mechanical is an error, and the engine may
 /// still write nothing.
