@@ -157,6 +157,7 @@ impl Kinds {
                     ShelfBody::Heterogeneous {
                         discriminator,
                         kinds,
+                        ..
                     } if kinds.contains(&kind.name) => Some(Carrier {
                         shelf: shelf.name.clone(),
                         path: shelf.pattern.source().to_string(),

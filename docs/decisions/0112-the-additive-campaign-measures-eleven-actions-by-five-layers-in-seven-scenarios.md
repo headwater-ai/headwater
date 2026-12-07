@@ -3,7 +3,7 @@ id: HW-DR-0112
 status: current
 status_since: 2026-10-29
 summary: "The 0.07 campaign grades 11 canonical actions against 5 layers in 7 scenarios over 44 probes. Phase A tunes each layer pooled over the tuning probes, with a 22-session screen and a 145-session confirmation. Phase B reports held-out numbers per action. This record also keeps the probe shape, the verdict rule and the fixed model."
-last_verified: 2026-11-22
+last_verified: 2026-12-07
 title: "112 — The additive campaign measures eleven actions by five layers in seven scenarios"
 provenance:
   warrant: asserted
@@ -220,6 +220,10 @@ Added on 2026-11-22 by #1981. The workspace of a session holds no vendored crate
 ### A base that a change makes stale
 
 A base that a later change can alter is measured again before a confirmation compares with it. `.headwater/probe.yml` declares `base_invalidators`, the paths whose change can make a measured base stale. A base is accepted again only by an owner acceptance that records the digest of each changed path. A confirmation waits for a base measured at its own commit. `tools/probe/try.sh` holds this mechanism, and this record keeps it.
+
+Amended on 2026-11-23 by the owner on #1897. `tools/probe/phrasing.sh` picks the words of the task that each session gets. A change to it changes what a session measures, so it is on `base_invalidators`. A `tools/probe/try-fixtures.sh` case shows that a change to it makes `try.sh plan` report the base as stale.
+
+Amended on 2026-11-23 by the owner on #1897. A tool that only writes a record after a session ends does not make a base stale. The recorded logs of the base can be read again. So `tools/probe/probe-transform.sh` is not on `base_invalidators`. `tools/probe/probe-record.sh` and `tools/probe/campaign.sh` stay on the list, because each one also starts or runs a session. Their parts that only write a record are exceptions. These are the three read-only modes of `probe-record.sh` and the oracle-record arguments of `campaign.sh`. `try.sh plan` reads whole paths, so it reports a change to only such a part as stale. An owner acceptance with `try.sh accept` then clears it.
 
 ### The spend and the pace
 

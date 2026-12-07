@@ -50,7 +50,8 @@ pub enum Untyped {
     /// validation is [M2](https://github.com/headwater-ai/headwater/milestone/2).
     /// Until it exists, resolution reports the tie and picks neither.
     AmbiguousShelf { shelves: Vec<String> },
-    /// Step 3 read no discriminator on a heterogeneous shelf.
+    /// Step 3 read no discriminator on a heterogeneous shelf that declares no
+    /// default kind.
     MissingDiscriminator { facet: String },
     /// Step 3 read a discriminator that the shelf does not admit.
     UnknownDiscriminator {
@@ -122,6 +123,13 @@ pub enum Step {
         facet: String,
         value: String,
     },
+    /// Step 3: the shelf is heterogeneous, the document states no
+    /// discriminator, and the shelf's `default_kind` carries the kind (#2104).
+    DiscriminatorDefaulted {
+        shelf: String,
+        facet: String,
+        kind: String,
+    },
     /// Where the derivation stopped, if it did not reach a kind.
     Stopped(Untyped),
 }
@@ -151,6 +159,11 @@ impl std::fmt::Display for Step {
             } => write!(
                 f,
                 "`{shelf}` is heterogeneous, so `{facet}: {value}` carries the kind"
+            ),
+            Step::DiscriminatorDefaulted { shelf, facet, kind } => write!(
+                f,
+                "`{shelf}` is heterogeneous and the document states no `{facet}`, \
+                 so the shelf's default kind `{kind}` applies"
             ),
             Step::Stopped(reason) => write!(f, "stopped: {reason}"),
         }
@@ -215,8 +228,19 @@ pub fn resolve(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Resolution 
         ShelfBody::Heterogeneous {
             discriminator,
             kinds,
+            default_kind,
         } => {
             let Some(declared) = facets.get(discriminator) else {
+                // The default applies only when the facet is absent, so it
+                // never stands in for a value the shelf does not admit.
+                if let Some(default) = default_kind {
+                    steps.push(Step::DiscriminatorDefaulted {
+                        shelf: shelf.name.clone(),
+                        facet: discriminator.clone(),
+                        kind: default.clone(),
+                    });
+                    return finish(steps, default.clone(), None, taxonomy);
+                }
                 return stopped(
                     steps,
                     Untyped::MissingDiscriminator {
@@ -254,6 +278,11 @@ pub fn resolve(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Resolution 
         }
     };
 
+    finish(steps, kind, span, taxonomy)
+}
+
+/// The checks that run on a kind whichever step produced it.
+fn finish(steps: Vec<Step>, kind: String, span: Option<Span>, taxonomy: &Taxonomy) -> Resolution {
     // The taxonomy model (docs/spec/taxonomy-model.md) forbids an abstract kind here whichever step produced it: an
     // abstract kind may never be "a shelf's declared kind, and never a
     // discriminator value".
@@ -431,6 +460,70 @@ shelves:
         assert!(resolved
             .explain()
             .starts_with("shelf `spec_series` matched"));
+    }
+
+    /// The spec_series shelf with a default kind, the form #2104 adds.
+    fn defaulted() -> Taxonomy {
+        taxonomy(&TAXONOMY.replace(
+            "    kinds: [design_spec, decision_register]\n",
+            "    kinds: [design_spec, decision_register]\n    default_kind: design_spec\n",
+        ))
+    }
+
+    #[test]
+    fn a_missing_discriminator_takes_the_shelf_default_kind() {
+        let resolved = resolve(
+            "docs/spec/check-layer.md",
+            &facets("id: HW-SPEC-check-layer\n"),
+            &defaulted(),
+        );
+        assert_eq!(resolved.kind(), Some("design_spec"));
+        assert_eq!(
+            resolved.explain(),
+            "shelf `spec_series` matched on `docs/spec/**`\n\
+             `spec_series` is heterogeneous and the document states no `doc_type`, \
+             so the shelf's default kind `design_spec` applies\n"
+        );
+        assert!(
+            resolved.span.is_none(),
+            "no facet was read, so no facet anchors a finding"
+        );
+    }
+
+    /// A stated discriminator still chooses among the shelf's kinds, so the
+    /// default never stands in for a value the shelf does not admit.
+    #[test]
+    fn a_default_kind_never_hides_a_discriminator_the_shelf_does_not_admit() {
+        let resolved = resolve(
+            "docs/spec/check-layer.md",
+            &facets("doc_type: reference\n"),
+            &defaulted(),
+        );
+        assert!(
+            matches!(
+                resolved.outcome,
+                Outcome::Untyped(Untyped::UnknownDiscriminator { .. })
+            ),
+            "{:?}",
+            resolved.outcome
+        );
+        let stated = resolve(
+            "docs/spec/register.md",
+            &facets("doc_type: decision_register\n"),
+            &defaulted(),
+        );
+        assert_eq!(stated.kind(), Some("decision_register"));
+        let listed = resolve(
+            "docs/spec/register.md",
+            &facets("doc_type: [design_spec]\n"),
+            &defaulted(),
+        );
+        assert_eq!(
+            listed.outcome,
+            Outcome::Untyped(Untyped::DiscriminatorNotAScalar {
+                facet: "doc_type".into()
+            })
+        );
     }
 
     #[test]
