@@ -53,10 +53,11 @@
 //!    reject reports it in the same answer.
 //! 4. **No write tool accepts a document.** `headwater new` writes no
 //!    `accepted_by` and no warrant of `accepted`, so neither does this.
-//!    [Authoring and lifecycle's stop rule 5](../../../../docs/spec/authoring-and-lifecycle.md#provenance-is-recorded-not-assumed)
-//!    forbids an agent from stamping its own output, and
+//!    Under [AI integration's stop rule 5](../../../../docs/spec/ai-integration.md#the-stop-rules),
+//!    an agent writes the stamp only where a named human reviews the pull
+//!    request before the merge, and
 //!    [HW-OBL-0108](../../../../docs/obligations/0108-an-agent-writes-the-acceptance-stamp-of-every-document-in-this-corpus.md)
-//!    measures how often an agent does it anyway. What this surface adds to
+//!    holds the count of stamps that agents typed. What this surface adds to
 //!    that is nothing: there is no field for it in what the verb writes, so the
 //!    stamp is still an edit a reader can see in a diff.
 //!
