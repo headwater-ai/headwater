@@ -316,7 +316,20 @@ fn scoped_at(adoption: Option<&Mapping>, scoping: Scoping) -> Ran {
     let root = load_map(&check_fixtures().join("check.taxonomy.yml"));
     let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
     let declarations = Declarations::read(&root).expect("the declarations read");
-    let register = Register::read(&root).expect("the register reads");
+    let mut register = Register::read(&root).expect("the register reads");
+    // Both texts of `control.mechanism.unimplemented` stand in the recorded
+    // files (#2228): CT-FIX-15 as a control the vendored package declares,
+    // and CT-FIX-17 as one whose mechanism the overlay writes. The engine
+    // version is a fixed string and never `ENGINE`, so a release bump moves
+    // no fixture.
+    register.provenance = Some(headwater_check::register::Provenance {
+        engine: "0.0.0-fixture".to_string(),
+        package: "acme/fixture".to_string(),
+        version: Some("1.0.0".to_string()),
+        requires_engine: Some(">=0.0.0-fixture <1".to_string()),
+        overlay: ["CT-FIX-17".to_string()].into_iter().collect(),
+        manifest: None,
+    });
     let shape = Shape::read(&root).expect("the shape reads");
     let taken = census::take(&corpus, &taxonomy);
     let config = Config::default();

@@ -1769,6 +1769,16 @@ pub fn run(
                 .map(lock_stale::Stale::inputs)
                 .unwrap_or_default(),
         )
+        // The package manifest the register's provenance read, so a gate
+        // sees a `requires_engine` edit that no pin covers (#2228).
+        .chain(
+            declared
+                .register
+                .provenance
+                .as_ref()
+                .map(register::Provenance::inputs)
+                .unwrap_or_default(),
+        )
         .chain(harvested)
         .chain(imported)
     {
