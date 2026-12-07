@@ -668,12 +668,16 @@ anchors
     cited by HW-SPEC-parse-and-census
   code_path `engine/crates/census/src/census.rs` via source-tree
     cited by HW-DR-0049
+  code_path `engine/crates/census/src/census.rs` via source-tree
+    cited by HW-DR-0149
   code_path `engine/crates/census/src/derived.rs` via source-tree
     cited by HW-IFACE-headwater-derived
   code_path `engine/crates/census/src/resolve.rs` via source-tree
     cited by HW-DR-0131
   code_path `engine/crates/census/src/shelves.rs` via source-tree
     cited by HW-DR-0131
+  code_path `engine/crates/census/src/shelves.rs` via source-tree
+    cited by HW-DR-0149
   code_path `engine/crates/census/src/walk.rs` via source-tree
     cited by HW-IFACE-headwater-explain
   code_path `engine/crates/census/src/walk.rs` via source-tree
@@ -912,6 +916,8 @@ anchors
     cited by HW-OBL-0176
   code_path `engine/crates/doc/src/**` via source-tree
     cited by HW-SPEC-parse-and-census
+  code_path `engine/crates/doc/src/comment.rs` via source-tree
+    cited by HW-DR-0149
   code_path `engine/crates/doc/src/sentences.rs` via source-tree
     cited by HW-OBL-0159
   code_path `engine/crates/embed/src/**` via source-tree
@@ -998,6 +1004,8 @@ anchors
     cited by HW-DR-0040
   code_path `engine/crates/meta/meta-schema.yml` via source-tree
     cited by HW-DR-0131
+  code_path `engine/crates/meta/meta-schema.yml` via source-tree
+    cited by HW-DR-0149
   code_path `engine/crates/meta/src/**` via source-tree
     cited by HW-SPEC-taxonomy-resolution
   code_path `engine/crates/meta/src/identifier.rs` via source-tree
