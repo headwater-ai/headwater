@@ -208,6 +208,12 @@ pub struct Sources<'a> {
     /// line, because a file whose first line names an interpreter comments
     /// with `#` (#1629).
     pub root: &'a std::path::Path,
+    /// The corpus roots the consumer declares, under `corpus.root` or
+    /// `corpus.roots`, each relative to [`Sources::root`]. A document the verb
+    /// placed under none of them is one the census never reads, so the verb
+    /// refuses it with [`Refusal::ShelfOutsideRoots`] (#2253). An empty list
+    /// declares no corpus, and refuses nothing.
+    pub roots: &'a [String],
 }
 
 /// Where a value came from, which is the whole of the assisted fraction.

@@ -131,18 +131,26 @@ struct Loaded {
     resolvers: Resolvers,
     /// The tree the resolvers read.
     root: std::path::PathBuf,
+    /// The corpus roots the census walked, which `propose` holds a placed
+    /// path to (#2253).
+    roots: Vec<String>,
 }
 
 impl Loaded {
     fn over(root: &Path, corpus_root: &str, taxonomy: &Path) -> Self {
-        Self::resolved(root, corpus_root, load_map(taxonomy))
+        Self::resolved(root, &[corpus_root], load_map(taxonomy))
     }
 
-    fn resolved(root: &Path, corpus_root: &str, resolved: Mapping) -> Self {
+    /// The corpus under each of `roots`, as a monorepo declares it.
+    fn over_roots(root: &Path, roots: &[&str], taxonomy: &Path) -> Self {
+        Self::resolved(root, roots, load_map(taxonomy))
+    }
+
+    fn resolved(root: &Path, roots: &[&str], resolved: Mapping) -> Self {
         let shelves = Taxonomy::read(&resolved).expect("the shelves read");
         let relations = Declarations::read(&resolved).expect("the relations read");
         let shape = Shape::read(&resolved).expect("the shape reads");
-        let corpus = Corpus::new(root.to_path_buf(), corpus_root);
+        let corpus = Corpus::rooted(root.to_path_buf(), roots);
         let census = census::take(&corpus, &shelves);
         let config = Config::default();
         let index = Index::build(&census, &config);
@@ -190,6 +198,7 @@ impl Loaded {
             claims: headwater_check::claim::Claims::at(root),
             resolvers,
             root: root.to_path_buf(),
+            roots: roots.iter().map(|root| root.to_string()).collect(),
         }
     }
 
@@ -205,6 +214,7 @@ impl Loaded {
             claims: &self.claims,
             resolvers: &self.resolvers,
             root: &self.root,
+            roots: &self.roots,
         }
     }
 }
@@ -490,7 +500,76 @@ fn cases() -> Vec<Case> {
         case("index_page", "A shelf that is one file"),
         case("index_page", "A single file with a directory").within("corpus"),
         case("decision_record", "A directory shelf with a directory").within("corpus/decisions"),
+        // What a shelf outside the corpus does. The census reads only what is
+        // under a declared root, so a document written there would be
+        // governed by nothing and named by no finding (#2253). The second
+        // shelf's directory opens with the root's name and is still outside.
+        case("stray", "A shelf under no corpus root"),
+        case("seconded", "A shelf whose name opens with the root's"),
     ]
+}
+
+/// A shelf under none of the declared roots is refused, and the refusal names
+/// the shelf and every root; a shelf under the second of two roots is placed
+/// (#2253).
+///
+/// Two roots, so that a test that reads only the first root fails the second
+/// half. Nothing is written by `propose`, so the refusal leaves no claim; the
+/// CLI holds that half over a real tree.
+#[test]
+fn a_shelf_under_no_corpus_root_is_refused_and_one_under_the_second_root_is_placed() {
+    let loaded = Loaded::over_roots(
+        &fixtures_dir(),
+        &["corpus", "corpus-b"],
+        &fixtures_dir().join("scaffold.taxonomy.yml"),
+    );
+    let stray = case("stray", "A shelf under no corpus root");
+    match propose(&loaded.sources(), &request(&stray)) {
+        Err(refusal) => {
+            assert_eq!(variant(&refusal), "ShelfOutsideRoots", "{refusal}");
+            let message = refusal.to_string();
+            for named in ["`strays`", "elsewhere/notes/**", "`corpus`", "`corpus-b`"] {
+                assert!(message.contains(named), "{named} is not named: {message}");
+            }
+        }
+        Ok(plan) => panic!(
+            "the verb placed {} under no corpus root, where the census never reads it",
+            plan.path
+        ),
+    }
+    let seconded = case("seconded", "A shelf under the second root");
+    let plan = propose(&loaded.sources(), &request(&seconded))
+        .unwrap_or_else(|refusal| panic!("a shelf under the second root is refused: {refusal}"));
+    assert!(plan.path.starts_with("corpus-b/"), "{}", plan.path);
+}
+
+/// The root a corpus declares is read by segments, as the resolver reads it:
+/// `.` and an empty root hold every path, and a trailing slash or a `./` makes
+/// no difference (#2253). Root `.` is what an adopter writes whose corpus is
+/// the repository root, and a test of the path against the root as a string
+/// refuses every kind there.
+#[test]
+fn a_corpus_rooted_at_the_repository_root_refuses_no_shelf() {
+    for roots in [&["."][..], &[""], &["./"], &["corpus/"], &["./corpus"], &["corpus", "corpus-b/"]] {
+        let loaded = Loaded::over_roots(
+            &fixtures_dir(),
+            roots,
+            &fixtures_dir().join("scaffold.taxonomy.yml"),
+        );
+        let standalone = case("standalone", "A document under a root read by segments");
+        if let Err(refusal) = propose(&loaded.sources(), &request(&standalone)) {
+            panic!("roots {roots:?} refuse a shelf under them: {refusal}");
+        }
+    }
+    let loaded = Loaded::over_roots(
+        &fixtures_dir(),
+        &["."],
+        &fixtures_dir().join("scaffold.taxonomy.yml"),
+    );
+    let stray = case("stray", "A shelf the repository root holds");
+    if let Err(refusal) = propose(&loaded.sources(), &request(&stray)) {
+        panic!("root `.` refuses a shelf outside `corpus`: {refusal}");
+    }
 }
 
 /// The title of the case that names one relation twice.
@@ -913,7 +992,7 @@ fn every_kind_the_scaffolder_writes_states_warrant_asserted() {
     let root = repository_root();
     let repository = Loaded::resolved(
         &root,
-        "docs",
+        &["docs"],
         headwater_lock::at(&root)
             .expect("the committed lock")
             .taxonomy
