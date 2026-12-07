@@ -875,6 +875,39 @@ tasks:
         }
     }
 
+    /// The held count by severity names each severity it holds, in severity
+    /// order, adds infos only when it holds one, and is absent over an empty
+    /// payload (#1989). No form of it ends in `findings`, the shape scripts
+    /// read as the run's total.
+    #[test]
+    fn the_held_count_is_stated_by_severity() {
+        let at = |severity| Finding {
+            severity,
+            ..finding("docs/a.md", "facet.required.missing")
+        };
+        let mut ledger = Ledger::default();
+        assert_eq!(ledger.held_by_severity(), None);
+        ledger.pending = vec![at(Severity::Warn), at(Severity::Error)];
+        assert_eq!(
+            ledger.held_by_severity().as_deref(),
+            Some("2 held as debt: 1 error, 1 warning")
+        );
+        ledger.pending = vec![
+            at(Severity::Info),
+            at(Severity::Error),
+            at(Severity::Error),
+            at(Severity::Info),
+        ];
+        assert_eq!(
+            ledger.held_by_severity().as_deref(),
+            Some("4 held as debt: 2 errors, 0 warnings, 2 infos")
+        );
+        ledger.pending = vec![at(Severity::Info)];
+        let line = ledger.held_by_severity().expect("one info is held");
+        assert_eq!(line, "1 held as debt: 0 errors, 0 warnings, 1 info");
+        assert!(!line.ends_with("findings"));
+    }
+
     fn payload(source: &str) -> Mapping {
         headwater_yaml::load(source)
             .expect("the payload loads")
