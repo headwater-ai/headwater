@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A Graph-origin check at corpus grain: a document whose prose names another
 //! document's identifier and declares no relation to it is offered the
-//! relations the taxonomy declares for the pair (#1977).
+//! relations the taxonomy declares for the pair (#1977), except a relation of
+//! the `succession` family (#2049).
 //!
 //! # The edge the author meant
 //!
@@ -37,10 +38,20 @@
 //!   [HW-OBL-0055](../../../../docs/obligations/0055-the-tradition-has-no-relation-for-the-link-that-this-corpus.md)
 //!   records that the tradition has no relation for this corpus's most common
 //!   citation, one specification part naming another. A taxonomy that declares
-//!   none for a pair gets no note on it. A taxonomy whose `traces_to` or
-//!   `supersedes` admits every governed document at both ends, as
-//!   `headwater/standard` does, offers those two for every typed pair, and the
-//!   note names them so that the author can see how little the offer says.
+//!   none for a pair gets no note on it.
+//! - **Only a relation of the `succession` family admits the pair.** The offer
+//!   leaves out every relation whose declared `family` is `succession`, and a
+//!   pair with nothing else to offer gets no note. To replace a document is a
+//!   deliberate act, and a prose mention is never evidence of one, so an offer
+//!   that named a replacement relation, and an example remedy that declared
+//!   one, pointed the author at the wrong edge (owner ruling on #2049,
+//!   2026-12-07). The rule reads the family that each relation declares in its
+//!   own taxonomy and keeps no list of relation names. A relation that
+//!   declares no family is kept, because without a declaration nothing calls
+//!   it a replacement. A taxonomy whose `traces_to` admits every governed
+//!   document at both ends, as `headwater/standard` does, still offers it for
+//!   every typed pair, and the note names it so that the author can see how
+//!   little the offer says.
 //! - **Either end has no kind.** A kind is what a relation's ends are made of.
 //! - **The source is generated.** `headwater generate` writes its prose and its
 //!   front matter, so nobody can declare the relation in it, and the remedy
@@ -86,10 +97,17 @@ const NO_MENTIONS: &str = "the view carries no bound prose mentions for this cor
 /// report every mention of the corpus.
 const NO_EDGES: &str = "the view carries no edges for this corpus";
 
+/// The family whose edges record that one document replaces or revises
+/// another. One of the six that [the taxonomy model](../../../../docs/spec/taxonomy-model.md)
+/// names, read as written. A relation of this family is never offered for a
+/// mention (#2049).
+const SUCCESSION: &str = "succession";
+
 /// The check, generated from the relation declarations and the kind hierarchy.
 pub struct Mentioned<'a> {
     /// The relations that declare both endpoint sets, in declaration order,
-    /// on [`crate::endpoint::Endpoints`]'s terms.
+    /// on [`crate::endpoint::Endpoints`]'s terms, except each relation of the
+    /// `succession` family. A relation that declares no family is kept.
     declared: Vec<&'a Relation>,
     shape: &'a Shape,
 }
@@ -101,6 +119,7 @@ impl<'a> Mentioned<'a> {
                 .relations
                 .iter()
                 .filter(|relation| !relation.from.is_empty() && !relation.to.is_empty())
+                .filter(|relation| relation.family.as_deref() != Some(SUCCESSION))
                 .collect(),
             shape,
         }
@@ -113,7 +132,7 @@ impl<'a> Mentioned<'a> {
     }
 
     /// The relations the source could declare toward the named document, in
-    /// declaration order.
+    /// declaration order, with no relation of the `succession` family.
     fn candidates(&self, mention: &Mention) -> Vec<&'a str> {
         let (Some(from), Some(to)) = (&mention.source_kind, &mention.named_kind) else {
             return Vec::new();
@@ -128,10 +147,11 @@ impl<'a> Mentioned<'a> {
 
 impl CorpusCheck for Mentioned<'_> {
     const RULE: &'static str = self::RULE;
-    /// The first edition of this rule.
+    /// Edition 2 offers no relation of the `succession` family (#2049).
+    /// Edition 1 offered every relation that admits the pair.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     const NEEDS_MENTIONS: bool = true;
     const NEEDS_GRAPH: bool = true;
 
@@ -218,6 +238,8 @@ fn finding(mention: &Mention, candidates: &[&str]) -> Option<Finding> {
         remediation: format!(
             "if this document rests on `{named}`, declare {these} under `relations:`, \
              for example `{first}: [{named}]`; if the mention is an aside, leave it. \
+             A relation of the `succession` family is never offered for a mention, \
+             because to replace a document is a deliberate act. \
              `headwater explain {named}` names the document, and `headwater explain` on \
              a relation says what it means"
         ),
@@ -261,6 +283,13 @@ mod tests {
         );
         assert!(
             found.remediation.contains("`traces_to: [DEC-1]`"),
+            "{found:#?}"
+        );
+        // The note says what the offer leaves out (#2049).
+        assert!(
+            found
+                .remediation
+                .contains("A relation of the `succession` family is never offered for a mention"),
             "{found:#?}"
         );
         assert!(!found.fixable(), "{found:#?}");
