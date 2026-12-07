@@ -245,6 +245,11 @@ nav:
               - "128 — A corpus root in a subfolder writes its agent rules under the harness directory at the top level": "decisions/0128-a-corpus-root-in-a-subfolder-writes-its-agent-rules-under-the-harness-directory-at-the-top-level.md"
               - "129 — init and infer are two verbs over one overlay shape, and no merged command is built": "decisions/0129-init-and-infer-are-two-verbs-over-one-overlay-shape-and-no-merged-command-is-built.md"
               - "130 — Every change to a published package takes a new version, and one version names one digest": "decisions/0130-every-change-to-a-published-package-takes-a-new-version-and-one-version-names-one-digest.md"
+              - "132 — Every verb that prints a document value writes it through headwater_paint::visible": "decisions/0132-every-verb-that-prints-a-document-value-writes-it-through-headwater-paint-visible.md"
+              - "134 — The pinned-export resolver reads no export above EXPORT_MAJOR, and EXPORT_MAJOR is the major of the export the binary writes": "decisions/0134-the-pinned-export-resolver-reads-no-export-above-export-major-and-export-major-is-the-major-of-the-export-the-binary-writes.md"
+              - "135 — A refusal of init, check or generate names the front matter, the directive or the declaration that caused it": "decisions/0135-a-refusal-of-init-check-or-generate-names-the-front-matter-the-directive-or-the-declaration-that-caused-it.md"
+              - "136 — A body edit under a reading stamp is a warning, and it removes no stamp": "decisions/0136-a-body-edit-under-a-reading-stamp-is-a-warning-and-it-removes-no-stamp.md"
+              - "137 — A register entry is one document, headwater split turns a table into documents, and an addressable row or block is not built": "decisions/0137-a-register-entry-is-one-document-headwater-split-turns-a-table-into-documents-and-an-addressable-row-or-block-is-not-built.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
@@ -639,6 +644,8 @@ nav:
           - "A document that moves to a process shelf keeps its identifier": "process/decisions/0024-a-document-that-moves-to-a-process-shelf-keeps-its-identifier.md"
           - "A paid try runs under its own command and never under the build order": "process/decisions/0025-a-paid-try-runs-under-its-own-command-and-never-under-the-build-order.md"
           - "We pivot rather than carry debt forward": "process/decisions/0026-we-pivot-rather-than-carry-debt-forward.md"
+          - "HW-PD-0027": "process/decisions/0027-ci-installs-the-exact-rust-version-that-tools-ci-rust-version-pins-because-rustup-update-fails-with-exdev-on-the-self-hosted-runner.md"
+          - "HW-PD-0028": "process/decisions/0028-the-n8n-fixture-figures-are-held-against-a-real-run-and-written-by-headwater-bless-never-typed.md"
       - "Process evaluations":
           - "Process evaluations": "process/evaluations/README.md"
           - "One clone, many agents: how this repository isolates the sessions that build it": "process/evaluations/one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it.md"
