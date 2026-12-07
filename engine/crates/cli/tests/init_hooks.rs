@@ -175,6 +175,29 @@ projections:
     output: exports/control.json
 ";
 
+/// The obligation and the control that [`TAXONOMY`] appends for the adopter
+/// whose stale edge fails a strict run with no error: `relation.target.suspect`
+/// reports at `warn`, and a control at `posture: blocking` discharges it, so
+/// since #2015 the finding fails a strict run (#2048). The shape is `OB-REL-6`
+/// and `CT-REL-6` of the standard package, with the posture promoted.
+const BLOCKING: &str = "
+obligations:
+  OB-AC-1:
+    statement: An edge names its target at the revision the edge was verified against
+    rationale: A target that moved under an edge leaves the claim checked against a state the target has left
+    class: cohesion
+    prevents: content.inconsistent
+    severity: medium
+
+controls:
+  CT-AC-1:
+    mechanism: check:relation.target.suspect
+    discharges: [OB-AC-1]
+    trigger: pull_request
+    posture: blocking
+    acts: detective
+";
+
 /// One answer, with its claim. `summary` is left out where `summary` is
 /// `None`, which `headwater check --strict` reports as an error.
 fn answer(root: &Path, file: &str, id: &str, summary: Option<&str>, relations: &str) {
@@ -193,13 +216,18 @@ fn answer(root: &Path, file: &str, id: &str, summary: Option<&str>, relations: &
 /// `src/main.rs`, a generated export, a clean strict check, and the harness
 /// set written. It has no `tools/`, no `.githooks/` and no `engine/`.
 fn an_adopter(label: &str) -> Scratch {
+    an_adopter_with(label, TAXONOMY)
+}
+
+/// [`an_adopter`] over the package taxonomy `taxonomy`.
+fn an_adopter_with(label: &str, taxonomy: &str) -> Scratch {
     let scratch = Scratch::new(label);
     let root = &scratch.0;
     git(root, &["init", "--quiet"]);
     let package = root.join(".headwater/packages/acme-hooked");
     std::fs::create_dir_all(&package).expect("the package directory is made");
     std::fs::write(package.join("package.yml"), PACKAGE).expect("writes");
-    std::fs::write(package.join("taxonomy.yml"), TAXONOMY).expect("writes");
+    std::fs::write(package.join("taxonomy.yml"), taxonomy).expect("writes");
     std::fs::create_dir_all(root.join("docs/answers")).expect("made");
     std::fs::create_dir_all(root.join("src")).expect("made");
     std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("writes");
@@ -530,6 +558,165 @@ fn the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_
     succeeded(
         &headwater(root, &["init", "--harness", "--check"]),
         "`--check` over what the step wrote",
+    );
+}
+
+/// The review hook keeps a finding that a `posture: blocking` control
+/// discharges, as well as an error. Since #2015 such a finding fails a strict
+/// run at any severity, and the report writes it under `blocks a strict run`
+/// with a head line `  <path>:<line>:<column>` and no severity. A hook that
+/// kept only the ` ✗ error` blocks let the turn end with nothing printed, and
+/// the commit gate then refused for a reason the agent never read (#2048).
+///
+/// The case lives here and not in `.claude/hooks/fixtures.sh`, because every
+/// review case there runs in this repository, whose `lib.local.sh` defines
+/// `hw_local_review`, so the hook runs `.githooks/pre-commit` and never the
+/// shipped filter. This adopter has no `lib.local.sh`, and the hook it runs is
+/// the copy that `headwater init --harness` installed.
+#[test]
+fn the_shipped_review_hook_blocks_on_a_warning_a_blocking_control_discharges_in_a_file_the_session_wrote(
+) {
+    let taxonomy = format!("{TAXONOMY}{BLOCKING}");
+    let scratch = an_adopter_with("blocking", &taxonomy);
+    let root = &scratch.0;
+    assert!(
+        !root.join(".claude/hooks/lib.local.sh").exists(),
+        "the adopter has no lib.local.sh, so the shipped filter runs"
+    );
+    let stale =
+        "relations:\n  governs:\n    - to: src/main.rs\n      verified_revision: sha256:0000\n";
+
+    // The session writes one answer whose edge is stale, and the touch hook
+    // records the path.
+    succeeded(
+        &hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Write", "s1", "docs/answers/stale.md"),
+        ),
+        "the touch hook",
+    );
+    answer(
+        root,
+        "stale.md",
+        "AC-A-0002",
+        Some("an answer whose edge was verified against a revision main.rs left"),
+        stale,
+    );
+    // The same stale edge in a file the session did not write.
+    answer(
+        root,
+        "elsewhere.md",
+        "AC-A-0003",
+        Some("a second answer whose edge was verified against a revision main.rs left"),
+        stale,
+    );
+
+    // The tree reaches the gate: the strict run fails, the finding is a
+    // warning, and the control blocks it. No error stands in for it.
+    let report = headwater(root, &["check", "--strict", "--no-color"]);
+    let stdout = text(&report.stdout);
+    assert_eq!(
+        report.status.code(),
+        Some(1),
+        "the strict run fails on the blocked warning:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("blocks a strict run")
+            && stdout.contains("relation.target.suspect blocked by CT-AC-1"),
+        "the report writes the finding under `blocks a strict run`:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains("✗ error"),
+        "the tree holds an error, which would stand in for the gate:\n{stdout}"
+    );
+
+    let review = hook(root, "review", &stop_payload(root, "s1", false));
+    let stderr = text(&review.stderr);
+    assert_eq!(
+        review.status.code(),
+        Some(2),
+        "the review hook blocks the turn on a blocked warning in a file the session wrote:\n{stderr}\n{}",
+        text(&review.stdout)
+    );
+    assert!(
+        stderr.contains("docs/answers/stale.md")
+            && stderr.contains("relation.target.suspect")
+            && stderr.contains("blocked by CT-AC-1"),
+        "the review hook names the path, the rule and the control:\n{stderr}"
+    );
+    // The hook writes the records under the heading the report uses, and the
+    // warning itself after the record, so the agent reads why the finding
+    // blocks before it reads what the finding says.
+    let heading = stderr.find("\nblocks a strict run\n");
+    let control = stderr.find("blocked by CT-AC-1");
+    let warning = stderr.find("▲ warn");
+    assert!(
+        heading.is_some() && heading < control && control < warning,
+        "the review hook prints the heading, then the record, then the warning with its message:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("a finding a blocking control discharges"),
+        "the message names the class of finding it prints:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("docs/answers/elsewhere.md"),
+        "the review hook prints a finding on a file the session did not write:\n{stderr}"
+    );
+
+    // A session that wrote neither answer ends its turn, though the tree
+    // still fails the strict run.
+    succeeded(
+        &hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Edit", "s2", "src/other.rs"),
+        ),
+        "the touch hook",
+    );
+    let unrelated = hook(root, "review", &stop_payload(root, "s2", false));
+    succeeded(
+        &unrelated,
+        "the review hook over a session whose files hold no blocked finding",
+    );
+    assert!(unrelated.stderr.is_empty() && unrelated.stdout.is_empty());
+
+    // A suppressed finding does not fail the check. The report writes it
+    // again under a heading of its own after `blocks a strict run`, so a
+    // session whose only finding is suppressed ends its turn, though the
+    // section still holds the blocked finding of another file. The section
+    // ends at the next column-0 line, and the `not reported` mark holds the
+    // record as well.
+    succeeded(
+        &hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Write", "s3", "docs/answers/held.md"),
+        ),
+        "the touch hook",
+    );
+    answer(root, "held.md", "AC-A-0004", None, "");
+    let held = root.join("docs/answers/held.md");
+    let mut bytes = std::fs::read_to_string(&held).expect("reads");
+    bytes.push_str("\n<!-- headwater allow=facet.required.missing scope=file until=2099-12-31 reason=accepted_deviation note=the fixture holds a suppressed error -->\n");
+    std::fs::write(&held, bytes).expect("writes");
+    let report = text(&headwater(root, &["check", "--strict", "--no-color"]).stdout);
+    let after = report
+        .split_once("\nblocks a strict run\n")
+        .map_or("", |(_, rest)| rest);
+    assert!(
+        after.contains("docs/answers/held.md"),
+        "the report writes the suppressed finding after the section:\n{report}"
+    );
+    let suppressed = hook(root, "review", &stop_payload(root, "s3", false));
+    succeeded(
+        &suppressed,
+        "the review hook over a session whose only finding is suppressed",
+    );
+    assert!(
+        suppressed.stderr.is_empty() && suppressed.stdout.is_empty(),
+        "the review hook read a later section as `blocks a strict run`:\n{}",
+        text(&suppressed.stderr)
     );
 }
 
