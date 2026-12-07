@@ -2002,3 +2002,126 @@ fn a_dir_output_with_another_file_name_is_refused() {
         "{generated:?}"
     );
 }
+
+/// `aggregate` bounds every per-directory file together, and the prune drops
+/// entries from the satellite end of the global order, so the later source
+/// loses its entry while each file alone is under `per_file` (HW-DR-0140).
+#[test]
+fn aggregate_prunes_the_later_entry_across_directory_files() {
+    let root = Root::scratch("agents-aggregate");
+    let consumer = beacon_declaring(&root, AGENTS_PROJECTION);
+    govern_also(&consumer, "lib/**", "lib/y.rs");
+    govern(&consumer.join("docs/standards/logging-baseline.md"));
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let lib = read(&consumer.join("lib/AGENTS.md"));
+    let api = read(&consumer.join(API_AGENTS));
+    let logging = api
+        .find("- [")
+        .and_then(|first| {
+            api[first + 1..]
+                .find("\n- [")
+                .map(|second| first + 1 + second + 1)
+        })
+        .unwrap_or_else(|| panic!("two entries\n{api}"));
+    assert!(api[logging..].contains("logging-baseline"), "{api}");
+    // Both files with the first source alone: the later entry does not fit.
+    let figure = lib.len() + logging;
+    write(
+        &consumer.join(".headwater/overlay.yml"),
+        &read(&consumer.join(".headwater/overlay.yml")).replace(
+            "budget: {per_file: 4096, aggregate: 16384}",
+            &format!("budget: {{per_file: {figure}, aggregate: {figure}}}"),
+        ),
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let pruned = run(&consumer, &["generate"]);
+    assert_eq!(pruned.code, Some(0), "{pruned:?}");
+    assert_eq!(read(&consumer.join("lib/AGENTS.md")), lib);
+    assert_eq!(read(&consumer.join(API_AGENTS)), api[..logging].to_string());
+    assert!(
+        pruned
+            .out
+            .contains(&format!("`budget.aggregate` is {figure}")),
+        "{pruned:?}"
+    );
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+}
+
+/// A per-directory file that the budget empties is pruned, and a symlink at
+/// its path is neither followed nor removed, even one to a marked file.
+#[cfg(unix)]
+#[test]
+fn a_symlink_at_a_pruned_path_is_not_removed() {
+    let root = Root::scratch("agents-pruned-link");
+    let consumer = beacon_declaring(
+        &root,
+        "    - kind: agent_rules\n      for: [standards]\n      output: \"{dir}/AGENTS.md\"\n      budget: {per_file: 10, aggregate: 10}\n",
+    );
+    let target = consumer.join("elsewhere/marked.md");
+    let marked = "---\n\"headwater:generated\": \"x\"\n---\n\nleft by hand\n";
+    write(&target, marked);
+    std::os::unix::fs::symlink(&target, consumer.join(API_AGENTS)).expect("linked");
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let link = std::fs::symlink_metadata(consumer.join(API_AGENTS)).expect("the link is there");
+    assert!(link.file_type().is_symlink(), "{generated:?}");
+    assert_eq!(read(&target), marked);
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+}
+
+/// Three sources govern one directory, in the reading order standard, nucleus,
+/// satellite. A `per_file` that holds the standard and the satellite but not
+/// the nucleus keeps the standard alone: the smaller satellite is not
+/// admitted into the gap the nucleus left (HW-DR-0140, as HW-DR-0115). The
+/// check rule names the file with the bytes it would hold with the nucleus.
+#[test]
+fn per_file_never_admits_a_satellite_entry_into_the_gap_its_nucleus_left() {
+    let root = Root::scratch("agents-gap");
+    let every = "    - kind: agent_rules\n      output: \"{dir}/AGENTS.md\"\n      budget: {per_file: 1000000, aggregate: 1000000}\n";
+    let consumer = beacon_declaring(&root, every);
+    govern(&consumer.join("docs/component-specs/delivery/functional.md"));
+    std::fs::rename(
+        consumer.join("docs/component-specs/delivery/technical.md"),
+        consumer.join(SATELLITE_SOURCE),
+    )
+    .expect("the technical spec is renamed");
+    govern(&consumer.join(SATELLITE_SOURCE));
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let all = read(&consumer.join(API_AGENTS));
+    let entries: Vec<String> = all
+        .split_inclusive('\n')
+        .filter(|line| line.starts_with("- ["))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(entries.len(), 3, "{all}");
+    assert!(entries[0].contains("api-design.md"), "{all}");
+    assert!(entries[1].contains("delivery/functional.md"), "{all}");
+    assert!(entries[2].contains(SATELLITE_SOURCE), "{all}");
+    let head = all.find("- [").expect("an entry");
+    assert!(
+        entries[1].len() > entries[2].len(),
+        "the case needs a nucleus entry longer than the satellite entry\n{all}"
+    );
+    let figure = head + entries[0].len() + entries[2].len();
+    rebudget(&consumer, figure as u64, figure as u64);
+    let cut = run(&consumer, &["generate"]);
+    assert_eq!(cut.code, Some(0), "{cut:?}");
+    assert_eq!(
+        read(&consumer.join(API_AGENTS)),
+        format!("{}{}", &all[..head], entries[0]),
+        "the standard alone\n{cut:?}"
+    );
+
+    let checked = run(&consumer, &["check"]);
+    let flat = checked.out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let would = head + entries[0].len() + entries[1].len();
+    assert!(
+        flat.contains(&format!("`{API_AGENTS}` is {would} bytes")),
+        "`{BUDGET_RULE}` names the file and the bytes with the nucleus\n{checked:?}"
+    );
+}

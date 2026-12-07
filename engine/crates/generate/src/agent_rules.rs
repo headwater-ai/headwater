@@ -990,7 +990,41 @@ fn render(
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_to, paths, untranslated, Form};
+    use super::{apply_to, directory_of, paths, per_directory, untranslated, Form};
+
+    /// A pattern maps to its segments before the first wildcard, and a
+    /// literal path to its parent. `[` and `{` are literal in the pattern
+    /// language, so they do not end the directory (HW-DR-0140).
+    #[test]
+    fn a_pattern_maps_to_the_directory_before_its_first_wildcard() {
+        for (pattern, directory) in [
+            ("src/api/**", "src/api"),
+            ("src/**/*.rs", "src"),
+            ("src/a?/x.rs", "src"),
+            ("engine/crates/cli/src/lib.rs", "engine/crates/cli/src"),
+            ("src/[v1]/{x}/**", "src/[v1]/{x}"),
+            ("Cargo.toml", ""),
+            ("*.toml", ""),
+            ("**", ""),
+        ] {
+            assert_eq!(directory_of(pattern), directory, "{pattern}");
+        }
+    }
+
+    /// Only the whole template `{dir}/AGENTS.md` is the per-directory form.
+    #[test]
+    fn only_the_whole_template_is_the_per_directory_form() {
+        assert!(per_directory("{dir}/AGENTS.md"));
+        for output in [
+            "{dir}/CLAUDE.md",
+            "x/{dir}/AGENTS.md",
+            "{dir}/{name}/AGENTS.md",
+            "{dir}AGENTS.md",
+            ".github/instructions/{name}.instructions.md",
+        ] {
+            assert!(!per_directory(output), "{output}");
+        }
+    }
 
     /// Each item of the `paths` member loads back as a string, translated: a
     /// slash-less pattern anchored with `/`, a `[` escaped `\[`, and a `'`
