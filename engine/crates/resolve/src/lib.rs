@@ -560,6 +560,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         text: String::new(),
         selected_as: None,
         adopter: false,
+        hub: false,
     };
     let errors = after.validate(&schema);
     if !errors.is_empty() {

@@ -1,0 +1,3 @@
+refused
+
+overlay-hub.yml `override.kinds.report.purpose` (9:3): does not commute with `add.kinds.report` in overlay-1-reports.yml: both reach `kinds.report.purpose`, and an `override` keeps every field the other source did not restate, so what survives depends on which ran first
