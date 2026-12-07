@@ -197,11 +197,11 @@ impl Extent {
             // than about a place in it, and a block-scoped directive is a
             // statement about a place. So it does not reach one.
             Extent::Block { from, to } => line >= from && line <= to && line > 0,
-            // The same holds for a sentence. Tuples compare line first, then
-            // column, which is the order of positions in a file.
-            Extent::Sentence { from, to } => {
-                line > 0 && (line, column) >= from && (line, column) <= to
-            }
+            // The same holds for a sentence, with no separate test: a sentence
+            // starts on line 1 or later, so a finding on line 0 sorts before
+            // it. Tuples compare line first, then column, which is the order
+            // of positions in a file.
+            Extent::Sentence { from, to } => (line, column) >= from && (line, column) <= to,
         }
     }
 }
