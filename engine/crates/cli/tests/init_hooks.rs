@@ -674,6 +674,44 @@ fn the_shipped_review_hook_blocks_on_a_warning_a_blocking_control_discharges_in_
         "the review hook over a session whose files hold no blocked finding",
     );
     assert!(unrelated.stderr.is_empty() && unrelated.stdout.is_empty());
+
+    // A suppressed finding does not fail the check. The report writes it
+    // again under a heading of its own after `blocks a strict run`, so a
+    // session whose only finding is suppressed ends its turn, though the
+    // section still holds the blocked finding of another file. The section
+    // ends at the next column-0 line, and the `not reported` mark holds the
+    // record as well.
+    succeeded(
+        &hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Write", "s3", "docs/answers/held.md"),
+        ),
+        "the touch hook",
+    );
+    answer(root, "held.md", "AC-A-0004", None, "");
+    let held = root.join("docs/answers/held.md");
+    let mut bytes = std::fs::read_to_string(&held).expect("reads");
+    bytes.push_str("\n<!-- headwater allow=facet.required.missing scope=file until=2099-12-31 reason=accepted_deviation note=the fixture holds a suppressed error -->\n");
+    std::fs::write(&held, bytes).expect("writes");
+    let report = text(&headwater(root, &["check", "--strict", "--no-color"]).stdout);
+    let after = report
+        .split_once("\nblocks a strict run\n")
+        .map_or("", |(_, rest)| rest);
+    assert!(
+        after.contains("docs/answers/held.md"),
+        "the report writes the suppressed finding after the section:\n{report}"
+    );
+    let suppressed = hook(root, "review", &stop_payload(root, "s3", false));
+    succeeded(
+        &suppressed,
+        "the review hook over a session whose only finding is suppressed",
+    );
+    assert!(
+        suppressed.stderr.is_empty() && suppressed.stdout.is_empty(),
+        "the review hook read a later section as `blocks a strict run`:\n{}",
+        text(&suppressed.stderr)
+    );
 }
 
 #[test]
