@@ -2,6 +2,7 @@
 paths:
   - '.github/workflows/ci.yml'
   - 'tools/ci/route.sh'
+  - 'tools/ci/route-fixtures.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 
