@@ -983,7 +983,11 @@ pub(crate) fn held_by(entry: &Reported<'_>, escape: Escape) -> String {
 /// under the total instead. [`crate::text::LOSS`] declares it, and this takes
 /// that one class out for the brief text report alone. A live finding and a
 /// suppressed one are still held to a record in every form of every format.
-fn recorded<'a, 'b>(all: &'a [Reported<'b>], format: Format, verbose: bool) -> Vec<&'a Reported<'b>> {
+fn recorded<'a, 'b>(
+    all: &'a [Reported<'b>],
+    format: Format,
+    verbose: bool,
+) -> Vec<&'a Reported<'b>> {
     let brief_text = format == Format::Text && !verbose;
     all.iter()
         .filter(|entry| !(brief_text && entry.escape == Some(Escape::MigrationPending)))

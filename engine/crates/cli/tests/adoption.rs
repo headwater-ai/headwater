@@ -812,7 +812,8 @@ fn an_infer_write_parks_the_error_and_leaves_the_warning_live() {
         "the lock holds no pair of the warning:\n{lock}"
     );
     assert_eq!(
-        lock.matches("rule: \"language.controlled.not_met\"").count()
+        lock.matches("rule: \"language.controlled.not_met\"")
+            .count()
             + lock.matches("rule: language.controlled.not_met").count(),
         1,
         "the lock holds exactly one pair:\n{lock}"
@@ -848,7 +849,9 @@ fn an_infer_write_parks_the_error_and_leaves_the_warning_live() {
         checked.out
     );
     assert!(
-        checked.out.contains("\n    1 held as debt: 1 error, 0 warnings\n"),
+        checked
+            .out
+            .contains("\n    1 held as debt: 1 error, 0 warnings\n"),
         "the report states the held count by severity under the total:\n{}",
         checked.out
     );
@@ -867,7 +870,10 @@ fn an_infer_write_parks_the_error_and_leaves_the_warning_live() {
         verbose.err
     );
     assert_eq!(
-        verbose.out.matches("not reported (migration-pending)").count(),
+        verbose
+            .out
+            .matches("not reported (migration-pending)")
+            .count(),
         1,
         "`--verbose` lists the one held finding:\n{}",
         verbose.out

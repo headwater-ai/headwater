@@ -1907,7 +1907,9 @@ mod tests {
             "the fixture has an exception that is not an exclusion"
         );
         assert!(
-            census.render(Detail::Unexplained).contains("\nexclusions\n"),
+            census
+                .render(Detail::Unexplained)
+                .contains("\nexclusions\n"),
             "the brief form keeps the count for each pattern"
         );
     }

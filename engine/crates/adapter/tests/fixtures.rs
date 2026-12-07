@@ -2577,12 +2577,8 @@ fn the_text_report_writes_a_record_for_an_escaped_finding() {
                 block.contains(&at) && block.contains(entry.finding.rule)
             })
             .unwrap_or_else(|| panic!("a cuttable record for {} at {at}", entry.finding.rule));
-        let after = headwater_adapter::census_at(
-            &ran.run,
-            Format::Text,
-            &without(&artifact, &[cut]),
-            true,
-        );
+        let after =
+            headwater_adapter::census_at(&ran.run, Format::Text, &without(&artifact, &[cut]), true);
         assert_eq!(
             (after.carried, after.unaccounted.len()),
             (after.findings - 1, 1),
