@@ -560,7 +560,12 @@ fn new_refuses_a_shelf_under_no_root_and_writes_no_claim() {
         "claude-opus-5-5",
     ]);
     assert_eq!(ran.code, Some(1), "new refuses: {ran:?}");
-    for named in ["`service_notes`", "svc/c/notes/**", "`docs`", "`svc/b/docs`"] {
+    for named in [
+        "`service_notes`",
+        "svc/c/notes/**",
+        "`docs`",
+        "`svc/b/docs`",
+    ] {
         assert!(ran.err.contains(named), "{named} is not named: {ran:?}");
     }
     assert!(

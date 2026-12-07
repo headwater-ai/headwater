@@ -550,7 +550,14 @@ fn a_shelf_under_no_corpus_root_is_refused_and_one_under_the_second_root_is_plac
 /// refuses every kind there.
 #[test]
 fn a_corpus_rooted_at_the_repository_root_refuses_no_shelf() {
-    for roots in [&["."][..], &[""], &["./"], &["corpus/"], &["./corpus"], &["corpus", "corpus-b/"]] {
+    for roots in [
+        &["."][..],
+        &[""],
+        &["./"],
+        &["corpus/"],
+        &["./corpus"],
+        &["corpus", "corpus-b/"],
+    ] {
         let loaded = Loaded::over_roots(
             &fixtures_dir(),
             roots,
