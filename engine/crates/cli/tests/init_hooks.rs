@@ -583,7 +583,8 @@ fn the_shipped_review_hook_blocks_on_a_warning_a_blocking_control_discharges_in_
         !root.join(".claude/hooks/lib.local.sh").exists(),
         "the adopter has no lib.local.sh, so the shipped filter runs"
     );
-    let stale = "relations:\n  governs:\n    - to: src/main.rs\n      verified_revision: sha256:0000\n";
+    let stale =
+        "relations:\n  governs:\n    - to: src/main.rs\n      verified_revision: sha256:0000\n";
 
     // The session writes one answer whose edge is stale, and the touch hook
     // records the path.
