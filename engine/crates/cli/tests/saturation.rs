@@ -284,7 +284,12 @@ fn a_block_scoped_directive_on_the_same_line_hides_both_sentences() {
     write_paragraph(&root, &no_longer("block"));
     let report = root.run(&["check"]);
     let flat = flat(&report.out);
-    assert_eq!(voice_on_decision(&root), before, "no finding is added:\n{}", report.out);
+    assert_eq!(
+        voice_on_decision(&root),
+        before,
+        "no finding is added:\n{}",
+        report.out
+    );
     assert!(
         flat.contains("0 migration-pending, 2 suppressed"),
         "the directive hides both findings:\n{}",

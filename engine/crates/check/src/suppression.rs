@@ -199,7 +199,9 @@ impl Extent {
             Extent::Block { from, to } => line >= from && line <= to && line > 0,
             // The same holds for a sentence. Tuples compare line first, then
             // column, which is the order of positions in a file.
-            Extent::Sentence { from, to } => line > 0 && (line, column) >= from && (line, column) <= to,
+            Extent::Sentence { from, to } => {
+                line > 0 && (line, column) >= from && (line, column) <= to
+            }
         }
     }
 }
@@ -1192,7 +1194,9 @@ mod tests {
             assert!(found.is_empty(), "{body}");
             assert_eq!(refused.len(), 1, "{body}");
             assert!(
-                refused[0].why.starts_with("`scope=sentence` covers the sentence before"),
+                refused[0]
+                    .why
+                    .starts_with("`scope=sentence` covers the sentence before"),
                 "{refused:?}"
             );
         }
