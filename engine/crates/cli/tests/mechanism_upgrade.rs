@@ -217,3 +217,30 @@ fn a_package_with_no_requires_engine_says_it_states_none() {
         "{control:#?}"
     );
 }
+
+/// The read set names the package manifest the provenance read, so a gate
+/// over a later tree sees a `requires_engine` edit. The scratch root declares
+/// no digest pin, and that matters: a pin already names every vendored file.
+#[test]
+fn the_read_set_names_the_package_manifest_where_no_pin_covers_it() {
+    let root = Root::new("mechanism-upgrade-read-set");
+    let consumer = std::fs::read_to_string(root.at.join(".headwater/taxonomy.yml"))
+        .expect("the declaration reads");
+    assert!(
+        !consumer.contains("digest: sha256:"),
+        "the scratch root declares no pin, so only the provenance names the manifest"
+    );
+    let set = root.at.join("read-set.out");
+    let ran = root.run(&["check", "--read-set", set.to_str().expect("a UTF-8 path")]);
+    assert!(ran.code.is_some(), "the check ran: {ran:?}");
+    let written = std::fs::read_to_string(&set).expect("the read set was written");
+    assert!(
+        written.contains(MANIFEST),
+        "the read set names {MANIFEST}: {}",
+        written
+            .lines()
+            .filter(|line| line.contains(".headwater/"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
