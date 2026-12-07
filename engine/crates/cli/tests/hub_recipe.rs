@@ -312,6 +312,27 @@ fn a_hub_recipe_without_a_digest_is_refused() {
 }
 
 #[test]
+fn a_hub_recipe_is_held_to_the_bundles_of_the_release_it_pins() {
+    let root = Root::new("bundles");
+    let hub = hub(&root, &upstream());
+    let path = hub.join("hub/acme/assembly.yml");
+    let text = std::fs::read_to_string(&path).expect("the recipe reads");
+    let named = text.replacen("decision-record]", "decision-record, no-such-bundle]", 1);
+    assert_ne!(named, text, "the recipe lists `decision-record` last");
+    write(&path, &named);
+
+    let out = root.path().join("out");
+    let (code, _stdout, stderr) = publish(&hub, &out, &[]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("`from.bundles` names `no-such-bundle`, which is not one bundle directory")
+            || stderr.contains("`from.bundles` names `no-such-bundle`, but"),
+        "{stderr}"
+    );
+    assert!(!out.exists(), "a refused publish wrote at --out");
+}
+
+#[test]
 fn a_recipe_inside_its_package_that_pins_a_digest_is_refused() {
     let root = Root::new("inside-digest");
     let source = root.path().join("source");
