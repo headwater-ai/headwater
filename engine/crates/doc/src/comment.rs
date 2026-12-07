@@ -327,11 +327,17 @@ mod tests {
     #[test]
     fn a_fence_without_the_space_is_not_a_fence() {
         assert_eq!(
-            reasons(parse_commented("#---\n# id: SC-1\n#---\n", CommentStyle::Hash)),
+            reasons(parse_commented(
+                "#---\n# id: SC-1\n#---\n",
+                CommentStyle::Hash
+            )),
             vec![Reason::NoFrontMatter]
         );
         assert_eq!(
-            reasons(parse_commented("# ---\n# id: SC-1\n#---\n", CommentStyle::Hash)),
+            reasons(parse_commented(
+                "# ---\n# id: SC-1\n#---\n",
+                CommentStyle::Hash
+            )),
             vec![Reason::UncommentedHeaderLine("#")]
         );
     }
