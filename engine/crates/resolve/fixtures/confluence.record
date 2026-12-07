@@ -1,6 +1,8 @@
 add-collides: 1 permutation, all refused
 add-collides-behind-remove: 1 permutation, all refused
 address-into-a-list: 1 permutation, all refused
+adopter-adds-a-leaf-a-bundle-adds: 2 permutations, all refused
+adopter-adds-to-a-bundle-list: 2 permutations, all resolve to one taxonomy
 adopter-overrides-a-bundle: 2 permutations, all resolve to one taxonomy
 adopter-removes-from-a-bundle: 2 permutations, all resolve to one taxonomy
 an-add-that-founds-what-it-addresses: 1 permutation, all resolve to one taxonomy
