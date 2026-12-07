@@ -400,8 +400,8 @@ fn an_export_that_is_not_the_pinned_artifact_binds_nothing_and_names_the_pin() {
 /// and it is one `Info` that names the digest to pin now. A real content change
 /// is still the error of the case above.
 #[test]
-fn a_crlf_checkout_of_a_pinned_export_outside_headwater_binds_and_an_earlier_form_pin_passes_at_info()
- {
+fn a_crlf_checkout_of_a_pinned_export_outside_headwater_binds_and_an_earlier_form_pin_passes_at_info(
+) {
     let root = Root::new("crlf");
     // B's export, one member to a line, so that the CRLF form has a CR in
     // every line and not only at the end of the file.
@@ -444,8 +444,9 @@ fn a_crlf_checkout_of_a_pinned_export_outside_headwater_binds_and_an_earlier_for
         "no other finding of the rule: {ran:?}"
     );
     assert!(
-        flat.contains("`harvests.repo-b` pins the export at `harvest/repo-b.json` in the earlier form")
-            && flat.contains(&format!("pin `{lf_pin}`")),
+        flat.contains(
+            "`harvests.repo-b` pins the export at `harvest/repo-b.json` in the earlier form"
+        ) && flat.contains(&format!("pin `{lf_pin}`")),
         "the finding names the pin and the LF digest to pin now: {ran:?}"
     );
     // `CT-PIN-3` of `headwater/standard` names this rule at `posture:
@@ -457,7 +458,9 @@ fn a_crlf_checkout_of_a_pinned_export_outside_headwater_binds_and_an_earlier_for
     assert_eq!(unresolved(&strict), Vec::<String>::new(), "{strict:?}");
     assert_eq!(strict.code, Some(1), "{strict:?}");
     assert!(
-        strict.out.contains(&format!("{PIN_RULE} blocked by CT-PIN-3")),
+        strict
+            .out
+            .contains(&format!("{PIN_RULE} blocked by CT-PIN-3")),
         "{strict:?}"
     );
 }
