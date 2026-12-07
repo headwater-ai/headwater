@@ -72,6 +72,7 @@ declarations
       kinds seq of scalar:string
       default_kind scalar:string
       overridable seq of scalar:string
+      comment enum[hash double_dash]
       layout scalar:string
       title scalar:string
   kinds map of members

@@ -486,6 +486,12 @@ definitions:
       # value, and a stated value that differs is an error. Each name must be
       # a `{name}` segment of `path`. HW-DR-0139 records why.
       overridable: {seq: {scalar: string}}
+      # The comment form in which a file on this shelf that is not Markdown
+      # carries its front matter, as a header at the top of the file (#2106).
+      # The values are named because a literal `#` starts a YAML comment, so
+      # `comment: #` would load as no value. A shelf that declares none reads
+      # no such file as a document. HW-DR-0149 records why.
+      comment: {enum: [hash, double_dash]}
       layout: {scalar: string}
       # The name a reader sees where an emitter prints this shelf. Optional,
       # and a shelf that declares none is printed under its key, which is the

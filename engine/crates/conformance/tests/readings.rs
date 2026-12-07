@@ -813,6 +813,7 @@ fn the_reading_counts_a_file_with_no_kind_and_no_stated_reason_and_no_other() {
         rows: vec![row(
             "docs/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
+                comment: None,
                 shelf: "decisions".to_string(),
                 placement: Placement::Kind {
                     kind: "decision".to_string(),
@@ -851,6 +852,7 @@ fn a_shelf_claimed_gap_names_the_shelf_and_the_front_matter_that_types_it_in_pla
         rows: vec![row(
             "docs/decisions/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
+                comment: None,
                 shelf: "decisions".to_string(),
                 placement: Placement::Kind {
                     kind: "decision".to_string(),
@@ -874,6 +876,7 @@ fn a_shelf_claimed_gap_names_the_shelf_and_the_front_matter_that_types_it_in_pla
         rows: vec![row(
             "walk/spec/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
+                comment: None,
                 shelf: "spec_series".to_string(),
                 placement: Placement::Admits {
                     discriminator: "type".to_string(),
