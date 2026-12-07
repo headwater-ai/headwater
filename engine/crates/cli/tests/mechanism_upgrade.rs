@@ -22,6 +22,7 @@
 mod common;
 
 use common::Root;
+use headwater_resolve::release::ENGINE;
 use std::path::Path;
 
 const RULE: &str = "control.mechanism.unimplemented";
@@ -139,7 +140,7 @@ fn a_package_control_names_the_engine_and_the_range_and_an_overlay_control_keeps
     let found = findings(&root);
 
     let package = on(&found, "CT-UP-1");
-    let engine = env!("CARGO_PKG_VERSION");
+    let engine = ENGINE;
     let text = format!("{} {}", package.message, package.remediation);
     assert!(
         package.message.contains("headwater/standard"),
@@ -208,10 +209,7 @@ fn a_package_with_no_requires_engine_says_it_states_none() {
         control.message.contains("states no `requires_engine`"),
         "{control:#?}"
     );
-    assert!(
-        control.message.contains(env!("CARGO_PKG_VERSION")),
-        "{control:#?}"
-    );
+    assert!(control.message.contains(ENGINE), "{control:#?}");
     assert!(
         control.remediation.starts_with("a later engine"),
         "{control:#?}"
