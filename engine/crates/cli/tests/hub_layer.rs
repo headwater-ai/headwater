@@ -113,7 +113,11 @@ fn printed_digest(stdout: &str) -> String {
 /// The hub layer of the decisive case. It adds a kind and the shelf that holds
 /// it, adds a lifecycle state and overrides the transitions of a base
 /// lifecycle so that the state is reachable, declares a facet the consumer
-/// extends, and removes a shelf the base declares.
+/// extends, and removes a shelf the base declares with the kind only that
+/// shelf reaches. Each further line answers a publish rule: the base's one
+/// projection names the removed shelf, so the hub overrides the projection
+/// list, and the new kind requires the new facet, because a facet nothing reads
+/// is refused.
 const HUB_OVERLAY: &str = "\
 add:
   kinds.proposal:
@@ -122,6 +126,9 @@ add:
     write_when: a change is put forward for a decision, and a reader must know what was asked
     voice: declarative
     lifecycle: standard
+    facets: {require: [team]}
+    identifier: {scheme: proposal_id}
+  identifier_schemes.proposal_id: {pattern: \"{namespace}-PR-{seq:04d}\", allocation: reconcile-first}
   shelves.proposals: {path: docs/proposals/**, homogeneous: true, kind: proposal, title: Proposals}
   facets.status.guidance.proposed: the document is put forward for a decision, and nothing may rely on it yet
   facets.team:
@@ -141,9 +148,12 @@ override:
     draft: [proposed, current, deprecated]
     proposed: [current, deprecated]
     current: [superseded, deprecated]
+  projections:
+    - {kind: shelf_index, for: [decisions, proposals], output: \"{shelf}/README.md\"}
 
 remove:
   - shelves.specifications
+  - kinds.specification
 ";
 
 /// A hub: a copy of the vendored `headwater/standard` with one recipe,
@@ -210,6 +220,7 @@ A repository that needs the runner moves into the organization.
 
 const PROPOSAL: &str = "\
 ---
+id: ACME-PR-0001
 status: draft
 status_since: 2026-12-08
 last_verified: 2026-12-08
@@ -277,6 +288,15 @@ fn a_hub_assembly_that_adds_overrides_and_removes_publishes_and_its_consumer_pas
         &consumer.join("docs/proposals/release-notes-in-the-corpus.md"),
         PROPOSAL,
     );
+    // The claim store holds each identifier the corpus spends (HW-DR-0054).
+    write(
+        &consumer.join(".headwater/ids/decision_id/ACME-DR-0001"),
+        "docs/decisions/0001-one-runner-per-organization.md\n",
+    );
+    write(
+        &consumer.join(".headwater/ids/proposal_id/ACME-PR-0001"),
+        "docs/proposals/release-notes-in-the-corpus.md\n",
+    );
     write(
         &consumer.join("docs/specifications/untyped.md"),
         "# Untyped\n\nThe hub removed the shelf that would have typed this file.\n",
@@ -300,23 +320,22 @@ fn a_hub_assembly_that_adds_overrides_and_removes_publishes_and_its_consumer_pas
         "check --strict:\nstdout:\n{stdout}\nstderr:\n{stderr}"
     );
 
-    let (code, stdout, stderr) = run(
-        &consumer,
-        &["explain", "docs/specifications/untyped.md"],
-    );
-    let explained = format!("{stdout}{stderr}");
+    // The census of that run is what shows each hub operation at the consumer:
+    // the added kind types a document, the added state is admitted on a
+    // decision, and the removed shelf types nothing.
     assert!(
-        !explained.contains("kind: specification") && !explained.contains("kind specification"),
-        "the removed shelf still types a file under docs/specifications/ (exit {code:?}):\n{explained}"
-    );
-    let (code, stdout, stderr) = run(
-        &consumer,
-        &["explain", "docs/proposals/release-notes-in-the-corpus.md"],
-    );
-    assert_eq!(code, Some(0), "{stderr}");
-    assert!(
-        stdout.contains("proposal"),
+        stdout.contains("1 typed proposal"),
         "the hub's kind does not type the consumer's proposal:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("1 typed decision"),
+        "the decision at `status: proposed` is not typed:\n{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "docs/specifications/untyped.md\n    untyped: no shelf pattern claims this path"
+        ),
+        "the removed shelf still types a file under docs/specifications/:\n{stdout}"
     );
 }
 
@@ -335,6 +354,28 @@ fn a_hub_remove_that_leaves_a_name_dangling_does_not_publish() {
     assert!(
         stderr.contains("specification"),
         "the refusal does not name what the removal left dangling:\n{stderr}"
+    );
+    assert!(!out.exists(), "the refused run left output at {out:?}");
+}
+
+/// **A rule over the resolved taxonomy still runs over the hub layer.** A hub
+/// that adds a facet no kind, shelf, expectation or projection reads is
+/// refused by `facet canons` at publish (#2258), and nothing is written.
+#[test]
+fn a_hub_that_adds_a_facet_nothing_reads_does_not_publish() {
+    let root = Root::scratch("unread-facet");
+    let hub = hub(
+        &root,
+        "add:\n  facets.team:\n    type: string\n    values: [platform]\n    required: false\n    volatility: stable\n    guidance:\n      platform: the team that runs the shared build\n",
+    );
+    let out = root.path().join("hub-out");
+
+    let (code, _stdout, stderr) = publish(&root, &hub, &out);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("nothing was published"), "{stderr}");
+    assert!(
+        stderr.contains("`facets.team`: facet canons: relevance: nothing reads it"),
+        "the refusal is not the resolver's own rule:\n{stderr}"
     );
     assert!(!out.exists(), "the refused run left output at {out:?}");
 }

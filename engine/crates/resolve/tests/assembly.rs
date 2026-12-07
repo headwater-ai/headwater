@@ -344,8 +344,11 @@ fn a_refusal_names_its_file_with_a_slash_between_the_parts() {
     );
 }
 
+/// A hub layer that `add`s a key the base declares is refused by the merge
+/// precondition, as an adopter's overlay is, and `override` is the remedy
+/// (HW-DR-0145). Before HW-DR-0145 both forms were refused as a restatement.
 #[test]
-fn an_assembly_overlay_cannot_restate_a_source_declaration() {
+fn an_assembly_overlay_add_over_a_declared_key_is_refused_and_override_is_the_remedy() {
     let scratch = Scratch::new("restate");
     publisher(&scratch);
     scratch.write(
@@ -358,16 +361,40 @@ fn an_assembly_overlay_cannot_restate_a_source_declaration() {
         assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
 
     let refused = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
-        .expect_err("the restatement is refused");
+        .expect_err("an add over a declared key is refused");
+    let text = headwater_resolve::render_errors(&refused);
     assert!(
-        refused[0].to_string().contains("cannot restate"),
-        "the refusal does not name the assembly boundary: {}",
-        refused[0]
+        !text.contains("cannot restate"),
+        "the refusal is still the narrow assembly rule: {text}"
+    );
+    assert!(
+        text.contains("purposes.behavior"),
+        "the refusal does not name the key the add collides with: {text}"
+    );
+
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml",
+        "override:\n  purposes.behavior.intent: a second statement\n",
+    );
+    let resolved = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
+        .unwrap_or_else(|errors| {
+            panic!(
+                "the override resolves: {}",
+                headwater_resolve::render_errors(&errors)
+            )
+        });
+    assert!(
+        resolved.render().contains("a second statement"),
+        "the hub layer's override is not the result:\n{}",
+        resolved.render()
     );
 }
 
+/// A relation whose `from` and `to` kinds come from one selected bundle was
+/// refused before HW-DR-0145. The hub layer may add any declaration, so it
+/// resolves.
 #[test]
-fn an_assembly_relation_must_connect_two_selected_bundle_owners() {
+fn an_assembly_relation_between_kinds_of_one_bundle_resolves() {
     let scratch = Scratch::new("one-owner");
     publisher(&scratch);
     scratch.write(
@@ -379,14 +406,37 @@ fn an_assembly_relation_must_connect_two_selected_bundle_owners() {
     let recipe =
         assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
 
+    let resolved = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
+        .unwrap_or_else(|errors| {
+            panic!(
+                "the one-bundle relation resolves: {}",
+                headwater_resolve::render_errors(&errors)
+            )
+        });
+    assert!(resolved.taxonomy.get("relations").is_some());
+}
+
+/// An empty hub layer changes nothing, so it is refused and the refusal says
+/// to declare no `overlay` key.
+#[test]
+fn an_empty_assembly_overlay_is_refused() {
+    let scratch = Scratch::new("empty-hub");
+    publisher(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml",
+        "add: {}\n",
+    );
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+
     let refused = assembly::resolve(&scratch.0, &directory, &manifest, &recipe)
-        .expect_err("the one-bundle relation is refused");
+        .expect_err("an empty overlay is refused");
+    let text = headwater_resolve::render_errors(&refused);
     assert!(
-        refused[0]
-            .to_string()
-            .contains("at least two selected bundles"),
-        "the refusal does not name the required connection: {}",
-        refused[0]
+        text.contains("an empty one changes nothing, so declare no `overlay` key"),
+        "{text}"
     );
 }
 

@@ -134,12 +134,14 @@ fn an_explicit_empty_namespace_on_a_scheme_is_still_refused() {
 
 /// (c) HW-DR-0025 as a test against the new key: a bundle that carries the key
 /// is refused, and the refusal names the ruling. So is an overlay that is
-/// neither a bundle nor the adopter's, the shape of an assembly's glue.
+/// neither a bundle nor the adopter's, and so is an assembly's hub layer,
+/// which takes the adopter's order and not its permission (HW-DR-0145).
 #[test]
 fn a_published_source_that_carries_the_corpus_namespace_is_refused() {
     for source in [
         overlay("bundle.yml", "namespace: ACME\nadd: {}\n").selected_as("named"),
         overlay("glue.yml", "namespace: ACME\nadd: {}\n"),
+        overlay("hub.yml", "namespace: ACME\nadd: {}\n").hub(),
     ] {
         let name = source.name.clone();
         let refused = resolve(&[base(), source]).expect_err("a published source is refused");
