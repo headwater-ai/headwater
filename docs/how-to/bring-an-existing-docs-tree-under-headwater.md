@@ -67,7 +67,7 @@ The fragment declares no identifier scheme. Only an `id` value in the front matt
 
 1. Put the fragment under `add:` in `.headwater/overlay.yml`.
 2. Run `headwater taxonomy resolve`.
-3. Run `headwater infer --write --owner <name>` again. That run reads the resolved taxonomy, so it records each finding that the fragment causes and that would fail a strict run as an adoption task.
+3. Run `headwater infer --write --owner <name>` again. That run reads the resolved taxonomy. So it records, as an adoption task, each finding that the fragment causes and that would fail a strict run.
 
 **A directory of pages with no front matter gets no fragment.** The fragment reads front matter as its evidence, and such a directory has none. `infer` names each of its pages with the reason `no front matter`. Declare a purpose, a kind and a shelf for it yourself, in the shape that the fragment writes. Keep the shelf homogeneous, so that the path alone names the kind. These lines declare a `guides` shelf for `docs/guides/`:
 
@@ -163,7 +163,7 @@ The census still counts each excluded file, and it prints each pattern once with
 
 A tree that has run for years has more findings than one change can fix. `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
 
-`infer` does not record an advisory finding. Such a finding does not fail a strict run, so the next `headwater check` still reports it as a live finding, and the total of findings counts it. `infer` prints the count of the advisory findings that it left live. Under the total, the report gives the held findings by severity, for example `12 held as debt: 12 errors, 0 warnings`. `headwater check --verbose` lists each held finding under `not reported`. Read the tasks that a run wrote before you commit them, and fix the ones that are cheap now.
+`infer` does not record an advisory finding. Such a finding does not fail a strict run. The next `headwater check` still reports it as a live finding, and the total of findings counts it. `infer` prints the count of the advisory findings that it left live. Under the total, the report gives the held findings by severity, for example `12 held as debt: 12 errors, 0 warnings`. `headwater check --verbose` lists each held finding under `not reported`. Read the tasks that a run wrote before you commit them, and fix the ones that are cheap now.
 
 ### Mark a deliberate exception in the page
 
