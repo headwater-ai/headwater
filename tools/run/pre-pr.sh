@@ -101,6 +101,7 @@
 #   not run here: .githooks/fixtures.sh  tests the commit gate's refusals on planted commits; this script runs that gate itself
 #   not run here: tools/ci/beside-fixtures.sh  tests a CI helper on planted suites; reads no corpus content a build edits
 #   not run here: tools/ci/governed-scope-fixtures.sh  tests a jq filter of the CI job summary on planted JSON; reads no corpus content a build edits
+#   not run here: tools/ci/route-fixtures.sh  tests the CI router against a stub gh; reads no corpus content a build edits
 #   not run here: tools/engine/color-fixtures.sh  takes about three minutes on the host (measured 2026-11-22)
 #   not run here: tools/hw-cargo-fixtures.sh  tests the cargo slot wrapper against a stub cargo; reads no corpus content a build edits
 #   not run here: tools/hw-cargo-link-fixtures.sh  tests the cargo slot wrapper's ownership of a pooled target; reads no corpus content a build edits
