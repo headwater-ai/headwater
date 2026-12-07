@@ -160,20 +160,13 @@ const OVERLAY: &str = r#"# The adopter overlay, written by `headwater init`. It 
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# A package declares its identifier schemes with no namespace, and the corpus
-# that adopts it declares one. The top-level `namespace` line below is that
-# answer, written once: every scheme that states no namespace of its own takes
-# it, in `headwater/standard` and in every bundle this corpus selects later. A scheme
-# that needs a different prefix states its own, as
-# `identifier_schemes.<scheme>.namespace` under `add`, and keeps it. Replace
-# ACME with the prefix this corpus uses.
-#
-# `add` states a value the package leaves unstated, and `override` replaces one
-# the package already states, so the operation follows the package rather than
-# the taste of the writer. `headwater/standard` gives `decision` the scheme
-# `decision_id`, so the kind below is an `override`, because `add` over a value
-# the package already states is refused. The new scheme `doc_id` states no
-# namespace, so it takes the corpus one too.
+# A package leaves each scheme's namespace to the corpus, and the top-level
+# `namespace` line below answers it once: every scheme that states none takes
+# it, in `headwater/standard` and in any bundle selected later. A scheme can still
+# state its own at `identifier_schemes.<scheme>.namespace`. `headwater/standard`
+# gives `decision` the scheme `decision_id`, so the kind below is an
+# `override`, because `add` over a value the package already states is
+# refused. Replace ACME with the prefix this corpus uses.
 #
 #   namespace: ACME
 #   add:
