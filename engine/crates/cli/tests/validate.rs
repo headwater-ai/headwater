@@ -1036,6 +1036,15 @@ fn a_configured_path_that_leads_out_of_the_repository_through_a_symlink_is_refus
                 let strict = root.run(&["check", "--strict"]);
                 assert_eq!(strict.code, Some(1), "{label}: {strict:?}");
                 assert!(strict.err.contains("`linked`"), "{label}: {strict:?}");
+                for verb in [
+                    NEW_PROBE,
+                    &["generate"][..],
+                    &["export", "--format", "json"][..],
+                ] {
+                    let ran = root.run(verb);
+                    assert_eq!(ran.code, Some(1), "{label} {verb:?}: {ran:?}");
+                    assert!(ran.err.contains("`linked`"), "{label} {verb:?}: {ran:?}");
+                }
             }
             Row::ShelfLinkedOutAfterResolve => {
                 link_dir(&outside_text, &shelf);
