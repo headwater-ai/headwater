@@ -582,6 +582,31 @@ fn a_corpus_rooted_at_the_repository_root_refuses_no_shelf() {
     }
 }
 
+/// A root written with backslashes reads as the same directories, as the
+/// resolver reads it: `corpus\standalones` holds a shelf under
+/// `corpus/standalones/**` and does not hold one under `corpus/decisions/**`
+/// (#2253).
+#[test]
+fn a_root_written_with_backslashes_is_read_by_segments() {
+    let loaded = Loaded::over_roots(
+        &fixtures_dir(),
+        &["corpus\\standalones"],
+        &fixtures_dir().join("scaffold.taxonomy.yml"),
+    );
+    let under = case("standalone", "A document under a backslashed root");
+    if let Err(refusal) = propose(&loaded.sources(), &request(&under)) {
+        panic!("root `corpus\\standalones` refuses a shelf under it: {refusal}");
+    }
+    let outside = case("decision_record", "A document beside a backslashed root");
+    match propose(&loaded.sources(), &request(&outside)) {
+        Err(refusal) => assert_eq!(variant(&refusal), "ShelfOutsideRoots", "{refusal}"),
+        Ok(plan) => panic!(
+            "root `corpus\\standalones` holds {}, which is outside it",
+            plan.path
+        ),
+    }
+}
+
 /// The title of the case that names one relation twice.
 const TWO_PATTERNS: &str = "Two patterns under one key";
 
