@@ -439,9 +439,10 @@ checks
       relation `assesses` from `design_spec` to `design_spec`
     fix: if this document rests on `SPEC-FIX-fragment-target`, declare it under
       `relations:`, for example `assesses: [SPEC-FIX-fragment-target]`; if the
-      mention is an aside, leave it. `headwater explain
-      SPEC-FIX-fragment-target` names the document, and `headwater explain` on a
-      relation says what it means
+      mention is an aside, leave it. A relation of the `succession` family is
+      never offered for a mention, because to replace a document is a deliberate
+      act. `headwater explain SPEC-FIX-fragment-target` names the document, and
+      `headwater explain` on a relation says what it means
   check/spec/01-one-half.md:9:7 ✗ error
     relation.reciprocity.missing (OB-FIX-1): `SPEC-FIX-one-half` declares
       `cites_evidence: EVAL-FIX-beta`, and `cites_evidence` requires both ends,
@@ -601,9 +602,10 @@ checks
       `assesses` from `design_spec` to `design_spec`
     fix: if this document rests on `SPEC-FIX-cited-only`, declare it under
       `relations:`, for example `assesses: [SPEC-FIX-cited-only]`; if the
-      mention is an aside, leave it. `headwater explain SPEC-FIX-cited-only`
-      names the document, and `headwater explain` on a relation says what it
-      means
+      mention is an aside, leave it. A relation of the `succession` family is
+      never offered for a mention, because to replace a document is a deliberate
+      act. `headwater explain SPEC-FIX-cited-only` names the document, and
+      `headwater explain` on a relation says what it means
   check/spec/08-contract-met.md:2:1 ✗ error
     identifier.claim.missing: `DR-FIX-0008` is spent by
       check/spec/08-contract-met.md and no file of `.headwater/ids` claims it,
@@ -867,7 +869,7 @@ read set
   version link.fragment.unresolved 4
   version link.path.unresolved 1
   version link.identifier.mismatch 1
-  version relation.mention.undeclared 1
+  version relation.mention.undeclared 2
   version warrant.promoted 1
   version lifecycle.transition.not_permitted 2
   version lifecycle.state.not_admitted 1

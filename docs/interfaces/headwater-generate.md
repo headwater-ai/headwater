@@ -11,7 +11,9 @@ relations:
     - engine/crates/generate/src/lib.rs
     - .headwater/corpus.json
   traces_to:
+    - HW-DR-0108
     - HW-DR-0115
+    - HW-DR-0117
     - HW-DR-0124
 ---
 
@@ -103,6 +105,12 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 **A generated document declares no edge, and it carries the reciprocal halves that it owes.** [Q4](../spec/decisions.md#q4--relation-storage) makes front matter the one place where an author writes an edge. A generated document has no author. So the engine derives each owed half from the edge that another document wrote, and it derives no other edge.
 
 **The warrant does not change.** [Authoring and lifecycle](../spec/authoring-and-lifecycle.md#lifecycle) exempts a generated projection from acceptance and holds it to regeneration, and the census derives that warrant from the marker. A node carries the same value, and its declaration answers who stands behind it.
+
+### A site navigation
+
+**A `site_nav` lists the documents of a shelf in path order, unless the declaration names the shelf under `precedence`.** Path order is numeric order on a shelf of numbered files ([HW-DR-0108](../decisions/0108-the-site-sidebar-lists-a-shelf-in-path-order-and-the-shelf-index-keeps-the-reading-order.md)). `precedence` is a list of shelf names. A shelf on that list reads in the reading order that its shelf index prints, and the relation family derives that order ([HW-DR-0117](../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md)). Every other shelf keeps path order.
+
+**The member changes only the order of the documents in a shelf.** It does not change which documents or shelves the file lists, the labels, or the order of the shelves and sections. The command refuses `precedence` on a declaration of another kind, and a `precedence` that is not a list. When `precedence` names a shelf that the taxonomy does not declare, the command does not write the file. The run gives the reason `` names a shelf `<name>` this taxonomy does not declare `` under *what this verb does not write, and why*.
 
 ### A verb index
 
