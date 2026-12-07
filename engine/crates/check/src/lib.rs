@@ -963,7 +963,7 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
         (
             harvest::UNSTATED,
             harvest::SCOPE,
-            harvest::VERSION,
+            harvest::UNSTATED_VERSION,
             harvest::EXPORTABLE_AS,
         ),
     ]
