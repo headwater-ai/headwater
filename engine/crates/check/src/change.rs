@@ -319,11 +319,11 @@ pub struct Unbound {
     prints: Vec<(String, Digests)>,
 }
 
-/// The two digests of one prior version that opened, kept whether or not its
+/// The three digests of one prior version that opened, kept whether or not its
 /// bytes parsed as a document (#2100).
 ///
 /// A source file's prior bytes are no document, so [`Held`] keeps nothing of
-/// them. These two are what is left, and the white-space classification of
+/// them. These three are what is left, and the white-space classification of
 /// [`crate::Run::classes`] reads them beside the current bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Digests {
@@ -333,7 +333,10 @@ pub struct Digests {
     pub raw: String,
     /// Over [`normalized`] of the same bytes, by the same function.
     pub normalized: String,
-    /// The same two digests over the bytes of each region the bytes hold
+    /// Over [`dedented`] of the same bytes, by the same function, which
+    /// tells a re-indent from a change of content (#2278).
+    pub dedented: String,
+    /// The same three digests over the bytes of each region the bytes hold
     /// well formed, by region name in name order, so that an edge onto a
     /// region is classified and rebuilt over its region
     /// ([HW-DR-0126](../../../../docs/decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md)).
@@ -342,7 +345,7 @@ pub struct Digests {
 }
 
 impl Digests {
-    /// Both digests of `bytes`, and of each region they hold.
+    /// The three digests of `bytes`, and of each region they hold.
     ///
     /// A text file is put in LF form first, as
     /// `headwater_graph::anchors::tree_revision` and `region_revision` put it,
@@ -362,11 +365,12 @@ impl Digests {
         }
     }
 
-    /// Both digests of `bytes`, with no region read.
+    /// The three digests of `bytes`, with no region read.
     fn flat(bytes: &[u8]) -> Digests {
         Digests {
             raw: headwater_hash::digest(bytes),
             normalized: headwater_hash::digest(&normalized(bytes)),
+            dedented: headwater_hash::digest(&dedented(bytes)),
             regions: Vec::new(),
         }
     }
@@ -383,6 +387,11 @@ impl Digests {
 /// definition lives in `headwater_hash`, because the body digest a parsed
 /// document carries hashes the same thing and the two must agree (#2020).
 pub use headwater_hash::normalized;
+
+/// The bytes with every white-space-only difference and every line's
+/// indentation taken out (#2278). No stored digest hashes it, and only the
+/// classification of a change reads it.
+pub use headwater_hash::dedented;
 
 /// What a change line said about one touched path, for the classification of
 /// [`crate::Run::classes`] (#2100).
@@ -1520,6 +1529,16 @@ mod tests {
         assert_ne!(normalized(b"fn a() {\n  b();\n}\n"), base);
         assert_ne!(normalized(b"fn a() {\n    c();\n}\n"), base);
         assert_eq!(normalized(b"\xff\xfe \r\n"), b"\xff\xfe".to_vec());
+        // `dedented` takes the indentation out as well, and nothing else: a
+        // re-indent, in spaces, tabs or CRLF, is equal, and a changed token
+        // is not (#2278).
+        let flat = dedented(b"fn a() {\n    b();\n}\n");
+        assert_eq!(flat, b"fn a() {\nb();\n}".to_vec());
+        assert_eq!(dedented(b"fn a() {\n  b();\n}\n"), flat);
+        assert_eq!(dedented(b"  fn a() {\r\n\t\tb();  \r\n\r\n}\r\n"), flat);
+        assert_ne!(dedented(b"fn a() {\n    c();\n}\n"), flat);
+        assert_ne!(dedented(b"fn a() {\n    b ();\n}\n"), flat);
+        assert_eq!(dedented(b"\r\n \t\r\n"), Vec::<u8>::new());
     }
 
     /// Bytes that are not UTF-8 are no document, and they keep both digests

@@ -983,6 +983,21 @@ pub struct Partition {
     pub unexported: Vec<&'static str>,
 }
 
+/// Whether `control` leaves a suspect finding whose change is `classified`
+/// out of its gate: the change touched at least one file, the prior bytes
+/// rebuild the recorded stamp, and one of the control's spares covers each
+/// touched file by its class and path (#2100, #2278).
+fn spares_change(control: &register::Health, classified: &spare::Classified) -> bool {
+    !classified.touched.is_empty()
+        && classified.rebuilds
+        && classified.touched.iter().all(|(path, class)| {
+            control
+                .spares
+                .iter()
+                .any(|spare| spare.spares_file(*class, path))
+        })
+}
+
 /// Split the registry for `target`, in [`RULES`] order.
 pub fn partition(target: &str) -> Partition {
     let mut exported = Vec::new();
@@ -2009,15 +2024,22 @@ impl Run {
     /// the rule is read instead. The finding stays live at its own severity
     /// and is reported (#2100). See [`Run::spared_by`].
     ///
+    /// A blocking control that declares `spares: [{leading_white_space:
+    /// [<pattern>, ...]}]` passes over such a finding where the touched files
+    /// also changed their indentation, on the same terms, but only where one
+    /// of its patterns matches every such file. A re-indent at a path no
+    /// pattern names still blocks (#2278). The two spares combine file by
+    /// file: each touched file must be spared by one of them.
+    ///
     /// A blocking control that declares `spares: [existing]` passes over a
     /// finding that stood before the change, on the same terms (#2103). See
     /// [`existing`].
     pub fn blocked_by(&self, finding: &Finding) -> Option<&str> {
-        let white_space = self.white_space(finding);
+        let classified = self.class_of(finding);
         let stood = self.existing.stood(finding);
         self.blocking_controls(finding.rule)
             .find(|control| {
-                !(white_space && control.spares.contains(&register::Spare::WhiteSpace))
+                !classified.is_some_and(|classified| spares_change(control, classified))
                     && !(stood && control.spares.contains(&register::Spare::Existing))
             })
             .map(|control| control.id.as_str())
@@ -2042,11 +2064,6 @@ impl Run {
         self.classes
             .iter()
             .find(|classified| classified.of(finding))
-    }
-
-    fn white_space(&self, finding: &Finding) -> bool {
-        self.class_of(finding)
-            .is_some_and(|classified| classified.white_space)
     }
 
     /// Every `posture: blocking` control that discharges `rule`, in
