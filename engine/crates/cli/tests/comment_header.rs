@@ -392,3 +392,48 @@ fn a_finding_on_a_header_facet_points_at_its_line_and_column() {
         "the status finding points into the header\n{ran:?}"
     );
 }
+
+/// `check --fix` never writes into a comment file. The SQL header states a
+/// British spelling in its summary, which the language rule reports with no
+/// patch, because no patch edits front matter. A Markdown page supersedes the
+/// Gherkin file, and the fixer refuses to splice the reciprocal half into a
+/// file with no `---` block. Neither file moves by a byte.
+#[test]
+fn check_fix_never_writes_into_a_comment_file() {
+    let root = Root::new("fix", HASH);
+    root.files("draft");
+    let mut report = facets("report", "draft", true);
+    report[5] = "summary: The behaviour of the report.".to_string();
+    root.write(SQL, &commented("--", &report, STATEMENTS));
+    root.write(
+        "docs/scenarios/successor.md",
+        &format!(
+            "---\n{}\nrelations:\n  supersedes: [HW-SC-login]\n---\n\n# The scenario successor\n\nThe page lists the notes.\n",
+            facets("successor", "current", false).join("\n")
+        ),
+    );
+    let before = |path: &str| std::fs::read(root.at.join(path)).expect("the file reads");
+    let (sql, feature) = (before(SQL), before(FEATURE));
+
+    let checked = root.run(&["check"]);
+    assert!(
+        checked
+            .about(SQL)
+            .iter()
+            .any(|block| block.contains("behaviour")),
+        "the spelling in the header is found\n{checked:?}"
+    );
+    let fixed = root.run(&["check", "--fix"]);
+    assert!(
+        fixed.err.contains(&format!(
+            "{FEATURE}: the file opens with no front-matter block"
+        )),
+        "the reciprocal half is refused by name, not written\n{fixed:?}"
+    );
+    assert_eq!(before(SQL), sql, "the SQL file is untouched\n{fixed:?}");
+    assert_eq!(
+        before(FEATURE),
+        feature,
+        "the Gherkin file is untouched\n{fixed:?}"
+    );
+}
