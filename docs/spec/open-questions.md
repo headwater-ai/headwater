@@ -563,3 +563,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 137 — A register entry is one document, headwater split turns a table into documents, and an addressable row or block is not built
 
 [HW-DR-0137](../decisions/0137-a-register-entry-is-one-document-headwater-split-turns-a-table-into-documents-and-an-addressable-row-or-block-is-not-built.md) — Each entry of a register is one document, and `headwater split` turns a register table or a file of headed sections into one document per entry. A row or a block inside a document does not get an identifier of its own. The owner ruled it on 2026-12-05, to revisit only when an adopter shows a table that cannot be split. (asserted, and no human has accepted it)
+
+## 139 — A bound facet takes its value from its folder
+
+[HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)

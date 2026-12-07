@@ -144,7 +144,7 @@ The command reads no environment variable.
 | `graph.documents[].kind` | Always | The kind of the document. |
 | `graph.documents[].id` | When the document has an identifier | The identifier of the document. |
 | `graph.documents[].warrant` | When the document has a warrant | The warrant, repeated here for a reader that reads no taxonomy. |
-| `graph.documents[].facets` | Always | The facets as the document wrote them. The keys come from the corpus, so this table does not name them. |
+| `graph.documents[].facets` | Always | The facets as the document wrote them, with the value of each bound facet that the document does not state, taken from its folder ([HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md)). The keys come from the corpus, so this table does not name them. |
 | `graph.anchors` | Always | One element for each anchor, such as a code path that a document governs. |
 | `graph.anchors[].anchor_kind` | Always | The anchor kind. |
 | `graph.anchors[].id` | Always | The normalized identity of the anchor. For an anchor that holds more than one pattern, it is a key and not a path. |
