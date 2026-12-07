@@ -209,6 +209,8 @@ The fixture suites, which are shell and Python rather than cargo, and which you 
     sh tools/ci/beside-fixtures.sh
     sh tools/ci/beside.sh wait <name>
     sh tools/ci/governed-scope-fixtures.sh ./engine/target/release/headwater
+    sh tools/ci/route.sh
+    sh tools/ci/route-fixtures.sh
     sh tools/site/refresh-crawler-files.sh --check
     sh tools/site/refresh-figures.sh --check
     sh tools/site/figures-fixtures.sh
