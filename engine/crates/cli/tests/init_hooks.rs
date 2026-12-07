@@ -645,9 +645,15 @@ fn the_shipped_review_hook_blocks_on_a_warning_a_blocking_control_discharges_in_
             && stderr.contains("blocked by CT-AC-1"),
         "the review hook names the path, the rule and the control:\n{stderr}"
     );
+    // The hook writes the records under the heading the report uses, and the
+    // warning itself after the record, so the agent reads why the finding
+    // blocks before it reads what the finding says.
+    let heading = stderr.find("\nblocks a strict run\n");
+    let control = stderr.find("blocked by CT-AC-1");
+    let warning = stderr.find("▲ warn");
     assert!(
-        stderr.contains("▲ warn"),
-        "the review hook prints the warning itself, with its message, after the record:\n{stderr}"
+        heading.is_some() && heading < control && control < warning,
+        "the review hook prints the heading, then the record, then the warning with its message:\n{stderr}"
     );
     assert!(
         stderr.contains("a finding a blocking control discharges"),
