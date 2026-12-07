@@ -157,7 +157,28 @@ fn fixture_tree() -> Built {
     Built::over(&corpus, &root)
 }
 
-fn this_repository() -> Built {
+/// This repository, built once in this process and shared by every case that
+/// reads it (#2291).
+///
+/// Each build is a whole walk and graph of the corpus, about 10 s in the debug
+/// binary `cargo test` runs, and nineteen cases read it. No case writes to it:
+/// a [`Surface`] borrows. [`two_reads_of_one_corpus_are_byte_identical`] is the
+/// one case whose property is two independent builds, and it calls
+/// [`build_this_repository`] twice instead.
+fn this_repository() -> &'static Built {
+    static BUILT: std::sync::OnceLock<Built> = std::sync::OnceLock::new();
+    BUILT.get_or_init(build_this_repository)
+}
+
+/// A shared build has to be readable from every test thread at once, and this
+/// fails to compile where it is not.
+const _: () = {
+    const fn shared_across_threads<T: Send + Sync>() {}
+    shared_across_threads::<Built>();
+};
+
+/// A fresh build of this repository, owned by the caller.
+fn build_this_repository() -> Built {
     let root = repository_root();
     let resolved = headwater_resolve::repository(&root)
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
@@ -249,6 +270,15 @@ fn the_fixture_tree_answers_the_recorded_reads() {
     );
 }
 
+/// Every case that reads this repository reads one build of it (#2291).
+#[test]
+fn every_case_reads_one_build_of_this_repository() {
+    assert!(
+        std::ptr::eq(this_repository(), this_repository()),
+        "two asks for this repository read one build"
+    );
+}
+
 /// Two surfaces over one corpus answer identically.
 ///
 /// [The check layer](../../../../docs/spec/check-layer.md#determinism-concretely)
@@ -258,8 +288,8 @@ fn the_fixture_tree_answers_the_recorded_reads() {
 /// for it: two independent walks, two graphs, and one set of bytes.
 #[test]
 fn two_reads_of_one_corpus_are_byte_identical() {
-    let first = this_repository();
-    let second = this_repository();
+    let first = build_this_repository();
+    let second = build_this_repository();
     let (first, second) = (first.surface(), second.surface());
     for task in TASKS {
         assert_eq!(
