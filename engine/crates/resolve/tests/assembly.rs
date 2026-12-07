@@ -416,6 +416,35 @@ fn an_assembly_relation_between_kinds_of_one_bundle_resolves() {
     assert!(resolved.taxonomy.get("relations").is_some());
 }
 
+/// The recipe's overlay is the hub layer, so it applies after the bundles and
+/// may override and remove what they add (HW-DR-0145). An overlay that
+/// `assembly::resolve` did not mark as the hub layer would be tested against
+/// each bundle, and both operations would be refused as not confluent.
+#[test]
+fn an_assembly_overlay_overrides_and_removes_what_a_selected_bundle_adds() {
+    let scratch = Scratch::new("hub-over-bundle");
+    publisher(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml",
+        "override:\n  kinds.alpha.is_a: specification\nremove:\n  - kinds.beta\n",
+    );
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+
+    let resolved =
+        assembly::resolve(&scratch.0, &directory, &manifest, &recipe).unwrap_or_else(|errors| {
+            panic!(
+                "the hub layer applies after the bundles: {}",
+                headwater_resolve::render_errors(&errors)
+            )
+        });
+    let text = resolved.render();
+    assert!(text.contains("is_a: specification"), "{text}");
+    assert!(!text.contains("  beta:"), "{text}");
+}
+
 /// An empty hub layer changes nothing, so it is refused and the refusal says
 /// to declare no `overlay` key.
 #[test]
