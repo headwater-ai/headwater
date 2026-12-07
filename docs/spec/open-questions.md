@@ -551,3 +551,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 139 — A bound facet takes its value from its folder
 
 [HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)
+
+## 147 — An overlay add that writes a leaf a bundle adds is a collision, and taxonomy diff reports it under addressability
+
+[HW-DR-0147](../decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md) — An add in the adopter's overlay and an add in a selected bundle that state one leaf are the add collision of the taxonomy model. So taxonomy diff counts a bundle release that adds the leaf as an addressability break. Two lists also get the add_to repair. An overlay add into a list never merges (asserted, and no human has accepted it)

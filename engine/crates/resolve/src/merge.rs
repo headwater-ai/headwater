@@ -158,6 +158,8 @@ fn graft_at(
                     declared_in: String::new(),
                     declared: crate::render::value(&entries[index].value.value),
                     adds: crate::render::value(&value.value),
+                    lists: matches!(entries[index].value.value, Value::Seq(_))
+                        && matches!(value.value, Value::Seq(_)),
                 }))
             }
             (None, Mode::Override) => {

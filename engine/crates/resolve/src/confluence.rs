@@ -38,13 +38,18 @@
 //! bundle it selects, so it may `override` and `remove` what those bundles add.
 //! The bundle applies first, so every operation of the adopter's overlay has
 //! one order against it, except an `add` against an `add`: two values for one
-//! leaf have no answer in any order.
+//! leaf have no answer in any order. That pair is the collision the taxonomy
+//! model names for a base release that adds a key the overlay already added,
+//! with the bundle in place of the base. So it is raised as `AddCollides`
+//! against the adopter's operation, with the bundle as the declaring file,
+//! and not as a pair that does not commute ([HW-DR-0147]).
 //!
 //! Every other pair keeps the predicate above: a transitive dependency, two
 //! bundles beside an adopter's overlay, and an assembly's glue overlay, which
 //! is not an adopter's overlay.
 //!
 //! [HW-DR-0095]: ../../../../docs/decisions/0095-q67-one-library-entry-may-address-the-keys-of-an-entry-it-names-in-requires-and-confluence-holds-over-the-dependency-order.md
+//! [HW-DR-0147]: ../../../../docs/decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md
 //!
 //! # It runs between sources and not inside one
 //!
@@ -59,6 +64,9 @@ use crate::error::{ResolveError, ResolveErrorKind};
 use crate::operation::{OpKind, Operation};
 
 /// Every pair that does not commute, each reported against the later operation.
+/// The one exception is an `add` of the adopter's overlay against an `add` of
+/// a bundle it applies after, which is an `add` collision reported against the
+/// adopter's operation in either order.
 ///
 /// `requires[s]` holds the sources that source `s` names in `requires`, and
 /// `after[s]` holds the selected bundles that source `s` applies after because
@@ -80,6 +88,27 @@ pub fn check(
                 || ordered_as_adopter(earlier, later, after)
                 || ordered_as_adopter(later, earlier, after)
             {
+                continue;
+            }
+            // The adopter's overlay and a bundle it applies after, both `add`:
+            // the taxonomy model's collision, reported against the adopter's
+            // operation in either input order (HW-DR-0147).
+            let adopter_pair = if applies_after(later, earlier, after) {
+                Some((earlier, later))
+            } else if applies_after(earlier, later, after) {
+                Some((later, earlier))
+            } else {
+                None
+            };
+            if let Some((bundle, adopter)) = adopter_pair {
+                if let Some(collision) = collides(bundle, adopter, &sources[bundle.source]) {
+                    out.push(ResolveError::new(
+                        ResolveErrorKind::AddCollides(collision),
+                        &sources[adopter.source],
+                        &adopter.at(),
+                        adopter.span,
+                    ));
+                }
                 continue;
             }
             let Some((path, why)) = contested(earlier, later) else {
@@ -131,12 +160,59 @@ fn ordered_by_requires(
 /// selected bundle that it applies after (#2022). Every operation is ordered
 /// that way except an `add` against an `add`, which keeps the leaf predicate
 /// for the reason [`ordered_by_requires`] gives.
+///
+/// The `add` against an `add` is not left unordered by accident. It is the
+/// collision [the taxonomy model](../../../../docs/spec/taxonomy-model.md#customization-by-composition)
+/// names for a base release that adds a key the overlay already added, with a
+/// bundle in place of the base, and [`check`] raises it as one ([HW-DR-0147]).
+///
+/// [HW-DR-0147]: ../../../../docs/decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md
 fn ordered_as_adopter(bundle: &Operation, adopter: &Operation, after: &[Vec<usize>]) -> bool {
     let both_add = adopter.kind == OpKind::Add && bundle.kind == OpKind::Add;
-    !both_add
-        && after
-            .get(adopter.source)
-            .is_some_and(|bundles| bundles.contains(&bundle.source))
+    !both_add && applies_after(adopter, bundle, after)
+}
+
+/// Whether `adopter` comes from the adopter's overlay and `bundle` from a
+/// selected bundle that it applies after, whatever the two operations are.
+fn applies_after(adopter: &Operation, bundle: &Operation, after: &[Vec<usize>]) -> bool {
+    after
+        .get(adopter.source)
+        .is_some_and(|bundles| bundles.contains(&bundle.source))
+}
+
+/// The `add` collision between a bundle's `add` and an `add` of the adopter's
+/// overlay that applies after it, or `None` when the two state no leaf in
+/// common.
+///
+/// The bundle's value is the declaration already there, because the bundle
+/// applies first. Where one side's leaf lies under the other's, the address is
+/// the deeper of the two, as [`contested`] names it, and each side shows the
+/// value it states at its own leaf.
+fn collides(
+    bundle: &Operation,
+    adopter: &Operation,
+    bundle_source: &str,
+) -> Option<crate::error::Collision> {
+    let (Some(declared), Some(adds)) = (&bundle.value, &adopter.value) else {
+        return None;
+    };
+    let declared = crate::merge::leaf_values(bundle.address.segments(), declared);
+    let adds = crate::merge::leaf_values(adopter.address.segments(), adds);
+    for (left, declared) in &declared {
+        for (right, adds) in &adds {
+            if overlaps(left, right) {
+                return Some(crate::error::Collision {
+                    address: deeper(left, right),
+                    declared_in: bundle_source.to_string(),
+                    declared: crate::render::value(&declared.value),
+                    adds: crate::render::value(&adds.value),
+                    lists: matches!(declared.value, headwater_yaml::Value::Seq(_))
+                        && matches!(adds.value, headwater_yaml::Value::Seq(_)),
+                });
+            }
+        }
+    }
+    None
 }
 
 /// The contested path and the reason, or `None` when the two commute.
@@ -412,14 +488,48 @@ mod tests {
     }
 
     /// Two values for one leaf have no answer in any order, so an adopter `add`
-    /// over a leaf a bundle adds keeps the leaf predicate.
+    /// over a leaf a bundle adds keeps the leaf predicate. It is the `add`
+    /// collision of the taxonomy model, raised against the adopter's operation
+    /// with the bundle as the declaring file, in either input order
+    /// (HW-DR-0147).
     #[test]
     fn an_adopter_add_over_a_bundle_leaf_is_refused() {
+        let adopter = "add:\n  kinds.report.purpose: rationale\n";
+        for (sources, pairs, bundle, at) in [
+            ([BUNDLE, adopter], [(1, 0)], "source-0", "source-1"),
+            ([adopter, BUNDLE], [(0, 1)], "source-1", "source-0"),
+        ] {
+            let found = errors_after(&sources, &pairs);
+            assert_eq!(found.len(), 1, "{found:?}");
+            let ResolveErrorKind::AddCollides(both) = &found[0].kind else {
+                panic!("an adopter add over a bundle add is the collision: {found:?}");
+            };
+            assert_eq!(
+                found[0].source, at,
+                "reported against the adopter: {found:?}"
+            );
+            assert_eq!(found[0].at, "add.kinds.report.purpose");
+            assert_eq!(both.declared_in, bundle);
+            assert_eq!(both.address, "kinds.report.purpose");
+            assert_eq!(both.declared, "behavior");
+            assert_eq!(both.adds, "rationale");
+            assert!(!both.lists, "two scalars are not lists");
+        }
+    }
+
+    /// Two lists at one leaf set `lists`, which is what gives the task its
+    /// `add_to` repair.
+    #[test]
+    fn an_adopter_add_over_a_bundle_list_is_a_collision_of_two_lists() {
         let found = errors_after(
-            &[BUNDLE, "add:\n  kinds.report.purpose: rationale\n"],
+            &[BUNDLE, "add:\n  kinds.report.facets.require: [owner]\n"],
             &[(1, 0)],
         );
-        assert_eq!(found.len(), 1, "{found:?}");
+        let ResolveErrorKind::AddCollides(both) = &found[0].kind else {
+            panic!("{found:?}");
+        };
+        assert_eq!(both.address, "kinds.report.facets.require");
+        assert!(both.lists, "{found:?}");
     }
 
     /// Only `add` against `add` keeps the predicate. An adopter `add` against a

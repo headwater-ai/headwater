@@ -967,7 +967,11 @@ fn a_bundle_release_that_adds_a_leaf_the_overlay_adds_breaks_addressability_and_
         )],
     );
     let resolved = root.run(&["taxonomy", "resolve"]);
-    assert_eq!(resolved.code, Some(0), "the 5.8.1 shape resolves: {resolved:?}");
+    assert_eq!(
+        resolved.code,
+        Some(0),
+        "the 5.8.1 shape resolves: {resolved:?}"
+    );
     root.publish("1.0.0");
 
     // The 5.9.0 shape: the bundle declares both again, in a minor release.
@@ -989,7 +993,11 @@ fn a_bundle_release_that_adds_a_leaf_the_overlay_adds_breaks_addressability_and_
         "--now",
         "2026-08-01",
     ]);
-    assert_eq!(ran.code, Some(1), "a run that could not measure fails: {ran:?}");
+    assert_eq!(
+        ran.code,
+        Some(1),
+        "a run that could not measure fails: {ran:?}"
+    );
     ran.states_no_contradiction();
     assert!(
         ran.dimension("addressability").starts_with("BROKEN"),
@@ -1003,6 +1011,11 @@ fn a_bundle_release_that_adds_a_leaf_the_overlay_adds_breaks_addressability_and_
         !ran.out.contains("does not commute"),
         "the pair is the collision and not a confluence refusal: {ran:?}"
     );
+    assert!(
+        ran.out
+            .contains("a dimension is broken, so this change requires a major version"),
+        "a release that breaks the overlay is not a minor: {ran:?}"
+    );
 
     // Both declarations, each on its own side.
     let (bundle_half, overlay_half) = ran
@@ -1013,18 +1026,30 @@ fn a_bundle_release_that_adds_a_leaf_the_overlay_adds_breaks_addressability_and_
         .split_once("`add` collision")
         .map(|(_, task)| task)
         .unwrap_or_else(|| panic!("the task follows the table: {ran:?}"));
-    assert!(task.contains("kinds.obligation_record.facets.optional"), "{ran:?}");
+    assert!(
+        task.contains("kinds.obligation_record.facets.optional"),
+        "{ran:?}"
+    );
     assert!(
         task.contains("decision-record/bundle.yml declares it"),
         "the declaring side is the bundle that added the leaf: {ran:?}"
     );
-    assert!(task.contains("owner"), "the bundle's list is on its side: {ran:?}");
-    assert!(!task.contains("team"), "the overlay's list leaked to the bundle's side: {ran:?}");
+    assert!(
+        task.contains("owner"),
+        "the bundle's list is on its side: {ran:?}"
+    );
+    assert!(
+        !task.contains("team"),
+        "the overlay's list leaked to the bundle's side: {ran:?}"
+    );
     assert!(
         overlay_half.contains("at add.kinds.obligation_record.facets.optional"),
         "{ran:?}"
     );
-    assert!(overlay_half.contains("team"), "the overlay's list is on its side: {ran:?}");
+    assert!(
+        overlay_half.contains("team"),
+        "the overlay's list is on its side: {ran:?}"
+    );
     assert!(
         overlay_half.contains("the two declarations differ"),
         "{ran:?}"
