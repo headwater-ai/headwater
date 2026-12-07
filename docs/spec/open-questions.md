@@ -24,6 +24,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0002](../decisions/0002-schema-format.md) — YAML 1.2 is the concrete syntax, and Headwater owns the schema language, the reference sublanguage, the overlay language and the meta-schema.
 
+## 129 — init and infer are two verbs over one overlay shape, and no merged command is built
+
+[HW-DR-0129](../decisions/0129-init-and-infer-are-two-verbs-over-one-overlay-shape-and-no-merged-command-is-built.md) — `headwater init` and `headwater infer` are two verbs over one overlay shape, and no merged command is built. `init` writes the overlay skeleton from the interview, and `infer` reads the tree and emits the fragment, the misfit report and the adoption payload. The owner ruled it on 2026-11-25.
+
 ## 3 — How much of the default taxonomy ships in the box
 
 [HW-DR-0003](../decisions/0003-how-much-of-the-default-taxonomy-ships-in-the-box.md) — The base package is minimal and derived from the core, and optional content ships as add-only bundles.
@@ -151,6 +155,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 75 — The vendor verb may take a location, and the fetch lives only in a crate the checking loop never links
 
 [HW-DR-0075](../decisions/0075-the-vendor-verb-may-take-a-location-and-the-fetch-lives-only-in-a-crate-the-checking-loop-never-links.md) — `headwater taxonomy vendor` may accept a location, ruled yes with a boundary. The fetch lives in a crate only the CLI links, so the checking loop's crates keep the no-socket property that serves it.
+
+## 130 — Every change to a published package takes a new version, and one version names one digest
+
+[HW-DR-0130](../decisions/0130-every-change-to-a-published-package-takes-a-new-version-and-one-version-names-one-digest.md) — Every change to a published package takes a new version, and one version names one digest. The owner ruled it on 2026-09-29. `taxonomy.pin.diverged` and the divergence report of `vendor` show a breach, and neither `publish` nor `vendor` refuses one.
 
 ## 22 — The integrity posture of a published package
 
@@ -494,7 +502,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 ## 114 — A relation view follows an ordered chain of relations from every document of one shelf
 
-[HW-DR-0114](../decisions/0114-a-relation-view-follows-an-ordered-chain-of-relations-from-every-document-of-one-shelf.md) — A relation view is a matrix with one row per path from each document of one shelf through an ordered chain of relations. A missing link is an empty cell, and a cell states the status, the stamp or freshness, and the observation of its document (asserted, and no human has accepted it)
+[HW-DR-0114](../decisions/0114-a-relation-view-follows-an-ordered-chain-of-relations-from-every-document-of-one-shelf.md) — A relation view is a matrix with one row per path from each document of one shelf through an ordered chain of relations. A missing link is an empty cell, and a cell states the status, the stamp or freshness, and the observation of its document
 
 ## 128 — A corpus root in a subfolder writes its agent rules under the harness directory at the top level
 
@@ -531,3 +539,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 131 — A heterogeneous shelf may declare a default kind
 
 [HW-DR-0131](../decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md) — A heterogeneous shelf may name a `default_kind`, the kind of a document that states no discriminator. So only the exception pages state a kind, and a stated value still chooses among the shelf's `kinds`. (asserted, and no human has accepted it)
+
+## 139 — A bound facet takes its value from its folder
+
+[HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)
