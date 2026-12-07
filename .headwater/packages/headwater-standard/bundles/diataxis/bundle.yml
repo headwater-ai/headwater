@@ -71,12 +71,13 @@ add:
   # No `role`. The role registry is closed at seven, none of them is this, and a
   # role is the only thing about a facet that an emitter may read by name.
   #
-  # An adopter who wants the corpus laid out by mode writes this facet into
-  # `shelves.<s>.group_by`, which is a **shelf** member and not a projection
-  # member: the meta-schema puts `group_by` inside the shelf block and the
-  # projection block has no such key. So to partition by mode is a placement
-  # decision, it belongs to whoever owns the placement axis, and that is the
-  # adopter and never this entry. `volatility: stable` above is what permits it.
+  # An adopter who wants the corpus laid out by mode binds this facet as a
+  # `{reader_mode}` segment of a shelf path, such as `docs/{reader_mode}/**`,
+  # and the folder then supplies the value (HW-DR-0139). A shelf path is a
+  # placement rule, and the projection block has no member that does this. So
+  # to partition by mode is a placement decision, it belongs to whoever owns
+  # the placement axis, and that is the adopter and never this entry.
+  # `volatility: stable` above is what permits it.
   facets.reader_mode:
     type: string
     values: [tutorial, how-to, reference, explanation]
