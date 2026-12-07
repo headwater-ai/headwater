@@ -456,6 +456,10 @@ fn the_shipped_review_hook_blocks_on_an_error_in_a_file_the_session_wrote_and_a_
         !stderr.contains("docs/answers/other.md"),
         "the review hook prints an error on a file the session did not write:\n{stderr}"
     );
+    assert!(
+        !stderr.contains("outside the range"),
+        "an engine inside the range is not named as outside it (#2318):\n{stderr}"
+    );
 
     // A session that wrote nothing, and a stop the harness already blocked
     // once, both end the turn.
