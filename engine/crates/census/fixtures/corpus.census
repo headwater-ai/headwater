@@ -296,6 +296,8 @@ docs/decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its
   typed: decision
 docs/decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md
   typed: decision
+docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md
+  typed: decision
 docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md
   typed: decision
 docs/decisions/README.md

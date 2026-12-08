@@ -1357,7 +1357,7 @@
     {
       "rule": "taxonomy.lock.stale",
       "scope": "taxonomy",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {
