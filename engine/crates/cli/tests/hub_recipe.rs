@@ -220,6 +220,31 @@ fn a_hub_recipe_outside_the_package_publishes_over_an_unedited_vendored_upstream
 }
 
 #[test]
+fn a_bare_value_that_names_a_recipe_directory_is_read_as_a_path() {
+    let root = Root::new("bare");
+    let hub = hub(&root, &upstream());
+
+    // From inside `hub/`, `acme` holds no separator and names a directory with
+    // an `assembly.yml`, so it is the recipe there and not a name under the
+    // package's `contents.assemblies`, which has no `acme`.
+    let out = root.path().join("out");
+    let (code, stdout, stderr) = run(
+        &hub.join("hub"),
+        &hub,
+        &[
+            "taxonomy",
+            "publish",
+            "--assembly",
+            "acme",
+            "--out",
+            out.to_str().expect("UTF-8"),
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("published acme/taxonomy 1.0.0"), "{stdout}");
+}
+
+#[test]
 fn a_hub_recipe_that_pins_another_release_is_refused_with_both_digests() {
     let root = Root::new("another-release");
     let hub = hub(&root, &upstream());
