@@ -97,7 +97,7 @@ The tree that a probe session ran in. It is `present`, `absent`, a component arm
 
 ### Assembly
 
-A named publisher recipe over one package version. It declares a complete [bundle](#bundle) selection, and it may declare one overlay that holds the connections which span two or more of those bundles. A composer takes the recipe inputs, and a batteries-included consumer takes the flattened package that the publisher emits from it. See [distribution and federation](distribution-and-federation.md#an-assembly-has-two-consumption-forms).
+A named publisher recipe over one package version. It declares a complete [bundle](#bundle) selection, and it may declare one overlay, the hub layer, that may add, override and remove what the base and the selected bundles declare. A composer takes the recipe inputs, and a batteries-included consumer takes the flattened package that the publisher emits from it. See [distribution and federation](distribution-and-federation.md#an-assembly-has-two-consumption-forms).
 
 ### Asserted content
 
@@ -370,6 +370,10 @@ A shelf that legitimately holds several kinds. Its documents carry a [discrimina
 ### Homogeneous shelf
 
 A shelf where every document is of one kind. It forbids the discriminator facet, so that front matter cannot create a second truth about what a document is. See [the taxonomy model](taxonomy-model.md#placement-is-primary-metadata-fills-the-gap).
+
+### Hub layer
+
+The overlay of an [assembly](#assembly). It may add, override and remove what the base and the selected bundles declare, and it applies after every selected bundle. It declares no namespace. An organization's hub publishes the assembly as one flattened package, and each repository pins that package. See [distribution and federation](distribution-and-federation.md#an-assembly-has-two-consumption-forms).
 
 ### Identifier scheme
 

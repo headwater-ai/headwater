@@ -125,8 +125,8 @@ fn the_shipped_set_applies_each_dependency_before_its_dependents() {
 /// after every bundle it selects. Given first, it is still placed last, and
 /// `after` names every selected bundle at its position while `requires` stays
 /// empty, because the adopter names nothing. An overlay that is neither a
-/// bundle nor the adopter's, the shape of an assembly's glue, still applies
-/// before it and is not in `after`, so the adopter gets no permission over it.
+/// bundle, nor the adopter's, nor a hub layer still applies before it and is
+/// not in `after`, so the adopter gets no permission over it.
 #[test]
 fn an_adopter_overlay_given_first_applies_after_every_bundle() {
     let bundle = |name: &str| overlay(&format!("add:\n  kinds.{name}: {{}}\n")).selected_as(name);
@@ -136,6 +136,19 @@ fn an_adopter_overlay_given_first_applies_after_every_bundle() {
     assert_eq!(ordered.order, vec![1, 2, 3, 0]);
     assert_eq!(ordered.after, vec![vec![], vec![], vec![], vec![0, 2]]);
     assert_eq!(ordered.requires[3], Vec::<usize>::new());
+}
+
+/// An assembly's hub layer takes the adopter's order (HW-DR-0145). Given first,
+/// it is placed after every bundle, and `after` names each of them at its
+/// position.
+#[test]
+fn a_hub_layer_given_first_applies_after_every_bundle() {
+    let bundle = |name: &str| overlay(&format!("add:\n  kinds.{name}: {{}}\n")).selected_as(name);
+    let hub = overlay("override:\n  kinds.a: {}\n").hub();
+    let ordered = order::order(&[hub, bundle("a"), bundle("b")]).expect("it orders");
+    assert_eq!(ordered.order, vec![1, 2, 0]);
+    assert_eq!(ordered.after, vec![vec![], vec![], vec![0, 1]]);
+    assert_eq!(ordered.requires[2], Vec::<usize>::new());
 }
 
 /// A cycle among the bundles is still refused and named when the adopter's
