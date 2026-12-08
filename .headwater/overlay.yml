@@ -1422,6 +1422,7 @@ add:
       - docs/how-to/take-the-requirement-verification-entry.md
       - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
       - docs/how-to/govern-a-monorepo-as-one-corpus.md
+      - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
     local_roots: [tools/, .githooks/, .claude/, .github/, site/, mkdocs/]
     # The names after `tar` are declared because the tutorial and the
     # relocation how-to tell an adopter to run them, and
