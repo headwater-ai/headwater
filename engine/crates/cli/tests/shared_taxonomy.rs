@@ -1322,7 +1322,6 @@ fn the_hub_decision_shelf_reads_the_namespace_of_each_consumer() {
 /// pages beside it are outside the count, and a decision under the root governs
 /// code under `servers/`, which `explain` names.
 #[test]
-#[ignore = "waits on #2361 (WS3): a shelf path that opens with `{root}` is read from the corpus root"]
 fn the_planner_monorepo_types_every_document_under_its_root_and_binds_code_outside_it() {
     let mut hub = Hub::new("i3");
     hub.overlay(&hub_overlay(Decisions::Upstream, Layer::Hub));
@@ -1344,7 +1343,6 @@ fn the_planner_monorepo_types_every_document_under_its_root_and_binds_code_outsi
 /// `docs/*/...` wildcard cannot reach it, so only shelf paths read from the
 /// corpus root type it.
 #[test]
-#[ignore = "waits on #2361 (WS3): a shelf path that opens with `{root}` is read from the corpus root"]
 fn the_engineering_monorepo_types_every_document_under_doc_engineering() {
     let mut hub = Hub::new("i4");
     hub.overlay(&hub_overlay(Decisions::Upstream, Layer::Hub));
@@ -1361,7 +1359,6 @@ fn the_engineering_monorepo_types_every_document_under_doc_engineering() {
 /// consumer, its `version:` and `digest:` lines, and nothing else, and each
 /// still passes. L4's bans hold over all of it.
 #[test]
-#[ignore = "waits on #2361 (WS3): a shelf path that opens with `{root}` is read from the corpus root"]
 fn a_hub_and_three_consumers_pass_strict_with_no_composer_and_a_release_moves_only_the_pin() {
     let mut hub = Hub::new("d");
     hub.overlay(&hub_overlay(Decisions::Namespaced, Layer::Hub));
