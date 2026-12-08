@@ -256,6 +256,7 @@ nav:
               - "140 — A Codex AGENTS.md is the agent rules pointer in each governed directory and yields to a hand-written one": "decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md"
               - "141 — A configured path is judged by where its symbolic links lead, and one that leads out of the repository is refused": "decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md"
               - "143 — A sentence-scoped suppression covers the sentence before its comment": "decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md"
+              - "145 — An assembly overlay is a hub layer that may add, override and remove, and it applies after every bundle it selects": "decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md"
               - "146 — A shelf path that opens with `{root}` is read from the corpus root": "decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
