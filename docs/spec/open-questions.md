@@ -308,6 +308,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0052](../decisions/0052-a-document-is-proposed-at-the-state-it-will-hold-and-the-merge-activates-it.md) — A settled decision carries the status current, not draft, in its pull request. An author writes the state a document will hold once it merges, and the merge activates it. The state facet answers to the merge, the way HW-DR-0034 made the warrant facet answer to it.
 
+## 145 — An assembly overlay is a hub layer that may add, override and remove, and it applies after every bundle it selects
+
+[HW-DR-0145](../decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md) — An assembly overlay is the hub layer. It may add, override and remove at any address. It applies after the base and every selected bundle, in the order of the adopter's overlay. Each repository pins the flattened package that publish --assembly writes, and it writes one overlay. The owner ruled it on 2026-12-08. (asserted, and no human has accepted it)
+
 ## 53 — A package manifest declares no selection, a recipe declares one, and a flattened manifest records provenance
 
 [HW-DR-0053](../decisions/0053-a-package-manifest-declares-no-selection-a-recipe-declares-one-and-a-flattened-manifest-records-provenance.md) — A manifest says what a package carries, a recipe says what a composer selected, and a flattened manifest records where it came from. Three enforcement points already hold the split, and this record names it as a rule rather than as specification prose. (asserted, and no human has accepted it)

@@ -1347,7 +1347,7 @@
     {
       "rule": "harvest.pin.unread",
       "scope": "taxonomy",
-      "version": 1,
+      "version": 2,
       "obligations": []
     },
     {
