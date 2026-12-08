@@ -300,6 +300,8 @@ docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-ro
   typed: decision
 docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md
   typed: decision
+docs/decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
