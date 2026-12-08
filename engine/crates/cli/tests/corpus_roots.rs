@@ -532,6 +532,52 @@ fn new_places_a_document_under_the_second_root() {
     assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
 }
 
+/// `headwater new` refuses a kind whose shelf lies under neither root, names
+/// the shelf and both roots, exits 1, and writes neither the document nor its
+/// identifier claim (#2253). Before #2253 it wrote both, and the strict run
+/// named the document on no line, because the census never walked there.
+#[test]
+fn new_refuses_a_shelf_under_no_root_and_writes_no_claim() {
+    let root = Root::new("stray");
+    let stray = NOTE.replace("svc/b/docs/notes/**", "svc/c/notes/**");
+    assert_ne!(stray, NOTE, "the shelf moved out of every root");
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    std::fs::write(
+        &overlay,
+        text.replacen("\nadd:\n", &format!("\nadd:\n{stray}"), 1),
+    )
+    .expect("the overlay writes");
+    root.resolve();
+    let ran = root.run(&[
+        "new",
+        "service_note",
+        "--title",
+        "A note nobody will govern",
+        "--summary",
+        "One note on a shelf outside both roots.",
+        "--drafted-by",
+        "claude-opus-5-5",
+    ]);
+    assert_eq!(ran.code, Some(1), "new refuses: {ran:?}");
+    for named in [
+        "`service_notes`",
+        "svc/c/notes/**",
+        "`docs`",
+        "`svc/b/docs`",
+    ] {
+        assert!(ran.err.contains(named), "{named} is not named: {ran:?}");
+    }
+    assert!(
+        !root.at.join("svc/c").exists(),
+        "a refused run wrote under svc/c: {ran:?}"
+    );
+    let claims: Vec<PathBuf> = std::fs::read_dir(root.at.join(".headwater/ids/review_id"))
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default();
+    assert!(claims.is_empty(), "a refused run claimed {claims:?}");
+}
+
 /// `explain` reads a path under the second root as a path of the corpus, and a
 /// path in the code directory between the roots as outside every root.
 #[test]
