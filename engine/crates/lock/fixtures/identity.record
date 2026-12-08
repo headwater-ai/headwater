@@ -9,6 +9,10 @@ an-add-that-founds-what-it-addresses: 1 order, sha256:c81b5c5e170c5f4d86aabf2ced
 core-last-satisfier: 1 order, refused
 dependent-add-to: 2 orders, sha256:4f995d27ca475b59596b036a51f4f9c6172330a3d6f27f4c695b6948b177a21d
 dependent-add-to-without-requires: 2 orders, refused
+hub-adds-over-a-bundle-leaf: 2 orders, refused
+hub-declares-a-namespace: 2 orders, refused
+hub-overrides-a-bundle: 2 orders, sha256:cfb8689b907a025cf7f2c79281b645c0b4d1b82facbe9fe08adb11ba2b2f57d2
+hub-removes-a-base-declaration-and-adds-a-kind: 2 orders, sha256:b7a37a08b1d992a8751e4675741ce55871aa7619c73e71e5fbd98a500f1e92a5
 list-operations: 1 order, sha256:ce0c66f29c02c493cb45dfd2450c6b5fa6e7d970b10548591fcf2cf544f73b2c
 missing-dependency-add: 1 order, refused
 missing-dependency-add-to: 1 order, refused
@@ -19,5 +23,6 @@ remove-breaks-a-reference: 1 order, refused
 requires-cycle: 2 orders, refused
 transitive-requires-grants-no-write: 6 orders, refused
 two-adds-into-one-kind: 2 orders, sha256:87dbc0867256c6cee4c02114957dc98127ef481241e871b1afafb276b573fe26
+two-bundles-conflict-beside-a-hub: 6 orders, refused
 two-bundles-conflict-beside-an-adopter: 6 orders, refused
 worked-overlay: 1 order, sha256:7946afe94b09d620fe441bde525cd57951b102fcf4993df78a0463fa810015e0

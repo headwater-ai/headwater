@@ -9,6 +9,10 @@ an-add-that-founds-what-it-addresses: 1 permutation, all resolve to one taxonomy
 core-last-satisfier: 1 permutation, all refused
 dependent-add-to: 2 permutations, all resolve to one taxonomy
 dependent-add-to-without-requires: 2 permutations, all refused
+hub-adds-over-a-bundle-leaf: 2 permutations, all refused
+hub-declares-a-namespace: 2 permutations, all refused
+hub-overrides-a-bundle: 2 permutations, all resolve to one taxonomy
+hub-removes-a-base-declaration-and-adds-a-kind: 2 permutations, all resolve to one taxonomy
 list-operations: 1 permutation, all resolve to one taxonomy
 missing-dependency-add: 1 permutation, all refused
 missing-dependency-add-to: 1 permutation, all refused
@@ -19,5 +23,6 @@ remove-breaks-a-reference: 1 permutation, all refused
 requires-cycle: 2 permutations, all refused
 transitive-requires-grants-no-write: 6 permutations, all refused
 two-adds-into-one-kind: 2 permutations, all resolve to one taxonomy
+two-bundles-conflict-beside-a-hub: 6 permutations, all refused
 two-bundles-conflict-beside-an-adopter: 6 permutations, all refused
 worked-overlay: 1 permutation, all resolve to one taxonomy

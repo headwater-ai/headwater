@@ -97,7 +97,7 @@ The tree that a probe session ran in. It is `present`, `absent`, a component arm
 
 ### Assembly
 
-A named publisher recipe over one package version. It declares a complete [bundle](#bundle) selection, and it may declare one overlay that holds the connections which span two or more of those bundles. A composer takes the recipe inputs, and a batteries-included consumer takes the flattened package that the publisher emits from it. See [distribution and federation](distribution-and-federation.md#an-assembly-has-two-consumption-forms).
+A named publisher recipe over one package version. It declares a complete [bundle](#bundle) selection, and it may declare one overlay, the hub layer, that may add, override and remove what the base and the selected bundles declare. A composer takes the recipe inputs, and a batteries-included consumer takes the flattened package that the publisher emits from it. See [distribution and federation](distribution-and-federation.md#an-assembly-has-two-consumption-forms).
 
 ### Asserted content
 
@@ -289,7 +289,7 @@ The deterministic program that parses the corpus once, builds one graph, and run
 
 ### Escape hatch
 
-A stated, reasoned exemption from a rule, scoped to a file or a block. Voice checking and [suppression](#suppression) both use them. A shelf that collects them is a finding about the shelf, not about the documents. See [authoring and lifecycle](authoring-and-lifecycle.md#voice) and [the assurance model](assurance-model.md#suppression).
+A stated, reasoned exemption from a rule, scoped to a file, a block or one sentence. Voice checking and [suppression](#suppression) both use them. A shelf that collects them is a finding about the shelf, not about the documents. See [authoring and lifecycle](authoring-and-lifecycle.md#voice) and [the assurance model](assurance-model.md#suppression).
 
 ### Evidence basis
 
@@ -370,6 +370,10 @@ A shelf that legitimately holds several kinds. Its documents carry a [discrimina
 ### Homogeneous shelf
 
 A shelf where every document is of one kind. It forbids the discriminator facet, so that front matter cannot create a second truth about what a document is. See [the taxonomy model](taxonomy-model.md#placement-is-primary-metadata-fills-the-gap).
+
+### Hub layer
+
+The overlay of an [assembly](#assembly). It may add, override and remove what the base and the selected bundles declare, and it applies after every selected bundle. It declares no namespace. An organization's hub publishes the assembly as one flattened package, and each repository pins that package. See [distribution and federation](distribution-and-federation.md#an-assembly-has-two-consumption-forms).
 
 ### Identifier scheme
 
@@ -685,7 +689,7 @@ The facet that carries the `scent` role in the default taxonomy. One sentence, f
 
 ### Suppression
 
-A bounded exemption scoped to a file or a block, with an expiry and a reason from a closed set: `false_positive` or `accepted_deviation`. Only `false_positive` counts toward promotion and demotion statistics. See [the assurance model](assurance-model.md#suppression).
+A bounded exemption scoped to a file, a block or one sentence, with an expiry and a reason from a closed set: `false_positive` or `accepted_deviation`. Only `false_positive` counts toward promotion and demotion statistics. See [the assurance model](assurance-model.md#suppression).
 
 ### Taxonomy
 

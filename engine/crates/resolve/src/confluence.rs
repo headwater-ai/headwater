@@ -38,15 +38,19 @@
 //! bundle it selects, so it may `override` and `remove` what those bundles add.
 //! The bundle applies first, so every operation of the adopter's overlay has
 //! one order against it, except an `add` against an `add`: two values for one
-//! leaf have no answer in any order. That pair is the collision the taxonomy
-//! model names for a base release that adds a key the overlay already added,
-//! with the bundle in place of the base. So it is raised as `AddCollides`
-//! against the adopter's operation, with the bundle as the declaring file,
-//! and not as a pair that does not commute ([HW-DR-0147]).
+//! leaf have no answer in any order. An assembly's hub layer takes the same
+//! order and the same exception against the bundles its recipe selects
+//! (HW-DR-0145): [`crate::order`] puts it after them and names them in
+//! `after`, so this module reads the two alike.
 //!
-//! Every other pair keeps the predicate above: a transitive dependency, two
-//! bundles beside an adopter's overlay, and an assembly's glue overlay, which
-//! is not an adopter's overlay.
+//! The `add` against an `add` is the collision the taxonomy model names for a
+//! base release that adds a key the overlay already added, with the bundle in
+//! place of the base. So it is raised as `AddCollides` against the operation
+//! of the adopter's overlay or the hub layer, with the bundle as the declaring
+//! file, and not as a pair that does not commute ([HW-DR-0147]).
+//!
+//! Every other pair keeps the predicate above: a transitive dependency, and two
+//! bundles beside an adopter's overlay or beside a hub layer.
 //!
 //! [HW-DR-0095]: ../../../../docs/decisions/0095-q67-one-library-entry-may-address-the-keys-of-an-entry-it-names-in-requires-and-confluence-holds-over-the-dependency-order.md
 //! [HW-DR-0147]: ../../../../docs/decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md
@@ -156,8 +160,9 @@ fn ordered_by_requires(
             .is_some_and(|named| named.contains(&dependency.source))
 }
 
-/// Whether `adopter` comes from the adopter's overlay and `bundle` from a
-/// selected bundle that it applies after (#2022). Every operation is ordered
+/// Whether `adopter` comes from the adopter's overlay or an assembly's hub
+/// layer, and `bundle` from a selected bundle that it applies after (#2022,
+/// HW-DR-0145). Every operation is ordered
 /// that way except an `add` against an `add`, which keeps the leaf predicate
 /// for the reason [`ordered_by_requires`] gives.
 ///
@@ -574,8 +579,8 @@ mod tests {
         assert_eq!(found.len(), 2, "{found:?}");
     }
 
-    /// A source with no `after`, such as an assembly's glue overlay, gets no
-    /// permission over a bundle.
+    /// A source with no `after`, such as an overlay that is neither the
+    /// adopter's nor a hub layer, gets no permission over a bundle.
     #[test]
     fn a_source_that_is_not_the_adopter_overlay_gets_no_order() {
         let found = errors_after(

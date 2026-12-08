@@ -50,9 +50,21 @@ pub struct Source {
     /// its `overlay:` key. The owner ruled on 2026-11-22 (#2022) that an
     /// adopter's overlay is ordered after every bundle it selects, so it may
     /// `override` and `remove` what those bundles add ([`crate::order`],
-    /// [`crate::confluence`]). An assembly's glue overlay is not one: it is
-    /// deliberately narrower and cannot redefine package content.
+    /// [`crate::confluence`]). It is also the one source that may declare the
+    /// corpus `namespace` (HW-DR-0025, [`crate::namespace`]). An assembly's hub
+    /// layer is not one: it takes the adopter's order through [`Source::hub`]
+    /// and never this permission.
     pub adopter: bool,
+    /// Whether this is an assembly's hub layer: the overlay a recipe names in
+    /// its `overlay:` key. HW-DR-0145 orders it after every bundle the recipe
+    /// selects, as #2022 orders the adopter's overlay, so it may `add`,
+    /// `override` and `remove` what the base and those bundles declare. It does
+    /// not grant the adopter's permission to declare `namespace`.
+    ///
+    /// A consumer's source list never holds a hub layer, and an assembly's
+    /// source list never holds an adopter's overlay, so no source list holds
+    /// both and nothing ranks one against the other.
+    pub hub: bool,
 }
 
 impl Source {
@@ -68,6 +80,21 @@ impl Source {
     pub fn adopter(mut self) -> Self {
         self.adopter = true;
         self
+    }
+
+    /// This source, marked as the hub layer of an assembly (HW-DR-0145).
+    #[must_use]
+    pub fn hub(mut self) -> Self {
+        self.hub = true;
+        self
+    }
+
+    /// Whether this source applies after every other overlay: the adopter's
+    /// overlay of a consumer (#2022) or the hub layer of an assembly
+    /// (HW-DR-0145).
+    #[must_use]
+    pub fn applies_last(&self) -> bool {
+        self.adopter || self.hub
     }
 
     pub fn read(path: &Path, name: &str, role: Role) -> Result<Self, Vec<ResolveError>> {
@@ -97,6 +124,7 @@ impl Source {
             text: source.to_string(),
             selected_as: None,
             adopter: false,
+            hub: false,
         })
     }
 

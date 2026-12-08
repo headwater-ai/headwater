@@ -9,6 +9,10 @@ an-add-that-founds-what-it-addresses: 16 lines, identical after a round trip
 core-last-satisfier: refused, so nothing to write out
 dependent-add-to: 22 lines, identical after a round trip
 dependent-add-to-without-requires: refused, so nothing to write out
+hub-adds-over-a-bundle-leaf: refused, so nothing to write out
+hub-declares-a-namespace: refused, so nothing to write out
+hub-overrides-a-bundle: 15 lines, identical after a round trip
+hub-removes-a-base-declaration-and-adds-a-kind: 18 lines, identical after a round trip
 list-operations: 17 lines, identical after a round trip
 missing-dependency-add: refused, so nothing to write out
 missing-dependency-add-to: refused, so nothing to write out
@@ -19,5 +23,6 @@ remove-breaks-a-reference: refused, so nothing to write out
 requires-cycle: refused, so nothing to write out
 transitive-requires-grants-no-write: refused, so nothing to write out
 two-adds-into-one-kind: 23 lines, identical after a round trip
+two-bundles-conflict-beside-a-hub: refused, so nothing to write out
 two-bundles-conflict-beside-an-adopter: refused, so nothing to write out
 worked-overlay: 63 lines, identical after a round trip

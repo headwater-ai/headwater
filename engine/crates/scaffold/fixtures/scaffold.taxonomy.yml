@@ -245,6 +245,18 @@ kinds:
     facets: {require: [status, status_since, summary]}
     lifecycle: standard
 
+  # A kind whose shelf lies under no corpus root the fixture declares, so the
+  # census never reads what `new` would write there (#2253).
+  stray:
+    facets: {require: [status, status_since, summary]}
+    lifecycle: standard
+
+  # A kind whose shelf is a second root, which a corpus that declares only
+  # `corpus` refuses and one that declares `corpus-b` too accepts.
+  seconded:
+    facets: {require: [status, status_since, summary]}
+    lifecycle: standard
+
 shelves:
 
   spec_series:
@@ -355,6 +367,20 @@ shelves:
     homogeneous: true
     kind: holed
     layout: "{seq:04d}-{slug}.md"
+
+  # Under no root the fixture corpus declares (#2253).
+  strays:
+    path: elsewhere/notes/**
+    homogeneous: true
+    kind: stray
+
+  # The whole of `corpus-b`, the second root of the two-root corpus (#2253).
+  # Its name opens with the first root's name, so a test of the path as a
+  # string prefix rather than by segments reads it as under `corpus`.
+  secondeds:
+    path: corpus-b/**
+    homogeneous: true
+    kind: seconded
 
 # Two anchor kinds, so the verb binds a target that is not a document through
 # the resolver `headwater check` uses (HW-DR-0074). `test_site` names

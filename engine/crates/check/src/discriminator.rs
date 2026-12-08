@@ -20,7 +20,8 @@
 //! so it is an unrecognized value in [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s words.
 //!
 //! The other stops are not this rule. A path that no shelf claims is an
-//! ordinary state of a corpus, and this repository carries two. A file with no
+//! ordinary state of a corpus by default, and this repository carries two;
+//! where a control names it, [`crate::document_untyped`] reports it. A file with no
 //! front matter has no discriminator to read, and its census row says which
 //! shelf claims it. A shelf tie and an abstract kind are defects of the
 //! taxonomy rather than of the document, so a finding in the document would

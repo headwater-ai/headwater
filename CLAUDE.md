@@ -48,7 +48,7 @@ One harness hook you will meet: `.claude/hooks/write.sh` refuses a raw `Write` o
 
     …the term the cited authors use. <!-- headwater allow=language.retired_term.used scope=block until=2027-12-31 reason=false_positive note=quoting Star and Griesemer -->
 
-`reason` is `false_positive` where the rule is wrong and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `file` or `block`. `until` is required, so no exception is permanent. The second hatch is for debt: `headwater infer --owner <name> --write` records `(document, rule)` pairs under a task in the `adoption` block of `.headwater/taxonomy.lock`, and a pending finding does not fail a strict run.
+`reason` is `false_positive` where the rule is wrong and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `file`, `block` or `sentence`. `until` is required, so no exception is permanent. The second hatch is for debt: `headwater infer --owner <name> --write` records `(document, rule)` pairs under a task in the `adoption` block of `.headwater/taxonomy.lock`, and a pending finding does not fail a strict run.
 
 **Writing governed prose.** Invoke the `ste-editor` skill before you rewrite a document under `docs/spec/`, `docs/subsystems/`, `docs/decisions/`, `docs/evaluations/`, `docs/obligations/`, `docs/interfaces/`, `docs/requirements/`, `docs/acceptance-criteria/`, `docs/tutorials/`, `docs/how-to/` or any shelf under `docs/process/`, and run `headwater check`. The skill carries the rules that no check reads.
 

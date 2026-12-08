@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# An assembly's hub layer overrides a value a selected bundle added. HW-DR-0145
+# orders the hub layer after every bundle the assembly selects, as #2022 orders
+# an adopter's overlay, so the hub's value is the result in every permutation of
+# the input, this file first included.
+
+override:
+  kinds.report.purpose: rationale

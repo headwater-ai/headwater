@@ -22,13 +22,13 @@
 
 lock:
   format: 3
-  digest: sha256:874c7e5f0e03adc762f6c73fd460155594e94a0415a8d5e61648d4650e277cc4
-  rules: 4
+  digest: sha256:3b379ad118f14c10db8105d47784c82775b7bf7de5d1e23fabb637bd8ddf8b90
+  rules: 6
   package: headwater/standard
   version: 5.10.1
   sources:
     - path: .headwater/packages/headwater-standard/taxonomy.yml
-      digest: sha256:625242e9c7a2060d901c3d0f4bb3afbdceeec9826a26dc68fb980b31b6fd4b83
+      digest: sha256:86d7f97e560b2708fb638038336f4af4c68f998d06cd4b6c126414e4086fa68b
     - path: .headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml
       digest: sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7
     - path: .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:3ac8353464cf066629bd320f5c3f0d7a45a14a65eaa09cfb874b0a70b444fc88
+      digest: sha256:d6d7b66611641c716e10376efd42e2f202dc10fc84042b07584da44bbcef3c07
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -2718,6 +2718,7 @@ resolved:
       - docs/how-to/take-the-requirement-verification-entry.md
       - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
       - docs/how-to/govern-a-monorepo-as-one-corpus.md
+      - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
     archive:
       - headwater
       - LICENSE
