@@ -1685,9 +1685,24 @@ fn purpose_completeness(view: &View, out: &mut Vec<ResolveError>) {
 }
 
 /// No two shelf patterns claim one path at equal specificity, and every facet
-/// a shelf path binds reads one value off one segment.
+/// a shelf path binds reads one value off one segment. No facet takes a
+/// reserved placeholder's name, because a shelf path's `{root}` would then
+/// read as the corpus root and never as the facet (HW-DR-0146).
 fn determinism(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "determinism";
+    for (facet, _) in view.members("facets") {
+        if crate::shelf_path::is_reserved(facet) {
+            out.push(refusal(
+                RULE,
+                &format!("facets.{facet}"),
+                format!(
+                    "cannot be declared: `{facet}` is the name of the reserved placeholder \
+                     `{{{facet}}}`, which a shelf path reads as the corpus root, so a shelf \
+                     path could never bind this facet. Rename the facet"
+                ),
+            ));
+        }
+    }
     for (shelf, body) in view.members("shelves") {
         let Some(path) = text(body, "path") else {
             continue;
