@@ -895,7 +895,9 @@ pub enum Verb {
         #[arg(
             long,
             help = "put the payload in the lock, which is committed and reviewed. Without it \
-                    nothing is written"
+                    nothing is written. The payload holds only the pairs whose findings would \
+                    fail `check --strict`: errors, and any finding a blocking control \
+                    discharges. Advisory findings stay live in the report"
         )]
         write: bool,
         #[arg(
