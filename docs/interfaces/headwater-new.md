@@ -61,6 +61,8 @@ The title is required. A supplied relation must declare `created_by: scaffold` o
 
 A shelf whose path puts a glob before a fixed file name, such as `docs/modules/*/README.md`, does not decide the directory. For a kind on such a shelf, `--directory` is required. The directory must be relative, must contain no `.`, `..` or empty segment, and must make a path that the shelf claims. No segment can hold `*`, `?` or `[`, because the command reads the directory as a literal path and not as a glob. On every other shelf, `--directory` is refused. The command also refuses a shelf whose path binds a facet to a folder, such as `docs/contexts/{context}/contracts/**`. It refuses with or without `--directory`, because it does not yet choose the folder from a facet value. A shelf whose path is one file, such as `docs/INDEX.md`, takes that path, and the command refuses when the file is already there.
 
+The document must be under one of the corpus roots that `corpus.root` or `corpus.roots` declares in `.headwater/taxonomy.yml`. The census reads nothing outside the roots, so no check governs a document there. When the shelf puts the document under no root, the command refuses and writes nothing, and it writes no claim. The refusal names the shelf, its path and every root. To correct it, add the directory to `corpus.roots`, or correct the `path` of the shelf. The command compares a root with the path segment by segment and ignores a `.` segment, so a corpus whose root is `.` holds every shelf.
+
 ## Options
 
 | Option | What it does |
