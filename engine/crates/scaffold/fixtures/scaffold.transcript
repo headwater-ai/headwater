@@ -949,6 +949,26 @@ refused, FolderValueNotASegment
 refused, FolderValueNotASegment
   `--facet area=bill*` names no folder on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: the value holds `*`, which a shelf path reads as a pattern, and a folder is one literal name
 
+=== new contexted --title "A bound folder with a question mark" --facet area=bill?ing
+
+refused, FolderValueNotASegment
+  `--facet area=bill?ing` names no folder on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: the value holds `?`, which a shelf path reads as a pattern, and a folder is one literal name
+
+=== new contexted --title "A bound folder with a bracket" --facet area=bill[ing
+
+refused, FolderValueNotASegment
+  `--facet area=bill[ing` names no folder on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: the value holds `[`, which a shelf path reads as a pattern, and a folder is one literal name
+
+=== new contexted --title "A bound folder with an open brace" --facet area=bill{ing
+
+refused, FolderValueNotASegment
+  `--facet area=bill{ing` names no folder on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: the value holds `{`, which a shelf path reads as a pattern, and a folder is one literal name
+
+=== new contexted --title "A bound folder with a close brace" --facet area=bill}ing
+
+refused, FolderValueNotASegment
+  `--facet area=bill}ing` names no folder on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: the value holds `}`, which a shelf path reads as a pattern, and a folder is one literal name
+
 === new contexted --title "A bound folder that is two" --facet area=bill/ing
 
 refused, FolderValueNotASegment

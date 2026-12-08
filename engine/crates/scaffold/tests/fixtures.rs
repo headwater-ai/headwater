@@ -491,6 +491,10 @@ fn cases() -> Vec<Case> {
         case("contexted", "A bound folder the caller names").stating("area", "billing"),
         case("contexted", "A bound folder that climbs").stating("area", ".."),
         case("contexted", "A bound folder with a glob").stating("area", "bill*"),
+        case("contexted", "A bound folder with a question mark").stating("area", "bill?ing"),
+        case("contexted", "A bound folder with a bracket").stating("area", "bill[ing"),
+        case("contexted", "A bound folder with an open brace").stating("area", "bill{ing"),
+        case("contexted", "A bound folder with a close brace").stating("area", "bill}ing"),
         case("contexted", "A bound folder that is two").stating("area", "bill/ing"),
         case("contexted", "A bound folder with a backslash").stating("area", "bill\\ing"),
         // What `--directory` does. A shelf that fixes the file name under a
