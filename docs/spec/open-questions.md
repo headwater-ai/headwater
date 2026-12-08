@@ -468,6 +468,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0098](../decisions/0098-an-engine-subsystem-is-described-by-a-technical-design-spec-on-a-shelf-of-its-own-and-its-behavior-stays-where-it-is-already-written.md) — Each engine subsystem gets one technical spec, a subsystem_spec on a new shelf, and it governs its crates by one pattern each. No crate gets a functional spec, because interface contracts, spec parts and requirements already state behavior.
 
+## 134 — The pinned-export resolver reads no export above EXPORT_MAJOR, and EXPORT_MAJOR is the major of the export the binary writes
+
+[HW-DR-0134](../decisions/0134-the-pinned-export-resolver-reads-no-export-above-export-major-and-export-major-is-the-major-of-the-export-the-binary-writes.md) — The pinned-export resolver reads no export whose major version is above `EXPORT_MAJOR`, so its pin is unread and nothing binds through it. `EXPORT_MAJOR` is a copy of the major of `headwater_generate::export::VERSION`, because `headwater-import` cannot name that crate, and one test holds the two equal. (asserted, and no human has accepted it)
+
 ## 100 — A counted tombstone lists a digest of each withheld identifier, and a sealed one lists nothing
 
 [HW-DR-0100](../decisions/0100-a-counted-tombstone-lists-a-digest-of-each-withheld-identifier-and-a-sealed-one-lists-nothing.md) — Under the counted grain, each tombstone of a filtered export lists the SHA-256 digest of each identifier it withheld. A tier that pins the export then binds an anchor to a withheld document as withheld, and it reports a typo as unresolved. Under sealed the export lists nothing, and both stay unresolved. An export older than version 1.3 lists nothing either. (asserted, and no human has accepted it)
@@ -547,6 +551,26 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 131 — A heterogeneous shelf may declare a default kind
 
 [HW-DR-0131](../decisions/0131-a-heterogeneous-shelf-may-declare-a-default-kind.md) — A heterogeneous shelf may name a `default_kind`, the kind of a document that states no discriminator. So only the exception pages state a kind, and a stated value still chooses among the shelf's `kinds`. (asserted, and no human has accepted it)
+
+## 132 — Every verb that prints a document value writes it through headwater_paint::visible
+
+[HW-DR-0132](../decisions/0132-every-verb-that-prints-a-document-value-writes-it-through-headwater-paint-visible.md) — Every verb that prints a value from a document as prose writes it through `headwater_paint::visible`. A control character is an instruction to a terminal or a CI log. `check` did so from #1970, and `explain`, `route`, `show` and `generate` did so from #2069. (asserted, and no human has accepted it)
+
+## 133 — spares is a member of the control, and indentation is content unless the adopter names the file
+
+[HW-DR-0133](../decisions/0133-spares-is-a-member-of-the-control-and-indentation-is-content-unless-the-adopter-names-the-file.md) — A blocking control, and not its check, declares `spares`, the findings that its gate leaves out. The classes are `white_space`, `existing` and `leading_white_space`. Indentation is content unless the adopter names the file, because indentation is syntax in some languages. (asserted, and no human has accepted it)
+
+## 135 — A refusal of init, check or generate names the front matter, the directive or the declaration that caused it
+
+[HW-DR-0135](../decisions/0135-a-refusal-of-init-check-or-generate-names-the-front-matter-the-directive-or-the-declaration-that-caused-it.md) — A message that stops an adopter names the thing that the adopter must change. That is the front matter of an untyped file, the directive form, the missing `init` step, or the `output` that owns a path. The author can act only on what a message names, and #1984 found two messages that named a step that failed. (asserted, and no human has accepted it)
+
+## 136 — A body edit under a reading stamp is a warning, and it removes no stamp
+
+[HW-DR-0136](../decisions/0136-a-body-edit-under-a-reading-stamp-is-a-warning-and-it-removes-no-stamp.md) — `relation.source.body_changed` reports a reading stamp whose document changed its body as a warning, and nothing removes the stamp. No owner stated why it is a warning. This record reconstructs the reason from the check-layer rule that blocking belongs to the control, and from the OB-REL-15 rationale. (asserted, and no human has accepted it)
+
+## 137 — A register entry is one document, headwater split turns a table into documents, and an addressable row or block is not built
+
+[HW-DR-0137](../decisions/0137-a-register-entry-is-one-document-headwater-split-turns-a-table-into-documents-and-an-addressable-row-or-block-is-not-built.md) — Each entry of a register is one document, and `headwater split` turns a register table or a file of headed sections into one document per entry. A row or a block inside a document does not get an identifier of its own. The owner ruled it on 2026-12-05, to revisit only when an adopter shows a table that cannot be split. (asserted, and no human has accepted it)
 
 ## 139 — A bound facet takes its value from its folder
 

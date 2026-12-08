@@ -669,6 +669,8 @@ anchors
   code_path `engine/crates/census/src/census.rs` via source-tree
     cited by HW-DR-0049
   code_path `engine/crates/census/src/census.rs` via source-tree
+    cited by HW-DR-0135
+  code_path `engine/crates/census/src/census.rs` via source-tree
     cited by HW-DR-0139
   code_path `engine/crates/census/src/derived.rs` via source-tree
     cited by HW-IFACE-headwater-derived
@@ -692,6 +694,8 @@ anchors
     cited by HW-VER-0002
   code_path `engine/crates/check/src/**` via source-tree
     cited by HW-SPEC-checks-and-cache
+  code_path `engine/crates/check/src/body_changed.rs` via source-tree
+    cited by HW-DR-0136
   code_path `engine/crates/check/src/bound_facet.rs` via source-tree
     cited by HW-DR-0139
   code_path `engine/crates/check/src/citation.rs` via source-tree
@@ -748,12 +752,18 @@ anchors
     cited by HW-DR-0139
   code_path `engine/crates/check/src/reciprocity.rs` via source-tree
     cited by HW-SPEC-check-layer
+  code_path `engine/crates/check/src/register.rs` via source-tree
+    cited by HW-DR-0133
   code_path `engine/crates/check/src/scope.rs` via source-tree
     cited by HW-OBL-0071
   code_path `engine/crates/check/src/scope_unmatched.rs` via source-tree
     cited by HW-OBL-0272
   code_path `engine/crates/check/src/self_target.rs` via source-tree
     cited by HW-SPEC-taxonomy-model
+  code_path `engine/crates/check/src/spare.rs` via source-tree
+    cited by HW-DR-0133
+  code_path `engine/crates/check/src/suppression.rs` via source-tree
+    cited by HW-DR-0135
   code_path `engine/crates/check/src/suppression.rs` via source-tree
     cited by HW-DR-0143
   code_path `engine/crates/check/src/suspect.rs` via source-tree
@@ -855,6 +865,8 @@ anchors
   code_path `engine/crates/cli/src/scaffolding.rs` via source-tree
     cited by HW-IFACE-headwater-new
   code_path `engine/crates/cli/src/split.rs` via source-tree
+    cited by HW-DR-0137
+  code_path `engine/crates/cli/src/split.rs` via source-tree
     cited by HW-IFACE-headwater-split
   code_path `engine/crates/cli/src/taxonomy_graph.rs` via source-tree
     cited by HW-DR-0082
@@ -943,6 +955,8 @@ anchors
   code_path `engine/crates/generate/src/identity.rs` via source-tree
     cited by HW-DR-0139
   code_path `engine/crates/generate/src/lib.rs` via source-tree
+    cited by HW-DR-0135
+  code_path `engine/crates/generate/src/lib.rs` via source-tree
     cited by HW-IFACE-headwater-export
   code_path `engine/crates/generate/src/lib.rs` via source-tree
     cited by HW-IFACE-headwater-generate
@@ -994,10 +1008,14 @@ anchors
     cited by HW-IFACE-headwater-import
   code_path `engine/crates/import/src/harvest.rs` via source-tree
     cited by HW-DR-0100
+  code_path `engine/crates/import/src/harvest.rs` via source-tree
+    cited by HW-DR-0134
   code_path `engine/crates/import/src/lib.rs` via source-tree
     cited by HW-IFACE-headwater-import
   code_path `engine/crates/lock/src/**` via source-tree
     cited by HW-SPEC-taxonomy-resolution
+  code_path `engine/crates/lock/src/lib.rs` via source-tree
+    cited by HW-DR-0135
   code_path `engine/crates/mark/src/**` via source-tree
     cited by HW-SPEC-projections-and-export
   code_path `engine/crates/mark/src/lib.rs` via source-tree
@@ -1018,6 +1036,8 @@ anchors
     cited by HW-DR-0150
   code_path `engine/crates/paint/src/**` via source-tree
     cited by HW-SPEC-command-surface
+  code_path `engine/crates/paint/src/lib.rs` via source-tree
+    cited by HW-DR-0132
   code_path `engine/crates/paint/src/lib.rs` via source-tree
     cited by HW-OBL-0180
   code_path `engine/crates/probe/src/**` via source-tree
@@ -1123,6 +1143,8 @@ anchors
   code_path `engine/crates/scaffold/src/reading.rs` via source-tree
     cited by HW-OBL-0112
   code_path `engine/crates/scaffold/src/split.rs` via source-tree
+    cited by HW-DR-0137
+  code_path `engine/crates/scaffold/src/split.rs` via source-tree
     cited by HW-IFACE-headwater-split
   code_path `engine/crates/scaffold/src/write.rs` via source-tree
     cited by HW-DR-0118
@@ -1220,6 +1242,10 @@ anchors
     cited by HW-PD-0018
   code_path `tools/ci/route.sh` via source-tree
     cited by HW-PD-0018
+  code_path `tools/ci/rust-version` via source-tree
+    cited by HW-PD-0027
+  code_path `tools/ci/toolchain.sh` via source-tree
+    cited by HW-PD-0027
   code_path `tools/cite/check-citations-fixtures.sh` via source-tree
     cited by HW-DR-0092
   code_path `tools/engine/clippy-fixtures.sh` via source-tree
@@ -1398,6 +1424,10 @@ anchors
     cited by HW-DR-0050
   code_path `tools/site/sitemap.py` via source-tree
     cited by HW-DR-0048
+  code_path `tools/taxonomy/drive_n8n.py` via source-tree
+    cited by HW-PD-0028
+  code_path `tools/taxonomy/n8n-fixtures.sh` via source-tree
+    cited by HW-PD-0028
   code_path `wrangler.jsonc` via source-tree
     cited by HW-DR-0047
   test_site `engine/crates/check/tests/document_path_target.rs` via comment-scan
