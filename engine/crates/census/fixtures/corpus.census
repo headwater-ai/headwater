@@ -280,6 +280,8 @@ docs/decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governe
   typed: decision
 docs/decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md
   typed: decision
+docs/decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md

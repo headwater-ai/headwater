@@ -59,7 +59,7 @@ projection
   },
   "identifier_schemes": [],
   "source": {
-    "lock": "sha256:dd457b97d5abafa0070899685f1148f8828802c1f7672a319f402dd67733228b",
+    "lock": "sha256:eed2a8bd1d7eca0c1256d58d39bae669d86aa25180394f8b9354bfe7a66f985a",
     "commit_absent": "`headwater generate` wrote this export into the tree, and a committed file cannot name the commit that holds it"
   },
   "tombstones": [
@@ -103,7 +103,7 @@ projection
   },
   "identifier_schemes": [],
   "source": {
-    "lock": "sha256:dd457b97d5abafa0070899685f1148f8828802c1f7672a319f402dd67733228b",
+    "lock": "sha256:eed2a8bd1d7eca0c1256d58d39bae669d86aa25180394f8b9354bfe7a66f985a",
     "commit_absent": "`headwater generate` wrote this export into the tree, and a committed file cannot name the commit that holds it"
   },
   "tombstones": [],
