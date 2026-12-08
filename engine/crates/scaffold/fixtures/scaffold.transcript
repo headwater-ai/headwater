@@ -544,12 +544,12 @@ refused, KindOnManyShelves
 === new misplaced --title "A shelf that globs early"
 
 refused, ShelfPathNotLiteral
-  the shelf `misplacements` declares `corpus/*/misplaced/**`, and a glob or a bound facet before the last segment names no directory to write into
+  the shelf `misplacements` declares `corpus/*/misplaced/**`, and a glob before the last segment names no directory to write into
 
 === new contexted --title "A shelf that binds a folder"
 
-refused, ShelfPathNotLiteral
-  the shelf `contexts` declares `corpus/contexts/{area}/contracts/**`, and a glob or a bound facet before the last segment names no directory to write into
+refused, FolderFacetNeeded
+  the shelf `contexts` declares `corpus/contexts/{area}/contracts/**`, and `{area}` names one folder for each value. Name the folder with `--facet area=<value>`
 
 === new holed --title "A layout with nothing to fill it"
 
@@ -917,6 +917,20 @@ refused, FacetIsDiscriminator
 
 refused, FacetIsDiscriminator
   `--facet doc_type=design_spec` names the discriminator of the shelf `spec_series`, and the kind argument decides it: a `design_spec` carries `doc_type: design_spec` and nothing else. A value stated here is a second answer to what this document is, against the identifier, the layout and the sections this run derived from `design_spec`
+
+=== new contexted --title "A bound folder the caller names" --facet area=billing
+
+wrote corpus/contexts/billing/contracts/a-bound-folder-the-caller-names.md
+
+=== new contexted --title "A bound folder that climbs" --facet area=..
+
+refused, FolderValueNotASegment
+  `--facet area=..` names no folder on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: a `.`, `..` or empty value is not a folder name
+
+=== new contexted --title "A bound folder with a glob" --facet area=bill*
+
+refused, FolderValueNotASegment
+  `--facet area=bill*` names no folder on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: the value holds `*`, which a shelf path reads as a pattern, and a folder is one literal name
 
 === new module_readme --title "A fixed name with no directory"
 

@@ -485,6 +485,12 @@ fn cases() -> Vec<Case> {
             .stating("doc_type", "note"),
         case("design_spec", "A discriminator the caller agrees with")
             .stating("doc_type", "design_spec"),
+        // A shelf path that binds a facet to a folder (HW-DR-0139). The
+        // caller's value names the folder, the document does not restate it,
+        // and a value that is not one literal segment names no folder.
+        case("contexted", "A bound folder the caller names").stating("area", "billing"),
+        case("contexted", "A bound folder that climbs").stating("area", ".."),
+        case("contexted", "A bound folder with a glob").stating("area", "bill*"),
         // What `--directory` does. A shelf that fixes the file name under a
         // glob does not decide the directory, so the caller names it; a shelf
         // that is one file needs no directory at all; and every other shelf

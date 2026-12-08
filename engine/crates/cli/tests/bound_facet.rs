@@ -107,6 +107,12 @@ struct Root {
 
 impl Root {
     fn new(label: &str) -> Root {
+        Root::overriding(label, "")
+    }
+
+    /// The same scratch, with `overrides` spliced at the head of the overlay's
+    /// `override` block, each line indented as a member of it.
+    fn overriding(label: &str, overrides: &str) -> Root {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-bound-facet-{}-{label}",
             std::process::id()
@@ -136,9 +142,15 @@ impl Root {
             overlay.contains("\nadd:\n"),
             "the overlay has an `add` block"
         );
+        assert!(
+            overlay.contains("\noverride:\n"),
+            "the overlay has an `override` block"
+        );
         std::fs::write(
             declarations.join("overlay.yml"),
-            overlay.replacen("\nadd:\n", &format!("\nadd:\n{OVERLAY}"), 1),
+            overlay
+                .replacen("\nadd:\n", &format!("\nadd:\n{OVERLAY}"), 1)
+                .replacen("\noverride:\n", &format!("\noverride:\n{overrides}"), 1),
         )
         .expect("the overlay writes");
         // The stubs `discriminator_unresolved.rs` writes, for the reason it
@@ -1037,4 +1049,129 @@ fn the_audit_counts_the_folder_value() {
         lines[at],
         lines[at + 1]
     );
+}
+
+/// The decision shelf of the scratch, moved under a folder per `zone` with
+/// the literal prefix an organization's shared taxonomy writes (#2358). `zone`
+/// is the closed facet [`OVERLAY`] declares, and no kind requires it.
+const ZONED_DECISIONS: &str = "  shelves.decisions.path: \"docs/design/{zone}/acme-*.md\"
+  shelves.decisions.layout: \"acme-{seq:04d}-{slug}.md\"
+";
+
+/// `new` on a shelf whose path binds a facet to a folder, as `root` states
+/// it, with `extra` after the title and the summary.
+fn new_decision(root: &Root, extra: &[&str]) -> Ran {
+    let mut arguments = vec![
+        "new",
+        "decision",
+        "--title",
+        "A first one",
+        "--summary",
+        "A decision the zone folder places.",
+        "--now",
+        "2026-12-08",
+    ];
+    arguments.extend_from_slice(extra);
+    root.run(&arguments)
+}
+
+/// Every file under `dir` of the scratch, relative to it, sorted.
+fn files_under(root: &Root, dir: &str) -> Vec<String> {
+    fn walk(at: &Path, base: &Path, out: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(at) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, base, out);
+            } else {
+                out.push(
+                    path.strip_prefix(base)
+                        .expect("under the base")
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&root.at.join(dir), &root.at, &mut out);
+    out.sort();
+    out
+}
+
+/// What `new` writes into the folder `--facet zone=north` names, and what a
+/// strict run makes of it.
+fn writes_into_the_named_folder(root: &Root) {
+    const WRITTEN: &str = "docs/design/north/acme-0001-a-first-one.md";
+    let ran = new_decision(root, &["--facet", "zone=north"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert_eq!(files_under(root, "docs/design"), vec![WRITTEN.to_string()]);
+    let text = std::fs::read_to_string(root.at.join(WRITTEN)).expect("the document reads");
+    // The folder supplies the value (HW-DR-0139), so the document does not
+    // restate it: neither the value nor a prompt for it.
+    assert!(
+        !text.lines().any(|line| line.trim_start().starts_with("zone:")),
+        "the document restates the bound facet:\n{text}"
+    );
+
+    let strict = root.strict();
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+    for rule in ["shelf.placement_is_primary", RULE] {
+        let on_it: Vec<String> = strict
+            .of(rule)
+            .into_iter()
+            .filter(|finding| finding.contains(WRITTEN))
+            .collect();
+        assert!(on_it.is_empty(), "{rule} on the new document: {on_it:?}");
+    }
+}
+
+/// `new` writes into the folder that `--facet` names on a shelf whose path
+/// binds a facet that no kind requires, and the document does not state the
+/// facet (#2358). Before the change the verb refused every such shelf with
+/// `ShelfPathNotLiteral`, so an organization's shelf under a folder per
+/// domain could be written by hand only.
+#[test]
+fn new_writes_into_the_folder_a_bound_facet_names_and_does_not_restate_it() {
+    let root = Root::overriding("new-zoned", ZONED_DECISIONS);
+    writes_into_the_named_folder(&root);
+}
+
+/// The same write where the kind requires the bound facet, which is the
+/// shape of a hub that requires `domain` of every decision. A required facet
+/// is still not written into the front matter when the folder supplies it.
+#[test]
+fn new_writes_a_required_bound_facet_into_its_folder_and_not_into_front_matter() {
+    let root = Root::overriding(
+        "new-zoned-required",
+        &format!("{ZONED_DECISIONS}  kinds.decision.facets: {{require: [zone]}}\n"),
+    );
+    writes_into_the_named_folder(&root);
+}
+
+/// With no value for the bound facet, `new` writes nothing, claims no
+/// identifier, and names the flag that would place it. A value outside the
+/// facet's closed set is refused before anything is written too.
+#[test]
+fn new_refuses_a_bound_folder_it_has_no_value_for_and_writes_nothing() {
+    let root = Root::overriding("new-zoned-refused", ZONED_DECISIONS);
+    let claims_before = files_under(&root, ".headwater/ids");
+
+    let ran = new_decision(&root, &[]);
+    assert_ne!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.err.contains("--facet zone=<value>"),
+        "the refusal names the flag: {}",
+        ran.err
+    );
+    assert!(!root.at.join("docs/design").exists(), "{}", ran.err);
+    assert_eq!(files_under(&root, ".headwater/ids"), claims_before);
+
+    let west = new_decision(&root, &["--facet", "zone=west"]);
+    assert_ne!(west.code, Some(0), "{}{}", west.out, west.err);
+    assert!(west.err.contains("west"), "{}", west.err);
+    assert!(!root.at.join("docs/design").exists(), "{}", west.err);
+    assert_eq!(files_under(&root, ".headwater/ids"), claims_before);
 }
