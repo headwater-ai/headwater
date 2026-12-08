@@ -9,13 +9,13 @@
 //! resolution as its input.
 
 use crate::error::{ResolveError, ResolveErrorKind};
-use crate::operation::{self, OpKind, Operation};
+use crate::operation;
 use crate::package::{self, ASSEMBLIES, BUNDLES};
 use crate::source::{Role, Source};
 use crate::Resolution;
 use headwater_meta::MetaSchema;
-use headwater_yaml::{Mapping, Span, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use headwater_yaml::{Mapping, Span};
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 /// The name of the recipe file in one assembly directory.
@@ -254,15 +254,26 @@ fn held(
     Ok(recipe)
 }
 
-/// Resolve one assembly's base, explicit bundle selection, and optional glue.
+/// Resolve one assembly's base, explicit bundle selection, and optional hub
+/// layer.
 ///
 /// The recipe reader has already held the package pin and bundle names. This
 /// function turns that typed declaration into the same source order a consumer
 /// receives: the base taxonomy, each selected bundle in name order with each
-/// after every bundle its `requires` names, then the
-/// assembly overlay. An assembly overlay is deliberately narrower than an
-/// adopter overlay. It may add relations between kinds that distinct selected
-/// bundles declare, but it cannot redefine package content.
+/// after every bundle its `requires` names, then the assembly overlay.
+///
+/// The assembly overlay is the hub layer ([HW-DR-0145]). It may `add`,
+/// `override`, `remove`, `add_to` and `remove_from` at any address, as an
+/// adopter's overlay may, and it applies after the base and after every
+/// selected bundle whatever its position in the input ([`Source::hub`],
+/// [`crate::order`]). Against a selected bundle every operation is ordered
+/// except an `add` against an `add` of the same leaf, which is refused
+/// ([`crate::confluence`]). It does not take the adopter's permission to
+/// declare `namespace` ([`crate::namespace`]). The selection without the hub
+/// layer must resolve on its own first, so a refusal that the bundles cause
+/// names the bundles and not the hub layer.
+///
+/// [HW-DR-0145]: ../../../../docs/decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md
 pub fn resolve(
     root: &Path,
     directory: &Path,
@@ -270,23 +281,30 @@ pub fn resolve(
     recipe: &Assembly,
 ) -> Result<Resolution, Vec<ResolveError>> {
     let mut sources = sources(root, directory, manifest, recipe)?;
-    let without_glue = crate::resolve(&sources)?;
+    let without_hub = crate::resolve(&sources)?;
 
     let Some(path) = &recipe.overlay else {
-        return Ok(without_glue);
+        return Ok(without_hub);
     };
-    let name = display(root, path);
-    let glue = Source::read(path, &name, Role::Overlay)?;
-    validate_glue(&sources, &without_glue, &glue)?;
-    sources.push(glue);
+    let hub = hub_layer(root, path)?;
+    validate_hub(sources.len(), &hub)?;
+    sources.push(hub);
     crate::resolve(&sources)
+}
+
+/// Read a recipe's overlay as the hub layer: named by its path below `root`,
+/// and marked with [`Source::hub`] so that the resolver orders it after every
+/// selected bundle. [`resolve`] and the flattened package's provenance both
+/// read the overlay through this one function, so the two never differ.
+pub fn hub_layer(root: &Path, path: &Path) -> Result<Source, Vec<ResolveError>> {
+    Ok(Source::read(path, &display(root, path), Role::Overlay)?.hub())
 }
 
 /// Read the base taxonomy and the recipe's explicitly named bundles.
 ///
 /// This does not append the optional assembly overlay, because a caller that
 /// needs the source list can inspect the package-owned selection before the
-/// glue-specific rule admits its overlay.
+/// hub layer applies over it.
 pub fn sources(
     root: &Path,
     directory: &Path,
@@ -306,136 +324,28 @@ pub fn sources(
     package::sources_at(root, directory, manifest, &consumer)
 }
 
-fn validate_glue(
-    sources: &[Source],
-    resolved: &Resolution,
-    glue: &Source,
-) -> Result<(), Vec<ResolveError>> {
+/// The two refusals of a hub layer that `crate::resolve` would not name in
+/// these words: an overlay the meta-schema refuses, named as the recipe's
+/// file, and an overlay that holds no operation. Every other rule is the
+/// resolver's, which reads the hub layer as it reads an adopter's overlay.
+fn validate_hub(index: usize, hub: &Source) -> Result<(), Vec<ResolveError>> {
     let schema = MetaSchema::shipped().map_err(|error| {
         refusal(
-            &glue.name,
+            &hub.name,
             &format!("cannot load the shipped meta-schema: {error}"),
         )
     })?;
-    let invalid = glue.validate(&schema);
+    let invalid = hub.validate(&schema);
     if !invalid.is_empty() {
         return Err(invalid);
     }
-    let glue_index = sources.len();
-    let operations = operation::read(glue_index, &glue.name, &glue.root)?;
-    if operations.is_empty() {
+    if operation::read(index, &hub.name, &hub.root)?.is_empty() {
         return Err(refusal(
-            &glue.name,
-            "an assembly overlay adds a relation between selected bundles; an empty overlay is not glue",
+            &hub.name,
+            "an assembly overlay changes the selection it is declared over; an empty one changes nothing, so declare no `overlay` key",
         ));
     }
-
-    let owned = source_leaves(sources, resolved);
-    let kinds = bundle_kinds(resolved);
-    let mut errors = Vec::new();
-    for operation in &operations {
-        if restates(operation, &owned) {
-            errors.extend(refusal_at(
-                glue,
-                operation,
-                "an assembly overlay cannot restate a declaration the source package or a selected bundle owns",
-            ));
-            continue;
-        }
-        if !is_cross_bundle_relation(operation, &kinds) {
-            errors.extend(refusal_at(
-                glue,
-                operation,
-                "an assembly overlay adds only a relation whose `from` and `to` kinds come from at least two selected bundles",
-            ));
-        }
-    }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
-    }
-}
-
-fn source_leaves(sources: &[Source], resolved: &Resolution) -> Vec<Vec<String>> {
-    let mut out = Vec::new();
-    leaves(&sources[0].root.value, &mut Vec::new(), &mut out);
-    for operation in &resolved.operations {
-        out.extend(operation.writes());
-    }
-    out
-}
-
-fn leaves(value: &Value, prefix: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
-    match value {
-        Value::Map(map) if !map.is_empty() => {
-            for entry in map {
-                prefix.push(entry.key.value.clone());
-                leaves(&entry.value.value, prefix, out);
-                prefix.pop();
-            }
-        }
-        _ => out.push(prefix.clone()),
-    }
-}
-
-fn restates(operation: &Operation, owned: &[Vec<String>]) -> bool {
-    operation.writes().iter().any(|written| {
-        owned
-            .iter()
-            .any(|declared| written.starts_with(declared) || declared.starts_with(written))
-    })
-}
-
-fn bundle_kinds(resolved: &Resolution) -> BTreeMap<String, usize> {
-    resolved
-        .operations
-        .iter()
-        .filter(|operation| operation.source > 0 && operation.kind == OpKind::Add)
-        .filter_map(|operation| {
-            let segments = operation.address.segments();
-            (segments.len() == 2 && segments[0] == "kinds")
-                .then(|| (segments[1].clone(), operation.source))
-        })
-        .collect()
-}
-
-fn is_cross_bundle_relation(operation: &Operation, kinds: &BTreeMap<String, usize>) -> bool {
-    let segments = operation.address.segments();
-    if operation.kind != OpKind::Add || segments.len() != 2 || segments[0] != "relations" {
-        return false;
-    }
-    let Some(value) = &operation.value else {
-        return false;
-    };
-    let Some(map) = value.value.as_map() else {
-        return false;
-    };
-    let mut owners = BTreeSet::new();
-    for key in ["from", "to"] {
-        let Some(values) = map.get(key).and_then(|node| node.value.as_seq()) else {
-            return false;
-        };
-        for value in values {
-            let Some(kind) = value.value.as_scalar() else {
-                return false;
-            };
-            let Some(owner) = kinds.get(&kind.text) else {
-                return false;
-            };
-            owners.insert(*owner);
-        }
-    }
-    owners.len() >= 2
-}
-
-fn refusal_at(glue: &Source, operation: &Operation, message: &str) -> Vec<ResolveError> {
-    vec![ResolveError::new(
-        ResolveErrorKind::SourceRefused(message.to_string()),
-        &glue.name,
-        &operation.at(),
-        operation.span,
-    )]
+    Ok(())
 }
 
 fn display(root: &Path, path: &Path) -> String {

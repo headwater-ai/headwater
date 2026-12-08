@@ -57,8 +57,8 @@ pub struct Asset {
 ///
 /// The returned package has its own identity and version, but its taxonomy has
 /// the same declarations as the recipe resolution. `distribution.derived_from`
-/// records the source taxonomy, each selected bundle, and optional glue by
-/// digest. Assets declared as doctrine or templates move below a directory
+/// records the source taxonomy, each selected bundle, and the optional hub
+/// layer by digest. Assets declared as doctrine or templates move below a directory
 /// named for the assembly, so two flattened packages can live side by side.
 /// Every other declared member travels at the relative path the source names,
 /// unchanged, except the keys [`DROPPED`] names. [`members`] is the one
@@ -123,8 +123,7 @@ fn assembly_sources(
 ) -> Result<Vec<Source>, Vec<ResolveError>> {
     let mut sources = assembly::sources(root, directory, source_manifest, recipe)?;
     if let Some(path) = &recipe.overlay {
-        let name = crate::spelling::slash(path.strip_prefix(root).unwrap_or(path));
-        sources.push(Source::read(path, &name, crate::source::Role::Overlay)?);
+        sources.push(assembly::hub_layer(root, path)?);
     }
     Ok(sources)
 }

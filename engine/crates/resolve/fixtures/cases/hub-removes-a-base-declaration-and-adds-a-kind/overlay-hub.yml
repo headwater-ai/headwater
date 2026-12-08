@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The hub layer removes a shelf the base declares and adds a kind no source
+# declares. Before HW-DR-0145 an assembly overlay could add only a relation
+# between two selected bundles, and both operations were refused.
+
+remove:
+  - shelves.specifications
+
+add:
+  kinds.proposal: {purpose: rationale}

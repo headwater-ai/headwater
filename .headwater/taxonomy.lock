@@ -23,7 +23,7 @@
 lock:
   format: 3
   digest: sha256:874c7e5f0e03adc762f6c73fd460155594e94a0415a8d5e61648d4650e277cc4
-  rules: 4
+  rules: 5
   package: headwater/standard
   version: 5.10.1
   sources:
