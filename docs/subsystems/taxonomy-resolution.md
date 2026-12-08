@@ -85,7 +85,7 @@ Ten positions of the meta-schema mark a required declaration that has no stated 
 
 1. Validate every source against the meta-schema (`source.rs`). No partial load exists.
 2. Check confluence, statically, before anything merges.
-3. Apply every operation. Each one asserts a precondition about the tree.
+3. Apply every operation. Each one asserts a precondition about the tree. Then fill the corpus namespace. `namespace.rs` copies it into each identifier scheme that states none. `shelf_path.rs` writes it in place of each `{namespace}` and `{namespace_lower}` of a shelf `path` or `layout`. Neither fill is an operation.
 4. Resolve every reference, over the merged tree.
 5. Check the immutable core, on the result.
 
