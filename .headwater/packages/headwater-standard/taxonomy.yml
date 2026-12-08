@@ -160,9 +160,10 @@ taxonomy: headwater/standard
 # reports it as a warning, so a strict run stays green on upgrade. This
 # reverses the 4.30.0 statement that the facet was the one exception to
 # `OB-PLACE-1`. HW-DR-0139 records why. No rule id is added or removed, so
-# it is a minor. `requires_engine` does not move in this source: the floor
+# it is a minor. `requires_engine` did not move in this source: the floor
 # can name the engine release that ships #2302 only once the workspace
-# carries that version, which is the release commit.
+# carries that version, which is the release commit. 5.10.0 is never
+# tagged, and 5.10.1 below carries the floor.
 # Migration: none before the upgrade. After it, a value that a document
 # states and that equals its folder is a warning, and the remedy is to
 # delete the line. A value that differs from a strictly bound folder was an
@@ -172,8 +173,14 @@ taxonomy: headwater/standard
 # its bundle stop recommending `shelves.<s>.group_by`, which meta-schema
 # 0.17.0 removes, because no crate read it (#2263). They name a
 # `{reader_mode}` segment of a shelf path instead, so that the folder supplies
-# the value (HW-DR-0139). No rule id is added or removed, so it is a patch,
-# and `requires_engine` does not move. Migration: none.
+# the value (HW-DR-0139). No rule id is added or removed, so it is a patch.
+# At the engine 0.9.0 release commit, `package.yml` beside this file raises
+# `requires_engine` from `>=0.8.7 <2` to `>=0.9.0 <2`. An engine at 0.8.9
+# does not read the folder value of a bound facet (#2302), which the 5.10.0
+# form of `OB-PLACE-2` rests on, so it would install the package and skip
+# that reading without a word. With the floor, that engine refuses the
+# package at install and names both versions. Migration: upgrade the engine
+# to 0.9.0 or later first.
 #
 # 5.9.0 changes one bundle and nothing in this file but the version. The
 # decision-record bundle adds a facet, `owner`, a free string with `type:
