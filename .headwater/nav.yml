@@ -13,6 +13,7 @@ nav:
               - "Publish your corpus as a site": "how-to/publish-your-corpus-as-a-site.md"
               - "Record a verification from CI": "how-to/record-a-verification-from-ci.md"
               - "Relocate a shelf": "how-to/relocate-a-shelf.md"
+              - "Share one organization taxonomy across repositories without a composer": "how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md"
               - "Take the requirement-verification entry": "how-to/take-the-requirement-verification-entry.md"
               - "Wire headwater check into your own workflow": "how-to/wire-headwater-check-into-your-own-workflow.md"
           - "Explanations":

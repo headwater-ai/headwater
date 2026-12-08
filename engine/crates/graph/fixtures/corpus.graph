@@ -902,6 +902,8 @@ anchors
     cited by HW-PD-0011
   code_path `engine/crates/cli/tests/publish_order.rs` via source-tree
     cited by HW-PHOW-cut-a-release
+  code_path `engine/crates/cli/tests/shared_taxonomy.rs` via source-tree
+    cited by HW-HOW-share-one-organization-taxonomy-across-repositories-without-a-composer
   code_path `engine/crates/cli/tests/show.rs` via source-tree
     cited by HW-IFACE-headwater-explain
   code_path `engine/crates/cli/tests/sibling_backlinks.rs` via source-tree
