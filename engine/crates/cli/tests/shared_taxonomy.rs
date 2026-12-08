@@ -40,11 +40,12 @@
 //!
 //! # Where the hub's recipe lives
 //!
-//! Today `assembly::read` refuses a recipe outside the package that carries it,
-//! so the hub copies upstream's vendored artifact and adds its recipe to the
-//! copy. #2355 (WS1b) lets the recipe live in the hub's own directory. All of that
-//! knowledge is in one function, [`Hub::recipe`], so that move changes one
-//! function here.
+//! The hub here writes its recipe into its copy of upstream's vendored
+//! artifact, the form the how-to shows. #2355 (WS1b) also lets the recipe live
+//! in the hub's own directory and pin upstream by `from.digest`, and
+//! `tests/hub_recipe.rs` holds that form. All of the knowledge of where the
+//! recipe lives is in one function, [`Hub::recipe`], so a move to the other
+//! form changes one function here.
 
 use headwater_resolve::{assembly, flatten, package, release};
 use std::collections::BTreeMap;
@@ -269,9 +270,8 @@ impl Hub {
 
     /// Write the recipe for `version` and the overlay if there is one, and
     /// return the directory `publish --from` reads. This is the one function
-    /// that knows where a recipe lives: today, under `contents.assemblies` of
-    /// the vendored upstream copy, because `assembly::read` refuses a recipe
-    /// outside the package that carries it.
+    /// that knows where a recipe lives: under `contents.assemblies` of the
+    /// vendored upstream copy, the form the how-to shows.
     fn recipe(&self, version: &str) -> PathBuf {
         let from = self.upstream();
         let directory = from.join("assemblies").join(HUB_ASSEMBLY);

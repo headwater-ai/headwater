@@ -46,7 +46,7 @@ This guide uses the hub package `acme/hub` and a consumer whose corpus is `docs/
 
 Put the published package `headwater/standard` in the hub at `upstream/headwater-standard/`. Keep the files as the release wrote them.
 
-Today the recipe of an assembly must be in the package that it reads. So the hub writes its recipe in `upstream/headwater-standard/assemblies/acme/`. [#2355](https://github.com/headwater-ai/headwater/issues/2355) lets a recipe live in a folder of the hub and pin upstream by digest. When that change ships, keep the copy of upstream without edits.
+The recipe can go in one of two places. This guide writes it in the copy of upstream, at `upstream/headwater-standard/assemblies/acme/`, and such a recipe declares no `from.digest`. The other place is a folder of the hub outside the copy, such as `acme/`, and then the copy stays as the release wrote it. A recipe in that folder declares `from.digest`, the digest of the release of upstream. Run the publish with `--assembly acme --from upstream/headwater-standard`, where `acme` is the folder. The publish compares the copy with the digest before it reads a file of it. [The taxonomy verb](../interfaces/headwater-taxonomy.md) states both forms.
 
 ### Write the recipe
 
