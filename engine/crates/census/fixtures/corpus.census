@@ -282,6 +282,8 @@ docs/decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead
   typed: decision
 docs/decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md
   typed: decision
+docs/decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
