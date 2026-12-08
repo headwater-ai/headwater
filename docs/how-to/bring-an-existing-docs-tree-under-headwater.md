@@ -173,7 +173,7 @@ Where a rule is wrong for one block, or right and the text stands anyway, write 
 The term the cited authors use. <!-- headwater allow=language.retired_term.used scope=block until=2027-12-31 reason=false_positive note=quoting the source -->
 ```
 
-`until` is required, so no exception is permanent. `reason` takes one of two values: `false_positive` where the rule is wrong, and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `block` or `file`. `headwater help check` shows the same form. When no directive applied, the `suppressions` block of the report names that page:
+`until` is required, so no exception is permanent. `reason` takes one of two values: `false_positive` where the rule is wrong, and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `block`, `file` or `sentence`. A `sentence` directive covers the sentence just before the comment, so write the comment after that sentence, and the rest of the paragraph stays checked. `headwater help check` shows the same form. When no directive applied, the `suppressions` block of the report names that page:
 
 ```text
 suppressions

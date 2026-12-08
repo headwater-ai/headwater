@@ -200,13 +200,15 @@ Directives:
     <!-- headwater allow=RULE scope=block until=DATE reason=REASON note=WHY -->
 
   RULE is the rule the finding names. scope=block covers the block the
-  comment is in, or the block after it when the comment stands alone, and
-  scope=file covers the whole document. until is a date, YYYY-MM-DD, and it
-  is required: once it passes, the directive hides nothing and the finding
-  is reported again. REASON is false_positive where the rule is wrong, or
-  accepted_deviation where the rule is right and the text stands anyway.
-  note is optional prose for the next reader. The suppressions block of the
-  report counts the findings each directive hides.";
+  comment is in, or the block after it when the comment stands alone.
+  scope=sentence covers the sentence just before the comment in its block,
+  so write it after that sentence. scope=file covers the whole document.
+  until is a date, YYYY-MM-DD, and it is required: once it passes, the
+  directive hides nothing and the finding is reported again. REASON is
+  false_positive where the rule is wrong, or accepted_deviation where the
+  rule is right and the text stands anyway. note is optional prose for the
+  next reader. The suppressions block of the report counts the findings
+  each directive hides.";
 
 /// One global flag, as the first screen prints it and as a verb page prints it.
 ///

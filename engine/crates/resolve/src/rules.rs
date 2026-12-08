@@ -29,6 +29,7 @@
 //! to the operation that caused it.
 
 use crate::error::{ResolveError, ResolveErrorKind};
+use crate::shelf_path::{self, DEFERRED_NAMESPACE};
 use headwater_meta::identifier::Template;
 use headwater_meta::Pattern;
 use headwater_paint::{paint, ColorMode, Role};
@@ -85,7 +86,13 @@ pub enum Ran {
 ///
 /// 4: `context safety` refuses an `agent_rules` projection that states no
 /// `budget` (#2088).
-pub const RULE_SET: u32 = 4;
+///
+/// 5: `{namespace}` and `{namespace_lower}` are reserved in a shelf path and
+/// bind no facet. `referential integrity` no longer reads a whole
+/// `{namespace}` segment as the facet `namespace`, and `determinism` refuses
+/// either name, in a `path` or a `layout`, when the corpus declares no
+/// namespace to fill it with (#2339).
+pub const RULE_SET: u32 = 5;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
 /// lists for `taxonomy validate`, in [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s own order, and where each runs.
@@ -435,16 +442,6 @@ enum AbsentNamespace {
     Defer,
 }
 
-/// The namespace a publisher reads a pattern under when the package leaves the
-/// namespace to its consumer.
-///
-/// One value for every such scheme, because a consumer that adopts a package
-/// usually declares one namespace for all of its schemes, and two patterns that
-/// admit one string under one namespace are a defect of the package that such
-/// a consumer meets at `resolve`. It is upper case and wholly literal, as a
-/// declared namespace is.
-const DEFERRED_NAMESPACE: &str = "NAMESPACE";
-
 /// The eighteen rules, in the order [`check`] reports them.
 fn every_rule(view: &View, absent: AbsentNamespace, out: &mut Vec<ResolveError>) {
     referential_integrity(view, out);
@@ -516,8 +513,17 @@ pub fn referential(taxonomy: &Mapping) -> Vec<ResolveError> {
 /// outside this repository has been measured, and a package that trips a rule
 /// none of these three trips is refused at `publish` as its consumer would be
 /// at `resolve`, which is the behavior #2258 asks for.
+///
+/// A shelf `path` or `layout` that writes `{namespace}` or
+/// `{namespace_lower}` is read the same way: the rules run over a copy whose
+/// shelves are filled under [`DEFERRED_NAMESPACE`] ([`shelf_path::fill`]),
+/// and the taxonomy the publisher writes keeps the placeholder (#2339).
 pub fn publishable(taxonomy: &Mapping) -> Vec<ResolveError> {
-    let view = View::new(taxonomy);
+    let filled = match shelf_path::fill(taxonomy.clone(), &shelf_path::Placeholders::deferred()) {
+        Ok(filled) => filled,
+        Err(refused) => return refused,
+    };
+    let view = View::new(&filled);
     let mut out = Vec::new();
     every_rule(&view, AbsentNamespace::Defer, &mut out);
     out
@@ -974,11 +980,14 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
         for kind in strings(body, "kinds") {
             reads(at("kinds"), "kind", &kind, &kinds);
         }
-        // A whole `{name}` segment of a shelf path binds the facet `name`.
+        // A whole `{name}` segment of a shelf path binds the facet `name`,
+        // except a reserved name, which `resolve` fills and binds nothing.
         if let Some(path) = text(body, "path") {
             let pattern = Pattern::shelf(path);
             for (_, facet) in pattern.bound() {
-                reads(at("path"), "facet", facet, &facets);
+                if !shelf_path::is_reserved(facet) {
+                    reads(at("path"), "facet", facet, &facets);
+                }
             }
         }
         for facet in strings(body, "overridable") {
@@ -1671,11 +1680,36 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
             continue;
         };
         let at = format!("shelves.{shelf}.path");
+        // A reserved name left after `resolve` means this corpus declares no
+        // namespace to fill it with. A publisher reads a filled copy, so it
+        // never reaches here (`publishable`).
+        for member in ["path", "layout"] {
+            let Some(written) = text(body, member) else {
+                continue;
+            };
+            for name in placeholders(written)
+                .into_iter()
+                .filter(|name| shelf_path::is_reserved(name))
+            {
+                out.push(refusal(
+                    RULE,
+                    &format!("shelves.{shelf}.{member}"),
+                    format!(
+                        "cannot be read: `{written}` writes `{{{name}}}`, which stands for the \
+                         corpus namespace, and this corpus declares none. Write \
+                         `namespace: <PREFIX>` once at the top of the overlay"
+                    ),
+                ));
+            }
+        }
         // A placeholder inside a segment is not a binding, and the reader
         // that would take its value has no stated end to stop at.
         for segment in path.split('/') {
             if segment.contains('{') && headwater_meta::pattern::bound_name(segment).is_none() {
-                for name in placeholders(segment) {
+                for name in placeholders(segment)
+                    .into_iter()
+                    .filter(|name| !shelf_path::is_reserved(name))
+                {
                     out.push(refusal(
                         RULE,
                         &at,
