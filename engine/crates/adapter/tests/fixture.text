@@ -408,6 +408,7 @@ checks
        40 ✗ error
        28 ▲ warn
         2 · info
+    1 held as debt: 1 error, 0 warnings
 
   check/evaluations/epsilon.md:4:1 ▲ warn
     relation.participation.overdue (OB-FIX-6): `evidence-cited`: 219 days since
@@ -744,9 +745,13 @@ checks
   engine/crates/check/fixtures/check.taxonomy.yml ▲ warn
     control.mechanism.unimplemented (OB-FIX-12): control CT-FIX-15 names the
       mechanism check:no.such.rule, which this engine does not implement, so
-      nothing discharges OB-FIX-18
-    fix: name a rule this engine carries, or a phase of it, or a mechanism
-      outside it under a prefix this engine does not read
+      nothing discharges OB-FIX-18. The package acme/fixture 1.0.0 declares the
+      control and requires an engine in `>=0.0.0-fixture <1`, and this engine is
+      0.0.0-fixture
+    fix: a later engine than 0.0.0-fixture may implement check:no.such.rule, so
+      take a later engine before you edit anything. Where no engine implements
+      it, the control is the package's to change, so raise it with the publisher
+      of acme/fixture
   engine/crates/check/fixtures/check.taxonomy.yml ▲ warn
     control.mechanism.unimplemented (OB-FIX-12): control CT-FIX-17 names the
       mechanism phase:no.such.phase, which this engine does not implement, so
@@ -887,7 +892,7 @@ read set
   version language.outside_root.refused 2
   version taxonomy.pin.diverged 2
   version taxonomy.lock.stale 3
-  version harvest.pin.unread 1
+  version harvest.pin.unread 2
   version import.pin.unread 1
   version relation.target.verification.suspect 2
   version projection.budget.exceeded 1
