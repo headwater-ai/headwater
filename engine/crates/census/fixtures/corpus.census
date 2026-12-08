@@ -392,6 +392,8 @@ docs/how-to/record-a-verification-from-ci.md
   typed: how_to
 docs/how-to/relocate-a-shelf.md
   typed: how_to
+docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
+  typed: how_to
 docs/how-to/take-the-requirement-verification-entry.md
   typed: how_to
 docs/how-to/wire-headwater-check-into-your-own-workflow.md
