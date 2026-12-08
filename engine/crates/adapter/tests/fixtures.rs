@@ -1184,12 +1184,12 @@ fn every_entry_of_every_loss_set_is_accounted_for() {
 /// asserted the verdict alone could not tell the two apart. Six of SARIF's
 /// eight entries name a member of the document and two name nowhere. All five of
 /// Markdown's name nowhere in it, because that artifact is prose, and so do the
-/// two entries `text` declares and the one `json` declares.
+/// three entries `text` declares and the one `json` declares.
 #[test]
 fn the_audited_and_the_unaudited_are_counted_apart() {
     for ran in [fixture_run(), scoped_run(), filtered_run()] {
         for (format, entries, held, unaudited) in [
-            (Format::Text, 2, 0, 2),
+            (Format::Text, 3, 0, 3),
             (Format::Json, 1, 0, 1),
             (Format::Sarif, 8, 7, 1),
             (Format::Markdown, 5, 0, 5),
@@ -2517,7 +2517,10 @@ fn the_two_escape_classes_reach_the_two_sarif_kinds() {
 #[test]
 fn the_text_report_writes_a_record_for_an_escaped_finding() {
     let ran = fixture_run();
-    let artifact = render(&ran, Format::Text);
+    // The verbose form, which writes a record for every escaped finding. The
+    // default form leaves out the held records (#1989), and the case after
+    // this one holds what it keeps.
+    let artifact = render_as(&ran, Format::Text, headwater_check::fill::WIDTH, true);
     let lines: Vec<&str> = artifact.lines().collect();
     let blocks: Vec<String> = spans(Format::Text, &lines)
         .into_iter()
@@ -2563,7 +2566,7 @@ fn the_text_report_writes_a_record_for_an_escaped_finding() {
     // as the literal it is today: this corpus was 47 findings at #644 and it
     // will move again, and a literal here would be a second copy of a count
     // that lives in `fixture.text`.
-    let audited = headwater_adapter::census(&ran.run, Format::Text, &artifact);
+    let audited = headwater_adapter::census_at(&ran.run, Format::Text, &artifact, true);
     assert_eq!(
         (audited.findings, audited.carried),
         (all.len(), all.len()),
@@ -2587,7 +2590,8 @@ fn the_text_report_writes_a_record_for_an_escaped_finding() {
                 block.contains(&at) && block.contains(entry.finding.rule)
             })
             .unwrap_or_else(|| panic!("a cuttable record for {} at {at}", entry.finding.rule));
-        let after = headwater_adapter::census(&ran.run, Format::Text, &without(&artifact, &[cut]));
+        let after =
+            headwater_adapter::census_at(&ran.run, Format::Text, &without(&artifact, &[cut]), true);
         assert_eq!(
             (after.carried, after.unaccounted.len()),
             (after.findings - 1, 1),
@@ -2595,6 +2599,61 @@ fn the_text_report_writes_a_record_for_an_escaped_finding() {
             entry.finding.rule
         );
         assert!(after.is_defective(), "{} at {at}", entry.finding.rule);
+    }
+}
+
+/// The default text report keeps the record of each suppressed finding and of
+/// each live one, and the audit of that form still fails a report that drops
+/// one of them (#1989).
+///
+/// The default form leaves out the record of a held finding, and
+/// [`headwater_adapter::census_at`] subtracts that one class for that one
+/// form. A subtraction that reached further would pass a report that dropped
+/// a suppressed or a live finding, so this cuts one record of each and reads
+/// the brief audit over what is left.
+#[test]
+fn the_default_text_audit_still_fails_a_dropped_live_or_suppressed_record() {
+    let ran = fixture_run();
+    let artifact = render(&ran, Format::Text);
+    let lines: Vec<&str> = artifact.lines().collect();
+    let all = reported(&ran.run);
+    let held = all
+        .iter()
+        .filter(|entry| entry.escape == Some(Escape::MigrationPending))
+        .count();
+    assert!(held > 0, "the fixture tree holds a finding as debt");
+    let audited = headwater_adapter::census(&ran.run, Format::Text, &artifact);
+    assert_eq!(
+        (audited.findings, audited.carried),
+        (all.len() - held, all.len() - held),
+        "the default denominator is every reported finding less the held ones"
+    );
+    let suppressed = all
+        .iter()
+        .find(|entry| entry.escape == Some(Escape::Suppression))
+        .expect("the fixture tree suppresses a finding");
+    let live = all
+        .iter()
+        .find(|entry| entry.is_live())
+        .expect("the fixture tree has a live finding");
+    for entry in [suppressed, live] {
+        let at = match entry.finding.line {
+            0 => entry.finding.path.clone(),
+            line => format!("{}:{line}:{}", entry.finding.path, entry.finding.column),
+        };
+        let cut = spans(Format::Text, &lines)
+            .into_iter()
+            .find(|(from, to)| {
+                let block = uncolored(&lines[*from..*to].join("\n"));
+                block.contains(&at) && block.contains(entry.finding.rule)
+            })
+            .unwrap_or_else(|| panic!("a cuttable record for {} at {at}", entry.finding.rule));
+        let after = headwater_adapter::census(&ran.run, Format::Text, &without(&artifact, &[cut]));
+        assert!(
+            after.is_defective(),
+            "the default audit passes a report that dropped {} at {at}",
+            entry.finding.rule
+        );
     }
 }
 
@@ -2784,6 +2843,22 @@ fn the_default_text_report_carries_no_rule_scopes_and_no_read_set_and_loses_no_f
         short.contains(&format!("\n  {} findings\n", ran.run.findings.len())),
         "the default report lost the count of findings"
     );
+    // The held finding is counted under the total, by severity, and its
+    // per-pair record is behind `--verbose`. The suppression records stay,
+    // because a suppressed finding is in the output and marked (#1989).
+    assert!(
+        short.contains("\n    1 held as debt: 1 error, 0 warnings\n"),
+        "the default report does not count the held finding by severity"
+    );
+    assert!(
+        !short.contains("not reported (migration-pending)"),
+        "the default report still lists each held pair"
+    );
+    assert_eq!(
+        short.matches("not reported (suppression)").count(),
+        2,
+        "the default report lost a suppression record"
+    );
     for finding in &ran.run.findings {
         assert!(
             flowed(&short).contains(&flowed(&finding.message)),
@@ -2792,14 +2867,25 @@ fn the_default_text_report_carries_no_rule_scopes_and_no_read_set_and_loses_no_f
             finding.path
         );
     }
-    // (c) The audit accounts for every finding in the short report.
-    let audited = headwater_adapter::census(&ran.run, Format::Text, &short);
+    // (c) The audit accounts for every finding in the short report, when it is
+    // told the report is the short one.
+    let audited = headwater_adapter::census_at(&ran.run, Format::Text, &short, false);
     assert!(
         !audited.is_defective(),
         "the default report lost a finding the audit cannot account for: {audited:?}"
     );
-    // (d) The short report is the verbose one less the two blocks, byte for
-    // byte, so nothing else moved.
+    assert!(
+        !headwater_adapter::census(&ran.run, Format::Text, &short).is_defective(),
+        "`census` is the audit of the default form"
+    );
+    // And it noticed the drop rather than ignoring it: the audit of the
+    // verbose form finds the held record missing from the short report.
+    assert!(
+        headwater_adapter::census_at(&ran.run, Format::Text, &short, true).is_defective(),
+        "the verbose audit passes a report with no record of the held finding"
+    );
+    // (d) The short report is the verbose one less the two blocks and the
+    // held record, byte for byte, so nothing else moved.
     let verbose = render_at(&ran, Format::Text, headwater_check::fill::WIDTH);
     let (before_rules, rules_on) = verbose
         .split_once("  rules, and for each the scope that binds it\n")
@@ -2811,12 +2897,48 @@ fn the_default_text_report_carries_no_rule_scopes_and_no_read_set_and_loses_no_f
         .split_once("\nread set\n")
         .map(|(head, tail)| (head.to_string(), tail.to_string()))
         .expect("the verbose report carries the read-set block");
+    let expected = without_held_records(&expected);
     assert_eq!(short, expected);
     assert_eq!(
         short,
         render_as(&ran, Format::Text, headwater_check::fill::WIDTH, false),
         "`render` is the default form of `render_at`"
     );
+}
+
+/// `report` with every `migration-pending` record of its `not reported` block
+/// taken out, and the block's heading too where nothing is left under it.
+///
+/// A record is a line indented by two spaces and every deeper line after it,
+/// which is the grain the census audit cuts the text report at.
+fn without_held_records(report: &str) -> String {
+    let Some((head, block)) = report.split_once("\nnot reported\n") else {
+        return report.to_string();
+    };
+    let mut records: Vec<String> = Vec::new();
+    let mut rest = String::new();
+    let mut in_block = true;
+    for line in block.split_inclusive('\n') {
+        if in_block && line.starts_with("  ") && !line.starts_with("   ") {
+            records.push(line.to_string());
+        } else if in_block && line.starts_with("   ") {
+            records
+                .last_mut()
+                .expect("a deeper line follows a record")
+                .push_str(line);
+        } else {
+            in_block = false;
+            rest.push_str(line);
+        }
+    }
+    let kept: String = records
+        .into_iter()
+        .filter(|record| !record.contains("not reported (migration-pending)"))
+        .collect();
+    match kept.is_empty() {
+        true => format!("{head}{rest}"),
+        false => format!("{head}\nnot reported\n{kept}{rest}"),
+    }
 }
 
 /// The default width is the width, and a wider one is a different report.
