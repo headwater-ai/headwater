@@ -21,6 +21,22 @@ use std::path::{Component, Path, PathBuf};
 /// The name of the recipe file in one assembly directory.
 pub const MANIFEST: &str = "assembly.yml";
 
+/// The recipe directory a `publish --assembly` value names, when it names one.
+///
+/// A value that holds a path separator, or that names a directory with an
+/// `assembly.yml`, is a path to a recipe outside its package. Any other value
+/// is the name of a recipe under the package's `contents.assemblies`. The two
+/// cannot be confused, because a recipe name is one directory segment and
+/// [`read`] refuses any other.
+pub fn recipe_directory(value: &str) -> Option<PathBuf> {
+    let path = Path::new(value);
+    let separated = value.contains('/') || value.contains(std::path::MAIN_SEPARATOR);
+    match separated || path.join(MANIFEST).is_file() {
+        true => Some(path.to_path_buf()),
+        false => None,
+    }
+}
+
 /// One named recipe for a generated flattened package.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assembly {

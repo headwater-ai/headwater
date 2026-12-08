@@ -65,7 +65,9 @@ use headwater_graph::declarations::Declarations;
 use headwater_query::explain::{classification_text, identifier_text, Answer};
 use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
 use headwater_query::Budget;
-use headwater_resolve::render_errors;
+use headwater_resolve::assembly::recipe_directory;
+use headwater_resolve::package::publish_recipe;
+use headwater_resolve::{render_errors, selection};
 use headwater_sweep::governs::Asked as GovernsAsked;
 // The graph reads have a `Surface` of their own, and this one is the entry
 // point a run of the authoring verb was made at. Two different subjects, so the
@@ -1281,48 +1283,9 @@ fn advise(root: &Path, consumer: &headwater_resolve::Consumer) {
 /// the reader is already holding the refusal that says what went wrong and a
 /// second complaint about reading it again is noise.
 fn advise_recipe(root: &Path, package: Option<&str>, from: Option<&Path>, assembly: Option<&str>) {
-    let Some(assembly) = assembly else {
-        return;
-    };
-    // A recipe outside its package is not one `selection` can look up by name,
-    // and this advice is best-effort, so it prints nothing for one.
-    if recipe_directory(assembly).is_some() {
-        return;
-    }
-    let directory = match from {
-        Some(directory) => directory.to_path_buf(),
-        None => {
-            let name = match package {
-                Some(name) => name.to_string(),
-                None => match headwater_resolve::package::consumer(root) {
-                    Ok(consumer) => consumer.package,
-                    Err(_) => return,
-                },
-            };
-            match headwater_resolve::package::located(root, &name) {
-                Some((directory, _)) => directory,
-                None => return,
-            }
-        }
-    };
-    if let Some(advice) = headwater_resolve::selection::for_recipe(root, &directory, assembly) {
+    let advice = assembly.and_then(|name| selection::for_publish(root, package, from, name));
+    if let Some(advice) = advice {
         eprint!("{}", indent(&advice.render()));
-    }
-}
-
-/// The recipe directory an `--assembly` value names, when it names one.
-///
-/// A value that holds a path separator, or that names a directory with an
-/// `assembly.yml`, is a path to a recipe outside its package. Any other value
-/// is the name of a recipe under the package's `contents.assemblies`. The two
-/// cannot be confused, because a recipe name is one directory segment and
-/// `assembly::read` refuses any other.
-fn recipe_directory(assembly: &str) -> Option<PathBuf> {
-    let path = Path::new(assembly);
-    let separated = assembly.contains('/') || assembly.contains(std::path::MAIN_SEPARATOR);
-    match separated || path.join(headwater_resolve::assembly::MANIFEST).is_file() {
-        true => Some(path.to_path_buf()),
-        false => None,
     }
 }
 
@@ -2152,12 +2115,8 @@ fn publish(
     // that carry it: their plain siblings answer the narrower question and drop
     // it, which is why nothing that reports to a person calls those.
     let published = match (assembly.and_then(recipe_directory), from) {
-        // A recipe outside its package names upstream itself, by `from.package`
-        // and `from.digest`, so neither `--package` nor this repository's own
-        // pin decides what it reads (HW-DR-0145).
-        (Some(recipe), from) => {
-            headwater_resolve::package::publish_recipe(root, &recipe, from, out, &projections_read)
-        }
+        // A recipe outside its package names upstream by `from.package` (HW-DR-0145).
+        (Some(recipe), from) => publish_recipe(root, &recipe, from, out, &projections_read),
         (None, Some(directory)) => match assembly {
             Some(name) => headwater_resolve::package::publish_assembly_from(
                 root,
