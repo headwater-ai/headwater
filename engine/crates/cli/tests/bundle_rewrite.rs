@@ -59,6 +59,43 @@ fn claim_the_one_decision(root: &Root) {
         .expect("the claim writes");
 }
 
+/// The recipe this repository's package ships, `assemblies/starter/`. It
+/// selects `decision-record`, the bundle every case edits.
+const STARTER: &str = ".headwater/packages/headwater-standard/assemblies/starter";
+
+/// Pin the starter recipe to the version the root pins its copy at, 1.0.0. The
+/// recipe pins the version this repository ships, so it follows the copy.
+fn starter(root: &Root) -> PathBuf {
+    let recipe = root.at.join(STARTER).join("assembly.yml");
+    let text = std::fs::read_to_string(&recipe).expect("the recipe reads");
+    let pinned: String = text
+        .lines()
+        .map(|line| {
+            match line
+                .trim_start()
+                .strip_prefix("package: headwater/standard@")
+            {
+                Some(_) => "  package: headwater/standard@1.0.0\n".to_string(),
+                None => format!("{line}\n"),
+            }
+        })
+        .collect();
+    assert_ne!(pinned, text, "the recipe pins a version of its source");
+    std::fs::write(&recipe, pinned).expect("the recipe writes");
+    recipe
+}
+
+fn publish_assembly(root: &Root, out: &Path) -> Ran {
+    root.run(&[
+        "taxonomy",
+        "publish",
+        "--assembly",
+        "starter",
+        "--out",
+        out.to_str().expect("utf-8"),
+    ])
+}
+
 fn publish(root: &Root, out: &Path) -> Ran {
     root.run(&["taxonomy", "publish", "--out", out.to_str().expect("utf-8")])
 }
@@ -66,6 +103,8 @@ fn publish(root: &Root, out: &Path) -> Ran {
 #[test]
 fn a_bundle_that_overrides_or_removes_does_not_publish_and_names_the_hub_layer() {
     let root = Root::new("bundle-rewrite-publish");
+    let recipe = starter(&root);
+    let bundle = std::fs::read_to_string(root.at.join(BUNDLE)).expect("the bundle reads");
 
     // The control first: the package as this repository ships it publishes.
     let clean = root.at.join("released").join("clean");
@@ -96,6 +135,33 @@ fn a_bundle_that_overrides_or_removes_does_not_publish_and_names_the_hub_layer()
         );
     }
     assert!(!out.exists(), "a refused publish writes nothing at --out");
+
+    // The remedy the refusal names: the same two operations in the hub layer
+    // of an assembly that selects the bundle (HW-DR-0145). The hub layer is
+    // not a bundle, so the recipe flattens and publishes, and the flattened
+    // taxonomy carries the override.
+    std::fs::write(root.at.join(BUNDLE), &bundle).expect("the bundle is restored");
+    std::fs::write(root.at.join(STARTER).join("overlay.yml"), REWRITES)
+        .expect("the hub layer writes");
+    append(&recipe, "overlay: overlay.yml\n");
+    let flattened = root.at.join("released").join("hub");
+    let ran = publish_assembly(&root, &flattened);
+    assert_eq!(
+        ran.code,
+        Some(0),
+        "the same operations publish from the hub layer: {ran:?}"
+    );
+    assert!(
+        !ran.err.contains(WARNING),
+        "the hub layer is not a bundle: {ran:?}"
+    );
+    let taxonomy = std::fs::read_to_string(flattened.join("taxonomy.yml"))
+        .expect("the flattened taxonomy reads");
+    assert!(
+        taxonomy.contains("explain why a choice was made\n")
+            || taxonomy.contains("explain why a choice was made\"\n"),
+        "the flattened taxonomy carries the hub override"
+    );
 }
 
 #[test]
@@ -204,37 +270,8 @@ fn the_same_operations_in_the_adopters_overlay_are_not_read_as_a_bundle() {
 #[test]
 fn an_assembly_that_selects_a_bundle_that_overrides_does_not_publish() {
     let root = Root::new("bundle-rewrite-assembly");
-    // The recipe pins the package version this repository ships, and the
-    // root pins its copy at 1.0.0, so the recipe follows the copy.
-    let recipe = root
-        .at
-        .join(".headwater/packages/headwater-standard/assemblies/starter/assembly.yml");
-    let text = std::fs::read_to_string(&recipe).expect("the recipe reads");
-    let pinned: String = text
-        .lines()
-        .map(|line| {
-            match line
-                .trim_start()
-                .strip_prefix("package: headwater/standard@")
-            {
-                Some(_) => "  package: headwater/standard@1.0.0\n".to_string(),
-                None => format!("{line}\n"),
-            }
-        })
-        .collect();
-    assert_ne!(pinned, text, "the recipe pins a version of its source");
-    std::fs::write(&recipe, pinned).expect("the recipe writes");
-
-    let assembly = |out: &Path| {
-        root.run(&[
-            "taxonomy",
-            "publish",
-            "--assembly",
-            "starter",
-            "--out",
-            out.to_str().expect("utf-8"),
-        ])
-    };
+    starter(&root);
+    let assembly = |out: &Path| publish_assembly(&root, out);
 
     // The control: the recipe as this repository ships it publishes.
     let ran = assembly(&root.at.join("released").join("starter-clean"));
