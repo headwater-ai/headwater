@@ -211,6 +211,8 @@ checks
         each document's identity, and it is a barrier
     shelf.discriminator.unresolved
       corpus scope, every row of the census, and it is a barrier
+    census.document.untyped
+      corpus scope, every row of the census, and it is a barrier
     generated.marker.unclaimed
       corpus scope, every row of the census, and it is a barrier
     identifier.claim.missing
@@ -860,6 +862,7 @@ read set
   version identifier.unusable 1
   version identifier.claimed_twice 2
   version shelf.discriminator.unresolved 1
+  version census.document.untyped 1
   version generated.marker.unclaimed 1
   version identifier.claim.missing 3
   version identifier.claim.stale 3

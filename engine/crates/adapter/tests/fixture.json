@@ -1133,6 +1133,12 @@
       "obligations": []
     },
     {
+      "rule": "census.document.untyped",
+      "scope": "corpus",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "generated.marker.unclaimed",
       "scope": "corpus",
       "version": 1,

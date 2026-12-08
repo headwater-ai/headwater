@@ -298,6 +298,8 @@ docs/decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and
   typed: decision
 docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md
   typed: decision
+docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
