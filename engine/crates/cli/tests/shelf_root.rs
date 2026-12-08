@@ -195,25 +195,6 @@ struct Ran {
     err: String,
 }
 
-impl Ran {
-    /// Every finding of one rule, as the text report prints it.
-    fn of(&self, rule: &str) -> Vec<String> {
-        let lines: Vec<&str> = self.out.lines().map(str::trim).collect();
-        let opens = [format!("{rule}: "), format!("{rule} (")];
-        (1..lines.len())
-            .filter(|at| opens.iter().any(|open| lines[*at].starts_with(open)))
-            .map(|at| {
-                let body: Vec<&str> = lines[at..]
-                    .iter()
-                    .copied()
-                    .take_while(|line| !line.is_empty())
-                    .collect();
-                format!("{}\n{}", lines[at - 1], body.join(" "))
-            })
-            .collect()
-    }
-}
-
 /// A complete review record with the identifier `HW-REV-<slug>`.
 fn record(slug: &str) -> String {
     format!(

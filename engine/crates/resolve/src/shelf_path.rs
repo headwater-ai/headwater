@@ -140,7 +140,7 @@ pub fn fill(
                                     }
                                 }
                                 Err(error) => {
-                                    errors.push(error);
+                                    errors.push(*error);
                                     member.clone()
                                 }
                             }
@@ -166,7 +166,13 @@ pub fn fill(
 }
 
 /// One shelf path filled: `Ok(None)` where it holds no `{root}`.
-fn path(text: &str, with: &Placeholders<'_>, at: &str) -> Result<Option<String>, ResolveError> {
+/// The refusal is boxed, because a `ResolveError` is large and this returns
+/// one for each shelf path.
+fn path(
+    text: &str,
+    with: &Placeholders<'_>,
+    at: &str,
+) -> Result<Option<String>, Box<ResolveError>> {
     let placeholder = format!("{{{ROOT}}}");
     if !text.contains(&placeholder) {
         return Ok(None);
@@ -225,8 +231,8 @@ fn path(text: &str, with: &Placeholders<'_>, at: &str) -> Result<Option<String>,
     Ok(Some(out.join("/")))
 }
 
-fn refusal(at: &str, message: String) -> ResolveError {
-    ResolveError::new(
+fn refusal(at: &str, message: String) -> Box<ResolveError> {
+    Box::new(ResolveError::new(
         ResolveErrorKind::Invalid {
             rule: "determinism",
             message,
@@ -234,7 +240,7 @@ fn refusal(at: &str, message: String) -> ResolveError {
         "the resolved taxonomy",
         at,
         Span::default(),
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -245,7 +251,7 @@ mod tests {
         list.iter().map(|root| (*root).to_string()).collect()
     }
 
-    fn one(text: &str, list: &[&str]) -> Result<Option<String>, ResolveError> {
+    fn one(text: &str, list: &[&str]) -> Result<Option<String>, Box<ResolveError>> {
         let list = roots(list);
         path(text, &Placeholders { roots: Some(&list) }, "shelves.s.path")
     }
