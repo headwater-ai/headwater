@@ -700,6 +700,11 @@ mod tests {
         );
         // The deliberate flip: the literal position beats a longer literal.
         assert!(rank("x/*/a/**") > rank("x/*/*/longliteral.md"));
+        // The positions compare from the left: the first position where one
+        // pattern is literal and the other is not decides, whatever follows.
+        assert!(rank("a/*") > rank("*/b"));
+        assert!(rank("a/*/c") > rank("*/b/c"));
+        assert!(rank("a/*/*") > rank("*/b/c"));
         // A trailing wildcard position does not beat a shorter pattern.
         assert!(rank("docs/spec/**") > rank("docs/*/**"));
         assert_eq!(rank("docs/*.md"), rank("docs/*.md"));
