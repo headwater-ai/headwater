@@ -584,6 +584,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0143](../decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md) — A `scope=sentence` directive covers the last sentence of its block that starts before the comment. The comment's place is the anchor, so the directive moves with its sentence, and a sentence index or a quoted fragment was rejected. (asserted, and no human has accepted it)
 
+## 146 — A shelf path that opens with `{root}` is read from the corpus root
+
+[HW-DR-0146](../decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md) — A shelf path whose first segment is `{root}` is read from the corpus root. `taxonomy resolve` writes the filled path and the roots into the lock. A publisher keeps `{root}`. A `{root}` shelf under several roots is refused, and the refusal names the remedy. `root` is reserved and never binds a facet. (asserted, and no human has accepted it)
+
 ## 148 — An engine rule can run only where a control names it
 
 [HW-DR-0148](../decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md) — An engine rule can be opt-in: it makes an instance only where a control of the lock names it. Where no control names it, the register does not count it as unbound. `census.document.untyped` is the first such rule, so a file that no shelf claims stays a census row and no finding by default. (asserted, and no human has accepted it)
