@@ -889,7 +889,7 @@
               "properties": {
                 "headwater": {
                   "scope": "taxonomy",
-                  "version": 1,
+                  "version": 2,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -3578,8 +3578,8 @@
           "level": "warning",
           "kind": "fail",
           "message": {
-            "text": "control CT-FIX-15 names the mechanism check:no.such.rule, which this engine does not implement, so nothing discharges OB-FIX-18",
-            "markdown": "control CT-FIX-15 names the mechanism check:no.such.rule, which this engine does not implement, so nothing discharges OB-FIX-18\n\n**Fix:** name a rule this engine carries, or a phase of it, or a mechanism outside it under a prefix this engine does not read"
+            "text": "control CT-FIX-15 names the mechanism check:no.such.rule, which this engine does not implement, so nothing discharges OB-FIX-18. The package acme/fixture 1.0.0 declares the control and requires an engine in `>=0.0.0-fixture <1`, and this engine is 0.0.0-fixture",
+            "markdown": "control CT-FIX-15 names the mechanism check:no.such.rule, which this engine does not implement, so nothing discharges OB-FIX-18. The package acme/fixture 1.0.0 declares the control and requires an engine in `>=0.0.0-fixture <1`, and this engine is 0.0.0-fixture\n\n**Fix:** a later engine than 0.0.0-fixture may implement check:no.such.rule, so take a later engine before you edit anything. Where no engine implements it, the control is the package's to change, so raise it with the publisher of acme/fixture"
           },
           "locations": [
             {
@@ -3594,7 +3594,7 @@
             "headwater": {
               "severity": "warn",
               "fixable": false,
-              "remediation": "name a rule this engine carries, or a phase of it, or a mechanism outside it under a prefix this engine does not read",
+              "remediation": "a later engine than 0.0.0-fixture may implement check:no.such.rule, so take a later engine before you edit anything. Where no engine implements it, the control is the package's to change, so raise it with the publisher of acme/fixture",
               "escape": "none",
               "obligation": "OB-FIX-12",
               "obligation_severity": "high"
