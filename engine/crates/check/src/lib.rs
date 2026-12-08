@@ -157,6 +157,7 @@ pub mod coverage;
 pub mod declaration;
 pub mod dependency;
 pub mod discriminator;
+pub mod document_untyped;
 pub mod duplicate;
 pub mod endpoint;
 pub mod enumerated;
@@ -261,7 +262,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 71] = [
+pub const RULES: [&str; 72] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -289,6 +290,7 @@ pub const RULES: [&str; 71] = [
     identity::RULE,
     duplicate::RULE,
     discriminator::RULE,
+    document_untyped::RULE,
     generated_unclaimed::RULE,
     claim::MISSING,
     claim::STALE,
@@ -334,6 +336,17 @@ pub const RULES: [&str; 71] = [
     corpora::UNREAD,
     harvest::UNSTATED,
 ];
+
+/// The entries of [`RULES`] that run only where a control of the lock names
+/// them, and make no instance anywhere else.
+///
+/// Every other rule runs on every corpus. One of these is off by default:
+/// [`run`] makes no instance of it, and the register leaves it out of the
+/// rules that reach no obligation, so a corpus that never names it sees
+/// nothing of it. Wherever it runs, a control names it, so it reaches an
+/// obligation like any other rule
+/// ([HW-DR-0148](../../../../docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md)).
+pub const OPT_IN: [&str; 1] = [document_untyped::RULE];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
 ///
@@ -706,6 +719,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::corpus_scope::<discriminator::Discriminator>(),
             scope::corpus_version::<discriminator::Discriminator>(),
             scope::corpus_exports::<discriminator::Discriminator>(),
+        ),
+        (
+            document_untyped::RULE,
+            scope::corpus_scope::<document_untyped::DocumentUntyped>(),
+            scope::corpus_version::<document_untyped::DocumentUntyped>(),
+            scope::corpus_exports::<document_untyped::DocumentUntyped>(),
         ),
         (
             generated_unclaimed::RULE,
@@ -1434,6 +1453,18 @@ pub fn run(
         ctx,
         cache,
     ));
+    // A file under the corpus root that no shelf claims, and only where a
+    // control names the rule. See [`document_untyped`] and [`OPT_IN`].
+    if declared.register.names(document_untyped::RULE) {
+        instances.extend(scope::over_corpus(
+            &document_untyped::DocumentUntyped,
+            census,
+            graph,
+            claims,
+            ctx,
+            cache,
+        ));
+    }
     // A marked file at a path no projection declaration can write, which every
     // other rule leaves to `generate --check`. No instance where the caller
     // computed no set. See [`generated_unclaimed`].

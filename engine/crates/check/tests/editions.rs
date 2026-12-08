@@ -67,10 +67,10 @@ use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::{
     adoption, agent_budget, attribute_diverged, basis, body_changed, citation, command, corpora,
-    coverage, dependency, endpoint, generated_unclaimed, harvest, harvest_live, import_pin,
-    initial_dependency, lock_stale, outside_root, pin, reciprocity, register, scope_unmatched,
-    surface, suspect, target, verification, Cache, Context, Date, Declared, Observation,
-    Observations, Outcome, Register, Run, Shape, RULES,
+    coverage, dependency, document_untyped, endpoint, generated_unclaimed, harvest, harvest_live,
+    import_pin, initial_dependency, lock_stale, outside_root, pin, reciprocity, register,
+    scope_unmatched, surface, suspect, target, verification, Cache, Context, Date, Declared,
+    Observation, Observations, Outcome, Register, Run, Shape, RULES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
@@ -99,6 +99,12 @@ const EDGE_RULES: [&str; 10] = [
 /// no ledger row, so a change to what it decides passes this test. The list is
 /// held honest from both sides: a rule that gains an instance must leave it.
 const UNCOVERED: &[(&str, &str)] = &[
+    (
+        document_untyped::RULE,
+        "it runs only where a control of the lock names it (HW-DR-0148), and no recorded \
+         corpus names one; its cases are unit tests in src/document_untyped.rs and the CLI \
+         cases in cli/tests/document_untyped.rs",
+    ),
     (
         generated_unclaimed::RULE,
         "the caller that reads the projection declarations injects its set, and no run of this \

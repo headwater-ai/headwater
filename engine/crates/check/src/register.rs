@@ -680,6 +680,15 @@ impl Register {
         }
     }
 
+    /// Whether any control of this register names `rule` as its mechanism,
+    /// whatever it discharges. An entry of [`crate::OPT_IN`] runs only where
+    /// this holds.
+    pub fn names(&self, rule: &str) -> bool {
+        self.controls
+            .iter()
+            .any(|control| control.mechanism.strip_prefix(CHECK) == Some(rule))
+    }
+
     /// The obligation a rule serves, through the controls that name it.
     pub fn bound(&self, rule: &str) -> Bound {
         let mut named: Vec<String> = Vec::new();
@@ -1005,8 +1014,11 @@ impl Projection {
                 spares: control.spares.clone(),
             })
             .collect();
+        // An opt-in rule that no control names makes no instance, so it is not
+        // a rule that reaches no obligation. See [`crate::OPT_IN`].
         let unbound = crate::RULES
             .iter()
+            .filter(|rule| !crate::OPT_IN.contains(rule) || register.names(rule))
             .filter_map(|rule| match register.bound(rule) {
                 Bound::To(_) => None,
                 other => Some((*rule, other)),
