@@ -977,8 +977,21 @@ pub(crate) fn held_by(entry: &Reported<'_>, escape: Escape) -> String {
 /// it. A format that has to drop a class again declares the loss in its own
 /// `LOSS` set, which is where a reader looks, rather than lowering its own bar
 /// here where no reader does.
-fn recorded<'a, 'b>(all: &'a [Reported<'b>]) -> Vec<&'a Reported<'b>> {
-    all.iter().collect()
+///
+/// #1989 is that format. The text report without `--verbose` writes no record
+/// for a `migration-pending` finding, and counts the held findings by severity
+/// under the total instead. [`crate::text::LOSS`] declares it, and this takes
+/// that one class out for the brief text report alone. A live finding and a
+/// suppressed one are still held to a record in every form of every format.
+fn recorded<'a, 'b>(
+    all: &'a [Reported<'b>],
+    format: Format,
+    verbose: bool,
+) -> Vec<&'a Reported<'b>> {
+    let brief_text = format == Format::Text && !verbose;
+    all.iter()
+        .filter(|entry| !(brief_text && entry.escape == Some(Escape::MigrationPending)))
+        .collect()
 }
 
 /// Audit one rendered artifact against the run it came from.
@@ -1028,8 +1041,26 @@ fn recorded<'a, 'b>(all: &'a [Reported<'b>]) -> Vec<&'a Reported<'b>> {
 /// emitter: a predicate that called the emitter's own lookup would follow a
 /// change to it, moving the artifact and the expectation together, and the
 /// recorded artifact would again be the only thing that reported it.
+///
+/// This audits the default form of each format, the form [`render`] writes.
+/// For the text report that is the form without `--verbose`, and
+/// [`census_at`] audits either form.
 pub fn census(run: &Run, format: Format, artifact: &str) -> Census {
-    census_with(run, format, artifact, format.loss())
+    census_at(run, format, artifact, false)
+}
+
+/// The same audit, of the form a run wrote: `verbose` is whether it passed
+/// `--verbose`.
+///
+/// The text report without `--verbose` writes no record of a
+/// `migration-pending` finding, and [`crate::text::LOSS`] declares that loss
+/// (#1989). So the brief text form is held to every live and every
+/// suppressed finding, and not to a held one. Every other format, and the
+/// text report under `--verbose`, is held to the whole reported set. `check` calls this
+/// with its own `--verbose`, so a report that dropped a live finding still
+/// fails the run.
+pub fn census_at(run: &Run, format: Format, artifact: &str, verbose: bool) -> Census {
+    audit(run, format, artifact, format.loss(), verbose)
 }
 
 /// The same audit, over a loss set the caller names.
@@ -1041,8 +1072,13 @@ pub fn census(run: &Run, format: Format, artifact: &str) -> Census {
 /// `const`, so the only way to ask "does a **wrong** declaration fail this
 /// audit" is to hand the audit a wrong declaration.
 pub fn census_with(run: &Run, format: Format, artifact: &str, loss: &[Loss]) -> Census {
+    audit(run, format, artifact, loss, false)
+}
+
+/// The audit itself, over a loss set and a form. See [`census`].
+fn audit(run: &Run, format: Format, artifact: &str, loss: &[Loss], verbose: bool) -> Census {
     let all = reported(run);
-    let held_to = recorded(&all);
+    let held_to = recorded(&all, format, verbose);
     let written = records(format, artifact);
     let mut spent = vec![false; written.len()];
     // The records of each path in written order, and for each path and rule the

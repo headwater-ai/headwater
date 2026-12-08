@@ -26,6 +26,7 @@ pub fn sources<'a>(
         claims: &loaded.claims,
         resolvers: &loaded.resolvers,
         root,
+        roots: &loaded.consumer.corpus_roots,
     }
 }
 
