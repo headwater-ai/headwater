@@ -188,11 +188,42 @@ fn a_hub_recipe_outside_the_package_publishes_over_an_unedited_vendored_upstream
         "the overlay reached the artifact"
     );
 
-    // One changed byte in the vendored taxonomy, and one that leaves it as
-    // YAML no reader can parse. A refusal that names a parse error would
-    // prove the taxonomy was read before the digest was checked.
+    // One changed byte in the vendored taxonomy is refused, names the file,
+    // and writes nothing at `--out`.
     let edited = vendored(&hub).join("taxonomy.yml");
-    let mut bytes = std::fs::read(&edited).expect("the vendored taxonomy reads");
+    let original = std::fs::read(&edited).expect("the vendored taxonomy reads");
+    let mut bytes = original.clone();
+    let at = bytes
+        .iter()
+        .position(|byte| *byte == b'a')
+        .expect("the taxonomy holds an `a`");
+    bytes[at] = b'b';
+    assert_eq!(
+        bytes.iter().zip(&original).filter(|(a, b)| a != b).count(),
+        1
+    );
+    std::fs::write(&edited, &bytes).expect("the vendored taxonomy is edited");
+    let one_byte = root.path().join("acme-one-byte");
+    let (code, stdout, stderr) = publish(&hub, &one_byte, &[]);
+    assert_eq!(
+        code,
+        Some(1),
+        "one changed byte publishes: {stdout}{stderr}"
+    );
+    assert!(
+        stderr.contains("taxonomy.yml was published as"),
+        "the refusal names the file that moved: {stderr}"
+    );
+    assert!(
+        !one_byte.exists(),
+        "a refused publish wrote at --out: {}",
+        one_byte.display()
+    );
+
+    // An edit that leaves the taxonomy as YAML no reader can parse. A refusal
+    // that names a parse error would prove the taxonomy was read before the
+    // digest was checked.
+    let mut bytes = original;
     bytes.extend_from_slice(b"\n: [unclosed\n");
     std::fs::write(&edited, bytes).expect("the vendored taxonomy is edited");
 
