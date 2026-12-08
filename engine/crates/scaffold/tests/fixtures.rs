@@ -491,6 +491,8 @@ fn cases() -> Vec<Case> {
         case("contexted", "A bound folder the caller names").stating("area", "billing"),
         case("contexted", "A bound folder that climbs").stating("area", ".."),
         case("contexted", "A bound folder with a glob").stating("area", "bill*"),
+        case("contexted", "A bound folder that is two").stating("area", "bill/ing"),
+        case("contexted", "A bound folder with a backslash").stating("area", "bill\\ing"),
         // What `--directory` does. A shelf that fixes the file name under a
         // glob does not decide the directory, so the caller names it; a shelf
         // that is one file needs no directory at all; and every other shelf
