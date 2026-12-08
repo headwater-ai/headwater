@@ -410,6 +410,64 @@ fn the_state_facet_of_this_repository_carries_the_vocabulary_it_reads() {
     );
 }
 
+/// Each of the three places that raises an `add` collision marks two lists, and
+/// only two lists, because that mark is what gives the judgment task its
+/// `add_to` repair ([HW-DR-0147]). The case table holds the bundle raise. This
+/// holds the other two: the base precondition in `apply`, and the merge's own
+/// raise for two `add` operations of one overlay that state one leaf.
+///
+/// [HW-DR-0147]: ../../../../docs/decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md
+#[test]
+fn every_raise_of_an_add_collision_marks_two_lists() {
+    let base = std::fs::read_to_string(
+        fixtures_dir().join("cases/adopter-adds-a-leaf-a-bundle-adds/base.yml"),
+    )
+    .expect("the base reads")
+    .replace(
+        "specification: {purpose: behavior}",
+        "specification: {purpose: behavior, sections: {require: [Scope]}}",
+    );
+    let header = "taxonomy: acme\nextends: headwater/standard@1.0.0\n\nadd:\n";
+    for (raise, overlay, lists) in [
+        (
+            "the base declares the list",
+            "  kinds.specification.sections.require: [Owner]\n",
+            true,
+        ),
+        (
+            "the base declares the scalar",
+            "  kinds.specification.purpose: rationale\n",
+            false,
+        ),
+        (
+            "an earlier add of the same overlay declares the list",
+            "  kinds.report: {purpose: behavior, sections: {require: [Scope]}}\n  \
+             kinds.report.sections.require: [Owner]\n",
+            true,
+        ),
+    ] {
+        let sources = vec![
+            Source::from_text("base.yml", Role::Taxonomy, &base).expect("the base loads"),
+            Source::from_text(
+                "overlay-adopter.yml",
+                Role::Overlay,
+                &format!("{header}{overlay}"),
+            )
+            .expect("the overlay loads")
+            .adopter(),
+        ];
+        let errors = resolve(&sources).expect_err(raise);
+        let marked: Vec<bool> = errors
+            .iter()
+            .filter_map(|error| match &error.kind {
+                headwater_resolve::ResolveErrorKind::AddCollides(both) => Some(both.lists),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(marked, vec![lists], "{raise}: {errors:?}");
+    }
+}
+
 /// Every permutation of `count` items, as index lists. Heap's algorithm, which
 /// is short and which nothing here needs to be faster than.
 fn permutations(count: usize) -> Vec<Vec<usize>> {
