@@ -123,6 +123,10 @@ pub struct Resolution {
     /// Every `override` and `remove` that a selected bundle holds, in
     /// application order. See [`Rewrite`].
     pub rewrites: Vec<Rewrite>,
+    /// The corpus roots a `{root}` shelf path was filled with, and empty
+    /// unless at least one shelf path held `{root}` ([`shelf_path`]). The lock
+    /// records them, so that a change of the corpus root is a stale lock.
+    pub filled_roots: Vec<String>,
 }
 
 /// An `override` or a `remove` that a bundle holds.
@@ -462,7 +466,7 @@ pub struct Repository {
 pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
     let consumer = package::consumer(root)?;
     let sources = package::sources(root, &consumer)?;
-    let resolution = resolve(&sources)?;
+    let resolution = resolve_corpus(&sources, &consumer.corpus_roots)?;
     Ok(Repository {
         consumer,
         resolution,
@@ -478,7 +482,27 @@ pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
 /// after every other overlay (#2022, HW-DR-0145, [`order`]). The order is fixed so that one resolution produces
 /// one lock, and [`Resolution::sources`] records it. The confluence check is
 /// what makes the rest of the choice a formality rather than a decision.
+///
+/// This is the publisher's reading: no consumer declaration was read, so a
+/// shelf path that opens with `{root}` keeps it ([`shelf_path`]). A consumer
+/// resolves with [`resolve_corpus`].
 pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
+    resolve_in(sources, None)
+}
+
+/// Resolve a consumer's sources under its corpus roots: as [`resolve`], and
+/// every shelf path that opens with `{root}` is read from the corpus root.
+pub fn resolve_corpus(
+    sources: &[Source],
+    roots: &[String],
+) -> Result<Resolution, Vec<ResolveError>> {
+    resolve_in(sources, Some(roots))
+}
+
+fn resolve_in(
+    sources: &[Source],
+    roots: Option<&[String]>,
+) -> Result<Resolution, Vec<ResolveError>> {
     let schema = MetaSchema::shipped().map_err(|error| {
         vec![ResolveError::new(
             ResolveErrorKind::SourceRefused(error.to_string()),
@@ -593,18 +617,34 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         None => merged,
     };
     // Every `{namespace}` and `{namespace_lower}` a shelf `path` or `layout`
-    // writes takes the corpus namespace, so the lock carries the literal path
-    // (#2339). With no corpus namespace the placeholder stays, and
-    // `Resolution::validate` refuses it with the one-line remedy.
-    let merged = shelf_path::fill(
-        merged,
-        &shelf_path::Placeholders {
-            namespace: corpus_namespace
-                .as_ref()
-                .and_then(|value| value.value.as_scalar())
-                .map(|scalar| scalar.text.as_str()),
-        },
-    )?;
+    // writes takes the corpus namespace (#2339), and a shelf path that opens
+    // with `{root}` reads from the corpus root (HW-DR-0146), so the lock
+    // carries the literal path. With no corpus namespace that placeholder
+    // stays, and `Resolution::validate` refuses it with the one-line remedy.
+    // Like the namespace fill, it is no operation. A refusal names the source
+    // that wrote the path, because that is the line to edit.
+    let placeholders = shelf_path::Placeholders {
+        namespace: corpus_namespace
+            .as_ref()
+            .and_then(|value| value.value.as_scalar())
+            .map(|scalar| scalar.text.as_str()),
+        roots,
+    };
+    let (merged, filled) = shelf_path::fill(merged, &placeholders).map_err(|mut errors| {
+        for error in &mut errors {
+            let path: Vec<String> = error.at.split('.').map(str::to_string).collect();
+            if let Some(name) =
+                value_owner(&start, &operations, &path).and_then(|index| names.get(index))
+            {
+                error.source = name.clone();
+            }
+        }
+        errors
+    })?;
+    let filled_roots = match roots {
+        Some(roots) if filled.roots => roots.to_vec(),
+        _ => Vec::new(),
+    };
 
     // A `remove` that left a reference reading nothing is reported against the
     // removal, because that is the edit a reader has to reconsider. This is the
@@ -672,6 +712,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         base: start,
         founded,
         rewrites,
+        filled_roots,
     })
 }
 

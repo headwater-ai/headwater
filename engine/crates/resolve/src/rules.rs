@@ -92,7 +92,12 @@ pub enum Ran {
 /// `{namespace}` segment as the facet `namespace`, and `determinism` refuses
 /// either name, in a `path` or a `layout`, when the corpus declares no
 /// namespace to fill it with (#2339).
-pub const RULE_SET: u32 = 5;
+///
+/// 6: `referential integrity` and `determinism` read `{root}` as the corpus
+/// root and never as a binding of a facet named `root`. `determinism` refuses
+/// a `{root}` that no consumer resolve filled, and a facet that takes a
+/// reserved placeholder's name (#2340, HW-DR-0146).
+pub const RULE_SET: u32 = 6;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
 /// lists for `taxonomy validate`, in [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s own order, and where each runs.
@@ -517,10 +522,15 @@ pub fn referential(taxonomy: &Mapping) -> Vec<ResolveError> {
 /// A shelf `path` or `layout` that writes `{namespace}` or
 /// `{namespace_lower}` is read the same way: the rules run over a copy whose
 /// shelves are filled under [`DEFERRED_NAMESPACE`] ([`shelf_path::fill`]),
-/// and the taxonomy the publisher writes keeps the placeholder (#2339).
+/// and the taxonomy the publisher writes keeps the placeholder (#2339). A
+/// shelf path that opens with `{root}` is read under one deferred root,
+/// `ROOT` ([`shelf_path::Placeholders::deferred`]), for the same reason. So
+/// two `{root}` shelves that tie are refused here, and a `{root}` shelf that
+/// ties with a repository-relative one is found by the consumer whose root
+/// makes the tie (HW-DR-0146).
 pub fn publishable(taxonomy: &Mapping) -> Vec<ResolveError> {
     let filled = match shelf_path::fill(taxonomy.clone(), &shelf_path::Placeholders::deferred()) {
-        Ok(filled) => filled,
+        Ok((filled, _)) => filled,
         Err(refused) => return refused,
     };
     let view = View::new(&filled);
@@ -981,7 +991,8 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
             reads(at("kinds"), "kind", &kind, &kinds);
         }
         // A whole `{name}` segment of a shelf path binds the facet `name`,
-        // except a reserved name, which `resolve` fills and binds nothing.
+        // except a reserved name, which `resolve` fills and binds nothing. A
+        // publisher reads this rule over a taxonomy that still holds them.
         if let Some(path) = text(body, "path") {
             let pattern = Pattern::shelf(path);
             for (_, facet) in pattern.bound() {
@@ -1672,9 +1683,29 @@ fn purpose_completeness(view: &View, out: &mut Vec<ResolveError>) {
 }
 
 /// No two shelf patterns claim one path at equal specificity, and every facet
-/// a shelf path binds reads one value off one segment.
+/// a shelf path binds reads one value off one segment. No facet takes a
+/// reserved placeholder's name, because a shelf's `{root}` or `{namespace}`
+/// would then read as the corpus root or namespace and never as the facet
+/// (HW-DR-0146).
 fn determinism(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "determinism";
+    for (facet, _) in view.members("facets") {
+        if shelf_path::is_reserved(facet) {
+            let stands_for = match facet == shelf_path::ROOT {
+                true => "the corpus root",
+                false => "the corpus namespace",
+            };
+            out.push(refusal(
+                RULE,
+                &format!("facets.{facet}"),
+                format!(
+                    "cannot be declared: `{facet}` is the name of the reserved placeholder \
+                     `{{{facet}}}`, which a shelf reads as {stands_for}, so a shelf path \
+                     could never bind this facet. Rename the facet"
+                ),
+            ));
+        }
+    }
     for (shelf, body) in view.members("shelves") {
         let Some(path) = text(body, "path") else {
             continue;
@@ -1689,7 +1720,7 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
             };
             for name in placeholders(written)
                 .into_iter()
-                .filter(|name| shelf_path::is_reserved(name))
+                .filter(|name| shelf_path::is_namespace(name))
             {
                 out.push(refusal(
                     RULE,
@@ -1723,7 +1754,29 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
             }
         }
         let pattern = Pattern::shelf(path);
-        let bound = pattern.bound();
+        let mut bound = pattern.bound();
+        // A reserved placeholder is no facet binding. A namespace name still
+        // here is refused above. A `{root}` still here was never filled: the
+        // resolution read no consumer declaration, and only a consumer's
+        // resolve fills `{root}` (HW-DR-0146).
+        bound.retain(|(_, name)| {
+            if !shelf_path::is_reserved(name) {
+                return true;
+            }
+            if *name != shelf_path::ROOT {
+                return false;
+            }
+            out.push(refusal(
+                RULE,
+                &at,
+                format!(
+                    "cannot be read: `{path}` opens with `{{{name}}}`, which stands for the \
+                     corpus root, and this resolution read no corpus declaration to fill it. \
+                     Resolve it as a consumer, with `headwater taxonomy resolve`"
+                ),
+            ));
+            false
+        });
         let mut seen = BTreeSet::new();
         let mut twice = BTreeSet::new();
         for (_, facet) in &bound {
