@@ -289,7 +289,7 @@ The deterministic program that parses the corpus once, builds one graph, and run
 
 ### Escape hatch
 
-A stated, reasoned exemption from a rule, scoped to a file or a block. Voice checking and [suppression](#suppression) both use them. A shelf that collects them is a finding about the shelf, not about the documents. See [authoring and lifecycle](authoring-and-lifecycle.md#voice) and [the assurance model](assurance-model.md#suppression).
+A stated, reasoned exemption from a rule, scoped to a file, a block or one sentence. Voice checking and [suppression](#suppression) both use them. A shelf that collects them is a finding about the shelf, not about the documents. See [authoring and lifecycle](authoring-and-lifecycle.md#voice) and [the assurance model](assurance-model.md#suppression).
 
 ### Evidence basis
 
@@ -685,7 +685,7 @@ The facet that carries the `scent` role in the default taxonomy. One sentence, f
 
 ### Suppression
 
-A bounded exemption scoped to a file or a block, with an expiry and a reason from a closed set: `false_positive` or `accepted_deviation`. Only `false_positive` counts toward promotion and demotion statistics. See [the assurance model](assurance-model.md#suppression).
+A bounded exemption scoped to a file, a block or one sentence, with an expiry and a reason from a closed set: `false_positive` or `accepted_deviation`. Only `false_positive` counts toward promotion and demotion statistics. See [the assurance model](assurance-model.md#suppression).
 
 ### Taxonomy
 
