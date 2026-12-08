@@ -504,6 +504,40 @@ impl Ledger {
         self.tasks.iter().map(|task| task.held).sum()
     }
 
+    /// The held findings counted by severity, as the one line the report
+    /// prints under its total: `N held as debt: E errors, W warnings`, with
+    /// `, I infos` added only when an info is held. `None` when the payload
+    /// holds nothing, and then the report prints no line (#1989).
+    ///
+    /// Counted off [`Ledger::pending`], the findings themselves, because a
+    /// task's statement is authored text and states no count that moves.
+    pub fn held_by_severity(&self) -> Option<String> {
+        if self.pending.is_empty() {
+            return None;
+        }
+        let count = |severity: Severity| {
+            self.pending
+                .iter()
+                .filter(|finding| finding.severity == severity)
+                .count()
+        };
+        let (errors, warnings, infos) = (
+            count(Severity::Error),
+            count(Severity::Warn),
+            count(Severity::Info),
+        );
+        let mut line = format!(
+            "{} held as debt: {errors} {}, {warnings} {}",
+            self.pending.len(),
+            verb(errors, "error", "errors"),
+            verb(warnings, "warning", "warnings"),
+        );
+        if infos > 0 {
+            line.push_str(&format!(", {infos} {}", verb(infos, "info", "infos")));
+        }
+        Some(line)
+    }
+
     /// Declared pairs that raised no finding, which is the payload shrinking.
     pub fn closed(&self) -> usize {
         self.tasks
@@ -643,6 +677,55 @@ fn verb(count: usize, singular: &'static str, plural: &'static str) -> &'static 
     match count {
         1 => singular,
         _ => plural,
+    }
+}
+
+/// The findings of a run that `headwater infer` proposes as debt, one task
+/// per rule in report order, and the count of the live findings it leaves out.
+///
+/// One task per rule. A rule is the unit an adopter works down, because the
+/// fix for every pair under it is the same fix, and it is the unit the
+/// coverage report already counts by.
+///
+/// `run.findings` is what a reader of the report sees, so a finding an author
+/// already suppressed does not enter the payload. The precedence the assurance
+/// model (docs/spec/assurance-model.md) fixes runs in one direction only when
+/// it is applied once, and a pair in both inventories would be the double
+/// count that precedence exists to prevent.
+///
+/// And only a finding that would fail `check --strict` enters it, which is
+/// [`crate::Run::fails_strict_on`]: an error, or a finding of any severity
+/// that a blocking control discharges (#1989). A warning gates nothing, so
+/// parking one buys no green build and only hides the warning from the next
+/// report. It stays live, and the second value counts it. An adopter who
+/// wants a warning parked anyway can still write its pair by hand, because
+/// [`read`] takes a pair of any rule the engine carries.
+pub fn proposal(run: &crate::Run) -> (Vec<(&'static str, Vec<&Finding>)>, usize) {
+    let mut tasks: Vec<(&'static str, Vec<&Finding>)> = Vec::new();
+    let mut advisory = 0usize;
+    for finding in &run.findings {
+        if !run.fails_strict_on(finding) {
+            advisory += 1;
+            continue;
+        }
+        match tasks.iter_mut().find(|(rule, _)| *rule == finding.rule) {
+            Some((_, held)) => held.push(finding),
+            None => tasks.push((finding.rule, vec![finding])),
+        }
+    }
+    (tasks, advisory)
+}
+
+/// The line `headwater infer` prints beside its count of debt when it left
+/// advisory findings live, so a reader knows they were seen and not dropped.
+/// `None` when it left none out (#1989).
+pub fn left_live(advisory: usize) -> Option<String> {
+    match advisory {
+        0 => None,
+        1 => Some("1 advisory finding stays live in the report and is not proposed".to_string()),
+        _ => Some(format!(
+            "{advisory} advisory findings stay live in the report and are not proposed"
+        )),
     }
 }
 
@@ -790,6 +873,39 @@ tasks:
                 "under `statement: {style}`: {plain:?}"
             );
         }
+    }
+
+    /// The held count by severity names each severity it holds, in severity
+    /// order, adds infos only when it holds one, and is absent over an empty
+    /// payload (#1989). No form of it ends in `findings`, the shape scripts
+    /// read as the run's total.
+    #[test]
+    fn the_held_count_is_stated_by_severity() {
+        let at = |severity| Finding {
+            severity,
+            ..finding("docs/a.md", "facet.required.missing")
+        };
+        let mut ledger = Ledger::default();
+        assert_eq!(ledger.held_by_severity(), None);
+        ledger.pending = vec![at(Severity::Warn), at(Severity::Error)];
+        assert_eq!(
+            ledger.held_by_severity().as_deref(),
+            Some("2 held as debt: 1 error, 1 warning")
+        );
+        ledger.pending = vec![
+            at(Severity::Info),
+            at(Severity::Error),
+            at(Severity::Error),
+            at(Severity::Info),
+        ];
+        assert_eq!(
+            ledger.held_by_severity().as_deref(),
+            Some("4 held as debt: 2 errors, 0 warnings, 2 infos")
+        );
+        ledger.pending = vec![at(Severity::Info)];
+        let line = ledger.held_by_severity().expect("one info is held");
+        assert_eq!(line, "1 held as debt: 0 errors, 0 warnings, 1 info");
+        assert!(!line.ends_with("findings"));
     }
 
     fn payload(source: &str) -> Mapping {

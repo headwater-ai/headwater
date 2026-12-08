@@ -174,6 +174,134 @@ fn a_suppressed_finding_still_counts_its_pattern() {
     );
 }
 
+/// Two sentences on one source line, each of which writes the
+/// `change_narration` pattern `no longer`, with a directive written after the
+/// first. A block is a range of lines, so `scope=block` reaches both sentences,
+/// and `scope=sentence` reaches the one before the comment alone (#2107).
+fn no_longer(scope: &str) -> String {
+    format!(
+        "An item that no longer holds must be withdrawn. <!-- headwater allow=voice.forbidden_construction scope={scope} until=2099-12-31 reason=false_positive note=states a rule, narrates nothing --> The record no longer names its reader."
+    )
+}
+
+/// Append `paragraph` to the decision and return the line it sits on and the
+/// column its comment opens at.
+fn write_paragraph(root: &Root, paragraph: &str) -> (usize, usize) {
+    let decision = root.at.join(DECISION);
+    let mut text = std::fs::read_to_string(&decision).expect("the decision reads");
+    text.push('\n');
+    text.push_str(paragraph);
+    text.push('\n');
+    std::fs::write(&decision, &text).expect("the decision writes");
+    let line = text
+        .lines()
+        .position(|line| line == paragraph)
+        .expect("the paragraph is one line")
+        + 1;
+    let column = paragraph.find("<!--").expect("a comment") + 1;
+    (line, column)
+}
+
+fn member(value: &headwater_yaml::Value, key: &str) -> Option<headwater_yaml::Value> {
+    value
+        .as_map()
+        .and_then(|map| map.get(key))
+        .map(|spanned| spanned.value.clone())
+}
+
+fn scalar(value: Option<headwater_yaml::Value>) -> String {
+    value
+        .as_ref()
+        .and_then(headwater_yaml::Value::as_scalar)
+        .map(headwater_yaml::core_schema::as_str)
+        .expect("a scalar")
+        .to_string()
+}
+
+/// The line and the column of every `voice.forbidden_construction` finding
+/// that the JSON report places on the decision and that no escape removed.
+fn voice_on_decision(root: &Root) -> Vec<(usize, usize)> {
+    let ran = root.run(&["check", "--format", "json"]);
+    let report = headwater_yaml::load(&ran.out).expect("the report parses");
+    member(&report.value, "findings")
+        .expect("a findings member")
+        .as_seq()
+        .expect("findings is a list")
+        .iter()
+        .map(|finding| &finding.value)
+        .filter(|finding| {
+            scalar(member(finding, "rule")) == "voice.forbidden_construction"
+                && scalar(member(finding, "path")) == DECISION
+                && scalar(member(finding, "escape")) == "none"
+        })
+        .map(|finding| {
+            (
+                scalar(member(finding, "line")).parse().expect("a line"),
+                scalar(member(finding, "column")).parse().expect("a column"),
+            )
+        })
+        .collect()
+}
+
+/// `scope=sentence` hides the sentence before its comment and leaves the
+/// sentence after it reported, where `scope=block` on the same line hides
+/// both. `docs/interfaces/headwater-check.md` states the reach, and HW-DR-0143
+/// records why the comment's place picks the sentence.
+#[test]
+fn a_sentence_scoped_directive_hides_its_sentence_and_not_the_next() {
+    let root = Root::new("saturation-sentence-scope");
+    let before = voice_on_decision(&root);
+
+    let (line, column) = write_paragraph(&root, &no_longer("sentence"));
+    let after = voice_on_decision(&root);
+    let added: Vec<_> = after.iter().filter(|at| !before.contains(at)).collect();
+    assert_eq!(
+        added,
+        vec![&(line, column)],
+        "the second sentence alone is reported, at the column where it starts, which is the comment's"
+    );
+    let report = root.run(&["check"]);
+    let flat = flat(&report.out);
+    assert!(
+        flat.contains("0 migration-pending, 1 suppressed"),
+        "the directive hides one finding:\n{}",
+        report.out
+    );
+    assert!(
+        flat.contains("1 findings hidden by 1 directives"),
+        "the suppressions block counts the sentence directive with the others:\n{}",
+        report.out
+    );
+}
+
+/// The discriminating half of the case above: the same paragraph with
+/// `scope=block` hides both sentences, because both sit on the one line.
+#[test]
+fn a_block_scoped_directive_on_the_same_line_hides_both_sentences() {
+    let root = Root::new("saturation-block-scope");
+    let before = voice_on_decision(&root);
+
+    write_paragraph(&root, &no_longer("block"));
+    let report = root.run(&["check"]);
+    let flat = flat(&report.out);
+    assert_eq!(
+        voice_on_decision(&root),
+        before,
+        "no finding is added:\n{}",
+        report.out
+    );
+    assert!(
+        flat.contains("0 migration-pending, 2 suppressed"),
+        "the directive hides both findings:\n{}",
+        report.out
+    );
+    assert!(
+        flat.contains("2 findings hidden by 1 directives"),
+        "{}",
+        report.out
+    );
+}
+
 /// A set is a set that a binding reads: a category no bound regime forbids
 /// gets no line, and a regime that only paths outside the corpus root bind
 /// gets one.

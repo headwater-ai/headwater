@@ -5909,7 +5909,7 @@ fn fix_over(root: &Path, ctx: &Context, format: Format) -> Result<Written, Strin
     // The same audit the verb fails a run on. A caller here holds one artifact
     // rather than a terminal, so a finding that reached no output is invisible
     // to it.
-    let audited = headwater_adapter::census(&run, format, &artifact);
+    let audited = headwater_adapter::census_at(&run, format, &artifact, false);
     if audited.is_defective() {
         return Err(audited.complaint(format));
     }
@@ -6141,7 +6141,7 @@ fn checked(root: &Path, asked: Asked) -> Result<ExitCode, ExitCode> {
     // graph emitters. A finding that reached no output and that no loss
     // reason covers is a defect in the adapter, and it fails the run the
     // way a defective projection census does.
-    let audited = headwater_adapter::census(&run, format, &artifact);
+    let audited = headwater_adapter::census_at(&run, format, &artifact, verbose);
     if audited.is_defective() {
         say(&format!("headwater: {}", err(&audited.complaint(format))))?;
         return Ok(ExitCode::FAILURE);
@@ -6328,22 +6328,9 @@ fn infer(
 
     let run = loaded.check(root, &loaded.declared(), &ctx, &mut Cache::disabled());
 
-    // One task per rule. A rule is the unit an adopter works down, because the
-    // fix for every pair under it is the same fix, and it is the unit the
-    // coverage report already counts by.
-    //
-    // `run.findings` is what a reader of the report sees, so a finding an
-    // author already suppressed does not enter the payload. The precedence
-    // the assurance model (docs/spec/assurance-model.md) fixes runs in one direction only when it is applied once, and a pair in
-    // both inventories would be the double count that precedence exists to
-    // prevent.
-    let mut tasks: Vec<(&'static str, Vec<&headwater_check::Finding>)> = Vec::new();
-    for finding in &run.findings {
-        match tasks.iter_mut().find(|(rule, _)| *rule == finding.rule) {
-            Some((_, held)) => held.push(finding),
-            None => tasks.push((finding.rule, vec![finding])),
-        }
-    }
+    // One task per rule, of the findings that fail a strict run, and the count
+    // of the advisory findings left live. `adoption::proposal` says why (#1989).
+    let (tasks, advisory) = headwater_check::adoption::proposal(&run);
 
     let owner =
         match (&owner, write) {
@@ -6377,15 +6364,12 @@ fn infer(
     payload.push_str("tasks:\n");
     for (rule, held) in &tasks {
         payload.push_str(&format!("  - id: {}\n", mint(&mut taken)));
+        // No count: authored text that nothing rewrites stayed put while the
+        // ledger's live `holding N` moved (#1989).
         payload.push_str(&format!(
             "    statement: {}\n",
             quoted(&format!(
-                "{} {} of {rule}, {}",
-                held.len(),
-                match held.len() {
-                    1 => "finding",
-                    _ => "findings",
-                },
+                "findings of {rule}, {}",
                 match standing {
                     // The wording of first contact, which is what Q12 makes
                     // this verb about.
@@ -6452,7 +6436,10 @@ fn infer(
     }
     match tasks.is_empty() {
         true => match standing {
-            0 => println!("no finding, so no debt to declare"),
+            0 => match advisory {
+                0 => println!("no finding, so no debt to declare"),
+                _ => println!("no finding fails a strict run, so no debt to declare"),
+            },
             _ => println!(
                 "no finding this run raised is outside those tasks, so there is no new debt to \
                  declare"
@@ -6466,6 +6453,11 @@ fn infer(
                 _ => "tasks",
             }
         ),
+    }
+    // Beside the count of debt, so a reader knows the advisory findings were
+    // seen and left live rather than dropped (#1989).
+    if let Some(line) = headwater_check::adoption::left_live(advisory) {
+        println!("{line}");
     }
 
     // What the tree holds that the taxonomy does not explain, and the overlay
