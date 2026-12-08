@@ -20,24 +20,29 @@
 //!
 //! # Live cases and waiting cases
 //!
-//! The four `L` cases pass on the engine as it is. The `I` cases and `D` are
-//! written in full against the contract their workstream states, and each is
-//! `#[ignore]`d with the workstream it waits on:
+//! The `L` cases passed before any workstream of the epic landed. The `I`
+//! cases and `D` hold what each workstream added:
 //!
 //! - WS1, the hub layer: an assembly overlay that may add, override and remove
-//!   (it amends HW-DR-0053). Until it lands, `validate_glue` refuses every
-//!   operation but a relation between two selected bundles.
+//!   (HW-DR-0145, which amends HW-DR-0053).
 //! - WS2, `{namespace}` and `{namespace_lower}` in a shelf path and a layout.
-//! - WS3, shelf paths read from the corpus root rather than the repository root.
+//! - WS3, a shelf path that opens with `{root}` is read from the corpus root
+//!   (HW-DR-0146).
 //!
-//! When a workstream merges, its cases are un-ignored. A case that still fails
-//! then is a defect in that workstream, and the assertion is not loosened.
+//! One case still waits: I2 runs `headwater new` into a shelf whose `{domain}`
+//! folder is not the last segment, which #2358 (WS2b) builds. It is
+//! `#[ignore]`d with that reason. A case that fails once its workstream has
+//! merged is a defect in that workstream, and the assertion is not loosened.
+//!
+//! `D` also runs the blocks of the how-to
+//! `docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md`
+//! as they are written, so that the guide and this target cannot drift apart.
 //!
 //! # Where the hub's recipe lives
 //!
 //! Today `assembly::read` refuses a recipe outside the package that carries it,
 //! so the hub copies upstream's vendored artifact and adds its recipe to the
-//! copy. WS1 may move the recipe into the hub's own directory. All of that
+//! copy. #2355 (WS1b) lets the recipe live in the hub's own directory. All of that
 //! knowledge is in one function, [`Hub::recipe`], so that move changes one
 //! function here.
 
@@ -364,20 +369,63 @@ enum Decisions {
     Namespaced,
 }
 
+/// Where an overlay is written and where its shelves are read from.
+///
+/// The hub layer of a recipe applies over the source package, where
+/// `facets.status.values` is still the reference
+/// `$vocabularies.lifecycle_state`. So a new state goes into the vocabulary
+/// alone, and the reference carries it into the facet: an `add_to` on the facet
+/// is refused there, because it is not a list yet. An adopter overlay applies
+/// over a flattened release, where the reference is already a list, so a new
+/// state goes into the facet as well.
+#[derive(Clone, Copy)]
+enum Layer {
+    /// The hub layer, with every shelf the hub declares or moves opening with
+    /// `{root}` (WS3, HW-DR-0146), so that each consumer reads it from its own
+    /// corpus root. The monorepo cases and D use it.
+    Hub,
+    /// The hub layer, with its shelves written from the repository root under
+    /// `docs/`. The cases whose consumer's root is `docs` use it, so that each
+    /// holds its own workstream and not WS3 as well.
+    HubFromTheRepositoryRoot,
+    /// An adopter overlay, with its shelves written from the repository root.
+    /// L5 uses it, so that L5 holds the overlay's content and needs no
+    /// workstream of the epic.
+    Adopter,
+}
+
 /// The hub overlay in the adopter's shape: two kinds of its own with their
 /// shelves and identifier schemes, the facet `domain`, two lifecycle states and
 /// their transitions, one overridden lifecycle state, the sections of one base
 /// kind overridden, one `remove` and one `remove_from`. It declares no
 /// `namespace`, because a published source declares none (HW-DR-0025).
 ///
-/// The shelf paths are written from the repository root until WS3 lands. Then
-/// this one function moves to WS3's corpus-relative form, and the cases that do
-/// not wait on WS3 must stay green across the move.
-fn hub_overlay(decisions: Decisions) -> String {
+/// Under [`Layer::Hub`] the hub moves `headwater/standard`'s decision shelf to
+/// `{root}` as well, because the standard writes it from the repository root
+/// (`docs/decisions/**`).
+fn hub_overlay(decisions: Decisions, layer: Layer) -> String {
+    let status_values = match layer {
+        Layer::Hub | Layer::HubFromTheRepositoryRoot => "",
+        Layer::Adopter => "  facets.status.values:\n    - {value: proposed}\n    - {value: accepted, role: live}\n",
+    };
+    let rooted = matches!(layer, Layer::Hub);
+    let shelf = |name: &str| {
+        if rooted {
+            format!("\"{{root}}/{name}/**\"")
+        } else {
+            format!("docs/{name}/**")
+        }
+    };
+    let (proposals, runbooks) = (shelf("proposals"), shelf("runbooks"));
+    let base = if rooted { "{root}" } else { "docs" };
     let (decision_override, decision_add_to) = match decisions {
-        Decisions::Upstream => ("", ""),
+        Decisions::Upstream if rooted => (
+            "  shelves.decisions.path: \"{root}/decisions/**\"\n".to_owned(),
+            "",
+        ),
+        Decisions::Upstream => (String::new(), ""),
         Decisions::Namespaced => (
-            "  shelves.decisions.path: \"docs/design/{domain}/{namespace_lower}-*.md\"\n  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\n",
+            format!("  shelves.decisions.path: \"{base}/design/{{domain}}/{{namespace_lower}}-*.md\"\n  shelves.decisions.layout: \"{{namespace_lower}}-{{seq:04d}}-{{slug}}.md\"\n"),
             "  kinds.decision.facets.require: [domain]\n",
         ),
     };
@@ -412,13 +460,13 @@ fn hub_overlay(decisions: Decisions) -> String {
     sections: {{require: [Steps]}}
   shelves.proposals:
     title: Proposals
-    path: docs/proposals/**
+    path: {proposals}
     homogeneous: true
     kind: proposal
     layout: \"{{slug}}.md\"
   shelves.runbooks:
     title: Runbooks
-    path: docs/runbooks/**
+    path: {runbooks}
     homogeneous: true
     kind: runbook
     layout: \"{{slug}}.md\"
@@ -430,10 +478,7 @@ add_to:
 {decision_add_to}  vocabularies.lifecycle_state:
     - {{value: proposed}}
     - {{value: accepted, role: live}}
-  facets.status.values:
-    - {{value: proposed}}
-    - {{value: accepted, role: live}}
-override:
+{status_values}override:
 {decision_override}  regimes.lifecycle.standard.transitions.draft: [proposed, current, deprecated]
   kinds.decision.sections.require: [Context, Options, Decision, Consequences]
 remove:
@@ -1109,7 +1154,10 @@ fn the_hub_ships_no_bundle_and_no_consumer_writes_a_wildcard_folder() {
 fn the_hub_overlay_resolves_and_passes_strict_as_an_adopter_overlay_today() {
     let hub = Hub::new("l5");
     let release = hub.release("1.0.0");
-    let overlay = format!("namespace: ACME\n{}", hub_overlay(Decisions::Upstream));
+    let overlay = format!(
+        "namespace: ACME\n{}",
+        hub_overlay(Decisions::Upstream, Layer::Adopter)
+    );
     let consumer = Consumer::small("l5", &release, &overlay);
     consumer.install(&release);
     let planted = consumer.plant(Decisions::Upstream);
@@ -1117,8 +1165,8 @@ fn the_hub_overlay_resolves_and_passes_strict_as_an_adopter_overlay_today() {
 }
 
 // ---------------------------------------------------------------------------
-// Waiting cases: each is written against its workstream's contract and fails
-// until that workstream merges.
+// Workstream cases: each holds what its workstream of the epic added. I2 still
+// waits on #2358.
 // ---------------------------------------------------------------------------
 
 /// I1. The hub layer. The hub overlay adds, overrides and removes, the publish
@@ -1127,10 +1175,9 @@ fn the_hub_overlay_resolves_and_passes_strict_as_an_adopter_overlay_today() {
 /// recipe. A small consumer adds a `domain` value and one kind of its own,
 /// resolves, and passes the gate with one document of each hub kind.
 #[test]
-#[ignore = "waits on WS1: an assembly overlay that adds, overrides and removes (amends HW-DR-0053)"]
 fn a_hub_overlay_that_adds_overrides_and_removes_publishes_and_reaches_the_consumer() {
     let mut hub = Hub::new("i1");
-    let overlay = hub_overlay(Decisions::Upstream);
+    let overlay = hub_overlay(Decisions::Upstream, Layer::HubFromTheRepositoryRoot);
     assert!(
         !overlay.lines().any(|line| line.starts_with("namespace:")),
         "a published source declares no namespace (HW-DR-0025)"
@@ -1216,10 +1263,13 @@ fn a_hub_overlay_that_adds_overrides_and_removes_publishes_and_reaches_the_consu
 /// under `namespace: BETA` it writes `beta-0001-<slug>.md`. Neither consumer
 /// overrides the shelf.
 #[test]
-#[ignore = "waits on WS1 and WS2: `{namespace_lower}` in a shelf path and a layout, in a hub overlay"]
+#[ignore = "waits on #2358 (WS2b): `headwater new` writes into a shelf whose `{domain}` folder is not the last segment"]
 fn the_hub_decision_shelf_reads_the_namespace_of_each_consumer() {
     let mut hub = Hub::new("i2");
-    hub.overlay(&hub_overlay(Decisions::Namespaced));
+    hub.overlay(&hub_overlay(
+        Decisions::Namespaced,
+        Layer::HubFromTheRepositoryRoot,
+    ));
     let release = hub.release("1.0.0");
 
     for (label, namespace) in [("i2-acme", "ACME"), ("i2-beta", "BETA")] {
@@ -1272,10 +1322,9 @@ fn the_hub_decision_shelf_reads_the_namespace_of_each_consumer() {
 /// pages beside it are outside the count, and a decision under the root governs
 /// code under `servers/`, which `explain` names.
 #[test]
-#[ignore = "waits on WS1 and WS3: shelf paths read from the corpus root, in a hub overlay"]
 fn the_planner_monorepo_types_every_document_under_its_root_and_binds_code_outside_it() {
     let mut hub = Hub::new("i3");
-    hub.overlay(&hub_overlay(Decisions::Upstream));
+    hub.overlay(&hub_overlay(Decisions::Upstream, Layer::Hub));
     let release = hub.release("1.0.0");
     let planner = Consumer::planner("i3", &release, PLANNER_OVERLAY);
     planner.install(&release);
@@ -1294,10 +1343,9 @@ fn the_planner_monorepo_types_every_document_under_its_root_and_binds_code_outsi
 /// `docs/*/...` wildcard cannot reach it, so only shelf paths read from the
 /// corpus root type it.
 #[test]
-#[ignore = "waits on WS1 and WS3: shelf paths read from the corpus root, in a hub overlay"]
 fn the_engineering_monorepo_types_every_document_under_doc_engineering() {
     let mut hub = Hub::new("i4");
-    hub.overlay(&hub_overlay(Decisions::Upstream));
+    hub.overlay(&hub_overlay(Decisions::Upstream, Layer::Hub));
     let release = hub.release("1.0.0");
     let engineering = Consumer::engineering("i4", &release, ENGINEERING_OVERLAY);
     engineering.install(&release);
@@ -1311,10 +1359,9 @@ fn the_engineering_monorepo_types_every_document_under_doc_engineering() {
 /// consumer, its `version:` and `digest:` lines, and nothing else, and each
 /// still passes. L4's bans hold over all of it.
 #[test]
-#[ignore = "waits on WS1, WS2 and WS3: the hub layer, the namespace in a shelf path, and shelf paths from the corpus root"]
 fn a_hub_and_three_consumers_pass_strict_with_no_composer_and_a_release_moves_only_the_pin() {
     let mut hub = Hub::new("d");
-    hub.overlay(&hub_overlay(Decisions::Namespaced));
+    hub.overlay(&hub_overlay(Decisions::Namespaced, Layer::Hub));
     let first = hub.release("1.0.0");
 
     let consumers = [
@@ -1361,4 +1408,230 @@ fn a_hub_and_three_consumers_pass_strict_with_no_composer_and_a_release_moves_on
     );
     let refs: Vec<&Consumer> = consumers.iter().map(|(_, consumer, _)| consumer).collect();
     assert_no_wildcard_folder(&second, &refs);
+
+    the_guide_runs_as_written();
+}
+
+// ---------------------------------------------------------------------------
+// The guide. The decisive case runs the blocks of the how-to as they are
+// written, so that the guide and this target cannot drift apart.
+// ---------------------------------------------------------------------------
+
+/// The how-to an adopter follows to share one taxonomy with no composer.
+const GUIDE: &str =
+    "docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md";
+
+/// The placeholder the guide writes where a consumer's digest goes.
+const GUIDE_DIGEST: &str = "sha256:<the digest from release.yml>";
+
+/// The text of the guide.
+fn guide() -> String {
+    read(&repository().join(GUIDE))
+}
+
+/// The bodies of the guide's fenced blocks that open with `fence`.
+fn guide_fenced(fence: &str) -> Vec<String> {
+    let guide = guide();
+    let opening = format!("```{fence}\n");
+    let mut found = Vec::new();
+    let mut rest = guide.as_str();
+    while let Some(open) = rest.find(&opening) {
+        let body = &rest[open + opening.len()..];
+        let close = body.find("```").expect("a fenced block closes");
+        found.push(body[..close].to_owned());
+        rest = &body[close + 3..];
+    }
+    found
+}
+
+/// The one fenced YAML block of the guide whose first line is `# <file>`,
+/// without that line.
+fn guide_block(file: &str) -> String {
+    let marker = format!("# {file}\n");
+    let found: Vec<String> = guide_fenced("yaml")
+        .iter()
+        .filter_map(|body| body.strip_prefix(&marker).map(str::to_owned))
+        .collect();
+    assert_eq!(
+        found.len(),
+        1,
+        "the guide holds {} blocks for {file}",
+        found.len()
+    );
+    found.into_iter().next().expect("one block")
+}
+
+/// The one `headwater` command of the guide's shell blocks that opens with
+/// `prefix`, split into its arguments after the program name. The guide quotes
+/// no argument, so a split on white space is the command as a shell reads it.
+fn guide_command(prefix: &[&str]) -> Vec<String> {
+    let found: Vec<Vec<String>> = guide_fenced("sh")
+        .iter()
+        .flat_map(|body| {
+            body.lines()
+                .filter_map(|line| line.strip_prefix("headwater "))
+                .map(|arguments| arguments.split_whitespace().map(str::to_owned).collect())
+                .collect::<Vec<Vec<String>>>()
+        })
+        .filter(|command: &Vec<String>| {
+            command.len() >= prefix.len()
+                && command.iter().zip(prefix).all(|(have, want)| have == want)
+        })
+        .collect();
+    assert_eq!(
+        found.len(),
+        1,
+        "the guide runs `headwater {}` {} times",
+        prefix.join(" "),
+        found.len()
+    );
+    found.into_iter().next().expect("one command")
+}
+
+/// Run `arguments` with `directory` as the working directory and no `--root`,
+/// as a person runs a command of the guide.
+fn run_in(directory: &Path, arguments: &[String]) -> Ran {
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(arguments)
+        .current_dir(directory)
+        .output()
+        .expect("the binary runs");
+    Ran {
+        code: output.status.code(),
+        out: String::from_utf8_lossy(&output.stdout).into_owned(),
+        err: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
+}
+
+/// Follow the guide from the hub's publish to a consumer's second release: its
+/// recipe, its hub layer, its publish command, its consumer declaration and
+/// overlay, its consumer commands and its `new` example, each as written.
+fn the_guide_runs_as_written() {
+    let mut hub = Hub::new("guide");
+    let layer = guide_block("upstream/headwater-standard/assemblies/acme/overlay.yml");
+    assert!(
+        !layer.lines().any(|line| line.starts_with("namespace:")),
+        "the guide's hub layer declares a namespace (HW-DR-0025)"
+    );
+    hub.overlay(&layer);
+
+    // The recipe: the guide's block is the recipe `Hub::recipe` writes, but for
+    // the upstream version, which the guide tells the reader to fill in.
+    let from = hub.recipe("1.0.0");
+    let written = read(&from.join("assemblies/acme/assembly.yml"));
+    let recipe: String = guide_block("upstream/headwater-standard/assemblies/acme/assembly.yml")
+        .lines()
+        .map(|line| {
+            if line.starts_with("  package: headwater/standard@") {
+                format!("  package: {}\n", hub.upstream_pin())
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    assert_eq!(
+        recipe, written,
+        "the guide's recipe is not the recipe the hub writes"
+    );
+
+    // The publish, run in the hub as the guide writes it.
+    let publish = guide_command(&["taxonomy", "publish"]);
+    run_in(hub.at(), &publish).ok("the guide's publish");
+    let folder = publish
+        .iter()
+        .skip_while(|argument| *argument != "--out")
+        .nth(1)
+        .expect("the guide's publish names --out");
+    assert!(
+        guide().contains(&format!("`{folder}/release.yml`")),
+        "the guide reads the digest from another folder than its publish writes, `{folder}`"
+    );
+    let out = hub.at().join(folder);
+    assert!(
+        !out.join("bundles").exists(),
+        "the guide's release carries bundles"
+    );
+    let record = release::read(&read(&out.join("release.yml"))).expect("the release record reads");
+    let first = Release {
+        out,
+        version: record.version,
+        digest: record.digest,
+    };
+
+    // The consumer: the guide's declaration, with the pin filled in, is the
+    // declaration of the planner monorepo, and the guide's overlay is its
+    // overlay.
+    let overlay = guide_block(".headwater/overlay.yml");
+    assert_consumer_overlay("the guide's consumer overlay", &overlay);
+    let planner = Consumer::planner("guide", &first, &overlay);
+    let declaration = guide_block(".headwater/taxonomy.yml")
+        .replace(
+            "  version: 1.0.0\n",
+            &format!("  version: {}\n", first.version),
+        )
+        .replace(GUIDE_DIGEST, &first.digest);
+    assert_eq!(
+        declaration,
+        read(&planner.declaration()),
+        "the guide's consumer declaration is not the planner's"
+    );
+
+    // The consumer's commands, in the guide's order, with the release folder
+    // the guide tells the reader to write in place of its example path.
+    for prefix in [
+        &["taxonomy", "vendor"][..],
+        &["taxonomy", "resolve"],
+        &["check", "--strict"],
+    ] {
+        let mut command = guide_command(prefix);
+        if prefix[1] == "vendor" {
+            *command.last_mut().expect("vendor names a folder") = first
+                .out
+                .to_str()
+                .expect("the release path is UTF-8")
+                .to_owned();
+        }
+        run_in(planner.at(), &command).ok(&format!("the guide's `headwater {}`", prefix.join(" ")));
+    }
+    assert_eq!(
+        text(at(
+            &planner.lock(),
+            &["resolved", "shelves", "runbooks", "path"]
+        )),
+        Some("docs/planner/runbooks/**".to_owned()),
+        "the guide's runbook shelf is not under the planner's root"
+    );
+
+    // The guide's `new` example writes where the guide says.
+    let new = planner.run(&[
+        "new",
+        "decision",
+        "--title",
+        "Pick a queue",
+        "--facet",
+        "domain=planner",
+    ]);
+    assert_eq!(
+        new.code,
+        Some(0),
+        "the guide's `new decision` refused: {new:#?}"
+    );
+    assert!(
+        planner
+            .at()
+            .join("docs/planner/decisions/plan-0001-pick-a-queue.md")
+            .is_file(),
+        "the guide's `new decision` wrote elsewhere: {new:#?}"
+    );
+
+    // A second hub release moves the pin and nothing else.
+    let before = planner.hand_edited();
+    let second = hub.release("1.1.0");
+    planner.upgrade(&second);
+    assert_only_the_pin_moved(
+        "the guide's consumer",
+        &before,
+        &planner.hand_edited(),
+        &second,
+    );
 }

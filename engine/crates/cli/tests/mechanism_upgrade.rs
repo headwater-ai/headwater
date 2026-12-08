@@ -151,7 +151,7 @@ fn a_package_control_names_the_engine_and_the_range_and_an_overlay_control_keeps
         "the finding names this engine's version {engine}: {package:#?}"
     );
     assert!(
-        package.message.contains(">=0.8.7 <2"),
+        package.message.contains(">=0.9.0 <2"),
         "the message names the package's requires_engine: {package:#?}"
     );
     let later = package
@@ -201,7 +201,7 @@ fn an_overlay_override_of_a_package_control_mechanism_takes_the_overlay_text() {
 fn a_package_with_no_requires_engine_says_it_states_none() {
     let root = Root::new("mechanism-upgrade-no-range");
     append(&root.at, PACKAGE, PACKAGE_CONTROL);
-    replace(&root.at, MANIFEST, "requires_engine: \">=0.8.7 <2\"\n", "");
+    replace(&root.at, MANIFEST, "requires_engine: \">=0.9.0 <2\"\n", "");
     resolve(&root);
     let found = findings(&root);
     let control = on(&found, "CT-UP-1");

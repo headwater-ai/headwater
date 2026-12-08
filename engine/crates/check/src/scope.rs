@@ -917,6 +917,17 @@ pub trait CorpusCheck {
     /// See [`crate::discriminator`].
     const NEEDS_UNRESOLVED: bool = false;
 
+    /// Whether the view carries every path under the corpus root that no
+    /// shelf claims, with or without front matter, in census order.
+    ///
+    /// It joins the cache key on [`CorpusCheck::NEEDS_UNCLAIMED`]'s terms, as
+    /// a `resolution` line over the sorted paths. A file with no front matter
+    /// carries no document, so its row is in no read set, and a warm run
+    /// would serve the verdict from before the file arrived. This is the one
+    /// difference from [`CorpusCheck::NEEDS_UNRESOLVED`], which keeps only
+    /// the rows that carry a document. See [`crate::document_untyped`].
+    const NEEDS_UNSHELVED: bool = false;
+
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome;
 }
 
@@ -1696,7 +1707,27 @@ pub struct CorpusView<'a> {
     orphaned: Option<&'a std::collections::BTreeSet<String>>,
     unclaimed: Option<&'a std::collections::BTreeMap<String, Option<String>>>,
     unresolved: Option<Vec<Unresolved<'a>>>,
+    unshelved: Option<Vec<&'a str>>,
     reads: Vec<Input>,
+}
+
+/// Every census row whose resolution stopped because no shelf claims its
+/// path, whether or not the file carries front matter, in census order.
+fn unshelved(census: &Census) -> Vec<&str> {
+    census
+        .rows
+        .iter()
+        .filter(|row| {
+            matches!(
+                &row.outcome,
+                Classification::Untyped(headwater_census::census::Untyped::Unresolved {
+                    reason: headwater_census::resolve::Untyped::NoShelf,
+                    ..
+                })
+            )
+        })
+        .map(|row| row.path.as_str())
+        .collect()
 }
 
 /// One document that carries front matter and whose kind resolution stopped,
@@ -1774,6 +1805,7 @@ impl<'a> CorpusView<'a> {
             orphaned: None,
             unclaimed,
             unresolved: None,
+            unshelved: None,
             reads: Vec::new(),
         }
     }
@@ -1782,6 +1814,24 @@ impl<'a> CorpusView<'a> {
     /// for a check that declared `NEEDS_UNRESOLVED`.
     pub fn unresolved(&self) -> Option<&[Unresolved<'a>]> {
         self.unresolved.as_deref()
+    }
+
+    /// Every path under the corpus root that no shelf claims, with or
+    /// without front matter, in census order, and only for a check that
+    /// declared `NEEDS_UNSHELVED`.
+    pub fn unshelved(&self) -> Option<&[&'a str]> {
+        self.unshelved.as_deref()
+    }
+
+    /// A view carrying nothing but the paths no shelf claims, for the tests
+    /// of the rule that reads them. `cfg(test)` on
+    /// [`CorpusView::only_links`]'s terms.
+    #[cfg(test)]
+    pub(crate) fn only_unshelved(unshelved: Option<Vec<&'a str>>) -> Self {
+        CorpusView {
+            unshelved,
+            ..CorpusView::only_unresolved(None)
+        }
     }
 
     /// What the identifier index could not make of any document, and only for
@@ -1925,6 +1975,7 @@ impl<'a> CorpusView<'a> {
             orphaned: None,
             unclaimed: None,
             unresolved: None,
+            unshelved: None,
             reads: Vec::new(),
         }
     }
@@ -1949,6 +2000,7 @@ impl<'a> CorpusView<'a> {
             orphaned: None,
             unclaimed: None,
             unresolved: None,
+            unshelved: None,
             reads: Vec::new(),
         }
     }
@@ -1974,6 +2026,7 @@ impl<'a> CorpusView<'a> {
             orphaned: None,
             unclaimed: None,
             unresolved,
+            unshelved: None,
             reads: Vec::new(),
         }
     }
@@ -2001,6 +2054,7 @@ impl<'a> CorpusView<'a> {
             orphaned: None,
             unclaimed: None,
             unresolved: None,
+            unshelved: None,
             reads: Vec::new(),
         }
     }
@@ -2825,6 +2879,10 @@ pub fn over_corpus<C: CorpusCheck>(
             ),
             false => None,
         },
+        // Every row that no shelf claims, with a document or without one. A
+        // row with no front matter is in no read set, so the set joins the
+        // key below. See `NEEDS_UNSHELVED`.
+        unshelved: C::NEEDS_UNSHELVED.then(|| unshelved(census)),
         reads: reads.clone(),
     };
     // The orphan set, in the key and not in the read set. See
@@ -2879,7 +2937,15 @@ pub fn over_corpus<C: CorpusCheck>(
         }
         _ => None,
     };
-    let lines: Vec<String> = [orphaned, unclaimed, committed_key]
+    // The paths no shelf claims, in the key on the orphan set's terms. See
+    // `NEEDS_UNSHELVED`.
+    let unshelved = C::NEEDS_UNSHELVED.then(|| {
+        let mut paths = unshelved(census);
+        paths.sort_unstable();
+        let listing: String = paths.iter().map(|path| format!("{path}\n")).collect();
+        format!("unshelved {}", headwater_hash::digest(listing.as_bytes()))
+    });
+    let lines: Vec<String> = [orphaned, unclaimed, unshelved, committed_key]
         .into_iter()
         .flatten()
         .collect();
