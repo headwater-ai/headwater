@@ -28,11 +28,11 @@
 //! - WS2, `{namespace}` and `{namespace_lower}` in a shelf path and a layout.
 //! - WS3, a shelf path that opens with `{root}` is read from the corpus root
 //!   (HW-DR-0146).
+//! - WS2b, `headwater new` into a shelf whose `{domain}` folder is not the
+//!   last segment (#2358), which I2 runs.
 //!
-//! One case still waits: I2 runs `headwater new` into a shelf whose `{domain}`
-//! folder is not the last segment, which #2358 (WS2b) builds. It is
-//! `#[ignore]`d with that reason. A case that fails once its workstream has
-//! merged is a defect in that workstream, and the assertion is not loosened.
+//! No case waits now. A case that fails once its workstream has merged is a
+//! defect in that workstream, and the assertion is not loosened.
 //!
 //! `D` also runs the blocks of the how-to
 //! `docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md`
@@ -1165,8 +1165,7 @@ fn the_hub_overlay_resolves_and_passes_strict_as_an_adopter_overlay_today() {
 }
 
 // ---------------------------------------------------------------------------
-// Workstream cases: each holds what its workstream of the epic added. I2 still
-// waits on #2358.
+// Workstream cases: each holds what its workstream of the epic added.
 // ---------------------------------------------------------------------------
 
 /// I1. The hub layer. The hub overlay adds, overrides and removes, the publish
@@ -1263,7 +1262,6 @@ fn a_hub_overlay_that_adds_overrides_and_removes_publishes_and_reaches_the_consu
 /// under `namespace: BETA` it writes `beta-0001-<slug>.md`. Neither consumer
 /// overrides the shelf.
 #[test]
-#[ignore = "waits on #2358 (WS2b): `headwater new` writes into a shelf whose `{domain}` folder is not the last segment"]
 fn the_hub_decision_shelf_reads_the_namespace_of_each_consumer() {
     let mut hub = Hub::new("i2");
     hub.overlay(&hub_overlay(
