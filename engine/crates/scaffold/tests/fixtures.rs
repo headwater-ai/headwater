@@ -797,6 +797,8 @@ branches![
     KindUnshelved,
     KindOnManyShelves,
     ShelfPathNotLiteral,
+    FolderFacetNeeded,
+    FolderValueNotASegment,
     DirectoryNeeded,
     DirectoryOffShelf,
     DirectoryNotAsked,

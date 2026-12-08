@@ -840,11 +840,12 @@ pub enum Verb {
             long,
             value_name = "facet=value",
             value_parser = a_pair,
-            help = "a value for a facet this kind requires, as `<facet>=<value>`. Repeatable. A \
-                    facet the kind does not require is refused, and so is a value outside a \
-                    closed set, with the set printed. A facet that a declaration decides is \
-                    refused too: an engine role decides its facet's value, and the kind decides \
-                    the discriminator of a heterogeneous shelf"
+            help = "a value for a facet this kind requires, or for a facet the shelf path binds \
+                    to a folder, as `<facet>=<value>`. Repeatable. A bound facet's value names \
+                    the folder and is not written into the document. Any other facet is refused, \
+                    and so is a value outside a closed set, with the set printed. A facet that a \
+                    declaration decides is refused too: an engine role decides its facet's \
+                    value, and the kind decides the discriminator of a heterogeneous shelf"
         )]
         facet: Vec<(String, String)>,
         #[arg(

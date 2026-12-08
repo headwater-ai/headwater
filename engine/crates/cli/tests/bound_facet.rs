@@ -1112,7 +1112,9 @@ fn writes_into_the_named_folder(root: &Root) {
     // The folder supplies the value (HW-DR-0139), so the document does not
     // restate it: neither the value nor a prompt for it.
     assert!(
-        !text.lines().any(|line| line.trim_start().starts_with("zone:")),
+        !text
+            .lines()
+            .any(|line| line.trim_start().starts_with("zone:")),
         "the document restates the bound facet:\n{text}"
     );
 
@@ -1149,6 +1151,24 @@ fn new_writes_a_required_bound_facet_into_its_folder_and_not_into_front_matter()
         &format!("{ZONED_DECISIONS}  kinds.decision.facets: {{require: [zone]}}\n"),
     );
     writes_into_the_named_folder(&root);
+}
+
+/// A layout that names the bound facet reads the folder value, because the
+/// front matter no longer carries the facet for it to read.
+#[test]
+fn a_layout_that_names_a_bound_facet_reads_the_folder_value() {
+    let root = Root::overriding(
+        "new-zoned-layout",
+        "  shelves.decisions.path: \"docs/design/{zone}/acme-*.md\"
+  shelves.decisions.layout: \"acme-{zone}-{seq:04d}-{slug}.md\"
+",
+    );
+    let ran = new_decision(&root, &["--facet", "zone=south"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert_eq!(
+        files_under(&root, "docs/design"),
+        vec!["docs/design/south/acme-south-0001-a-first-one.md".to_string()]
+    );
 }
 
 /// With no value for the bound facet, `new` writes nothing, claims no

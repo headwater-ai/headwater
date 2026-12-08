@@ -544,7 +544,7 @@ refused, KindOnManyShelves
 === new misplaced --title "A shelf that globs early"
 
 refused, ShelfPathNotLiteral
-  the shelf `misplacements` declares `corpus/*/misplaced/**`, and a glob before the last segment names no directory to write into
+  the shelf `misplacements` declares `corpus/*/misplaced/**`, and a glob or a bound facet before the last segment names no directory to write into
 
 === new contexted --title "A shelf that binds a folder"
 
@@ -921,6 +921,23 @@ refused, FacetIsDiscriminator
 === new contexted --title "A bound folder the caller names" --facet area=billing
 
 wrote corpus/contexts/billing/contracts/a-bound-folder-the-caller-names.md
+identifier SPEC-FIX-a-bound-folder-the-caller-names under `spec_id`, allocation minted-once, reconciled from nothing
+no claim
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+assisted 3 of 4 — fields 2/3, sections 0/0, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: SPEC-FIX-a-bound-folder-the-caller-names
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+provenance:
+  warrant: asserted
+---
+
+# A bound folder the caller names
 
 === new contexted --title "A bound folder that climbs" --facet area=..
 
