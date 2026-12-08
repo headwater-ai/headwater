@@ -280,6 +280,8 @@ docs/decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governe
   typed: decision
 docs/decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md
   typed: decision
+docs/decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md
+  typed: decision
 docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md
   typed: decision
 docs/decisions/README.md
