@@ -538,21 +538,31 @@ fn resolve_in(
         Some(value) => namespace::fill(merged, value),
         None => merged,
     };
-    // A shelf path that opens with `{root}` reads from the corpus root
-    // (HW-DR-0146). Like the namespace fill, it is no operation. A refusal
-    // names the source that wrote the path, because that is the line to edit.
-    let (merged, filled) =
-        shelf_path::fill(merged, &shelf_path::Placeholders { roots }).map_err(|mut errors| {
-            for error in &mut errors {
-                let path: Vec<String> = error.at.split('.').map(str::to_string).collect();
-                if let Some(name) =
-                    value_owner(&start, &operations, &path).and_then(|index| names.get(index))
-                {
-                    error.source = name.clone();
-                }
+    // Every `{namespace}` and `{namespace_lower}` a shelf `path` or `layout`
+    // writes takes the corpus namespace (#2339), and a shelf path that opens
+    // with `{root}` reads from the corpus root (HW-DR-0146), so the lock
+    // carries the literal path. With no corpus namespace that placeholder
+    // stays, and `Resolution::validate` refuses it with the one-line remedy.
+    // Like the namespace fill, it is no operation. A refusal names the source
+    // that wrote the path, because that is the line to edit.
+    let placeholders = shelf_path::Placeholders {
+        namespace: corpus_namespace
+            .as_ref()
+            .and_then(|value| value.value.as_scalar())
+            .map(|scalar| scalar.text.as_str()),
+        roots,
+    };
+    let (merged, filled) = shelf_path::fill(merged, &placeholders).map_err(|mut errors| {
+        for error in &mut errors {
+            let path: Vec<String> = error.at.split('.').map(str::to_string).collect();
+            if let Some(name) =
+                value_owner(&start, &operations, &path).and_then(|index| names.get(index))
+            {
+                error.source = name.clone();
             }
-            errors
-        })?;
+        }
+        errors
+    })?;
     let filled_roots = match roots {
         Some(roots) if filled.roots => roots.to_vec(),
         _ => Vec::new(),

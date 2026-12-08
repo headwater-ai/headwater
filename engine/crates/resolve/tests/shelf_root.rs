@@ -150,7 +150,10 @@ fn a_facet_named_root_is_refused_as_the_reserved_placeholder() {
     let facet = "  facets.root:\n    type: string\n    values: [shared]\n    required: false\n    volatility: stable\n    guidance:\n      shared: every team reads it\n";
     let resolution = resolve_corpus(&[base(), adopter(facet)], &roots(&["docs"]))
         .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
-    for refused in [resolution.validate(), rules::publishable(&resolution.taxonomy)] {
+    for refused in [
+        resolution.validate(),
+        rules::publishable(&resolution.taxonomy),
+    ] {
         assert!(
             refused.iter().any(|error| error.at == "facets.root"
                 && error.to_string().contains("reserved placeholder `{root}`")),
