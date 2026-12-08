@@ -8,6 +8,10 @@ an-add-that-founds-what-it-addresses: 1 operation makes what it addresses
 core-last-satisfier: refused, so nothing is made
 dependent-add-to: 0 operations make what they address
 dependent-add-to-without-requires: refused, so nothing is made
+hub-adds-over-a-bundle-leaf: refused, so nothing is made
+hub-declares-a-namespace: refused, so nothing is made
+hub-overrides-a-bundle: 0 operations make what they address
+hub-removes-a-base-declaration-and-adds-a-kind: 0 operations make what they address
 list-operations: 0 operations make what they address
 missing-dependency-add: refused, so nothing is made
 missing-dependency-add-to: refused, so nothing is made
@@ -18,5 +22,6 @@ remove-breaks-a-reference: refused, so nothing is made
 requires-cycle: refused, so nothing is made
 transitive-requires-grants-no-write: refused, so nothing is made
 two-adds-into-one-kind: 0 operations make what they address
+two-bundles-conflict-beside-a-hub: refused, so nothing is made
 two-bundles-conflict-beside-an-adopter: refused, so nothing is made
 worked-overlay: 0 operations make what they address

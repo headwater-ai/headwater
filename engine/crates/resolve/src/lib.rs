@@ -397,8 +397,8 @@ pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
 /// The first source is the taxonomy, and every source after it is an overlay,
 /// in the order the consumer selected them. The resolver applies them in that
 /// order with two changes: a bundle applies after every bundle it names in
-/// `requires`, and the adopter's overlay applies after every other overlay
-/// (#2022, [`order`]). The order is fixed so that one resolution produces
+/// `requires`, and the adopter's overlay or an assembly's hub layer applies
+/// after every other overlay (#2022, HW-DR-0145, [`order`]). The order is fixed so that one resolution produces
 /// one lock, and [`Resolution::sources`] records it. The confluence check is
 /// what makes the rest of the choice a formality rather than a decision.
 pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
@@ -574,6 +574,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         text: String::new(),
         selected_as: None,
         adopter: false,
+        hub: false,
     };
     let errors = after.validate(&schema);
     if !errors.is_empty() {

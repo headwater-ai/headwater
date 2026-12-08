@@ -100,6 +100,7 @@ fn sources(case: &Path) -> Vec<Source> {
         out.push(match selected_as(&shown) {
             Some(bundle) => source.selected_as(&bundle),
             None if shown == "overlay-adopter.yml" => source.adopter(),
+            None if shown == "overlay-hub.yml" => source.hub(),
             None => source,
         });
     }
@@ -110,7 +111,9 @@ fn sources(case: &Path) -> Vec<Source> {
 /// bundle `<name>`, the way a consumer's `bundles:` list would name it. An
 /// overlay with no number is not a bundle and its `requires` is not read.
 /// `overlay-adopter.yml` is the adopter's overlay of a consumer, which applies
-/// after every bundle (#2022).
+/// after every bundle (#2022). `overlay-hub.yml` is an assembly's hub layer,
+/// which takes the same order and not the adopter's permission to declare
+/// `namespace` (HW-DR-0145).
 fn selected_as(file: &str) -> Option<String> {
     let rest = file.strip_prefix("overlay-")?.strip_suffix(".yml")?;
     let (number, name) = rest.split_once('-')?;
