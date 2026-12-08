@@ -130,7 +130,7 @@ fn fill_shelf(shelf: &Entry, with: &Placeholders<'_>, errors: &mut Vec<ResolveEr
                 return member.clone();
             };
             let at = format!("shelves.{}.{}", shelf.key.value, member.key.value);
-            match fill_text(&scalar.text, &at, with) {
+            match fill_text(&scalar.text, with) {
                 Ok(Some(text)) => Entry {
                     key: member.key.clone(),
                     value: Spanned::new(
@@ -142,8 +142,8 @@ fn fill_shelf(shelf: &Entry, with: &Placeholders<'_>, errors: &mut Vec<ResolveEr
                     ),
                 },
                 Ok(None) => member.clone(),
-                Err(error) => {
-                    errors.push(error);
+                Err(message) => {
+                    errors.push(refusal(&at, message));
                     member.clone()
                 }
             }
@@ -156,12 +156,8 @@ fn fill_shelf(shelf: &Entry, with: &Placeholders<'_>, errors: &mut Vec<ResolveEr
 }
 
 /// `text` with its reserved placeholders filled, `None` where it writes none
-/// or their value is absent, or the refusal raised at `at`.
-fn fill_text(
-    text: &str,
-    at: &str,
-    with: &Placeholders<'_>,
-) -> Result<Option<String>, ResolveError> {
+/// or their value is absent, or the text of the refusal.
+fn fill_text(text: &str, with: &Placeholders<'_>) -> Result<Option<String>, String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     let mut wrote = false;
@@ -177,26 +173,20 @@ fn fill_text(
         out.push_str(&rest[..open]);
         if is_reserved(name) {
             if specifier.is_some() {
-                return Err(refusal(
-                    at,
-                    format!(
-                        "writes `{{{inside}}}` in `{text}`, and `{{{name}}}` takes no format \
-                         specifier: it writes the corpus namespace as text. Write `{{{name}}}`"
-                    ),
+                return Err(format!(
+                    "writes `{{{inside}}}` in `{text}`, and `{{{name}}}` takes no format \
+                     specifier: it writes the corpus namespace as text. Write `{{{name}}}`"
                 ));
             }
             let Some(namespace) = with.namespace else {
                 return Ok(None);
             };
             if !fits_a_segment(namespace) {
-                return Err(refusal(
-                    at,
-                    format!(
-                        "writes `{{{name}}}` in `{text}`, and the corpus namespace `{namespace}` \
-                         cannot sit inside one path segment. A namespace a shelf writes holds \
-                         no `/`, `\\`, `*`, `?`, `[`, `]`, `{{`, `}}` or white space, and is not \
-                         `.` or `..`"
-                    ),
+                return Err(format!(
+                    "writes `{{{name}}}` in `{text}`, and the corpus namespace `{namespace}` \
+                     cannot sit inside one path segment. A namespace a shelf writes holds no \
+                     `/`, `\\`, `*`, `?`, `[`, `]`, `{{`, `}}` or white space, and is not `.` \
+                     or `..`"
                 ));
             }
             if name == NAMESPACE_LOWER {
