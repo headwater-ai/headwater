@@ -191,6 +191,166 @@ pub struct Register {
     /// In declaration order, because a report is read by a person.
     pub obligations: Vec<Obligation>,
     pub controls: Vec<Control>,
+    /// Where the controls came from, where the caller read it, and `None`
+    /// where it did not. [`Register::read`] leaves it `None`, because the
+    /// resolved taxonomy records no origin for a declaration (#2228).
+    pub provenance: Option<Provenance>,
+}
+
+/// Where the controls of a register came from, as the caller read it off the
+/// tree: the vendored package the consumer takes, and the controls whose
+/// mechanism the consumer's overlay writes (#2228).
+///
+/// [`MECHANISM`] reads it to tell two remedies apart. An adopter cannot edit a
+/// control the package declares, so a finding on one names the package, this
+/// engine's version and the package's `requires_engine`, and says a later
+/// engine may carry the mechanism. A control whose mechanism the overlay
+/// writes is the adopter's to edit, and its finding keeps the text it had.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Provenance {
+    /// This engine's version. The caller passes it in, and nothing in this
+    /// crate reads `headwater_resolve::release::ENGINE` for it, so a recorded
+    /// fixture can hold a fixed string across a release.
+    pub engine: String,
+    /// The vendored package by the name the consumer takes it under.
+    pub package: String,
+    /// The version the package's manifest states, where it states one.
+    pub version: Option<String>,
+    /// The package's `requires_engine` as written, or `None` where it states
+    /// none.
+    pub requires_engine: Option<String>,
+    /// Each control whose `mechanism` the overlay writes, by an `add` or an
+    /// `override`. The overlay wins over the package, so a package control
+    /// whose mechanism the overlay overrides is the overlay's.
+    pub overlay: std::collections::BTreeSet<String>,
+    /// The package manifest under its path from the root, with the digest of
+    /// its bytes, so a gate over a later tree sees a `requires_engine` edit.
+    pub manifest: Option<(String, Option<String>)>,
+}
+
+impl Provenance {
+    /// The reading over a repository, or `None` where no vendored package by
+    /// the consumer's name is installed: then nothing says a control came from
+    /// a package, and every finding keeps the overlay's text.
+    pub fn read(
+        root: &std::path::Path,
+        consumer: &headwater_resolve::package::Consumer,
+        engine: &str,
+    ) -> Option<Self> {
+        let (directory, manifest) = headwater_resolve::package::located(root, &consumer.package)?;
+        let text = |key: &str| {
+            manifest
+                .get(key)
+                .and_then(|node| node.value.as_scalar())
+                .map(|scalar| scalar.text.clone())
+        };
+        let overlay = consumer
+            .overlay
+            .as_ref()
+            .and_then(|path| std::fs::read_to_string(root.join(path)).ok())
+            .and_then(|source| headwater_yaml::load(&source).ok())
+            .and_then(|loaded| loaded.value.as_map().map(Self::overlay_mechanisms))
+            .unwrap_or_default();
+        let path = directory.join(headwater_resolve::package::MANIFEST);
+        let manifest_input = path.strip_prefix(root).ok().map(|relative| {
+            let relative = relative
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            let digest = std::fs::read(&path)
+                .ok()
+                .map(|bytes| headwater_hash::digest(&bytes));
+            (relative, digest)
+        });
+        Some(Provenance {
+            engine: engine.to_string(),
+            package: consumer.package.clone(),
+            version: text("version"),
+            requires_engine: text("requires_engine"),
+            overlay,
+            manifest: manifest_input,
+        })
+    }
+
+    /// Each control whose `mechanism` an overlay writes. An overlay addresses
+    /// a path with dots, so `controls.CT-1.mechanism`, `controls.CT-1` with a
+    /// `mechanism` under it, and `controls` with `CT-1.mechanism` under it all
+    /// write one leaf, and each names `CT-1`.
+    pub fn overlay_mechanisms(overlay: &Mapping) -> std::collections::BTreeSet<String> {
+        fn walk(
+            path: &mut Vec<String>,
+            value: &Value,
+            out: &mut std::collections::BTreeSet<String>,
+        ) {
+            if path.first().map(String::as_str) != Some("controls") {
+                return;
+            }
+            if path.len() >= 3 {
+                if path[2] == "mechanism" {
+                    out.insert(path[1].clone());
+                }
+                return;
+            }
+            if let Some(map) = value.as_map() {
+                for entry in map {
+                    let depth = path.len();
+                    path.extend(entry.key.value.split('.').map(str::to_string));
+                    walk(path, &entry.value.value, out);
+                    path.truncate(depth);
+                }
+            }
+        }
+        let mut out = std::collections::BTreeSet::new();
+        for operation in ["add", "override"] {
+            let Some(map) = overlay.get(operation).and_then(|node| node.value.as_map()) else {
+                continue;
+            };
+            for entry in map {
+                let mut path: Vec<String> =
+                    entry.key.value.split('.').map(str::to_string).collect();
+                walk(&mut path, &entry.value.value, &mut out);
+            }
+        }
+        out
+    }
+
+    /// The manifest this reading read, as a read-set input.
+    pub fn inputs(&self) -> Vec<crate::instance::Input> {
+        self.manifest
+            .iter()
+            .map(|(path, digest)| crate::instance::Input::new(path.clone(), digest.as_deref()))
+            .collect()
+    }
+
+    /// The message tail and the remediation of a finding on a control the
+    /// package declares, or `None` where the overlay writes the control's
+    /// mechanism.
+    fn package_text(&self, control: &str, mechanism: &str) -> Option<(String, String)> {
+        if self.overlay.contains(control) {
+            return None;
+        }
+        let package = match &self.version {
+            Some(version) => format!("{} {version}", self.package),
+            None => self.package.clone(),
+        };
+        let range = match &self.requires_engine {
+            Some(range) => format!("requires an engine in `{range}`"),
+            None => "states no `requires_engine`".to_string(),
+        };
+        Some((
+            format!(
+                ". The package {package} declares the control and {range}, and this engine is {}",
+                self.engine
+            ),
+            format!(
+                "a later engine than {} may implement {mechanism}, so take a later engine before \
+                 you edit anything. Where no engine implements it, the control is the package's \
+                 to change, so raise it with the publisher of {}",
+                self.engine, self.package
+            ),
+        ))
+    }
 }
 
 /// An obligation, read down to what a report needs.
@@ -792,6 +952,9 @@ pub struct Projection {
     /// through [`crate::observation::Observations::of`] as much as through a
     /// file, so the check has to sit where both origins are one type.
     observation_duplicate: Vec<String>,
+    /// [`Register::provenance`], carried through so [`Projection::findings`]
+    /// can tell a package control from an overlay one under [`MECHANISM`].
+    provenance: Option<Provenance>,
 }
 
 impl Projection {
@@ -898,6 +1061,7 @@ impl Projection {
             observation_problems: observations.problems().to_vec(),
             observation_undeclared,
             observation_duplicate,
+            provenance: register.provenance.clone(),
         }
     }
 
@@ -1029,6 +1193,28 @@ impl Projection {
             let Mechanism::Unimplemented(mechanism) = &control.mechanism else {
                 continue;
             };
+            let message = format!(
+                "control {} names the mechanism {mechanism}, which this engine does not \
+                 implement, so nothing discharges {}",
+                control.id,
+                control.discharges.join(", ")
+            );
+            // A package control's remedy is a later engine, because the
+            // adopter cannot edit it. An overlay control, and every control
+            // where the caller took no reading, keeps the edit (#2228).
+            let (message, remediation) = match self
+                .provenance
+                .as_ref()
+                .and_then(|provenance| provenance.package_text(&control.id, mechanism))
+            {
+                Some((tail, remediation)) => (format!("{message}{tail}"), remediation),
+                None => (
+                    message,
+                    "name a rule this engine carries, or a phase of it, or a mechanism \
+                     outside it under a prefix this engine does not read"
+                        .to_string(),
+                ),
+            };
             findings.push(Finding {
                 rule: MECHANISM,
                 severity: Severity::Warn,
@@ -1036,15 +1222,8 @@ impl Projection {
                 path: source.to_string(),
                 line: 0,
                 column: 0,
-                message: format!(
-                    "control {} names the mechanism {mechanism}, which this engine does not \
-                     implement, so nothing discharges {}",
-                    control.id,
-                    control.discharges.join(", ")
-                ),
-                remediation: "name a rule this engine carries, or a phase of it, or a mechanism \
-                              outside it under a prefix this engine does not read"
-                    .to_string(),
+                message,
+                remediation,
                 patch: None,
             });
         }
@@ -1877,6 +2056,103 @@ controls:
             projection.render().contains("1 obligations: 0 verified"),
             "{}",
             projection.render()
+        );
+    }
+
+    /// A register with one unrunnable control, `CT-1`, and the provenance a
+    /// caller read: a package at a fixed engine version, with `overlay` as
+    /// the controls whose mechanism the overlay writes.
+    fn provenanced(requires_engine: Option<&str>, overlay: &[&str]) -> Register {
+        let mut register = register(
+            "obligations:\n  OB-1:\n    statement: s\n\
+             controls:\n  CT-1:\n    mechanism: check:no.such.rule\n    discharges: [OB-1]\n",
+        );
+        register.provenance = Some(Provenance {
+            engine: "9.9.9-fixture".to_string(),
+            package: "acme/pkg".to_string(),
+            version: Some("1.2.0".to_string()),
+            requires_engine: requires_engine.map(str::to_string),
+            overlay: overlay.iter().map(|id| id.to_string()).collect(),
+            manifest: None,
+        });
+        register
+    }
+
+    fn mechanism_finding(register: &Register) -> Finding {
+        Projection::of(register, &crate::observation::Observations::empty())
+            .findings("t.yml")
+            .into_iter()
+            .find(|finding| finding.rule == MECHANISM)
+            .expect("one mechanism finding")
+    }
+
+    /// The package case (#2228): an adopter cannot edit a control a package
+    /// declares, so the finding names the package, the engine's version and
+    /// the package's range, and its remedy opens with a later engine.
+    #[test]
+    fn a_package_control_this_engine_cannot_run_names_the_engine_and_the_range() {
+        let finding = mechanism_finding(&provenanced(Some(">=1.0 <2"), &[]));
+        assert_eq!(
+            finding.message,
+            "control CT-1 names the mechanism check:no.such.rule, which this engine does not \
+             implement, so nothing discharges OB-1. The package acme/pkg 1.2.0 declares the \
+             control and requires an engine in `>=1.0 <2`, and this engine is 9.9.9-fixture"
+        );
+        assert!(
+            finding
+                .remediation
+                .starts_with("a later engine than 9.9.9-fixture may implement check:no.such.rule"),
+            "{}",
+            finding.remediation
+        );
+        let unranged = mechanism_finding(&provenanced(None, &[]));
+        assert!(
+            unranged
+                .message
+                .ends_with("declares the control and states no `requires_engine`, and this engine is 9.9.9-fixture"),
+            "{}",
+            unranged.message
+        );
+    }
+
+    /// The overlay case (#2228): a control whose mechanism the overlay writes
+    /// is the adopter's to edit, so the text is today's byte for byte, and so
+    /// is the text where no provenance was read.
+    #[test]
+    fn an_overlay_control_this_engine_cannot_run_keeps_its_remediation() {
+        let today = "name a rule this engine carries, or a phase of it, or a mechanism outside \
+                     it under a prefix this engine does not read";
+        let overlay = mechanism_finding(&provenanced(Some(">=1.0 <2"), &["CT-1"]));
+        let unread = mechanism_finding(&register(
+            "obligations:\n  OB-1:\n    statement: s\n\
+             controls:\n  CT-1:\n    mechanism: check:no.such.rule\n    discharges: [OB-1]\n",
+        ));
+        for finding in [&overlay, &unread] {
+            assert_eq!(finding.remediation, today);
+            assert_eq!(
+                finding.message,
+                "control CT-1 names the mechanism check:no.such.rule, which this engine does \
+                 not implement, so nothing discharges OB-1"
+            );
+        }
+    }
+
+    /// Every overlay shape that writes a control's `mechanism` names the
+    /// control, and one that writes another field of it does not.
+    #[test]
+    fn the_overlay_names_each_control_whose_mechanism_it_writes() {
+        let overlay = headwater_yaml::load(
+            "add:\n  controls.CT-A:\n    mechanism: check:a\n  \
+             controls:\n    CT-B:\n      mechanism: check:b\n  \
+             kinds.x.purpose: p\n\
+             override:\n  controls.CT-C.mechanism: check:c\n  controls.CT-D.posture: blocking\n\
+             add_to:\n  controls.CT-E.acts: [detective]\n",
+        )
+        .expect("the overlay loads");
+        let named = Provenance::overlay_mechanisms(overlay.value.as_map().expect("a mapping"));
+        assert_eq!(
+            named.into_iter().collect::<Vec<_>>(),
+            vec!["CT-A".to_string(), "CT-B".to_string(), "CT-C".to_string()]
         );
     }
 

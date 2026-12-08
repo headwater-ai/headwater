@@ -99,7 +99,7 @@
 | warn | `check/spec/22-voice-facet-prose.md:16` | `voice.forbidden_construction` | `declarative` forbids future_intent, and this sentence writes `will be` |
 | error | `check/spec/23-voice-empty-population.md:6` | `facet.value.blank` | `summary` is declared as empty text |
 | warn | `check/spec/24-voice-context-section.md:13` | `voice.forbidden_construction` | `declarative` forbids change_narration, and this sentence writes `there was no` |
-| warn | `engine/crates/check/fixtures/check.taxonomy.yml` | `control.mechanism.unimplemented` | control CT-FIX-15 names the mechanism check:no.such.rule, which this engine does not implement, so nothing discharges OB-FIX-18 |
+| warn | `engine/crates/check/fixtures/check.taxonomy.yml` | `control.mechanism.unimplemented` | control CT-FIX-15 names the mechanism check:no.such.rule, which this engine does not implement, so nothing discharges OB-FIX-18. The package acme/fixture 1.0.0 declares the control and requires an engine in `>=0.0.0-fixture <1`, and this engine is 0.0.0-fixture |
 | warn | `engine/crates/check/fixtures/check.taxonomy.yml` | `control.mechanism.unimplemented` | control CT-FIX-17 names the mechanism phase:no.such.phase, which this engine does not implement, so nothing discharges OB-FIX-20 |
 | warn | `engine/crates/check/fixtures/check.taxonomy.yml` | `obligation.disposition.not_one` | obligation OB-FIX-16 carries no disposition: no control discharges it, and it states neither a gap nor an acceptance |
 | warn | `engine/crates/check/fixtures/check.taxonomy.yml` | `obligation.disposition.not_one` | obligation OB-FIX-17 carries two dispositions: CT-FIX-14 discharges it, and it also states one for itself |
