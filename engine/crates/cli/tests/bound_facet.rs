@@ -113,6 +113,12 @@ impl Root {
     /// The same scratch, with `overrides` spliced at the head of the overlay's
     /// `override` block, each line indented as a member of it.
     fn overriding(label: &str, overrides: &str) -> Root {
+        Root::headed(label, "", overrides)
+    }
+
+    /// The same scratch, with `head` written above the overlay's first line,
+    /// where a corpus states its top-level keys such as `namespace`.
+    fn headed(label: &str, head: &str, overrides: &str) -> Root {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-bound-facet-{}-{label}",
             std::process::id()
@@ -148,9 +154,10 @@ impl Root {
         );
         std::fs::write(
             declarations.join("overlay.yml"),
-            overlay
-                .replacen("\nadd:\n", &format!("\nadd:\n{OVERLAY}"), 1)
-                .replacen("\noverride:\n", &format!("\noverride:\n{overrides}"), 1),
+            head.to_string()
+                + &overlay
+                    .replacen("\nadd:\n", &format!("\nadd:\n{OVERLAY}"), 1)
+                    .replacen("\noverride:\n", &format!("\noverride:\n{overrides}"), 1),
         )
         .expect("the overlay writes");
         // The stubs `discriminator_unresolved.rs` writes, for the reason it
@@ -1138,6 +1145,22 @@ fn writes_into_the_named_folder(root: &Root) {
 #[test]
 fn new_writes_into_the_folder_a_bound_facet_names_and_does_not_restate_it() {
     let root = Root::overriding("new-zoned", ZONED_DECISIONS);
+    writes_into_the_named_folder(&root);
+}
+
+/// The same write where the shelf names its file prefix by the corpus
+/// namespace (#2339), which is the shape one shared overlay gives every
+/// repository that adopts it: `{namespace_lower}` under `namespace: ACME` is
+/// `acme`, so the file lands at the same path as the literal case.
+#[test]
+fn new_writes_into_a_bound_folder_on_a_shelf_named_by_the_corpus_namespace() {
+    let root = Root::headed(
+        "new-zoned-namespace",
+        "namespace: ACME\n",
+        "  shelves.decisions.path: \"docs/design/{zone}/{namespace_lower}-*.md\"
+  shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"
+",
+    );
     writes_into_the_named_folder(&root);
 }
 
