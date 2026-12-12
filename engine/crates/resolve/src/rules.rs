@@ -97,7 +97,11 @@ pub enum Ran {
 /// root and never as a binding of a facet named `root`. `determinism` refuses
 /// a `{root}` that no consumer resolve filled, and a facet that takes a
 /// reserved placeholder's name (#2340, HW-DR-0146).
-pub const RULE_SET: u32 = 6;
+///
+/// 7: `determinism` ranks a literal segment above a wildcard at the same
+/// position before the first `**`, so it accepts a shelf pair behind a leading
+/// wildcard that it refused as a tie before (#2343, HW-DR-0150).
+pub const RULE_SET: u32 = 7;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
 /// lists for `taxonomy validate`, in [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s own order, and where each runs.

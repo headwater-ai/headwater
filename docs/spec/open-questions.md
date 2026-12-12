@@ -595,3 +595,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 148 — An engine rule can run only where a control names it
 
 [HW-DR-0148](../decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md) — An engine rule can be opt-in: it makes an instance only where a control of the lock names it. Where no control names it, the register does not count it as unbound. `census.document.untyped` is the first such rule, so a file that no shelf claims stays a census row and no finding by default. (asserted, and no human has accepted it)
+
+## 150 — A literal segment beats a wildcard at one position before the first any-depth segment
+
+[HW-DR-0150](../decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md) — Shelf specificity compares the literal positions before the first `**` from the left, then the count of literal characters. So a shelf pair behind a leading `*` resolves as the same pair at the root does. A pairwise comparison is rejected because it is not transitive, and a leading `**` stays a tie. (asserted, and no human has accepted it)
