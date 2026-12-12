@@ -667,3 +667,45 @@ fn a_shelf_sections_projection_rebuilds_the_register_from_the_split_documents() 
         text(&stale)
     );
 }
+
+/// `split` names no value for a facet the shelf path binds to a folder, so it
+/// refuses every entry of such a shelf rather than writing the placeholder as
+/// a literal folder, where no shelf reads the document (#2358). `new` takes
+/// the folder from `--facet`, and `split` has no such flag.
+#[test]
+fn a_shelf_that_binds_a_folder_is_refused_and_no_placeholder_folder_is_written() {
+    let root = Root::new("bound", &[("register.md", fixture("register.md"))]);
+    let overlay = root.read(".headwater/overlay.yml");
+    let path = "  shelves.verified_requirements.path: docs/requirements/**\n";
+    assert!(
+        overlay.contains(path),
+        "the overlay overrides the shelf path"
+    );
+    root.write(
+        ".headwater/overlay.yml",
+        &overlay
+            .replacen(
+                path,
+                "  shelves.verified_requirements.path: docs/requirements/{zone}/**\n",
+                1,
+            )
+            .replacen(
+                "\nadd:\n",
+                "\nadd:\n  facets.zone:\n    type: string\n    required: false\n    volatility: stable\n",
+                1,
+            ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.status.code(), Some(0), "{}", text(&resolved));
+
+    let before = root.tree();
+    let refused = root.split("register.md", TABLE, &["--write"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    let stderr = String::from_utf8_lossy(&refused.stderr).to_string();
+    assert!(
+        stderr.contains("`split` names no folder for an entry")
+            && !stderr.contains("Name the folder with"),
+        "{stderr}"
+    );
+    assert_eq!(root.tree(), before);
+}
