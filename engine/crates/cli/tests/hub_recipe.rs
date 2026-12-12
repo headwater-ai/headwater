@@ -575,3 +575,76 @@ fn an_upstream_upgrade_changes_the_recipe_pin_and_version_and_no_other_hub_file(
         "{manifest}"
     );
 }
+
+/// A bundle that holds an `override`, as WS5 (#2342) refuses it in a publish.
+const BUNDLE_REWRITE: &str =
+    "\noverride:\n  purposes.rationale.intent: explain why a choice was made\n";
+
+/// The lead of WS5's refusal of such a bundle.
+const BUNDLE_RULE: &str = "holds no `override` and no `remove`";
+
+#[test]
+fn the_digest_pin_is_refused_before_a_bundle_that_overrides_is_read_and_the_bundle_rule_fires_once_the_pin_holds(
+) {
+    let root = Root::new("order");
+    let hub = hub(&root, &upstream());
+    let digest = digest_of(&upstream());
+    let bundle = vendored(&hub).join("bundles/decision-record/bundle.yml");
+    let mut text = std::fs::read_to_string(&bundle).expect("the vendored bundle reads");
+    text.push_str(BUNDLE_REWRITE);
+    write(&bundle, &text);
+
+    // The recipe still pins the release as it was published. The digest pin
+    // runs before upstream is read, so the edited bundle is refused as an
+    // edit, and WS5's bundle rule never sees it.
+    let edited = root.path().join("acme-edited");
+    let (code, stdout, stderr) = publish(&hub, &edited, &[]);
+    assert_eq!(
+        code,
+        Some(1),
+        "an edited upstream publishes: {stdout}{stderr}"
+    );
+    assert!(
+        stderr.contains("bundle.yml was published as"),
+        "the digest pin names the edited bundle: {stderr}"
+    );
+    assert!(
+        !stderr.contains(BUNDLE_RULE),
+        "the bundle was read before the digest held: {stderr}"
+    );
+    assert!(!edited.exists(), "a refused publish wrote at --out");
+
+    // A release that holds the same bundle, as an engine before #2342 could
+    // publish it: the record now describes these bytes, and the recipe pins
+    // that record. The digest holds, so the bundle rule is what refuses.
+    let mut record =
+        headwater_resolve::release::at(&vendored(&hub)).expect("the vendored record reads");
+    record.members =
+        headwater_resolve::release::members(&vendored(&hub)).expect("the members read");
+    record.digest = headwater_resolve::release::digest_of(&record.members);
+    assert_ne!(record.digest, digest);
+    write(
+        &vendored(&hub).join("release.yml"),
+        &headwater_resolve::release::render(&record),
+    );
+    write(
+        &hub.join("hub/acme/assembly.yml"),
+        &recipe("1.0.0", &version_of(&upstream()), &record.digest),
+    );
+    let rewritten = root.path().join("acme-rewritten");
+    let (code, stdout, stderr) = publish(&hub, &rewritten, &[]);
+    assert_eq!(
+        code,
+        Some(1),
+        "a pinned release whose bundle overrides publishes: {stdout}{stderr}"
+    );
+    assert!(
+        stderr.contains(BUNDLE_RULE),
+        "the bundle rule refuses once the pin holds: {stderr}"
+    );
+    assert!(
+        !stderr.contains("was published as"),
+        "the pin refused a release that matches it: {stderr}"
+    );
+    assert!(!rewritten.exists(), "a refused publish wrote at --out");
+}
