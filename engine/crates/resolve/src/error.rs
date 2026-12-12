@@ -49,6 +49,12 @@ pub struct Collision {
     pub declared: String,
     /// The value this `add` states, in the same form.
     pub adds: String,
+    /// Both values are lists. The overlay applies after the declaration
+    /// already there, so a third repair resolves: `add_to` with the overlay's
+    /// own items ([HW-DR-0147]).
+    ///
+    /// [HW-DR-0147]: ../../../../docs/decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md
+    pub lists: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,7 +91,8 @@ pub enum ResolveErrorKind {
     /// dependency can apply first.
     RequiresCycle { bundles: Vec<String> },
     /// `add` states the whole value, so the key must not already be there. A
-    /// base release that adds a key an overlay already added is a collision,
+    /// base or bundle release that adds a key an overlay already added is a
+    /// collision,
     /// and a collision is a task for a human rather than a promotion to
     /// `override`.
     AddCollides(Collision),
@@ -306,7 +313,10 @@ pub fn collisions(errors: &[ResolveError]) -> String {
                 "    the two declarations differ, so what this repository inherits is a choice\n",
             ),
         });
-        out.push_str(REMEDY);
+        out.push_str(match both.lists {
+            true => REMEDY_LISTS,
+            false => REMEDY,
+        });
     }
     out
 }
@@ -324,6 +334,27 @@ const REMEDY: &str = concat!(
     "          with the same `add` written again behind it is not a third: an `add`\n",
     "          asserts its precondition about the base, and a `remove` in the same\n",
     "          overlay does not move the base\n",
+);
+
+/// The remedy where both declarations are lists, which has a third repair
+/// ([HW-DR-0147]). The overlay applies after the declaration already there, so
+/// `add_to` with the overlay's own items appends them. It needs that list to
+/// be declared, so it is refused against a release that does not declare it,
+/// and the task says so: a consumer who moves the line before the vendor
+/// breaks the release they still pin. `fixtures/cases/adopter-adds-to-a-bundle-list/`
+/// holds that the repair resolves.
+///
+/// [HW-DR-0147]: ../../../../docs/decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md
+const REMEDY_LISTS: &str = concat!(
+    "    task  `remove` this `add` from the overlay and inherit the base declaration whole,\n",
+    "          or restate it as an `override`, which keeps every field of the base\n",
+    "          declaration this overlay does not restate. Both declarations are lists,\n",
+    "          so a third repair resolves: write only the items this overlay adds,\n",
+    "          under `add_to`, which appends them to the declared list. `add_to` needs\n",
+    "          the list to be declared, so make the move in the change that takes this\n",
+    "          release. A `remove` with the same `add` written again behind it is not\n",
+    "          a fourth: an `add` asserts its precondition about the base, and a\n",
+    "          `remove` in the same overlay does not move the base\n",
 );
 
 /// A rendered value, six spaces in. An empty value is a side with nothing on
@@ -396,6 +427,7 @@ mod tests {
                 declared_in: "released/2.0.0/taxonomy.yml".to_string(),
                 declared: declared.to_string(),
                 adds: adds.to_string(),
+                lists: false,
             }),
             ".headwater/overlay.yml",
             "add.identifier_schemes.spec_id",
@@ -412,6 +444,23 @@ mod tests {
             Span::default(),
         );
         assert_eq!(collisions(&[error]), "");
+    }
+
+    /// Two lists get the `add_to` repair, and a collision of anything else
+    /// keeps the two repairs in the same words (HW-DR-0147).
+    #[test]
+    fn only_a_collision_of_two_lists_names_add_to() {
+        let scalar = collisions(&[collision("owner", "team")]);
+        assert!(scalar.ends_with(REMEDY), "{scalar}");
+        assert!(!scalar.contains("add_to"), "{scalar}");
+
+        let mut lists = collision("- owner", "- team");
+        if let ResolveErrorKind::AddCollides(both) = &mut lists.kind {
+            both.lists = true;
+        }
+        let lists = collisions(&[lists]);
+        assert!(lists.ends_with(REMEDY_LISTS), "{lists}");
+        assert!(lists.contains("under `add_to`"), "{lists}");
     }
 
     /// Each declaration under the label of the source that wrote it.

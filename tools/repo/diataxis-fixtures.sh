@@ -281,7 +281,11 @@ if [ "$code" -eq 0 ]; then
 else
     pass "an overlay that reaches the entry's addresses refuses (exit $code)"
 fi
-first=$(sed -n 's/.*both reach `\([^`]*\)`.*/\1/p' "$scratch/collide.err" | head -n 1)
+# The adopter's overlay applies after the bundle, so an `add` of the overlay
+# over a leaf the bundle adds is the taxonomy model's `add` collision and not a
+# confluence refusal (HW-DR-0147): the message names the leaf as "already
+# declared in" the bundle.
+first=$(sed -n 's/.*: `\([^`]*\)` is already declared in .*/\1/p' "$scratch/collide.err" | head -n 1)
 judge "the first leaf it names is the purpose both sides declare" \
     "purposes.procedure.intent" "$first"
 
