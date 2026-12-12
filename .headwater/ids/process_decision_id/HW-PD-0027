@@ -1,0 +1,1 @@
+docs/process/decisions/0027-ci-installs-the-exact-rust-version-that-tools-ci-rust-version-pins-because-rustup-update-fails-with-exdev-on-the-self-hosted-runner.md

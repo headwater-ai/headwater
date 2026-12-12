@@ -155,6 +155,7 @@ pub fn over(root: &Path, entries: &[Declared]) -> Vec<(Sibling, Harvest)> {
                     at: entry.corpus.clone(),
                     digest: None,
                     unread: None,
+                    legacy: None,
                     schemes: None,
                     live: Some(Live {
                         corpus: entry.corpus.clone(),

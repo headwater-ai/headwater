@@ -82,6 +82,7 @@ fn sources(case: &Path) -> Vec<Source> {
         out.push(match selected_as(&shown) {
             Some(bundle) => source.selected_as(&bundle),
             None if shown == "overlay-adopter.yml" => source.adopter(),
+            None if shown == "overlay-hub.yml" => source.hub(),
             None => source,
         });
     }
@@ -92,7 +93,8 @@ fn sources(case: &Path) -> Vec<Source> {
 /// harness reads it, so a case whose bundles name each other in `requires`
 /// resolves here as it does there. An unnumbered `overlay-adopter.yml` is the
 /// adopter's overlay, which applies after every bundle (#2022), for the same
-/// reason.
+/// reason, and an unnumbered `overlay-hub.yml` is an assembly's hub layer,
+/// which takes the same order (HW-DR-0145).
 fn selected_as(file: &str) -> Option<String> {
     let rest = file.strip_prefix("overlay-")?.strip_suffix(".yml")?;
     let (number, name) = rest.split_once('-')?;
