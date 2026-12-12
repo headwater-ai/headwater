@@ -419,6 +419,12 @@ fn the_state_facet_of_this_repository_carries_the_vocabulary_it_reads() {
 /// holds the other two: the base precondition in `apply`, and the merge's own
 /// raise for two `add` operations of one overlay that state one leaf.
 ///
+/// A list against a scalar never reaches these two raises: the overlay's
+/// schema refuses the shape first, so the four mixed rows pin that refusal
+/// and no collision. The bundle raise reads unchecked values, and the unit
+/// test `a_list_against_a_scalar_is_not_a_collision_of_two_lists` holds its
+/// mark.
+///
 /// [HW-DR-0147]: ../../../../docs/decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md
 #[test]
 fn every_raise_of_an_add_collision_marks_two_lists() {
@@ -435,18 +441,40 @@ fn every_raise_of_an_add_collision_marks_two_lists() {
         (
             "the base declares the list",
             "  kinds.specification.sections.require: [Owner]\n",
-            true,
+            Some(true),
         ),
         (
             "the base declares the scalar",
             "  kinds.specification.purpose: rationale\n",
-            false,
+            Some(false),
         ),
         (
             "an earlier add of the same overlay declares the list",
             "  kinds.report: {purpose: behavior, sections: {require: [Scope]}}\n  \
              kinds.report.sections.require: [Owner]\n",
-            true,
+            Some(true),
+        ),
+        (
+            "the base declares the list and the add states a scalar",
+            "  kinds.specification.sections.require: Owner\n",
+            None,
+        ),
+        (
+            "the base declares the scalar and the add states a list",
+            "  kinds.specification.purpose: [rationale]\n",
+            None,
+        ),
+        (
+            "an earlier add of the same overlay declares the list and a later one a scalar",
+            "  kinds.report: {purpose: behavior, sections: {require: [Scope]}}\n  \
+             kinds.report.sections.require: Owner\n",
+            None,
+        ),
+        (
+            "an earlier add of the same overlay declares the scalar and a later one a list",
+            "  kinds.report: {purpose: behavior}\n  \
+             kinds.report.purpose: [rationale]\n",
+            None,
         ),
     ] {
         let sources = vec![
@@ -467,7 +495,19 @@ fn every_raise_of_an_add_collision_marks_two_lists() {
                 _ => None,
             })
             .collect();
-        assert_eq!(marked, vec![lists], "{raise}: {errors:?}");
+        match lists {
+            Some(lists) => assert_eq!(marked, vec![lists], "{raise}: {errors:?}"),
+            None => {
+                assert!(marked.is_empty(), "{raise}: {errors:?}");
+                assert!(
+                    errors.iter().any(|error| matches!(
+                        error.kind,
+                        headwater_resolve::ResolveErrorKind::SourceRefused(_)
+                    )),
+                    "{raise}: the schema refuses the shape: {errors:?}"
+                );
+            }
+        }
     }
 }
 

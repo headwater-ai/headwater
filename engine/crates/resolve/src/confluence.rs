@@ -537,6 +537,23 @@ mod tests {
         assert!(both.lists, "{found:?}");
     }
 
+    /// A list against a scalar is not two lists, in either direction, so the
+    /// task does not name `add_to`: no item list on one side can be extended.
+    #[test]
+    fn a_list_against_a_scalar_is_not_a_collision_of_two_lists() {
+        for adopter in [
+            "add:\n  kinds.report.facets.require: owner\n",
+            "add:\n  kinds.report.purpose: [rationale]\n",
+        ] {
+            let found = errors_after(&[BUNDLE, adopter], &[(1, 0)]);
+            assert_eq!(found.len(), 1, "{adopter}: {found:?}");
+            let ResolveErrorKind::AddCollides(both) = &found[0].kind else {
+                panic!("{adopter}: {found:?}");
+            };
+            assert!(!both.lists, "{adopter} against the bundle: {found:?}");
+        }
+    }
+
     /// Only `add` against `add` keeps the predicate. An adopter `add` against a
     /// bundle `override`, `remove` or `add_to` that reaches the same subtree is
     /// ordered like the adopter's other operations.
