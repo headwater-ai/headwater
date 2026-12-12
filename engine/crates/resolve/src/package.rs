@@ -1699,6 +1699,14 @@ fn publish_assembly_at(
     agrees(&declared, manifest, &source)?;
 
     let recipe = crate::assembly::read(root, directory, manifest, assembly)?;
+    // The bundles the recipe selects, on the plain publish's terms (#2342):
+    // flattening a bundle's `override` into the artifact would ship what a
+    // plain publish refuses. The assembly overlay is not a bundle, so what it
+    // holds is not read here.
+    unrewritten(
+        &declared,
+        &crate::assembly::resolve(root, directory, manifest, &recipe)?,
+    )?;
     let flattened = crate::flatten::materialize(root, directory, manifest, &recipe)?;
     let taxonomy = publish_assembly_referential(root, &recipe, &flattened)?;
     // The flattened taxonomy is what ships, so it is what the gate reads.
@@ -1795,6 +1803,11 @@ fn publish_at(
     // template reader below, which needs it on every publish, and the payload
     // check, which used to build its own.
     let widest = maximal_from(root, directory, &declared, &contents, source.clone())?;
+
+    // A bundle holds no `override` and no `remove` (#2342). Here and not in
+    // `maximal_from`, for the reason `dangles` below states: `taxonomy diff`
+    // reaches that function, and a comparison is not a release.
+    unrewritten(&declared, &widest)?;
 
     // Referential integrity over the widest set, which is the selection a plain
     // publish ships: every bundle the package carries. `maximal_from` above
@@ -4952,6 +4965,38 @@ fn text(map: &Mapping, key: &str) -> Option<String> {
     map.get(key)
         .and_then(|node| node.value.as_scalar())
         .map(|scalar| scalar.text.clone())
+}
+
+/// Refuse a publish whose bundles hold an `override` or a `remove`: one lead,
+/// then one error for each operation, at its span in the bundle that holds it.
+///
+/// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#publishing)
+/// states the rule. [`crate::Rewrite`] says which source is a bundle, and
+/// `taxonomy resolve` warns on the same reading rather than refusing it.
+fn unrewritten(declared: &str, resolution: &crate::Resolution) -> Result<(), Vec<ResolveError>> {
+    if resolution.rewrites.is_empty() {
+        return Ok(());
+    }
+    let mut out = refusal(
+        declared,
+        &format!(
+            "a bundle this package ships holds {} `override` or `remove` operation(s), so nothing \
+             was written. {}.",
+            resolution.rewrites.len(),
+            crate::REWRITE_REMEDY
+        ),
+    );
+    out.extend(resolution.rewrites.iter().map(|rewrite| {
+        ResolveError::new(
+            ResolveErrorKind::SourceRefused(
+                "a bundle holds no `override` and no `remove`".to_string(),
+            ),
+            &resolution.sources[rewrite.source],
+            &rewrite.at,
+            rewrite.span,
+        )
+    }));
+    Err(out)
 }
 
 fn refusal(source: &str, message: &str) -> Vec<ResolveError> {
