@@ -314,7 +314,8 @@ shelves:
     kind: misplaced
 
   # A bound segment before the last one. Which folder a new document joins
-  # is the value of `area`, and placing into it is not this verb's yet.
+  # is the value of `area`, which the caller names with `--facet area=<value>`
+  # and which the document does not restate (#2358).
   contexts:
     path: corpus/contexts/{area}/contracts/**
     homogeneous: true

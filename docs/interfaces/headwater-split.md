@@ -47,7 +47,7 @@ The command never changes the register. After the split, replace each entry in t
 
 ## Preconditions
 
-The corpus must load. The register must be a readable text file. For a table, the register must hold exactly one pipe table. A second table is refused, because the rows of one of the two tables would stay out of the split. The kind must be a kind of the lock with exactly one shelf.
+The corpus must load. The register must be a readable text file. For a table, the register must hold exactly one pipe table. A second table is refused, because the rows of one of the two tables would stay out of the split. The kind must be a kind of the lock with exactly one shelf. The command refuses a shelf whose path binds a facet to a folder, because it names no folder for an entry. Write such a document with [`headwater new`](headwater-new.md) and `--facet`.
 
 ## Options
 

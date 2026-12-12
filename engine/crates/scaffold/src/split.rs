@@ -358,6 +358,19 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                     }
                 }
             }
+            // `new` takes a bound folder from `--facet`, and this verb has no
+            // such flag, so its refusal names the verb that does (#2358).
+            Err(Refusal::FolderFacetNeeded { shelf, pattern, .. }) => {
+                refused.push(refuse(
+                    Some(entry.line),
+                    format!(
+                        "the shelf `{shelf}` declares `{pattern}`, which names one folder for \
+                         each value of a facet, and `split` names no folder for an entry. Write \
+                         each document with `headwater new --facet <facet>=<value>` instead"
+                    ),
+                ));
+                continue;
+            }
             Err(why) => {
                 refused.push(refuse(Some(entry.line), why.to_string()));
                 continue;
@@ -436,8 +449,8 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                 .map(|scheme| headwater_check::claim::path_of(&scheme.name, &minting.id));
         }
 
-        let place_at = match placement(shelf, None)
-            .and_then(|at| place(&at, shelf, &proposed.fields, &slug, minting.as_ref()))
+        let place_at = match placement(shelf, None, &[])
+            .and_then(|at| place(&at, shelf, &proposed.fields, &[], &slug, minting.as_ref()))
         {
             Ok(path) => path,
             Err(why) => {
