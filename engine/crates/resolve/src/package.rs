@@ -1553,7 +1553,51 @@ pub fn publish_assembly(
     gate: Gate<'_>,
 ) -> Result<Published, Vec<ResolveError>> {
     let (directory, manifest) = find(root, name)?;
-    publish_assembly_at(root, &directory, &manifest, assembly, out, gate)
+    publish_assembly_at(
+        root,
+        &directory,
+        &manifest,
+        Recipe::Named(assembly),
+        out,
+        gate,
+    )
+}
+
+/// Write the flattened artifact a recipe outside its package derives.
+///
+/// `recipe_directory` holds `assembly.yml`, in a folder the hub owns rather
+/// than under the package's `contents.assemblies` (HW-DR-0145). Upstream is the
+/// directory `from` names where the caller gives one, and otherwise the package
+/// under `.headwater/packages/` that declares the recipe's `from.package` name.
+/// It is never the package this repository consumes, which for a hub is its own
+/// flattened package. [`crate::assembly::pinned`] verifies upstream against
+/// `from.digest` before anything of it is read, and every rule after that is
+/// the one [`publish_assembly_at`] runs for a recipe inside the package.
+pub fn publish_recipe(
+    root: &Path,
+    recipe_directory: &Path,
+    from: Option<&Path>,
+    out: &Path,
+    gate: Gate<'_>,
+) -> Result<Published, Vec<ResolveError>> {
+    let recipe = crate::assembly::recipe_at(recipe_directory)?;
+    let directory = match from {
+        Some(directory) => directory.to_path_buf(),
+        // `find` reads each vendored manifest to match the name, and the
+        // directory is all this keeps: the manifest is read again after the
+        // digest holds.
+        None => find(root, &recipe.from.package)?.0,
+    };
+    let (manifest, recipe) = crate::assembly::pinned(root, &directory, recipe)?;
+    publish_assembly_at(root, &directory, &manifest, Recipe::Held(recipe), out, gate)
+}
+
+/// The recipe a flattened publish reads: a name under the package's own
+/// `contents.assemblies`, or a recipe from outside it that is already held to
+/// the package by digest.
+enum Recipe<'a> {
+    Named(&'a str),
+    Held(crate::assembly::Assembly),
 }
 
 /// Write the flattened artifact a named assembly derives from a source
@@ -1566,7 +1610,14 @@ pub fn publish_assembly_from(
     gate: Gate<'_>,
 ) -> Result<Published, Vec<ResolveError>> {
     let manifest = manifest_at(directory)?;
-    publish_assembly_at(root, directory, &manifest, assembly, out, gate)
+    publish_assembly_at(
+        root,
+        directory,
+        &manifest,
+        Recipe::Named(assembly),
+        out,
+        gate,
+    )
 }
 
 /// What [`clear_killed`] removed.
@@ -1688,7 +1739,7 @@ fn publish_assembly_at(
     root: &Path,
     directory: &Path,
     manifest: &Mapping,
-    assembly: &str,
+    recipe: Recipe<'_>,
     out: &Path,
     gate: Gate<'_>,
 ) -> Result<Published, Vec<ResolveError>> {
@@ -1698,7 +1749,13 @@ fn publish_assembly_at(
     let source = taxonomy_source(root, directory, &contents)?;
     agrees(&declared, manifest, &source)?;
 
-    let recipe = crate::assembly::read(root, directory, manifest, assembly)?;
+    // An outside recipe reaches here as `Recipe::Held`, after
+    // [`crate::assembly::pinned`] has held upstream to `from.digest`. So the
+    // digest pin runs before any read of upstream, this bundle check included.
+    let recipe = match recipe {
+        Recipe::Named(name) => crate::assembly::read(root, directory, manifest, name)?,
+        Recipe::Held(recipe) => recipe,
+    };
     // The bundles the recipe selects, on the plain publish's terms (#2342):
     // flattening a bundle's `override` into the artifact would ship what a
     // plain publish refuses. The assembly overlay is not a bundle, so what it

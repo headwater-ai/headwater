@@ -62,7 +62,7 @@ The owner ruled on 2026-12-08, in two parts. The goal: "the adopter must be able
 - The recipe's `from` adds `digest:`, and a recipe outside the package must declare it.
 - Before it reads anything, publish verifies the vendored upstream against that digest. It refuses an edited upstream and writes nothing.
 
-The first enforcement point then reads "an assembly reads the package that carries it, or the package that it pins by digest". A digest is a stronger tie than a shared directory. A recipe inside a package keeps its current form, and the digest is optional there.
+The first enforcement point then reads "an assembly reads the package that carries it, or the package that it pins by digest". A digest is a stronger tie than a shared directory. A recipe inside a package keeps its current form and declares no digest. Such a recipe is a file of the release that it would pin. So no digest can name that release, and `required_from` refuses the key there.
 
 ## Consequences
 

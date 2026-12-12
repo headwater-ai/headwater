@@ -1500,10 +1500,11 @@ pub enum TaxonomyWord {
         from: Option<PathBuf>,
         #[arg(
             long,
-            value_name = "name",
-            help = "derive and publish this named assembly from the source package. It uses the \
-                    same source selection as `--package` or `--from`, and produces one flattened \
-                    package with no runtime bundle selection"
+            value_name = "name-or-dir",
+            help = "derive and publish an assembly as one flattened package with no runtime \
+                    bundle selection. A name reads the recipe under the source package, with the \
+                    same source selection as `--package` or `--from`. A path reads a recipe \
+                    directory outside the package, which pins its source by `from.digest`"
         )]
         assembly: Option<String>,
         #[arg(

@@ -297,11 +297,13 @@ An arrow into the assembly identifies a recipe input, not a package dependency. 
 
 **A batteries-included consumer takes a flattened package.** The publisher resolves the recipe and emits a complete taxonomy source under the assembly package identity. The package declares no bundle directory, and its consumer selects no bundles. The publisher copies the selected doctrine and templates into namespaced paths in the artifact.
 
+**A recipe may live outside the package that it selects from.** An organization's hub vendors the package unedited and keeps its recipe in a folder that it owns. Such a recipe declares `from.digest`, the digest of the release that `from.package` pins. `headwater taxonomy publish --assembly <dir>` compares the package with that digest before it reads a file of the package. It refuses a different release, and it refuses an edited file and names that file ([HW-DR-0145](../decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md)). A recipe inside the package declares no digest, because the recipe is a member of the release that it would pin. When upstream publishes a new release, the hub vendors it and changes three lines of the recipe: `from.package`, `from.digest` and the `version` of the recipe. No other file of the hub changes.
+
 **A flattened manifest drops three keys.** `bundles` and `assemblies` are absorbed: the publisher resolves the selected bundles into the generated taxonomy, and it records the recipe under `distribution.derived_from`. `migrations` is discarded, and nothing in the artifact represents it. `headwater taxonomy diff` selects a payload by the ranges that payload declares, so one written for the source version line has no reader here. The publisher names a discarded key on standard error and says nothing about an absorbed one. Every other member keeps the relative path the source names, and the conformance rule set is one of them.
 
 A flattened package therefore carries no migration payload, including one for its own version line. Nothing writes `contents.migrations` into a generated manifest, and a recipe declares no payload of its own.
 
-The flattened package is generated output and never an independently authored taxonomy. Its manifest declares `distribution.form: flattened` and records the recipe under `distribution.derived_from`. The record names the source package version, the selected bundles, the assembly overlay, and their digests. These fields state provenance and create no runtime dependency.
+The flattened package is generated output and never an independently authored taxonomy. Its manifest declares `distribution.form: flattened` and records the recipe under `distribution.derived_from`. The record names the source package version, the selected bundles, the assembly overlay, and their digests. A recipe outside the package adds `package_digest`, the release that it pins. These fields state provenance and create no runtime dependency.
 
 The publisher compares the flattened source with a fresh resolution of the recipe. The comparison excludes the package name, package version, and derivation record. Every taxonomy declaration must otherwise have the same canonical text. Publication refuses a difference.
 
@@ -313,7 +315,7 @@ An organization that runs one taxonomy over several repositories states it once,
 
 Each repository pins the flattened package by digest and writes one overlay. That overlay holds the namespace of the repository and its local values, and nothing that the organization shares. It applies over the flattened package as the adopter's overlay applies over a base. A new release of the hub changes the pin of each repository and no line of its overlay.
 
-Today the recipe lives inside a copy of the package of upstream, because a recipe reads the package that carries it. [#2355](https://github.com/headwater-ai/headwater/issues/2355) lets the recipe live in a folder of the hub and pin the package of upstream by digest, as HW-DR-0145 rules. Then the hub vendors upstream without edits, and publish refuses an upstream that does not match the digest.
+The recipe lives in a folder of the hub and pins the package of upstream by digest, as [HW-DR-0145](../decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md) rules. The hub vendors upstream without edits, and publish refuses an upstream that does not match the digest. `headwater taxonomy publish --assembly <dir>` reads that recipe, and [an assembly has two consumption forms](#an-assembly-has-two-consumption-forms) states what it checks.
 
 ### The starter kit is an assembly
 

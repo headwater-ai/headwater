@@ -253,6 +253,33 @@ pub fn for_recipe(root: &Path, directory: &Path, assembly: &str) -> Option<Advic
     )
 }
 
+/// [`for_recipe`], with the package located the way a refused
+/// `headwater taxonomy publish --assembly` located it: the `--from` directory,
+/// else the package `--package` names, else the package this repository
+/// consumes. `None` for a recipe outside its package, which no name under
+/// `contents.assemblies` reads, and wherever a step does not read.
+pub fn for_publish(
+    root: &Path,
+    named: Option<&str>,
+    from: Option<&Path>,
+    assembly: &str,
+) -> Option<Advice> {
+    if crate::assembly::recipe_directory(assembly).is_some() {
+        return None;
+    }
+    let directory = match from {
+        Some(directory) => directory.to_path_buf(),
+        None => {
+            let name = match named {
+                Some(name) => name.to_string(),
+                None => package::consumer(root).ok()?.package,
+            };
+            package::located(root, &name)?.0
+        }
+    };
+    for_recipe(root, &directory, assembly)
+}
+
 /// The reading both entry points share.
 ///
 /// `dangling` is passed rather than chosen here because the two callers reach a
