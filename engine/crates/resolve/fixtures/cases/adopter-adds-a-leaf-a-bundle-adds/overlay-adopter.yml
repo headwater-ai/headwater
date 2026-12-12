@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The adopter's overlay `add`s the list the bundle also adds. Two `add`
+# operations that state one leaf are the collision the taxonomy model names.
+# The adopter's overlay applies after the bundle, so the refusal is the `add`
+# collision with the bundle as the declaring side (HW-DR-0147), and not a pair
+# that does not commute.
+
+taxonomy: acme
+extends: headwater/standard@1.0.0
+
+add:
+  kinds.report.sections.require: [Owner]

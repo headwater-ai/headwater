@@ -866,6 +866,11 @@ fn apply(
                             .as_ref()
                             .map(|value| render::value(&value.value))
                             .unwrap_or_default(),
+                        lists: matches!(declared.value, Value::Seq(_))
+                            && operation
+                                .value
+                                .as_ref()
+                                .is_some_and(|value| matches!(value.value, Value::Seq(_))),
                     }),
                     &names[operation.source],
                     &operation.at(),

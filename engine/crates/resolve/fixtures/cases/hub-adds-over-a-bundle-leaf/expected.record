@@ -1,3 +1,3 @@
 refused
 
-overlay-hub.yml `add.kinds.report.purpose` (9:3): does not commute with `add.kinds.report` in overlay-1-reports.yml: both reach `kinds.report.purpose`, and two `add` operations that write one leaf state two values for it
+overlay-hub.yml `add.kinds.report.purpose` (9:3): `kinds.report.purpose` is already declared in overlay-1-reports.yml, and `add` states a whole value. Reconcile the two declarations by hand: `add` and `override` differ in what the consumer inherits, so nothing promotes one to the other

@@ -1,6 +1,8 @@
 add-collides: refused, so nothing to write out
 add-collides-behind-remove: refused, so nothing to write out
 address-into-a-list: refused, so nothing to write out
+adopter-adds-a-leaf-a-bundle-adds: refused, so nothing to write out
+adopter-adds-to-a-bundle-list: 19 lines, identical after a round trip
 adopter-overrides-a-bundle: 15 lines, identical after a round trip
 adopter-removes-from-a-bundle: 13 lines, identical after a round trip
 an-add-that-founds-what-it-addresses: 16 lines, identical after a round trip

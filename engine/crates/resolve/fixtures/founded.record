@@ -1,6 +1,8 @@
 add-collides: refused, so nothing is made
 add-collides-behind-remove: refused, so nothing is made
 address-into-a-list: refused, so nothing is made
+adopter-adds-a-leaf-a-bundle-adds: refused, so nothing is made
+adopter-adds-to-a-bundle-list: 0 operations make what they address
 adopter-overrides-a-bundle: 0 operations make what they address
 adopter-removes-from-a-bundle: 0 operations make what they address
 an-add-that-founds-what-it-addresses: 1 operation makes what it addresses
