@@ -147,6 +147,12 @@
 
   <p class="note"><strong>An entry arrives when a tag is cut.</strong> A tag is the only condition that fills this page, and not a date and not a milestone. There is no cadence, and this page says so rather than promise one.</p>
 
+  <h2>Unreleased</h2>
+
+  <p>The release writer moves this text under the heading of the next tag. A bundle holds no <code>override</code> and no <code>remove</code>, as distribution and federation states, and the engine now reads that rule. <code>headwater taxonomy publish</code> refuses a package whose bundle holds one, and so does <code>publish --assembly</code> for each bundle that its recipe selects. The refusal names the bundle and each operation, and it writes nothing. <code>headwater taxonomy resolve</code> and <code>taxonomy validate</code> warn about a selected bundle that holds one, and they still exit 0. <code>resolve</code> applies the operations and writes the lock, and <code>headwater check --strict</code> still passes.</p>
+
+  <p>Upgrading: v0.9.0 does not carry this warning. The warning holds for the engine minor release that first ships it. From the engine minor release after that one, <code>taxonomy resolve</code> refuses a selected bundle that holds an <code>override</code> or a <code>remove</code>. Move each such operation into an assembly overlay, the hub layer of HW-DR-0145, which applies after every bundle it selects, and publish the package with <code>publish --assembly</code>. A single repository can move the operations into its own overlay instead, which applies after every bundle.</p>
+
   <h2>v0.9.0</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.9.0">A minor release</a>, written on 2026-12-08, lets a hub repository publish the documentation rules that other repositories follow. An assembly overlay adds, overrides and removes, a corpus states its namespace once, and a shelf path can write that namespace and read from the corpus root. A bound facet takes its value from its folder. A configured path that a symbolic link leads out of the repository is refused. It comes with <code>headwater/standard</code> 5.10.1, which requires this engine.</p>

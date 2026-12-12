@@ -1067,6 +1067,11 @@ fn validate(root: &Path) -> ExitCode {
     // nobody ran. Nothing here refuses, and `founded.rs` carries why.
     println!();
     print!("{}", repository.resolution.foundings());
+    // Only when a bundle holds an `override` or a `remove` (#2342), so that no
+    // recorded `validate` output moves for a corpus that holds none.
+    if !repository.resolution.rewrites.is_empty() {
+        print!("\n{}", repository.resolution.rewrites());
+    }
 
     // Beside the founding block and for the same reason: a reading of the
     // resolved taxonomy that refuses nothing, printed where a reader of the
@@ -1313,6 +1318,9 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
     if !repository.resolution.founded.is_empty() {
         eprint!("{}", repository.resolution.foundings());
     }
+    // A bundle's `override` or `remove` warns and still resolves for one engine
+    // minor release (#2342). `rewrites()` is empty when there is none.
+    eprint!("{}", repository.resolution.rewrites());
     report_engine(headwater_api::engine_unmet(&repository.consumer));
     let sources = match headwater_resolve::package::sources(root, &repository.consumer) {
         Ok(sources) => sources,

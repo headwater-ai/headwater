@@ -51,6 +51,8 @@
 //! | a target that resolves to nothing | `relation.target.unresolved` | [`Refusal::TargetUnresolved`] |
 //! | a facet value outside its set | `facet.value.not_permitted` | [`Refusal::FacetUndeterminable`] |
 //! | a document under no corpus root | none: the census never reads it, so no rule can (#2253) | [`Refusal::ShelfOutsideRoots`] |
+//! | a bound facet restated, or a prompt where the folder supplies its value | `shelf.placement_is_primary`, `shelf.bound_facet.disagrees` | none needed: the facet is not written (#2358) |
+//! | a document in a folder named for no value, or for a pattern | none: no shelf reads a placeholder folder as a value | [`Refusal::FolderFacetNeeded`], [`Refusal::FolderValueNotASegment`] |
 //! | a missing required section | `section.required.missing` | none needed: the headings are written |
 //! | a section or a facet still holding the prompt | `scaffold.placeholder.unwritten` | none: the prompt is for a person, and the finding is a warning |
 //!
@@ -123,6 +125,7 @@ use headwater_graph::declarations::{Declarations, Direction, Reciprocal};
 use headwater_graph::index::Index;
 use headwater_graph::Config;
 use headwater_meta::identifier::{Needs, Template};
+use headwater_meta::pattern::bound_name;
 use headwater_yaml::Mapping;
 
 /// What a caller asks for.
@@ -160,6 +163,11 @@ pub struct Request<'a> {
     /// refused rather than dropped. The discriminator of a heterogeneous shelf
     /// is one a declaration determines: the kind argument states it, and this
     /// flag is not a second route to it.
+    ///
+    /// A facet the shelf path binds to a folder is the one other facet a value
+    /// here may name, whether or not the kind requires it. Its value names the
+    /// folder the document joins, and the document does not state it, because
+    /// the folder supplies it (HW-DR-0139, #2358).
     pub given: &'a [(String, String)],
     /// The directory a caller names for a shelf whose pattern fixes the file
     /// name and globs a directory before it, such as `docs/modules/*/README.md`.
@@ -551,6 +559,23 @@ pub enum Refusal {
         shelf: String,
         pattern: String,
     },
+    /// The shelf's path binds each of `facets` to a folder, and the caller
+    /// named no value for it, so no folder follows from the request.
+    FolderFacetNeeded {
+        shelf: String,
+        pattern: String,
+        facets: Vec<String>,
+    },
+    /// The value the caller named for a facet the shelf path binds is not one
+    /// literal folder name, so writing it would leave the shelf's folder or
+    /// name a folder for a pattern.
+    FolderValueNotASegment {
+        shelf: String,
+        pattern: String,
+        facet: String,
+        value: String,
+        why: String,
+    },
     /// The shelf's path fixes the file name and globs a directory before it,
     /// and the caller named no directory. The taxonomy does not decide which
     /// directory the glob stands for, so the verb asks rather than inventing
@@ -811,6 +836,42 @@ impl std::fmt::Display for Refusal {
                 f,
                 "the shelf `{shelf}` declares `{pattern}`, and a glob or a bound facet before \
                  the last segment names no directory to write into"
+            ),
+            Refusal::FolderFacetNeeded {
+                shelf,
+                pattern,
+                facets,
+            } => {
+                let segments: Vec<String> = facets
+                    .iter()
+                    .map(|facet| format!("`{{{facet}}}`"))
+                    .collect();
+                let flags: Vec<String> = facets
+                    .iter()
+                    .map(|facet| format!("--facet {facet}=<value>"))
+                    .collect();
+                let (names, folder) = match facets.len() {
+                    1 => ("names", "the folder"),
+                    _ => ("name", "each folder"),
+                };
+                write!(
+                    f,
+                    "the shelf `{shelf}` declares `{pattern}`, and {} {names} one folder for \
+                     each value. Name {folder} with `{}`",
+                    segments.join(" and "),
+                    flags.join(" ")
+                )
+            }
+            Refusal::FolderValueNotASegment {
+                shelf,
+                pattern,
+                facet,
+                value,
+                why,
+            } => write!(
+                f,
+                "`--facet {facet}={value}` names no folder on the shelf `{shelf}`, which declares \
+                 `{pattern}`: {why}"
             ),
             Refusal::DirectoryNeeded { shelf, pattern } => write!(
                 f,
@@ -1115,7 +1176,8 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     }
 
     let shelf = one_shelf(sources.shelves, kind)?;
-    let placement = placement(shelf, request.directory)?;
+    let folders = folders(sources, kind, shelf, request.given)?;
+    let placement = placement(shelf, request.directory, &folders)?;
 
     let fields = front_matter(
         sources,
@@ -1132,7 +1194,14 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     // so the only thing this ordering decides is which refusal a request that
     // trips two of them reports first.
     let minting = mint(sources, kind, shelf, &slug)?;
-    let path = place(&placement, shelf, &fields, &slug, minting.as_ref())?;
+    let path = place(
+        &placement,
+        shelf,
+        &fields,
+        &folders,
+        &slug,
+        minting.as_ref(),
+    )?;
 
     // The census reads only what lies under a declared root, so a document
     // placed elsewhere is written and then governed by nothing (#2253).
@@ -1314,9 +1383,37 @@ enum Placement {
 /// A shelf `layout` is not read on either fixed-name shape, because the
 /// pattern already fixes the file name and a layout would be a second writer
 /// of it.
-fn placement(shelf: &Shelf, directory: Option<&str>) -> Result<Placement, Refusal> {
+///
+/// A segment that binds a facet names one folder per value, and `folders`
+/// holds the caller's value for each one ([`folders`] checked them). Each
+/// bound segment reads as that value, a literal, before the shape is read. So
+/// `docs/design/{domain}/acme-*.md` with `domain=billing` places exactly as
+/// `docs/design/billing/acme-*.md` would.
+fn placement(
+    shelf: &Shelf,
+    directory: Option<&str>,
+    folders: &[(String, String)],
+) -> Result<Placement, Refusal> {
     let source = shelf.pattern.source();
-    let segments: Vec<&str> = source.split('/').filter(|s| !s.is_empty()).collect();
+    let segments: Vec<&str> = source
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(|segment| match bound_name(segment) {
+            Some(facet) => folders
+                .iter()
+                .find(|(name, _)| name == facet)
+                .map(|(_, value)| value.as_str()),
+            None => Some(segment),
+        })
+        .collect::<Option<_>>()
+        // A bound segment with no value names no directory. `propose` reads
+        // the values first, so only a caller with no `--facet`, such as
+        // `split`, reaches this; it must not write the placeholder as a
+        // literal folder, where no shelf reads the document.
+        .ok_or_else(|| Refusal::ShelfPathNotLiteral {
+            shelf: shelf.name.clone(),
+            pattern: source.to_string(),
+        })?;
     let globbed = |segment: &str| segment == "**" || segment.contains(['*', '?']);
     let not_literal = || Refusal::ShelfPathNotLiteral {
         shelf: shelf.name.clone(),
@@ -1325,13 +1422,6 @@ fn placement(shelf: &Shelf, directory: Option<&str>) -> Result<Placement, Refusa
     let Some((last, leading)) = segments.split_last() else {
         return Err(not_literal());
     };
-    // A segment that binds a facet names one folder per value, and which
-    // folder a new document joins is a question this verb does not answer
-    // yet. Writing the placeholder as a literal directory would put the
-    // document where no shelf reads it (#2101).
-    if !shelf.pattern.bound().is_empty() {
-        return Err(not_literal());
-    }
     let open = leading.iter().any(|segment| globbed(segment));
 
     let placement = match (globbed(last), open) {
@@ -1349,6 +1439,93 @@ fn placement(shelf: &Shelf, directory: Option<&str>) -> Result<Placement, Refusa
         }),
         None => Ok(placement),
     }
+}
+
+/// The caller's value for each facet the shelf path binds to a folder, in
+/// pattern order, checked before anything is derived from it (#2358).
+///
+/// The folder supplies the value of a bound facet (HW-DR-0139), so the value
+/// the caller names here is the folder the document joins. A bound facet with
+/// no value refuses, and the refusal names every such facet with the flag
+/// that places it: this verb does not pick a folder for the caller, and it
+/// writes no prompt as a folder name.
+///
+/// A value must be one literal folder name. A `.`, `..` or empty value names
+/// no folder, and a value that holds `/` or `\` names more than one. A value
+/// that holds `*`, `?`, `[`, `{` or `}` would name a folder that a shelf path
+/// reads as a pattern. A value outside the facet's closed set is refused as
+/// `facet.value.not_permitted` would report it once the folder exists.
+fn folders(
+    sources: &Sources<'_>,
+    kind: &str,
+    shelf: &Shelf,
+    given: &[(String, String)],
+) -> Result<Vec<(String, String)>, Refusal> {
+    let pattern = shelf.pattern.source();
+    let mut bound: Vec<&str> = Vec::new();
+    for (_, facet) in shelf.pattern.bound() {
+        if !bound.contains(&facet) {
+            bound.push(facet);
+        }
+    }
+    let missing: Vec<String> = bound
+        .iter()
+        .filter(|facet| !given.iter().any(|(name, _)| name == *facet))
+        .map(|facet| facet.to_string())
+        .collect();
+    if !missing.is_empty() {
+        return Err(Refusal::FolderFacetNeeded {
+            shelf: shelf.name.clone(),
+            pattern: pattern.to_string(),
+            facets: missing,
+        });
+    }
+    let mut folders = Vec::new();
+    for facet in bound {
+        let Some((_, value)) = given.iter().find(|(name, _)| name == facet) else {
+            continue;
+        };
+        let refuse = |why: String| Refusal::FolderValueNotASegment {
+            shelf: shelf.name.clone(),
+            pattern: pattern.to_string(),
+            facet: facet.to_string(),
+            value: value.clone(),
+            why,
+        };
+        if matches!(value.as_str(), "" | "." | "..") {
+            return Err(refuse(
+                "a `.`, `..` or empty value is not a folder name".to_string(),
+            ));
+        }
+        if let Some(found) = value.chars().find(|c| matches!(c, '/' | '\\')) {
+            return Err(refuse(format!(
+                "the value holds `{found}`, which separates folders, and a bound segment is one \
+                 folder"
+            )));
+        }
+        if let Some(found) = value
+            .chars()
+            .find(|c| matches!(c, '*' | '?' | '[' | '{' | '}'))
+        {
+            return Err(refuse(format!(
+                "the value holds `{found}`, which a shelf path reads as a pattern, and a folder \
+                 is one literal name"
+            )));
+        }
+        let admitted = sources
+            .shape
+            .admitted_values(kind, facet)
+            .unwrap_or_default();
+        if !admitted.is_empty() && !admitted.iter().any(|permitted| permitted == value) {
+            return Err(Refusal::FacetNotPermitted {
+                facet: facet.to_string(),
+                found: value.clone(),
+                values: admitted.iter().map(|value| value.to_string()).collect(),
+            });
+        }
+        folders.push((facet.to_string(), value.clone()));
+    }
+    Ok(folders)
 }
 
 /// The caller's directory for a shelf that fixes the file name `name` under a
@@ -1412,12 +1589,13 @@ fn named(shelf: &Shelf, name: &str, directory: Option<&str>) -> Result<Placement
 
 /// The path, from the shelf's `layout` where it declares one.
 ///
-/// Three sources fill a placeholder, and they are read in this order.
+/// Four sources fill a placeholder, and they are read in this order.
 ///
 /// | placeholder | value |
 /// |---|---|
 /// | `{slug}` | the slug of the title |
 /// | a facet the document carries | that field's value |
+/// | a facet the shelf path binds | the folder the caller named for it |
 /// | `{seq}` | the sequence of the identifier this run mints |
 ///
 /// The last one is why `place` runs after [`mint`]. A shelf whose kind numbers
@@ -1435,6 +1613,7 @@ fn place(
     placement: &Placement,
     shelf: &Shelf,
     fields: &[Field],
+    folders: &[(String, String)],
     slug: &str,
     minting: Option<&Minting>,
 ) -> Result<String, Refusal> {
@@ -1450,6 +1629,12 @@ fn place(
         "slug" => Some(slug.to_string()),
         _ => match fields.iter().find(|field| field.key == key) {
             Some(field) => Some(field.value.clone()),
+            // A facet the shelf path binds is not in the front matter, because
+            // its folder supplies it (HW-DR-0139). Its value is the folder.
+            None if folders.iter().any(|(facet, _)| facet == key) => folders
+                .iter()
+                .find(|(facet, _)| facet == key)
+                .map(|(_, value)| value.clone()),
             None => minting
                 .filter(|_| key == "seq")
                 .and_then(|minting| minting.sequence)
@@ -1524,11 +1709,22 @@ fn front_matter(
     };
 
     let required = sources.shape.required_facets(kind);
+    // A facet the shelf path binds takes its value from its folder
+    // (HW-DR-0139), and [`folders`] consumed the caller's value for it as
+    // the folder name. The document states neither that value nor a prompt
+    // for it, whether or not the kind requires the facet: a stated value is
+    // a restatement, and a prompt is a value that disagrees with the folder.
+    let bound: Vec<String> = shelf
+        .pattern
+        .bound()
+        .into_iter()
+        .map(|(_, facet)| facet.to_string())
+        .collect();
     // Every value the caller stated is consumed below, or this run refuses.
     // A value that named a facet nobody reads would be a field silently
     // dropped, and a caller who thought they had set one.
     for (facet, _) in given {
-        if !required.iter().any(|name| name == facet) {
+        if !required.iter().any(|name| name == facet) && !bound.contains(facet) {
             return Err(Refusal::FacetNotAsked {
                 facet: facet.clone(),
                 kind: kind.to_string(),
@@ -1571,6 +1767,11 @@ fn front_matter(
                     shelf.name
                 )),
             });
+            continue;
+        }
+
+        // The folder states it, so the front matter does not (see `bound`).
+        if bound.contains(&name) {
             continue;
         }
 
