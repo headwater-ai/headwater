@@ -580,6 +580,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)
 
+## 142 — An error stands on a mechanical remedy or on a value the declaration requires or admits
+
+[HW-DR-0142](../decisions/0142-an-error-stands-on-a-mechanical-remedy-or-on-a-value-the-declaration-requires-or-admits.md) — An error stands on a mechanical remedy or on a value that the declaration requires or admits and the document does not give. The owner ruled it on 2026-12-07, and a test in editions.rs lists each error with no patch under its ground. (asserted, and no human has accepted it)
+
 ## 143 — A sentence-scoped suppression covers the sentence before its comment
 
 [HW-DR-0143](../decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md) — A `scope=sentence` directive covers the last sentence of its block that starts before the comment. The comment's place is the anchor, so the directive moves with its sentence, and a sentence index or a quoted fragment was rejected. (asserted, and no human has accepted it)

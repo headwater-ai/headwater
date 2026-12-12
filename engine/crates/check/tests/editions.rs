@@ -70,7 +70,7 @@ use headwater_check::{
     coverage, dependency, document_untyped, endpoint, generated_unclaimed, harvest, harvest_live,
     import_pin, initial_dependency, lock_stale, outside_root, pin, reciprocity, register,
     scope_unmatched, surface, suspect, target, verification, Cache, Context, Date, Declared,
-    Observation, Observations, Outcome, Register, Run, Shape, RULES,
+    Observation, Observations, Outcome, Register, Run, Severity, Shape, RULES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
@@ -228,6 +228,96 @@ const UNCOVERED: &[(&str, &str)] = &[
         "the runner reaches it from the lock outside any instance, so no cache entry holds \
          its verdict",
     ),
+];
+
+/// Why a rule may report an error that carries no patch.
+///
+/// [The check layer](../../../../docs/spec/check-layer.md#fixability) states two
+/// grounds for an error, and HW-DR-0142 rules them. A patch is not one of the
+/// grounds: a defect whose remedy is mechanical is an error, and the engine may
+/// still write nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ground {
+    /// The remedy is mechanical and total: one correction is right and no
+    /// author has to choose it, even where this engine does not write it.
+    Mechanical,
+    /// The document does not give a value that its declaration requires or
+    /// admits: a required value is absent, or a value is present that the
+    /// declaration does not admit. Somebody has to write the right value.
+    DeclaredValue,
+}
+
+/// Every rule that reports an error with no patch, with its ground.
+///
+/// [`every_unpatched_error_states_its_ground`] holds the table from both
+/// sides. A rule that reports an error with no patch on a recorded corpus and
+/// is not here fails, and so does a rule in [`UNCOVERED`] whose declaring file
+/// can report an error. An entry must be a rule in [`RULES`], and an entry that
+/// no recorded corpus reaches is allowed only for a rule in [`UNCOVERED`].
+///
+/// The table pins this engine's own severities. If a generated check comes to
+/// read its severity from the taxonomy (HW-OBL-0076), an adopter can raise a
+/// rule to an error that this table does not list, and the table still pins
+/// only the defaults.
+const GROUNDS: &[(&str, Ground)] = &[
+    // A lapsed `until` is a date that the adoption block no longer admits on
+    // the run's clock: move it, or close the pairs and delete the task.
+    ("adoption.task.expired", Ground::DeclaredValue),
+    // Two schemes that one string fits: the namespace or the pattern changes.
+    ("corpus.identifier.clash", Ground::DeclaredValue),
+    // The source pin names no readable export or snapshot at its path.
+    ("corpus.search.unread", Ground::DeclaredValue),
+    ("facet.required.missing", Ground::DeclaredValue),
+    // A blank value, or a sequence where the declaration says `string`.
+    ("facet.value.blank", Ground::DeclaredValue),
+    ("facet.value.not_permitted", Ground::DeclaredValue),
+    // Delete the marker line: the file is not one a declaration writes.
+    ("generated.marker.unclaimed", Ground::Mechanical),
+    ("harvest.live.cycle", Ground::DeclaredValue),
+    ("harvest.live.outside_export", Ground::DeclaredValue),
+    ("harvest.live.unread", Ground::DeclaredValue),
+    ("harvest.pin.schemes_unstated", Ground::DeclaredValue),
+    ("harvest.pin.unread", Ground::DeclaredValue),
+    ("identifier.pattern.not_met", Ground::DeclaredValue),
+    ("identifier.unusable", Ground::DeclaredValue),
+    ("import.pin.unread", Ground::DeclaredValue),
+    // A contraction whose expansion a reader of the sentence settles, and a
+    // British spelling: the error half of the rule, with no patch on that path.
+    ("language.controlled.not_met", Ground::Mechanical),
+    ("language.outside_root.refused", Ground::DeclaredValue),
+    // A retired term that names its replacement.
+    ("language.retired_term.used", Ground::Mechanical),
+    // Join the lines of a block written over more than one.
+    ("language.source_form.not_met", Ground::Mechanical),
+    ("lifecycle.state.not_admitted", Ground::DeclaredValue),
+    // Set the state that the edge sets.
+    ("lifecycle.state.not_set_by_edge", Ground::Mechanical),
+    // The check layer's dead references: repoint the reference, or restore
+    // what it named.
+    ("link.fragment.unresolved", Ground::Mechanical),
+    ("link.identifier.mismatch", Ground::Mechanical),
+    ("link.path.unresolved", Ground::Mechanical),
+    ("relation.declaration.unusable", Ground::DeclaredValue),
+    ("relation.endpoint.not_permitted", Ground::DeclaredValue),
+    // The far half is owed. The engine writes it on every path but the one
+    // where the edge names its own document.
+    ("relation.reciprocity.missing", Ground::Mechanical),
+    ("relation.scope.unmatched", Ground::DeclaredValue),
+    ("relation.target.is_source", Ground::DeclaredValue),
+    ("relation.target.unresolved", Ground::Mechanical),
+    // Add the heading: src/placeholder.rs says why adding it is the one
+    // repair, and the content under it is a person's to write.
+    ("section.required.missing", Ground::Mechanical),
+    ("shelf.bound_facet.disagrees", Ground::DeclaredValue),
+    ("shelf.discriminator.unresolved", Ground::DeclaredValue),
+    // Remove the restated key: it says nothing the shelf does not.
+    ("shelf.placement_is_primary", Ground::Mechanical),
+    // A path token or a program that the consumer surface does not declare.
+    ("surface.command.undeclared", Ground::DeclaredValue),
+    ("surface.local_path.instructed", Ground::DeclaredValue),
+    // Resolve again, or vendor again: one output follows from the sources.
+    ("taxonomy.lock.stale", Ground::Mechanical),
+    ("taxonomy.pin.diverged", Ground::Mechanical),
 ];
 
 fn fixtures_dir() -> PathBuf {
@@ -1066,6 +1156,133 @@ fn every_rule_is_ledgered_or_named_as_uncovered() {
         assert!(RULES.contains(rule), "{rule} in UNCOVERED is not a rule");
         assert!(!reason.is_empty(), "{rule} in UNCOVERED gives no reason");
     }
+}
+
+/// The failures of [`GROUNDS`] against what the rules did.
+///
+/// `seen` maps each rule that reported an error with no patch to one place it
+/// did so. `unreached` names the rules that no recorded corpus reaches and
+/// whose declaring file can report an error. `uncovered` names every rule that
+/// no recorded corpus reaches.
+fn judge_grounds(
+    seen: &BTreeMap<&str, String>,
+    unreached: &[&str],
+    uncovered: &[&str],
+    grounds: &[(&str, Ground)],
+    rules: &[&str],
+) -> Vec<String> {
+    let listed = |rule: &str| grounds.iter().any(|(listed, _)| *listed == rule);
+    let mut failures = Vec::new();
+    for (rule, place) in seen {
+        if !listed(rule) {
+            failures.push(format!(
+                "{rule} reports an error with no patch at {place}, and GROUNDS does not list it: \
+                 list it under the ground it stands on, or give it a patch or a lower severity \
+                 (it is declared in {})",
+                declaring_file(rule)
+            ));
+        }
+    }
+    for rule in unreached {
+        if !listed(rule) {
+            failures.push(format!(
+                "{rule} can report an error and no recorded corpus reaches it, and GROUNDS does \
+                 not list it: list it under the ground it stands on (it is declared in {})",
+                declaring_file(rule)
+            ));
+        }
+    }
+    for (index, (rule, _)) in grounds.iter().enumerate() {
+        if !rules.contains(rule) {
+            failures.push(format!("{rule} in GROUNDS is not a rule"));
+        }
+        if grounds[..index].iter().any(|(earlier, _)| earlier == rule) {
+            failures.push(format!("{rule} is in GROUNDS twice"));
+        }
+        if !seen.contains_key(rule) && !uncovered.contains(rule) {
+            failures.push(format!(
+                "{rule} in GROUNDS reports no error without a patch on any recorded corpus: \
+                 take it out of GROUNDS, or add a fixture that reaches it"
+            ));
+        }
+    }
+    failures
+}
+
+/// Every rule that reports an error with no patch is listed in [`GROUNDS`]
+/// under the ground it stands on, and every entry there is one.
+#[test]
+fn every_unpatched_error_states_its_ground() {
+    let mut seen: BTreeMap<&str, String> = BTreeMap::new();
+    for recorded in recorded() {
+        for finding in run(&recorded, &fixtures_dir()).findings {
+            if finding.severity == Severity::Error && finding.patch.is_none() {
+                seen.entry(finding.rule).or_insert_with(|| {
+                    format!(
+                        "{}:{} in the {} corpus",
+                        finding.path, finding.line, recorded.label
+                    )
+                });
+            }
+        }
+    }
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let unreached: Vec<&str> = UNCOVERED
+        .iter()
+        .map(|(rule, _)| *rule)
+        .filter(|rule| {
+            let file = declaring_file(rule);
+            let file = file
+                .strip_prefix("engine/crates/check/")
+                .unwrap_or_else(|| panic!("{rule} names no declaring file"));
+            std::fs::read_to_string(source.join(file))
+                .expect("the declaring file reads")
+                .contains("Severity::Error")
+        })
+        .collect();
+    let uncovered: Vec<&str> = UNCOVERED.iter().map(|(rule, _)| *rule).collect();
+    let failures = judge_grounds(&seen, &unreached, &uncovered, GROUNDS, &RULES);
+    assert!(failures.is_empty(), "\n{}\n", failures.join("\n"));
+}
+
+/// A new rule that reports an error with no patch fails until it states its
+/// ground, and the failure names it.
+#[test]
+fn an_unlisted_unpatched_error_fails_and_is_named() {
+    let seen = BTreeMap::from([("x.new.rule", "docs/a.md:3 in the check corpus".to_string())]);
+    let failures = judge_grounds(&seen, &[], &[], &[], &["x.new.rule"]);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].starts_with("x.new.rule reports an error with no patch at docs/a.md:3"));
+
+    let listed = [("x.new.rule", Ground::DeclaredValue)];
+    assert!(judge_grounds(&seen, &[], &[], &listed, &["x.new.rule"]).is_empty());
+}
+
+/// An entry that is not a rule, that is listed twice, or that nothing reaches
+/// fails, and an unreached rule that can report an error must be listed.
+#[test]
+fn the_grounds_table_is_held_from_both_sides() {
+    let none = BTreeMap::new();
+    let ghost = [("x.ghost", Ground::Mechanical)];
+    let failures = judge_grounds(&none, &[], &["x.ghost"], &ghost, &[]);
+    assert_eq!(failures, ["x.ghost in GROUNDS is not a rule"]);
+
+    let twice = [
+        ("x.rule", Ground::Mechanical),
+        ("x.rule", Ground::Mechanical),
+    ];
+    let failures = judge_grounds(&none, &[], &["x.rule"], &twice, &["x.rule"]);
+    assert_eq!(failures, ["x.rule is in GROUNDS twice"]);
+
+    let stale = [("x.rule", Ground::Mechanical)];
+    let failures = judge_grounds(&none, &[], &[], &stale, &["x.rule"]);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].starts_with("x.rule in GROUNDS reports no error without a patch"));
+    assert!(judge_grounds(&none, &[], &["x.rule"], &stale, &["x.rule"]).is_empty());
+
+    let failures = judge_grounds(&none, &["x.rule"], &["x.rule"], &[], &["x.rule"]);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].starts_with("x.rule can report an error and no recorded corpus"));
 }
 
 /// Every ledgered rule is traced to the file whose `pub const` declares it,
