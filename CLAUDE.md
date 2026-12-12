@@ -30,7 +30,7 @@ Exception: documents under `docs/reviews/` are point-in-time review records and 
 
 ## What a check does with these rules
 
-Every rule above is a check that `headwater check` runs, declared in this repository's taxonomy, and no second copy of any rule lives in a script. A rule is an error when its remedy is mechanical and total: a contraction, a British spelling, a hard-wrapped block, and a retired term that names its replacement. A rule is advisory when the remedy is a rewrite: a sentence past 25 words, a semicolon, a stock metaphor, and every voice category. `.githooks/pre-commit` runs `headwater check --strict`, which fails on an error and reports everything else, and CI runs the same check on every pull request. Each clone needs these three once, and the gate prints them when a clone has not set them:
+Every rule above is a check that `headwater check` runs, declared in this repository's taxonomy, and no second copy of any rule lives in a script. A rule is an error when its remedy is mechanical and total (a contraction, a British spelling, a hard-wrapped block, a retired term naming its replacement) or a declared value is absent or refused (a required facet). A rule is advisory when the remedy is a rewrite: a sentence past 25 words, a semicolon, a stock metaphor, and every voice category. `.githooks/pre-commit` runs `headwater check --strict`, which fails on an error and reports everything else, and CI runs it on every pull request. The gate prints these three until a clone sets them:
 
     git config core.hooksPath .githooks
     git config merge.headwater-regenerate.name "regenerate a derived artifact"

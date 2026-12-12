@@ -580,6 +580,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md) — A bound facet takes its value from its folder, and every reader reads that value. A stated value that differs is an error unless the shelf names the facet `overridable`. A stated value that equals the folder is a warning. (asserted, and no human has accepted it)
 
+## 142 — An error stands on a mechanical remedy or on a value the declaration requires or admits
+
+[HW-DR-0142](../decisions/0142-an-error-stands-on-a-mechanical-remedy-or-on-a-value-the-declaration-requires-or-admits.md) — An error stands on a mechanical remedy or on a value that the declaration requires or admits and the document does not give. The owner ruled it on 2026-12-07, and a test in editions.rs lists each error with no patch under its ground. (asserted, and no human has accepted it)
+
 ## 143 — A sentence-scoped suppression covers the sentence before its comment
 
 [HW-DR-0143](../decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md) — A `scope=sentence` directive covers the last sentence of its block that starts before the comment. The comment's place is the anchor, so the directive moves with its sentence, and a sentence index or a quoted fragment was rejected. (asserted, and no human has accepted it)
@@ -591,3 +595,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 148 — An engine rule can run only where a control names it
 
 [HW-DR-0148](../decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md) — An engine rule can be opt-in: it makes an instance only where a control of the lock names it. Where no control names it, the register does not count it as unbound. `census.document.untyped` is the first such rule, so a file that no shelf claims stays a census row and no finding by default. (asserted, and no human has accepted it)
+
+## 150 — A literal segment beats a wildcard at one position before the first any-depth segment
+
+[HW-DR-0150](../decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md) — Shelf specificity compares the literal positions before the first `**` from the left, then the count of literal characters. So a shelf pair behind a leading `*` resolves as the same pair at the root does. A pairwise comparison is rejected because it is not transitive, and a leading `**` stays a tie. (asserted, and no human has accepted it)

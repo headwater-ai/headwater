@@ -52,11 +52,15 @@
 //!
 //! # Error, and not a warning
 //!
-//! Severity and fixability are separate axes here, and
-//! [`crate::facet_required`] is the precedent: it offers no patch and carries
-//! [`Severity::Error`] anyway. A missing name is an error and a blank one was
-//! silent, which is the asymmetry the issue names, and the two states have to
-//! land at the same severity or the asymmetry survives the fix.
+//! [The check layer](../../../../docs/spec/check-layer.md#fixability) states
+//! two grounds for an error (HW-DR-0142), and this rule stands on the second:
+//! the document does not give a value that its declaration requires or admits.
+//! [`crate::facet_required`] stands on the same ground, and both carry
+//! [`Severity::Error`] with no patch. `GROUNDS` in `tests/editions.rs` lists
+//! both, with every other error that has no patch. A missing name is an error
+//! and a blank one was silent, which is the asymmetry the issue names, and the
+//! two states have to land at the same severity or the asymmetry survives the
+//! fix.
 //!
 //! # One overlap, stated rather than removed
 //!

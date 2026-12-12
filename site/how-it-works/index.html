@@ -294,7 +294,7 @@ add:
     <div>
       <h2 class="step"><span class="n">3 ·</span>Rules check the graph</h2>
       <p style="max-width: 34rem;">A rule reads the graph and reports findings. Each finding names the rule, the place and the repair. The code in parentheses is an <strong>obligation</strong>: a claim Headwater makes about itself, with the rule that verifies it.</p>
-      <p class="quiet">A finding is an <em>error</em> when its repair takes no judgment, and <em>advisory</em> when the repair is a rewrite. <code>headwater check --fix</code> applies each mechanical repair and leaves the rewrites to a person.</p>
+      <p class="quiet">A finding is an <em>error</em> when its repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. It is <em>advisory</em> when the repair is a rewrite. <code>headwater check --fix</code> applies each mechanical repair and leaves the rewrites to a person.</p>
     </div>
     <div>
       <pre class="block wrapped"><span class="key">docs/decisions/0002-deliver-at-least-once.md:9:7 error</span>

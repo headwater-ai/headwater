@@ -256,10 +256,12 @@ nav:
               - "139 — A bound facet takes its value from its folder": "decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md"
               - "140 — A Codex AGENTS.md is the agent rules pointer in each governed directory and yields to a hand-written one": "decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md"
               - "141 — A configured path is judged by where its symbolic links lead, and one that leads out of the repository is refused": "decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md"
+              - "142 — An error stands on a mechanical remedy or on a value the declaration requires or admits": "decisions/0142-an-error-stands-on-a-mechanical-remedy-or-on-a-value-the-declaration-requires-or-admits.md"
               - "143 — A sentence-scoped suppression covers the sentence before its comment": "decisions/0143-a-sentence-scoped-suppression-covers-the-sentence-before-its-comment.md"
               - "145 — An assembly overlay is a hub layer that may add, override and remove, and it applies after every bundle it selects": "decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md"
               - "146 — A shelf path that opens with `{root}` is read from the corpus root": "decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md"
               - "148 — An engine rule can run only where a control names it": "decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md"
+              - "150 — A literal segment beats a wildcard at one position before the first any-depth segment": "decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
