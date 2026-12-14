@@ -38,8 +38,7 @@ fn load_map(path: &Path) -> headwater_yaml::Mapping {
 }
 
 /// This repository, resolved. `headwater-resolve` replaced the stand-in that
-/// `headwater-census` used to carry, and `corpus.graph` did not move when it
-/// did.
+/// `headwater-census` used to carry.
 fn repository(root: &Path) -> headwater_resolve::Repository {
     headwater_resolve::repository(root)
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)))
@@ -173,22 +172,25 @@ fn the_fixture_tree_renders_to_the_recorded_rows() {
     );
 }
 
+/// The live half: the graph of this repository builds, and it records nothing.
+///
+/// Until #2328 a file beside this one held one record for each citation of
+/// this repository. HW-DR-0154 states why it is gone and what that costs. Each
+/// class of target is recorded over the frozen tree.
 #[test]
-fn this_repository_builds_to_the_recorded_graph() {
+fn this_repository_builds_to_more_than_a_hundred_edge_halves() {
     let graph = corpus_graph();
     assert!(
         graph.edges.len() > 100,
         "only {} edge halves, which is fewer than this repository declares",
         graph.edges.len()
     );
-    compare(&fixtures_dir().join("corpus.graph"), &graph.render_rows());
 }
 
 /// The population `link.identifier.mismatch` compares is a real one in this
 /// repository, so that rule's zero over it is a verdict about links it read
 /// and not a count over an empty set. The number is printed, not recorded: a
-/// link count moves on nearly every commit, which is why `corpus.graph` holds
-/// none (see [`Graph::render`]).
+/// link count moves on nearly every commit.
 #[test]
 fn this_repository_carries_links_whose_text_is_an_identifier() {
     let graph = corpus_graph();
@@ -209,18 +211,16 @@ fn this_repository_carries_links_whose_text_is_an_identifier() {
     );
 }
 
-/// The recorded citations are ordered, and the order is what makes them merge.
+/// The rendered citations are ordered.
 ///
 /// [`Graph::render_rows`] sorts on the anchor and then on the document that
-/// cites it. Two branches that each cite one code path insert one line each,
-/// and two lines at two positions merge. An unordered rendering gives that up
-/// for nothing: the lines would move under an edit somewhere else in the
-/// corpus, and a diff of this file would stop meaning what it says.
+/// cites it. An unordered rendering would move lines under an edit somewhere
+/// else in the corpus. The fixture tree holds six citations, too few to show
+/// an order that the build did not sort, so this reads the live corpus.
 #[test]
-fn the_recorded_citations_are_ordered() {
-    let recorded =
-        std::fs::read_to_string(fixtures_dir().join("corpus.graph")).expect("the recorded graph");
-    let anchors: Vec<&str> = recorded
+fn the_rendered_citations_are_ordered() {
+    let rendered = corpus_graph().render_rows();
+    let anchors: Vec<&str> = rendered
         .lines()
         .take_while(|line| !line.is_empty())
         .filter(|line| line.starts_with("  ") && !line.starts_with("    "))
@@ -234,7 +234,7 @@ fn the_recorded_citations_are_ordered() {
     sorted.sort_unstable();
     assert_eq!(
         anchors, sorted,
-        "the recorded citations are out of order, so the recorded form no longer merges"
+        "the rendered citations are out of order"
     );
 }
 
