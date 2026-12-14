@@ -978,24 +978,22 @@ pub fn caret(version: &str) -> String {
 /// [`satisfies`] uses, so a range one refuses the other refuses as well.
 ///
 /// It searches for a witness: a version that both ranges admit, by the same
-/// reading [`satisfies`] makes. The least version inside both is `0.0.0` or
-/// sits at a bound, so a finite list of candidates is enough. For each bound
-/// they are the bound itself, the release of its three numbers, the next patch
-/// release, the least pre-release of its three numbers, and, for a pre-release
-/// bound, the version that follows it at once, which is its text with `.0`
-/// added.
+/// reading [`satisfies`] makes. The least release inside both is `0.0.0`, the
+/// release of a bound or the next patch release after one. Where no release is
+/// inside both, the least pre-release is `0.0.0-0`, a bound, or the version
+/// that follows a pre-release bound at once, which is its text with `.0`
+/// added. So a finite list of candidates is enough.
 pub fn overlap(a: &str, b: &str) -> Result<bool, String> {
     let (a, b) = (comparators(a)?, comparators(b)?);
-    let mut candidates = vec![Version::default()];
+    let least = Version {
+        pre: vec!["0".to_string()],
+        ..Version::default()
+    };
+    let mut candidates = vec![Version::default(), least];
     for Comparator { bound, .. } in a.iter().chain(&b) {
         candidates.push(bound.clone());
         candidates.push(bound.release());
         candidates.extend(bound.next_patch());
-        let least = Version {
-            pre: vec!["0".to_string()],
-            ..bound.release()
-        };
-        candidates.push(least);
         if bound.is_pre_release() {
             let mut next = bound.clone();
             next.pre.push("0".to_string());
@@ -1534,10 +1532,15 @@ mod tests {
         assert_eq!(overlap("<1.0", ">=1.0"), Ok(false));
         assert_eq!(overlap("<1.0 <=1.0", ">=1.0"), Ok(false));
         assert_eq!(overlap("<=1.0 <1.0", ">=1.0"), Ok(false));
+        // Neither bound is the witness here: it is the release below every
+        // bound, and the one just above the strict floor.
+        assert_eq!(overlap("<1", "<2"), Ok(true));
+        assert_eq!(overlap(">0.5.0", "<0.5.2"), Ok(true));
         // The next release after a patch at its limit is the next minor.
         let last = format!(">0.0.{}", u64::MAX);
         assert_eq!(overlap(&last, "<=0.1"), Ok(true));
         assert_eq!(overlap(&last, "<0.1"), Ok(false));
+        assert_eq!(overlap(&last, "<0.1.1"), Ok(true));
         assert!(overlap("~1.4", ">=1").is_err());
         assert!(overlap(">=1 <0.5 ~1.4", ">=1").is_err());
         assert!(overlap(">=1", "").is_err());
@@ -1555,9 +1558,11 @@ mod tests {
         assert_eq!(overlap(">1.0.0-a", "<1.0.0-a.0"), Ok(false));
         assert_eq!(overlap(">1.0.0-a", "<=1.0.0-a.0"), Ok(true));
         assert_eq!(overlap(">1.0.0-a", "<1.0.0-b"), Ok(true));
-        // The least pre-release of three numbers, below every bound named.
-        assert_eq!(overlap(">0.9 <1.0.0-a", "<1.0.0-b >=0.9.1"), Ok(true));
-        assert_eq!(overlap(">0.9.9 <1.0.0-a", "<1.0.0-b >0.9.9"), Ok(true));
+        // The bound itself, the release above it, and the least version of all.
+        assert_eq!(overlap("=1.0.0-a", "=1.0.0-a"), Ok(true));
+        assert_eq!(overlap(">=1.0.0-a", ">=0.5 <1.0.1"), Ok(true));
+        assert_eq!(overlap("<0.0.0-a", "<0.0.0-b"), Ok(true));
+        assert_eq!(overlap("<0.0.0-a", ">=0.0.0"), Ok(false));
         assert_eq!(overlap("<1.0.0-0", ">=1.0.0-0"), Ok(false));
         assert_eq!(overlap(">=1.0.0-rc.1", ">=0.9 <2"), Ok(true));
         assert_eq!(overlap("=1.0.0+a", "=1.0.0+b"), Ok(true));

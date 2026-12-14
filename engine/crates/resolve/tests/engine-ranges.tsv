@@ -87,6 +87,7 @@
 >=5.10.1-acme.1 <6	6.0.0-acme.1	no
 >=5.9.0 <=5.10.1-acme.2	5.10.1-acme.1	yes
 >=5.10.1-acme.1 <6	 5.10.1-acme.2 	yes
+>=5.10.1-acme.1 <=5.11.0	5.11.0	yes
 >1.0.0-alpha	1.0.0-alpha.0	yes
 >=1.0.0-alpha.1	1.0.0-alpha	no
 >=1.0.0-alpha.beta	1.0.0-alpha.1	no
