@@ -532,6 +532,71 @@ fn a_duplicate_identifier_and_a_taken_target_are_refused_by_line() {
     assert_eq!(root.tree(), before);
 }
 
+/// Two `--field` flags that name one facet are refused before anything is
+/// written, whether two columns or one column twice map to it. Before #2385
+/// the document held the facet's key twice, the run exited 0, and the next
+/// check could not read the document.
+///
+/// The second register maps two columns to two facets, so the refusal is the
+/// repeat's and not the second flag's.
+#[test]
+fn two_fields_that_map_to_one_facet_are_refused_and_nothing_is_written() {
+    let register =
+        "| ID | Title | Short | Long | Requirement | Verification |\n|---|---|---|---|---|---|\n| HW-REQ-0001 | One | Same. | Same. | One. | One. |\n| HW-REQ-0002 | Two | Short. | Long. | Two. | Two. |\n";
+    let root = Root::new("one-facet", &[("register.md", register.to_string())]);
+    let flags = |first: &'static str, second: &'static str| {
+        let mut flags: Vec<&str> = TABLE
+            .iter()
+            .copied()
+            .filter(|flag| !matches!(*flag, "--field" | "Summary=summary"))
+            .collect();
+        flags.extend(["--field", first, "--field", second]);
+        flags
+    };
+    let before = root.tree();
+    for (first, second, named) in [
+        // `headwater new` writes `summary` and it does not write `owner`, and
+        // the key was doubled on both routes.
+        (
+            "Short=summary",
+            "Long=summary",
+            "`--field Short=summary` and `--field Long=summary` both map to the facet `summary`",
+        ),
+        (
+            "Short=owner",
+            "Long=owner",
+            "`--field Short=owner` and `--field Long=owner` both map to the facet `owner`",
+        ),
+        (
+            "Short=summary",
+            "Short=summary",
+            "`--field Short=summary` and `--field Short=summary` both map to the facet `summary`",
+        ),
+    ] {
+        let mut asked = flags(first, second);
+        if first.split('=').next() == second.split('=').next() {
+            asked.extend(["--section", "Long"]);
+        }
+        for extra in [&["--write"][..], &[]] {
+            let refused = root.split("register.md", &asked, extra);
+            assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+            let stderr = String::from_utf8_lossy(&refused.stderr).to_string();
+            assert!(stderr.contains(named), "{stderr}");
+            assert_eq!(root.tree(), before);
+        }
+    }
+
+    let written = root.split(
+        "register.md",
+        &flags("Short=summary", "Long=owner"),
+        &["--write"],
+    );
+    assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+    let two = root.read("docs/requirements/0002-two.md");
+    assert!(two.contains("summary: \"Short.\""), "{two}");
+    assert!(two.contains("owner: \"Long.\""), "{two}");
+}
+
 /// A write that stops part way leaves nothing. The last target is a directory,
 /// so its create fails after every claim and four documents are on disk, and
 /// the run removes all nine.
