@@ -328,6 +328,7 @@ mod tests {
             at: format!("services/{name}"),
             digest: None,
             unread: None,
+            legacy: None,
             schemes: None,
             live: Some(Live {
                 corpus: format!("services/{name}"),
@@ -417,6 +418,7 @@ mod tests {
             at: "harvest/repo-a.json".to_string(),
             digest: None,
             unread: Some("it did not read".to_string()),
+            legacy: None,
             schemes: None,
             live: None,
         };

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The hub layer overrides the leaf both bundles add. The hub layer may override
+# what a bundle adds (HW-DR-0145), but that permission does not hide the
+# conflict between the two bundles: the refusal still names the bundle pair.
+
+override:
+  kinds.report.purpose: behavior

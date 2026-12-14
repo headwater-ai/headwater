@@ -111,6 +111,7 @@ fn scaffold(root: &Path, kind: &str, title: &str) -> headwater_scaffold::Plan {
             claims: &headwater_check::claim::Claims::empty(),
             resolvers: &headwater_graph::anchors::Resolvers::over(&corpus),
             root,
+            roots: &["corpus".to_string()],
         },
         &Request {
             kind,

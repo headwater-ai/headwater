@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# A selected bundle that adds a kind and a list under it. This is the shape of
+# `headwater/standard` 5.9.0, whose `decision-record` bundle began to add
+# `kinds.obligation_record.facets.optional` (#2345).
+
+bundle: reports
+extends: headwater/standard@1.0.0
+
+add:
+  kinds.report: {purpose: behavior, sections: {require: [Scope]}}

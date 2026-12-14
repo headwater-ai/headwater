@@ -74,6 +74,6 @@ pub mod shape;
 pub mod validate;
 
 pub use error::{render, MetaError, MetaErrorKind, SchemaError, SchemaErrorKind};
-pub use pattern::Pattern;
+pub use pattern::{Pattern, Specificity};
 pub use schema::{MetaSchema, Position, SOURCE};
 pub use shape::{Form, Member, ScalarType, Shape};

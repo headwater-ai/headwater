@@ -357,19 +357,29 @@ fn the_library_doctrine_is_checked_and_a_fixture_corpus_under_it_is_not() {
             .any(|(p, _)| p.starts_with("docs/taxonomies/design-spec/fixtures/")),
         "no finding names a fixture corpus page: {pairs:?}"
     );
-    // The census gives an excluded file a row, and that row is the only place
-    // the page may appear: no finding and no read-set input names it.
+    // The default report counts an excluded file under its pattern and writes
+    // no row for it (#1989), so the page appears nowhere in it.
+    assert_eq!(
+        checked.out.matches("planted-350.md").count(),
+        0,
+        "the default report names the planted fixture page: {}",
+        checked.out
+    );
+    // Under `--verbose` the census gives an excluded file a row, and that row
+    // is the only place the page may appear: no finding and no read-set input
+    // names it.
+    let verbose = root.run(&["check", "--strict", "--verbose"]);
     assert!(
-        checked.out.contains(&format!(
+        verbose.out.contains(&format!(
             "  {fixture}\n    excluded: docs/taxonomies/*/fixtures/**\n"
         )),
         "the census row says the fixture rule excludes the page: {}",
-        checked.out
+        verbose.out
     );
     assert_eq!(
-        checked.out.matches("planted-350.md").count(),
+        verbose.out.matches("planted-350.md").count(),
         1,
         "the planted fixture page appears in its census row and nowhere else: {}",
-        checked.out
+        verbose.out
     );
 }

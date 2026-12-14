@@ -14,7 +14,7 @@
   },
   "identifier_schemes": [],
   "source": {
-    "lock": "sha256:dd457b97d5abafa0070899685f1148f8828802c1f7672a319f402dd67733228b",
+    "lock": "sha256:7bfd73022bf742978775dc96c666a3c9e9d48452aa0a8028a3e8b80333ed8429",
     "commit_absent": "the corpus root is in no git work tree, or git ignores it"
   },
   "graph": {

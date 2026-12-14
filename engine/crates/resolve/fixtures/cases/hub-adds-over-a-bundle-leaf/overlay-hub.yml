@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The hub layer adds a leaf the selected bundle adds. The hub layer takes the
+# adopter's order and its one exception (HW-DR-0145, #2022): two `add`
+# operations that write one leaf state two values for it, so the pair is still
+# refused. The remedy is `override`.
+
+add:
+  kinds.report.purpose: rationale

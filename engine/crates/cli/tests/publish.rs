@@ -215,11 +215,12 @@ enum Arm {
     ///
     /// **This arm declares no overlay, and that is the whole reason it
     /// measures anything.** The overlay every other arm carries is
-    /// `relations.connects {from: [alpha], to: [beta]}`, and `validate_glue`
-    /// refuses it the moment `beta` is not selected, because glue that is not
-    /// cross-bundle is not glue. An arm that narrowed the selection and kept
-    /// the overlay would be refused for that reason, go red before this change
-    /// as well as after it, and say nothing at all about referential integrity.
+    /// `relations.connects {from: [alpha], to: [beta]}`, and once `beta` is not
+    /// selected that relation reads a kind nothing declares, which is a
+    /// referential refusal of its own. An arm that narrowed the selection and
+    /// kept the overlay would be refused for the relation and not for the
+    /// shelf, so it would say nothing about the name the selection leaves
+    /// dangling.
     IncompleteSelection,
 }
 
@@ -740,8 +741,8 @@ fn the_shipped_starter_recipe_publishes_vendors_and_resolves() {
     assert_eq!(recipe.from.bundles.len(), 3, "{:?}", recipe.from.bundles);
     assert!(
         recipe.overlay.is_none(),
-        "the shipped recipe declares an overlay, and `validate_glue` admits one only as a \
-         relation between two selected bundles"
+        "the shipped recipe declares an overlay, and its three bundles resolve without a hub \
+         layer"
     );
 
     let (code, stdout, stderr) = publish_assembly_from(&repository(), &source, &artifact);

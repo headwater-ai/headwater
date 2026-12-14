@@ -87,6 +87,7 @@ pub mod render;
 pub mod roots;
 pub mod rules;
 pub mod selection;
+pub mod shelf_path;
 pub mod source;
 pub mod spelling;
 pub mod template;
@@ -119,7 +120,64 @@ pub struct Resolution {
     /// Every operation that made the declaration it addresses into, rather
     /// than reaching into one that was there. See [`Founding`].
     pub founded: Vec<Founding>,
+    /// Every `override` and `remove` that a selected bundle holds, in
+    /// application order. See [`Rewrite`].
+    pub rewrites: Vec<Rewrite>,
+    /// The corpus roots a `{root}` shelf path was filled with, and empty
+    /// unless at least one shelf path held `{root}` ([`shelf_path`]). The lock
+    /// records them, so that a change of the corpus root is a stale lock.
+    pub filled_roots: Vec<String>,
 }
+
+/// An `override` or a `remove` that a bundle holds.
+///
+/// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#publishing)
+/// states that a bundle holds neither, and the resolver applied both until
+/// #2342. The role is the source's [`Source::selected_as`], which is `Some`
+/// exactly for a bundle. A base, an adopter's overlay and an assembly overlay
+/// are `None`, so none of them is read here. `add_to` and `remove_from` are
+/// not rewrites: whether a bundle may write into a list is open under
+/// HW-OBL-0031.
+///
+/// `taxonomy publish` refuses a package whose bundles hold one. `taxonomy
+/// resolve` and `taxonomy validate` warn and do not refuse, for one engine
+/// minor release, so that a consumer of an artifact an older engine published
+/// still resolves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rewrite {
+    /// Index into [`Resolution::sources`]: the bundle that holds it.
+    pub source: usize,
+    /// The operation as the bundle writes it, such as
+    /// `override.kinds.obligation_record.lifecycle`.
+    pub at: String,
+    pub span: Span,
+}
+
+impl Rewrite {
+    /// The rewrites among `operations`, read against the ordered `sources`.
+    fn among(operations: &[Operation], sources: &[Source]) -> Vec<Rewrite> {
+        operations
+            .iter()
+            .filter(|op| matches!(op.kind, OpKind::Override | OpKind::Remove))
+            .filter(|op| {
+                sources
+                    .get(op.source)
+                    .is_some_and(|source| source.selected_as.is_some())
+            })
+            .map(|op| Rewrite {
+                source: op.source,
+                at: op.at(),
+                span: op.span,
+            })
+            .collect()
+    }
+}
+
+/// The rule a [`Rewrite`] breaks, and the remedy, as every message states it.
+pub const REWRITE_REMEDY: &str = "A bundle holds no `override` and no `remove` (distribution \
+     and federation). Move each one into an assembly overlay, the hub layer (HW-DR-0145), which \
+     applies after every bundle it selects, or into the adopter's overlay, which applies after \
+     every bundle";
 
 /// An operation that creates the declaration its address reaches into.
 ///
@@ -371,6 +429,30 @@ impl Resolution {
         }
         out
     }
+
+    /// The warning `taxonomy resolve` and `taxonomy validate` print for each
+    /// [`Rewrite`], or the empty string where there is none: one line per
+    /// operation, the bundle and then the operation, under one lead.
+    pub fn rewrites(&self) -> String {
+        if self.rewrites.is_empty() {
+            return String::new();
+        }
+        let mut out = format!(
+            "warning: a selected bundle holds an `override` or a `remove`: {}\n",
+            self.rewrites.len()
+        );
+        for rewrite in &self.rewrites {
+            out.push_str(&format!(
+                "  {}  {}\n",
+                self.sources[rewrite.source], rewrite.at
+            ));
+        }
+        out.push_str(&format!(
+            "  {REWRITE_REMEDY}. `taxonomy publish` refuses such a bundle. `taxonomy resolve` \
+             still applies it in this engine minor release, and refuses it from the next.\n"
+        ));
+        out
+    }
 }
 
 /// A repository resolved: what it walks, and the taxonomy it walks it with.
@@ -384,7 +466,7 @@ pub struct Repository {
 pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
     let consumer = package::consumer(root)?;
     let sources = package::sources(root, &consumer)?;
-    let resolution = resolve(&sources)?;
+    let resolution = resolve_corpus(&sources, &consumer.corpus_roots)?;
     Ok(Repository {
         consumer,
         resolution,
@@ -396,11 +478,31 @@ pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
 /// The first source is the taxonomy, and every source after it is an overlay,
 /// in the order the consumer selected them. The resolver applies them in that
 /// order with two changes: a bundle applies after every bundle it names in
-/// `requires`, and the adopter's overlay applies after every other overlay
-/// (#2022, [`order`]). The order is fixed so that one resolution produces
+/// `requires`, and the adopter's overlay or an assembly's hub layer applies
+/// after every other overlay (#2022, HW-DR-0145, [`order`]). The order is fixed so that one resolution produces
 /// one lock, and [`Resolution::sources`] records it. The confluence check is
 /// what makes the rest of the choice a formality rather than a decision.
+///
+/// This is the publisher's reading: no consumer declaration was read, so a
+/// shelf path that opens with `{root}` keeps it ([`shelf_path`]). A consumer
+/// resolves with [`resolve_corpus`].
 pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
+    resolve_in(sources, None)
+}
+
+/// Resolve a consumer's sources under its corpus roots: as [`resolve`], and
+/// every shelf path that opens with `{root}` is read from the corpus root.
+pub fn resolve_corpus(
+    sources: &[Source],
+    roots: &[String],
+) -> Result<Resolution, Vec<ResolveError>> {
+    resolve_in(sources, Some(roots))
+}
+
+fn resolve_in(
+    sources: &[Source],
+    roots: Option<&[String]>,
+) -> Result<Resolution, Vec<ResolveError>> {
     let schema = MetaSchema::shipped().map_err(|error| {
         vec![ResolveError::new(
             ResolveErrorKind::SourceRefused(error.to_string()),
@@ -465,6 +567,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
     if !errors.is_empty() {
         return Err(errors);
     }
+    let rewrites = Rewrite::among(&operations, &sources);
 
     let start = base
         .root
@@ -513,6 +616,35 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         Some(value) => namespace::fill(merged, value),
         None => merged,
     };
+    // Every `{namespace}` and `{namespace_lower}` a shelf `path` or `layout`
+    // writes takes the corpus namespace (#2339), and a shelf path that opens
+    // with `{root}` reads from the corpus root (HW-DR-0146), so the lock
+    // carries the literal path. With no corpus namespace that placeholder
+    // stays, and `Resolution::validate` refuses it with the one-line remedy.
+    // Like the namespace fill, it is no operation. A refusal names the source
+    // that wrote the path, because that is the line to edit.
+    let placeholders = shelf_path::Placeholders {
+        namespace: corpus_namespace
+            .as_ref()
+            .and_then(|value| value.value.as_scalar())
+            .map(|scalar| scalar.text.as_str()),
+        roots,
+    };
+    let (merged, filled) = shelf_path::fill(merged, &placeholders).map_err(|mut errors| {
+        for error in &mut errors {
+            let path: Vec<String> = error.at.split('.').map(str::to_string).collect();
+            if let Some(name) =
+                value_owner(&start, &operations, &path).and_then(|index| names.get(index))
+            {
+                error.source = name.clone();
+            }
+        }
+        errors
+    })?;
+    let filled_roots = match roots {
+        Some(roots) if filled.roots => roots.to_vec(),
+        _ => Vec::new(),
+    };
 
     // A `remove` that left a reference reading nothing is reported against the
     // removal, because that is the edit a reader has to reconsider. This is the
@@ -560,6 +692,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         text: String::new(),
         selected_as: None,
         adopter: false,
+        hub: false,
     };
     let errors = after.validate(&schema);
     if !errors.is_empty() {
@@ -578,6 +711,8 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
         operations,
         base: start,
         founded,
+        rewrites,
+        filled_roots,
     })
 }
 
@@ -731,6 +866,11 @@ fn apply(
                             .as_ref()
                             .map(|value| render::value(&value.value))
                             .unwrap_or_default(),
+                        lists: matches!(declared.value, Value::Seq(_))
+                            && operation
+                                .value
+                                .as_ref()
+                                .is_some_and(|value| matches!(value.value, Value::Seq(_))),
                     }),
                     &names[operation.source],
                     &operation.at(),

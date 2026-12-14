@@ -39,3 +39,5 @@ The [`brd-prd` entry](../taxonomies/brd-prd/doctrine.md#findings) supplies a thi
 This item is data or a deferred component, so the first real adopter is the evidence rather than a further argument.
 
 The [candidate backlog subsection](../taxonomies/README.md#the-candidate-backlog-and-what-became-of-it) of the library index now states the guess in full and records what became of two promoted candidates.
+
+2026-12-08: the hub fixture of [#2344](https://github.com/headwater-ai/headwater/issues/2344), `engine/crates/cli/tests/shared_taxonomy.rs`, is the first recipe in the shape of an adopter. It selects three of the shipped bundles, and its hub layer adds, overrides and removes the rest ([HW-DR-0145](../decisions/0145-an-assembly-overlay-is-a-hub-layer-that-may-add-override-and-remove-and-it-applies-after-every-bundle-it-selects.md)). One fixture does not show how adopters cluster, so this obligation stays open.

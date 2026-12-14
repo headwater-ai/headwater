@@ -65,7 +65,9 @@ use headwater_graph::declarations::Declarations;
 use headwater_query::explain::{classification_text, identifier_text, Answer};
 use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
 use headwater_query::Budget;
-use headwater_resolve::render_errors;
+use headwater_resolve::assembly::recipe_directory;
+use headwater_resolve::package::publish_recipe;
+use headwater_resolve::{render_errors, selection};
 use headwater_sweep::governs::Asked as GovernsAsked;
 // The graph reads have a `Surface` of their own, and this one is the entry
 // point a run of the authoring verb was made at. Two different subjects, so the
@@ -1065,6 +1067,11 @@ fn validate(root: &Path) -> ExitCode {
     // nobody ran. Nothing here refuses, and `founded.rs` carries why.
     println!();
     print!("{}", repository.resolution.foundings());
+    // Only when a bundle holds an `override` or a `remove` (#2342), so that no
+    // recorded `validate` output moves for a corpus that holds none.
+    if !repository.resolution.rewrites.is_empty() {
+        print!("\n{}", repository.resolution.rewrites());
+    }
 
     // Beside the founding block and for the same reason: a reading of the
     // resolved taxonomy that refuses nothing, printed where a reader of the
@@ -1281,26 +1288,8 @@ fn advise(root: &Path, consumer: &headwater_resolve::Consumer) {
 /// the reader is already holding the refusal that says what went wrong and a
 /// second complaint about reading it again is noise.
 fn advise_recipe(root: &Path, package: Option<&str>, from: Option<&Path>, assembly: Option<&str>) {
-    let Some(assembly) = assembly else {
-        return;
-    };
-    let directory = match from {
-        Some(directory) => directory.to_path_buf(),
-        None => {
-            let name = match package {
-                Some(name) => name.to_string(),
-                None => match headwater_resolve::package::consumer(root) {
-                    Ok(consumer) => consumer.package,
-                    Err(_) => return,
-                },
-            };
-            match headwater_resolve::package::located(root, &name) {
-                Some((directory, _)) => directory,
-                None => return,
-            }
-        }
-    };
-    if let Some(advice) = headwater_resolve::selection::for_recipe(root, &directory, assembly) {
+    let advice = assembly.and_then(|name| selection::for_publish(root, package, from, name));
+    if let Some(advice) = advice {
         eprint!("{}", indent(&advice.render()));
     }
 }
@@ -1329,6 +1318,9 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
     if !repository.resolution.founded.is_empty() {
         eprint!("{}", repository.resolution.foundings());
     }
+    // A bundle's `override` or `remove` warns and still resolves for one engine
+    // minor release (#2342). `rewrites()` is empty when there is none.
+    eprint!("{}", repository.resolution.rewrites());
     report_engine(headwater_api::engine_unmet(&repository.consumer));
     let sources = match headwater_resolve::package::sources(root, &repository.consumer) {
         Ok(sources) => sources,
@@ -2130,8 +2122,10 @@ fn publish(
     // that reached the disk can know. The `_delivered` spellings are the ones
     // that carry it: their plain siblings answer the narrower question and drop
     // it, which is why nothing that reports to a person calls those.
-    let published = match from {
-        Some(directory) => match assembly {
+    let published = match (assembly.and_then(recipe_directory), from) {
+        // A recipe outside its package names upstream by `from.package` (HW-DR-0145).
+        (Some(recipe), from) => publish_recipe(root, &recipe, from, out, &projections_read),
+        (None, Some(directory)) => match assembly {
             Some(name) => headwater_resolve::package::publish_assembly_from(
                 root,
                 directory,
@@ -2146,7 +2140,7 @@ fn publish(
                 &projections_read,
             ),
         },
-        None => {
+        (None, None) => {
             let name = match package {
                 Some(name) => name.to_string(),
                 // The package this repository takes, where no flag names one. A
@@ -2938,7 +2932,7 @@ fn migrate(
     // is the second taxonomy a step's source is held against.
     // `headwater_compat::migrate::Plan::build` states why there are two.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
-        .and_then(|sources| headwater_resolve::resolve(&sources));
+        .and_then(|sources| headwater_resolve::resolve_corpus(&sources, &consumer.corpus_roots));
     let plan = match headwater_compat::migrate::Plan::build(
         &record.package,
         &from,
@@ -3246,7 +3240,7 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>, json: 
     // that names an overlay address is the `addressability` dimension, and it
     // is the one dimension whose subject is the schema rather than the corpus.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
-        .and_then(|sources| headwater_resolve::resolve(&sources));
+        .and_then(|sources| headwater_resolve::resolve_corpus(&sources, &consumer.corpus_roots));
     // The third element is the judgment task an `add` collision owes a
     // consumer, empty where no refusal is one. See `headwater_resolve::error`.
     // The founding record of the release the lock names, which is the previous
@@ -5897,7 +5891,7 @@ fn fix_over(root: &Path, ctx: &Context, format: Format) -> Result<Written, Strin
     // The same audit the verb fails a run on. A caller here holds one artifact
     // rather than a terminal, so a finding that reached no output is invisible
     // to it.
-    let audited = headwater_adapter::census(&run, format, &artifact);
+    let audited = headwater_adapter::census_at(&run, format, &artifact, false);
     if audited.is_defective() {
         return Err(audited.complaint(format));
     }
@@ -6129,7 +6123,7 @@ fn checked(root: &Path, asked: Asked) -> Result<ExitCode, ExitCode> {
     // graph emitters. A finding that reached no output and that no loss
     // reason covers is a defect in the adapter, and it fails the run the
     // way a defective projection census does.
-    let audited = headwater_adapter::census(&run, format, &artifact);
+    let audited = headwater_adapter::census_at(&run, format, &artifact, verbose);
     if audited.is_defective() {
         say(&format!("headwater: {}", err(&audited.complaint(format))))?;
         return Ok(ExitCode::FAILURE);
@@ -6316,22 +6310,9 @@ fn infer(
 
     let run = loaded.check(root, &loaded.declared(), &ctx, &mut Cache::disabled());
 
-    // One task per rule. A rule is the unit an adopter works down, because the
-    // fix for every pair under it is the same fix, and it is the unit the
-    // coverage report already counts by.
-    //
-    // `run.findings` is what a reader of the report sees, so a finding an
-    // author already suppressed does not enter the payload. The precedence
-    // the assurance model (docs/spec/assurance-model.md) fixes runs in one direction only when it is applied once, and a pair in
-    // both inventories would be the double count that precedence exists to
-    // prevent.
-    let mut tasks: Vec<(&'static str, Vec<&headwater_check::Finding>)> = Vec::new();
-    for finding in &run.findings {
-        match tasks.iter_mut().find(|(rule, _)| *rule == finding.rule) {
-            Some((_, held)) => held.push(finding),
-            None => tasks.push((finding.rule, vec![finding])),
-        }
-    }
+    // One task per rule, of the findings that fail a strict run, and the count
+    // of the advisory findings left live. `adoption::proposal` says why (#1989).
+    let (tasks, advisory) = headwater_check::adoption::proposal(&run);
 
     let owner =
         match (&owner, write) {
@@ -6365,15 +6346,12 @@ fn infer(
     payload.push_str("tasks:\n");
     for (rule, held) in &tasks {
         payload.push_str(&format!("  - id: {}\n", mint(&mut taken)));
+        // No count: authored text that nothing rewrites stayed put while the
+        // ledger's live `holding N` moved (#1989).
         payload.push_str(&format!(
             "    statement: {}\n",
             quoted(&format!(
-                "{} {} of {rule}, {}",
-                held.len(),
-                match held.len() {
-                    1 => "finding",
-                    _ => "findings",
-                },
+                "findings of {rule}, {}",
                 match standing {
                     // The wording of first contact, which is what Q12 makes
                     // this verb about.
@@ -6440,7 +6418,10 @@ fn infer(
     }
     match tasks.is_empty() {
         true => match standing {
-            0 => println!("no finding, so no debt to declare"),
+            0 => match advisory {
+                0 => println!("no finding, so no debt to declare"),
+                _ => println!("no finding fails a strict run, so no debt to declare"),
+            },
             _ => println!(
                 "no finding this run raised is outside those tasks, so there is no new debt to \
                  declare"
@@ -6454,6 +6435,11 @@ fn infer(
                 _ => "tasks",
             }
         ),
+    }
+    // Beside the count of debt, so a reader knows the advisory findings were
+    // seen and left live rather than dropped (#1989).
+    if let Some(line) = headwater_check::adoption::left_live(advisory) {
+        println!("{line}");
     }
 
     // What the tree holds that the taxonomy does not explain, and the overlay

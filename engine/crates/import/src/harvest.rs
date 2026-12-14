@@ -50,8 +50,20 @@
 //! writes. `headwater export` prints it as `digest sha256:<hex>` (#1310): under
 //! each declared export it leaves on disk, and on standard error after the
 //! census when it writes to standard output. So the publisher copies the pin
-//! from the run that wrote the file, and the tier can still check it with any
-//! SHA-256 tool.
+//! from the run that wrote the file.
+//!
+//! The pin is compared with [`headwater_hash::content_digest`], the digest of
+//! the bytes in LF form where they are text (#2305). An export is text that
+//! `headwater export` writes in LF, and a checkout can rewrite each line with a
+//! CR before the LF, as it does for any text file that no `eol=lf` line in
+//! `.gitattributes` reaches. Those bytes are the pinned artifact, so they read.
+//! For a file in LF form the two digests are the same value, so every pin that
+//! `headwater export` printed reads as before. A pin recorded as the digest of
+//! the CRLF bytes as they stand, the earlier form, still reads, and
+//! [`Export::legacy`] says so, for `harvest.pin.unread` to report at `Info`
+//! under the rule of 2026-12-04. The tier can check the pin with any SHA-256
+//! tool after it converts each CRLF to LF, as the recipe in
+//! `docs/interfaces/headwater-check.md` does.
 //!
 //! # A withheld document, and a typo
 //!
@@ -168,9 +180,14 @@ pub struct Export {
     resolver: String,
     /// The pin, as a message names it.
     named: String,
-    /// The digest of the bytes read. It is the revision of every binding, so a
-    /// cached verdict about an edge moves when the harvest moves.
+    /// The digest of the bytes read, in LF form where they are text. It is the
+    /// revision of every binding, so a cached verdict about an edge moves when
+    /// the harvest moves, and a CRLF clone and an LF clone agree on it.
     digest: String,
+    /// Whether the pin met only the digest of the bytes as they stand, CRLF
+    /// pairs included: the earlier form, which reads and is reported at
+    /// `Info`.
+    legacy: bool,
     /// Every document identity the export holds, verbatim.
     ids: Vec<String>,
     /// Whether the export declares that a filter acted on it.
@@ -192,6 +209,7 @@ impl Export {
             resolver: pin.resolver.clone(),
             named: pin.named(),
             digest: String::new(),
+            legacy: false,
             ids: Vec::new(),
             filtered: false,
             withheld: Withheld::default(),
@@ -314,8 +332,11 @@ pub fn open(root: &Path, pin: &Pin) -> Export {
             return Export::unavailable(pin, format!("{} did not read: {error}", pin.named()));
         }
     };
-    let actual = headwater_hash::digest(&bytes);
-    if actual != pinned {
+    let actual = headwater_hash::content_digest(&bytes);
+    // The earlier form: the digest of the bytes as they stand. It differs from
+    // `actual` only for text with a CRLF pair, so an LF file never reaches it.
+    let legacy = actual != pinned && headwater_hash::digest(&bytes) == pinned;
+    if actual != pinned && !legacy {
         return Export::unavailable(
             pin,
             format!(
@@ -334,6 +355,7 @@ pub fn open(root: &Path, pin: &Pin) -> Export {
             resolver: pin.resolver.clone(),
             named: pin.named(),
             digest: actual,
+            legacy,
             ids,
             filtered,
             withheld,
@@ -483,7 +505,7 @@ fn documents(bytes: &[u8]) -> Result<Read, String> {
 /// so a derived export and a pinned one are read by the one parser, digested
 /// the one way, and the refusal of a higher major covers both.
 pub fn carried(bytes: &[u8]) -> Result<(String, Vec<String>), String> {
-    documents(bytes).map(|read| (headwater_hash::digest(bytes), read.ids))
+    documents(bytes).map(|read| (headwater_hash::content_digest(bytes), read.ids))
 }
 
 /// The major `export_version` this resolver understands. [The export
@@ -542,6 +564,7 @@ pub fn readings(
                 .ok()
                 .map(|bytes| headwater_hash::digest(&bytes)),
             unread: export.unread().map(str::to_string),
+            legacy: export.legacy.then(|| export.digest.clone()),
             schemes: export.schemes().map(<[_]>::to_vec),
             live: None,
         })
@@ -688,4 +711,142 @@ pub fn entries(root: &Path) -> Result<Entries, String> {
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A native export of one document, one member to a line, in LF form.
+    const LF: &str = "{\"version\":\"1.4\",\n\"export_version\":\"1.4\",\n\
+        \"profile\":{\"name\":\"full\",\"target\":\"native\",\"filtered\":false},\n\
+        \"identifier_schemes\":[],\n\
+        \"graph\":{\"documents\":[{\"path\":\"docs/services/svc-1.md\",\"kind\":\"service\",\
+        \"id\":\"SVC-1\",\"facets\":{}}],\"anchors\":[],\"edges\":[]}}\n";
+
+    /// A scratch root holding `bytes` at `harvest/repo.json`. Keyed on the
+    /// case as well as the pid, because cargo runs the cases of one binary as
+    /// threads of one process.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(case: &str, bytes: &[u8]) -> Self {
+            let at = std::env::temp_dir().join(format!(
+                "headwater-import-harvest-{}-{case}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&at);
+            std::fs::create_dir_all(at.join("harvest")).expect("the root is made");
+            std::fs::write(at.join("harvest/repo.json"), bytes).expect("the export writes");
+            Scratch(at)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn pin(digest: &str) -> Pin {
+        Pin {
+            name: "repo".to_string(),
+            at: "harvest/repo.json".to_string(),
+            digest: Some(digest.to_string()),
+            channel: None,
+            resolver: "export-repo".to_string(),
+        }
+    }
+
+    fn crlf() -> String {
+        LF.replace('\n', "\r\n")
+    }
+
+    /// The LF digest `headwater export` printed reads the CRLF checkout of the
+    /// same text, in the current form, and the revision is the LF digest.
+    #[test]
+    fn an_lf_pin_reads_a_crlf_checkout_in_the_current_form() {
+        let lf = headwater_hash::digest(LF.as_bytes());
+        let scratch = Scratch::new("lf-pin", crlf().as_bytes());
+        let export = open(&scratch.0, &pin(&lf));
+        assert_eq!(export.unread(), None, "{export:?}");
+        assert!(!export.legacy);
+        assert_eq!(export.digest, lf);
+        assert_eq!(export.ids, vec!["SVC-1".to_string()]);
+    }
+
+    /// The digest of the CRLF bytes as they stand, the earlier form, still
+    /// reads, it is marked, and the revision is the LF digest, so the two
+    /// clones agree on it. `readings` names the LF digest to pin now, and
+    /// keeps the raw digest as the gate's input.
+    #[test]
+    fn a_pin_in_the_earlier_form_reads_and_is_marked() {
+        let lf = headwater_hash::digest(LF.as_bytes());
+        let raw = headwater_hash::digest(crlf().as_bytes());
+        assert_ne!(lf, raw);
+        let scratch = Scratch::new("raw-pin", crlf().as_bytes());
+        let pins = [pin(&raw)];
+        let exports = over(&scratch.0, &pins);
+        assert_eq!(exports[0].unread(), None, "{:?}", exports[0]);
+        assert!(exports[0].legacy);
+        assert_eq!(exports[0].digest, lf);
+        let read = readings(&scratch.0, &pins, &exports);
+        assert_eq!(read[0].legacy.as_deref(), Some(lf.as_str()));
+        assert_eq!(read[0].digest.as_deref(), Some(raw.as_str()));
+    }
+
+    /// A pin that neither form of the bytes meets binds nothing, and the
+    /// message names the digest of the bytes in LF form.
+    #[test]
+    fn a_pin_that_meets_neither_form_binds_nothing() {
+        let scratch = Scratch::new("wrong-pin", crlf().as_bytes());
+        let export = open(&scratch.0, &pin("sha256:0000"));
+        let why = export.unread().expect("it does not read");
+        assert!(why.contains("not the pinned artifact"), "{why}");
+        assert!(
+            why.contains(&headwater_hash::digest(LF.as_bytes())),
+            "{why}"
+        );
+        assert!(!export.legacy);
+    }
+
+    /// A file already in LF form digests as before, so a pin `headwater
+    /// export` printed reads it in the current form and nothing is marked.
+    #[test]
+    fn an_export_in_lf_form_digests_as_before() {
+        let lf = headwater_hash::digest(LF.as_bytes());
+        let scratch = Scratch::new("lf-file", LF.as_bytes());
+        let export = open(&scratch.0, &pin(&lf));
+        assert_eq!(export.unread(), None, "{export:?}");
+        assert!(!export.legacy);
+        assert_eq!(export.digest, lf);
+        assert_eq!(carried(LF.as_bytes()).expect("it reads").0, lf);
+        assert_eq!(
+            carried(crlf().as_bytes()).expect("it reads").0,
+            lf,
+            "a derived export is digested the one way"
+        );
+    }
+
+    /// A file with CRLF on some lines and LF on others reads under the LF pin,
+    /// and a lone CR that ends no line is content: it stays, so a pin over the
+    /// text without it does not read.
+    #[test]
+    fn a_mixed_file_folds_each_crlf_and_a_lone_cr_is_content() {
+        let lf = headwater_hash::digest(LF.as_bytes());
+        let mixed = LF.replacen('\n', "\r\n", 2);
+        assert!(mixed.contains("\r\n") && mixed.contains(",\n\"identifier_schemes"));
+        let scratch = Scratch::new("mixed", mixed.as_bytes());
+        let export = open(&scratch.0, &pin(&lf));
+        assert_eq!(export.unread(), None, "{export:?}");
+        assert!(!export.legacy);
+
+        let lone = LF.replacen(",\n", ",\r", 1);
+        let scratch = Scratch::new("lone-cr", lone.as_bytes());
+        let export = open(&scratch.0, &pin(&lf));
+        assert!(export.unread().is_some(), "{export:?}");
+        let export = open(&scratch.0, &pin(&headwater_hash::digest(lone.as_bytes())));
+        assert_eq!(export.unread(), None, "{export:?}");
+        assert!(!export.legacy, "a lone CR is no earlier form");
+    }
 }

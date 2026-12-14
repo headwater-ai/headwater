@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The hub layer declares a corpus namespace. The hub layer takes the adopter's
+# order and not the adopter's permission: only a consumer's own overlay names
+# the corpus namespace (HW-DR-0025), so this is refused.
+
+namespace: ACME
+
+override:
+  kinds.report.purpose: rationale

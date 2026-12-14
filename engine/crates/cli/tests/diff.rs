@@ -90,6 +90,20 @@ impl Root {
         std::fs::write(&manifest, text.replacen("version: 1.0.0", version, 1))
             .expect("the manifest writes");
     }
+
+    /// Rewrite one file under the root that [`Root::edit`] does not reach,
+    /// such as a bundle of the package or the adopter's overlay. Each edit
+    /// replaces its first occurrence, and a fixture that no longer carries the
+    /// text fails here rather than publishing an unchanged package.
+    fn edit_file(&self, path: &str, edits: &[(&str, &str)]) {
+        let file = self.at.join(path);
+        let mut text = std::fs::read_to_string(&file).expect("the file reads");
+        for (from, to) in edits {
+            assert!(text.contains(from), "`{path}` still carries `{from}`");
+            text = text.replacen(from, to, 1);
+        }
+        std::fs::write(&file, text).expect("the file writes");
+    }
 }
 
 impl Ran {
@@ -912,6 +926,137 @@ fn an_overlay_address_the_new_base_takes_is_the_addressability_dimension() {
             .zip(ran.out.find("addressability     BROKEN"))
             .is_some_and(|(task, table)| task > table),
         "the judgment task is inside the dimension table: {ran:?}"
+    );
+}
+
+/// A minor release whose bundle adds a list leaf that the adopter's overlay
+/// `add`s is a break of `addressability`, and the run says so (#2345).
+///
+/// This is `headwater/standard` 5.8.1 to 5.9.0. The `decision-record` bundle
+/// of 5.8.1 declared neither `facets.owner` nor
+/// `kinds.obligation_record.facets.optional`. An adopter declared a facet of
+/// their own and added the list in their overlay, and 5.9.0 added the list in
+/// the bundle. The taxonomy model names that pair a collision whichever layer
+/// of the package carries the new key: a collision with the base is the case
+/// above, and this is the same collision with a bundle (HW-DR-0147). Before
+/// #2345 the resolver refused the pair as two operations that do not commute,
+/// which no dimension reads, so all six read `not measured` and the run
+/// decided nothing about a release that broke every overlay of this shape.
+///
+/// Both values are lists, so the task names the third repair, `add_to`, which
+/// a collision of two scalars does not have.
+#[test]
+fn a_bundle_release_that_adds_a_leaf_the_overlay_adds_breaks_addressability_and_prints_the_collision(
+) {
+    const BUNDLE: &str = "docs/taxonomies/decision-record/bundle.yml";
+    const FACET: &str =
+        "  facets.owner:\n    type: string\n    required: false\n    volatility: mutable\n";
+    const LIST: &str =
+        "      # A record may name who answers for it. Nothing requires one.\n      optional: [owner]\n";
+    let root = Root::new("bundle-collision");
+
+    // The 5.8.1 shape: the bundle declares neither the facet nor the list,
+    // and the adopter's overlay declares a facet of its own and adds the list.
+    root.edit_file(BUNDLE, &[(FACET, ""), (LIST, "")]);
+    root.edit_file(
+        ".headwater/overlay.yml",
+        &[(
+            "\nadd:\n",
+            "\nadd:\n  facets.team: {type: string, required: false, volatility: mutable}\n  \
+             kinds.obligation_record.facets.optional: [team]\n",
+        )],
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(
+        resolved.code,
+        Some(0),
+        "the 5.8.1 shape resolves: {resolved:?}"
+    );
+    root.publish("1.0.0");
+
+    // The 5.9.0 shape: the bundle declares both again, in a minor release.
+    let restored = format!("      require: [title]\n{LIST}");
+    root.edit_file(
+        BUNDLE,
+        &[
+            ("  # --- kinds ---", &format!("{FACET}\n  # --- kinds ---")),
+            ("      require: [title]\n", &restored),
+        ],
+    );
+    root.edit("version: 1.1.0", &[]);
+    let candidate = root.publish("1.1.0");
+
+    let ran = root.run(&[
+        "taxonomy",
+        "diff",
+        candidate.to_str().expect("utf-8"),
+        "--now",
+        "2026-08-01",
+    ]);
+    assert_eq!(
+        ran.code,
+        Some(1),
+        "a run that could not measure fails: {ran:?}"
+    );
+    ran.states_no_contradiction();
+    assert!(
+        ran.dimension("addressability").starts_with("BROKEN"),
+        "the bundle's new leaf breaks the overlay address that adds it: {ran:?}"
+    );
+    assert!(
+        ran.out.contains("1 `add` collision"),
+        "the run prints the collision as a judgment task: {ran:?}"
+    );
+    assert!(
+        !ran.out.contains("does not commute"),
+        "the pair is the collision and not a confluence refusal: {ran:?}"
+    );
+    assert!(
+        ran.out
+            .contains("a dimension is broken, so this change requires a major version"),
+        "a release that breaks the overlay is not a minor: {ran:?}"
+    );
+
+    // Both declarations, each on its own side.
+    let (bundle_half, overlay_half) = ran
+        .out
+        .split_once(".headwater/overlay.yml adds it")
+        .unwrap_or_else(|| panic!("the report names the overlay side: {ran:?}"));
+    let task = bundle_half
+        .split_once("`add` collision")
+        .map(|(_, task)| task)
+        .unwrap_or_else(|| panic!("the task follows the table: {ran:?}"));
+    assert!(
+        task.contains("kinds.obligation_record.facets.optional"),
+        "{ran:?}"
+    );
+    assert!(
+        task.contains("decision-record/bundle.yml declares it"),
+        "the declaring side is the bundle that added the leaf: {ran:?}"
+    );
+    assert!(
+        task.contains("owner"),
+        "the bundle's list is on its side: {ran:?}"
+    );
+    assert!(
+        !task.contains("team"),
+        "the overlay's list leaked to the bundle's side: {ran:?}"
+    );
+    assert!(
+        overlay_half.contains("at add.kinds.obligation_record.facets.optional"),
+        "{ran:?}"
+    );
+    assert!(
+        overlay_half.contains("team"),
+        "the overlay's list is on its side: {ran:?}"
+    );
+    assert!(
+        overlay_half.contains("the two declarations differ"),
+        "{ran:?}"
+    );
+    assert!(
+        overlay_half.contains("under `add_to`"),
+        "two lists have a third repair, and the task names it: {ran:?}"
     );
 }
 

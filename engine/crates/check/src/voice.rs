@@ -188,9 +188,10 @@ const CATEGORIES: [Category; 3] = [
         // 1 is a false positive of the definition mode. A section scope clears
         // those 4 and misses the fourth legitimate narration, which stands in a
         // `## Consequences` section, so it prices a schema change at 4 findings.
-        // The convention an author may use instead is a block directive on the
-        // sentence, `headwater allow=voice.forbidden_construction scope=block
-        // reason=accepted_deviation`, with an `until` and a note. It costs 4
+        // The convention an author may use instead is a sentence directive
+        // after the sentence, `headwater allow=voice.forbidden_construction
+        // scope=sentence reason=accepted_deviation`, with an `until` and a
+        // note, which leaves the rest of its paragraph checked. It costs 4
         // directives today, and none is spent: an `until` buys a
         // re-adjudication of a sentence that never becomes wrong, which is the
         // argument against a directive on the false positives below as well.

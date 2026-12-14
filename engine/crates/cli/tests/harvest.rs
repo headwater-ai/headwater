@@ -391,6 +391,80 @@ fn an_export_that_is_not_the_pinned_artifact_binds_nothing_and_names_the_pin() {
     assert!(!finding.contains("repo-a"), "{finding}");
 }
 
+/// The decisive case of #2305. B's export sits outside `.headwater/`, where no
+/// `eol=lf` line reaches it, and a CRLF checkout writes each line of it with a
+/// CR before the LF. The pin is the LF digest that `headwater export` printed,
+/// and the bytes on disk are the same text in another line-ending form, so the
+/// export reads, both edges bind and the strict run passes. A pin recorded as
+/// the digest of the CRLF bytes as they stand, the earlier form, still reads,
+/// and it is one `Info` that names the digest to pin now. A real content change
+/// is still the error of the case above.
+#[test]
+fn a_crlf_checkout_of_a_pinned_export_outside_headwater_binds_and_an_earlier_form_pin_passes_at_info(
+) {
+    let root = Root::new("crlf");
+    // B's export, one member to a line, so that the CRLF form has a CR in
+    // every line and not only at the end of the file.
+    let lf_text = export("bronze").replace(",\"", ",\n\"");
+    let before = root.digest(EXPORT_B);
+    root.write(EXPORT_B, &lf_text);
+    let lf_pin = root.digest(EXPORT_B);
+    declare(&root, &before, &lf_pin);
+
+    let crlf_text = lf_text.replace('\n', "\r\n");
+    assert!(crlf_text.matches("\r\n").count() > 1, "{crlf_text:?}");
+    root.write(EXPORT_B, &crlf_text);
+    let raw = root.digest(EXPORT_B);
+    assert_ne!(raw, lf_pin, "the CRLF bytes digest apart from the LF ones");
+
+    let ran = root.run(&["check", "--strict"]);
+    assert_eq!(unresolved(&ran), Vec::<String>::new(), "{ran:?}");
+    assert!(!ran.out.contains(PIN_RULE), "{ran:?}");
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+
+    // The earlier form: the pin is the digest of the CRLF bytes as they stand.
+    declare(&root, &lf_pin, &raw);
+    let ran = root.run(&["check"]);
+    assert_eq!(unresolved(&ran), Vec::<String>::new(), "{ran:?}");
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(
+        Root::errors_on(&ran, ".headwater/taxonomy.yml"),
+        Vec::<String>::new(),
+        "{ran:?}"
+    );
+    let flat = ran.out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(
+        flat.matches(&format!("info {PIN_RULE} ")).count(),
+        1,
+        "one Info, for B alone: {ran:?}"
+    );
+    assert_eq!(
+        flat.matches(&format!("{PIN_RULE} (")).count(),
+        1,
+        "no other finding of the rule: {ran:?}"
+    );
+    assert!(
+        flat.contains(
+            "`harvests.repo-b` pins the export at `harvest/repo-b.json` in the earlier form"
+        ) && flat.contains(&format!("pin `{lf_pin}`")),
+        "the finding names the pin and the LF digest to pin now: {ran:?}"
+    );
+    // `CT-PIN-3` of `headwater/standard` names this rule at `posture:
+    // blocking`, and a blocking control stops a strict run on a finding of
+    // any severity (#2015). So the earlier-form `Info` stops a strict run
+    // until the pin is rewritten, as the earlier-form `Info` of
+    // `taxonomy.pin.diverged` does under `CT-PIN-1`. The anchors still bind.
+    let strict = root.run(&["check", "--strict"]);
+    assert_eq!(unresolved(&strict), Vec::<String>::new(), "{strict:?}");
+    assert_eq!(strict.code, Some(1), "{strict:?}");
+    assert!(
+        strict
+            .out
+            .contains(&format!("{PIN_RULE} blocked by CT-PIN-3")),
+        "{strict:?}"
+    );
+}
+
 /// An identifier that B's export does not hold is reported against B, even
 /// though A's export holds it. The far end owns identity, so nothing looks for
 /// it anywhere else.

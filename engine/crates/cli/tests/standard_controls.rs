@@ -139,6 +139,21 @@ fn every_rule_reaches_one_obligation_of_the_standard_package() {
     );
 }
 
+/// An opt-in rule that no control of the package names makes no instance, so
+/// the register does not name it as a rule that reaches no obligation, and
+/// [`EXCEPTIONS`] stays empty (HW-DR-0148). The package names no control for
+/// `census.document.untyped`, so it is the case. A register that listed every
+/// entry of `RULES` names it here.
+#[test]
+fn an_opt_in_rule_that_no_control_names_is_not_unbound() {
+    let root = Root::shaped("standard-controls-opt-in", |_| {});
+    let unbound = unbound_rules(&root);
+    assert!(
+        !unbound.iter().any(|rule| rule == "census.document.untyped"),
+        "{unbound:?}"
+    );
+}
+
 /// The case above passes when [`unbound_rules`] reads nothing, so this case
 /// removes one control from the package copy and holds that the reader names
 /// its rule and no other. A reader that matched the wrong word, or none, goes

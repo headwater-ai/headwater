@@ -448,7 +448,7 @@ impl Session {
             Taxonomy::read(resolved).map_err(|errors| declaration("the taxonomy", errors))?;
         let relations = Declarations::read(resolved)
             .map_err(|errors| declaration("the relation declarations", errors))?;
-        let register = Register::read(resolved)
+        let mut register = Register::read(resolved)
             .map_err(|errors| declaration("the obligations and controls", errors))?;
         let shape = Shape::read(resolved)
             .map_err(|errors| declaration("the facet and kind declarations", errors))?;
@@ -559,6 +559,16 @@ impl Session {
             )
         });
         let pin = headwater_check::pin::Pin::read(root, &consumer);
+        // Where each control came from, so a control the vendored package
+        // declares and this engine cannot run names the package's range and
+        // this engine's version (#2228). The checks alone read it.
+        if full {
+            register.provenance = headwater_check::register::Provenance::read(
+                root,
+                &consumer,
+                headwater_resolve::release::ENGINE,
+            );
+        }
         let lock_stale = bound.lock.as_ref().filter(|_| full).and_then(|lock| {
             let recorded: Vec<(String, String)> = lock
                 .sources
@@ -571,6 +581,7 @@ impl Session {
                 &lock.package,
                 &lock.version,
                 &recorded,
+                &lock.corpus_roots,
             )
         });
         let mut session = Session {

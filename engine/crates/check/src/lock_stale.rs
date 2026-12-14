@@ -18,11 +18,17 @@
 //! in the order a resolve applies it (bundles in name order, each after every
 //! bundle its `requires` names, `headwater_resolve::order`), with the ones the
 //! lock records. So a reordered `bundles:` list is not a stale lock (#1432). The resolved text is a function
-//! of the sources and of the resolver rules, and `lock.rules` already refuses a
-//! lock written under other rules, so these comparisons reach the verdict that
+//! of the sources, of the resolver rules and, where a shelf path opens with
+//! `{root}`, of the corpus roots, and `lock.rules` already refuses a lock
+//! written under other rules, so these comparisons reach the verdict that
 //! `--check` reaches on the generated half without resolving anything. An edit
-//! to `.headwater/taxonomy.yml` that changes no resolution, such as the corpus
-//! root, an exclusion or the digest pin, gives no finding, and that is correct.
+//! to `.headwater/taxonomy.yml` that changes no resolution, such as an
+//! exclusion or the digest pin, gives no finding, and that is correct. The
+//! corpus root changes no resolution unless the lock records that it filled
+//! one into a shelf path (`corpus_roots`, HW-DR-0146). Where it does, roots
+//! that are not the recorded ones are a stale lock, because every `{root}`
+//! shelf still reads from the old root and the documents under the new one
+//! are untyped.
 //!
 //! **Why not the full resolve.** `headwater_conformance::lock_current`
 //! re-resolves and compares the result with the committed file, which is the
@@ -76,7 +82,10 @@ pub const SCOPE: Scope = Scope::taxonomy();
 ///
 /// 3: a source is hashed in LF form, and a recorded digest that only the raw
 /// digest of today's bytes meets passes at `Info` (#2224).
-pub const VERSION: u32 = 3;
+///
+/// 4: corpus roots that are not the ones a lock filled into a `{root}` shelf
+/// path are a stale lock (#2340, HW-DR-0146).
+pub const VERSION: u32 = 4;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -112,6 +121,10 @@ pub struct Stale {
     /// Why the selection in `.headwater/taxonomy.yml` is not the one the lock
     /// was resolved from, and `None` where it is.
     pub selection: Option<String>,
+    /// Why the corpus roots in `.headwater/taxonomy.yml` are not the roots
+    /// the lock filled into its `{root}` shelf paths, and `None` where they
+    /// are or where the lock filled none.
+    pub roots: Option<String>,
     /// Whether `.headwater/taxonomy.yml` declares a digest pin, so that a
     /// moved vendored file names the pin finding beside this one.
     pub pinned: bool,
@@ -122,6 +135,9 @@ impl Stale {
     /// package, the version and each source with its digest. It hashes every
     /// source, so a caller takes it once per run and never caches it.
     ///
+    /// `filled_roots` is the lock's `corpus_roots`: the roots its `{root}`
+    /// shelf paths were filled with, and empty where it filled none.
+    ///
     /// `None` where the package is not on disk, for the reason the module doc
     /// gives.
     pub fn read(
@@ -130,6 +146,7 @@ impl Stale {
         package: &str,
         version: &str,
         recorded: &[(String, String)],
+        filled_roots: &[String],
     ) -> Option<Stale> {
         headwater_resolve::package::located(root, &consumer.package)?;
         let declaration =
@@ -192,10 +209,29 @@ impl Stale {
                 }
             }
         };
+        // Compared in normal form, because that is what the fill wrote: `./docs`
+        // and `docs` fill a `{root}` shelf path to one path.
+        let normal = |roots: &[String]| -> Vec<String> {
+            roots
+                .iter()
+                .map(|root| headwater_resolve::roots::normal(root))
+                .collect()
+        };
+        let roots = (!filled_roots.is_empty()
+            && normal(filled_roots) != normal(&consumer.corpus_roots))
+        .then(|| {
+            format!(
+                "it declares the corpus root(s) {}, and the lock filled `{{root}}` in its \
+                     shelf paths with {}, so those shelves still read from the old root",
+                listed_roots(&consumer.corpus_roots),
+                listed_roots(filled_roots)
+            )
+        });
         Some(Stale {
             declaration,
             sources,
             selection,
+            roots,
             pinned: consumer.digest.is_some(),
         })
     }
@@ -326,7 +362,22 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
             ),
         ));
     }
+    if let Some(why) = &stale.roots {
+        out.push(finding(
+            CONSUMER.to_string(),
+            format!("`{CONSUMER}` no longer matches `.headwater/taxonomy.lock`: {why}"),
+        ));
+    }
     out
+}
+
+/// Roots as a reader sees them: each in backticks, comma-separated.
+fn listed_roots(roots: &[String]) -> String {
+    roots
+        .iter()
+        .map(|root| format!("`{root}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn finding(path: String, message: String) -> Finding {
@@ -361,6 +412,7 @@ mod tests {
             declaration: Some("sha256:decl".to_string()),
             sources,
             selection: selection.map(str::to_string),
+            roots: None,
             pinned,
         }
     }
@@ -501,8 +553,15 @@ mod tests {
             "the selection has an order to reverse"
         );
         for trial in [&consumer, &reversed] {
-            let reading = Stale::read(&root, trial, &lock.package, &lock.version, &recorded)
-                .expect("the package is vendored");
+            let reading = Stale::read(
+                &root,
+                trial,
+                &lock.package,
+                &lock.version,
+                &recorded,
+                &lock.corpus_roots,
+            )
+            .expect("the package is vendored");
             assert_eq!(reading.selection, None, "bundles {:?}", trial.bundles);
         }
     }

@@ -803,4 +803,50 @@ shelves:
             })
         );
     }
+
+    /// #2343: a literal segment beats a wildcard at the same position before
+    /// the first `**`, so a shelf pair behind a leading `*` gives a path the
+    /// same answer as the pair at the root, and never a tie.
+    #[test]
+    fn a_literal_segment_beats_a_wildcard_at_one_position_behind_a_leading_wildcard() {
+        let pair = |prefix: &str| {
+            taxonomy(&format!(
+                "\
+kinds:
+  architecture: {{}}
+  technical: {{}}
+shelves:
+  architecture:
+    path: {prefix}specifications/architecture/**
+    homogeneous: true
+    kind: architecture
+  technical:
+    path: {prefix}specifications/*/technical.md
+    homogeneous: true
+    kind: technical
+"
+            ))
+        };
+        for (prefix, path) in [
+            ("docs/", "docs/specifications/architecture/technical.md"),
+            (
+                "docs/*/",
+                "docs/team/specifications/architecture/technical.md",
+            ),
+        ] {
+            let taxonomy = pair(prefix);
+            match shelf_for(path, &taxonomy) {
+                ShelfMatch::Matched { shelf, step } => {
+                    assert_eq!(shelf.name, "architecture", "{path}");
+                    match step {
+                        Step::ShelfMatched { beaten, .. } => {
+                            assert_eq!(beaten, vec!["technical".to_string()], "{path}");
+                        }
+                        other => panic!("{path}: {other:?}"),
+                    }
+                }
+                ShelfMatch::Stopped(stop) => panic!("{path}: {:?}", stop.reason),
+            }
+        }
+    }
 }

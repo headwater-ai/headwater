@@ -43,7 +43,7 @@ corpus:
     - services/billing/docs
 ```
 
-Write each root as a path from the repository root. The census walks each root, and a directory that is not under a root is not part of the corpus. Code directories between the roots, such as `services/billing/src`, stay outside the corpus.
+Write each root as a path from the repository root. The census walks each root, and a directory that is not under a root is not part of the corpus. Code directories between the roots, such as `services/billing/src`, stay outside the corpus. For a repository that pins the taxonomy of a hub, read [Share one organization taxonomy across repositories without a composer](share-one-organization-taxonomy-across-repositories-without-a-composer.md).
 
 The engine refuses a declaration that it cannot walk as one corpus. It refuses `root:` and `roots:` together, neither key, an empty list, a path with a wildcard, a path that goes out of the repository, and two roots where one is under the other. [The preconditions of `headwater check`](../interfaces/headwater-check.md#preconditions) state each refusal.
 

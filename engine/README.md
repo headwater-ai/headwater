@@ -116,7 +116,7 @@ The census is the denominator. [The check layer](../docs/spec/check-layer.md) pu
 
 **An exclusion changes what a row says and never whether there is one.** The excluded files stay in the walk and stay in the count, because a subtree that vanishes from the report is exactly the conversion of an accounting into a silence that [distribution and federation](../docs/spec/distribution-and-federation.md) forbids under a different mechanism.
 
-Two questions reached this crate with no answer anywhere, and both are now recorded in [Open obligations](../docs/spec/open-obligations.md) rather than settled here. [The taxonomy model](../docs/spec/taxonomy-model.md) says the most specific shelf pattern wins and never says what specificity is; `pattern.rs` states the ordering it uses. [The taxonomy model](../docs/spec/taxonomy-model.md)'s fourth resolution step is a path-pattern refinement that nothing gives a syntax, so the step is absent rather than guessed at.
+Two questions reached this crate with no answer anywhere. The first is settled: step 1 of [kind resolution](../docs/spec/taxonomy-model.md#kind-resolution) states the order of specificity that `pattern.rs` implements, and [HW-DR-0150](../docs/decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md) records it. The second is recorded in [Open obligations](../docs/spec/open-obligations.md) rather than settled here. [The taxonomy model](../docs/spec/taxonomy-model.md)'s fourth resolution step is a path-pattern refinement that nothing gives a syntax, so the step is absent rather than guessed at.
 
 ## What the graph build adds, and the three things it had to decide
 

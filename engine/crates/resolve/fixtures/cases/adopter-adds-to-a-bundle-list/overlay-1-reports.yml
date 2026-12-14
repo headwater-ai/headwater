@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The bundle of `adopter-adds-a-leaf-a-bundle-adds`, unchanged.
+
+bundle: reports
+extends: headwater/standard@1.0.0
+
+add:
+  kinds.report: {purpose: behavior, sections: {require: [Scope]}}

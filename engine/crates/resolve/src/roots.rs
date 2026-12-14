@@ -108,11 +108,19 @@ pub fn read(corpus: &Mapping) -> Result<Vec<String>, String> {
     Ok(roots)
 }
 
+/// `root` written in its normal form: its [`segments`] joined by `/`, so
+/// `./docs/` is `docs` and `.` is the empty string. Two roots with one normal
+/// form fill a `{root}` shelf path to one path ([`crate::shelf_path`]).
+#[must_use]
+pub fn normal(root: &str) -> String {
+    segments(root).join("/")
+}
+
 /// The directories of `root` from the repository root down, read lexically:
 /// an empty segment and `.` are dropped and `..` takes one back. The caller has
 /// already refused a root that climbs out, so a `..` here always has a segment
 /// to take. `.` reads as no segments, which every other root lies under.
-fn segments(root: &str) -> Vec<&str> {
+pub(crate) fn segments(root: &str) -> Vec<&str> {
     let mut out = Vec::new();
     for segment in root.split(['/', '\\']) {
         match segment {

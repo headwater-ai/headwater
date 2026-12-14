@@ -20,7 +20,11 @@
 //! ruled on 2026-11-22 (#2022): "An adopter's overlay is ordered after every
 //! bundle it selects, so it may `override` and `remove` what those bundles
 //! add." [`Ordered::after`] carries that order to [`crate::confluence`], which
-//! does not test a pair it orders.
+//! does not test a pair it orders. An assembly's hub layer ([`Source::hub`])
+//! takes the same order (HW-DR-0145): it waits on every overlay that is
+//! neither the adopter's nor a hub layer. A consumer's sources hold no hub
+//! layer and an assembly's sources hold no adopter's overlay, so nothing ranks
+//! the two against each other.
 //!
 //! So `bundles: [a, b]` and `bundles: [b, a]` where `b` requires `a` both apply
 //! `a` first. Because the bundles arrive in name order, every order of a
@@ -72,7 +76,8 @@ pub struct Ordered {
     pub missing: Vec<Vec<String>>,
     /// `after[i]` holds the positions, in `order`, of the selected bundles that
     /// the overlay at position `i` applies after because it is the adopter's
-    /// overlay (#2022). It is empty for every other overlay. It is kept apart
+    /// overlay (#2022) or an assembly's hub layer (HW-DR-0145). It is empty for
+    /// every other overlay. It is kept apart
     /// from `requires` because it grants more: HW-DR-0095 lets a dependent
     /// bundle add, and the ruling of #2022 lets the adopter also override and
     /// remove.
@@ -135,16 +140,16 @@ pub fn order(overlays: &[Source]) -> Result<Ordered, Vec<ResolveError>> {
         missing_by_input.push(missing);
     }
 
-    // The adopter's overlay waits on every other overlay, so it applies last
-    // (#2022). `waits` is what the order reads, and `depends` stays what
+    // The adopter's overlay and a hub layer wait on every other overlay, so
+    // each applies last (#2022, HW-DR-0145). `waits` is what the order reads, and `depends` stays what
     // `requires` names.
     let waits: Vec<Vec<usize>> = overlays
         .iter()
         .zip(&depends)
         .map(|(overlay, named)| {
-            if overlay.adopter {
+            if overlay.applies_last() {
                 (0..overlays.len())
-                    .filter(|other| !overlays[*other].adopter)
+                    .filter(|other| !overlays[*other].applies_last())
                     .collect()
             } else {
                 named.clone()
@@ -184,7 +189,7 @@ pub fn order(overlays: &[Source]) -> Result<Ordered, Vec<ResolveError>> {
     let after = order
         .iter()
         .map(|index| {
-            if overlays[*index].adopter {
+            if overlays[*index].applies_last() {
                 waits[*index]
                     .iter()
                     .filter(|other| overlays[**other].selected_as.is_some())

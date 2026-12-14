@@ -192,7 +192,7 @@ headwater taxonomy    validate | resolve [--check]
                     | migrate <dir> [--to <version>] [--apply] [--now <date>]
                     | diff <dir> [--to <version>] [--now <date>]
                     | audit [--now <date>] [--record]
-                    | publish [--package <name> | --from <dir>] [--assembly <name>] --out <dir>
+                    | publish [--package <name> | --from <dir>] [--assembly <name-or-dir>] --out <dir>
                               [--clear-killed] [--json]
                     | vendor <dir-or-location> [--expect <digest>]
                     | graph [--view concrete|abstract] [--legend]

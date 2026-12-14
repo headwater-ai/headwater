@@ -104,6 +104,8 @@ rules, and for each the scope that binds it
     corpus scope, every row of the census, and what phase A could not make of each document's identity, and it is a barrier
   shelf.discriminator.unresolved
     corpus scope, every row of the census, and it is a barrier
+  census.document.untyped
+    corpus scope, every row of the census, and it is a barrier
   generated.marker.unclaimed
     corpus scope, every row of the census, and it is a barrier
   identifier.claim.missing

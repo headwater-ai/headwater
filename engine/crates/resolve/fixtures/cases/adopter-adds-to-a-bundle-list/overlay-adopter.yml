@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The repair of `adopter-adds-a-leaf-a-bundle-adds`: the adopter's overlay
+# states only its own item, under `add_to`. It applies after the bundle, so the
+# list resolves to the bundle's item and then the adopter's (HW-DR-0147).
+
+taxonomy: acme
+extends: headwater/standard@1.0.0
+
+add_to:
+  kinds.report.sections.require: [Owner]

@@ -85,7 +85,12 @@ use headwater_graph::{Detail as GraphDetail, Graph};
 /// digest of each input move behind `--verbose`. Over the tutorial corpus the
 /// two blocks were 215 of 288 lines.
 ///
-/// Neither entry names a place inside these bytes, so [`crate::census`]
+/// The third is #1989: the record of each held finding and the census row of
+/// each excluded file move behind `--verbose` too, and counts stand for both.
+/// It is the one entry that lowers the census audit's bar, for the brief form
+/// alone, which is why [`crate::census_at`] takes the form.
+///
+/// No entry names a place inside these bytes, so [`crate::census`]
 /// reports each as unaudited and a person is the only thing holding the
 /// declaration. That is the same posture all four of [`crate::markdown::LOSS`]
 /// stand in.
@@ -108,6 +113,18 @@ pub const LOSS: &[Loss] = &[
         carrier: Carrier::Elsewhere(
             "the size of the read set alone, and `--verbose` for both blocks, and \
              `--read-set` or `--format json` for the read set",
+        ),
+    },
+    Loss {
+        field: "the record of each finding the adoption block holds, and the census row of \
+                each excluded file",
+        reason: "a corpus under adoption holds its debt by the thousand, and a trial report of \
+                 2,477 lines was 1,890 lines of held records and about 240 of excluded files, \
+                 while the counts say the same in a few lines (#1989)",
+        carrier: Carrier::Elsewhere(
+            "the adoption ledger's counts and the held count by severity under the total, \
+             the `exclusions` block's count for each pattern, `--verbose` for both lists, \
+             and `--format json` for each held finding",
         ),
     },
 ];
@@ -154,6 +171,11 @@ pub fn render(run: &Run, census: &Census, graph: &Graph, subject: &Subject<'_>) 
 /// read-set block: the two longest blocks of the report, and the two that say
 /// what the run could read rather than what it found. With it the report is
 /// the whole account, byte for byte what the default was before #1990.
+///
+/// Since #1989 the default also leaves out the record of each finding the
+/// adoption block holds and the census row of each excluded file. The held
+/// count by severity under the total and the `exclusions` block's counts stand
+/// for them. A suppressed finding keeps its record in both forms.
 pub fn render_at(
     run: &Run,
     census: &Census,
@@ -180,7 +202,11 @@ pub fn render_at(
     out.push_str(&format!("  {}\n", census.tree_digest()));
     out.push_str(&format!("\n{}\n", paint(Role::Heading, "census", mode)));
     out.push_str(&fill::filled(
-        &indent(&census.render(CensusDetail::Exceptions)),
+        &indent(&census.render(if verbose {
+            CensusDetail::Exceptions
+        } else {
+            CensusDetail::Unexplained
+        })),
         width,
     ));
     out.push_str(&format!("\n{}\n", paint(Role::Heading, "graph", mode)));
@@ -234,7 +260,7 @@ pub fn render_at(
     // inside the region every reader of this report cuts records out of, and
     // under a heading of their own, which is what keeps them from reading as
     // declared debt reported a second time as a regression.
-    let escaped = not_reported(run, mode);
+    let escaped = not_reported(run, mode, verbose);
     if !escaped.is_empty() {
         out.push_str(&format!(
             "\n{}\n",
@@ -268,10 +294,19 @@ pub fn render_at(
 /// escapes nothing still says so. `Ledger::render` states the adoption count
 /// at zero since #1495 discharged `HW-OBL-0152`; this section stays empty,
 /// because the counts above already carry its zero.
-fn not_reported(run: &Run, mode: ColorMode) -> String {
+///
+/// Without `verbose` a `migration-pending` record is left out, and the held
+/// count by severity under the checks block's total stands for it (#1989). A
+/// suppression record stays, because checks and cache require a suppressed
+/// finding to be in the output and marked. [`LOSS`] declares the loss and
+/// [`crate::census_at`] audits the brief form against it.
+fn not_reported(run: &Run, mode: ColorMode, verbose: bool) -> String {
     let mut out = String::new();
     for entry in reported(run) {
         let Some(escape) = entry.escape else { continue };
+        if !verbose && escape == crate::Escape::MigrationPending {
+            continue;
+        }
         out.push_str(&entry.finding.render(mode));
         out.push_str(&format!(
             "  not reported ({}): {}\n",

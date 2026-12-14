@@ -59,9 +59,9 @@ Four judgments are yours, because no validator makes them.
 
 **A required facet with a closed value set owes a role that determines it, or the kind cannot be scaffolded.** A prompt is not a member of a closed set, so `headwater new` refuses rather than writing a value nobody chose.
 
-## A rule is an error only where its remedy is mechanical
+## A rule is an error only where its remedy is mechanical or a declared value is not given
 
-**A rule is an error when its remediation is mechanical and total, and advisory otherwise.** A contraction, a British spelling and a hard-wrapped block are errors. A sentence past the word limit, a semicolon and a stock metaphor are advisory, because the remedy for each is a rewrite. A rule that blocks on a judgment is a rule somebody disables.
+**A rule is an error when its remediation is mechanical and total, or when the document does not give a value that its declaration requires or admits, and advisory otherwise.** A contraction, a British spelling and a hard-wrapped block are errors on the first ground. A missing required facet and a value outside a closed set are errors on the second, because the document is invalid until somebody writes the value. A sentence past the word limit, a semicolon and a stock metaphor are advisory, because the remedy for each is a rewrite. A rule that blocks on a judgment is a rule somebody disables.
 
 Every rule reaches an obligation, and `headwater check` reports the rule that reaches none.
 
@@ -84,4 +84,4 @@ It gates nothing and it exits 0 whatever it finds, because nothing declares what
     headwater generate
 
 A taxonomy change moves the lock digest, which moves every generated file that states it. Run `headwater generate` and read the diff.
-<!-- installed by headwater init --harness, digest sha256:8d7c974a5c5ebae944373805f6c3f28d5e152df54f16e447ae7fe2a5853ee105 -->
+<!-- installed by headwater init --harness, digest sha256:0e4abaffdf56ae69982069e6eceae370f85fecee58a0215c518f982da7a6b535 -->

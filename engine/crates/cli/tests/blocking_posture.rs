@@ -183,6 +183,106 @@ fn a_blocking_control_fails_a_strict_run_on_an_info_finding() {
     );
 }
 
+/// `infer --write` proposes an error and a blocked warning and leaves an
+/// advisory warning live, whatever order the findings arrive in (#1989).
+///
+/// Three findings on two documents: a contraction (an error) and the stale
+/// edge that `CT-REL-6` blocks (a warning) on one decision, and a long
+/// sentence (an advisory warning) on another, in a copy of this repository
+/// that raises other advisory findings too. The write proposes the first two
+/// pairs. The next strict run passes, reports the long sentence live, counts
+/// the two held findings by severity, and lists them under `--verbose` alone.
+#[test]
+fn an_infer_write_proposes_the_error_and_the_blocked_warning_and_not_the_advisory_one() {
+    let root = root("posture-infer-mixed", PROMOTE);
+    let blocked = root
+        .at
+        .join("docs/decisions/0002-the-decision-whose-edge-went-stale.md");
+    let mut text = std::fs::read_to_string(&blocked).expect("the decision reads");
+    text.push_str("\nThis decision doesn't spell its words out.\n");
+    std::fs::write(&blocked, text).expect("the decision writes");
+    let advisory = "docs/decisions/0004-the-decision-with-a-long-sentence.md";
+    std::fs::write(
+        root.at.join(advisory),
+        "---\nid: HW-DR-0004\ntitle: The decision with a long sentence\nstatus: \
+         current\nstatus_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: One \
+         decision that writes one sentence past the limit.\nprovenance:\n  \
+         warrant: asserted\n  agency: human\n  evidence_basis: unevidenced\n---\n\n# The \
+         decision with a long sentence\n\n## Context\n\nA fixture.\n\n## Decision\n\nThis \
+         decision is scratch and it does not meet the controlled language, because the \
+         sentence is deliberately long enough to pass the twenty five word limit that the \
+         regime sets for a sentence of running prose.\n\n## Consequences\n\nThe check reads \
+         it.\n",
+    )
+    .expect("the second decision writes");
+    claim(&root.at);
+
+    let before = root.run(&["check", "--strict"]);
+    assert_eq!(
+        before.code,
+        Some(1),
+        "the error and the blocked warning fail a strict run\n{}",
+        before.out
+    );
+
+    let inferred = root.run(&["infer", "--owner", "t", "--write"]);
+    assert_eq!(inferred.code, Some(0), "{inferred:?}");
+    assert!(
+        inferred.out.contains("2 pairs of debt, in 2 tasks"),
+        "the write proposes the error and the blocked warning:\n{}",
+        inferred.out
+    );
+    assert!(
+        inferred
+            .out
+            .contains(" advisory findings stay live in the report and are not proposed"),
+        "{}",
+        inferred.out
+    );
+    let lock =
+        std::fs::read_to_string(root.at.join(".headwater/taxonomy.lock")).expect("the lock reads");
+    assert!(
+        !lock.contains(advisory),
+        "the advisory pair is not in the lock:\n{lock}"
+    );
+
+    let held = root.run(&["check", "--strict"]);
+    assert_eq!(
+        held.code,
+        Some(0),
+        "the parked findings fail nothing, and the advisory one never did\n{}{}",
+        held.out,
+        held.err
+    );
+    assert!(
+        held.out.contains(&format!("{advisory}:")),
+        "the long sentence is a live finding:\n{}",
+        held.out
+    );
+    assert!(
+        held.out
+            .contains("\n    2 held as debt: 1 error, 1 warning\n"),
+        "the held findings are counted by severity:\n{}",
+        held.out
+    );
+    assert!(
+        !held.out.contains("not reported (migration-pending)"),
+        "{}",
+        held.out
+    );
+    let verbose = root.run(&["check", "--strict", "--verbose"]);
+    assert_eq!(verbose.code, Some(0), "{verbose:?}");
+    assert_eq!(
+        verbose
+            .out
+            .matches("not reported (migration-pending)")
+            .count(),
+        2,
+        "`--verbose` lists both held findings:\n{}",
+        verbose.out
+    );
+}
+
 /// Arm C, the ratchet: the adoption block holds a finding that a blocking
 /// control discharges, and a new finding of the same rule still fails.
 #[test]

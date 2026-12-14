@@ -2626,6 +2626,7 @@ surface:
     - docs/how-to/take-the-requirement-verification-entry.md
     - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
     - docs/how-to/govern-a-monorepo-as-one-corpus.md
+    - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
   archive:
     - headwater
     - LICENSE

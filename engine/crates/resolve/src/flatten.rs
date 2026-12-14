@@ -57,8 +57,8 @@ pub struct Asset {
 ///
 /// The returned package has its own identity and version, but its taxonomy has
 /// the same declarations as the recipe resolution. `distribution.derived_from`
-/// records the source taxonomy, each selected bundle, and optional glue by
-/// digest. Assets declared as doctrine or templates move below a directory
+/// records the source taxonomy, each selected bundle, and the optional hub
+/// layer by digest. Assets declared as doctrine or templates move below a directory
 /// named for the assembly, so two flattened packages can live side by side.
 /// Every other declared member travels at the relative path the source names,
 /// unchanged, except the keys [`DROPPED`] names. [`members`] is the one
@@ -123,8 +123,7 @@ fn assembly_sources(
 ) -> Result<Vec<Source>, Vec<ResolveError>> {
     let mut sources = assembly::sources(root, directory, source_manifest, recipe)?;
     if let Some(path) = &recipe.overlay {
-        let name = crate::spelling::slash(path.strip_prefix(root).unwrap_or(path));
-        sources.push(Source::read(path, &name, crate::source::Role::Overlay)?);
+        sources.push(assembly::hub_layer(root, path)?);
     }
     Ok(sources)
 }
@@ -366,6 +365,13 @@ fn distribution(recipe: &Assembly, sources: &[Source]) -> Result<Mapping, Vec<Re
     let mut from = vec![
         entry("package", scalar(&recipe.from.package)),
         entry("version", scalar(&recipe.from.version)),
+    ];
+    // A recipe outside its package pins upstream's release by digest, and the
+    // pin is provenance like every other line here (HW-DR-0145).
+    if let Some(pinned) = &recipe.from.digest {
+        from.push(entry("package_digest", scalar(pinned)));
+    }
+    from.extend([
         entry("taxonomy_digest", scalar(&digest(base.text.as_bytes()))),
         entry(
             "selection_digest",
@@ -373,7 +379,7 @@ fn distribution(recipe: &Assembly, sources: &[Source]) -> Result<Mapping, Vec<Re
         ),
         entry("bundles", Value::Seq(bundles)),
         entry("recipe_digest", scalar(&digest(&read(&recipe.at)?))),
-    ];
+    ]);
     if let Some(overlay) = &recipe.overlay {
         from.push(entry("overlay_digest", scalar(&digest(&read(overlay)?))));
     }

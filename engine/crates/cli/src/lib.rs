@@ -200,13 +200,15 @@ Directives:
     <!-- headwater allow=RULE scope=block until=DATE reason=REASON note=WHY -->
 
   RULE is the rule the finding names. scope=block covers the block the
-  comment is in, or the block after it when the comment stands alone, and
-  scope=file covers the whole document. until is a date, YYYY-MM-DD, and it
-  is required: once it passes, the directive hides nothing and the finding
-  is reported again. REASON is false_positive where the rule is wrong, or
-  accepted_deviation where the rule is right and the text stands anyway.
-  note is optional prose for the next reader. The suppressions block of the
-  report counts the findings each directive hides.";
+  comment is in, or the block after it when the comment stands alone.
+  scope=sentence covers the sentence just before the comment in its block,
+  so write it after that sentence. scope=file covers the whole document.
+  until is a date, YYYY-MM-DD, and it is required: once it passes, the
+  directive hides nothing and the finding is reported again. REASON is
+  false_positive where the rule is wrong, or accepted_deviation where the
+  rule is right and the text stands anyway. note is optional prose for the
+  next reader. The suppressions block of the report counts the findings
+  each directive hides.";
 
 /// One global flag, as the first screen prints it and as a verb page prints it.
 ///
@@ -840,11 +842,12 @@ pub enum Verb {
             long,
             value_name = "facet=value",
             value_parser = a_pair,
-            help = "a value for a facet this kind requires, as `<facet>=<value>`. Repeatable. A \
-                    facet the kind does not require is refused, and so is a value outside a \
-                    closed set, with the set printed. A facet that a declaration decides is \
-                    refused too: an engine role decides its facet's value, and the kind decides \
-                    the discriminator of a heterogeneous shelf"
+            help = "a value for a facet this kind requires, or for a facet the shelf path binds \
+                    to a folder, as `<facet>=<value>`. Repeatable. A bound facet's value names \
+                    the folder and is not written into the document. Any other facet is refused, \
+                    and so is a value outside a closed set, with the set printed. A facet that a \
+                    declaration decides is refused too: an engine role decides its facet's \
+                    value, and the kind decides the discriminator of a heterogeneous shelf"
         )]
         facet: Vec<(String, String)>,
         #[arg(
@@ -895,7 +898,9 @@ pub enum Verb {
         #[arg(
             long,
             help = "put the payload in the lock, which is committed and reviewed. Without it \
-                    nothing is written"
+                    nothing is written. The payload holds only the pairs whose findings would \
+                    fail `check --strict`: errors, and any finding a blocking control \
+                    discharges. Advisory findings stay live in the report"
         )]
         write: bool,
         #[arg(
@@ -1495,10 +1500,11 @@ pub enum TaxonomyWord {
         from: Option<PathBuf>,
         #[arg(
             long,
-            value_name = "name",
-            help = "derive and publish this named assembly from the source package. It uses the \
-                    same source selection as `--package` or `--from`, and produces one flattened \
-                    package with no runtime bundle selection"
+            value_name = "name-or-dir",
+            help = "derive and publish an assembly as one flattened package with no runtime \
+                    bundle selection. A name reads the recipe under the source package, with the \
+                    same source selection as `--package` or `--from`. A path reads a recipe \
+                    directory outside the package, which pins its source by `from.digest`"
         )]
         assembly: Option<String>,
         #[arg(

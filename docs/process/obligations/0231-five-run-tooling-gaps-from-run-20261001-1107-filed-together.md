@@ -3,7 +3,7 @@ id: HW-OBL-0231
 status: current
 status_since: 2026-10-01
 summary: "Run 20261001-1107 surfaced five findings about its CI toolchain step, the n8n fixture scripts and a wedged verifier. None has a reader outside this repository, so this record files them together."
-last_verified: 2026-10-01
+last_verified: 2026-12-07
 title: "Five run-tooling gaps from run 20261001-1107, filed together"
 waiting_on: build
 ---
@@ -33,3 +33,5 @@ waiting_on: build
 ## Discharge
 
 Each item discharges alone, when the file it names says or does what the item asks, or when a change records why it stays. The record discharges when every item has. An item that grows a reader outside this repository leaves this record for an issue, and the record says where it went.
+
+**2026-12-07.** Two items discharged, in [#2304](https://github.com/headwater-ai/headwater/issues/2304). The first item, that no document governs `tools/ci/toolchain.sh`, is discharged by [HW-PD-0027](../decisions/0027-ci-installs-the-exact-rust-version-that-tools-ci-rust-version-pins-because-rustup-update-fails-with-exdev-on-the-self-hosted-runner.md). It governs the script and `tools/ci/rust-version`, and it states the EXDEV measurement. The third item, that no document governs the two n8n fixture scripts, is discharged by [HW-PD-0028](../decisions/0028-the-n8n-fixture-figures-are-held-against-a-real-run-and-written-by-headwater-bless-never-typed.md). The second item (the five inline installs), the fourth item (the `traces_to` of the evaluation) and the fifth item (the wedged verifier) stay open. So this record stays `current`.

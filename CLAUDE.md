@@ -30,7 +30,7 @@ Exception: documents under `docs/reviews/` are point-in-time review records and 
 
 ## What a check does with these rules
 
-Every rule above is a check that `headwater check` runs, declared in this repository's taxonomy, and no second copy of any rule lives in a script. A rule is an error when its remedy is mechanical and total: a contraction, a British spelling, a hard-wrapped block, and a retired term that names its replacement. A rule is advisory when the remedy is a rewrite: a sentence past 25 words, a semicolon, a stock metaphor, and every voice category. `.githooks/pre-commit` runs `headwater check --strict`, which fails on an error and reports everything else, and CI runs the same check on every pull request. Each clone needs these three once, and the gate prints them when a clone has not set them:
+Every rule above is a check that `headwater check` runs, declared in this repository's taxonomy, and no second copy of any rule lives in a script. A rule is an error when its remedy is mechanical and total (a contraction, a British spelling, a hard-wrapped block, a retired term naming its replacement) or a declared value is absent or refused (a required facet). A rule is advisory when the remedy is a rewrite: a sentence past 25 words, a semicolon, a stock metaphor, and every voice category. `.githooks/pre-commit` runs `headwater check --strict`, which fails on an error and reports everything else, and CI runs it on every pull request. The gate prints these three until a clone sets them:
 
     git config core.hooksPath .githooks
     git config merge.headwater-regenerate.name "regenerate a derived artifact"
@@ -48,7 +48,7 @@ One harness hook you will meet: `.claude/hooks/write.sh` refuses a raw `Write` o
 
     …the term the cited authors use. <!-- headwater allow=language.retired_term.used scope=block until=2027-12-31 reason=false_positive note=quoting Star and Griesemer -->
 
-`reason` is `false_positive` where the rule is wrong and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `file` or `block`. `until` is required, so no exception is permanent. The second hatch is for debt: `headwater infer --owner <name> --write` records `(document, rule)` pairs under a task in the `adoption` block of `.headwater/taxonomy.lock`, and a pending finding does not fail a strict run.
+`reason` is `false_positive` where the rule is wrong and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `file`, `block` or `sentence`. `until` is required, so no exception is permanent. The second hatch is for debt: `headwater infer --owner <name> --write` records `(document, rule)` pairs under a task in the `adoption` block of `.headwater/taxonomy.lock`, and a pending finding does not fail a strict run.
 
 **Writing governed prose.** Invoke the `ste-editor` skill before you rewrite a document under `docs/spec/`, `docs/subsystems/`, `docs/decisions/`, `docs/evaluations/`, `docs/obligations/`, `docs/interfaces/`, `docs/requirements/`, `docs/acceptance-criteria/`, `docs/tutorials/`, `docs/how-to/` or any shelf under `docs/process/`, and run `headwater check`. The skill carries the rules that no check reads.
 

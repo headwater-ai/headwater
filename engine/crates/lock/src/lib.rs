@@ -211,6 +211,15 @@ pub struct Lock {
     /// the first diff after an upgrade reads as it used to and the resolve that
     /// follows it writes the record.
     pub founded: Vec<FoundingRecord>,
+    /// The corpus roots a shelf path that opens with `{root}` was filled with
+    /// (HW-DR-0146), and empty where no shelf path held one.
+    ///
+    /// It is written only where it is not empty, and kept outside the digest,
+    /// for the three reasons [`Lock::founded`] is, so a lock of a corpus with
+    /// no `{root}` shelf is the file it always was and `FORMAT` stays 3.
+    /// `taxonomy.lock.stale` reads it: a lock whose roots are not the roots
+    /// the consumer declares now types documents under the old root.
+    pub corpus_roots: Vec<String>,
     /// The resolved taxonomy itself.
     pub taxonomy: Mapping,
     /// The adoption payload, as it was written, or `None` where the file
@@ -394,6 +403,7 @@ pub fn write(
         digest: digest(&canonical),
         rules: headwater_resolve::rules::RULE_SET,
         founded: resolution.founding_records(),
+        corpus_roots: resolution.filled_roots.clone(),
         taxonomy: resolution.taxonomy.clone(),
         adoption: adoption.cloned(),
     };
@@ -528,6 +538,20 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         })
         .unwrap_or_default();
 
+    // Absent and empty are one value, as for `founded`: a lock that filled no
+    // `{root}` records no roots, and nothing about the corpus root moves it.
+    let corpus_roots = map
+        .get("corpus_roots")
+        .and_then(|node| node.value.as_seq())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.value.as_scalar())
+                .map(|scalar| scalar.text.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+
     // A block that is present and is not a mapping is malformed rather than
     // absent. The two read the same downstream and mean opposite things: one
     // adopter declared no debt, the other wrote a payload this cannot see.
@@ -551,6 +575,7 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         digest: declared.to_string(),
         rules,
         founded,
+        corpus_roots,
         taxonomy,
         adoption,
     })
@@ -811,6 +836,25 @@ founded:
                 "    - source: {}\n      at: {}\n      founds: {}\n",
                 founding.source, founding.at, founding.founds
             ));
+        }
+    }
+
+    if !lock.corpus_roots.is_empty() {
+        out.push_str(
+            "
+# The corpus roots that every shelf path opening with `{root}` was filled with.
+# `headwater check` reports this lock as stale when the corpus roots that
+# `.headwater/taxonomy.yml` declares are not these, because those shelves would
+# still read from the old root.
+
+corpus_roots:
+",
+        );
+        for root in &lock.corpus_roots {
+            // Double-quoted, so a root no plain scalar can carry reads back
+            // as written.
+            let escaped = root.replace('\\', "\\\\").replace('"', "\\\"");
+            out.push_str(&format!("    - \"{escaped}\"\n"));
         }
     }
 
@@ -1709,6 +1753,7 @@ core:
             digest: digest(&canonical),
             rules: stale,
             founded: resolution.founding_records(),
+            corpus_roots: Vec::new(),
             taxonomy: resolution.taxonomy.clone(),
             adoption: None,
         };
