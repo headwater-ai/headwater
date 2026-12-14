@@ -76,6 +76,7 @@ fresh_workspace() {
     mkdir -p "$scratch/ablate-ws/.claude" "$scratch/ablate-ws/.githooks" \
         "$scratch/ablate-ws/.headwater" "$scratch/ablate-ws/docs/spec" \
         "$scratch/ablate-ws/docs/probes" "$scratch/ablate-ws/docs/probe-runs" \
+        "$scratch/ablate-ws/engine/crates" \
         "$scratch/ablate-ws/site/tutorial" "$scratch/ablate-ws/tools"
     : > "$scratch/ablate-ws/CLAUDE.md"
     : > "$scratch/ablate-ws/.headwater/export.json"
@@ -118,7 +119,7 @@ fresh_workspace
 sh "$ablate" documentation "$scratch/ablate-ws" >/dev/null 2>"$scratch/ablate.err"
 same "ablate.sh produces the documentation tier's absent arm" "0" "$?"
 kept "the documentation tier removes the four governance paths, docs/ and the one copy outside it" \
-    site/index.html tools \
+    engine/crates site/index.html tools \
     -- CLAUDE.md .claude .githooks .headwater docs \
     site/tutorial/index.html
 
