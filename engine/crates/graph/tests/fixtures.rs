@@ -82,10 +82,26 @@ fn fixture_graph() -> Graph {
     let declarations = Declarations::read(&root).expect("the fixture declarations read");
 
     let taken = census::take(&corpus, &taxonomy);
+    // The claim set is written here and not read from a claim store, because
+    // the fixture tree has none. The live graph was the only recorded reading
+    // of a `comment-scan` anchor until #2328 stopped the record of it.
+    let pattern = declarations
+        .anchors
+        .iter()
+        .find(|anchor| anchor.resolver == "comment-scan")
+        .and_then(|anchor| anchor.pattern.clone())
+        .expect("the fixture taxonomy declares a comment-scan anchor");
+    let resolvers = Resolvers::over(&corpus)
+        .with(Box::new(headwater_graph::anchors::CommentScan::new(
+            fixtures_dir(),
+            pattern,
+            std::iter::once("SPEC-FIX-scanned".to_string()).collect(),
+        )))
+        .expect("the comment-scan resolver is the only one of its name");
     Graph::build(
         &taken,
         &declarations,
-        &Resolvers::over(&corpus),
+        &resolvers,
         &corpus,
         &Config::default(),
     )
@@ -141,6 +157,19 @@ fn the_fixture_tree_builds_to_the_recorded_graph() {
     compare(
         &fixtures_dir().join("graph.report"),
         &fixture_graph().render(Detail::EveryRow),
+    );
+}
+
+/// The rendering with no count, recorded over the fixture tree.
+///
+/// [`Graph::render_rows`] writes one record for each citation, with the
+/// document that cites the anchor, and [`Graph::render`] writes neither. So
+/// `graph.report` cannot hold it, and this record does.
+#[test]
+fn the_fixture_tree_renders_to_the_recorded_rows() {
+    compare(
+        &fixtures_dir().join("graph.rows"),
+        &fixture_graph().render_rows(),
     );
 }
 

@@ -127,6 +127,75 @@ fn this_repository_takes_the_recorded_census() {
     );
 }
 
+/// No recorded fixture is a list of the documents of this repository.
+///
+/// The merge queue builds `main` and each queued pull request into one tree. A
+/// record with one row for each document takes two rows at one position when
+/// two pull requests each add the next document of a numbered shelf. Git
+/// cannot order them, and the queue ejects the second pull request (#2328).
+/// So the recorded outcomes are read over the frozen tree under
+/// `fixtures/walk/`, and no file that a live run records may name the
+/// documents of this repository one by one.
+///
+/// A recorded file may still cite a few documents, as the comments of the
+/// resolved taxonomy do. The ceiling separates those from a list: the largest
+/// count was 4 on 2026-12-14, and the list that #2328 removed from the graph
+/// crate named 156.
+#[test]
+fn no_recorded_fixture_lists_the_documents_of_this_repository() {
+    const CEILING: usize = 25;
+    let root = repository_root();
+    let taken = census::take(&corpus_of(&root), &resolved_taxonomy(&root));
+    // The typed rows alone. The exception list of the document parser names each
+    // file that does not parse, and a new document that parses adds no row.
+    let paths: Vec<String> = taken
+        .rows
+        .iter()
+        .filter(|row| matches!(row.outcome, Outcome::Typed { .. }))
+        .map(|row| row.path.clone())
+        .collect();
+    let minted: Vec<String> = claimed_identifiers(&root);
+    assert!(
+        paths.len() > CEILING && minted.len() > CEILING,
+        "{} paths and {} claims, so no list can pass the ceiling and this proves nothing",
+        paths.len(),
+        minted.len()
+    );
+
+    let mut read = 0;
+    let mut lists = Vec::new();
+    for entry in std::fs::read_dir(root.join("engine/crates")).expect("the crates") {
+        let fixtures = entry.expect("a crate").path().join("fixtures");
+        let Ok(entries) = std::fs::read_dir(&fixtures) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.expect("a fixture").path();
+            let recorded = path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("corpus."));
+            if !recorded {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("a recorded fixture is text");
+            read += 1;
+            for (what, names) in [("paths", &paths), ("identifiers", &minted)] {
+                let named = names.iter().filter(|name| text.contains(*name)).count();
+                if named > CEILING {
+                    lists.push(format!("{} names {named} {what}", path.display()));
+                }
+            }
+        }
+    }
+    assert!(read > 0, "no recorded fixture was read");
+    assert!(
+        lists.is_empty(),
+        "a recorded fixture lists the documents of this repository, so two pull \
+         requests that each add a document conflict on it in the merge queue. \
+         Record the case over a frozen fixture tree instead (HW-DR-0154): {lists:#?}"
+    );
+}
+
 /// The recorded rows are in path order, and the order is what makes them merge.
 ///
 /// Two branches that each add a document insert one record each. They merge
@@ -377,6 +446,20 @@ fn the_census_and_the_parsers_exception_list_agree() {
 // the bundle plus the overlay, and hands back both halves: what to walk, and
 // the taxonomy to walk it with. It replaced the stand-in that this crate used
 // to carry, and `corpus.census` did not move when it did.
+
+/// Every identifier that the claim store of this repository holds.
+fn claimed_identifiers(root: &Path) -> Vec<String> {
+    std::fs::read_dir(root.join(".headwater/ids"))
+        .expect("the claim store")
+        .flat_map(|scheme| {
+            std::fs::read_dir(scheme.expect("a scheme").path()).expect("the claims of a scheme")
+        })
+        .map(|claim| {
+            let name = claim.expect("a claim").file_name();
+            name.to_string_lossy().into_owned()
+        })
+        .collect()
+}
 
 fn repository(root: &Path) -> headwater_resolve::Repository {
     headwater_resolve::repository(root)
