@@ -74,9 +74,9 @@ The action the owner wants from the page is one command on the reader's own repo
 
 **With no setup, on three public repositories:** a bare `headwater check` refuses in each. The documented path is six commands and two hand edits. Two repositories then report zero findings, because nothing is classified. The third reports 263 errors, and none is a real defect: 230 come from reading a site generator's per-directory `id:` as a global identifier, and the unresolved-fragment errors that were read by hand name headings that exist.
 
-**With one shelf adopted, on 60 decision records of a fourth public repository:** eight commands, three hand edits and 60 scripted front-matter insertions reach a true finding. The final run reports 427 findings. About 46 are true and useful as they stand, including a one-sided supersession of the same shape as the home page's example. 60 are identifier bookkeeping that the adoption added. 298 come from house rules that the repository never chose. 23 are false. The check does not report that two records are superseded by a record that is itself abandoned.
+**With one shelf adopted, on 60 decision records of a fourth public repository:** eight commands, three hand edits and 60 scripted front-matter insertions reach a true finding. The final run reports 427 findings. About 48 are true and useful as they stand, including a one-sided supersession of the same shape as the home page's example. 60 are identifier bookkeeping that the adoption added. 298 come from house rules that the repository never chose. 21 are false: each names a path that the repository's site build copies into place. Two anchor findings first counted as false are true, because the heading they name is inside an HTML comment. The check does not report that two records are superseded by a record that is itself abandoned.
 
-The page cannot promise the one-command first run today. That work went to the engine queue at the owner's ruling, and this investigation does not wait for it.
+The page cannot promise the one-command first run today. The owner ruled on 2026-12-14 that it will be a separate command, `headwater survey`, that writes nothing to the repository. It is not built, and this investigation does not wait for it.
 
 ## What six other tools do
 
