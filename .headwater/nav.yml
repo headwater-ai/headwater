@@ -548,6 +548,7 @@ nav:
               - "Core-concepts review: findings": "reviews/core-concepts-review-findings.md"
               - "Review the core concepts of headwater: simplification and robustness": "reviews/core-concepts-review-prompt.md"
               - "STE editorial pass — source findings to address": "reviews/ste-editorial-pass-findings.md"
+              - "The home page of headwater.tools, read cold by nine model readers": "reviews/the-home-page-of-headwater-tools-read-cold-by-nine-model-readers.md"
               - "The site and the published documentation, read in a headless browser": "reviews/the-site-and-the-published-documentation-read-in-a-headless-browser.md"
               - "The sixty-four restored help strings, checked against the binary": "reviews/the-sixty-four-restored-help-strings-checked-against-the-binary.md"
       - "Probes":
