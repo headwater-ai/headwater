@@ -2687,21 +2687,8 @@ fn artifact(
     }
 
     if let Some(range) = to {
-        match headwater_resolve::release::satisfies(range, &record.version) {
-            Err(why) => {
-                return Err(fail(&format!(
-                    "`--to {range}` states no version comparison this engine reads: {why}"
-                )))
-            }
-            Ok(false) => {
-                return Err(fail(&format!(
-                    "`--to {range}` and the artifact declares {}. The flag names the version the \
-                     caller expected, and this verb fetches nothing, so a mismatch is a wrong \
-                     directory rather than a wrong number",
-                    record.version
-                )))
-            }
-            Ok(true) => {}
+        if let Err(why) = headwater_resolve::release::expected(range, &record.version) {
+            return Err(fail(&format!("`--to {range}` {why}")));
         }
     }
     Ok(record)
@@ -2841,6 +2828,7 @@ fn migrate(
     };
 
     let mut selected: Vec<&headwater_resolve::migration::Payload> = Vec::new();
+    let mut passed_over = String::new();
     for carried in &payloads {
         match carried.covers(&from, &to) {
             Err(why) => {
@@ -2853,7 +2841,11 @@ fn migrate(
                     carried.at
                 ));
             }
-            Ok(false) => {}
+            Ok(false) => {
+                if let Some(why) = carried.passed_over(&from, &to) {
+                    passed_over.push_str(&format!(" {} was not selected: {why}.", carried.at));
+                }
+            }
             Ok(true) => selected.push(carried),
         }
     }
@@ -2870,8 +2862,11 @@ fn migrate(
             // it names the condition rather than asserting it, and `taxonomy
             // diff` — which has measured — says which of the two sentences
             // applies to this artifact.
+            //
+            // A payload that a pre-release was passed over by is the first
+            // thing to say, because its range is then the thing to change.
             return refuse(&format!(
-                "the artifact ships no migration payload for {from} to {to}. The taxonomy model makes a major \
+                "the artifact ships no migration payload for {from} to {to}.{passed_over} The taxonomy model makes a major \
                  version ship one, and this verb applies a payload rather than deriving one. \
                  `headwater taxonomy diff {}` reports what moved. Where every break is a facet \
                  that became required, no payload can cover it — that is a break no subject of \
@@ -7541,21 +7536,6 @@ fn merge_driver(current: &Path, path: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// The caret range of a version: the releases a corpus started on it can take
-/// without a change it did not ask for (#1600).
-///
-/// Below 1.0 a minor release may break, so `0.5.0` gives `>=0.5 <0.6`. From
-/// 1.0 only a major release may, so `1.4.2` gives `>=1.4 <2`. A version this
-/// engine cannot read is its own version, which `release::ENGINE` always is,
-/// so the fallback is the pin of the version as written.
-fn caret(version: &str) -> String {
-    match headwater_resolve::release::parts(version) {
-        Ok((0, minor, _)) => format!(">=0.{minor} <0.{}", minor + 1),
-        Ok((major, minor, _)) => format!(">={major}.{minor} <{}", major + 1),
-        Err(_) => version.to_string(),
-    }
-}
-
 /// The half of `init` that writes the consumer declaration and the overlay.
 fn bind(root: &Path, corpus_root: Option<String>, package: Option<String>) -> ExitCode {
     let declaration = root.join(headwater_resolve::package::CONSUMER);
@@ -7643,7 +7623,7 @@ taxonomy:
              \x20 version: 0.0.0\n",
         ),
     }
-    let engine = caret(headwater_resolve::release::ENGINE);
+    let engine = headwater_resolve::release::caret(headwater_resolve::release::ENGINE);
     declaration_text.push_str(&format!(
         "\
   # A bundle is an optional part of the package, and a selection is add-only.
@@ -8061,26 +8041,4 @@ fn defect(message: &str) -> ExitCode {
         ))
     );
     ExitCode::FAILURE
-}
-
-#[cfg(test)]
-mod tests {
-    use super::caret;
-
-    /// The range `init` writes. Below 1.0 a minor release may break, and from
-    /// 1.0 only a major release may, so the two arms bound different parts.
-    #[test]
-    fn the_caret_range_init_writes() {
-        assert_eq!(caret("0.5.0"), ">=0.5 <0.6");
-        assert_eq!(caret("0.5.7"), ">=0.5 <0.6");
-        assert_eq!(caret("1.4.2"), ">=1.4 <2");
-        assert_eq!(caret("2.0.0"), ">=2.0 <3");
-        for version in ["0.5.0", "1.4.2", "2.0.0"] {
-            assert_eq!(
-                headwater_resolve::release::satisfies(&caret(version), version),
-                Ok(true),
-                "{version}"
-            );
-        }
-    }
 }

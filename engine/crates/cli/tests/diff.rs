@@ -784,6 +784,7 @@ fn the_json_form_of_a_version_bump_alone_moves_no_dimension() {
             "caveats",
             "payloads",
             "unread_ranges",
+            "passed_over_ranges",
             "missing_payload",
             "refusals",
             "tasks",

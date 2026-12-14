@@ -1077,6 +1077,7 @@ impl Report {
             None => members.extend([
                 ("payloads", Json::Array(Vec::new())),
                 ("unread_ranges", Json::Array(Vec::new())),
+                ("passed_over_ranges", Json::Array(Vec::new())),
                 ("missing_payload", null()),
             ]),
         }
@@ -1095,7 +1096,7 @@ impl Report {
 /// The shape of the `taxonomy diff --json` document, which its `version`
 /// member names. An added member moves the minor, and a removed or renamed one
 /// moves the major, as for every other document shape this engine writes.
-pub const DOCUMENT: &str = "1.0";
+pub const DOCUMENT: &str = "1.1";
 
 impl Outcome {
     /// The word the JSON document writes for this arm.

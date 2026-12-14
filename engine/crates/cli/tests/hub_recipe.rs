@@ -313,11 +313,11 @@ fn a_hub_version_that_is_a_pre_release_is_vendored_resolved_checked_and_measured
         let (code, stdout, stderr) = measured(artifact, to);
         assert_eq!(code, Some(0), "--to {to}: {stderr}");
         for dimension in [
-            "path",
             "classification",
-            "schema",
-            "identity",
-            "relation",
+            "instance_validity",
+            "consequence",
+            "projection",
+            "identifier",
             "addressability",
         ] {
             assert!(

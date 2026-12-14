@@ -269,21 +269,31 @@ fn carries(value: &headwater_yaml::Value, wanted: &str) -> bool {
 /// # Why an unreadable version is not this predicate's refusal
 ///
 /// A version that either side cannot parse is `Ok(())` here.
-/// [`headwater_resolve::release::parts`] refuses the same strings the range
+/// [`headwater_resolve::release::Version::read`] refuses the same strings the range
 /// reader refuses, so the payload's own `covers` reports it against the range
 /// it failed under, which names the file the caller has to edit. A second
 /// refusal here would name neither.
 pub fn transition(from: &str, to: &str) -> Result<(), String> {
     let (Ok(before), Ok(after)) = (
-        headwater_resolve::release::parts(from),
-        headwater_resolve::release::parts(to),
+        headwater_resolve::release::Version::read(from),
+        headwater_resolve::release::Version::read(to),
     ) else {
         return Ok(());
     };
-    if after > before {
+    let order = after.precedence(&before);
+    if order.is_gt() {
         return Ok(());
     }
-    if after == before {
+    if order.is_eq() && after.build() != before.build() {
+        return Err(format!(
+            "the lock takes {from} and this artifact publishes {to}, and the two differ only in \
+             build metadata. SemVer gives build metadata no order, so neither version is the \
+             later one and no migration runs between them. A publisher who numbers the revisions \
+             of one release with a pre-release, such as `-acme.1` and `-acme.2`, gives them an \
+             order"
+        ));
+    }
+    if order.is_eq() {
         // Names no publisher fault, and names neither `taxonomy diff` nor
         // `headwater infer`. The publisher shipped a sound artifact, a `diff`
         // over this pair reports every dimension preserved, and `infer` would
@@ -834,6 +844,43 @@ mod transitions {
     fn an_unreadable_version_is_left_to_the_payload_reader() {
         assert_eq!(transition("1.0", "not-a-version"), Ok(()));
         assert_eq!(transition("", "2.0.0"), Ok(()));
+    }
+
+    /// Two pre-releases of one release are in order, so the migration between
+    /// them runs forward and is refused down.
+    #[test]
+    fn two_pre_releases_of_one_release_are_in_order() {
+        for (from, to) in [
+            ("5.10.1-acme.1", "5.10.1-acme.2"),
+            ("5.10.1-acme.9", "5.10.1-acme.10"),
+            ("5.10.1-acme.1", "5.10.1"),
+        ] {
+            assert_eq!(transition(from, to), Ok(()), "{from} to {to}");
+            let why = transition(to, from).expect_err("the same pair, down");
+            assert!(why.contains("runs forward only"), "{why}");
+        }
+        let why = transition("5.10.1-acme.1", "5.10.1-acme.1").expect_err("one version");
+        assert!(
+            why.contains("the lock already takes 5.10.1-acme.1"),
+            "{why}"
+        );
+    }
+
+    /// Two versions that differ only in build metadata are two versions with
+    /// no order, so the lock does not already take the second one.
+    #[test]
+    fn two_builds_of_one_version_have_no_migration_between_them() {
+        for (from, to) in [
+            ("5.10.1+acme.1", "5.10.1+acme.2"),
+            ("5.10.1", "5.10.1+acme.2"),
+            ("5.10.1-a+acme.1", "5.10.1-a"),
+        ] {
+            let why = transition(from, to).expect_err("neither is later");
+            assert!(why.contains("differ only in build metadata"), "{why}");
+            assert!(!why.contains("the lock already takes"), "{why}");
+        }
+        let why = transition("5.10.1+a", "5.10.1+a").expect_err("one version");
+        assert!(why.contains("the lock already takes 5.10.1+a"), "{why}");
     }
 
     /// The ordering is over the three numbers and never over the text. `10`
