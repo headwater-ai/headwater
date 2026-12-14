@@ -305,6 +305,30 @@
     font-size: 0.87em; background: var(--code-bg);
     padding: 0.12em 0.36em; border-radius: 3px;
   }
+  /* Prototype A (#2388): the annotated finding, the cost band and the
+     call to action. Tokens only, no new color or face. */
+  .big { font-size: 1.35rem; max-width: 46rem; margin: 0 0 2.5rem; line-height: 1.45; }
+  .pain { font-size: 0.8rem; padding: 1.4rem 1.5rem; }
+  .painnote { font-family: var(--sans); font-size: 0.85rem; margin-top: 0.45rem; }
+  .notes { list-style: none; margin: 0; padding: 0; font-size: 0.95rem; }
+  .notes li { padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
+  .notes li:first-child { padding-top: 0; font-size: 1.08rem; }
+  .notes b {
+    display: block; font-family: var(--mono); font-size: 0.74rem;
+    font-weight: 600; color: var(--accent); margin-bottom: 0.2rem;
+    overflow-wrap: anywhere;
+  }
+  .notes li:first-child b {
+    font-family: var(--sans); text-transform: uppercase; letter-spacing: 0.1em;
+  }
+  .cost .statnum { color: var(--accent); font-size: 2.3rem; }
+  .cost .statlab { opacity: 1; color: var(--muted); }
+  .ctablock[hidden] { display: none; }
+  .ctastep { font-size: 1.05rem; margin-bottom: 0.6rem; }
+  .ctastep .step {
+    color: var(--accent); font-family: var(--mono);
+    font-size: 0.9rem; margin-right: 0.6rem;
+  }
   /* headwater:footer */
   footer { border-top: 1px solid var(--rule); }
   .foot {
@@ -397,31 +421,46 @@
     <div class="herogrid">
       <div>
         <p class="eyebrow">Open-source checks for documentation</p>
-        <h1>Check documentation on every commit. AI agents get <em>more tasks right</em>.</h1>
-        <p class="lede">Headwater is a command-line tool that checks your documentation on every commit, as tests check code. It reports each missing field, broken link and unclassified file, with the repair. On held-out tasks in Headwater's own repository, an AI agent with the documents and the engine passed 85% of sessions (56 of 66). With neither, it passed 20% (13 of 65). That is about 4 times as many tasks right. <em>The check itself uses no language model.</em></p>
+        <h1>Your agents believe every document. Nobody told them <em>which ones were replaced</em>.</h1>
+        <p class="lede" style="margin-bottom: 1.2rem;">A decision is replaced, and the old file still reads as current. A link dies. Two documents disagree about which one is in force. An AI agent or a new hire acts on the wrong one, and nothing tells them, or you.</p>
+        <p class="lede"><b>Headwater fails the commit that causes it and names the repair.</b> It is a command-line check that works like a linter, but across files: it checks how your documents relate to each other. <em>It uses no language model.</em></p>
         <div class="ctarow">
-          <a class="cta" href="/tutorial/">Run the tutorial →</a>
-          <a class="sans" href="#measured">The measured results</a>
-          <a class="sans" href="/how-it-works/">How it works</a>
-        </div>
-        <div class="install">
-          <div><span class="dim">$</span> curl -fsSL https://headwater.tools/install.sh | sh <span class="cursor" aria-hidden="true">▍</span></div>
-          <button class="copy" type="button" aria-label="Copy the install command" title="Copy" hidden><svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="icon-done" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
-          <!-- The release download leads, because HW-DR-0077 makes no Rust
-               toolchain mandatory. site/install.sh is the script this line
-               fetches. It downloads the release archive for Linux or macOS,
-               on x86_64 or ARM, checks its published checksum, and unpacks
-               the binary into ~/.local/bin. On Windows it installs nothing
-               and names the PowerShell lines of /install/. It was run with sh
-               against the v0.9.0 release on 2026-12-09 on Linux x86_64 and
-               installed a binary that printed 0.9.0. Group 11 of
-               tools/repo/readme-fixtures.sh holds this panel to that one
-               line and the script to the README's release. Every other route
-               lives on /install/. -->
-          <div class="note">Linux and macOS, on x86_64 or ARM. <a href="/install/" style="white-space: nowrap">Windows and other installs →</a></div>
+          <a class="cta" href="#run">Run it on your repository ↓</a>
+          <a class="sans" href="#catch">See it catch one</a>
+          <a class="sans" href="/how-it-works/#boundary">What it does not check</a>
+          <a class="sans" href="/compare/">The arguments against it</a>
         </div>
       </div>
-      <div class="cards">
+      <div>
+        <!-- The two files are the ACME example of the tutorial, the same pair
+             the finding in section 01 names. Nothing here is output: it is a
+             drawing of the state the finding reports. -->
+        <div class="box pain">
+          <div class="node">0002-deliver-at-least-once.md</div>
+          <div class="painnote"><span class="key">says:</span> this decision replaces 0001</div>
+          <div class="edge">
+            <span class="edgeline"></span>
+            <span class="dim">nothing points back</span>
+          </div>
+          <div class="node">0001-store-attempts-in-postgres.md</div>
+          <div class="painnote"><span class="key">says:</span> nothing. No reader of this file can tell that it was replaced.</div>
+        </div>
+        <div class="cardnote" style="border-top: none;">The reader who opens 0001 first, an agent or a person, builds on a decision that the team already replaced. Only the other file knows.</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="tint" id="catch">
+  <div class="bar pad">
+    <div class="sechead">
+      <span class="secnum">01</span>
+      <h2>What it catches</h2>
+      <span class="secline"></span>
+    </div>
+    <p class="big">This is what the check prints when a commit adds decision 0002. The commit fails until both files agree.</p>
+    <div class="two">
+      <div style="min-width: 0;">
         <div class="card-front">
           <!-- The finding that step 12 of
                docs/tutorials/your-first-governed-corpus.md prints. Every line
@@ -435,45 +474,74 @@
   docs/decisions/0001-store-attempts-in-postgres.md owes `superseded_by`
 <span class="dim">fix (mechanical): add `superseded_by: ACME-DR-0002` under `relations:` in
 docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
-          <div class="cardnote">A finding from the tutorial. One decision replaces another, and only one of the two files says so.</div>
+          <div class="cardnote">A finding from the tutorial, as the terminal prints it. One decision replaces another, and only one of the two files says so.</div>
         </div>
-        <div class="card-back">
-          <!-- Every figure below is written by tools/refresh-figures.sh
-               from `headwater check --root . --json`. Denominators: typed,
-               untyped and unaccounted-for are all out of the file count on the
-               first line; suppressed is out of the findings raised. -->
-          <pre><span class="dim">$ headwater check</span>
-census
-  <b class="key" data-figure="census.seen"></b> files under the corpus root
-      <b class="key" data-figure="census.typed"></b> typed
-        <b class="key" data-figure="census.untyped"></b> untyped
-        <b class="key" data-figure="census.unaccounted"></b> unaccounted for
-  <b class="key" data-figure="findings.reported"></b> findings
-        <b class="key" data-figure="findings.suppressed"></b> suppressed, by dated directive
-  taxonomy <span class="dim"><span data-figure="taxonomy.package"></span> <span data-figure="taxonomy.version"></span></span></pre>
-        </div>
+        <p class="prose" style="margin: 1.6rem 0 0.6rem; max-width: none;">The repair takes no judgment, so one command writes it:</p>
+        <pre class="block wrapped"><span class="dim">$</span> headwater check --fix
+<span class="key">headwater: fixed docs/decisions/0001-store-attempts-in-postgres.md (1 patch)</span></pre>
+      </div>
+      <div>
+        <ul class="notes">
+          <li><b>In plain words</b>Decision 0002 says that it replaces decision 0001. Decision 0001 does not say that it was replaced. So anyone who opens 0001 reads a dead decision as a live one.</li>
+          <li><b>…0002-deliver-at-least-once.md:11:7 ✗ error</b>The file, the line and the column. An error fails the commit.</li>
+          <li><b>relation.reciprocity.missing (OB-REL-1)</b>The name of the rule that fired, and its reference number. You do not need either to make the repair.</li>
+          <li><b>`supersedes` … `superseded_by`</b>The two words a document uses for “replaces” and “was replaced by”. The rule wants both files to say it.</li>
+          <li><b>fix (mechanical): …</b>The exact line to add, and the file to add it to. “Mechanical” means the repair needs no judgment.</li>
+        </ul>
+        <p class="prose" style="margin-top: 1.4rem; max-width: none;">The same check reports a link to a file that is gone, a document that lacks a field your team requires, and a file that matches none of the document types you declared.</p>
       </div>
     </div>
   </div>
-</header>
+</section>
 
-<!-- The ticker is one string of measured figures, repeated twice so the
-     translate of -50% loops seamlessly. Pure CSS, no script. -->
-<div class="tickerwrap" aria-hidden="true">
-  <div class="tickerrun">
-    <span class="tickseg"><span data-figure="census.seen"></span> files · <span data-figure="census.typed"></span> with a kind · <span data-figure="census.untyped"></span> without · <span data-figure="census.unaccounted"></span> skipped unreported · <span data-figure="census.instances"></span> checks · <span data-figure="findings.reported"></span> findings · <span data-figure="findings.suppressed"></span> suppressed · taxonomy <span data-figure="taxonomy.package"></span> <span data-figure="taxonomy.version"></span> · </span>
-    <span class="tickseg"><span data-figure="census.seen"></span> files · <span data-figure="census.typed"></span> with a kind · <span data-figure="census.untyped"></span> without · <span data-figure="census.unaccounted"></span> skipped unreported · <span data-figure="census.instances"></span> checks · <span data-figure="findings.reported"></span> findings · <span data-figure="findings.suppressed"></span> suppressed · taxonomy <span data-figure="taxonomy.package"></span> <span data-figure="taxonomy.version"></span> · </span>
+<section class="cost" id="cost">
+  <div class="bar pad">
+    <div class="sechead">
+      <span class="secnum">02</span>
+      <h2>What it costs you</h2>
+      <span class="secline"></span>
+    </div>
+    <p class="big">Headwater checks what your authors declare. That is the price, and it is also the limit.</p>
+    <div class="three">
+      <div class="commit">
+        <div class="roman">per document</div>
+        <h3>A short header in each file</h3>
+        <p>Each document states what it is and what it replaces in a few lines at its top: an identifier, a status, a one-line summary, and its links to other documents. <span class="mono">headwater new</span> writes the header of a new document. An existing document needs one added.</p>
+      </div>
+      <div class="commit">
+        <div class="roman">per repository</div>
+        <h3>One file of rules, and a backlog you can date</h3>
+        <p>One versioned file lists the types of document you keep. You start from a published set. Today the setup of a new repository is several commands and a couple of hand edits, and the tutorial walks through each. <span class="mono">headwater infer</span> lists the files it cannot classify and the documents with no summary, and it can record them as dated debt so the check passes while you work through them.</p>
+      </div>
+      <div class="commit">
+        <div class="roman">the limit</div>
+        <h3>It sees only what somebody declared</h3>
+        <p>If no file says that 0002 replaces 0001, no check can know. Headwater does not read what the prose claims, so it cannot tell you that a sentence is wrong. It uses no language model, so the same tree gives the same result on every run. <a href="/how-it-works/#boundary">What Headwater does not check →</a></p>
+      </div>
+    </div>
+    <!-- Every figure in this band is written by tools/refresh-figures.sh from
+         `headwater check --root . --json`. A raw count of findings reads as
+         upkeep, so the count of errors sits beside it and the sentence under
+         the band says what the difference means. The full run is on /proof/. -->
+    <p class="prose" style="margin: 3rem 0 1.2rem; max-width: 46rem;">How much noise is that? Headwater checks its own documentation on every commit. This is the run of <span data-figure="run.date"></span>:</p>
+    <div class="statgrid" style="max-width: 46rem; margin-bottom: 1.2rem;">
+      <div><div class="statnum" data-figure="census.seen"></div><div class="statlab">files in the tree</div></div>
+      <div><div class="statnum" data-figure="findings.reported"></div><div class="statlab">findings reported</div></div>
+      <div><div class="statnum" data-figure="findings.errors"></div><div class="statlab">of those <span data-figure="findings.reported"></span> are errors</div></div>
+    </div>
+    <p class="prose" style="margin: 0; max-width: 46rem;">Only an error fails a commit. Every other finding is a warning or advice, such as a sentence that runs long, and it fails nothing. <a href="/proof/">The whole run →</a></p>
   </div>
-</div>
+</section>
 
 <section class="ink" id="measured">
   <div class="bar pad">
     <div class="sechead">
-      <span class="secnum">01</span>
-      <h2>What the measurements show</h2>
+      <span class="secnum">03</span>
+      <h2>What we measured, and how far it goes</h2>
       <span class="secline"></span>
     </div>
-    <p style="font-size: 1.35rem; max-width: 46rem; margin: 0 0 3rem; line-height: 1.45;">A campaign measured how often an AI agent completes a task in a governed repository, on tasks that no tuning change saw. Three results are gains clear of chance.</p>
+    <p style="font-size: 1.35rem; max-width: 46rem; margin: 0 0 1.2rem; line-height: 1.45;">We measured how often an AI agent completes a task in a repository that Headwater checks. Read the limits before the numbers.</p>
+    <p style="font-size: 1rem; max-width: 46rem; margin: 0 0 3rem; opacity: 0.9;">Every run was on Headwater's own repository, with one model, <span class="mono">claude-sonnet-5</span>. A run is one agent attempting one task. The tasks were set aside first, so no tuning change saw them. The code tasks had no compiler. Nobody has measured this on another repository yet.</p>
     <!-- The figures in this grid are not `data-figure` elements, because no
          run of the engine produces them. Each pass rate is computed from the
          session counts beside it and rounded to a whole percent, and those
@@ -482,119 +550,98 @@ census
          amendment of 2026-11-23 to HW-DR-0037 admits this form on this page
          alone. A change to that table owes a change here. -->
     <div class="statgrid" style="grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));">
-      <div><div class="statnum" style="white-space: nowrap;">20% → 85%</div><div class="statlab">of sessions passed, over all eleven actions: 13 of 65 in a repository with neither the documents nor the engine, and 56 of 66 with both</div></div>
-      <div><div class="statnum" style="white-space: nowrap;">63% → 96%</div><div class="statlab">of sessions passed on a refactor across files: 30 of 48 with the documents alone, and 46 of 48 with what <span class="mono">headwater init</span> ships</div></div>
-      <div><div class="statnum" style="white-space: nowrap;">44% → 67%</div><div class="statlab">of sessions passed on a change to code that a document governs: 21 of 48 with the documents alone, and 32 of 48 with what <span class="mono">headwater init</span> ships</div></div>
+      <div><div class="statnum" style="white-space: nowrap;">63% → 96%</div><div class="statlab">of runs passed on a refactor across files: 30 of 48 with the documents alone, and 46 of 48 with what <span class="mono">headwater init</span> ships</div></div>
+      <div><div class="statnum" style="white-space: nowrap;">44% → 67%</div><div class="statlab">of runs passed on a change to code that a document governs: 21 of 48 with the documents alone, and 32 of 48 with what <span class="mono">headwater init</span> ships</div></div>
+      <div><div class="statnum" style="white-space: nowrap;">20% → 85%</div><div class="statlab">of runs passed, over all eleven kinds of task: 13 of 65 in a repository with neither the documents nor the tool, and 56 of 66 with both. This one does not separate what the tool adds from what the documents add.</div></div>
     </div>
-    <p style="font-size: 0.95rem; max-width: 52rem; margin: 0 0 3.5rem; opacity: 0.85;">Each rate is rounded to a whole percent from the counts beside it. The differences are 64.8, 33.3 and 22.9 percentage points, and the 95% interval of each lies above zero. The two gains over the documents alone are on the code actions, two of the eleven actions measured. Every session ran one model, <span class="mono">claude-sonnet-5</span>, on Headwater's own repository, and the code sessions had no compiler. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/evaluations/what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports.md" style="color: var(--accent-on-ink);">The evaluation has every action, interval and limit →</a></p>
-    <p style="font-size: 1.35rem; max-width: 46rem; margin: 0 0 3rem; line-height: 1.45;">Headwater checks its own documentation on every commit. These are the numbers from the run of <span data-figure="run.date"></span>.</p>
-    <!-- Every figure in this band is written by tools/refresh-figures.sh.
-         Denominators, stated in the label under each one, because a bare count
-         is a trap: the first three tiles are out of the file count on the
-         first tile, and the last three are out of the findings the run raised.
-         The full census partition is on /proof/. -->
-    <div class="statgrid">
-      <div><div class="statnum" data-figure="census.seen"></div><div class="statlab">files in the tree</div></div>
-      <div><div class="statnum" data-figure="census.typed"></div><div class="statlab">with a declared kind, <span data-figure="census.checked"></span> checked</div></div>
-      <div><div class="statnum" data-figure="census.unaccounted"></div><div class="statlab">skipped without a report</div></div>
-      <div><div class="statnum" data-figure="findings.reported"></div><div class="statlab">findings reported</div></div>
-      <div><div class="statnum" data-figure="findings.suppressed"></div><div class="statlab">suppressed by a dated exception</div></div>
-      <div><div class="statnum" data-figure="findings.errors"></div><div class="statlab">of those <span data-figure="findings.reported"></span> are errors</div></div>
-    </div>
-    <p style="font-size: 0.95rem; max-width: 52rem; margin: 0; opacity: 0.85;"><span data-figure="rules.wired"></span> rules ran, and <span data-figure="rules.fired"></span> found something. <a href="/proof/" style="color: var(--accent-on-ink);">The whole run →</a></p>
+    <p style="font-size: 0.95rem; max-width: 52rem; margin: 0; opacity: 0.85;">Each rate is rounded to a whole percent from the counts beside it. The differences are 33.3, 22.9 and 64.8 percentage points, and the 95% interval of each lies above zero. The two gains over the documents alone are on the code tasks, two of the eleven kinds of task measured, which the evaluation calls actions. <span class="mono">headwater init</span> ships the tool together with the skills, the hooks and the MCP server that an AI agent works through. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/evaluations/what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports.md" style="color: var(--accent-on-ink);">The evaluation has every action, interval and limit →</a></p>
   </div>
 </section>
 
-<section id="how">
-  <div class="bar pad">
-    <div class="sechead">
-      <span class="secnum">02</span>
-      <h2>How it works</h2>
-      <span class="secline"></span>
-    </div>
-    <div class="two">
-      <div>
-        <h3><span class="step">1 ·</span>Declare what you keep</h3>
-        <p class="prose">One versioned file lists the kinds of document you keep, the fields each must carry and the links it may declare.</p>
-        <pre class="block">shelves:
-  decisions: docs/decisions/**
-kinds:
-  decision:
-    purpose: rationale
-    facets: [status, summary, last_verified]
-    relations: [supersedes, governs, traces_to]</pre>
-      </div>
-      <div>
-        <h3><span class="step">2 ·</span>Authors link the documents</h3>
-        <p class="prose">Each document states its kind and its links in its front matter. A link names its target by identifier, so a rename breaks nothing.</p>
-        <div class="box">
-          <div class="node">0002-deliver-at-least-once.md</div>
-          <div class="edge">
-            <span class="edgeline"></span>
-            <span><span class="key">supersedes ↓</span><br><span class="dim">↑ superseded_by</span></span>
-          </div>
-          <div class="node">0001-store-attempts-in-postgres.md</div>
-        </div>
-      </div>
-      <div>
-        <h3><span class="step">3 ·</span>The check finds what broke</h3>
-        <p class="prose">A finding names the rule, the place and the repair. One command applies each repair that needs no judgment.</p>
-        <pre class="block wrapped"><span class="dim">$</span> headwater check --fix
-<span class="key">headwater: fixed docs/decisions/0001-store-attempts-in-postgres.md (1 patch)</span></pre>
-      </div>
-      <div>
-        <h3><span class="step">4 ·</span>Headwater generates the rest</h3>
-        <p class="prose">Headwater writes the indexes, the site navigation and the instruction file an AI agent reads. A hand edit to one fails the build.</p>
-        <div class="box" style="line-height: 2;">
-          <div>docs/spec/README.md <span class="dim">← generated</span></div>
-          <div>docs/interfaces/README.md <span class="dim">← generated</span></div>
-          <div>site navigation <span class="dim">← generated</span></div>
-          <div>agent instruction context <span class="dim">← generated</span></div>
-          <div class="key" style="margin-top: 0.3rem;">headwater generate --check</div>
-        </div>
-      </div>
-    </div>
-    <p class="sans" style="font-size: 0.92rem; margin: 2.2rem 0 0;"><a href="/how-it-works/">The steps in detail, and what Headwater does not check →</a></p>
-  </div>
-</section>
-
-<section class="tint" id="compare">
-  <div class="bar pad">
-    <div class="sechead">
-      <span class="secnum">03</span>
-      <h2>Compared with other tools</h2>
-      <span class="secline"></span>
-    </div>
-    <p class="pull">Authors <b style="color: var(--accent);">declare</b> how documents relate. No language model <b style="color: var(--muted);">extracts</b> it.</p>
-    <div style="max-width: 54rem;">
-      <div class="fieldrow"><b>LeanCTX</b><span>Compresses what a coding agent reads. It checks nothing.</span></div>
-      <div class="fieldrow"><b>TrustGraph</b><span>A language model extracts a graph from your documents. Headwater checks the documents.</span></div>
-      <div class="fieldrow"><b>Vale</b><span>Checks prose style. Headwater checks structure. Use both.</span></div>
-      <div class="fieldrow"><b>Plain linters</b><span>Check lines in one file, not links between files.</span></div>
-      <div class="fieldrow"><b>Site generators</b><span>Publish what you give them, correct or not.</span></div>
-    </div>
-    <p class="sans" style="font-size: 0.92rem; margin: 1.6rem 0 0;"><a href="/compare/">The comparison, with the arguments against Headwater →</a></p>
-  </div>
-</section>
-
-<section id="status">
+<section class="tint" id="run">
   <div class="bar pad">
     <div class="sechead">
       <span class="secnum">04</span>
-      <h2>What ships today</h2>
+      <h2>Run it on your own repository</h2>
       <span class="secline"></span>
     </div>
-    <p style="font-size: 0.98rem; max-width: 46rem; margin: 0 0 1.1rem;">The engine runs, and this repository checks its own documentation with it on every commit. <span class="mono">headwater init</span> sets up a repository with the engine and with the skills, the hooks and the MCP server that an AI agent works through. That is the configuration behind the two code gains above. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/evaluations/what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports.md">The evaluation</a> states the result for each of the eleven actions, with its interval and the tasks it rests on.</p>
-    <!-- Both figures below come from the refresh script: the verb figures come
-         from docs/interfaces/README.md, which is a generated projection. -->
-    <p style="font-size: 0.98rem; max-width: 46rem; margin: 0;"><span data-figure="verbs.count"></span> commands, <span data-figure="verbs.contracts"></span> with a written contract. <a href="/proof/">The self-assessment has the whole run, and what nobody has measured yet.</a></p>
+
+    <!-- CTA:TARGET begin -->
+    <!-- PROTOTYPE ONLY: this command does not yet work on a new repository; do not merge with this block visible -->
+    <div class="ctablock">
+      <p class="big" style="margin-bottom: 1.6rem;">Two commands. The second one runs in your repository.</p>
+      <div class="ctastep"><span class="step">1 ·</span>Install the tool</div>
+      <div class="install">
+        <div><span class="dim">$</span> curl -fsSL https://headwater.tools/install.sh | sh <span class="cursor" aria-hidden="true">▍</span></div>
+          <button class="copy" type="button" aria-label="Copy the install command" title="Copy" hidden><svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="icon-done" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+          <!-- The release download leads, because HW-DR-0077 makes no Rust
+               toolchain mandatory. site/install.sh is the script this line
+               fetches. It downloads the release archive for Linux or macOS,
+               on x86_64 or ARM, checks its published checksum, and unpacks
+               the binary into ~/.local/bin. On Windows it installs nothing
+               and names the PowerShell lines of /install/. It was run with sh
+               against the v0.9.0 release on 2026-12-09 on Linux x86_64 and
+               installed a binary that printed 0.9.0. Group 11 of
+               tools/repo/readme-fixtures.sh holds this panel to that one
+               line and the script to the README's release. Every other route
+               lives on /install/. -->
+        <div class="note">Linux and macOS, on x86_64 or ARM. <a href="/install/" style="white-space: nowrap">Windows and other installs →</a></div>
+      </div>
+      <div class="ctastep" style="margin-top: 1.6rem;"><span class="step">2 ·</span>Check your own documents</div>
+      <!-- This command is a `pre` and not a second `install` panel, because
+           group 11f of tools/repo/readme-fixtures.sh holds the front page to
+           one install panel that runs the install line alone. -->
+      <pre class="block" style="max-width: 34rem;"><span class="dim">$</span> headwater check</pre>
+      <p class="prose" style="margin: 1.2rem 0 0; max-width: 34rem;">It prints each replaced decision, dead link and missing field it finds in your documents, with the file, the line and the repair. <a href="/tutorial/">Or follow the tutorial first →</a></p>
+    </div>
+    <!-- CTA:TARGET end -->
+
+    <!-- CTA:FALLBACK begin -->
+    <!-- What is true today. When this block replaces the TARGET block, move
+         the one `install` panel above into it, because the install line stays
+         on this page and the fixture admits one panel. -->
+    <div class="ctablock" hidden>
+      <p class="big" style="margin-bottom: 1.6rem;">See it work first, then build a small repository that passes.</p>
+      <div class="ctastep"><span class="step">1 ·</span><a href="#catch">Read the finding on this page</a>, with each line explained.</div>
+      <div class="ctastep" style="margin-top: 0.8rem;"><span class="step">2 ·</span>Run the tutorial. It takes about twenty minutes, from an empty directory to a passing check.</div>
+      <p style="margin: 1.6rem 0 0;"><a class="cta" href="/tutorial/">Run the tutorial →</a></p>
+      <p class="prose" style="margin: 1.2rem 0 0; max-width: 34rem;">A new repository of your own needs the same setup steps today, and the tutorial ends with how to point the tool at one.</p>
+    </div>
+    <!-- CTA:FALLBACK end -->
   </div>
 </section>
 
-<section class="tint" id="final-cta">
-  <div class="bar pad" style="text-align: center;">
-    <p style="font-size: 1.3rem; max-width: 40rem; margin: 0 auto 2rem; font-family: var(--serif);">The tutorial takes an empty directory to a passing check.</p>
-    <a class="cta" href="/tutorial/">Run the tutorial →</a>
+<section id="more">
+  <div class="bar pad">
+    <div class="sechead">
+      <span class="secnum">05</span>
+      <h2>Before you decide</h2>
+      <span class="secline"></span>
+    </div>
+    <div class="three">
+      <div class="commit" id="how">
+        <div class="roman">how it works</div>
+        <h3>Declare, link, check, generate</h3>
+        <p>You declare the types of document you keep. Authors link the documents. The check finds what broke. Headwater then writes the indexes, the site navigation and the instruction file an AI agent reads, and a hand edit to one fails the build.</p>
+        <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;"><a href="/how-it-works/">The four steps, and what Headwater does not check →</a></p>
+      </div>
+      <div class="commit" id="compare">
+        <div class="roman">compared with other tools</div>
+        <h3>Authors declare it. No model extracts it.</h3>
+        <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Vale</b><span>Checks prose style. Headwater checks structure. Use both.</span></div>
+        <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Plain linters</b><span>Check lines in one file, not links between files.</span></div>
+        <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Site generators</b><span>Publish what you give them, correct or not.</span></div>
+        <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;"><a href="/compare/">The comparison, with the arguments against Headwater →</a></p>
+      </div>
+      <div class="commit" id="status">
+        <div class="roman">what ships today</div>
+        <h3>It runs, on this repository, on every commit</h3>
+        <!-- Both figures below come from the refresh script: the verb figures come
+             from docs/interfaces/README.md, which is a generated projection. -->
+        <p><span data-figure="verbs.count"></span> commands, <span data-figure="verbs.contracts"></span> with a written contract. This repository checks its own documentation with them on every commit. It is open source under Apache-2.0.</p>
+        <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;"><a href="/proof/">The self-assessment has the whole run, and what nobody has measured yet →</a></p>
+      </div>
+    </div>
   </div>
 </section>
 
