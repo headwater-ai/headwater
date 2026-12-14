@@ -1272,7 +1272,7 @@ const TITLED_DECISIONS: &str = "  shelves.decisions.path: \"docs/design/{title}/
 /// verb accepts. Before #2385 the document landed in `docs/design/other/`
 /// under the heading `A first one`, and a strict run passed.
 ///
-/// `slugify` drops every letter outside ASCII, so the third pair has one slug
+/// `slugify` drops every letter outside ASCII, so the last pair has one slug
 /// and two names: a comparison of slugs alone accepts it.
 #[test]
 fn new_refuses_a_title_its_bound_folder_disagrees_with() {
@@ -1280,6 +1280,8 @@ fn new_refuses_a_title_its_bound_folder_disagrees_with() {
     for (title, folder, accepted) in [
         ("A first one", "other", "a-first-one"),
         ("A first one", "a-first", "a-first-one"),
+        ("A first one", "one-first-a", "a-first-one"),
+        ("A first one", "a-firstone", "a-first-one"),
         ("日本 guide", "中国 guide", "guide"),
     ] {
         refuses_and_writes_nothing(
@@ -1308,6 +1310,7 @@ fn new_writes_where_the_bound_folder_and_the_title_agree() {
         ("日本 guide", "日本-Guide", "guide"),
         ("Café menu", "caf-menu", "caf-menu"),
         ("Input/output", "input-output", "input-output"),
+        ("C++ guide", "C guide", "c-guide"),
     ]
     .into_iter()
     .enumerate()

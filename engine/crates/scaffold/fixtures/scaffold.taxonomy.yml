@@ -189,6 +189,12 @@ kinds:
     identifier: {scheme: spec_id}
     lifecycle: standard
 
+  # The shelf that claims it binds the facet in the `name` role to a folder.
+  titled:
+    is_a: governed_document
+    identifier: {scheme: spec_id}
+    lifecycle: standard
+
   # Its shelf fixes the file name under a glob, so the caller names the
   # directory the glob stands for.
   module_readme:
@@ -320,6 +326,13 @@ shelves:
     path: corpus/contexts/{area}/contracts/**
     homogeneous: true
     kind: contexted
+
+  # A bound segment for the facet that `--title` fills, so the folder the
+  # caller names must agree with the title (#2385).
+  titles:
+    path: corpus/titled/{title}/**
+    homogeneous: true
+    kind: titled
 
   # A fixed file name under a glob. The caller names the directory.
   module_readmes:

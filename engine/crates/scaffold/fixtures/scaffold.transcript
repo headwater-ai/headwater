@@ -524,7 +524,7 @@ TODO write this section.
 === new nonesuch --title "A kind nobody declared"
 
 refused, KindUnknown
-  no kind is named `nonesuch`. This taxonomy declares `addressed`, `ambiguous`, `annexed`, `chaptered`, `contexted`, `decision_record`, `deeper`, `design_spec`, `exhausted`, `holed`, `index_page`, `misplaced`, `module_readme`, `note`, `numbered`, `orphan`, `seconded`, `standalone`, `standard`, `stray`, `unmintable`, `unopened_record`
+  no kind is named `nonesuch`. This taxonomy declares `addressed`, `ambiguous`, `annexed`, `chaptered`, `contexted`, `decision_record`, `deeper`, `design_spec`, `exhausted`, `holed`, `index_page`, `misplaced`, `module_readme`, `note`, `numbered`, `orphan`, `seconded`, `standalone`, `standard`, `stray`, `titled`, `unmintable`, `unopened_record`
 
 === new governed_document --title "An abstract kind"
 
@@ -978,6 +978,109 @@ refused, FolderValueNotASegment
 
 refused, FolderValueNotASegment
   `--facet area=bill\ing` names no folder on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: the value holds `\`, which separates folders, and a bound segment is one folder
+
+=== new addressed --title "A closed set stated twice" --facet audience=internal --facet audience=public
+
+refused, FacetRepeated
+  the facet `audience` is given twice: `--facet audience=internal`, then `--facet audience=public`. A facet holds one value, so give `--facet` once for each facet
+
+=== new addressed --title "A closed set stated twice alike" --facet audience=internal --facet audience=internal
+
+refused, FacetRepeated
+  the facet `audience` is given twice: `--facet audience=internal`, then `--facet audience=internal`. A facet holds one value, so give `--facet` once for each facet
+
+=== new contexted --title "A bound folder named twice" --facet area=billing --facet area=shipping
+
+refused, FacetRepeated
+  the facet `area` is given twice: `--facet area=billing`, then `--facet area=shipping`. A facet holds one value, so give `--facet` once for each facet
+
+=== new contexted --title "A bound folder named twice and once wrongly" --facet area=.. --facet area=billing
+
+refused, FacetRepeated
+  the facet `area` is given twice: `--facet area=..`, then `--facet area=billing`. A facet holds one value, so give `--facet` once for each facet
+
+=== new design_spec --title "A facet nobody asked for twice" --facet chapter=3 --facet chapter=4
+
+refused, FacetRepeated
+  the facet `chapter` is given twice: `--facet chapter=3`, then `--facet chapter=4`. A facet holds one value, so give `--facet` once for each facet
+
+=== new titled --title "A folder of the same words" --facet title=A folder of the same words
+
+wrote corpus/titled/A folder of the same words/a-folder-of-the-same-words.md
+identifier SPEC-FIX-a-folder-of-the-same-words under `spec_id`, allocation minted-once, reconciled from nothing
+no claim
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+assisted 3 of 4 — fields 2/3, sections 0/0, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: SPEC-FIX-a-folder-of-the-same-words
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+provenance:
+  warrant: asserted
+---
+
+# A folder of the same words
+
+=== new titled --title "A folder of the slug" --facet title=a-folder-of-the-slug
+
+wrote corpus/titled/a-folder-of-the-slug/a-folder-of-the-slug.md
+identifier SPEC-FIX-a-folder-of-the-slug under `spec_id`, allocation minted-once, reconciled from nothing
+no claim
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+assisted 3 of 4 — fields 2/3, sections 0/0, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: SPEC-FIX-a-folder-of-the-slug
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+provenance:
+  warrant: asserted
+---
+
+# A folder of the slug
+
+=== new titled --title "A folder of another title" --facet title=other
+
+refused, TitleDisagreesWithFolder
+  `--title` is `A folder of another title` and `--facet title=other` names another title. The shelf `titles` declares `corpus/titled/{title}/**`, so the folder is the `title` of the document, and the two must name one thing. `--facet title=a-folder-of-another-title` agrees with this title
+
+=== new titled --title "日本 guide" --facet title=中国 guide
+
+refused, TitleDisagreesWithFolder
+  `--title` is `日本 guide` and `--facet title=中国 guide` names another title. The shelf `titles` declares `corpus/titled/{title}/**`, so the folder is the `title` of the document, and the two must name one thing. `--facet title=guide` agrees with this title
+
+=== new titled --title "Input/output" --facet title=Input/output
+
+refused, FolderValueNotASegment
+  `--facet title=Input/output` names no folder on the shelf `titles`, which declares `corpus/titled/{title}/**`: the value holds `/`, which separates folders, and a bound segment is one folder
+
+=== new titled --title "Input/output" --facet title=input-output
+
+wrote corpus/titled/input-output/input-output.md
+identifier SPEC-FIX-input-output under `spec_id`, allocation minted-once, reconciled from nothing
+no claim
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+assisted 3 of 4 — fields 2/3, sections 0/0, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: SPEC-FIX-input-output
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+provenance:
+  warrant: asserted
+---
+
+# Input/output
 
 === new module_readme --title "A fixed name with no directory"
 

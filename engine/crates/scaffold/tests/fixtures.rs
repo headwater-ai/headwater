@@ -497,6 +497,34 @@ fn cases() -> Vec<Case> {
         case("contexted", "A bound folder with a close brace").stating("area", "bill}ing"),
         case("contexted", "A bound folder that is two").stating("area", "bill/ing"),
         case("contexted", "A bound folder with a backslash").stating("area", "bill\\ing"),
+        // A facet named twice (#2385), in front matter and in a folder, with
+        // two values and with one. In the last two a value is wrong for a
+        // second reason, and the repeat is what each reports.
+        case("addressed", "A closed set stated twice")
+            .stating("audience", "internal")
+            .stating("audience", "public"),
+        case("addressed", "A closed set stated twice alike")
+            .stating("audience", "internal")
+            .stating("audience", "internal"),
+        case("contexted", "A bound folder named twice")
+            .stating("area", "billing")
+            .stating("area", "shipping"),
+        case("contexted", "A bound folder named twice and once wrongly")
+            .stating("area", "..")
+            .stating("area", "billing"),
+        case("design_spec", "A facet nobody asked for twice")
+            .stating("chapter", "3")
+            .stating("chapter", "4"),
+        // A bound folder for the facet `--title` fills (#2385): the same
+        // words, the slug, another title, and two titles of one slug.
+        case("titled", "A folder of the same words").stating("title", "A folder of the same words"),
+        case("titled", "A folder of the slug").stating("title", "a-folder-of-the-slug"),
+        case("titled", "A folder of another title").stating("title", "other"),
+        case("titled", "日本 guide").stating("title", "中国 guide"),
+        // The folder rules come first, so a value that is no folder name
+        // reports that, even where it repeats the title.
+        case("titled", "Input/output").stating("title", "Input/output"),
+        case("titled", "Input/output").stating("title", "input-output"),
         // What `--directory` does. A shelf that fixes the file name under a
         // glob does not decide the directory, so the caller names it; a shelf
         // that is one file needs no directory at all; and every other shelf
@@ -553,6 +581,48 @@ fn a_shelf_under_no_corpus_root_is_refused_and_one_under_the_second_root_is_plac
     let plan = propose(&loaded.sources(), &request(&seconded))
         .unwrap_or_else(|refusal| panic!("a shelf under the second root is refused: {refusal}"));
     assert!(plan.path.starts_with("corpus-b/"), "{}", plan.path);
+}
+
+/// The facet that `--title` fills is the one in the `name` role, whatever the
+/// taxonomy calls it, so that role decides which bound folder is compared with
+/// the title (#2385). Two taxonomies hold the two directions: one calls the
+/// facet `label`, and the other binds a facet called `title` with no role.
+#[test]
+fn the_name_role_decides_which_bound_folder_is_compared_with_the_title() {
+    let path = fixtures_dir().join("scaffold.taxonomy.yml");
+    let source = std::fs::read_to_string(&path).expect("the fixture taxonomy reads");
+    let over = |text: String| {
+        let resolved = headwater_yaml::load(&text)
+            .unwrap_or_else(|errors| panic!("{errors:?}"))
+            .value
+            .as_map()
+            .expect("a mapping")
+            .clone();
+        Loaded::resolved(&fixtures_dir(), &["corpus"], resolved)
+    };
+    let stated = |from: &str, to: &str| {
+        assert_eq!(source.matches(from).count(), 1, "{from}");
+        source.replace(from, to)
+    };
+
+    let renamed = stated("\n  title:\n", "\n  label:\n")
+        .replace("{title}", "{label}")
+        .replace("require: [title]", "require: [label]");
+    let loaded = over(renamed);
+    let other = case("titled", "A first one").stating("label", "other");
+    match propose(&loaded.sources(), &request(&other)) {
+        Err(refusal) => {
+            assert_eq!(variant(&refusal), "TitleDisagreesWithFolder", "{refusal}");
+            assert!(refusal.to_string().contains("--facet label=a-first-one"));
+        }
+        Ok(plan) => panic!("the verb placed {} under another name", plan.path),
+    }
+
+    let loaded = over(stated("\n  title:\n    role: name\n", "\n  title:\n"));
+    let other = case("titled", "A first one").stating("title", "other");
+    let plan = propose(&loaded.sources(), &request(&other))
+        .unwrap_or_else(|refusal| panic!("a facet with no role is compared: {refusal}"));
+    assert_eq!(plan.path, "corpus/titled/other/a-first-one.md");
 }
 
 /// The root a corpus declares is read by segments, as the resolver reads it:
@@ -805,12 +875,14 @@ branches![
     ShelfPathNotLiteral,
     FolderFacetNeeded,
     FolderValueNotASegment,
+    TitleDisagreesWithFolder,
     DirectoryNeeded,
     DirectoryOffShelf,
     DirectoryNotAsked,
     LayoutUnresolved,
     TitleEmpty,
     FacetUndeterminable,
+    FacetRepeated,
     FacetNotAsked,
     FacetDetermined,
     FacetIsDiscriminator,
