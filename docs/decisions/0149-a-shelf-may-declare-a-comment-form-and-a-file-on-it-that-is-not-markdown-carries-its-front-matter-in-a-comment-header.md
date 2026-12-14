@@ -65,6 +65,8 @@ The YAML loader reads the header after the prefix and its space become the same 
 
 `headwater check --fix` refuses a text patch to a file that is not Markdown and that opens with no `---` block. A facet patch already refused such a file. So the fixer never writes into a code file.
 
+A link to a file with a comment header resolves by its path, as before. Such a file has no Markdown headings, so `link.fragment.unresolved` gives no verdict on a fragment into it. A line link such as `login.feature#L3` is thus not a finding.
+
 Four parts of the work are not done:
 
 - The state transition check over git history reads a prior version only of a `.md` path. So it does not check a status change in a comment document.

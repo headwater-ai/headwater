@@ -90,9 +90,10 @@
 //! nothing to compare a fragment against and says nothing.
 //!
 //! `Binding::Corpus` on a file the census walked but parsed no document out of
-//! — an untyped or an excluded file — is the one case inside this rule's
-//! bindings that it passes over. No anchor list exists for such a path, so a
-//! finding there would be a guess. See [`Anchors::of`].
+//! — an untyped or an excluded file — is a case inside this rule's bindings
+//! that it passes over, and a document that is not Markdown is the other. No
+//! anchor list exists for such a path, so a finding there would be a guess. See
+//! [`Anchors::of`].
 
 use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
@@ -246,11 +247,17 @@ impl Anchors {
     /// A row that carries none contributed nothing and could not have: there is
     /// no parsed body, so there is no heading, so a link into that path has no
     /// answer here rather than a false one.
+    ///
+    /// A document that is not Markdown is passed over on the same terms. Its
+    /// front matter is a comment header and its body is code (HW-DR-0149), so
+    /// it has no headings, and an empty list here would report every fragment
+    /// into it, such as a line on a code host, as dead.
     pub fn of(census: &headwater_census::census::Census) -> Anchors {
         Anchors {
             by_path: census
                 .rows
                 .iter()
+                .filter(|row| row.path.ends_with(".md"))
                 .filter_map(|row| {
                     let document = row.document.as_ref()?;
                     Some((row.path.clone(), anchors(&document.body)))

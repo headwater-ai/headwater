@@ -26,6 +26,9 @@
 //!   that is not Markdown with no declaration.
 //! - **Control:** a status outside the lifecycle is reported at the line and
 //!   column of the header that states it, in the Gherkin file.
+//! - A link from a Markdown page to a line of a comment file, `#L3`, draws no
+//!   finding, and a dead fragment into a Markdown page on the same shelf still
+//!   does.
 //!
 //! # Why these cases drive the binary
 //!
@@ -435,5 +438,36 @@ fn check_fix_never_writes_into_a_comment_file() {
         before(FEATURE),
         feature,
         "the Gherkin file is untouched\n{fixed:?}"
+    );
+}
+
+/// A comment file has no Markdown headings, so a fragment into one names
+/// something the engine does not read, such as a line on a code host. It gets
+/// no verdict, as it got none while the file was not a document. The control
+/// is a dead fragment into a Markdown page of the same shelf, which the rule
+/// still reports.
+#[test]
+fn a_fragment_into_a_comment_file_gets_no_verdict() {
+    let root = Root::new("fragment", HASH);
+    root.files("draft");
+    let citing = "docs/scenarios/citing.md";
+    root.write(
+        citing,
+        &format!(
+            "---\n{}\n---\n\n# The citing scenario\n\nThe [step](login.feature#L3) and the [query](../drafts/report.sql#L2) are here.\n\nThe [page](target.md#no-such-heading) is here.\n",
+            facets("citing", "current", false).join("\n")
+        ),
+    );
+
+    let ran = root.run(&["check", "--strict"]);
+    let dead: Vec<String> = ran
+        .about(citing)
+        .into_iter()
+        .filter(|block| block.contains("names no heading of"))
+        .collect();
+    assert_eq!(dead.len(), 1, "one dead fragment, into Markdown\n{dead:#?}");
+    assert!(
+        dead[0].contains("target.md#no-such-heading"),
+        "the finding is the Markdown control\n{dead:?}"
     );
 }
