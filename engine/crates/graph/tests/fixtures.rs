@@ -232,10 +232,7 @@ fn the_rendered_citations_are_ordered() {
     );
     let mut sorted = anchors.clone();
     sorted.sort_unstable();
-    assert_eq!(
-        anchors, sorted,
-        "the rendered citations are out of order"
-    );
+    assert_eq!(anchors, sorted, "the rendered citations are out of order");
 }
 
 /// Every declared edge half falls in exactly one class.

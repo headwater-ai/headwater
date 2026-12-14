@@ -218,10 +218,7 @@ fn the_census_rows_are_in_path_order() {
     let paths: Vec<&str> = taken.rows.iter().map(|row| row.path.as_str()).collect();
     let mut sorted = paths.clone();
     sorted.sort_unstable();
-    assert_eq!(
-        paths, sorted,
-        "the census rows are not in path order"
-    );
+    assert_eq!(paths, sorted, "the census rows are not in path order");
 }
 
 /// No generated document carries a merge attribute, because none is a fold.
