@@ -77,7 +77,8 @@ const PAST: [&str; 3] = [FRESHNESS, "state_entered", "created"];
 const NO_CLOCK: &str = "the run injected no date, so no date can be compared against it";
 const NO_DATE: &str = "the document carries no date this engine can read in the freshness facet, \
                        so no window can be measured from it";
-const UNCONFIRMED: &str = "nobody confirmed an `asserted` document, so its freshness date starts no \
+const UNCONFIRMED: &str =
+    "nobody confirmed an `asserted` document, so its freshness date starts no \
                         window";
 const NO_PAST_DATE: &str =
     "the document carries a date facet whose value this engine cannot read as a date";
@@ -187,8 +188,7 @@ impl WindowExceeded {
                 "read {} against what it describes, correct what is no longer true, and then \
                  write the date of that reading in `{}`. A date with no reading behind it hides \
                  the document from the person who looks for it",
-                path,
-                window.facet
+                path, window.facet
             ),
             patch: None,
         })
@@ -247,7 +247,12 @@ impl FutureDate {
             dated: shape
                 .facets
                 .iter()
-                .filter(|facet| facet.role.as_deref().is_some_and(|role| PAST.contains(&role)))
+                .filter(|facet| {
+                    facet
+                        .role
+                        .as_deref()
+                        .is_some_and(|role| PAST.contains(&role))
+                })
                 .map(|facet| Dated {
                     facet: facet.name.clone(),
                     kinds: kinds_with(shape, &facet.name),
@@ -369,7 +374,11 @@ kinds:
     }
 
     fn window(facets: &str) -> Outcome {
-        WindowExceeded::over(&shape(", stale_after_days: 30")).judge("a.md", &mapping(facets), now())
+        WindowExceeded::over(&shape(", stale_after_days: 30")).judge(
+            "a.md",
+            &mapping(facets),
+            now(),
+        )
     }
 
     fn future(facets: &str) -> Outcome {

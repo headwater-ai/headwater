@@ -1901,6 +1901,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // `facet.value.not_of_type`: one document's value against the
             // type its kind declares (#1492, HW-OBL-0171).
             Grain::Document,
+            // `freshness.window.exceeded` and `facet.date.future`: one
+            // document's dates against the date of the run (#2382).
+            Grain::Document,
+            Grain::Document,
             Grain::Document,
             Grain::Document,
             // `shelf.bound_facet.disagrees`: one document's value against the

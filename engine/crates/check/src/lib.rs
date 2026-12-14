@@ -349,11 +349,7 @@ pub const RULES: [&str; 74] = [
 /// nothing of it. Wherever it runs, a control names it, so it reaches an
 /// obligation like any other rule
 /// ([HW-DR-0148](../../../../docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md)).
-pub const OPT_IN: [&str; 3] = [
-    document_untyped::RULE,
-    freshness::WINDOW,
-    freshness::FUTURE,
-];
+pub const OPT_IN: [&str; 3] = [document_untyped::RULE, freshness::WINDOW, freshness::FUTURE];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
 ///
