@@ -522,7 +522,8 @@ fn cases() -> Vec<Case> {
         case("titled", "A folder of another title").stating("title", "other"),
         case("titled", "日本 guide").stating("title", "中国 guide"),
         // The folder rules come first, so a value that is no folder name
-        // reports that, even where it repeats the title.
+        // reports that, whether or not it names another title.
+        case("titled", "A title folder that climbs").stating("title", ".."),
         case("titled", "Input/output").stating("title", "Input/output"),
         case("titled", "Input/output").stating("title", "input-output"),
         // What `--directory` does. A shelf that fixes the file name under a

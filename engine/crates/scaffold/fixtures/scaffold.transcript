@@ -1056,6 +1056,11 @@ refused, TitleDisagreesWithFolder
 refused, TitleDisagreesWithFolder
   `--title` is `日本 guide` and `--facet title=中国 guide` names another title. The shelf `titles` declares `corpus/titled/{title}/**`, so the folder is the `title` of the document, and the two must name one thing. `--facet title=guide` agrees with this title
 
+=== new titled --title "A title folder that climbs" --facet title=..
+
+refused, FolderValueNotASegment
+  `--facet title=..` names no folder on the shelf `titles`, which declares `corpus/titled/{title}/**`: a `.`, `..` or empty value is not a folder name
+
 === new titled --title "Input/output" --facet title=Input/output
 
 refused, FolderValueNotASegment
