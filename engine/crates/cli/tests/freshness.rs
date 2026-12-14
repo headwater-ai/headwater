@@ -209,18 +209,25 @@ struct Ran {
 }
 
 impl Ran {
-    /// The path, the severity and the message of each finding of `rule`.
+    /// The path, the severity and the message of each finding of `rule`. The
+    /// text report wraps a message and opens the remediation with `fix: `, so
+    /// the lines between the two are joined.
     fn of(&self, rule: &str) -> Vec<String> {
-        let lines: Vec<&str> = self.out.lines().collect();
-        lines
-            .windows(2)
-            .filter(|pair| {
-                let line = pair[1].trim_start();
-                line.starts_with(&format!("{rule} (")) || line.starts_with(&format!("{rule}: "))
+        let lines: Vec<&str> = self.out.lines().map(str::trim).collect();
+        (1..lines.len())
+            .filter(|at| {
+                lines[*at].starts_with(&format!("{rule} ("))
+                    || lines[*at].starts_with(&format!("{rule}: "))
             })
-            .map(|pair| {
-                let message = pair[1].split_once(": ").map_or("", |(_, rest)| rest);
-                format!("{} {message}", pair[0].trim())
+            .map(|at| {
+                let message: Vec<&str> = lines[at..]
+                    .iter()
+                    .copied()
+                    .take_while(|line| !line.starts_with("fix: "))
+                    .collect();
+                let message = message.join(" ");
+                let message = message.split_once(": ").map_or("", |(_, rest)| rest);
+                format!("{} {message}", lines[at - 1])
             })
             .collect()
     }
@@ -358,21 +365,47 @@ fn a_corpus_whose_controls_name_neither_rule_sees_neither() {
 /// A taxonomy that states no window asks nothing about age, so the window
 /// rule makes no instance even where a control names it. The future rule
 /// reads no window and still runs.
+///
+/// `taxonomy resolve` refuses such a taxonomy today: the core requires a facet
+/// in the freshness role, and one in that role must state its window. So the
+/// case takes the line out of the lock, which is where `check` reads it.
 #[test]
 fn a_corpus_that_declares_no_window_gives_no_window_finding() {
     let root = Root::new(
         "no-window",
         &both("blocking"),
-        "remove: [facets.last_verified.stale_after_days]\n",
+        THIRTY,
         &[
             Decision::verified(1, "2020-01-01"),
             Decision::verified(2, "2031-01-01"),
         ],
     );
+    let lock = root.at.join(".headwater/taxonomy.lock");
+    let text = std::fs::read_to_string(&lock).expect("the lock reads");
+    let without: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("stale_after_days:"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_ne!(text, without, "the lock stated a window");
+    std::fs::write(&lock, &without).expect("the lock writes");
+    // The lock states a digest of its taxonomy, and a run refuses one that does
+    // not match. The refusal names both digests, so the case writes the second
+    // in place of the first.
+    let refused = root.strict(TODAY, &[]);
+    let digests: Vec<&str> = refused
+        .err
+        .split_whitespace()
+        .filter_map(|word| word.find("sha256:").map(|at| &word[at..]))
+        .map(|word| word.trim_end_matches('.'))
+        .collect();
+    assert_eq!(digests.len(), 2, "{}", refused.err);
+    std::fs::write(&lock, without.replace(digests[0], digests[1])).expect("the lock writes");
+
     let ran = root.strict(TODAY, &[]);
     assert!(ran.of(WINDOW).is_empty(), "{}", ran.out);
     assert!(!ran.instantiates(WINDOW), "{}", ran.out);
-    assert_eq!(ran.of(FUTURE).len(), 1, "{}", ran.out);
+    assert_eq!(ran.of(FUTURE).len(), 1, "{}{}", ran.out, ran.err);
 }
 
 /// Nobody confirmed an `asserted` document, so its age is a counted skip and

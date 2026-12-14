@@ -2136,8 +2136,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
     // The identifier rule is the same, and it is worth stating: an identifier
     // is front matter, so a rule that read the body to find one would be
     // reading a mention of an identifier rather than the document's own.
-    assert!(!run.served[4].scope.needs_body());
-    assert_eq!(run.served[4].rule, headwater_check::identifier::RULE);
+    assert!(!run.served[6].scope.needs_body());
+    assert_eq!(run.served[6].rule, headwater_check::identifier::RULE);
 
     // The thirteen edge-grained Graph-origin rules are consecutive, and the
     // target rule is the first of them. Whether a target resolved is prior to
@@ -2149,8 +2149,6 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
     // fourth, beside the drift rule whose population it shares (#2020).
     assert_eq!(
         [
-            run.served[8].rule,
-            run.served[9].rule,
             run.served[10].rule,
             run.served[11].rule,
             run.served[12].rule,
@@ -2161,7 +2159,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             run.served[17].rule,
             run.served[18].rule,
             run.served[19].rule,
-            run.served[20].rule
+            run.served[20].rule,
+            run.served[21].rule,
+            run.served[22].rule
         ],
         [
             target::RULE,
@@ -2232,21 +2232,22 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         )
     );
     assert_eq!(
-        run.served[23].scope.render(),
+        run.served[25].scope.render(),
         "document scope, one document and its front matter, and what phase A could not make of it"
     );
     // The same declaration at the other grain, and the sentence says what the
     // difference is: one document's news against the identity of every
     // document. A reader counting the barriers finds the word here.
-    assert_eq!(run.served[25].rule, duplicate::RULE);
+    assert_eq!(run.served[27].rule, duplicate::RULE);
     assert_eq!(
-        run.served[25].scope.render(),
+        run.served[27].scope.render(),
         "corpus scope, every row of the census, and what phase A could not make of each \
          document's identity, and it is a barrier"
     );
 
-    // Exactly one rule reads the clock, and the report names it. A reader who
+    // Three rules read the clock, and the report names each one. A reader who
     // asks why a warm run re-evaluated one rule and not another reads it here.
+    // HW-DR-0161 is the contract of a rule that joins this list.
     // The suspect rule read it until #1259, to decide whether a document was
     // verified today. The change decides that now, and the rule reads the
     // version of the declaring document before the change instead.
@@ -2256,7 +2257,14 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         .filter(|served| served.scope.needs_clock())
         .map(|served| served.rule)
         .collect();
-    assert_eq!(clocked, [participation::RULE]);
+    assert_eq!(
+        clocked,
+        [
+            headwater_check::freshness::WINDOW,
+            headwater_check::freshness::FUTURE,
+            participation::RULE
+        ]
+    );
     let restated: Vec<&str> = run
         .served
         .iter()
@@ -2270,9 +2278,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             headwater_check::body_changed::RULE
         ]
     );
-    assert_eq!(run.served[21].rule, participation::RULE);
+    assert_eq!(run.served[23].rule, participation::RULE);
     assert_eq!(
-        run.served[21].scope.render(),
+        run.served[23].scope.render(),
         "neighbourhood scope, one document and the documents one relation away from it, \
          and the injected clock"
     );

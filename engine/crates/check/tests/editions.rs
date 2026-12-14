@@ -67,7 +67,7 @@ use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::{
     adoption, agent_budget, attribute_diverged, basis, body_changed, citation, command, corpora,
-    coverage, dependency, document_untyped, endpoint, generated_unclaimed, harvest, harvest_live,
+    coverage, dependency, document_untyped, endpoint, freshness, generated_unclaimed, harvest, harvest_live,
     import_pin, initial_dependency, lock_stale, outside_root, pin, reciprocity, register,
     scope_unmatched, surface, suspect, target, verification, Cache, Context, Date, Declared,
     Observation, Observations, Outcome, Register, Run, Severity, Shape, RULES,
@@ -104,6 +104,18 @@ const UNCOVERED: &[(&str, &str)] = &[
         "it runs only where a control of the lock names it (HW-DR-0148), and no recorded \
          corpus names one; its cases are unit tests in src/document_untyped.rs and the CLI \
          cases in cli/tests/document_untyped.rs",
+    ),
+    (
+        freshness::WINDOW,
+        "it runs only where a control of the lock names it (HW-DR-0161), and no recorded \
+         corpus names one; its cases are unit tests in src/freshness.rs and the CLI cases in \
+         cli/tests/freshness.rs",
+    ),
+    (
+        freshness::FUTURE,
+        "it runs only where a control of the lock names it (HW-DR-0161), and no recorded \
+         corpus names one; its cases are unit tests in src/freshness.rs and the CLI cases in \
+         cli/tests/freshness.rs",
     ),
     (
         generated_unclaimed::RULE,

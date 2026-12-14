@@ -170,6 +170,7 @@ pub mod fill;
 pub mod filter;
 pub mod finding;
 pub mod fragment;
+pub mod freshness;
 pub mod frontmatter;
 pub mod gate;
 pub mod generated_unclaimed;
@@ -262,11 +263,13 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 72] = [
+pub const RULES: [&str; 74] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
     facet_type::RULE,
+    freshness::WINDOW,
+    freshness::FUTURE,
     identifier::RULE,
     placement::RULE,
     bound_facet::RULE,
@@ -346,7 +349,11 @@ pub const RULES: [&str; 72] = [
 /// nothing of it. Wherever it runs, a control names it, so it reaches an
 /// obligation like any other rule
 /// ([HW-DR-0148](../../../../docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md)).
-pub const OPT_IN: [&str; 1] = [document_untyped::RULE];
+pub const OPT_IN: [&str; 3] = [
+    document_untyped::RULE,
+    freshness::WINDOW,
+    freshness::FUTURE,
+];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
 ///
@@ -581,6 +588,18 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::document_scope::<facet_type::NotOfType>(),
             scope::document_version::<facet_type::NotOfType>(),
             scope::document_exports::<facet_type::NotOfType>(),
+        ),
+        (
+            freshness::WINDOW,
+            scope::document_scope::<freshness::WindowExceeded>(),
+            scope::document_version::<freshness::WindowExceeded>(),
+            scope::document_exports::<freshness::WindowExceeded>(),
+        ),
+        (
+            freshness::FUTURE,
+            scope::document_scope::<freshness::FutureDate>(),
+            scope::document_version::<freshness::FutureDate>(),
+            scope::document_exports::<freshness::FutureDate>(),
         ),
         (
             identifier::RULE,
@@ -1074,6 +1093,11 @@ pub fn run(
     // A value of every other declared type, against that type. See
     // [`facet_type`].
     let not_of_type = facet_type::NotOfType::over(declared.shape);
+    // The freshness date against the window its facet declares, and each date
+    // of the past against the date of the run. Both read the clock. See
+    // [`freshness`].
+    let past_window = freshness::WindowExceeded::over(declared.shape);
+    let in_the_future = freshness::FutureDate::over(declared.shape);
     // The provenance block's warrant against authoring and lifecycle's (docs/spec/authoring-and-lifecycle.md) closed set, and its
     // acceptor against the warrant. The set is the engine's, so these two carry
     // no declaration. See [`warrant`].
@@ -1243,6 +1267,25 @@ pub fn run(
         ctx,
         cache,
     ));
+    // Each of the two only where a control names it. See [`OPT_IN`].
+    if declared.register.names(freshness::WINDOW) {
+        instances.extend(scope::over_documents(
+            &past_window,
+            census,
+            graph,
+            ctx,
+            cache,
+        ));
+    }
+    if declared.register.names(freshness::FUTURE) {
+        instances.extend(scope::over_documents(
+            &in_the_future,
+            census,
+            graph,
+            ctx,
+            cache,
+        ));
+    }
     instances.extend(scope::over_documents(&closed, census, graph, ctx, cache));
     instances.extend(scope::over_documents(&pairing, census, graph, ctx, cache));
     instances.extend(scope::over_documents(

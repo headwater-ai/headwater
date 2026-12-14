@@ -4,8 +4,11 @@
 //! [The check layer](../../../../docs/spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version)
 //! names two inputs that are about time, and rules that both are injected and
 //! never fetched: "`ctx.now` is a bound value, never a syscall". A windowed
-//! participation expectation reads a declared origin date from the document and
-//! compares it against that value, with no history walk.
+//! participation expectation, a freshness window and a date that must not be in
+//! the future each read a declared date from the document and compare it against
+//! that value, with no history walk.
+//! [HW-DR-0161](../../../../docs/decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md)
+//! holds the contract of every rule that reads it.
 //!
 //! Both are here now. The clock is a date. The prior version "is available
 //! **only** in change-scoped evaluation", so it is the set of documents one
@@ -26,8 +29,8 @@
 //!
 //! # The grain is a day, and that is a decision rather than a convenience
 //!
-//! A participation expectation is declared in days (`within: 30d`), so a
-//! verdict changes at a day boundary and at no finer one. A clock of finer
+//! Every window is declared in days (`within: 30d`, `stale_after_days: 180`),
+//! so a verdict changes at a day boundary and at no finer one. A clock of finer
 //! grain would put a value in every key that is different on every run, which
 //! turns a cache into a store that never hits. A day is the coarsest value that
 //! cannot change a verdict, which is the same rule the key applies to every
