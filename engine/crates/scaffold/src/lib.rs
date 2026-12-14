@@ -593,9 +593,6 @@ pub enum Refusal {
         facet: String,
         title: String,
         folder: String,
-        /// The slug of the title, which always agrees with it and is always
-        /// one literal folder name.
-        accepted: String,
     },
     /// The shelf's path fixes the file name and globs a directory before it,
     /// and the caller named no directory. The taxonomy does not decide which
@@ -909,13 +906,15 @@ impl std::fmt::Display for Refusal {
                 facet,
                 title,
                 folder,
-                accepted,
             } => write!(
                 f,
                 "`--title` is `{title}` and `--facet {facet}={folder}` names another title. The \
                  shelf `{shelf}` declares `{pattern}`, so the folder is the `{facet}` of the \
-                 document, and the two must name one thing. `--facet {facet}={accepted}` agrees \
-                 with this title"
+                 document, and the two must name one thing. `--facet {facet}={}` agrees \
+                 with this title",
+                // The slug always agrees with its title, and it is always one
+                // literal folder name, so there is always a folder to name.
+                slugify(title)
             ),
             Refusal::DirectoryNeeded { shelf, pattern } => write!(
                 f,
@@ -1539,7 +1538,6 @@ fn folder_agrees_with_title(
                 facet: facet.clone(),
                 title: title.to_string(),
                 folder: folder.clone(),
-                accepted: slug.to_string(),
             })
         }
         _ => Ok(()),
