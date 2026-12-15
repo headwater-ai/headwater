@@ -167,7 +167,7 @@ pub fn markdown_under(directory: &Path) -> usize {
         };
         if kind.is_dir() {
             count += markdown_under(&entry.path());
-        } else if kind.is_file()
+        } else if !kind.is_symlink()
             && Path::new(&entry.file_name())
                 .extension()
                 .is_some_and(|extension| extension == "md")

@@ -1848,6 +1848,8 @@ fn the_printed_count_follows_no_link_and_has_no_depth_cap() {
     }
     std::os::unix::fs::symlink(&outside, root.at.join("notes/linked")).expect("the link is made");
     std::os::unix::fs::symlink(&outside, root.at.join("mirror")).expect("the link is made");
+    std::os::unix::fs::symlink(outside.join("0.md"), root.at.join("notes/alias.md"))
+        .expect("the link is made");
     let output = init_output(&root, &[]);
     assert_eq!(proposed_root(&root), "notes");
     assert!(
