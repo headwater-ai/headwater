@@ -994,7 +994,7 @@
     {
       "rule": "shelf.placement_is_primary",
       "scope": "document",
-      "version": 3,
+      "version": 4,
       "obligations": [
         "OB-FIX-2"
       ]
