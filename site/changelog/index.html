@@ -166,7 +166,6 @@
 
   <p>A package version may now be any SemVer 2.0.0 version, such as <code>5.10.1-acme.1</code>. <code>taxonomy diff --to</code>, <code>taxonomy migrate</code> and <code>requires_engine</code> read it, ordered by SemVer precedence. A pre-release satisfies a range only when the range names a pre-release of the same three numbers, as in Cargo and npm: <code>&gt;=5.10 &lt;6</code> does not take <code>5.10.1-acme.1</code>, and <code>&gt;=5.10.1-acme.1 &lt;6</code> does. HW-DR-0157 records the ruling. Version 1.1 of the <code>taxonomy diff --json</code> document adds <code>passed_over_ranges</code>. The install script and the GitHub Actions never choose an engine pre-release from a range. Name the tag to install one.</p>
 
-  <!-- RELEASE-PLACEHOLDER #2389 (PR #2411, open): replace with the merged text. -->
   <p>The advice about a <code>packages/</code> directory from before 0.2.0 now appears only when that directory holds a Headwater package. It names that package alone and never says to delete anything.</p>
 
   <!-- RELEASE-PLACEHOLDER #2390 (PR #2412, open): replace with the merged text. -->
