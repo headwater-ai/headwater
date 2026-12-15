@@ -1440,6 +1440,27 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
                 "two budgets would govern one file",
             ][..],
         ),
+        // A `filter` on a kind that never applies one, and a filter clause
+        // over an undeclared facet on a shelf projection, reach `resolve` and
+        // `validate` through the same gate (#2379, HW-DR-0169).
+        (
+            "filter-on-agent-rules-refused",
+            format!("{agent_rules}\n      {budget}\n      filter: {{include: {{status: [current]}}}}"),
+            &[
+                "is a `agent_rules` and states `filter`",
+                ".headwater/overlay.yml: `projections.",
+                "apply a filter",
+            ][..],
+        ),
+        (
+            "filter-undeclared-facet-refused",
+            "\n      filter: {exclude: {stauts: [superseded]}}".to_string(),
+            &[
+                "filter.exclude` names the facet `stauts`, and this taxonomy declares no such facet",
+                ".headwater/overlay.yml: `projections.",
+                "would withhold nothing",
+            ][..],
+        ),
         (
             "agent-rules-budget-absent",
             agent_rules.to_string(),

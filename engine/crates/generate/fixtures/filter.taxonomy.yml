@@ -7,7 +7,10 @@
 #
 # The `decisions` shelf holds two documents. `DR-FIX-0001` is `superseded` and
 # `DR-FIX-0002` is `current`, so a filter over `status` separates them and an
-# emitter that drops the filter writes both.
+# emitter that drops the filter writes both. Every emitter declared below
+# honors the filter: the two shelf emitters on every document, and the relation
+# view on its start documents only, so that a later cell still names
+# `DR-FIX-0001` (#2379).
 #
 # The taxonomy the generated fixtures are written against. It is the smallest
 # shape in which every branch of the verb has something to produce: a shelf that
@@ -132,6 +135,44 @@ projections:
     profile: none
     for: [decisions]
     output: generate/decisions/NONE.md
+    filter:
+      include:
+        status: [draft]
+
+  # The relation view over the same shelf, unfiltered: the control for the two
+  # entries below. Its rows start from both documents (#2379).
+  - kind: relation_view
+    for: [decisions]
+    relations: [supersedes]
+    output: generate/decisions/VIEW.md
+
+  # An unfiltered view of the empty `archive` shelf. It is written, with no
+  # row, because the decline for a filter that admits nothing is the filter's
+  # and an empty shelf states no filter.
+  - kind: relation_view
+    for: [archive]
+    relations: [supersedes]
+    output: generate/archive/VIEW.md
+
+  # The same view, filtered. The filter chooses the start documents and nothing
+  # else, so the one row starts from the `current` document and its later cell
+  # still names the `superseded` one it supersedes (HW-DR-0169).
+  - kind: relation_view
+    profile: live
+    for: [decisions]
+    relations: [supersedes]
+    output: generate/decisions/LIVE-VIEW.md
+    filter:
+      include:
+        status: [current]
+
+  # A view whose filter admits no start document writes no file, and says the
+  # filter is why, as the two shelf emitters above do.
+  - kind: relation_view
+    profile: none
+    for: [decisions]
+    relations: [supersedes]
+    output: generate/decisions/NONE-VIEW.md
     filter:
       include:
         status: [draft]
