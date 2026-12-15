@@ -281,10 +281,63 @@ fn the_steps_check_prints_on_a_tree_with_no_headwater_reach_a_passing_check() {
         location,
         digest,
     };
-    for step in &printed {
+    for (done, step) in printed.iter().enumerate() {
         walk.perform(step);
+        // After each step, `check` names the steps that are still left, and
+        // they are the rest of the list it printed first.
+        let rest = &printed[done + 1..];
+        if rest.is_empty() {
+            break;
+        }
+        let (code, text) = tree.run(&["check".to_string()]);
+        assert_ne!(code, Some(0), "`check` refuses a tree with no lock");
+        if rest == ["headwater taxonomy resolve"] {
+            assert!(
+                steps(&text).is_empty()
+                    && text.contains("so run `headwater taxonomy resolve` to write one"),
+                "where the resolve alone is left, `check` says so in one sentence:\n{text}"
+            );
+        } else {
+            assert_eq!(
+                steps(&text),
+                rest,
+                "after `{step}`, `check` names the rest of the steps:\n{text}"
+            );
+        }
     }
     strict_check_passes(&tree);
+}
+
+/// Where the declaration pins a digest other than the one the engine knows,
+/// the `vendor` step names no address and no digest, because the engine does
+/// not know which package that pin names.
+#[test]
+fn a_declared_pin_the_engine_does_not_know_gets_placeholders() {
+    let tree = Tree::new("other-pin");
+    let (code, text) = tree.run(&["init".to_string()]);
+    assert_eq!(code, Some(0), "`init` writes both files:\n{text}");
+    let path = tree.at.join(".headwater/taxonomy.yml");
+    let declaration = std::fs::read_to_string(&path).expect("the declaration reads");
+    let commented = declaration
+        .lines()
+        .find(|line| line.trim_start().starts_with("# digest:"))
+        .expect("the declaration names the digest field")
+        .to_string();
+    std::fs::write(
+        &path,
+        declaration.replace(&commented, &format!("  digest: sha256:{}", "a".repeat(64))),
+    )
+    .expect("the pin writes");
+    let (_, text) = tree.run(&["check".to_string()]);
+    assert_eq!(
+        steps(&text).first().map(String::as_str),
+        Some("headwater taxonomy vendor <location> --expect <digest>"),
+        "the step names placeholders:\n{text}"
+    );
+    assert!(
+        !text.contains("https://"),
+        "no address is printed for a package the engine does not know:\n{text}"
+    );
 }
 
 /// The second case: from `init` on, each command's own first step is the next
