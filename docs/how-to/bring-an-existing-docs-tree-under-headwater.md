@@ -63,7 +63,7 @@ headwater: ./.headwater is not there, so nobody has started a corpus in this tre
 
 Read the fragment before you paste it. The purpose is a first draft, because a tree does not say what a page is for. The kind requires each front-matter key that every page of the directory writes, so remove a requirement that you do not mean.
 
-The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So each page of a proposed kind that writes no single `id` value gets one `identifier.unusable` finding after the resolve. A second `#` comment in the fragment gives that count. Do these three things in order:
+The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So each page of a proposed kind that writes no single `id` value gets one `identifier.unusable` finding after the resolve. A second `#` comment in the fragment gives that count. An `id` value that another tool wrote, such as `index`, can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). Do these three things in order:
 
 1. Put the fragment under `add:` in `.headwater/overlay.yml`.
 2. Run `headwater taxonomy resolve`.
