@@ -1892,3 +1892,56 @@ fn a_tree_whose_markdown_is_all_skipped_is_refused_with_what_was_skipped() {
         "a refusal writes no declaration"
     );
 }
+
+/// `node_modules`, `vendor` and dot-directories are skipped at every depth, not
+/// only at the top. A JavaScript monorepo with its dependencies installed has a
+/// `node_modules` under each package, and each installed package carries a
+/// README.md that would otherwise make `packages` win.
+#[test]
+fn installed_and_hidden_directories_are_skipped_at_every_depth() {
+    let root = tree(
+        "nested-skipped",
+        &[
+            ("guides", 3),
+            ("packages/a/node_modules/x", 0),
+            ("packages/a/vendor/y", 0),
+            ("packages/a/.cache", 0),
+        ],
+    );
+    std::fs::write(root.at.join("packages/a/README.md"), "# a\n").expect("the page writes");
+    for page in 0..10 {
+        for nested in ["node_modules/x", "vendor/y", ".cache"] {
+            std::fs::write(
+                root.at
+                    .join(format!("packages/a/{nested}/README-{page}.md")),
+                "# installed\n",
+            )
+            .expect("the page writes");
+        }
+    }
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "guides");
+    assert!(output.contains("also found: packages (1)\n"), "{output}");
+}
+
+/// `.mdx` and `.markdown` count as Markdown, as they do for the census.
+#[test]
+fn mdx_and_markdown_files_count_as_markdown() {
+    for extension in ["mdx", "markdown"] {
+        let root = tree(&format!("extension-{extension}"), &[("notes", 1)]);
+        std::fs::create_dir_all(root.at.join("site")).expect("the directory is made");
+        for page in 0..2 {
+            std::fs::write(
+                root.at.join(format!("site/page-{page}.{extension}")),
+                "# a page\n",
+            )
+            .expect("the page writes");
+        }
+        let output = init_output(&root, &[]);
+        assert_eq!(proposed_root(&root), "site", "{extension}");
+        assert!(
+            output.contains("corpus root site (2 Markdown files)"),
+            "{extension}: {output}"
+        );
+    }
+}
