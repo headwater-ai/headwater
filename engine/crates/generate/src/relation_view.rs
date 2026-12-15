@@ -440,7 +440,11 @@ pub(crate) fn emit(
     let had_starts = !starts.is_empty();
     let mut starts = shelf_index::admitted(declaration, starts);
     if had_starts && starts.is_empty() {
-        decline(plan, path, shelf_index::filtered_out(declaration, shelf_name));
+        decline(
+            plan,
+            path,
+            shelf_index::filtered_out(declaration, shelf_name),
+        );
         return;
     }
     starts.sort_by(|a, b| a.path.cmp(b.path));
@@ -659,10 +663,7 @@ fn markdown(
     // bytes it wrote before HW-DR-0155.
     let admitted = match declaration.membership.filter.is_empty() {
         true => String::new(),
-        false => format!(
-            " that the `{}` filter admits",
-            declaration.membership.name
-        ),
+        false => format!(" that the `{}` filter admits", declaration.membership.name),
     };
     let base = shelf_index::parent_of(output);
     let mut out = headwater_mark::marker(Kind::RelationView.name(), output)
