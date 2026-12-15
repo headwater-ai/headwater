@@ -53,6 +53,8 @@
 //! | a document under no corpus root | none: the census never reads it, so no rule can (#2253) | [`Refusal::ShelfOutsideRoots`] |
 //! | a bound facet restated, or a prompt where the folder supplies its value | `shelf.placement_is_primary`, `shelf.bound_facet.disagrees` | none needed: the facet is not written (#2358) |
 //! | a document in a folder named for no value, or for a pattern | none: no shelf reads a placeholder folder as a value | [`Refusal::FolderFacetNeeded`], [`Refusal::FolderValueNotASegment`] |
+//! | a facet given twice, with one value dropped | none: the document holds the one that won (#2385) | [`Refusal::FacetRepeated`] |
+//! | a document under a folder that is not its title | none: the folder supplies the name, and no rule reads the heading against it (#2385) | [`Refusal::TitleDisagreesWithFolder`] |
 //! | a missing required section | `section.required.missing` | none needed: the headings are written |
 //! | a section or a facet still holding the prompt | `scaffold.placeholder.unwritten` | none: the prompt is for a person, and the finding is a warning |
 //!
@@ -167,7 +169,12 @@ pub struct Request<'a> {
     /// A facet the shelf path binds to a folder is the one other facet a value
     /// here may name, whether or not the kind requires it. Its value names the
     /// folder the document joins, and the document does not state it, because
-    /// the folder supplies it (HW-DR-0139, #2358).
+    /// the folder supplies it (HW-DR-0139, #2358). Where that facet is the one
+    /// in the `name` role, the value must agree with [`Request::title`], on the
+    /// terms [`names_agree`] states (#2385).
+    ///
+    /// No facet takes two values, so a facet named twice here is refused,
+    /// whether or not the two values are equal (#2385).
     pub given: &'a [(String, String)],
     /// The directory a caller names for a shelf whose pattern fixes the file
     /// name and globs a directory before it, such as `docs/modules/*/README.md`.
@@ -576,6 +583,17 @@ pub enum Refusal {
         value: String,
         why: String,
     },
+    /// The shelf's path binds the facet in the `name` role to a folder, and the
+    /// folder the caller named is not the title the caller named. The folder
+    /// supplies that facet (HW-DR-0139), so the generated indexes would call
+    /// the document `folder` and its heading would call it `title`.
+    TitleDisagreesWithFolder {
+        shelf: String,
+        pattern: String,
+        facet: String,
+        title: String,
+        folder: String,
+    },
     /// The shelf's path fixes the file name and globs a directory before it,
     /// and the caller named no directory. The taxonomy does not decide which
     /// directory the glob stands for, so the verb asks rather than inventing
@@ -623,6 +641,15 @@ pub enum Refusal {
         /// message that offered the flag there would send a caller at a second
         /// refusal.
         statable: bool,
+    },
+    /// The caller stated two values for one facet. A facet holds one value, so
+    /// one of them would have been dropped and the caller would not have been
+    /// told. Two equal values are refused too: the rule is one flag for each
+    /// facet, and it does not depend on what the flags say.
+    FacetRepeated {
+        facet: String,
+        first: String,
+        second: String,
     },
     /// The caller stated a value for a facet this kind does not require, so
     /// nothing would have written it and the caller would not have been told.
@@ -873,6 +900,22 @@ impl std::fmt::Display for Refusal {
                 "`--facet {facet}={value}` names no folder on the shelf `{shelf}`, which declares \
                  `{pattern}`: {why}"
             ),
+            Refusal::TitleDisagreesWithFolder {
+                shelf,
+                pattern,
+                facet,
+                title,
+                folder,
+            } => write!(
+                f,
+                "`--title` is `{title}` and `--facet {facet}={folder}` names another title. The \
+                 shelf `{shelf}` declares `{pattern}`, so the folder is the `{facet}` of the \
+                 document, and the two must name one thing. `--facet {facet}={}` agrees \
+                 with this title",
+                // The slug always agrees with its title, and it is always one
+                // literal folder name, so there is always a folder to name.
+                slugify(title)
+            ),
             Refusal::DirectoryNeeded { shelf, pattern } => write!(
                 f,
                 "the shelf `{shelf}` declares `{pattern}`, which fixes the file name and not the \
@@ -932,6 +975,15 @@ impl std::fmt::Display for Refusal {
                      role reads"
                 ),
             },
+            Refusal::FacetRepeated {
+                facet,
+                first,
+                second,
+            } => write!(
+                f,
+                "the facet `{facet}` is given twice: `--facet {facet}={first}`, then `--facet \
+                 {facet}={second}`. A facet holds one value, so give `--facet` once for each facet"
+            ),
             Refusal::FacetNotAsked {
                 facet,
                 kind,
@@ -1175,8 +1227,11 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         return Err(Refusal::TitleEmpty);
     }
 
+    given_once(request.given)?;
+
     let shelf = one_shelf(sources.shelves, kind)?;
     let folders = folders(sources, kind, shelf, request.given)?;
+    folder_agrees_with_title(sources, shelf, title, &slug, &folders)?;
     let placement = placement(shelf, request.directory, &folders)?;
 
     let fields = front_matter(
@@ -1438,6 +1493,54 @@ fn placement(
             directory: given.to_string(),
         }),
         None => Ok(placement),
+    }
+}
+
+/// Refuse a facet the caller named twice, before any reader takes the first
+/// match of it (#2385).
+///
+/// This is not a rule of the flag's parser, which `--relates` shares: two
+/// edges of one relation are two edges, and a facet holds one value.
+fn given_once(given: &[(String, String)]) -> Result<(), Refusal> {
+    for (at, (facet, second)) in given.iter().enumerate() {
+        if let Some((_, first)) = given[..at].iter().find(|(name, _)| name == facet) {
+            return Err(Refusal::FacetRepeated {
+                facet: facet.clone(),
+                first: first.clone(),
+                second: second.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a folder that names another title than `--title` does, on a shelf
+/// whose path binds the facet in the `name` role (#2385).
+///
+/// `--title` fills the facet in that role, so the role decides which bound
+/// facet is compared, and not the name `title`: a taxonomy that calls the
+/// facet `name` is held to the same rule.
+fn folder_agrees_with_title(
+    sources: &Sources<'_>,
+    shelf: &Shelf,
+    title: &str,
+    slug: &str,
+    folders: &[(String, String)],
+) -> Result<(), Refusal> {
+    let Some(role) = sources.shape.facet_in_role("name") else {
+        return Ok(());
+    };
+    match folders.iter().find(|(facet, _)| *facet == role.name) {
+        Some((facet, folder)) if !names_agree(title, slug, folder) => {
+            Err(Refusal::TitleDisagreesWithFolder {
+                shelf: shelf.name.clone(),
+                pattern: shelf.pattern.source().to_string(),
+                facet: facet.clone(),
+                title: title.to_string(),
+                folder: folder.clone(),
+            })
+        }
+        _ => Ok(()),
     }
 }
 
@@ -2598,6 +2701,27 @@ pub fn slugify(title: &str) -> String {
         }
     }
     slug
+}
+
+/// Whether a folder and a title name one thing, where `slug` is the
+/// [`slugify`] of the title.
+///
+/// They agree when they hold the same words in the same order, or when the
+/// folder is the slug. A word is a run of letters and digits in any script,
+/// and case is not compared.
+///
+/// Neither half is enough alone. [`slugify`] drops every letter outside ASCII,
+/// so `日本 guide` and `中国 guide` have one slug and two names, and a
+/// comparison of slugs would accept the pair. The words alone would refuse the
+/// folder `caf-menu` for `Café menu`, which is the slug its file name takes.
+fn names_agree(title: &str, slug: &str, folder: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|character: char| !character.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    folder == slug || words(title) == words(folder)
 }
 
 #[cfg(test)]
