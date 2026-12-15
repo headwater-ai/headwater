@@ -985,6 +985,7 @@ mod tests {
             "```sh\ncode\n  ```` \t\t\n\n## After\n",
             "> ```\n> code\n> ```\t\n>\n> ## After\n",
             "- item\n\n  ```\n  code\n  ```\t\n## After\n",
+            "```\r\ncode \u{e9}\r\n```\t\r\n\r\n## After\r\n",
         ] {
             let body = body_of(source);
             let headings: Vec<String> = body.headings().map(Block::text).collect();
