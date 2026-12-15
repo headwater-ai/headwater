@@ -783,3 +783,116 @@ fn the_shipped_pair_is_told_which_bundles_serve_obligation() {
         );
     }
 }
+
+/// Declares `custody`, as `gamma` does, so the two collide and a trial that
+/// adds `gamma` beside it does not resolve. Written only by the cases that
+/// use it, so the shared library's other cases do not see it.
+const THETA: &str = "\
+bundle: theta
+extends: acme/fixture@1.0.0
+requires: []
+add:
+  purposes.custody: {intent: state who holds the record}
+";
+
+/// Removes `stewardship`, so a trial that adds it leaves no unserved
+/// `stewardship` behind, and serves nothing.
+const ZETA: &str = "\
+bundle: zeta
+extends: acme/fixture@1.0.0
+requires: []
+remove:
+  - purposes.stewardship
+";
+
+/// One bundle serves every unserved purpose and another serves part of them,
+/// so only the first is offered as enough, and a bundle that removes a purpose
+/// is never offered as serving it.
+#[test]
+fn only_a_bundle_that_serves_every_unserved_purpose_is_offered_as_enough() {
+    let scratch = Scratch::new("enough");
+    library(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/bundles/theta/bundle.yml",
+        THETA,
+    );
+    scratch.write(
+        ".headwater/packages/acme-fixture/bundles/zeta/bundle.yml",
+        ZETA,
+    );
+    let consumer = consumer(&["beta", "theta"], None);
+
+    let advice =
+        selection::advice(&scratch.0, &consumer).expect("bundles in the library serve them");
+    assert_eq!(advice.dangling, 2);
+    let named: Vec<(&str, Vec<String>)> = advice
+        .bundles
+        .iter()
+        .map(|one| (one.bundle.as_str(), one.names.clone()))
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            ("alpha", vec!["stewardship".to_string()]),
+            (
+                "eta",
+                vec!["custody".to_string(), "stewardship".to_string()]
+            ),
+        ],
+        "`zeta` removes `stewardship` and serves nothing, and `gamma` collides. The \
+         purposes are in the order the refusal reports them"
+    );
+    let text = advice.render();
+    assert!(
+        text.ends_with(
+            "`eta` alone is enough. Add it to `bundles:` in .headwater/taxonomy.yml, for \
+             example:\n  bundles: [beta, theta, eta]\n"
+        ),
+        "the bundle that serves all of them is the one offered: {text}"
+    );
+    assert!(
+        text.contains("`alpha` serves 1 of the 2: `stewardship`"),
+        "{text}"
+    );
+}
+
+/// The last line in the two shapes no library case reaches: one candidate that
+/// serves every purpose, and no candidate that serves every purpose.
+#[test]
+fn the_purpose_message_offers_a_line_only_where_one_bundle_is_enough() {
+    let one = |bundle: &str, names: &[&str]| selection::Supplies {
+        bundle: bundle.to_string(),
+        names: names.iter().map(|name| name.to_string()).collect(),
+    };
+    let mut advice = selection::Advice {
+        package: "acme/fixture".to_string(),
+        missing: selection::Missing::Purposes,
+        dangling: 2,
+        supplied: 2,
+        bundles: vec![one("alpha", &["stewardship", "custody"])],
+        selection: selection::Selection::Corpus,
+        selected: vec!["beta".to_string()],
+    };
+    let text = advice.render();
+    assert!(
+        text.contains(
+            "A bundle `acme/fixture` ships that this repository did not select serves 2 of them:"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(
+            "\nAdd it to `bundles:` in .headwater/taxonomy.yml, for example:\n  bundles: [beta, \
+             alpha]\n"
+        ),
+        "one candidate is not told it is one of several: {text}"
+    );
+
+    advice.bundles = vec![one("alpha", &["stewardship"]), one("gamma", &["custody"])];
+    let text = advice.render();
+    assert!(
+        text.ends_with("Add what you need to `bundles:` in .headwater/taxonomy.yml\n"),
+        "no bundle is offered as enough when none is: {text}"
+    );
+    assert!(!text.contains("for example"), "{text}");
+}
