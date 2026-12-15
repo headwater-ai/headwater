@@ -29,6 +29,7 @@
 //! assert_eq!(doc.body.headings().next().unwrap().text(), "Title");
 //! ```
 
+pub mod address;
 pub mod body;
 pub mod comment;
 pub mod error;

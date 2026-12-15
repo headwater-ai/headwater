@@ -292,6 +292,50 @@ fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH
 }
 
+/// The body with each tab that ends a fence-only line turned into a space.
+///
+/// CommonMark lets spaces or tabs follow a closing fence, and the parser this
+/// engine uses (pulldown-cmark 0.13.4) reads only spaces there. A tab after a
+/// closing fence leaves the block open, so every heading after it is read as
+/// code, and a live link to one of them reads as dead (#2395). One byte stands
+/// for one byte, so every offset the parser reports is still an offset into
+/// the file.
+///
+/// A fence-only line is a run of three or more of one fence character, after
+/// whatever spaces and `>` marks a block quotation or a list puts before it,
+/// with nothing but spaces and tabs after the run. Such a line inside a block
+/// of another fence is code, and the repair turns its trailing tab into a space
+/// there too. That changes a character of code that no rule reads, and it is
+/// the price of a rule that does not track which fence is open.
+fn fences_mended(body: &str) -> std::borrow::Cow<'_, str> {
+    if !body.contains('\t') {
+        return std::borrow::Cow::Borrowed(body);
+    }
+    let mut bytes = body.as_bytes().to_vec();
+    let mut start = 0;
+    for line in body.split_inclusive('\n') {
+        let end = start + line.len();
+        let content = line.trim_end_matches(['\n', '\r']);
+        let lead = content.trim_start_matches([' ', '>']);
+        let fence = lead.chars().next().filter(|c| *c == '`' || *c == '~');
+        if let Some(fence) = fence {
+            let run = lead.len() - lead.trim_start_matches(fence).len();
+            let rest = &lead[run..];
+            if run >= 3 && rest.contains('\t') && rest.chars().all(|c| c == ' ' || c == '\t') {
+                let at = start + (content.len() - rest.len());
+                for byte in &mut bytes[at..start + content.len()] {
+                    if *byte == b'\t' {
+                        *byte = b' ';
+                    }
+                }
+            }
+        }
+        start = end;
+    }
+    // Only an ASCII tab became an ASCII space, so the bytes are still text.
+    std::borrow::Cow::Owned(String::from_utf8(bytes).expect("a tab replaced by a space stays text"))
+}
+
 /// Scan a body.
 ///
 /// `offset` is where the body begins in the file, because the CommonMark
@@ -330,7 +374,8 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
         }
     };
 
-    for (event, range) in Parser::new_ext(body, options()).into_offset_iter() {
+    let mended = fences_mended(body);
+    for (event, range) in Parser::new_ext(&mended, options()).into_offset_iter() {
         match event {
             Event::Start(tag) => match tag {
                 Tag::BlockQuote(_) => quote_depth += 1,
