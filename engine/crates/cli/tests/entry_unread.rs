@@ -143,16 +143,16 @@ impl Root {
                  ---\n\n# An empty revision\n",
             ),
             Defect::NotText => {
-                std::fs::write(&to, b"---\nid: \xff\xfe\n---\n").expect("the bytes write")
+                std::fs::write(&to, b"---\nid: \xff\xfe\n---\n").expect("the bytes write");
             }
             #[cfg(unix)]
             Defect::Dangling => {
-                std::os::unix::fs::symlink("nowhere.md", &to).expect("the link is made")
+                std::os::unix::fs::symlink("nowhere.md", &to).expect("the link is made");
             }
             #[cfg(unix)]
             Defect::Loop => {
                 let name = to.file_name().expect("a name").to_owned();
-                std::os::unix::fs::symlink(name, &to).expect("the link is made")
+                std::os::unix::fs::symlink(name, &to).expect("the link is made");
             }
             #[cfg(unix)]
             Defect::Pipe => {
@@ -164,7 +164,7 @@ impl Root {
             }
             #[cfg(unix)]
             Defect::Socket => {
-                drop(std::os::unix::net::UnixListener::bind(&to).expect("the socket is bound"))
+                drop(std::os::unix::net::UnixListener::bind(&to).expect("the socket is bound"));
             }
         }
     }
