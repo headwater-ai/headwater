@@ -8,6 +8,15 @@
 //! all seven. A reader who does not already know the package cannot get from
 //! one to the other.
 //!
+//! A selection can also leave nothing dangling and still be refused, because a
+//! bundle it selected declares a purpose that only a kind of an unselected
+//! bundle serves. `[evidence-and-obligation, requirement-verification]` is
+//! refused this way for `purposes.obligation` (#2381). The refusal names the
+//! purpose, and the reader needs the bundle whose kind serves it. This module
+//! answers both refusals, the dangling names first and alone: the bundle that
+//! supplies a missing name often changes which purposes are served, so advice
+//! about purposes is true only of a selection that leaves no name dangling.
+//!
 //! # Why this derives the answer instead of reading a label
 //!
 //! A bundle may declare `requires:`, and
@@ -35,7 +44,9 @@
 //!    is the same traversal. [`crate::rules::dangling`] produces the names, and
 //!    the same function run over a candidate's resolution says which of them the
 //!    candidate declares. There is no second reading of "what does this bundle
-//!    declare" to drift against the first.
+//!    declare" to drift against the first. [`crate::rules::unserved`] does the
+//!    same for the purposes, so a kind that serves a purpose through `is_a` is
+//!    counted where a raw read of a bundle's `kinds` would miss it.
 //!
 //! # What it costs, and where
 //!
@@ -44,7 +55,6 @@
 //! none of this.
 
 use crate::package::{self, Consumer};
-use crate::source::Source;
 use headwater_yaml::Mapping;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -86,13 +96,26 @@ impl Selection {
     }
 }
 
+/// What the refusal under the advice reported as missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    /// Names that the selection reads and nothing declares, which the
+    /// referential-integrity refusal reports.
+    Names,
+    /// Purposes that the selection declares and no concrete kind serves, which
+    /// the purpose-completeness refusal reports. Advice of this kind is given
+    /// only where no name dangles.
+    Purposes,
+}
+
 /// One bundle, and the dangling names it would supply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Supplies {
     /// The bundle's name, as `bundles:` would carry it.
     pub bundle: String,
-    /// The names the refusal reported that this bundle declares, in the order
-    /// the refusal reported them, deduplicated.
+    /// The names the refusal reported that this bundle declares, or under
+    /// [`Missing::Purposes`] the purposes a kind of this bundle serves, in the
+    /// order the refusal reported them, deduplicated.
     pub names: Vec<String>,
 }
 
@@ -105,8 +128,12 @@ pub struct Supplies {
 pub struct Advice {
     /// The package the bundles belong to, as the consumer pinned it.
     pub package: String,
-    /// How many names the selection left dangling, which is the denominator
-    /// every count in the message is over.
+    /// Which refusal this advice answers, which decides what
+    /// [`Advice::dangling`] counts and the words the message uses.
+    pub missing: Missing,
+    /// How many names the selection left dangling, or under
+    /// [`Missing::Purposes`] how many purposes it left unserved, which is the
+    /// denominator every count in the message is over.
     pub dangling: usize,
     /// How many of them any of these bundles declares, which is never more than
     /// [`Advice::dangling`] and is often less. The message says both numbers,
@@ -119,6 +146,9 @@ pub struct Advice {
     /// Where the selection is written, which decides what the last line tells
     /// the reader to edit.
     pub selection: Selection,
+    /// The bundles the selection names, as written, so that the message can
+    /// show the line with one bundle added.
+    pub selected: Vec<String>,
 }
 
 impl Advice {
@@ -129,6 +159,83 @@ impl Advice {
     /// which names are still unaccounted for after adding one bundle is a
     /// reader who runs the same refusal twice.
     pub fn render(&self) -> String {
+        match self.missing {
+            Missing::Names => self.render_names(),
+            Missing::Purposes => self.render_purposes(),
+        }
+    }
+
+    /// The message under a purpose-completeness refusal.
+    ///
+    /// The first sentence differs from the one under a dangling name, because
+    /// "names that nothing declares" is false here: every name is declared, and
+    /// what is missing is a kind. Where one bundle serves every unserved
+    /// purpose, the message shows the selection line with that bundle added, so
+    /// the reader copies one line rather than composing it.
+    fn render_purposes(&self) -> String {
+        let total = self.dangling;
+        let supplied = self.supplied;
+        let named = if total == 1 {
+            "one purpose".to_string()
+        } else {
+            format!("{total} purposes")
+        };
+        let (subject, stated) = if self.bundles.len() == 1 {
+            ("A bundle", "serves")
+        } else {
+            ("Bundles", "serve")
+        };
+        let mut out = format!(
+            "this bundle selection is incomplete. No kind serves {named} that the findings \
+             above name. {subject} `{}` ships that {} did not select {stated} {supplied} of \
+             them:\n",
+            self.package,
+            self.selection.selector()
+        );
+        for supplies in &self.bundles {
+            let names: Vec<String> = supplies
+                .names
+                .iter()
+                .map(|name| format!("`{name}`"))
+                .collect();
+            out.push_str(&format!(
+                "  `{}` serves {} of the {total}: {}\n",
+                supplies.bundle,
+                supplies.names.len(),
+                names.join(", ")
+            ));
+        }
+        let enough: Vec<&Supplies> = self
+            .bundles
+            .iter()
+            .filter(|supplies| supplies.names.len() == total)
+            .collect();
+        let Some(first) = enough.first() else {
+            out.push_str(&format!(
+                "Add what you need to {}\n",
+                self.selection.add_to()
+            ));
+            return out;
+        };
+        let lead = if self.bundles.len() == 1 {
+            String::new()
+        } else if enough.len() == self.bundles.len() {
+            "One of these is enough. ".to_string()
+        } else {
+            format!("`{}` alone is enough. ", first.bundle)
+        };
+        let mut line = self.selected.clone();
+        line.push(first.bundle.clone());
+        out.push_str(&format!(
+            "{lead}Add it to {}, for example:\n  bundles: [{}]\n",
+            self.selection.add_to(),
+            line.join(", ")
+        ));
+        out
+    }
+
+    /// The message under a referential-integrity refusal.
+    fn render_names(&self) -> String {
         let total = self.dangling;
         let supplied = self.supplied;
         // The findings and the names are two counts over two populations: seven
@@ -176,9 +283,15 @@ impl Advice {
 /// Which bundle the consumer left out, or nothing.
 ///
 /// `None` where the selection resolves, where it fails for a reason that is not
-/// a dangling name, where the package ships no unselected bundle, and where no
-/// unselected bundle declares any of the dangling names. The last of those is
-/// the case the message exists to stay quiet about.
+/// a dangling name or an unserved purpose, where the package ships no
+/// unselected bundle, and where no unselected bundle declares any of the
+/// dangling names or serves any of the unserved purposes. The last of those is
+/// the case the message exists to stay quiet about: a purpose only the
+/// consumer's own overlay declares is one no bundle can serve.
+///
+/// A candidate is resolved where `package::selected` would put it, before the
+/// overlay, and with the overlay in place. So a bundle whose serving kind the
+/// overlay removes is not named, because adding it would not serve the purpose.
 ///
 /// # What this does not measure, and what a reader meets because of it
 ///
@@ -205,7 +318,7 @@ pub fn advice(root: &Path, consumer: &Consumer) -> Option<Advice> {
         &manifest,
         consumer,
         Selection::Corpus,
-        &|trial| dangling(root, trial),
+        &|trial| taxonomy(root, trial),
     )
 }
 
@@ -229,9 +342,27 @@ pub fn advice(root: &Path, consumer: &Consumer) -> Option<Advice> {
 /// refusal, so a second refusal here is noise: it prints nothing rather than
 /// saying that the thing the reader is already being refused for could not be
 /// read a second time.
+///
+/// # What it does not see
+///
+/// The trial resolves the recipe's selection with no overlay, so a hub layer
+/// (`overlay:` in the recipe) is not part of it. A refusal that exists only
+/// with the layer, such as a purpose the layer declares, gets no advice, and a
+/// layer that removes a serving kind is not seen either.
 pub fn for_recipe(root: &Path, directory: &Path, assembly: &str) -> Option<Advice> {
     let manifest = package::manifest_at(directory).ok()?;
     let recipe = crate::assembly::read(root, directory, &manifest, assembly).ok()?;
+    held(root, directory, &manifest, recipe)
+}
+
+/// The reading both recipe paths share, over a recipe already held to the
+/// package directory it selects from.
+fn held(
+    root: &Path,
+    directory: &Path,
+    manifest: &Mapping,
+    recipe: crate::assembly::Assembly,
+) -> Option<Advice> {
     let consumer = Consumer {
         package: recipe.from.package.clone(),
         version: recipe.from.version.clone(),
@@ -246,26 +377,37 @@ pub fn for_recipe(root: &Path, directory: &Path, assembly: &str) -> Option<Advic
     derive(
         root,
         directory,
-        &manifest,
+        manifest,
         &consumer,
         Selection::Recipe(at),
-        &|trial| dangling_at(root, directory, &manifest, trial),
+        &|trial| taxonomy_at(root, directory, manifest, trial),
     )
 }
 
 /// [`for_recipe`], with the package located the way a refused
 /// `headwater taxonomy publish --assembly` located it: the `--from` directory,
 /// else the package `--package` names, else the package this repository
-/// consumes. `None` for a recipe outside its package, which no name under
-/// `contents.assemblies` reads, and wherever a step does not read.
+/// consumes. `None` wherever a step does not read.
+///
+/// A recipe outside its package (HW-DR-0145) is located the way
+/// [`package::publish_recipe`] locates it: the recipe directory, then upstream
+/// by `--from` or by the recipe's `from.package`, then
+/// [`crate::assembly::pinned`]. An upstream that does not match `from.digest`
+/// is never read for advice, so the reader sees the digest refusal alone.
 pub fn for_publish(
     root: &Path,
     named: Option<&str>,
     from: Option<&Path>,
     assembly: &str,
 ) -> Option<Advice> {
-    if crate::assembly::recipe_directory(assembly).is_some() {
-        return None;
+    if let Some(recipe_directory) = crate::assembly::recipe_directory(assembly) {
+        let recipe = crate::assembly::recipe_at(&recipe_directory).ok()?;
+        let directory = match from {
+            Some(directory) => directory.to_path_buf(),
+            None => package::find(root, &recipe.from.package).ok()?.0,
+        };
+        let (manifest, recipe) = crate::assembly::pinned(root, &directory, recipe).ok()?;
+        return held(root, &directory, &manifest, recipe);
     }
     let directory = match from {
         Some(directory) => directory.to_path_buf(),
@@ -282,19 +424,28 @@ pub fn for_publish(
 
 /// The reading both entry points share.
 ///
-/// `dangling` is passed rather than chosen here because the two callers reach a
+/// `resolved` is passed rather than chosen here because the two callers reach a
 /// package two ways. A corpus names its package and is held to the version it
 /// pinned; a recipe holds a directory it was read out of and the pin was already
 /// checked when the recipe was read. One traversal, two ways in.
+///
+/// The dangling names come first and alone. Only a selection that leaves no
+/// name dangling is asked which purposes it leaves unserved.
 fn derive(
     root: &Path,
     directory: &Path,
     manifest: &Mapping,
     consumer: &Consumer,
     selection: Selection,
-    dangling: &dyn Fn(&Consumer) -> Option<Vec<String>>,
+    resolved: &dyn Fn(&Consumer) -> Option<Mapping>,
 ) -> Option<Advice> {
-    let wanted = dangling(consumer)?;
+    let taxonomy = resolved(consumer)?;
+    let dangling = names(&taxonomy);
+    let (missing, wanted) = if dangling.is_empty() {
+        (Missing::Purposes, crate::rules::unserved(&taxonomy))
+    } else {
+        (Missing::Names, dangling)
+    };
     if wanted.is_empty() {
         return None;
     }
@@ -324,15 +475,34 @@ fn derive(
         // selected, is not advice. Its refusal is about the candidate and the
         // reader asked about their own selection, so it is dropped here rather
         // than carried up in place of the refusal they are reading.
-        let Some(remaining) = dangling(&trial) else {
+        let Some(resolution) = resolved(&trial) else {
             continue;
         };
-        let remaining: BTreeSet<String> = remaining.into_iter().collect();
-        let supplies: Vec<String> = wanted
-            .iter()
-            .filter(|name| !remaining.contains(name.as_str()))
-            .cloned()
-            .collect();
+        let supplies: Vec<String> = match missing {
+            Missing::Names => {
+                let remaining: BTreeSet<String> = names(&resolution).into_iter().collect();
+                wanted
+                    .iter()
+                    .filter(|name| !remaining.contains(name.as_str()))
+                    .cloned()
+                    .collect()
+            }
+            // A purpose counts as served only if the trial still declares it
+            // and a kind now serves it. `unserved` lists only declared
+            // purposes, so a candidate that removed one would read as serving
+            // it without the first test.
+            Missing::Purposes => {
+                let remaining: BTreeSet<String> =
+                    crate::rules::unserved(&resolution).into_iter().collect();
+                let declared = declared_purposes(&resolution);
+                wanted
+                    .iter()
+                    .filter(|purpose| declared.contains(purpose.as_str()))
+                    .filter(|purpose| !remaining.contains(purpose.as_str()))
+                    .cloned()
+                    .collect()
+            }
+        };
         if !supplies.is_empty() {
             bundles.push(Supplies {
                 bundle: candidate.to_string(),
@@ -350,46 +520,65 @@ fn derive(
         .collect();
     Some(Advice {
         package: consumer.package.clone(),
+        missing,
         dangling: wanted.len(),
         supplied: supplied.len(),
         bundles,
         selection,
+        selected: consumer.bundles.clone(),
     })
 }
 
-/// The names one selection leaves dangling, in the order the refusal reports
-/// them, each one once.
+/// The taxonomy one selection resolves to.
 ///
 /// `None` where the selection does not resolve at all. That is a different
-/// refusal with a different remedy, and this module is about the one refusal it
-/// can explain.
-fn dangling(root: &Path, consumer: &Consumer) -> Option<Vec<String>> {
-    names(package::sources(root, consumer).ok()?)
+/// refusal with a different remedy, and this module is about the two refusals
+/// it can explain.
+fn taxonomy(root: &Path, consumer: &Consumer) -> Option<Mapping> {
+    Some(
+        crate::resolve(&package::sources(root, consumer).ok()?)
+            .ok()?
+            .taxonomy,
+    )
 }
 
-/// The same names out of a package directory the caller already holds.
+/// The same taxonomy out of a package directory the caller already holds.
 ///
 /// [`package::sources_at`] is [`package::sources`] with the version-pin
 /// comparison dropped, and dropping it is right here: a recipe's `from.package`
 /// was held to the manifest it sits beside when the recipe was read, so a second
 /// comparison would answer a question already answered.
-fn dangling_at(
+fn taxonomy_at(
     root: &Path,
     directory: &Path,
     manifest: &Mapping,
     consumer: &Consumer,
-) -> Option<Vec<String>> {
-    names(package::sources_at(root, directory, manifest, consumer).ok()?)
+) -> Option<Mapping> {
+    let sources = package::sources_at(root, directory, manifest, consumer).ok()?;
+    Some(crate::resolve(&sources).ok()?.taxonomy)
 }
 
-fn names(sources: Vec<Source>) -> Option<Vec<String>> {
-    let resolution = crate::resolve(&sources).ok()?;
+/// The names one taxonomy leaves dangling, in the order the refusal reports
+/// them, each one once.
+fn names(taxonomy: &Mapping) -> Vec<String> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    Some(
-        crate::rules::dangling(&resolution.taxonomy)
-            .into_iter()
-            .map(|found| found.name)
-            .filter(|name| seen.insert(name.clone()))
-            .collect(),
-    )
+    crate::rules::dangling(taxonomy)
+        .into_iter()
+        .map(|found| found.name)
+        .filter(|name| seen.insert(name.clone()))
+        .collect()
+}
+
+/// The purposes one taxonomy declares.
+fn declared_purposes(taxonomy: &Mapping) -> BTreeSet<String> {
+    taxonomy
+        .get("purposes")
+        .and_then(|node| node.value.as_map())
+        .map(|purposes| {
+            purposes
+                .iter()
+                .map(|entry| entry.key.value.clone())
+                .collect()
+        })
+        .unwrap_or_default()
 }
