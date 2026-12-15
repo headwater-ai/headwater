@@ -87,8 +87,11 @@ use headwater_graph::{Detail as GraphDetail, Graph};
 ///
 /// The third is #1989: the record of each held finding and the census row of
 /// each excluded file move behind `--verbose` too, and counts stand for both.
-/// It is the one entry that lowers the census audit's bar, for the brief form
-/// alone, which is why [`crate::census_at`] takes the form.
+/// Since #2393 the census row of each file that is not a document moves with
+/// them, and the census's `not a document` total stands for it. It is the one
+/// entry that lowers the census audit's bar, for the brief form alone, which is
+/// why [`crate::census_at`] takes the form. A file that is not a document
+/// carries no finding, so its row is no part of that bar.
 ///
 /// No entry names a place inside these bytes, so [`crate::census`]
 /// reports each as unaudited and a person is the only thing holding the
@@ -116,15 +119,18 @@ pub const LOSS: &[Loss] = &[
         ),
     },
     Loss {
-        field: "the record of each finding the adoption block holds, and the census row of \
-                each excluded file",
+        field: "the record of each finding the adoption block holds, the census row of \
+                each excluded file, and the census row of each file that is not a document",
         reason: "a corpus under adoption holds its debt by the thousand, and a trial report of \
-                 2,477 lines was 1,890 lines of held records and about 240 of excluded files, \
-                 while the counts say the same in a few lines (#1989)",
+                 2,477 lines was 1,890 lines of held records and about 240 of excluded files \
+                 (#1989); over log4brains, 259 of 307 files were not a document, and each was \
+                 a row that asked nothing of its reader (#2393); the counts say the same in a \
+                 few lines",
         carrier: Carrier::Elsewhere(
             "the adoption ledger's counts and the held count by severity under the total, \
-             the `exclusions` block's count for each pattern, `--verbose` for both lists, \
-             and `--format json` for each held finding",
+             the `exclusions` block's count for each pattern, the census's `not a document` \
+             total, `--verbose` for the three lists, and `--format json` for each held \
+             finding",
         ),
     },
 ];
@@ -173,9 +179,11 @@ pub fn render(run: &Run, census: &Census, graph: &Graph, subject: &Subject<'_>) 
 /// the whole account, byte for byte what the default was before #1990.
 ///
 /// Since #1989 the default also leaves out the record of each finding the
-/// adoption block holds and the census row of each excluded file. The held
-/// count by severity under the total and the `exclusions` block's counts stand
-/// for them. A suppressed finding keeps its record in both forms.
+/// adoption block holds and the census row of each excluded file, and since
+/// #2393 the census row of each file that is not a document. The held count by
+/// severity under the total, the `exclusions` block's counts and the census's
+/// `not a document` total stand for them. A suppressed finding keeps its record
+/// in both forms.
 pub fn render_at(
     run: &Run,
     census: &Census,

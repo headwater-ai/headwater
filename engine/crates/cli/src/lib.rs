@@ -514,9 +514,12 @@ pub enum Verb {
         json: bool,
         #[arg(
             long,
-            help = "add the scope of each rule, and the read set with a digest for each input, to \
-                    the report. Without it the report is the census, the counts and the findings, \
-                    and the checks block gives the size of the read set alone. The flag changes the \
+            help = "add the scope of each rule, the read set with a digest for each input, the \
+                    census row of each excluded file and of each file that is not a document, and \
+                    the record of each finding the adoption block holds, to the report. Without it \
+                    the report is the census, the counts and the findings, the census counts the \
+                    files of each of those two classes, and the checks block gives the size of the \
+                    read set alone. The flag changes the \
                     text report and nothing else, so it is refused beside `--format json`, \
                     `--format sarif`, `--format markdown` and `--json`, where it would do \
                     nothing"
