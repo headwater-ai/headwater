@@ -113,10 +113,15 @@ fn legacy_package(directory: &Path) -> Option<(String, String)> {
     }
     let loaded = crate::source::load(&manifest).ok()?;
     let map = loaded.value.as_map()?;
-    let package = text(map, "package").filter(|name| names_a_package(name) && name.contains('/'))?;
+    let package =
+        text(map, "package").filter(|name| names_a_package(name) && name.contains('/'))?;
     let version = text(map, "version").filter(|version| !version.is_empty())?;
-    let taxonomy = text(&contents_of(map), "taxonomy").filter(|path| !path.is_empty() && !leaves(path))?;
-    directory.join(taxonomy).is_file().then_some((package, version))
+    let taxonomy =
+        text(&contents_of(map), "taxonomy").filter(|path| !path.is_empty() && !leaves(path))?;
+    directory
+        .join(taxonomy)
+        .is_file()
+        .then_some((package, version))
 }
 
 /// The file that carries a package manifest, inside the package directory.
