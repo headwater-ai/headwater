@@ -10,7 +10,9 @@
 # step nor a suite is refused. It holds the concurrent batch: two suites
 # that fail at once are both named, a job bound of one runs them one after
 # the other, the n8n suite never overlaps the batch, and a killed pre-pr.sh
-# leaves no suite running. It also
+# leaves no suite running. It holds the site review: a finding stops the run
+# and is named, and a host with no browser is a skip that the first line
+# states, never a bare pass. It also
 # holds the default fixture list to the suites CI runs: a tree with a crate
 # that has no row in `engine/README.md` fails pre-pr, and every fixture
 # script a workflow runs is in the default list or named in pre-pr.sh as
@@ -19,13 +21,16 @@
 # Run it from anywhere:
 #     sh tools/run/pre-pr-fixtures.sh
 #
-# It needs `git`, `tar` and `cargo`: the README case runs the real
+# It needs `git`, `tar`, `cargo` and `python3`, and no browser: three site
+# cases run the real `tools/site/review-site.py` with a browser that is not
+# there, or with one that prints nothing. The README case runs the real
 # `tools/engine/engine-readme-fixtures.sh`, which calls
 # `cargo metadata --locked` once. A bare origin, a main checkout and a
 # builder's worktree live under a temporary directory. `HW_CARGO` names a
 # stub wrapper that logs what it was asked and fails on request,
 # `HEADWATER_ENGINE` a stub engine that logs, moves a file on `generate`
-# and fails on request, and `HW_PRE_PR_FIXTURES` fixture scripts in the
+# and fails on request, `HW_SITE_REVIEW` a stub site review that logs and
+# exits as `SITE_EXIT` says, and `HW_PRE_PR_FIXTURES` fixture scripts in the
 # tree that fail on request, mark their start and end in the log, or sleep.
 
 set -u
@@ -59,7 +64,14 @@ esac
 [ "${FAIL_AT:-}" = "engine-$1${2:+ $2}" ] && { echo "$1 failed"; exit 1; }
 exit 0
 EOF
+cat > "$scratch/review.py" <<'EOF'
+import os, sys
+with open(os.environ["LOG"], "a") as log:
+    log.write("review %s\n" % " ".join(sys.argv[1:]))
+sys.exit(int(os.environ.get("SITE_EXIT") or 0))
+EOF
 chmod +x "$scratch/cargo" "$scratch/engine"
+export HW_SITE_REVIEW="$scratch/review.py"
 export HW_CARGO="$scratch/cargo" HEADWATER_ENGINE="$scratch/engine" LOG="$scratch/log"
 export HEADWATER_SCRATCH="$scratch/jobtmp"
 export HW_PRE_PR_FIXTURES='t/ok.sh t/bad.sh'
@@ -113,11 +125,11 @@ same 'exit 0' 0 "$status"
 same '  and the first line is PRE-PR: ok' 'PRE-PR: ok' "$(printf '%s\n' "$out" | head -n 1)"
 same '  and origin/main was merged, one commit brought in' "MERGED: origin/main at $later, 1 commits brought in" "$(printf '%s\n' "$out" | grep '^MERGED:')"
 same '  and the branch now has that commit' 1 "$(ls "$wt/later.txt" 2>/dev/null | grep -c .)"
-same '  and the steps ran in order: fmt, build, generate, test, generate --check, check --strict' \
-    "cargo fmt|cargo build|engine generate --root $wt|cargo test|engine generate --check --root $wt|engine check --strict --root $wt" \
+same '  and the steps ran in order: fmt, the site review, build, generate, test, generate --check, check --strict' \
+    "cargo fmt|review site|cargo build|engine generate --root $wt|cargo test|engine generate --check --root $wt|engine check --strict --root $wt" \
     "$(paste -sd'|' "$LOG")"
-same '  and the block names each' 'BUILT: '"$scratch/engine"'|GENERATED: ok|SUITE: pass|FMT: ok|CHECK: ok|FIXTURES: ok' \
-    "$(printf '%s\n' "$out" | grep -E '^(BUILT|GENERATED|SUITE|FMT|CHECK|FIXTURES):' | paste -sd'|')"
+same '  and the block names each' 'BUILT: '"$scratch/engine"'|GENERATED: ok|SUITE: pass|FMT: ok|SITE: ok|CHECK: ok|FIXTURES: ok' \
+    "$(printf '%s\n' "$out" | grep -E '^(BUILT|GENERATED|SUITE|FMT|SITE|CHECK|FIXTURES):' | paste -sd'|')"
 same '  and what the regenerate moved is listed' 'MOVED: docs/derived.md' "$(printf '%s\n' "$out" | grep '^MOVED:')"
 same '  and the logs are under the issue'"'"'s scratch' "LOGS: $scratch/jobtmp/issue-7/pre-pr" "$(printf '%s\n' "$out" | grep '^LOGS:')"
 same '  and one log per step is there' 1 "$(ls "$scratch/jobtmp/issue-7/pre-pr/suite.log" 2>/dev/null | grep -c .)"
@@ -143,6 +155,40 @@ out=$(FAIL_AT=fixture run 7 2>&1); status=$?
 same 'a failed fixture suite is exit 1, and every suite still ran' "1 2" "$status $(ls "$scratch/jobtmp/issue-7/pre-pr/" | grep -c '^t-')"
 same '  and the FIXTURES line names the one that failed' 'FIXTURES: failed: t/bad.sh' "$(printf '%s\n' "$out" | grep '^FIXTURES:')"
 git -C "$wt" checkout -q -- docs/derived.md
+
+printf '\n# the site review stops the run on a finding, and no browser is a skip, never a pass\n'
+# PRs #2360, #2368 and #2369 met this finding in CI: a page of site/ that
+# scrolls sideways at phone width, which no step of pre-pr.sh read.
+site_lines() { printf '%s\n' "$out" | grep -E '^(PRE-PR|SITE|BUILT):' | paste -sd'|'; }
+first() { printf '%s\n' "$out" | head -n 1; }
+site_log="$scratch/jobtmp/issue-7/pre-pr/site.log"
+out=$(SITE_EXIT=1 run 7 2>&1); status=$?
+same 'a page the review flags is exit 1, named, and nothing is built after it' \
+    "1 PRE-PR: failed at site|BUILT: not reached|SITE: fail ($site_log)" "$status $(site_lines)"
+out=$(run 7 --failed 2>&1); status=$?
+same '  and --failed reruns that step alone' '0 PRE-PR: partial ok (site)|review site' "$status $(first)|$(paste -sd'|' "$LOG")"
+out=$(SITE_EXIT=2 run 7 --only site 2>&1); status=$?
+same 'exit 2 of the review, an unmet assumption, is a failure and no skip' '1 PRE-PR: partial, failed at site (site)' "$status $(first)"
+out=$(SITE_EXIT=3 run 7 --failed 2>&1); status=$?
+same 'no browser on a partial run is exit 0, and the first line says skipped' '0 PRE-PR: partial ok, site review skipped (site)' "$status $(first)"
+same '  and the skip does not clear the recorded failure' site "$(cat "$scratch/jobtmp/issue-7/pre-pr/failed" 2>/dev/null)"
+out=$(SITE_EXIT=3 run 7 2>&1); status=$?
+same 'no browser on a full run is exit 0, and the first line and the SITE line both say skipped' \
+    "0 PRE-PR: ok, site review skipped|BUILT: $scratch/engine|SITE: skipped, no browser on this host, so no page was read ($site_log)" "$status $(site_lines)"
+same '  and the steps after it still ran' 1 "$(grep -c '^engine check --strict' "$LOG")"
+git -C "$wt" checkout -q -- docs/derived.md
+# The real script, with no stub: the default path resolves, the argument is
+# the directory it reads, and the statuses are the ones it really returns.
+real() { out=$(cd "$wt" && env -u HW_SITE_REVIEW HEADWATER_CHROME="$1" sh "$tool" 7 --only site 2>&1); status=$?; }
+real "$scratch/no-such-browser"
+same 'the real review with no browser is the skip' '0 PRE-PR: partial ok, site review skipped (site)' "$status $(first)"
+real "$(command -v true)"
+same 'the real review with no site/ to read is a failure, and its log says why' '1 no directory at `site`.' "$status $(cat "$site_log" 2>/dev/null)"
+mkdir -p "$wt/site"
+printf '<!doctype html><title>t</title><p>a page\n' > "$wt/site/index.html"
+real "$(command -v true)"
+same 'the real review that flags a page of site/ is a failure, and its log counts it' '1 1' "$status $(grep -c '^1 page flagged, out of 1 served pages' "$site_log" 2>/dev/null)"
+rm -rf "$wt/site"
 
 printf '\n# a partial run reruns what it names, and never prints PRE-PR: ok\n'
 # A builder repairing one failure reruns that step or suite alone (#2248).

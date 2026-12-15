@@ -59,6 +59,10 @@ pub struct Shelf {
     /// names it here, so a taxonomy that writes none keeps every binding
     /// strict. `read_shelf` refuses a name the path does not bind.
     pub overridable: Vec<String>,
+    /// `comment`, the form in which a file on this shelf that is not Markdown
+    /// carries its front matter (HW-DR-0149). `None` is the shelf that
+    /// declares none, and the census reads no such file on it as a document.
+    pub comment: Option<headwater_doc::CommentStyle>,
     pub body: ShelfBody,
     /// The span of the shelf's name, which is what a finding about the
     /// *declaration* points at.
@@ -292,12 +296,33 @@ fn read_shelf(name: &str, value: &Value, span: Span) -> Result<Shelf, Declaratio
         }
     }
 
+    // The meta-schema refuses a value outside the set at validate time, and
+    // this refuses it again for a source that was never validated, at the
+    // shelf, as `default_kind` is refused.
+    let comment =
+        match scalar(map, "comment") {
+            None => None,
+            Some(value) => Some(headwater_doc::CommentStyle::named(&value).ok_or_else(|| {
+                DeclarationError {
+                    message: format!(
+                        "shelf `{name}` declares the comment form `{value}`, \
+                     which is not one of {}",
+                        headwater_doc::CommentStyle::ALL
+                            .map(headwater_doc::CommentStyle::name)
+                            .join(", ")
+                    ),
+                    span,
+                }
+            })?),
+        };
+
     Ok(Shelf {
         name: name.to_string(),
         title: scalar(map, "title"),
         pattern,
         layout: scalar(map, "layout"),
         overridable,
+        comment,
         body,
         span,
     })
@@ -497,6 +522,48 @@ shelves:
         assert!(read(SOURCE).expect("reads").shelves[1]
             .overridable
             .is_empty());
+    }
+
+    /// A shelf may declare the comment form a file on it that is not
+    /// Markdown carries its front matter in (HW-DR-0149). A shelf that
+    /// declares none reads no such file.
+    #[test]
+    fn a_declared_comment_form_is_read() {
+        for (value, style) in [
+            ("hash", headwater_doc::CommentStyle::Hash),
+            ("double_dash", headwater_doc::CommentStyle::DoubleDash),
+        ] {
+            let taxonomy = read(&SOURCE.replace(
+                "    path: docs/evaluations/**\n",
+                &format!("    path: docs/evaluations/**\n    comment: {value}\n"),
+            ))
+            .expect("reads");
+            assert_eq!(taxonomy.shelves[1].comment, Some(style));
+        }
+        assert_eq!(read(SOURCE).expect("reads").shelves[1].comment, None);
+    }
+
+    /// A value outside the set is refused at the shelf, and a literal `#` is
+    /// one: it is the reason the values are named.
+    #[test]
+    fn an_unknown_comment_form_is_refused_at_the_shelf() {
+        let errors = read(&SOURCE.replace(
+            "    path: docs/evaluations/**\n",
+            "    path: docs/evaluations/**\n    comment: \"//\"\n",
+        ))
+        .expect_err("refused");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let message = errors[0].to_string();
+        assert!(
+            message.contains("comment form `//`") && message.contains("hash, double_dash"),
+            "{message}"
+        );
+        let shelf_line = SOURCE
+            .lines()
+            .position(|line| line.trim_end() == "  evaluations:")
+            .expect("the shelf is declared")
+            + 1;
+        assert_eq!(errors[0].span.start.line, shelf_line);
     }
 
     /// A facet the path does not bind has no folder to override, so naming

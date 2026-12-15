@@ -148,6 +148,11 @@ pub enum Refused {
     /// lines of its own, or holding other identifiers than the check read, or
     /// the deletion did not read back as the source minus that key.
     KeyUnmovable { path: String, why: String },
+    /// A text patch names a file that is not Markdown and opens with no
+    /// front-matter block, such as a document whose front matter is a comment
+    /// header (HW-DR-0149). Its text is code, and this writer only rewrites
+    /// prose.
+    NotMarkdown { path: String },
 }
 
 impl Refused {
@@ -163,7 +168,8 @@ impl Refused {
             | Refused::HalfUnwritable { path, .. }
             | Refused::Uncreatable { path, .. }
             | Refused::FacetUnwritable { path, .. }
-            | Refused::KeyUnmovable { path, .. } => path,
+            | Refused::KeyUnmovable { path, .. }
+            | Refused::NotMarkdown { path } => path,
         }
     }
 }
@@ -172,6 +178,11 @@ impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refused::Unreadable { path, why } => write!(f, "{path} cannot be read: {why}"),
+            Refused::NotMarkdown { path } => write!(
+                f,
+                "{path} is not Markdown and opens with no `---` block, so its text is code, and \
+                 this writer only rewrites prose"
+            ),
             Refused::NotInTheBody { path, at } => write!(
                 f,
                 "the patch at byte {at} of {path} opens inside the front-matter block, and this \
@@ -721,6 +732,15 @@ fn substitute(path: &str, source: &str, patches: &[&Patch]) -> Result<String, Re
             .iter()
             .any(|error| error.reason == headwater_doc::Reason::NoFrontMatter)
     });
+    // Prose is Markdown. A file that is not, and that opens with no block, is
+    // code: a document on a shelf that declares a comment form carries its
+    // front matter in a comment header, and a Markdown scan of its code would
+    // patch a comment line as if it were a sentence (HW-DR-0149).
+    if prose && !path.ends_with(".md") {
+        return Err(Refused::NotMarkdown {
+            path: path.to_string(),
+        });
+    }
     let read = |text: &str| match prose {
         true => headwater_doc::parse_prose(text),
         false => headwater_doc::parse(text),
@@ -1207,6 +1227,63 @@ mod tests {
         assert_eq!(composed.files[0].path, "a.md");
         assert_eq!(composed.refused.len(), 1);
         assert_eq!(composed.refused[0].path(), "b.md");
+    }
+
+    /// A file whose front matter is a comment header (HW-DR-0149).
+    const COMMENTED: &str = "-- ---\n-- id: D-4\n-- status: current\n-- status_since: 2026-07-01\n-- ---\n-- The behaviour of the query.\nSELECT 1;\n";
+
+    /// A text patch never writes into a file that is not Markdown and opens
+    /// with no `---` block: its text is code, and a Markdown scan of it would
+    /// read a comment line as a sentence. A Markdown file with no block is
+    /// still prose (HW-DR-0084), so the refusal is the extension and the
+    /// block together.
+    #[test]
+    fn a_text_patch_into_a_comment_header_file_is_refused() {
+        let dir = tree(&[("d.sql", COMMENTED)]);
+        let composed = compose(
+            dir.path(),
+            &[text_patch("d.sql", COMMENTED, "behaviour", "behavior")],
+        );
+        assert!(composed.files.is_empty(), "{:?}", composed.files);
+        assert!(
+            matches!(&composed.refused[..], [Refused::NotMarkdown { path }] if path == "d.sql"),
+            "{:?}",
+            composed.refused
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("d.sql")).expect("reads"),
+            COMMENTED
+        );
+
+        let prose = "The behaviour of a check.\n";
+        let dir = tree(&[("README.md", prose)]);
+        let composed = compose(
+            dir.path(),
+            &[text_patch("README.md", prose, "behaviour", "behavior")],
+        );
+        assert!(composed.refused.is_empty(), "{:?}", composed.refused);
+        assert_eq!(composed.files[0].text, "The behavior of a check.\n");
+    }
+
+    /// A facet patch already refuses a file that opens with no `---` block,
+    /// so it never writes into a comment header either.
+    #[test]
+    fn a_facet_patch_into_a_comment_header_file_is_refused() {
+        let dir = tree(&[("d.sql", COMMENTED)]);
+        let composed = compose(
+            dir.path(),
+            &[facets(
+                "d.sql",
+                ("current", "superseded"),
+                ("2026-07-01", "2026-08-05"),
+            )],
+        );
+        assert!(composed.files.is_empty(), "{:?}", composed.files);
+        assert!(
+            matches!(&composed.refused[..], [Refused::FacetUnwritable { .. }]),
+            "{:?}",
+            composed.refused
+        );
     }
 
     const RETIRED: &str = "---\nid: D-3\nstatus: current\nstatus_since: 2026-07-01\nsummary: a target\n---\n\n# Three\n\nWords.\n";

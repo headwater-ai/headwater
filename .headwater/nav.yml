@@ -262,6 +262,7 @@ nav:
               - "146 — A shelf path that opens with `{root}` is read from the corpus root": "decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md"
               - "147 — An overlay add that writes a leaf a bundle adds is a collision, and taxonomy diff reports it under addressability": "decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md"
               - "148 — An engine rule can run only where a control names it": "decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md"
+              - "149 — A shelf may declare a comment form, and a file on it that is not Markdown carries its front matter in a comment header": "decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-on-it-that-is-not-markdown-carries-its-front-matter-in-a-comment-header.md"
               - "150 — A literal segment beats a wildcard at one position before the first any-depth segment": "decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
