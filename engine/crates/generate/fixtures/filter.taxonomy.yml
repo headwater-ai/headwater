@@ -135,3 +135,33 @@ projections:
     filter:
       include:
         status: [draft]
+
+  # The relation view over the same shelf, unfiltered: the control for the two
+  # entries below. Its rows start from both documents (#2379).
+  - kind: relation_view
+    for: [decisions]
+    relations: [supersedes]
+    output: generate/decisions/VIEW.md
+
+  # The same view, filtered. The filter chooses the start documents and nothing
+  # else, so the one row starts from the `current` document and its later cell
+  # still names the `superseded` one it supersedes (HW-DR-0155).
+  - kind: relation_view
+    profile: live
+    for: [decisions]
+    relations: [supersedes]
+    output: generate/decisions/LIVE-VIEW.md
+    filter:
+      include:
+        status: [current]
+
+  # A view whose filter admits no start document writes no file, and says the
+  # filter is why, as the two shelf emitters above do.
+  - kind: relation_view
+    profile: none
+    for: [decisions]
+    relations: [supersedes]
+    output: generate/decisions/NONE-VIEW.md
+    filter:
+      include:
+        status: [draft]

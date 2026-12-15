@@ -267,3 +267,86 @@ fn the_filtered_declarations_still_reach_their_emitters() {
         .count();
     assert_eq!(indexes, 2, "the control and the `live` index are written");
 }
+
+/// The body rows of a Markdown matrix, each split into its trimmed cells. The
+/// header row and the separator row are not rows of the matrix.
+fn matrix_rows(bytes: &str) -> Vec<Vec<String>> {
+    let table: Vec<&str> = bytes
+        .lines()
+        .filter(|line| line.trim_start().starts_with('|'))
+        .collect();
+    table
+        .iter()
+        .skip(2)
+        .map(|line| {
+            line.trim()
+                .trim_matches('|')
+                .split('|')
+                .map(|cell| cell.trim().to_string())
+                .collect()
+        })
+        .collect()
+}
+
+/// The control for the view below: with no filter, a relation view has a row
+/// for each document of its start shelf (HW-DR-0114, point 2).
+#[test]
+fn an_unfiltered_relation_view_has_a_row_for_each_document_of_the_start_shelf() {
+    let plan = planned();
+    let bytes = written(&plan, "generate/decisions/VIEW.md");
+    let rows = matrix_rows(bytes);
+    assert_eq!(rows.len(), 2, "one row per document of the shelf:\n{bytes}");
+    assert!(
+        rows.iter().any(|row| row[0].contains(SUPERSEDED)),
+        "the superseded document starts a row, because nothing filters this entry:\n{bytes}"
+    );
+}
+
+/// The test #2379 was built against, and it was watched to fail.
+///
+/// Before the fix the filtered view wrote the two rows of the control, because
+/// `relation_view::emit` took every document of the shelf and never asked the
+/// filter. The second half of the assertion holds the rule of HW-DR-0155: the
+/// filter chooses the start documents and nothing else, so the row of the live
+/// document still names the superseded one in its later cell. A fix that
+/// filtered every cell would print a false gap there.
+#[test]
+fn a_filtered_relation_view_has_a_row_for_each_start_document_the_filter_admits() {
+    let plan = planned();
+    let bytes = written(&plan, "generate/decisions/LIVE-VIEW.md");
+    let rows = matrix_rows(bytes);
+    assert_eq!(
+        rows.len(),
+        1,
+        "the filter admits one start document, so the view has one row:\n{bytes}"
+    );
+    let row = &rows[0];
+    assert!(
+        row[0].contains(CURRENT),
+        "the one row starts from the current document:\n{bytes}"
+    );
+    assert!(
+        row[1].contains(SUPERSEDED),
+        "the later cell names the superseded document, because the filter chooses start \
+         documents only:\n{bytes}"
+    );
+}
+
+/// A relation view whose filter admits no start document writes no file, and the
+/// reason names the filter, as the two shelf emitters do.
+#[test]
+fn a_relation_view_whose_filter_admits_nothing_writes_no_file() {
+    let plan = planned();
+    let reason = unwritten_reason(&plan, "generate/decisions/NONE-VIEW.md");
+    assert!(
+        reason.contains("filter"),
+        "the reason names the filter rather than the shelf: {reason}"
+    );
+    assert!(
+        !plan
+            .outputs
+            .iter()
+            .any(|output| output.path == "generate/decisions/NONE-VIEW.md"),
+        "a filter that admits nothing writes no file"
+    );
+}
