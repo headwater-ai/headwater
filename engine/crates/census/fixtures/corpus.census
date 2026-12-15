@@ -304,6 +304,8 @@ docs/decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collisi
   typed: decision
 docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md
   typed: decision
+docs/decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-on-it-that-is-not-markdown-carries-its-front-matter-in-a-comment-header.md
+  typed: decision
 docs/decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md
   typed: decision
 docs/decisions/README.md
