@@ -616,6 +616,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0154](../decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md) — Two pull requests that each add the next number of a shelf conflict on a stored list of its documents. The merge queue then ejects the second. Such a list is computed where it is read. The census and graph records read frozen fixture trees, and `corpus.json` and the lock record stay stored. (asserted, and no human has accepted it)
 
+## A facet that only a person reads declares the role carried, which claims nothing and which no declaration may read
+
+[HW-DR-0158](../decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md) — A facet that only a person reads, such as a reviewer, declares `role: carried`. The engine types and exports it and no rule reads it. Any number of facets may hold the role, which is outside the registry of seven engine roles. A declaration that reads a carried facet is refused. (asserted, and no human has accepted it)
+
 ## A heading that ends in an explicit id answers to that id and to the anchor it had before
 
 [HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md) — A heading that ends in `{#id}`, `{/* #id */}` or `<!-- #id -->` answers to that id as written, as on Docusaurus. It also answers to the GitHub anchor of its whole text. It does not answer to the slug of the text without the marker, because no renderer serves it. (asserted, and no human has accepted it)
