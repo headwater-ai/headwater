@@ -265,7 +265,13 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
             .headings()
             .filter(|heading| heading.quote_depth == 0)
         {
-            let text = heading.text().trim().to_owned();
+            // The text without an explicit id, which names the section on a
+            // renderer that reads the id and on one that does not (HW-DR-0167).
+            let text = heading
+                .explicit_id()
+                .map_or_else(|| heading.text(), |explicit| explicit.text)
+                .trim()
+                .to_owned();
             let wanted = [text.clone()];
             let everywhere = rest.iter().all(|document| {
                 headwater_check::sections::absent_from_body(&document.body, &wanted).is_empty()

@@ -159,7 +159,10 @@ fn leftovers(report: &str) -> Vec<String> {
         .collect()
 }
 
-const RUNBOOK: &str = "---\ntitle: Restart the API\nowner: ops\nservice: api\n---\n\n# Restart the API\n\n## Steps\n\nRestart it.\n\n## Rollback\n\nStart the old build.\n";
+/// Its `Steps` heading ends in an explicit id, and the proposal names the
+/// section `Steps` all the same, because the id is no part of the section
+/// name (HW-DR-0167).
+const RUNBOOK: &str = "---\ntitle: Restart the API\nowner: ops\nservice: api\n---\n\n# Restart the API\n\n## Steps {#steps}\n\nRestart it.\n\n## Rollback\n\nStart the old build.\n";
 const RUNBOOK_NO_SERVICE: &str = "---\ntitle: Rotate a key\nowner: ops\n---\n\n# Rotate a key\n\n## Steps\n\nRotate it.\n\n## Rollback\n\nRestore the old key.\n";
 
 #[test]

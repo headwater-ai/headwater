@@ -125,6 +125,96 @@ impl Block {
             _ => None,
         }
     }
+
+    /// The explicit id at the end of a heading, and the heading text without
+    /// it. `None` on a heading with no such id and on every other block.
+    ///
+    /// The one reader of the marker, so that the anchors of `fragment` and the
+    /// sections of `sections` cannot disagree about which heading carries one
+    /// (HW-DR-0167). It reads the three forms that Docusaurus documents, each
+    /// at the end of the heading: `{#id}`, `{/* #id */}` and `<!-- #id -->`.
+    /// The id has one or more characters and no white space, and a comment
+    /// form gives the first word after its `#`.
+    ///
+    /// A marker in a code span is not read. Docusaurus flattens the code to
+    /// text and reads one, and ``## Use `{#x}` `` documents the syntax rather
+    /// than naming an anchor. So the brace forms are read only from the
+    /// trailing runs that are not code, and the comment form only from a
+    /// trailing run of inline HTML.
+    pub fn explicit_id(&self) -> Option<ExplicitId> {
+        if !matches!(self.kind, BlockKind::Heading(_)) {
+            return None;
+        }
+        let joined =
+            |runs: &[Run]| -> String { runs.iter().map(|run| run.text.as_str()).collect() };
+        let last = self
+            .runs
+            .iter()
+            .rposition(|run| !run.text.trim().is_empty())?;
+        let tail = &self.runs[last];
+        // Inline HTML and a code span both arrive as code. A code span's span
+        // also holds its backticks, so only HTML is as long as its span.
+        if tail.ownership == Ownership::Code
+            && tail.text.len() == tail.span.end.offset - tail.span.start.offset
+        {
+            let comment = tail.text.trim().strip_prefix("<!--")?.strip_suffix("-->")?;
+            let id = first_word(comment.trim_start().strip_prefix('#')?)?;
+            return Some(ExplicitId {
+                id,
+                text: joined(&self.runs[..last]).trim_end().to_string(),
+            });
+        }
+        let first = self
+            .runs
+            .iter()
+            .rposition(|run| run.ownership == Ownership::Code)
+            .map_or(0, |at| at + 1);
+        let suffix = joined(&self.runs[first..]);
+        let suffix = suffix.trim_end();
+        let (open, id) = if let Some(inner) = suffix.strip_suffix("*/}") {
+            let open = inner.rfind("{/*")?;
+            (
+                open,
+                first_word(inner[open + 3..].trim_start().strip_prefix('#')?)?,
+            )
+        } else {
+            let inner = suffix.strip_suffix('}')?;
+            let open = inner.rfind("{#")?;
+            let id = &inner[open + 2..];
+            if id.is_empty()
+                || id
+                    .chars()
+                    .any(|c| c.is_whitespace() || c == '{' || c == '}')
+            {
+                return None;
+            }
+            (open, id.to_string())
+        };
+        let mut text = joined(&self.runs[..first]);
+        text.push_str(&suffix[..open]);
+        Some(ExplicitId {
+            id,
+            text: text.trim_end().to_string(),
+        })
+    }
+}
+
+/// What [`Block::explicit_id`] reads off the end of a heading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExplicitId {
+    /// The id exactly as written: no slug, no change of case and no suffix.
+    pub id: String,
+    /// The heading text without the marker and the space before it.
+    pub text: String,
+}
+
+/// The first word of a comment form's id, which starts at once after the `#`.
+fn first_word(after_hash: &str) -> Option<String> {
+    let word: String = after_hash
+        .chars()
+        .take_while(|c| !c.is_whitespace())
+        .collect();
+    (!word.is_empty()).then_some(word)
 }
 
 /// How a link was written. A check that rewrites one has to put it back in the

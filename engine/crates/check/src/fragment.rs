@@ -58,6 +58,12 @@
 //! and it is stated in one function so that an adopter reading a wrong verdict
 //! finds one place to look.
 //!
+//! A heading that ends in an explicit id, in a form that Docusaurus documents,
+//! answers to that id as well (HW-DR-0167). Docusaurus serves the id and GitHub
+//! serves the default anchor, and the engine does not know which one publishes
+//! the tree, so both resolve. [`headwater_doc::Block::explicit_id`] reads the
+//! marker, and it is the one reader of it.
+//!
 //! One place in this engine, and a second across a language boundary. The site
 //! derives its own anchors with `pymdownx.slugs.slugify(case='lower')`, which
 //! `mkdocs.yml` names and `.github/workflows/ci.yml` pins, and neither
@@ -120,7 +126,12 @@ pub struct Fragments;
 
 impl CorpusCheck for Fragments {
     const RULE: &'static str = self::RULE;
-    /// The fourth edition, and this one stopped case folding the citation, so
+    /// The fifth edition, and this one gives a heading that ends in an
+    /// explicit id that id beside its default anchor (HW-DR-0167), so it
+    /// passes links that every earlier edition reported. A warm cache holding
+    /// an edition-4 verdict would serve those findings forever.
+    ///
+    /// The fourth edition stopped case folding the citation, so
     /// it reports links that every earlier edition passed. A warm cache holding
     /// an edition-3 verdict holds a verdict reached by a wider comparison, and
     /// it would serve that pass forever over the citations this edition reads
@@ -130,7 +141,7 @@ impl CorpusCheck for Fragments {
     /// what a renderer does.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     const NEEDS_LINKS: bool = true;
     const NEEDS_ANCHORS: bool = true;
 
@@ -367,6 +378,18 @@ fn anchors(body: &headwater_doc::Body) -> Vec<String> {
         repeats.insert(slug, n);
         issued.insert(anchor.clone());
         anchors.push(anchor);
+    }
+    // An explicit id is added beside the list, after it, and never enters
+    // `issued` or `repeats`. Docusaurus takes the id as written and makes a
+    // repeated one unique by nothing, and an id uses up no number of the
+    // default anchors, so `## One {#two}` and then `## Two` still give `two`
+    // (HW-DR-0167).
+    for heading in body.headings() {
+        if let Some(explicit) = heading.explicit_id() {
+            if !anchors.contains(&explicit.id) {
+                anchors.push(explicit.id);
+            }
+        }
     }
     anchors
 }
@@ -1272,6 +1295,57 @@ mod tests {
     /// The anchors of a document that is these headings and nothing else.
     fn anchors_of(source: &str) -> Vec<String> {
         anchors(&scan(source, source, 0))
+    }
+
+    /// An explicit id is added after the default anchors, and it takes no
+    /// number of theirs: `## One {#two}` and then `## Two` still give `two`,
+    /// and the first heading keeps `one-two` (HW-DR-0167).
+    #[test]
+    fn an_explicit_id_uses_up_no_number_of_the_default_anchors() {
+        assert_eq!(anchors_of("## One {#two}\n\n## Two\n"), ["one-two", "two"]);
+        assert_eq!(
+            anchors_of("## One {#x}\n\n## Two {#x}\n\n## One\n"),
+            ["one-x", "two-x", "one", "x"]
+        );
+    }
+
+    /// Each form the contract reads, and each one it does not.
+    #[test]
+    fn an_explicit_id_is_read_in_three_forms_at_the_end_of_a_heading() {
+        // A backslash before the brace is dropped by the parser, and
+        // Docusaurus reads the same text.
+        assert_eq!(anchors_of("## Esc \\{#esc}\n"), ["esc-esc", "esc"]);
+        assert_eq!(
+            anchors_of("## Other {/* #other-id */}\n"),
+            ["other--other-id-", "other-id"]
+        );
+        // A comment form gives its first word.
+        assert_eq!(
+            anchors_of("## Third <!-- #third-id more -->\n"),
+            ["third----third-id-more---", "third-id"]
+        );
+        // A setext heading is a heading.
+        assert_eq!(anchors_of("Setext {#set}\n---\n"), ["setext-set", "set"]);
+        // An id with white space, a comment that does not start with `#`, a
+        // marker in mid-heading, an attribute list and a marker in a code span
+        // give no id.
+        assert_eq!(anchors_of("## A {#a b}\n"), ["a-a-b"]);
+        assert_eq!(
+            anchors_of("## Links <!-- optional -->\n"),
+            ["links----optional---"]
+        );
+        assert_eq!(anchors_of("## Mid {#mid} heading\n"), ["mid-mid-heading"]);
+        assert_eq!(anchors_of("## Attr {: #attr}\n"), ["attr--attr"]);
+        assert_eq!(anchors_of("## Class {#id .class}\n"), ["class-id-class"]);
+        assert_eq!(anchors_of("## Use `{#x}`\n"), ["use-x"]);
+        // A code span is code even when it holds a comment, and it is told
+        // from inline HTML by its backticks.
+        assert_eq!(anchors_of("## Use `<!-- #x -->`\n"), ["use----x---"]);
+        // The id is kept as written, with its case.
+        assert_eq!(
+            anchors_of("## Case {#MixedCase}\n"),
+            ["case-mixedcase", "MixedCase"]
+        );
     }
 
     #[test]
