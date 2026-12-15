@@ -168,6 +168,8 @@
 
   <p>The advice about a <code>packages/</code> directory from before 0.2.0 now appears only when that directory holds a Headwater package. It names that package alone and never says to delete anything.</p>
 
+  <p><code>headwater check</code> now counts files that are not documents and no longer lists each one. <code>--verbose</code> lists them. <code>.mdx</code> pages are not documents either, so a tree of them now shows only the count.</p>
+
   <!-- RELEASE-PLACEHOLDER #2390 (PR #2412, open): replace with the merged text. -->
   <p><code>headwater check</code> no longer reads an <code>id</code> that no identifier scheme covers, such as the <code>id: index</code> that a site generator writes, as an identifier of the corpus. Two such pages are no longer <code>identifier.<wbr>claimed_twice</code>, link text equal to one is no longer <code>link.<wbr>identifier.<wbr>mismatch</code>, and prose that uses the word is no longer <code>relation.<wbr>mention.<wbr>undeclared</code>. A relation that names such a value where two typed documents hold it is now <code>relation.<wbr>target.<wbr>unresolved</code>, naming both. A directive or an adoption entry that covered one of the removed findings now matches nothing. HW-DR-0166 records the ruling.</p>
 
