@@ -208,6 +208,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0084](../decisions/0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md) — A language regime lists the paths outside the corpus root that it binds, and only the three language rules read them. Such a path is not a document, so no facet, voice, link or relation rule reaches a README. (asserted, and no human has accepted it)
 
+## 149 — A shelf may declare a comment form, and a file on it that is not Markdown carries its front matter in a comment header
+
+[HW-DR-0149](../decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-on-it-that-is-not-markdown-carries-its-front-matter-in-a-comment-header.md) — A shelf may declare `comment: hash` or `comment: double_dash`. A file on that shelf that is not Markdown is then a document, and a comment header at its top holds its front matter. A sidecar file was refused. (asserted, and no human has accepted it)
+
 ## 29 — Whether a corpus root may contain code, and what an interface contract may reach
 
 [HW-DR-0029](../decisions/0029-q29-whether-a-corpus-root-may-contain-code-and-what-an-interface-contract-may-reach.md) — The corpus root stays `docs`, because a path is corpus content only where a file with no front matter is a defect, and 185 of the 186 Markdown files under `engine/` exist to be defective. An interface contract lives inside the root and reaches a crate by a `governs` edge that binds on existence alone.

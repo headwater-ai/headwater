@@ -110,7 +110,7 @@ The claim is written before the document. If the document write then fails, `cla
 
 ### The writer of a fix
 
-`fix.rs` is the only thing that acts on a `headwater_check::Patch`. A text patch passes four guards before it lands, and the module comment states each. The fourth guard parses the patched text again and compares the parse with the parse of the source, with the substitution in it. [The check layer](../spec/check-layer.md) names this comparison as a correctness root, because a rewrite at a wrong span corrupts a document.
+`fix.rs` is the only thing that acts on a `headwater_check::Patch`. A text patch passes four guards before it lands, and the module comment states each. Before the guards, `fix.rs` refuses a text patch to a file that is not Markdown and opens with no `---` block. The text of such a file is code ([HW-DR-0149](../decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-on-it-that-is-not-markdown-carries-its-front-matter-in-a-comment-header.md)). The fourth guard parses the patched text again and compares the parse with the parse of the source, with the substitution in it. [The check layer](../spec/check-layer.md) names this comparison as a correctness root, because a rewrite at a wrong span corrupts a document.
 
 The unit of a fix is one file. All the patches of one file land or none of them do. A refusal over one file is no evidence about another, so the run reports it beside the files that landed.
 
