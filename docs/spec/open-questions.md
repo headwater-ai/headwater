@@ -372,6 +372,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0067](../decisions/0067-the-vendored-package-root-moves-under-headwater-and-the-old-root-is-named-in-a-refusal.md) — The vendored package root is `.headwater/packages/`, because the old root bought only the visibility of one explainer, and a tree there meets a named refusal. (asserted, and no human has accepted it)
 
+## 166 — An id value is a claimed identifier only where a scheme covers it
+
+[HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md) — An `id` value is an identifier of the corpus where the kind of its document declares an identifier scheme, or where the pattern of a declared scheme admits the value. Any other `id`, such as the `index` that a site generator writes, belongs to another tool. The engine keeps it in the index, and the rules that compare identifiers do not read it. (asserted, and no human has accepted it)
+
 ## 68 — The front-matter key that carries a minted identifier is id
 
 [HW-DR-0068](../decisions/0068-the-front-matter-key-that-carries-a-minted-identifier-is-id.md) — The front-matter key `id` is the fixed, global name for the value a kind's `identifier: {scheme: …}` facet mints. (asserted, and no human has accepted it)

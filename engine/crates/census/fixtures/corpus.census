@@ -308,6 +308,8 @@ docs/decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-on-it-that-is-
   typed: decision
 docs/decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md
   typed: decision
+docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
