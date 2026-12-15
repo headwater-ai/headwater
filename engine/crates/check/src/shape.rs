@@ -655,6 +655,31 @@ impl Shape {
             .find(|scheme| scheme.name == name)
     }
 
+    /// Which `id` values this corpus claims, for the graph build
+    /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)):
+    /// the parsed pattern of every declared scheme, and every kind that mints
+    /// under a scheme through [`Shape::identifier_scheme_of`]. A pattern that
+    /// does not parse is left out, so it admits nothing, and its kinds still
+    /// count by the kind half.
+    pub fn claims(&self) -> headwater_graph::Claims {
+        headwater_graph::Claims {
+            templates: self
+                .identifier_schemes
+                .iter()
+                .filter_map(|scheme| {
+                    headwater_meta::identifier::Template::parse(&scheme.pattern, &scheme.namespace)
+                        .ok()
+                })
+                .collect(),
+            kinds: self
+                .kinds
+                .iter()
+                .filter(|kind| self.identifier_scheme_of(&kind.name).is_some())
+                .map(|kind| kind.name.clone())
+                .collect(),
+        }
+    }
+
     /// Whether a string opens the way some declared scheme's identifiers open,
     /// whatever kind mints under that scheme and whatever the rest of the
     /// string goes on to say.

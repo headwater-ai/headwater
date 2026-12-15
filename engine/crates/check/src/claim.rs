@@ -359,13 +359,17 @@ pub fn contents_for(claimant: &str) -> String {
 /// `former` flag. The index compares each claim with the first one only, so
 /// where a former claim comes first in path order, two live claims of one
 /// value are both reported as former pairs.
+///
+/// A live holder counts only where its `id` is an identifier of this corpus
+/// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)), so that this and the duplicate
+/// report agree on who claims a value.
 fn contended<'a>(identity: &'a [headwater_graph::index::Reported], index: &Index) -> Vec<&'a str> {
     let live_holders = |id: &str| {
         index
             .typed
             .iter()
             .chain(index.untyped.iter())
-            .filter(|node| node.id == id)
+            .filter(|node| node.counts && node.id == id)
             .count()
     };
     let mut out: Vec<&str> = identity
@@ -456,8 +460,12 @@ impl CorpusCheck for Missing<'_> {
     /// Edition 3 owes the claim of a value that one document holds live and
     /// another lists as former, which edition 2 skipped as contended (#2025).
     ///
+    /// Edition 4 counts as a live holder only a document whose `id` a scheme
+    /// covers, so a page that another tool gave the same value no longer makes
+    /// the claim contended ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     /// The duplicate guard reads the build's own report, on
     /// [`crate::duplicate`]'s terms, and counts the live holders of each value
     /// it reports on the index, as [`contended`] says.
@@ -719,7 +727,63 @@ impl CorpusCheck for Stale<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use headwater_graph::index::PathEntry;
+    use headwater_graph::index::{Node, PathEntry};
+
+    fn node(path: &str, id: &str, kind: Option<&str>, former: &[&str], counts: bool) -> Node {
+        Node {
+            id: id.to_string(),
+            path: path.to_string(),
+            kind: kind.map(str::to_string),
+            id_span: None,
+            former: former.iter().map(|id| (id.to_string(), None)).collect(),
+            counts,
+        }
+    }
+
+    /// HW-DR-0166: a live holder whose `id` no scheme covers is not a second
+    /// claimant. One decision holds `DR-0009` live, another lists it as
+    /// former, and an untyped page that a scheme does not cover holds it too.
+    /// The duplicate report names the former pair, and the claim of the one
+    /// counted live holder is owed rather than skipped as contended.
+    #[test]
+    fn a_live_holder_no_scheme_covers_does_not_make_a_claim_contended() {
+        let index = Index {
+            typed: vec![
+                node(
+                    "docs/decisions/0009-a.md",
+                    "DR-0009",
+                    Some("decision"),
+                    &[],
+                    true,
+                ),
+                node(
+                    "docs/decisions/0010-b.md",
+                    "DR-0010",
+                    Some("decision"),
+                    &["DR-0009"],
+                    true,
+                ),
+            ],
+            untyped: vec![node("docs/site/copy.md", "DR-0009", None, &[], false)],
+            ..Index::default()
+        };
+        let identity = vec![headwater_graph::index::Reported {
+            path: "docs/decisions/0010-b.md".to_string(),
+            span: None,
+            defect: Defect::Duplicate {
+                id: "DR-0009".to_string(),
+                other: "docs/decisions/0009-a.md".to_string(),
+                other_span: None,
+                former: true,
+            },
+        }];
+        assert!(contended(&identity, &index).is_empty());
+
+        // The same page, counted, is a second live claimant.
+        let mut counted = index.clone();
+        counted.untyped[0].counts = true;
+        assert_eq!(contended(&identity, &counted), vec!["DR-0009"]);
+    }
 
     /// A scratch path that is removed when this value is dropped, so a test that
     /// panics leaves no tree in the temporary directory (#2164).
@@ -785,6 +849,7 @@ mod tests {
             },
             id: Some(id.to_string()),
             kind: kind.map(str::to_string),
+            counts: true,
         }
     }
 
