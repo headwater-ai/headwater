@@ -97,6 +97,12 @@ const OVERLAY: &str = "
     homogeneous: false
     discriminator: doc_type
     kinds: [review_record]
+  shelves.hashed:
+    path: docs/hashed/{context}/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+    comment: hash
 ";
 
 /// A scratch repository holding this repository's taxonomy, with the three
@@ -515,6 +521,124 @@ fn a_restated_value_on_an_overridable_shelf_is_advice_too() {
         found[0]
     );
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}
+
+/// The text of `path` in the scratch root, byte for byte.
+fn bytes(root: &Root, path: &str) -> String {
+    std::fs::read_to_string(root.at.join(path)).expect("the file reads")
+}
+
+/// The decisive case of #2383's first half: one run of `--fix` over a value
+/// that agrees with its folder, a value that disagrees, and an agreeing value
+/// in a CRLF file. Only the two agreeing lines go, each file is then the text
+/// it would be with no such line, byte for byte and with every CRLF kept, and
+/// the disagreeing file does not move. A strict run after it reports no
+/// restatement, and a second `--fix` writes nothing.
+///
+/// Before the patch the first assertion fails: the finding carries no patch,
+/// so `--fix` leaves both lines where they were.
+#[test]
+fn fix_removes_a_restated_bound_value_and_only_that() {
+    let root = Root::new("fix-restated");
+    root.write(A, &record("a", "context: billing\n"));
+    root.write(B, &record("b", "context: shipping\n"));
+    root.write(C, &record("c", "context: billing\n").replace('\n', "\r\n"));
+    let fixed = root.run(&["check", "--fix", "--no-cache"]);
+    assert_eq!(
+        bytes(&root, A),
+        record("a", ""),
+        "the agreeing line goes and nothing else moves\n{}",
+        fixed.err
+    );
+    assert_eq!(
+        bytes(&root, C),
+        record("c", "").replace('\n', "\r\n"),
+        "the CRLF file loses the line and keeps every CRLF\n{}",
+        fixed.err
+    );
+    assert_eq!(
+        bytes(&root, B),
+        record("b", "context: shipping\n"),
+        "a value that disagrees has two remedies and no patch\n{}",
+        fixed.err
+    );
+    assert_eq!(fixed.code, Some(0), "{}{}", fixed.out, fixed.err);
+
+    let after = root.strict();
+    assert!(after.of(PLACEMENT).is_empty(), "{}", after.out);
+    assert_eq!(after.of_rule().len(), 1, "{}", after.out);
+
+    let again = root.run(&["check", "--fix", "--no-cache"]);
+    assert!(
+        !again.err.contains("headwater: fixed"),
+        "a second run writes nothing\n{}",
+        again.err
+    );
+    assert_eq!(bytes(&root, A), record("a", ""));
+    assert_eq!(bytes(&root, C), record("c", "").replace('\n', "\r\n"));
+}
+
+/// A quoted value reads as the folder's value, so it goes too. A comment after
+/// the value is the author's, and it stays as a comment on a line of its own.
+#[test]
+fn fix_keeps_a_comment_after_a_restated_value_and_removes_a_quoted_one() {
+    let root = Root::new("fix-restated-forms");
+    root.write(A, &record("a", "context: \"billing\"\n"));
+    root.write(C, &record("c", "context: billing  # pinned by the owner\n"));
+    let fixed = root.run(&["check", "--fix", "--no-cache"]);
+    assert_eq!(fixed.code, Some(0), "{}{}", fixed.out, fixed.err);
+    assert_eq!(bytes(&root, A), record("a", ""), "{}", fixed.err);
+    assert_eq!(
+        bytes(&root, C),
+        record("c", "# pinned by the owner\n"),
+        "{}",
+        fixed.err
+    );
+    let after = root.strict();
+    assert!(after.of(PLACEMENT).is_empty(), "{}", after.out);
+}
+
+/// The same check through the cache: a first run fills it and a second run
+/// with the cache serves the finding with its patch, so `--fix` from a warm
+/// cache still removes the line.
+#[test]
+fn fix_from_a_warm_cache_removes_a_restated_value() {
+    let root = Root::new("fix-restated-cached");
+    root.write(A, &record("a", "context: billing\n"));
+    let warm = root.run(&["check"]);
+    assert_eq!(warm.code, Some(0), "{}{}", warm.out, warm.err);
+    let fixed = root.run(&["check", "--fix"]);
+    assert_eq!(fixed.code, Some(0), "{}{}", fixed.out, fixed.err);
+    assert_eq!(bytes(&root, A), record("a", ""), "{}", fixed.err);
+}
+
+/// A document whose front matter is a comment header (#2334) gets the
+/// finding and no patch: the writer refuses a file with no `---` block, and a
+/// refusal would make `--fix` exit 1 on every run.
+#[test]
+fn a_restated_value_in_a_comment_header_has_no_patch() {
+    const HASHED: &str = "docs/hashed/billing/a.feature";
+    let root = Root::new("fix-restated-hashed");
+    let header: String = record("h", "context: billing\n")
+        .split("\n---\n\n")
+        .next()
+        .expect("the record has front matter")
+        .trim_start_matches("---\n")
+        .lines()
+        .map(|line| format!("# {line}\n"))
+        .collect();
+    let text = format!("# ---\n{header}# ---\nFeature: a scenario\n");
+    root.write(HASHED, &text);
+    let ran = root.run(&["check", "--no-cache"]);
+    let found: Vec<String> = ran
+        .of(PLACEMENT)
+        .into_iter()
+        .filter(|found| found.starts_with(HASHED))
+        .collect();
+    assert_eq!(found.len(), 1, "the restatement is found\n{}", ran.out);
+    let fixed = root.run(&["check", "--fix", "--no-cache"]);
+    assert_eq!(fixed.code, Some(0), "{}{}", fixed.out, fixed.err);
+    assert_eq!(bytes(&root, HASHED), text, "{}", fixed.err);
 }
 
 /// A folder whose name the facet's value set does not admit is
