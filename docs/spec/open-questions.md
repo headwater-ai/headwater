@@ -520,6 +520,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0113](../decisions/0113-whether-an-agent-may-write-the-acceptance-stamp-while-the-default-branch-requires-no-approving-review.md) — Proposed, not ruled: while main requires no approving review, an agent writes no acceptance stamp, against HW-DR-0034. It is also the draft fixture of the superseded-target axis of HW-DR-0112. (asserted, and no human has accepted it)
 
+## A filter on a relation view chooses its start documents, and a kind that cannot apply a filter refuses one
+
+[HW-DR-0158](../decisions/0158-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md) — A filter on a relation_view removes the rows of the start documents it withholds, and every later cell still names its document. Five kinds that ignore a filter refuse one. (asserted, and no human has accepted it)
+
 ## 114 — A relation view follows an ordered chain of relations from every document of one shelf
 
 [HW-DR-0114](../decisions/0114-a-relation-view-follows-an-ordered-chain-of-relations-from-every-document-of-one-shelf.md) — A relation view is a matrix with one row per path from each document of one shelf through an ordered chain of relations. A missing link is an empty cell, and a cell states the status, the stamp or freshness, and the observation of its document
