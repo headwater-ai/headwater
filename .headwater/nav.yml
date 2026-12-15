@@ -263,6 +263,7 @@ nav:
               - "147 — An overlay add that writes a leaf a bundle adds is a collision, and taxonomy diff reports it under addressability": "decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md"
               - "148 — An engine rule can run only where a control names it": "decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md"
               - "150 — A literal segment beats a wildcard at one position before the first any-depth segment": "decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md"
+              - "161 — A check takes the date from the run, and time alone fails a strict run only where the team asked": "decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"

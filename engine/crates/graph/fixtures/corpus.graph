@@ -704,6 +704,8 @@ anchors
     cited by HW-IFACE-headwater-check
   code_path `engine/crates/check/src/claim.rs` via source-tree
     cited by HW-IFACE-headwater-check
+  code_path `engine/crates/check/src/context.rs` via source-tree
+    cited by HW-DR-0161
   code_path `engine/crates/check/src/corpora.rs` via source-tree
     cited by HW-DR-0127
   code_path `engine/crates/check/src/dependency.rs` via source-tree
@@ -722,6 +724,8 @@ anchors
     cited by HW-DR-0066
   code_path `engine/crates/check/src/filter.rs` via source-tree
     cited by HW-IFACE-headwater-check
+  code_path `engine/crates/check/src/freshness.rs` via source-tree
+    cited by HW-DR-0161
   code_path `engine/crates/check/src/gate.rs` via source-tree
     cited by HW-IFACE-headwater-gate
   code_path `engine/crates/check/src/harvest.rs` via source-tree
