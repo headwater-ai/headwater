@@ -160,6 +160,7 @@ pub mod discriminator;
 pub mod document_untyped;
 pub mod duplicate;
 pub mod endpoint;
+pub mod entry_unread;
 pub mod enumerated;
 pub mod existing;
 pub mod facet_blank;
@@ -262,7 +263,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 72] = [
+pub const RULES: [&str; 73] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -291,6 +292,7 @@ pub const RULES: [&str; 72] = [
     duplicate::RULE,
     discriminator::RULE,
     document_untyped::RULE,
+    entry_unread::RULE,
     generated_unclaimed::RULE,
     claim::MISSING,
     claim::STALE,
@@ -725,6 +727,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::corpus_scope::<document_untyped::DocumentUntyped>(),
             scope::corpus_version::<document_untyped::DocumentUntyped>(),
             scope::corpus_exports::<document_untyped::DocumentUntyped>(),
+        ),
+        (
+            entry_unread::RULE,
+            scope::corpus_scope::<entry_unread::EntryUnread>(),
+            scope::corpus_version::<entry_unread::EntryUnread>(),
+            scope::corpus_exports::<entry_unread::EntryUnread>(),
         ),
         (
             generated_unclaimed::RULE,
@@ -1465,6 +1473,16 @@ pub fn run(
             cache,
         ));
     }
+    // An entry under the corpus root that the census could not read and no
+    // exclusion names, on for every corpus. See [`entry_unread`].
+    instances.extend(scope::over_corpus(
+        &entry_unread::EntryUnread,
+        census,
+        graph,
+        claims,
+        ctx,
+        cache,
+    ));
     // A marked file at a path no projection declaration can write, which every
     // other rule leaves to `generate --check`. No instance where the caller
     // computed no set. See [`generated_unclaimed`].

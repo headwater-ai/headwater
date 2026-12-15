@@ -429,11 +429,17 @@ pub enum EntryKind {
     /// that has no writer blocks the process forever, so a census that read a
     /// pipe at a document path never ended (#1333).
     Special,
-    /// A symlink, and where it pointed, as written.
-    Symlink { target: String },
+    /// A symlink, and where it pointed, as written. `inside` says whether a
+    /// regular file or a directory of this repository is at its end, read
+    /// once here with [`real_within`] so that no rule reads the disk again: a
+    /// dangling link, a loop, a link that leads out of the repository and a
+    /// link to a named pipe are not (#1737).
+    Symlink { target: String, inside: bool },
     /// A directory the walk could not read, so the files under it are missing
-    /// from the count and this entry is the only record of that.
-    UnreadableDirectory { error: String },
+    /// from the count and this entry is the only record of that. `root` marks
+    /// a corpus root that is not a directory at all, which no exclusion can
+    /// name and whose remedy is the declaration (#1737).
+    UnreadableDirectory { error: String, root: bool },
     /// A name that is not UTF-8. It cannot be matched against a pattern that is
     /// UTF-8, so it can be neither shelved nor excluded, and the path below is
     /// the lossy form for a person to read.
@@ -457,7 +463,11 @@ pub fn walk(corpus: &Corpus) -> Vec<Entry> {
                 on_disk: root,
                 kind: EntryKind::UnreadableDirectory {
                     error: "the corpus root is not a directory".to_string(),
+                    root: true,
                 },
+                // Never excluded: the declaration that names the root is the
+                // one to correct, and an exclusion would hide the root it
+                // names.
                 excluded_by: None,
             });
             continue;
@@ -473,13 +483,17 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) => {
+            // `docs/locked/**` names `docs/locked` too, because `**` matches
+            // zero segments, so an exclusion of what is under a directory
+            // covers the directory that could not be read (#1737).
             found.push(Entry {
                 path: prefix.to_string(),
                 on_disk: directory.to_path_buf(),
                 kind: EntryKind::UnreadableDirectory {
                     error: error.to_string(),
+                    root: false,
                 },
-                excluded_by: None,
+                excluded_by: corpus.exclusion_for(prefix).cloned(),
             });
             return;
         }
@@ -516,6 +530,7 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
                     on_disk,
                     kind: EntryKind::UnreadableDirectory {
                         error: error.to_string(),
+                        root: false,
                     },
                     excluded_by,
                 });
@@ -527,10 +542,11 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
             let target = std::fs::read_link(&on_disk)
                 .map(|target| target.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_else(|error| error.to_string());
+            let inside = links_inside(&corpus.base, &path);
             found.push(Entry {
                 path,
                 on_disk,
-                kind: EntryKind::Symlink { target },
+                kind: EntryKind::Symlink { target, inside },
                 excluded_by,
             });
         } else if metadata.is_dir() {
@@ -547,6 +563,18 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
             });
         }
     }
+}
+
+/// Whether the link at `path` leads to a regular file or a directory of the
+/// repository at `base`. [`real_within`] already answers `None` for a dangling
+/// link, a loop and a link out of the repository, and a named pipe, a socket
+/// or a device at the end is not a file the census could read either.
+fn links_inside(base: &Path, path: &str) -> bool {
+    real_within(base, path).is_some_and(|real| {
+        std::fs::metadata(base.join(real))
+            .map(|end| end.is_file() || end.is_dir())
+            .unwrap_or(false)
+    })
 }
 
 #[cfg(test)]

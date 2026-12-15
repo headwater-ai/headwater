@@ -358,9 +358,14 @@ fn holds(text: &Ran, json: &[Json], expected: &[Expected]) {
     );
     assert_eq!(json.len(), expected.len(), "{json:#?}");
     for entry in expected {
+        // A position of 1:1 is written out, so a bare path reads as one.
+        let at = match entry.at.contains(':') {
+            true => entry.at.to_string(),
+            false => format!("{}:1:1", entry.at),
+        };
         let shown = found
             .iter()
-            .find(|finding| finding.at.starts_with(&format!("{} ", entry.at)))
+            .find(|finding| finding.at.starts_with(&format!("{at} ")))
             .unwrap_or_else(|| panic!("no text finding at {}: {found:#?}", entry.at));
         assert!(shown.at.ends_with("✗ error"), "{shown:?}");
         assert!(
@@ -376,10 +381,7 @@ fn holds(text: &Ran, json: &[Json], expected: &[Expected]) {
         assert_eq!(listed.severity, "error", "{listed:?}");
         assert_eq!(
             format!("{}:{}:{}", listed.path, listed.line, listed.column),
-            match entry.at.contains(':') {
-                true => entry.at.to_string(),
-                false => format!("{}:1:1", entry.at),
-            },
+            at,
             "{listed:?}"
         );
         assert!(listed.message.contains(entry.reason), "{listed:?}");
