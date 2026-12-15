@@ -661,7 +661,7 @@ A committed copy of an external system of record, with its fetch time and the up
 
 ### Staleness
 
-The condition of a document past its freshness threshold, weighted by drift risk rather than by calendar time alone. Detective, never blocking. See [authoring and lifecycle](authoring-and-lifecycle.md#freshness-and-staleness).
+The condition of a document past its freshness threshold, weighted by drift risk rather than by calendar time alone. Detective. No control that the engine ships blocks on it, and a team that wants a block writes its own control. See [authoring and lifecycle](authoring-and-lifecycle.md#freshness-and-staleness).
 
 ### Starter kit
 
