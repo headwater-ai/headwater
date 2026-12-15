@@ -1924,24 +1924,31 @@ fn installed_and_hidden_directories_are_skipped_at_every_depth() {
     assert!(output.contains("also found: packages (1)\n"), "{output}");
 }
 
-/// `.mdx` and `.markdown` count as Markdown, as they do for the census.
+/// Only a file whose name ends `.md`, exact and in lower case, counts, because
+/// that is the one test the census applies before it reads a file as a
+/// document. Three `.mdx` files lose to one `.md`, and a `.MD` file counts for
+/// nothing, so `init` never proposes a root that `check` reads as no
+/// documents.
 #[test]
-fn mdx_and_markdown_files_count_as_markdown() {
-    for extension in ["mdx", "markdown"] {
-        let root = tree(&format!("extension-{extension}"), &[("notes", 1)]);
-        std::fs::create_dir_all(root.at.join("site")).expect("the directory is made");
-        for page in 0..2 {
-            std::fs::write(
-                root.at.join(format!("site/page-{page}.{extension}")),
-                "# a page\n",
-            )
-            .expect("the page writes");
-        }
-        let output = init_output(&root, &[]);
-        assert_eq!(proposed_root(&root), "site", "{extension}");
-        assert!(
-            output.contains("corpus root site (2 Markdown files)"),
-            "{extension}: {output}"
-        );
+fn only_a_lower_case_md_file_counts_as_markdown() {
+    let root = tree("extension-md-only", &[("notes", 1)]);
+    for (directory, file) in [
+        ("site", "a.mdx"),
+        ("site", "b.mdx"),
+        ("site", "c.mdx"),
+        ("pages", "a.markdown"),
+        ("pages", "b.markdown"),
+        ("upper", "A.MD"),
+        ("upper", "B.MD"),
+        ("upper", "C.Md"),
+    ] {
+        std::fs::create_dir_all(root.at.join(directory)).expect("the directory is made");
+        std::fs::write(root.at.join(directory).join(file), "# a page\n").expect("the page writes");
     }
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "notes");
+    assert!(
+        output.contains("\n  corpus root notes\n"),
+        "no other directory holds a counted file, so the root is printed alone:\n{output}"
+    );
 }
