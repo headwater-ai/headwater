@@ -144,9 +144,14 @@ fn tree() -> Vec<(&'static str, String)> {
                 "HW-DR-0002",
                 "Two",
                 "",
-                "The intro page says more. See [index](../site/b/index.md).",
+                "The intro page says more. See [index](../site/b/index.md) and [index](../site/five.md).",
             ),
         ),
+        // The accepted loss: two untyped pages with one malformed decision
+        // number. The pattern does not admit it, so neither page claims it.
+        // A test of the prefix in place of the pattern would read a clash.
+        ("docs/site/short-a.md", untyped("HW-DR-5", "A copy.")),
+        ("docs/site/short-b.md", untyped("HW-DR-5", "A copy.")),
         // An untyped page that holds the highest decision number.
         ("docs/site/nine.md", untyped("HW-DR-0009", "A copy.")),
     ]
