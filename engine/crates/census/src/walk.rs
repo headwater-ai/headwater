@@ -783,6 +783,70 @@ mod tests {
         );
     }
 
+    /// The walk says of each link whether a regular file or a directory of
+    /// the repository is at its end, which is the one link
+    /// `census.entry.unread` spares (#1737). The base of the fixture corpus
+    /// is `fixtures/`, so the link to the repository's README leads out.
+    #[test]
+    fn a_symlink_says_whether_it_leads_to_a_file_or_directory_inside() {
+        let entries = walk(&fixture_corpus());
+        let inside = |path: &str| match entries.iter().find(|e| e.path == path) {
+            Some(Entry {
+                kind: EntryKind::Symlink { inside, .. },
+                ..
+            }) => *inside,
+            other => panic!("{path} is not a link: {other:?}"),
+        };
+        assert!(inside("walk/link-to-file.md"));
+        assert!(inside("walk/link-to-directory"));
+        assert!(!inside("walk/broken-link.md"));
+        assert!(!inside("walk/link-outside.md"));
+    }
+
+    /// A directory the walk could not read carries the exclusion that names
+    /// what is under it, because `**` matches zero segments (#1737). The case
+    /// cannot run as root, which reads every directory.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_directory_carries_the_exclusion_of_what_is_under_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = Scratch(std::env::temp_dir().join(format!(
+            "hw-walk-locked-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a clock later than the epoch")
+                .subsec_nanos()
+        )));
+        let locked = base.join("docs/locked");
+        std::fs::create_dir_all(&locked).expect("the directory is made");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))
+            .expect("the directory is locked");
+        let readable = std::fs::read_dir(&locked).is_ok();
+        let entries =
+            walk(
+                &Corpus::new(base.to_path_buf(), "docs").excluding(vec![Exclusion::new(
+                    "docs/locked/**",
+                    "nothing under it is corpus content",
+                )]),
+            );
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))
+            .expect("the directory is unlocked");
+        if readable {
+            eprintln!("skipped: this process reads a directory with no read permission");
+            return;
+        }
+        let entry = entries
+            .iter()
+            .find(|e| e.path == "docs/locked")
+            .expect("the directory is an entry");
+        assert!(matches!(
+            entry.kind,
+            EntryKind::UnreadableDirectory { root: false, .. }
+        ));
+        assert!(entry.excluded_by.is_some(), "{entry:?}");
+    }
+
     /// A named pipe and a socket are each an entry of their own kind and not
     /// a file, so no reader of the walk opens one by mistake (#1333). Opening
     /// a named pipe that has no writer blocks forever. A socket path must fit
@@ -833,8 +897,18 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert!(matches!(
             entries[0].kind,
-            EntryKind::UnreadableDirectory { .. }
+            EntryKind::UnreadableDirectory { root: true, .. }
         ));
+        // An exclusion never names a missing root: the declaration that
+        // names the root is the one to correct (#1737).
+        let excluded = walk(
+            &Corpus::new(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+                "no-such-directory",
+            )
+            .excluding(vec![Exclusion::new("no-such-directory/**", "a test")]),
+        );
+        assert!(excluded[0].excluded_by.is_none());
     }
 
     #[test]
