@@ -18,6 +18,7 @@ relations:
     - HW-IFACE-headwater-init
     - HW-IFACE-headwater-infer
     - HW-IFACE-headwater-generate
+    - HW-DR-0167
 ---
 
 # Bring an existing docs tree under Headwater
@@ -49,7 +50,7 @@ headwater taxonomy resolve
 headwater infer
 ```
 
-`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It proposes the corpus root from the directory with the most Markdown files. Vendor the package that it names before you resolve, as the tutorial shows. `headwater taxonomy resolve` then writes `.headwater/taxonomy.lock`, and every other verb reads that lock.
+`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It proposes a directory named `docs`, `doc` or `documentation` as the corpus root, and otherwise the directory with the most Markdown files. It prints the other directories that it found, with their counts. Vendor the package that it names before you resolve, as the tutorial shows. `headwater taxonomy resolve` then writes `.headwater/taxonomy.lock`, and every other verb reads that lock.
 
 On a tree with no `.headwater/` directory, each verb that reads the lock refuses and names the first step:
 
@@ -61,7 +62,7 @@ headwater: ./.headwater is not there, so nobody has started a corpus in this tre
 
 `headwater infer` prints a section, `what this taxonomy does not explain`. It proposes an overlay fragment: one shelf, one kind and one purpose for each directory that holds two or more pages with front matter. Each line of the fragment goes under the `add:` key of `.headwater/overlay.yml` without an edit.
 
-Read the fragment before you paste it. The purpose is a first draft, because a tree does not say what a page is for. The kind requires each front-matter key that every page of the directory writes, so remove a requirement that you do not mean.
+Read the fragment before you paste it. The purpose is a first draft, because a tree does not say what a page is for. The kind requires each front-matter key that every page of the directory writes, so remove a requirement that you do not mean. It also requires each heading that every page writes. A heading that ends in an explicit id, such as `## Setup {#install}` on a Docusaurus site, gives the section `Setup`. A link to `#install` also resolves ([HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md)).
 
 The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So each page of a proposed kind that writes no single `id` value gets one `identifier.unusable` finding after the resolve. A second `#` comment in the fragment gives that count. An `id` value that another tool wrote, such as `index`, can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). Do these three things in order:
 

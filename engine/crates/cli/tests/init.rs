@@ -127,7 +127,7 @@ fn engine_line() -> String {
 
 /// The `corpus:` block, the last thing the declaration carries.
 const DECLARATION_CORPUS: &str = r"corpus:
-  # Proposed from this tree: the directory holding the most Markdown.
+  # Written by `headwater init`. Edit it here to move the corpus root.
   root: docs
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
@@ -206,9 +206,8 @@ impl Drop for Root {
 
 impl Root {
     /// A tree holding one Markdown file under `docs/`, which is the least that
-    /// reaches the write path: `busiest_directory` proposes a corpus root from
-    /// the directory holding the most Markdown, and a tree with none is
-    /// refused.
+    /// reaches the write path: `corpus_root::propose` proposes a corpus root
+    /// from the directories that hold Markdown, and a tree with none is refused.
     ///
     /// `label` names the case rather than the process, for the reason
     /// `wiring.rs` records beside its own helper. Cargo runs the cases of one
@@ -285,7 +284,7 @@ impl Root {
     /// the tree `init` reads.
     ///
     /// A published artifact under the root would join the tree that
-    /// `busiest_directory` walks, so it goes outside rather than inside.
+    /// `corpus_root::propose` walks, so it goes outside rather than inside.
     fn beside(&self, label: &str) -> PathBuf {
         let at = self.at.with_file_name(format!(
             "{}-{label}",
@@ -1690,5 +1689,266 @@ fn a_pin_that_does_not_read_back_leaves_the_declaration_byte_identical() {
         root.read(".headwater/taxonomy.yml"),
         before,
         "the declaration is byte for byte what it was"
+    );
+}
+
+/// A scratch repository holding `count` Markdown files under each named
+/// directory, and nothing under `docs/` unless the list names it.
+///
+/// It is a [`Root`], so dropping it removes the tree.
+fn tree(label: &str, directories: &[(&str, usize)]) -> Root {
+    let at =
+        std::env::temp_dir().join(format!("headwater-cli-init-{}-{label}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&at);
+    std::fs::create_dir_all(&at).expect("the scratch root is made");
+    for (directory, count) in directories {
+        let path = at.join(directory);
+        std::fs::create_dir_all(&path).expect("the directory is made");
+        for page in 0..*count {
+            std::fs::write(path.join(format!("page-{page}.md")), "# a page\n")
+                .expect("the page writes");
+        }
+    }
+    Root {
+        at,
+        beside: std::cell::RefCell::default(),
+    }
+}
+
+/// One run of `init` over `root` with `arguments`, which must succeed, and
+/// its standard output.
+fn init_output(root: &Root, arguments: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .arg("init")
+        .args(arguments)
+        .arg("--root")
+        .arg(&root.at)
+        .output()
+        .expect("the binary runs");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "`headwater init` writes both files:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// The `root:` line of the declaration `init` wrote.
+fn proposed_root(root: &Root) -> String {
+    let declaration = root.read(".headwater/taxonomy.yml");
+    let lines: Vec<&str> = declaration
+        .lines()
+        .filter_map(|line| line.strip_prefix("  root: "))
+        .collect();
+    assert_eq!(lines.len(), 1, "one root line in:\n{declaration}");
+    lines[0].to_string()
+}
+
+/// The decisive case of #2392: a directory named for documentation is the
+/// root even where another directory holds more Markdown, and the other is
+/// printed with its count. log4brains at `17e32021` is this tree at scale:
+/// `packages` 48, `docs` 14.
+#[test]
+fn a_directory_named_docs_is_the_root_beside_more_markdown_elsewhere() {
+    let root = tree("named-docs", &[("docs", 2), ("packages", 5)]);
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "docs");
+    assert!(
+        output.contains(
+            "\n  corpus root docs (2 Markdown files), the directory named for documentation\n    \
+             also found: packages (5)\n    \
+             to change it, edit `corpus.root` in `.headwater/taxonomy.yml`\n"
+        ),
+        "the root, its reason, the runner-up and the key are printed:\n{output}"
+    );
+}
+
+/// With no directory named for documentation, the most Markdown still wins.
+#[test]
+fn with_no_named_directory_the_most_markdown_is_the_root() {
+    let root = tree("most", &[("specification", 5), ("oteps", 3)]);
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "specification");
+    assert!(
+        output.contains(
+            "\n  corpus root specification (5 Markdown files), the directory holding the most \
+             Markdown\n    also found: oteps (3)\n"
+        ),
+        "{output}"
+    );
+}
+
+/// A tree with one directory of Markdown prints the two lines it printed
+/// before #2392, byte for byte. The tutorial's step 2 runs this tree.
+#[test]
+fn a_tree_with_one_directory_prints_the_root_alone() {
+    let root = Root::over("one-directory");
+    let output = init_output(&root, &[]);
+    assert!(
+        output.contains("\nwhat this read off the tree\n  corpus root docs\n  package "),
+        "{output}"
+    );
+    assert!(!output.contains("also found"), "{output}");
+}
+
+/// A directory named `docs` that holds no Markdown is not the root, and a
+/// directory named `Docs` that holds some is.
+#[test]
+fn a_named_directory_counts_only_with_markdown_and_without_case() {
+    let empty = tree("empty-docs", &[("docs", 0), ("notes", 1)]);
+    std::fs::write(empty.at.join("docs/readme.txt"), "text\n").expect("the file writes");
+    init_output(&empty, &[]);
+    assert_eq!(proposed_root(&empty), "notes");
+
+    let capital = tree("capital-docs", &[("Docs", 1), ("notes", 4)]);
+    init_output(&capital, &[]);
+    assert_eq!(proposed_root(&capital), "Docs");
+}
+
+/// `node_modules`, `vendor` and a dot-directory are never the root and never
+/// printed, however much Markdown they hold. After `npm install`,
+/// `node_modules` holds the most Markdown of most JavaScript repositories.
+#[test]
+fn installed_and_hidden_directories_are_neither_the_root_nor_a_runner_up() {
+    let root = tree(
+        "skipped",
+        &[
+            ("node_modules", 40),
+            ("vendor", 30),
+            (".git", 20),
+            (".notes", 20),
+            ("guides", 2),
+            ("src", 1),
+        ],
+    );
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "guides");
+    assert!(output.contains("also found: src (1)\n"), "{output}");
+    for skipped in ["node_modules", "vendor", ".git", ".notes"] {
+        assert!(
+            !output.contains(&format!("{skipped} (")),
+            "{skipped} is printed:\n{output}"
+        );
+    }
+}
+
+/// The count `init` prints is the count of the census: no depth cap, and no
+/// symbolic link followed.
+#[cfg(unix)]
+#[test]
+fn the_printed_count_follows_no_link_and_has_no_depth_cap() {
+    let root = tree("count", &[("notes", 1), ("other", 1)]);
+    let deep = root.at.join("notes/1/2/3/4/5/6/7/8");
+    std::fs::create_dir_all(&deep).expect("the deep directory is made");
+    std::fs::write(deep.join("deep.md"), "# deep\n").expect("the page writes");
+    let outside = root.beside("outside");
+    for page in 0..9 {
+        std::fs::write(outside.join(format!("{page}.md")), "# far\n").expect("the page writes");
+    }
+    std::os::unix::fs::symlink(&outside, root.at.join("notes/linked")).expect("the link is made");
+    std::os::unix::fs::symlink(&outside, root.at.join("mirror")).expect("the link is made");
+    std::os::unix::fs::symlink(outside.join("0.md"), root.at.join("notes/alias.md"))
+        .expect("the link is made");
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "notes");
+    assert!(
+        output.contains("corpus root notes (2 Markdown files)"),
+        "{output}"
+    );
+    assert!(output.contains("also found: other (1)\n"), "{output}");
+}
+
+/// `--corpus` names the root, so nothing was weighed and nothing is printed
+/// beside it.
+#[test]
+fn a_named_corpus_prints_no_runners_up() {
+    let root = tree("named-corpus", &[("docs", 2), ("packages", 5)]);
+    let output = init_output(&root, &["--corpus", "packages"]);
+    assert_eq!(proposed_root(&root), "packages");
+    assert!(
+        output.contains("\n  corpus root packages\n  package "),
+        "{output}"
+    );
+    assert!(!output.contains("also found"), "{output}");
+}
+
+/// A tree whose only Markdown is under a directory `init` skips is refused,
+/// and the refusal names what was skipped rather than saying no Markdown is
+/// there.
+#[test]
+fn a_tree_whose_markdown_is_all_skipped_is_refused_with_what_was_skipped() {
+    let root = tree("all-skipped", &[("node_modules", 3), (".notes", 2)]);
+    let (status, stderr) = root.run(&["init"], None);
+    assert_eq!(status, Some(1), "{stderr}");
+    assert!(
+        stderr.contains(
+            "apart from `node_modules`, `vendor` and a directory whose name starts with `.`"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        !root.at.join(".headwater/taxonomy.yml").exists(),
+        "a refusal writes no declaration"
+    );
+}
+
+/// `node_modules`, `vendor` and dot-directories are skipped at every depth, not
+/// only at the top. A JavaScript monorepo with its dependencies installed has a
+/// `node_modules` under each package, and each installed package carries a
+/// README.md that would otherwise make `packages` win.
+#[test]
+fn installed_and_hidden_directories_are_skipped_at_every_depth() {
+    let root = tree(
+        "nested-skipped",
+        &[
+            ("guides", 3),
+            ("packages/a/node_modules/x", 0),
+            ("packages/a/vendor/y", 0),
+            ("packages/a/.cache", 0),
+        ],
+    );
+    std::fs::write(root.at.join("packages/a/README.md"), "# a\n").expect("the page writes");
+    for page in 0..10 {
+        for nested in ["node_modules/x", "vendor/y", ".cache"] {
+            std::fs::write(
+                root.at
+                    .join(format!("packages/a/{nested}/README-{page}.md")),
+                "# installed\n",
+            )
+            .expect("the page writes");
+        }
+    }
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "guides");
+    assert!(output.contains("also found: packages (1)\n"), "{output}");
+}
+
+/// Only a file whose name ends `.md`, exact and in lower case, counts, because
+/// that is the one test the census applies before it reads a file as a
+/// document. Three `.mdx` files lose to one `.md`, and a `.MD` file counts for
+/// nothing, so `init` never proposes a root that `check` reads as no
+/// documents.
+#[test]
+fn only_a_lower_case_md_file_counts_as_markdown() {
+    let root = tree("extension-md-only", &[("notes", 1)]);
+    for (directory, file) in [
+        ("site", "a.mdx"),
+        ("site", "b.mdx"),
+        ("site", "c.mdx"),
+        ("pages", "a.markdown"),
+        ("pages", "b.markdown"),
+        ("upper", "A.MD"),
+        ("upper", "B.MD"),
+        ("upper", "C.Md"),
+    ] {
+        std::fs::create_dir_all(root.at.join(directory)).expect("the directory is made");
+        std::fs::write(root.at.join(directory).join(file), "# a page\n").expect("the page writes");
+    }
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "notes");
+    assert!(
+        output.contains("\n  corpus root notes\n"),
+        "no other directory holds a counted file, so the root is printed alone:\n{output}"
     );
 }

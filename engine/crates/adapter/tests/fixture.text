@@ -840,7 +840,7 @@ read set
   version facet.value.blank 1
   version facet.value.not_of_type 1
   version identifier.pattern.not_met 1
-  version shelf.placement_is_primary 3
+  version shelf.placement_is_primary 4
   version shelf.bound_facet.disagrees 2
   version relation.key.outside_block 1
   version relation.target.unresolved 5
@@ -872,9 +872,9 @@ read set
   version surface.local_path.instructed 5
   version surface.command.undeclared 3
   version language.source_form.not_met 1
-  version section.required.missing 1
+  version section.required.missing 2
   version scaffold.placeholder.unwritten 1
-  version link.fragment.unresolved 4
+  version link.fragment.unresolved 5
   version link.path.unresolved 1
   version link.identifier.mismatch 2
   version relation.mention.undeclared 3

@@ -73,6 +73,18 @@
 //! facet writes and before the splice, so its halves join the halves other
 //! rules owe and each one is written once.
 //!
+//! # A removal cuts one line out of the source and rewrites nothing else
+//!
+//! [`Patch::Remove`] deletes a top-level scalar key whose value the folder
+//! already supplies. It does not join lines again, as the two writers above
+//! do, because that turns each CRLF of the body into LF and the read-back then
+//! refuses the file. It finds the key in the parsed front matter and cuts the
+//! bytes of its line out of the raw source, the line end included. A comment
+//! after the value stays, on a line of its own. The read-back is the one
+//! [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)
+//! states for a deletion. It runs after the facet writes, and a key one of
+//! them wrote is not removed.
+//!
 //! # One file at a time, and all of a file or none of it
 //!
 //! [`crate::write::apply`] puts every file of a scaffold on the tree or none of
@@ -148,6 +160,10 @@ pub enum Refused {
     /// lines of its own, or holding other identifiers than the check read, or
     /// the deletion did not read back as the source minus that key.
     KeyUnmovable { path: String, why: String },
+    /// A [`Patch::Remove`] found the key absent, not a scalar on one line of
+    /// its own, or holding another value than the check read, or the deletion
+    /// did not read back as the source minus that key.
+    KeyUnremovable { path: String, why: String },
     /// A text patch names a file that is not Markdown and opens with no
     /// front-matter block, such as a document whose front matter is a comment
     /// header (HW-DR-0149). Its text is code, and this writer only rewrites
@@ -169,6 +185,7 @@ impl Refused {
             | Refused::Uncreatable { path, .. }
             | Refused::FacetUnwritable { path, .. }
             | Refused::KeyUnmovable { path, .. }
+            | Refused::KeyUnremovable { path, .. }
             | Refused::NotMarkdown { path } => path,
         }
     }
@@ -227,6 +244,9 @@ impl std::fmt::Display for Refused {
                 write!(f, "{path}: {why}. Nothing is written")
             }
             Refused::KeyUnmovable { path, why } => {
+                write!(f, "{path}: {why}. Nothing is written")
+            }
+            Refused::KeyUnremovable { path, why } => {
                 write!(f, "{path}: {why}. Nothing is written")
             }
         }
@@ -393,6 +413,9 @@ fn one_file(root: &Path, path: &str, patches: &[&Patch]) -> Result<Option<Fixed>
     // and before a splice, which reads the front matter this writes.
     let (with_facets, facets) = set_facets(path, &patched, patches)?;
     patched = with_facets;
+    // After the facet writes: a key one of them wrote is not removed.
+    let (without_restated, removed) = remove_keys(path, &patched, patches)?;
+    patched = without_restated;
     // The deletion before the splice, so the halves it owes go into the block
     // with the halves other rules owe, each once.
     let (without_keys, moved, owed) = relocate(path, &patched, patches)?;
@@ -420,7 +443,7 @@ fn one_file(root: &Path, path: &str, patches: &[&Patch]) -> Result<Option<Fixed>
     Ok(Some(Fixed {
         path: path.to_string(),
         text: patched,
-        applied: text.len() + facets + moved + halves.len(),
+        applied: text.len() + facets + removed + moved + halves.len(),
     }))
 }
 
@@ -681,6 +704,195 @@ fn relocate(
         landed += 1;
     }
     Ok((current, landed, owed))
+}
+
+/// Every [`Patch::Remove`] over one file, and how many of them landed.
+///
+/// The guard is two readings of the value, and both have to agree with
+/// `expect`: the parsed front matter, and the bytes of the key's own line. The
+/// key opens its line, and the value ends on it, so the line is the whole
+/// entry. After the value the line holds nothing, or white space and a
+/// comment. Any other byte there, such as a flow mapping or a quote that does
+/// not close, is a refusal.
+///
+/// The writer cuts the line out of the raw source, its line end included, and
+/// so keeps every other byte, a CRLF included. A comment after the value is
+/// the author's, so it stays as the whole of that line, with the same line
+/// end. The result is parsed again and has to read as the source minus that
+/// key: the body byte for byte, and the scalars of the front matter by key
+/// path, in source order, minus the removed one, which is the read-back
+/// [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)
+/// states for a deletion.
+///
+/// A key that a [`Patch::Facets`] of this run names is not removed, as
+/// [`set_facets`] skips a second write of one facet. The value it wrote is not
+/// the value this patch expects, so the removal would refuse the whole file.
+fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, usize), Refused> {
+    let refuse = |why: String| Refused::KeyUnremovable {
+        path: path.to_string(),
+        why,
+    };
+    let written: Vec<&str> = patches
+        .iter()
+        .filter_map(|patch| match patch {
+            Patch::Facets { set, .. } => Some(set),
+            _ => None,
+        })
+        .flatten()
+        .map(|(facet, _, _)| facet.as_str())
+        .collect();
+    let mut current = source.to_string();
+    let mut removed: Vec<&str> = Vec::new();
+    for patch in patches {
+        let Patch::Remove { key, expect, .. } = patch else {
+            continue;
+        };
+        if written.contains(&key.as_str()) || removed.contains(&key.as_str()) {
+            continue;
+        }
+        if !(current.starts_with("---\n") || current.starts_with("---\r\n")) {
+            return Err(refuse(
+                "the file opens with no front-matter block".to_string(),
+            ));
+        }
+        let parsed = headwater_doc::parse(&current).map_err(|errors| {
+            refuse(format!("{} parse errors before the removal", errors.len()))
+        })?;
+        let entry = parsed
+            .facets
+            .entry(key)
+            .ok_or_else(|| refuse(format!("the front matter holds no `{key}`")))?;
+        let read = entry
+            .value
+            .value
+            .as_scalar()
+            .map(|scalar| scalar.text.as_str());
+        if read != Some(expect.as_str()) {
+            return Err(refuse(format!(
+                "`{key}` reads {} where the check read `{expect}`",
+                match read {
+                    Some(read) => format!("`{read}`"),
+                    None => format!("as {}", entry.value.value.kind_name()),
+                }
+            )));
+        }
+        let start = entry.key.span.start.offset;
+        if start == 0 || current.as_bytes().get(start - 1) != Some(&b'\n') {
+            return Err(refuse(format!("`{key}` does not open a line of its own")));
+        }
+        // The line, its content and its end. A file whose last line has no
+        // end is not front matter, because the closing fence follows.
+        let newline = current[start..]
+            .find('\n')
+            .map(|at| start + at)
+            .ok_or_else(|| refuse("the front-matter block is never closed".to_string()))?;
+        let content_end = match current.as_bytes().get(newline.wrapping_sub(1)) {
+            Some(b'\r') if newline > start => newline - 1,
+            _ => newline,
+        };
+        let ending = &current[content_end..=newline];
+        if entry.value.span.end.offset > content_end {
+            return Err(refuse(format!(
+                "the value of `{key}` runs past the line of the key, so removing the line is \
+                 not safe"
+            )));
+        }
+        let line = &current[start..content_end];
+        let comment = comment_after(line, key, expect).map_err(refuse)?;
+        let kept = match comment.is_empty() {
+            true => String::new(),
+            false => format!("{comment}{ending}"),
+        };
+        let next = format!("{}{kept}{}", &current[..start], &current[newline + 1..]);
+        reads_back_without(&current, &parsed, &next, key).map_err(refuse)?;
+        removed.push(key.as_str());
+        current = next;
+    }
+    Ok((current, removed.len()))
+}
+
+/// The comment that follows the value on the line of `key`, or the empty
+/// string where none does, when the line is `key:`, the value `expect` alone
+/// (plain, or in one pair of quotes with no escape), and at most white space
+/// and a `#` comment after it. Anything else is the reason for a refusal.
+///
+/// The parser reads most lines that fail here as another value or refuses
+/// them first, and this is the second reading of the same line: the writer
+/// cuts bytes, so it holds the bytes and not only the parse.
+fn comment_after<'a>(line: &'a str, key: &str, expect: &str) -> Result<&'a str, String> {
+    let opened = format!("{key}:");
+    let rest = line
+        .strip_prefix(&opened)
+        .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+        .ok_or_else(|| format!("the line of `{key}` does not open with `{opened}`"))?
+        .trim_start_matches([' ', '\t']);
+    let (value, after) = match rest.chars().next() {
+        Some(quote @ ('"' | '\'')) => {
+            let inner = &rest[1..];
+            let close = inner
+                .find(quote)
+                .ok_or_else(|| format!("the quoted value of `{key}` does not close on its line"))?;
+            (&inner[..close], &inner[close + 1..])
+        }
+        _ => match rest.find(" #").or_else(|| rest.find("\t#")) {
+            Some(at) => (rest[..at].trim_end_matches([' ', '\t']), &rest[at..]),
+            None => (rest.trim_end_matches([' ', '\t']), ""),
+        },
+    };
+    if value != expect {
+        return Err(format!(
+            "the line of `{key}` holds `{line}`, which is not the value `{expect}` alone, so \
+             removing the line is not safe"
+        ));
+    }
+    let comment = after.trim_start_matches([' ', '\t']);
+    if !(comment.is_empty() || comment.starts_with('#')) {
+        return Err(format!(
+            "the line of `{key}` holds `{line}`, which is more than the value and a comment, so \
+             removing the line is not safe"
+        ));
+    }
+    Ok(comment)
+}
+
+/// Whether `next` reads as `source` minus the top-level scalar `key`: the
+/// body byte for byte, and the scalars of the front matter by key path, in
+/// source order, minus that one, which is the read-back
+/// [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)
+/// states for a deletion.
+///
+/// [`remove_keys`] cuts one line whose bytes [`comment_after`] has read, so
+/// no input found so far reaches the refusal through it. The read-back is the
+/// statement of what the writer promises, and it is held on its own terms by
+/// the tests of this function.
+fn reads_back_without(
+    source: &str,
+    parsed: &headwater_doc::Document,
+    next: &str,
+    key: &str,
+) -> Result<(), String> {
+    let reread = headwater_doc::parse(next)
+        .map_err(|errors| format!("{} parse errors after the removal", errors.len()))?;
+    let was = source.get(parsed.block.end.offset..).unwrap_or_default();
+    let now = next.get(reread.block.end.offset..).unwrap_or_default();
+    if was != now {
+        return Err("the bytes after the front matter are not the bytes they were".to_string());
+    }
+    let expected: Vec<(String, String)> = crate::migrate::scalars(&parsed.facets, "")
+        .into_iter()
+        .filter(|(at, _, _)| at != key)
+        .map(|(at, text, _)| (at, text))
+        .collect();
+    let read: Vec<(String, String)> = crate::migrate::scalars(&reread.facets, "")
+        .into_iter()
+        .map(|(at, text, _)| (at, text))
+        .collect();
+    if expected != read {
+        return Err(format!(
+            "the front matter does not read back as the source minus `{key}`"
+        ));
+    }
+    Ok(())
 }
 
 /// The halves this file owes, each one once.
@@ -1490,6 +1702,201 @@ mod tests {
             "{}",
             composed.files[0].text
         );
+    }
+
+    fn remove_patch(path: &str, key: &str, expect: &str) -> Patch {
+        Patch::Remove {
+            path: path.to_string(),
+            key: key.to_string(),
+            expect: expect.to_string(),
+        }
+    }
+
+    const RESTATED: &str = "---\nid: D-5\ncontext: billing\nsummary: five\n---\n\n# Five\n\nThe organisation reads it.\n";
+
+    /// A restated value goes with its line, and every other byte stays.
+    #[test]
+    fn a_removal_takes_the_line_and_nothing_else() {
+        let dir = tree(&[("r.md", RESTATED)]);
+        let composed = compose(dir.path(), &[remove_patch("r.md", "context", "billing")]);
+        assert!(composed.refused.is_empty(), "{:?}", composed.refused);
+        assert_eq!(composed.files[0].applied, 1);
+        assert_eq!(
+            composed.files[0].text,
+            RESTATED.replace("context: billing\n", "")
+        );
+    }
+
+    /// A CRLF file keeps every CRLF, in the front matter and in the body.
+    #[test]
+    fn a_removal_keeps_every_crlf() {
+        let source = RESTATED.replace('\n', "\r\n");
+        let dir = tree(&[("r.md", source.as_str())]);
+        let composed = compose(dir.path(), &[remove_patch("r.md", "context", "billing")]);
+        assert!(composed.refused.is_empty(), "{:?}", composed.refused);
+        assert_eq!(
+            composed.files[0].text,
+            source.replace("context: billing\r\n", "")
+        );
+    }
+
+    /// A comment after the value stays as a line of its own, with the line
+    /// end it had, and a text patch over the body of the same file lands with
+    /// it: a British spelling and a commented restated facet, both written.
+    #[test]
+    fn a_removal_keeps_a_comment_and_lands_beside_a_text_patch() {
+        let source = RESTATED
+            .replace("context: billing\n", "context: billing   # pinned\n")
+            .replace('\n', "\r\n");
+        let dir = tree(&[("r.md", source.as_str())]);
+        let composed = compose(
+            dir.path(),
+            &[
+                text_patch("r.md", &source, "organisation", "organization"),
+                remove_patch("r.md", "context", "billing"),
+            ],
+        );
+        assert!(composed.refused.is_empty(), "{:?}", composed.refused);
+        assert_eq!(composed.files[0].applied, 2);
+        assert_eq!(
+            composed.files[0].text,
+            source
+                .replace("context: billing   # pinned\r\n", "# pinned\r\n")
+                .replace("organisation", "organization")
+        );
+    }
+
+    /// A quoted value reads as its text, and its line goes.
+    #[test]
+    fn a_removal_takes_a_quoted_value() {
+        for quoted in ["\"billing\"", "'billing'"] {
+            let source = RESTATED.replace("context: billing", &format!("context: {quoted}"));
+            let dir = tree(&[("r.md", source.as_str())]);
+            let composed = compose(dir.path(), &[remove_patch("r.md", "context", "billing")]);
+            assert!(
+                composed.refused.is_empty(),
+                "{quoted}: {:?}",
+                composed.refused
+            );
+            assert_eq!(
+                composed.files[0].text,
+                RESTATED.replace("context: billing\n", "")
+            );
+        }
+    }
+
+    /// The guard: a value that moved since the check, a value that runs past
+    /// its line, a value with escapes, and bytes after the value that are not
+    /// a comment are each a refusal with nothing written.
+    #[test]
+    fn a_removal_whose_line_is_not_the_value_alone_is_refused() {
+        for (label, line) in [
+            ("moved", "context: shipping\n"),
+            ("folded", "context: >\n  billing\n"),
+            ("escaped", "context: \"bil\\u006cing\"\n"),
+            ("trailing", "context: \"billing\" x\n"),
+            ("flow", "context: {a: billing}\n"),
+            ("glued", "context: \"billing\"x\n"),
+            ("glued-single", "context: 'billing'x\n"),
+        ] {
+            let source = RESTATED.replace("context: billing\n", line);
+            let dir = tree(&[("r.md", source.as_str())]);
+            let composed = compose(dir.path(), &[remove_patch("r.md", "context", "billing")]);
+            assert!(composed.files.is_empty(), "{label}: {:?}", composed.files);
+            assert!(
+                matches!(
+                    composed.refused.as_slice(),
+                    [Refused::KeyUnremovable { .. }]
+                ),
+                "{label}: {:?}",
+                composed.refused
+            );
+        }
+    }
+
+    /// A key that a facet write of this run names is not removed, and the
+    /// facet write lands. Otherwise the removal reads the written value,
+    /// refuses, and takes the facet write down with it.
+    #[test]
+    fn a_removal_of_a_key_a_facet_write_names_is_skipped() {
+        let dir = tree(&[("c.md", RETIRED)]);
+        let composed = compose(
+            dir.path(),
+            &[
+                facets(
+                    "c.md",
+                    ("current", "superseded"),
+                    ("2026-07-01", "2026-08-05"),
+                ),
+                remove_patch("c.md", "status", "current"),
+            ],
+        );
+        assert!(composed.refused.is_empty(), "{:?}", composed.refused);
+        assert_eq!(composed.files[0].applied, 1);
+        assert!(
+            composed.files[0].text.contains("status: superseded\n"),
+            "{}",
+            composed.files[0].text
+        );
+    }
+
+    /// The second reading of the key's line refuses every line that is not
+    /// the value alone and a comment, on its own terms. The parser refuses a
+    /// glued quote before the writer reads it, so this holds the reading
+    /// directly.
+    #[test]
+    fn the_line_of_a_removed_key_is_the_value_and_a_comment_or_a_refusal() {
+        assert_eq!(
+            comment_after("context: billing", "context", "billing"),
+            Ok("")
+        );
+        assert_eq!(
+            comment_after("context: 'billing'  # pinned", "context", "billing"),
+            Ok("# pinned")
+        );
+        for line in [
+            "context: \"billing\"x",
+            "context: 'billing' x",
+            "context: \"billing",
+            "context: shipping",
+            "contexts: billing",
+        ] {
+            assert!(
+                comment_after(line, "context", "billing").is_err(),
+                "{line} was taken as the value alone"
+            );
+        }
+    }
+
+    /// The read-back refuses a result that lost another scalar, or that moved
+    /// a byte of the body, and takes the result that lost the key alone.
+    #[test]
+    fn a_removal_reads_back_as_the_source_minus_the_key_or_refuses() {
+        let parsed = headwater_doc::parse(RESTATED).expect("the fixture parses");
+        let minus = RESTATED.replace("context: billing\n", "");
+        assert_eq!(
+            reads_back_without(RESTATED, &parsed, &minus, "context"),
+            Ok(())
+        );
+        let lost = minus.replace("summary: five\n", "");
+        assert!(reads_back_without(RESTATED, &parsed, &lost, "context").is_err());
+        let changed = minus.replace("summary: five", "summary: six");
+        assert!(reads_back_without(RESTATED, &parsed, &changed, "context").is_err());
+        let body = minus.replace("# Five", "# Six");
+        assert!(reads_back_without(RESTATED, &parsed, &body, "context").is_err());
+    }
+
+    /// A file with no `---` block is refused by name.
+    #[test]
+    fn a_removal_from_a_file_with_no_front_matter_is_refused() {
+        let source = "# ---\n# context: billing\n# ---\nFeature: x\n";
+        let dir = tree(&[("r.feature", source)]);
+        let composed = compose(
+            dir.path(),
+            &[remove_patch("r.feature", "context", "billing")],
+        );
+        assert!(composed.files.is_empty(), "{:?}", composed.files);
+        assert_eq!(composed.refused.len(), 1, "{:?}", composed.refused);
     }
 
     /// A directory that cleans itself up, so no fixture leaves a tree behind.
