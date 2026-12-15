@@ -360,3 +360,16 @@ fn a_relation_view_whose_filter_admits_nothing_writes_no_file() {
         "a filter that admits nothing writes no file"
     );
 }
+
+/// An unfiltered view of a shelf that holds no document keeps the output it
+/// had before HW-DR-0158: a matrix with no row. The decline above is for a
+/// filter that admits nothing, and this view states none.
+#[test]
+fn an_unfiltered_relation_view_of_an_empty_shelf_is_still_written() {
+    let plan = planned();
+    let bytes = written(&plan, "generate/archive/VIEW.md");
+    assert!(
+        matrix_rows(bytes).is_empty(),
+        "an empty shelf has no row:\n{bytes}"
+    );
+}

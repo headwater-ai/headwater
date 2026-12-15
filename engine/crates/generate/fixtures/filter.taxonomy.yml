@@ -146,6 +146,14 @@ projections:
     relations: [supersedes]
     output: generate/decisions/VIEW.md
 
+  # An unfiltered view of the empty `archive` shelf. It is written, with no
+  # row, because the decline for a filter that admits nothing is the filter's
+  # and an empty shelf states no filter.
+  - kind: relation_view
+    for: [archive]
+    relations: [supersedes]
+    output: generate/archive/VIEW.md
+
   # The same view, filtered. The filter chooses the start documents and nothing
   # else, so the one row starts from the `current` document and its later cell
   # still names the `superseded` one it supersedes (HW-DR-0158).
