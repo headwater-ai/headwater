@@ -6100,4 +6100,142 @@ fn a_directory_at_the_old_package_root_is_named_in_the_refusal() {
         !names_the_old_root(&monorepo_vendored),
         "a `packages/` of another tool is named in the zero-match arm:\n{monorepo_vendored}"
     );
+
+    // 6. Manifests at `packages/app/package.yml` that do not read as a
+    //    Headwater package. Each is planted once with no new root and once
+    //    beside one, so both arms are held, and the refusal must not name the
+    //    directory in any way: no advice and no parse error of its own.
+    //    Each but the first three fails exactly one test of the evidence and
+    //    passes the rest, with `taxonomy.yml` planted beside it, so that
+    //    dropping any one test from the engine turns this case red.
+    let look_alikes: [(&str, &str); 7] = [
+        // Another tool's manifest.
+        ("another-tool", "name: app\nversion: 1.0.0\n"),
+        // A file that does not parse.
+        ("unparsed", "package: [app\n  : : :\n"),
+        // A Headwater-shaped manifest whose name has no publisher and which
+        // declares no contents.
+        ("no-contents", "package: app\nversion: 1.0.0\n"),
+        // No publisher in the name: only the `/` test refuses this one.
+        (
+            "no-publisher",
+            "package: app\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
+        // No version: only the version test refuses this one.
+        (
+            "no-version",
+            "package: acme/app\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
+        // A full name and a version, but no `contents.taxonomy`: only the
+        // contents test refuses this one.
+        ("no-taxonomy", "package: acme/app\nversion: 1.0.0\n"),
+        // `contents.taxonomy` names a file that is not there: only the test
+        // that the file exists refuses this one.
+        (
+            "taxonomy-missing",
+            "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: absent.yml\n",
+        ),
+    ];
+    for (label, manifest) in look_alikes {
+        for vendored in [false, true] {
+            let tree = format!("look-alike-{label}-{vendored}");
+            scratch.write(&format!("{tree}/{OLD_ROOT}/app/package.yml"), manifest);
+            scratch.write(&format!("{tree}/{OLD_ROOT}/app/taxonomy.yml"), TAXONOMY);
+            if vendored {
+                plant(
+                    &scratch,
+                    &format!("{tree}/{}", package::PACKAGES),
+                    "other-taxonomy",
+                    "other/taxonomy",
+                );
+            }
+            let refused = refusal_over(&tree);
+            assert!(
+                !names_the_old_root(&refused) && !refused.contains("app/package.yml"),
+                "`{label}` is not a Headwater package and the refusal names it \
+                 (new root present: {vendored}):\n{refused}"
+            );
+            assert!(!refused.to_lowercase().contains("delete"), "{refused}");
+        }
+    }
+
+    // 7. A real Headwater package beside a project's own `packages/app/`. Both
+    //    arms name the package and the place to move it to, and never the
+    //    project's directory.
+    for vendored in [false, true] {
+        let tree = format!("mixed-{vendored}");
+        plant(
+            &scratch,
+            &format!("{tree}/{OLD_ROOT}"),
+            "acme-fixture",
+            "acme/fixture",
+        );
+        scratch.write(
+            &format!("{tree}/{OLD_ROOT}/app/package.json"),
+            "{\"name\": \"app\"}\n",
+        );
+        if vendored {
+            plant(
+                &scratch,
+                &format!("{tree}/{}", package::PACKAGES),
+                "other-taxonomy",
+                "other/taxonomy",
+            );
+        }
+        let mixed = refusal_over(&tree);
+        assert!(
+            mixed.contains(&format!("`{OLD_ROOT}/acme-fixture/`"))
+                && mixed.contains(&format!("`{}/acme-fixture/`", package::PACKAGES))
+                && mixed.contains("acme/fixture 1.0.0"),
+            "the package at the old root is not named with its new place \
+             (new root present: {vendored}):\n{mixed}"
+        );
+        assert!(
+            !mixed.contains(&format!("{OLD_ROOT}/app")),
+            "the project's own directory is named beside the package \
+             (new root present: {vendored}):\n{mixed}"
+        );
+        assert!(
+            !mixed.to_lowercase().contains("delete"),
+            "the refusal tells the reader to delete a path (new root present: {vendored}):\n{mixed}"
+        );
+    }
+
+    // 7b. Two packages at the old root are named one line each, in path
+    //     order, whatever order the directory listing gives.
+    plant(
+        &scratch,
+        &format!("two/{OLD_ROOT}"),
+        "zeta-taxonomy",
+        "zeta/taxonomy",
+    );
+    plant(
+        &scratch,
+        &format!("two/{OLD_ROOT}"),
+        "acme-fixture",
+        "acme/fixture",
+    );
+    let two = refusal_over("two");
+    let first = two.find(&format!("`{OLD_ROOT}/acme-fixture/`"));
+    let second = two.find(&format!("`{OLD_ROOT}/zeta-taxonomy/`"));
+    assert!(
+        matches!((first, second), (Some(first), Some(second)) if first < second),
+        "the two packages at the old root are not each named in path order:\n{two}"
+    );
+
+    // 8. No arrangement tells the reader to delete anything (#2389). A moved
+    //    directory is gone, and a copy left behind is harmless.
+    for (label, refused) in [
+        ("unvendored", &unvendored),
+        ("vendored", &vendored),
+        ("clean-vendored", &clean_vendored),
+        ("bare", &bare),
+        ("monorepo-bare", &monorepo_bare),
+        ("monorepo-vendored", &monorepo_vendored),
+    ] {
+        assert!(
+            !refused.to_lowercase().contains("delete"),
+            "the `{label}` refusal tells the reader to delete a path:\n{refused}"
+        );
+    }
 }

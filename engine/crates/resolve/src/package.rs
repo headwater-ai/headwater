@@ -58,20 +58,65 @@ pub const PACKAGES: &str = ".headwater/packages";
 /// two refusals [`find`] can reach when it finds no package say so instead.
 pub const LEGACY_PACKAGES: &str = "packages";
 
-/// The sentence a refusal carries when a directory stands at
-/// [`LEGACY_PACKAGES`], and nothing when none does.
+/// The sentences a refusal carries about the Headwater packages that stand at
+/// [`LEGACY_PACKAGES`], one for each, sorted by path, and none when none does.
 ///
 /// It is computed from the tree under refusal rather than printed always, so
-/// that the sentence is a report about *this* tree. An advisory printed on
+/// that each sentence is a report about *this* tree. An advisory printed on
 /// every tree would say nothing about the one in front of the reader.
-fn stale_root_note(root: &Path) -> Option<String> {
-    root.join(LEGACY_PACKAGES).is_dir().then(|| {
-        format!(
-            "a directory stands at `{LEGACY_PACKAGES}/`, which is where engines before 0.2.0 \
-             installed packages and which this engine does not read. Move what is under it to \
-             `{PACKAGES}/`, or vendor the package again, and then delete it"
-        )
-    })
+///
+/// A directory at `packages/` is not evidence by itself (#2389): a JavaScript
+/// monorepo keeps its own source there, and advice to move that directory
+/// would move the project. So the evidence is a manifest one level down that
+/// reads as a Headwater package, by [`legacy_package`]. Anything else says
+/// nothing, and silence is the safe failure, because the first line of the
+/// refusal still names the real cause. The sentence never says to delete a
+/// path, and it says to move one only if it is an installed copy, because a
+/// taxonomy author can keep the source of a package there.
+fn stale_root_note(root: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root.join(LEGACY_PACKAGES)) else {
+        return Vec::new();
+    };
+    let mut directories: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
+    directories.sort();
+    directories
+        .into_iter()
+        .filter_map(|directory| {
+            let (package, version) = legacy_package(&directory)?;
+            let segment = directory.file_name()?.to_str()?;
+            Some(format!(
+                "`{LEGACY_PACKAGES}/{segment}/` holds the Headwater package {package} {version}. \
+                 Engines before 0.2.0 installed packages there, and this engine reads only \
+                 `{PACKAGES}/`. If it is an installed copy, move that one directory to \
+                 `{PACKAGES}/{segment}/`, or vendor the package again"
+            ))
+        })
+        .collect()
+}
+
+/// The name and version of the Headwater package in `directory`, where its
+/// manifest reads as one, and nothing otherwise.
+///
+/// It reads as one when `package.yml` is a regular file that loads as a
+/// mapping, `package` is a package name with a `/` in it, `version` is a
+/// non-empty string, and `contents.taxonomy` names a file in the directory.
+/// The published manifests carry all of these. A `release.yml` is not
+/// required, because a copy made by hand before 0.2.0 has none. A load error
+/// is dropped: a file of another tool that does not parse is not this
+/// engine's to report.
+fn legacy_package(directory: &Path) -> Option<(String, String)> {
+    let manifest = directory.join(MANIFEST);
+    if !std::fs::symlink_metadata(&manifest).is_ok_and(|metadata| metadata.is_file()) {
+        return None;
+    }
+    let loaded = crate::source::load(&manifest).ok()?;
+    let map = loaded.value.as_map()?;
+    let package = text(map, "package").filter(|name| names_a_package(name) && name.contains('/'))?;
+    let version = text(map, "version").filter(|version| !version.is_empty())?;
+    let taxonomy = text(&contents_of(map), "taxonomy").filter(|path| !path.is_empty() && !leaves(path))?;
+    directory.join(taxonomy).is_file().then_some((package, version))
 }
 
 /// The file that carries a package manifest, inside the package directory.
@@ -1140,7 +1185,11 @@ fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<ResolveError>
             // The commonest reason this directory cannot be read is that the
             // tree was vendored before the root moved, so the answer to "where
             // is it then" belongs beside the failure rather than nowhere.
-            errors.extend(stale_root_note(root).map(|note| refusal_at(PACKAGES, &note)));
+            errors.extend(
+                stale_root_note(root)
+                    .iter()
+                    .map(|note| refusal_at(PACKAGES, note)),
+            );
             errors
         })?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -1208,7 +1257,11 @@ fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<ResolveError>
                     PACKAGES,
                     &format!("no package under `{PACKAGES}/` declares `{name}`"),
                 ));
-                broken.extend(stale_root_note(root).map(|note| refusal_at(PACKAGES, &note)));
+                broken.extend(
+                    stale_root_note(root)
+                        .iter()
+                        .map(|note| refusal_at(PACKAGES, note)),
+                );
                 Err(broken)
             }
         },
