@@ -570,3 +570,403 @@ fn a_consumers_overlay_overrides_and_removes_what_its_selected_bundles_add() {
     assert_eq!(purpose.as_deref(), Some("record"));
     assert!(section("purposes").get("stewardship").is_none());
 }
+
+/// Declares a purpose that no bundle in the library serves, from the adopter's
+/// own overlay. No bundle can be added to serve it.
+const DECLARES: &str = "\
+taxonomy: acme/adopter
+extends: acme/fixture@1.0.0
+
+add:
+  purposes.oversight: {intent: state who reviews the corpus}
+";
+
+/// A selection that leaves no name dangling and leaves a purpose unserved is
+/// told which bundle serves it (#2381).
+///
+/// `[beta]` declares `purposes.stewardship`, and only `alpha` and `eta` have a
+/// kind that serves it. Nothing dangles, so the referential-integrity advice
+/// has nothing to say, and before #2381 the reader got the refusal alone.
+///
+/// `eta` is named on purpose: it serves the purpose and its second kind reads
+/// `custody`, which the selection does not declare. That is the limit
+/// [`selection::advice`] documents, and it applies here as it does to names.
+#[test]
+fn a_purpose_no_selected_kind_serves_is_told_which_bundle_serves_it() {
+    let scratch = Scratch::new("unserved");
+    library(&scratch);
+    let consumer = consumer(&["beta"], None);
+
+    let before = refusal(&scratch, &consumer);
+    assert!(
+        before.contains(
+            "`purposes.stewardship`: purpose completeness: is declared and no concrete kind \
+             serves it, so no document can answer it"
+        ),
+        "the case reproduces the refusal it is about: {before}"
+    );
+
+    let advice =
+        selection::advice(&scratch.0, &consumer).expect("a bundle in the library serves it");
+    assert_eq!(advice.dangling, 1);
+    assert_eq!(advice.supplied, 1);
+    let named: Vec<&str> = advice
+        .bundles
+        .iter()
+        .map(|one| one.bundle.as_str())
+        .collect();
+    assert_eq!(
+        named,
+        vec!["alpha", "eta"],
+        "in the order the package ships them"
+    );
+    for one in &advice.bundles {
+        assert_eq!(one.names, vec!["stewardship".to_string()]);
+    }
+
+    let text = advice.render();
+    assert_eq!(
+        text,
+        "this bundle selection is incomplete. No kind serves one purpose that the findings \
+         above name. Bundles `acme/fixture` ships that this repository did not select serve 1 \
+         of them:\n  `alpha` serves 1 of the 1: `stewardship`\n  `eta` serves 1 of the 1: \
+         `stewardship`\nOne of these is enough. Add it to `bundles:` in \
+         .headwater/taxonomy.yml, for example:\n  bundles: [beta, alpha]\n",
+        "the whole message, byte for byte"
+    );
+    for absent in ["gamma", "delta", "epsilon"] {
+        assert!(
+            !text.contains(absent),
+            "the message names no bundle that does not serve it (`{absent}`): {text}"
+        );
+    }
+
+    let after = refusal(&scratch, &consumer);
+    assert_eq!(before, after, "the refusal is unchanged");
+}
+
+/// A purpose only the consumer's own overlay declares names no bundle, because
+/// no bundle can serve it.
+#[test]
+fn a_purpose_only_the_overlay_declares_names_no_bundle() {
+    let scratch = Scratch::new("overlay-purpose");
+    library(&scratch);
+    scratch.write("adopter.yml", DECLARES);
+    let consumer = consumer(&["alpha", "beta"], Some("adopter.yml"));
+
+    let before = refusal(&scratch, &consumer);
+    assert!(
+        before.contains("`purposes.oversight`: purpose completeness"),
+        "the case reproduces the refusal it is about: {before}"
+    );
+    assert_eq!(selection::advice(&scratch.0, &consumer), None);
+}
+
+/// A selection that leaves a name dangling and a purpose unserved is told about
+/// the dangling name alone.
+///
+/// The bundle that supplies a missing name can change which purposes are
+/// served, so advice about purposes is true only once nothing dangles.
+#[test]
+fn a_dangling_name_is_answered_before_an_unserved_purpose() {
+    let scratch = Scratch::new("dangling-first");
+    library(&scratch);
+    scratch.write("adopter.yml", DECLARES);
+    // `alpha` reads `stewardship`, which nothing selected declares, and the
+    // overlay declares `oversight`, which nothing serves.
+    let consumer = consumer(&["alpha"], Some("adopter.yml"));
+
+    let before = refusal(&scratch, &consumer);
+    assert!(before.contains("reads `stewardship`"), "{before}");
+    assert!(
+        before.contains("`purposes.oversight`: purpose completeness"),
+        "{before}"
+    );
+
+    let advice = selection::advice(&scratch.0, &consumer).expect("a bundle supplies the name");
+    let named: Vec<&str> = advice
+        .bundles
+        .iter()
+        .map(|one| one.bundle.as_str())
+        .collect();
+    assert_eq!(named, vec!["beta"]);
+    let text = advice.render();
+    assert!(
+        text.contains("The findings above read one name that nothing declares"),
+        "the dangling message, in its own words: {text}"
+    );
+    assert!(!text.contains("No kind serves"), "{text}");
+    assert!(!text.contains("oversight"), "{text}");
+}
+
+/// A recipe whose selection leaves a purpose unserved is sent to its own file,
+/// with the line to write.
+#[test]
+fn a_recipe_that_leaves_a_purpose_unserved_names_the_key_a_publisher_edits() {
+    let scratch = Scratch::new("recipe-unserved");
+    library(&scratch);
+    let directory = recipe(&scratch, &["beta"]);
+
+    let advice = selection::for_recipe(&scratch.0, &directory, "starter")
+        .expect("a bundle in the library serves it");
+    let text = advice.render();
+    assert!(
+        text.contains(
+            "One of these is enough. Add it to `from.bundles:` in \
+             .headwater/packages/acme-fixture/assemblies/starter/assembly.yml, for example:\n  \
+             bundles: [beta, alpha]\n"
+        ),
+        "the remedy names the recipe file, its key and the line: {text}"
+    );
+    assert!(
+        text.contains("ships that this recipe did not select"),
+        "{text}"
+    );
+}
+
+/// The decisive case, over this repository's own package (#2381).
+///
+/// `[evidence-and-obligation, requirement-verification]` declares
+/// `purposes.obligation` and selects no kind that serves it. `decision-record`
+/// serves it with `obligation_record` and `design-spec` with `review_prompt`.
+/// The second half is what makes the advice true and not only present: each
+/// bundle named is added, and the selection then resolves with no refusal.
+#[test]
+fn the_shipped_pair_is_told_which_bundles_serve_obligation() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let Some(version) = headwater_resolve::package::find_version(&root, "headwater/standard")
+    else {
+        return;
+    };
+    let selected = ["evidence-and-obligation", "requirement-verification"];
+    let mut consumer = consumer(&selected, None);
+    consumer.package = "headwater/standard".to_string();
+    consumer.version = version;
+
+    let advice = selection::advice(&root, &consumer)
+        .expect("the shipped pair leaves `obligation` unserved, and a shipped bundle serves it");
+    let named: Vec<String> = advice
+        .bundles
+        .iter()
+        .map(|one| one.bundle.clone())
+        .collect();
+    assert_eq!(
+        named,
+        vec!["decision-record".to_string(), "design-spec".to_string()],
+        "the two bundles that serve `obligation`, and no other"
+    );
+    for one in &advice.bundles {
+        assert_eq!(one.names, vec!["obligation".to_string()]);
+    }
+
+    for bundle in &named {
+        let mut completed = consumer.clone();
+        completed.bundles.push(bundle.clone());
+        let sources = headwater_resolve::package::sources(&root, &completed)
+            .expect("the completed selection resolves its sources");
+        let errors = headwater_resolve::resolve(&sources)
+            .expect("the completed selection resolves")
+            .validate();
+        // The one refusal left is identifier integrity, which every selection
+        // of this package meets with no overlay: a package leaves the namespace
+        // to the adopting corpus. It is filtered by its rule, so a refusal of
+        // any other rule still fails here.
+        let left = headwater_resolve::render_errors(&errors);
+        let other: Vec<&str> = left
+            .lines()
+            .filter(|line| !line.contains("identifier integrity: carries no namespace"))
+            .collect();
+        assert!(
+            other.is_empty(),
+            "adding `{bundle}` completes the selection: {}",
+            other.join("\n")
+        );
+    }
+}
+
+/// Declares `custody`, as `gamma` does, so the two collide and a trial that
+/// adds `gamma` beside it does not resolve. Written only by the cases that
+/// use it, so the shared library's other cases do not see it.
+const THETA: &str = "\
+bundle: theta
+extends: acme/fixture@1.0.0
+requires: []
+add:
+  purposes.custody: {intent: state who holds the record}
+";
+
+/// Removes the base purpose `archive`, so a trial that adds it leaves no
+/// unserved `archive` behind, and serves nothing. A bundle may not remove what
+/// another bundle adds, because the two do not commute, so the purpose it
+/// removes is one the base declares.
+const ZETA: &str = "\
+bundle: zeta
+extends: acme/fixture@1.0.0
+requires: []
+remove:
+  - purposes.archive
+";
+
+/// The base with one more purpose, `archive`, that no kind serves.
+const ARCHIVE_BASE: &str = "\
+taxonomy: acme/fixture
+version: 1.0.0
+purposes:
+  behavior: {intent: state what the system does}
+  record: {intent: state what happened}
+  archive: {intent: keep what is retired}
+kinds:
+  governed_document: {abstract: true}
+  specification: {is_a: governed_document, purpose: behavior}
+  note: {is_a: governed_document, purpose: record}
+core:
+  requires:
+    - purpose: behavior
+";
+
+/// An abstract kind that declares `stewardship`. No document is of an abstract
+/// kind, so it serves nothing.
+const IOTA: &str = "\
+bundle: iota
+extends: acme/fixture@1.0.0
+requires: []
+add:
+  kinds.iota: {is_a: governed_document, abstract: true, purpose: stewardship}
+";
+
+/// One bundle serves every unserved purpose and another serves part of them,
+/// so only the first is offered as enough.
+#[test]
+fn only_a_bundle_that_serves_every_unserved_purpose_is_offered_as_enough() {
+    let scratch = Scratch::new("enough");
+    library(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/bundles/theta/bundle.yml",
+        THETA,
+    );
+    let consumer = consumer(&["beta", "theta"], None);
+
+    let advice =
+        selection::advice(&scratch.0, &consumer).expect("bundles in the library serve them");
+    assert_eq!(advice.dangling, 2);
+    let named: Vec<(&str, Vec<String>)> = advice
+        .bundles
+        .iter()
+        .map(|one| (one.bundle.as_str(), one.names.clone()))
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            ("alpha", vec!["stewardship".to_string()]),
+            (
+                "eta",
+                vec!["custody".to_string(), "stewardship".to_string()]
+            ),
+        ],
+        "`gamma` collides with `theta`. The purposes are in the order the refusal reports \
+         them"
+    );
+    let text = advice.render();
+    assert!(
+        text.ends_with(
+            "`eta` alone is enough. Add it to `bundles:` in .headwater/taxonomy.yml, for \
+             example:\n  bundles: [beta, theta, eta]\n"
+        ),
+        "the bundle that serves all of them is the one offered: {text}"
+    );
+    assert!(
+        text.contains("`alpha` serves 1 of the 2: `stewardship`"),
+        "{text}"
+    );
+}
+
+/// The last line in the two shapes no library case reaches: one candidate that
+/// serves every purpose, and no candidate that serves every purpose.
+#[test]
+fn the_purpose_message_offers_a_line_only_where_one_bundle_is_enough() {
+    let one = |bundle: &str, names: &[&str]| selection::Supplies {
+        bundle: bundle.to_string(),
+        names: names.iter().map(|name| name.to_string()).collect(),
+    };
+    let mut advice = selection::Advice {
+        package: "acme/fixture".to_string(),
+        missing: selection::Missing::Purposes,
+        dangling: 2,
+        supplied: 2,
+        bundles: vec![one("alpha", &["stewardship", "custody"])],
+        selection: selection::Selection::Corpus,
+        selected: vec!["beta".to_string()],
+    };
+    let text = advice.render();
+    assert!(
+        text.contains(
+            "A bundle `acme/fixture` ships that this repository did not select serves 2 of them:"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(
+            "\nAdd it to `bundles:` in .headwater/taxonomy.yml, for example:\n  bundles: [beta, \
+             alpha]\n"
+        ),
+        "one candidate is not told it is one of several: {text}"
+    );
+
+    advice.bundles = vec![one("alpha", &["stewardship"]), one("gamma", &["custody"])];
+    let text = advice.render();
+    assert!(
+        text.ends_with("Add what you need to `bundles:` in .headwater/taxonomy.yml\n"),
+        "no bundle is offered as enough when none is: {text}"
+    );
+    assert!(!text.contains("for example"), "{text}");
+}
+
+/// A bundle that removes an unserved purpose does not serve it, so it is never
+/// named.
+///
+/// The trial that adds `zeta` leaves no unserved `archive`, because it leaves
+/// no `archive` at all. A purpose counts as served only where the trial still
+/// declares it.
+#[test]
+fn a_bundle_that_removes_an_unserved_purpose_is_not_offered_as_serving_it() {
+    let scratch = Scratch::new("removes-purpose");
+    library(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/taxonomy.yml",
+        ARCHIVE_BASE,
+    );
+    scratch.write(
+        ".headwater/packages/acme-fixture/bundles/zeta/bundle.yml",
+        ZETA,
+    );
+    let consumer = consumer(&["alpha", "beta"], None);
+
+    let before = refusal(&scratch, &consumer);
+    assert!(
+        before.contains("`purposes.archive`: purpose completeness"),
+        "the case reproduces the refusal it is about: {before}"
+    );
+    assert_eq!(selection::advice(&scratch.0, &consumer), None);
+}
+
+/// An abstract kind that declares the purpose does not serve it, so the bundle
+/// that adds one is not named. This is the reading purpose completeness makes,
+/// and the advice reads the same traversal.
+#[test]
+fn a_bundle_whose_kind_is_abstract_is_not_offered_as_serving_a_purpose() {
+    let scratch = Scratch::new("abstract-serves");
+    library(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/bundles/iota/bundle.yml",
+        IOTA,
+    );
+    let consumer = consumer(&["beta"], None);
+
+    let advice = selection::advice(&scratch.0, &consumer).expect("a bundle serves it");
+    let named: Vec<&str> = advice
+        .bundles
+        .iter()
+        .map(|one| one.bundle.as_str())
+        .collect();
+    assert_eq!(named, vec!["alpha", "eta"], "`iota` is not named");
+}

@@ -105,8 +105,12 @@ impl EdgeCheck for Targets<'_> {
     /// document, which every one of them refused, reports what each said
     /// where it reported the first alone (#2219).
     ///
+    /// 5: a relation that names an `id` that no scheme covers and two typed
+    /// documents hold reports both, where it bound to the first in path order
+    /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;
@@ -187,6 +191,9 @@ fn remediation(unbound: &Unbound, name: &str, raw: &str) -> String {
         Unbound::DocumentByPath { id, .. } => {
             format!("write `{id}` in place of `{raw}` under `{name}`")
         }
+        Unbound::AmbiguousName { id, .. } => format!(
+            "give one of these documents another `id`, or declare an identifier scheme for their kind, so that `{id}` names one document"
+        ),
     }
 }
 

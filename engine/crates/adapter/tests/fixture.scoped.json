@@ -844,7 +844,7 @@
     {
       "rule": "relation.target.unresolved",
       "scope": "edge",
-      "version": 4,
+      "version": 5,
       "obligations": [
         "OB-FIX-24"
       ]
@@ -963,7 +963,7 @@
     {
       "rule": "identifier.claimed_twice",
       "scope": "corpus",
-      "version": 2,
+      "version": 3,
       "obligations": []
     },
     {
@@ -987,7 +987,7 @@
     {
       "rule": "identifier.claim.missing",
       "scope": "corpus",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {
@@ -1072,7 +1072,7 @@
     {
       "rule": "link.identifier.mismatch",
       "scope": "corpus",
-      "version": 1,
+      "version": 2,
       "obligations": [
         "OB-FIX-28"
       ],
@@ -1081,7 +1081,7 @@
     {
       "rule": "relation.mention.undeclared",
       "scope": "corpus",
-      "version": 2,
+      "version": 3,
       "obligations": []
     },
     {
