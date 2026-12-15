@@ -1870,3 +1870,23 @@ fn a_named_corpus_prints_no_runners_up() {
     );
     assert!(!output.contains("also found"), "{output}");
 }
+
+/// A tree whose only Markdown is under a directory `init` skips is refused,
+/// and the refusal names what was skipped rather than saying no Markdown is
+/// there.
+#[test]
+fn a_tree_whose_markdown_is_all_skipped_is_refused_with_what_was_skipped() {
+    let root = tree("all-skipped", &[("node_modules", 3), (".notes", 2)]);
+    let (status, stderr) = root.run(&["init"], None);
+    assert_eq!(status, Some(1), "{stderr}");
+    assert!(
+        stderr.contains(
+            "apart from `node_modules`, `vendor` and a directory whose name starts with `.`"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        !root.at.join(".headwater/taxonomy.yml").exists(),
+        "a refusal writes no declaration"
+    );
+}

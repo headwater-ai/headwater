@@ -7556,10 +7556,7 @@ fn bind(root: &Path, corpus_root: Option<String>, package: Option<String>) -> Ex
     };
     let proposed = corpus_root.or_else(|| choice.as_ref().map(|choice| choice.root.clone()));
     let Some(corpus_root) = proposed else {
-        return refuse(
-            "no directory under this repository holds a Markdown file, so nothing here \
-             proposes a corpus root. Pass --corpus <dir> to name one",
-        );
+        return refuse(headwater_cli::corpus_root::NOTHING);
     };
 
     // The package, found rather than assumed. Nothing in this engine fetches

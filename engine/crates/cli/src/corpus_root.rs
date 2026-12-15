@@ -66,6 +66,14 @@ pub struct Choice {
     pub others: Vec<(String, usize)>,
 }
 
+/// The refusal of `init` when no directory may be proposed.
+///
+/// It names what [`counts`] skips, because a tree whose only Markdown is under
+/// `node_modules` would otherwise read a sentence that is false of it.
+pub const NOTHING: &str = "no directory under this repository holds a Markdown file, apart from \
+     `node_modules`, `vendor` and a directory whose name starts with `.`, so nothing here \
+     proposes a corpus root. Pass --corpus <dir> to name one";
+
 /// How many runners-up `init` names before it says "and N more".
 pub const SHOWN: usize = 5;
 

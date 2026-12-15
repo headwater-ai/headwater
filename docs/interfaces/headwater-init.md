@@ -127,7 +127,7 @@ On a repository that is already bound, `--harness` skips the declaration and the
 
 ## Preconditions
 
-Without `--git` or `--harness`, the repository must not already contain `.headwater/taxonomy.yml`. Without `--corpus`, a subdirectory containing Markdown must exist. The selected package may be absent, but the command reports that the adopter must copy or vendor it before resolution.
+Without `--git` or `--harness`, the repository must not already contain `.headwater/taxonomy.yml`. Without `--corpus`, a top-level directory that the command may propose must contain Markdown. A directory that the command skips, such as `node_modules`, does not count. The selected package may be absent, but the command reports that the adopter must copy or vendor it before resolution.
 
 ## Options
 
