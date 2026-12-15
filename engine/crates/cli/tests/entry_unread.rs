@@ -790,6 +790,48 @@ fn an_unreadable_directory_is_one_error_and_its_exclusion_covers_it() {
     }
 }
 
+/// A name that is not UTF-8 and a file that does not open are one error each,
+/// and each remedy follows its class: rename the one, and repair or exclude
+/// the other. The file with no read permission cannot fail to open for a
+/// process that runs as root, so the case says so and returns.
+#[cfg(unix)]
+#[test]
+fn a_name_that_is_not_utf8_and_a_file_that_does_not_open_are_one_error_each() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
+    let root = Root::new("name-io", "", "");
+    let named = root
+        .at
+        .join("docs")
+        .join(std::ffi::OsStr::from_bytes(b"bad\xff.md"));
+    std::fs::write(&named, "# Bad name\n").expect("the file with a bad name writes");
+    root.write("docs/shut.md", "---\ntitle: Shut\n---\n\n# Shut\n");
+    let shut = root.at.join("docs/shut.md");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000))
+        .expect("the file is shut");
+    if std::fs::read(&shut).is_ok() {
+        eprintln!("skipped: this process reads a file with no read permission");
+        return;
+    }
+    let (text, json) = root.strict();
+    assert_eq!(text.code, Some(1), "{text:?}");
+    assert_eq!(json.len(), 2, "{json:#?}");
+    let name = json
+        .iter()
+        .find(|finding| finding.path.starts_with("docs/bad"))
+        .expect("the name that is not UTF-8 is a finding");
+    assert_eq!(name.severity, "error", "{name:#?}");
+    assert!(name.remediation.contains("UTF-8"), "{name:#?}");
+    assert!(!name.remediation.contains("corpus.exclude"), "{name:#?}");
+    let io = json
+        .iter()
+        .find(|finding| finding.path == "docs/shut.md")
+        .expect("the file that does not open is a finding");
+    assert_eq!(io.severity, "error", "{io:#?}");
+    assert!(io.message.contains("docs/shut.md"), "{io:#?}");
+    assert!(io.remediation.contains("corpus.exclude"), "{io:#?}");
+}
+
 /// A comment header that does not load on a comment shelf is the same error,
 /// at the line of the header that broke, and the remediation names no fence.
 #[test]
