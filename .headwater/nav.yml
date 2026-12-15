@@ -267,6 +267,7 @@ nav:
               - "154 — A list with one row for each document is not stored where documents take consecutive numbers": "decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md"
               - "A package version is read as SemVer 2.0.0, and a pre-release satisfies only a range that names one": "decisions/0157-a-package-version-is-read-as-semver-2-0-0-and-a-pre-release-satisfies-only-a-range-that-names-one.md"
               - "A facet that only a person reads declares the role carried, which claims nothing and which no declaration may read": "decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md"
+              - "166 — An id value is a claimed identifier only where a scheme covers it": "decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
