@@ -766,3 +766,94 @@ fn the_digest_pin_is_refused_before_a_bundle_that_overrides_is_read_and_the_bund
     );
     assert!(!rewritten.exists(), "a refused publish wrote at --out");
 }
+
+/// Rewrite the hub's recipe to select `bundles` and carry no hub layer.
+///
+/// The layer goes because its relation reads kinds of `design-spec` and
+/// `decision-record`, and a selection without them would be refused for the
+/// layer's names rather than for the selection.
+fn selects(hub: &Path, bundles: &str) {
+    let at = hub.join("hub/acme/assembly.yml");
+    let text = std::fs::read_to_string(&at).expect("the recipe reads");
+    let rewritten: Vec<String> = text
+        .lines()
+        .filter(|line| !line.starts_with("overlay:"))
+        .map(|line| match line.trim_start().starts_with("bundles:") {
+            true => format!("  bundles: [{bundles}]"),
+            false => line.to_string(),
+        })
+        .collect();
+    write(&at, &(rewritten.join("\n") + "\n"));
+}
+
+/// A hub recipe outside its package is told which bundle completes its
+/// selection, for both refusals an incomplete selection meets (#2381).
+///
+/// Before #2381 `for_publish` returned nothing for a recipe directory, so the
+/// hub, which is the adopter that reported the purpose refusal, read neither
+/// hint. The edited-upstream half holds the order: an upstream that fails the
+/// digest is never read for advice, so only the digest refusal prints.
+#[test]
+fn a_hub_recipe_with_an_incomplete_selection_is_told_which_bundle_to_add() {
+    let root = Root::new("incomplete-selection");
+    let hub = hub(&root, &upstream());
+
+    // No name dangles, and `purposes.obligation` is unserved.
+    selects(&hub, "evidence-and-obligation, requirement-verification");
+    let (code, stdout, stderr) = publish(&hub, &root.path().join("unserved"), &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("`purposes.obligation`: purpose completeness"),
+        "the refusal is the purpose one: {stderr}"
+    );
+    assert!(
+        stderr.contains("`decision-record` serves 1 of the 1: `obligation`"),
+        "the hub is told which bundle serves it: {stderr}"
+    );
+    assert!(
+        stderr.contains("`from.bundles:` in hub/acme/assembly.yml"),
+        "in the recipe the hub edits: {stderr}"
+    );
+    assert!(
+        stderr.contains(
+            "bundles: [evidence-and-obligation, requirement-verification, decision-record]"
+        ),
+        "with the line to write: {stderr}"
+    );
+
+    // `requirement-verification` reads names only `evidence-and-obligation`
+    // declares.
+    selects(&hub, "requirement-verification");
+    let (code, stdout, stderr) = publish(&hub, &root.path().join("dangling"), &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stderr.contains("referential integrity"), "{stderr}");
+    assert!(
+        stderr.contains("`evidence-and-obligation` declares"),
+        "the hub is told which bundle declares the names: {stderr}"
+    );
+    assert!(
+        stderr.contains("`from.bundles:` in hub/acme/assembly.yml"),
+        "in the recipe the hub edits: {stderr}"
+    );
+
+    // One edited byte upstream: the digest refusal alone.
+    selects(&hub, "evidence-and-obligation, requirement-verification");
+    let edited = vendored(&hub).join("taxonomy.yml");
+    let mut bytes = std::fs::read(&edited).expect("the vendored taxonomy reads");
+    let at = bytes
+        .iter()
+        .position(|byte| *byte == b'a')
+        .expect("the taxonomy holds an `a`");
+    bytes[at] = b'b';
+    std::fs::write(&edited, &bytes).expect("the vendored taxonomy is edited");
+    let (code, stdout, stderr) = publish(&hub, &root.path().join("edited"), &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("taxonomy.yml was published as"),
+        "the digest refusal: {stderr}"
+    );
+    assert!(
+        !stderr.contains("this bundle selection is incomplete"),
+        "an upstream that fails its digest is never read for advice: {stderr}"
+    );
+}
