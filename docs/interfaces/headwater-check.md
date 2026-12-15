@@ -144,6 +144,18 @@ The program exclusion applies only to a whole bare token, so `mkdocs/build.sh` c
 
 An entry counts when a finding names it. The count reads the findings before the adoption payload and the directives remove any of them. So a finding that a directive suppresses, or that a migration holds, still shows that its entry is live. The voice rule names only the first pattern of a category that a sentence writes. So the count gives the patterns that produced a finding, and not the patterns that occur in the corpus. The count changes no finding, no rule version and no cache key. The default report and `--verbose` print it. The `markdown`, `json` and `sarif` reports carry no field for it.
 
+**A heading that ends in an explicit id answers to that id and also to its default anchor** ([HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md)). `link.fragment.unresolved` compares a fragment with the anchors of the target document. By default, a heading answers to the anchor that GitHub gives it. The run changes the whole heading text to lower case. It removes each character that is not a letter, a digit, a space, a hyphen or an underscore, and it changes each space to a hyphen. When two headings give one anchor, the second takes the suffix `-1` and the third takes `-2`. Docusaurus documents three explicit forms at the end of a heading: `## Setup {#install}`, `## Setup {/* #install */}` and `## Setup <!-- #install -->`. With each form, the heading also answers to `install`, exactly as written. So `#install` and `#setup-install` both resolve, and `#setup` does not.
+
+The id has one or more characters and no white space. A comment form gives the first word after the `#`. The match is exact, so `#Install` does not name `{#install}`. Two headings with one explicit id give no finding and no suffix, and an explicit id does not change the numbers of the default anchors. github.com serves no explicit id, because it shows the marker as text. So in a repository that only github.com shows, a link to `#install` is dead, and the run does not report it. The run does not read these markers:
+
+- a marker that is not at the end of the heading
+- a marker in a code span, so ``## Use `{#x}` `` gives no id. Docusaurus reads an id there, and this difference is deliberate.
+- an attribute list, such as `{#id .class}` or `{: #id}`
+- a comment that does not start with `#`, such as `<!-- optional -->`
+- a marker in a fenced code block or in an HTML comment, because a line there is not a heading
+
+`section.required.missing` reads the whole heading text and also the text without the marker. So `## Setup {#install}` satisfies a kind that requires the section `Setup`. `headwater infer` proposes the text without the marker.
+
 ## Options
 
 | Option | What it does |
