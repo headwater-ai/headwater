@@ -605,7 +605,7 @@ fn assert_sentinel_reached(plan: &Plan, stem: &str, sentinel: &str, kinds: &[Kin
 }
 
 /// The closed role registry has three copies in this engine, and all of them
-/// have the same six entries.
+/// have the same entries, with one difference that is the point of #2108.
 ///
 /// `engine/crates/resolve/src/rules.rs` holds `ROLES` for the role-uniqueness
 /// rule. `engine/crates/meta/meta-schema.yml` holds it twice: once as the
@@ -618,6 +618,12 @@ fn assert_sentinel_reached(plan: &Plan, stem: &str, sentinel: &str, kinds: &[Kin
 /// lifecycle roles `initial`, `live`, `terminal-retained` — and this case
 /// separates the two by the block each enum sits in rather than by its
 /// contents, which would be circular.
+///
+/// The `role` enum of `facet` holds one value more than the registry:
+/// `carried`, the role of a facet that only a person reads (#2108). It claims
+/// nothing, so it is not in `ROLES`, and a core may not require it, so it is
+/// not in `facet_role`. The case holds both: the `facet` copy is the registry
+/// and `carried`, and every other copy is the registry exactly.
 ///
 /// # Watched failing
 ///
@@ -635,8 +641,12 @@ fn the_three_copies_of_the_closed_role_registry_agree() {
          {copies:?}"
     );
     for (block, roles) in copies {
+        let mut expected = registry.clone();
+        if block == "facet" {
+            expected.push(String::from("carried"));
+        }
         assert_eq!(
-            roles, registry,
+            roles, expected,
             "the copy of the closed role registry under `{block}` in the meta-schema and the \
              `ROLES` array of `rules.rs` no longer hold the same entries"
         );

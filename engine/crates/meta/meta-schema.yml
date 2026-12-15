@@ -150,12 +150,17 @@ meta_schema: headwater/taxonomy
 # is not Markdown is still not a document on each of its shelves.
 # HW-DR-0149 records why.
 #
+# 0.20.0 adds `carried` to the values of `facet.role`, the role of a facet
+# that only a person reads (#2108). It is a minor, because a source that
+# wrote none declares none. The registry of engine roles stays at seven:
+# `carried` claims nothing. HW-DR-0158 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.19.0
+version: 0.20.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -297,7 +302,15 @@ definitions:
       # changed lists the old values in the facet in this role, and the
       # identifier index resolves each one to that document. The index finds the
       # facet by this role and never by its name, for the reason `name` gives.
-      role: {enum: [state, state_entered, created, freshness, scent, name, former_identifier]}
+      #
+      # `carried` is the one value here that is outside the registry (#2108).
+      # It says that only a person reads the facet: the engine types it and
+      # exports it, and no rule reads it. It claims nothing, so any number of
+      # facets may hold it, no lookup resolves it, and a core may not require
+      # it, which is why `core_requirement.facet_role` below does not list it.
+      # A carried facet that a declaration reads is refused under the facet
+      # canons, because the role would then be false. HW-DR-0158 records why.
+      role: {enum: [state, state_entered, created, freshness, scent, name, former_identifier, carried]}
       # The one position in a taxonomy source where a reference is written.
       values: {seq: {one_of: [{scalar: string}, {block: vocabulary_value}]}, reference: allowed}
       # guess: the types the base package and the first bundle write.

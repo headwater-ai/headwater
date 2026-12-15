@@ -19,7 +19,7 @@
 #   carried_expected      an expectation's `when`
 #   carried_filtered      a projection's `filter`
 #   carried_output        a `{name}` in a projection `output`
-#   carried_minted        a `{name}` in an identifier scheme `pattern`
+#   slug                  a `{name}` in an identifier scheme `pattern`
 #
 # `carried_optional` is the counter-case. A kind names it under
 # `facets.optional`, which states which kind expects the facet and enforces
@@ -39,6 +39,7 @@ facets:
     volatility: mutable
     guidance: {draft: under discussion, current: in force}
   sponsor: {type: string, required: false, volatility: stable}
+  created_on: {type: date, required: false, volatility: stable, role: created}
   carried_required: {type: string, required: false, volatility: stable, role: carried}
   carried_owed: {type: string, required: false, volatility: stable, role: carried}
   carried_condition:
@@ -62,15 +63,15 @@ facets:
   carried_expected: {type: string, required: false, volatility: stable, role: carried}
   carried_filtered: {type: string, required: false, volatility: stable, role: carried}
   carried_output: {type: string, required: false, volatility: stable, role: carried}
-  carried_minted: {type: string, required: false, volatility: stable, role: carried}
+  slug: {type: string, required: false, volatility: stable, role: carried}
   carried_optional: {type: string, required: false, volatility: stable, role: carried}
 
 kinds:
   decision:
     purpose: rationale
     facets:
-      require: [status, carried_required]
-      optional: [carried_optional, carried_narrowed]
+      require: [status, created_on, carried_required]
+      optional: [carried_optional, carried_narrowed, carried_inherited]
       require_when:
         carried_owed: {status: current}
         sponsor: {carried_condition: yes}
@@ -86,19 +87,20 @@ kinds:
           rationale: a decision that nothing refines is not yet a decision
   note:
     purpose: rationale
-    facets: {require: [status], forbid: [carried_forbidden]}
+    facets: {require: [status], optional: [carried_inherited], forbid: [carried_forbidden]}
 
 relations:
   refines:
     family: derivation
-    from: [note]
-    to: [decision]
+    from: [decision]
+    to: [note]
+    nucleus: to
     created_by: agent
     inherits: [carried_inherited]
     invalid_when: {both: {carried_invalid: x}}
 
 identifier_schemes:
-  decision_id: {pattern: "DR-{namespace}-{carried_minted}", namespace: repo, allocation: minted-once}
+  decision_id: {pattern: "DR-{namespace}-{slug}", namespace: repo, allocation: minted-once}
 
 shelves:
   decisions:

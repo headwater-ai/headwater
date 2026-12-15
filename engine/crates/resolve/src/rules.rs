@@ -101,6 +101,12 @@ pub enum Ran {
 /// 7: `determinism` ranks a literal segment above a wildcard at the same
 /// position before the first `**`, so it accepts a shelf pair behind a leading
 /// wildcard that it refused as a tie before (#2343, HW-DR-0150).
+///
+/// No bump for the facet role `carried` (#2108, HW-DR-0158). Structural
+/// conformance accepts it and `facet canons` refuses a carried facet that a
+/// declaration reads, but no lock written before that change can hold the
+/// role, so no stored verdict differs, and a bump would make every adopter
+/// re-resolve for nothing.
 pub const RULE_SET: u32 = 7;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
@@ -410,6 +416,10 @@ const PHASE_ADJECTIVES: [&str; 7] = [
 
 /// The engine-significant facet roles. The registry is closed and [the taxonomy model](../../../../docs/spec/taxonomy-model.md) states
 /// it in the role-uniqueness rule itself.
+///
+/// [`CARRIED`] is a value of `facet.role` and is not in this list, because it
+/// is not engine-significant: nothing looks a facet up by it, so it claims
+/// nothing and any number of facets may hold it.
 const ROLES: [&str; 7] = [
     "state",
     "state_entered",
@@ -419,6 +429,11 @@ const ROLES: [&str; 7] = [
     "name",
     "former_identifier",
 ];
+
+/// The role of a facet that only a person reads (#2108). The engine types the
+/// value and exports it, and no rule reads it. [`role_uniqueness`] skips it,
+/// and [`facet_canons`] refuses it on a facet that a declaration reads.
+const CARRIED: &str = "carried";
 
 /// Run every rule that reads a resolved taxonomy.
 pub fn check(taxonomy: &Mapping) -> Vec<ResolveError> {
@@ -1845,7 +1860,8 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
     }
 }
 
-/// At most one facet per engine role.
+/// At most one facet per engine role. [`CARRIED`] is not an engine role, so
+/// any number of facets may hold it.
 fn role_uniqueness(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "role uniqueness";
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
@@ -1853,6 +1869,9 @@ fn role_uniqueness(view: &View, out: &mut Vec<ResolveError>) {
         let Some(role) = text(body, "role") else {
             continue;
         };
+        if role == CARRIED {
+            continue;
+        }
         if !ROLES.contains(&role) {
             out.push(refusal(
                 RULE,
@@ -2291,11 +2310,29 @@ fn expectations(view: &View, out: &mut Vec<ResolveError>) {
 /// Relevance, ascertainability and permanence. [The taxonomy model](../../../../docs/spec/taxonomy-model.md) states that the three are
 /// decidable from the schema alone, and gives differentiation and orthogonality
 /// to `taxonomy audit`.
+///
+/// A facet in the role [`CARRIED`] passes relevance because it says that only
+/// a person reads it, and it is refused where a declaration does read it,
+/// because the role is then false (#2108).
 fn facet_canons(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "facet canons";
     let read = facets_read(view);
+    let reads = declared_reads(view);
     for (facet, body) in view.members("facets") {
         let at = |member: &str| format!("facets.{facet}.{member}");
+
+        if text(body, "role") == Some(CARRIED) {
+            for (address, _) in reads.iter().filter(|(_, read)| read.as_str() == facet) {
+                out.push(refusal(
+                    RULE,
+                    address,
+                    format!(
+                        "carried: reads `{facet}`, whose role `carried` says that no rule reads \
+                         it. Remove `facets.{facet}.role`, or remove the read"
+                    ),
+                ));
+            }
+        }
 
         if !read.contains(facet) {
             out.push(refusal(
@@ -2719,6 +2756,89 @@ fn facets_read(view: &View) -> BTreeSet<String> {
         }
         if let Some(output) = text(body, "output") {
             out.extend(placeholders(output));
+        }
+    }
+    out
+}
+
+/// Every read of a facet that a declaration makes, as the address that makes
+/// it and the facet it reads. This is the test of the role [`CARRIED`], and it
+/// differs from [`facets_read`] three ways. It names the address, because a
+/// refusal points at the read. It leaves out `facets.optional`, which states
+/// which kind expects a facet and enforces nothing, and the role clause, which
+/// is the claim under test. And it adds a `{name}` in an identifier scheme
+/// `pattern`, which relevance does not count and which does read the value.
+fn declared_reads(view: &View) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (kind, body) in view.members("kinds") {
+        let Some(contract) = block(body, "facets") else {
+            continue;
+        };
+        let at = |member: &str| format!("kinds.{kind}.facets.{member}");
+        for member in ["require", "forbid"] {
+            for facet in strings(contract, member) {
+                out.push((at(member), facet));
+            }
+        }
+        for (facet, condition) in conditional_requirements(contract) {
+            let address = at(&format!("require_when.{facet}"));
+            out.push((address.clone(), facet));
+            for (other, _) in condition {
+                out.push((address.clone(), other));
+            }
+        }
+        for (facet, _) in narrowings(contract) {
+            out.push((at(&format!("values.{facet}")), facet));
+        }
+    }
+    for (shelf, body) in view.members("shelves") {
+        if let Some(facet) = text(body, "discriminator") {
+            out.push((format!("shelves.{shelf}.discriminator"), facet.to_string()));
+        }
+    }
+    for (relation, body) in view.members("relations") {
+        for facet in strings(body, "inherits") {
+            out.push((format!("relations.{relation}.inherits"), facet));
+        }
+        if let Some(condition) = block(body, "invalid_when").and_then(|node| block(node, "both")) {
+            for entry in condition.iter() {
+                out.push((
+                    format!("relations.{relation}.invalid_when"),
+                    entry.key.value.clone(),
+                ));
+            }
+        }
+    }
+    for (kind, expectation) in expectations_of(view) {
+        for (facet, _) in conditions(expectation) {
+            out.push((
+                format!("kinds.{kind}.relations.expect.{}.when", id_of(expectation)),
+                facet,
+            ));
+        }
+    }
+    for (index, body) in view.items("projections").into_iter().enumerate() {
+        if let Some(filter) = block(body, "filter") {
+            for member in ["include", "exclude"] {
+                if let Some(set) = block(filter, member) {
+                    for entry in set.iter() {
+                        out.push((
+                            format!("projections.{index}.filter.{member}"),
+                            entry.key.value.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(output) = text(body, "output") {
+            for facet in placeholders(output) {
+                out.push((format!("projections.{index}.output"), facet));
+            }
+        }
+    }
+    for (address, pattern) in mutable_positions(view) {
+        for facet in placeholders(&pattern) {
+            out.push((address.clone(), facet));
         }
     }
     out
