@@ -1177,9 +1177,7 @@ impl Census {
                 .filter(|row| {
                     !matches!(
                         row.outcome,
-                        Outcome::Typed { .. }
-                            | Outcome::Excluded { .. }
-                            | Outcome::NotADocument
+                        Outcome::Typed { .. } | Outcome::Excluded { .. } | Outcome::NotADocument
                     )
                 })
                 .collect(),

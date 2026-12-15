@@ -381,9 +381,9 @@ fn a_file_that_is_not_a_document_is_counted_and_listed_only_under_verbose() {
         brief.out
     );
     assert!(
-        verbose
-            .out
-            .contains(&format!("  {IMAGE}\n    not a document: not a Markdown file\n")),
+        verbose.out.contains(&format!(
+            "  {IMAGE}\n    not a document: not a Markdown file\n"
+        )),
         "`--verbose` writes the image's row:\n{}",
         verbose.out
     );
