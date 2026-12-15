@@ -308,6 +308,8 @@ docs/decisions/0149-a-shelf-may-declare-a-comment-form-and-a-file-on-it-that-is-
   typed: decision
 docs/decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md
   typed: decision
+docs/decisions/0157-a-package-version-is-read-as-semver-2-0-0-and-a-pre-release-satisfies-only-a-range-that-names-one.md
+  typed: decision
 docs/decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md
   typed: decision
 docs/decisions/README.md

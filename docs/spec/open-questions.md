@@ -156,6 +156,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0075](../decisions/0075-the-vendor-verb-may-take-a-location-and-the-fetch-lives-only-in-a-crate-the-checking-loop-never-links.md) — `headwater taxonomy vendor` may accept a location, ruled yes with a boundary. The fetch lives in a crate only the CLI links, so the checking loop's crates keep the no-socket property that serves it.
 
+## A package version is read as SemVer 2.0.0, and a pre-release satisfies only a range that names one
+
+[HW-DR-0157](../decisions/0157-a-package-version-is-read-as-semver-2-0-0-and-a-pre-release-satisfies-only-a-range-that-names-one.md) — A package version is read as SemVer 2.0.0 in full, with its precedence. A pre-release such as `5.10.1-acme.1` satisfies a range only when a comparator names a pre-release of the same three numbers. Cargo and npm share that rule. (asserted, and no human has accepted it)
+
 ## 130 — Every change to a published package takes a new version, and one version names one digest
 
 [HW-DR-0130](../decisions/0130-every-change-to-a-published-package-takes-a-new-version-and-one-version-names-one-digest.md) — Every change to a published package takes a new version, and one version names one digest. The owner ruled it on 2026-09-29. `taxonomy.pin.diverged` and the divergence report of `vendor` show a breach, and neither `publish` nor `vendor` refuses one.
