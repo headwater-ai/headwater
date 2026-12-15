@@ -641,14 +641,14 @@ fn every_output_carries_its_own_marker() {
     }
 }
 
-/// This repository generates its twenty-five artifacts and one agent rule
+/// This repository generates its twenty-four artifacts and one agent rule
 /// for each document that governs code, and it says why for everything else.
 ///
 /// A property and not a recording, for the reason the query crate states about
 /// its own repository run: the corpus is prose somebody edits. What is asserted
 /// is what a prose edit must not change.
 ///
-/// **Nineteen of the twenty-five are shelf indexes, one per shelf that holds a
+/// **Nineteen of the twenty-four are shelf indexes, one per shelf that holds a
 /// document.** The first is the decisions shelf, which the package has declared
 /// since the first-run walkthrough and which produced a reason rather than a
 /// file until #124 filled that shelf. The other eighteen are the overlay's own
@@ -670,11 +670,10 @@ fn every_output_carries_its_own_marker() {
 /// documents onto each of them. The seventeenth, `subsystems`, gave a reason
 /// rather than a file until #1288 put the graph build subsystem spec on it.
 ///
-/// **The other six are one each.** The traceability matrix of #2018
+/// **The other five are one each.** The traceability matrix of #2018
 /// (HW-DR-0114), which the `requirement-verification` entry appends to the
 /// projections after the package's own decisions index, so it is planned
-/// second. The redirect map that the open-questions tombstone carries. The verb
-/// index #257 asked for, which reads the binary rather than the `interfaces`
+/// second. The verb index #257 asked for, which reads the binary rather than the `interfaces`
 /// shelf and is why that shelf is absent from the index list above. The
 /// consumer surface page #1051 asked for, which reads the `surface` block of
 /// the taxonomy and no shelf. The site navigation HW-DR-0036 and #418 name:
@@ -713,7 +712,7 @@ fn every_output_carries_its_own_marker() {
 /// compares bytes, so a contributor who edits a `summary` and does not
 /// regenerate fails this test before CI runs.
 #[test]
-fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest() {
+fn this_repository_generates_its_twenty_four_artifacts_and_accounts_for_the_rest() {
     let root = repository_root();
     let resolved = headwater_resolve::repository(&root)
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
