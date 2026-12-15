@@ -1,7 +1,7 @@
 #!/bin/sh
 # What a build owes before it opens its pull request, in one call and in the
-# order `.claude/agents/hw-build.md` states: merge `origin/main`, check the format, rebuild the
-# engine, regenerate, re-bless and run the workspace suite,
+# order `.claude/agents/hw-build.md` states: merge `origin/main`, check the format, review
+# the hand-built site pages, rebuild the engine, regenerate, re-bless and run the workspace suite,
 # the commit gate, and the fixture suites CI runs over the tree.
 #
 #     sh tools/run/pre-pr.sh <issue|none>     in the builder's own worktree, on its branch
@@ -22,7 +22,7 @@
 #
 # A partial run reruns only what it names, so a builder that repairs one
 # failure does not wait on the steps that passed (#2248). A name is a step
-# (`merge`, `fmt`, `build`, `generate`, `suite`, `check`, `fixtures`) or a
+# (`merge`, `fmt`, `site`, `build`, `generate`, `suite`, `check`, `fixtures`) or a
 # path of the fixture list. `--failed` names what the previous run of the same
 # issue failed, which each run records in `failed` under its logs directory:
 # a full run writes that record whole and clears it when it passes, and a
@@ -37,6 +37,16 @@
 # `PRE-PR: partial ok (<names>)` or `PRE-PR: partial, failed at <step>
 # (<names>)`. The `PRE-PR: ok` that a pull request cites comes from one full
 # run on its final head.
+#
+# The `site` step runs `python3 tools/site/review-site.py site`, the reading
+# that CI takes of the hand-built pages: a page that scrolls sideways at phone
+# width, or a first focusable element that shows no focus. #2360, #2368 and
+# #2369 each met that finding in CI, after this script had passed. It runs on
+# every branch and not only on one that touches `site/`, because it took 2.6 s
+# on this host on 2026-12-14. Its exit 3 is a host with no browser, where it
+# read no page: the run goes on, and the first line then reads `PRE-PR: ok,
+# site review skipped`, so a skip never reads as a pass. Every other exit
+# that is not 0 fails the step, its exit 2 of an unmet assumption included.
 #
 # The fixture suites run at once, at most `HW_PRE_PR_JOBS` of them (default
 # 4), each to its own log and in no fixed order; the block names the failures
@@ -144,12 +154,13 @@
 #   not run here: tools/site/site-redirects-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-review-fixtures.sh  tests a site review tool that needs a browser; a step of the site jobs
 #
-#     PRE-PR: ok | failed at <step>      a full run; a partial run prints `partial ok (<names>)` or `partial, failed at <step> (<names>)`
+#     PRE-PR: ok | failed at <step>      a full run; a partial run prints `partial ok (<names>)` or `partial, failed at <step> (<names>)`; `, site review skipped` follows `ok` when this host has no browser
 #     MERGED: origin/main at <sha>, <n> commits brought in | conflict on <files>
 #     BUILT: <engine>
 #     GENERATED: ok
 #     SUITE: pass | fail
 #     FMT: ok | fail
+#     SITE: ok | fail | skipped, no browser
 #     CHECK: ok | fail
 #     FIXTURES: ok | failed: <names>
 #     MOVED: <file>          one per line: what the regenerate and the two blesses changed, the n8n figures included, for the builder to read and commit
@@ -162,19 +173,20 @@
 # directory. Every cargo command goes through `tools/hw-cargo`, as the run
 # policy requires, and the engine is resolved as every other consumer
 # resolves it, by `tools/repo/resolve-engine.sh`. For a fixture:
-# `HEADWATER_ENGINE` names the engine, `HW_CARGO` the wrapper and
-# `HW_PRE_PR_FIXTURES` the fixture list.
+# `HEADWATER_ENGINE` names the engine, `HW_CARGO` the wrapper,
+# `HW_SITE_REVIEW` the site review and `HW_PRE_PR_FIXTURES` the fixture list.
 
 set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cargo=${HW_CARGO:-$root/tools/hw-cargo}
+review=${HW_SITE_REVIEW:-$root/tools/site/review-site.py}
 fixtures=${HW_PRE_PR_FIXTURES:-".claude/agents/fixtures.sh .claude/skills/fixtures.sh .claude/hooks/fixtures.sh tools/repo/developing-fixtures.sh tools/repo/engine-resolver-fixtures.sh tools/repo/collation-fixtures.sh tools/repo/scratch-cleanup-fixtures.sh tools/engine/build-declaration-fixtures.sh tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh tools/engine/engine-readme-fixtures.sh tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh tools/repo/release-guide-fixtures.sh tools/taxonomy/n8n-fixtures.sh"}
 # The suites of the list that run alone, after the concurrent batch. The
 # header gives the reason for each.
 serial='.claude/hooks/fixtures.sh tools/taxonomy/n8n-fixtures.sh'
 jobs=${HW_PRE_PR_JOBS:-4}
-steps='merge fmt build generate suite check fixtures'
+steps='merge fmt site build generate suite check fixtures'
 
 usage() {
     sed -n '/^#     sh tools\/run\/pre-pr.sh/p' "$0" | sed 's/^# *//' >&2
@@ -266,9 +278,10 @@ want_build() { want build || want generate || want check || want_fixtures; }
 
 skipped='not reached'
 [ -n "$sel" ] && skipped='not selected'
-merged=$skipped built=$skipped generated=$skipped suite=$skipped fmt=$skipped check=$skipped fixt=$skipped
+merged=$skipped built=$skipped generated=$skipped suite=$skipped fmt=$skipped site=$skipped check=$skipped fixt=$skipped
 want merge && merged='not reached'
 want fmt && fmt='not reached'
+want site && site='not reached'
 want_build && built='not reached'
 want generate && generated='not reached'
 want suite && suite='not reached'
@@ -299,15 +312,17 @@ write_record() {
 # prints `PRE-PR: ok`, because a pull request cites that line as the gate.
 finish() {
     write_record
+    ok=ok
+    case $site in skipped*) ok='ok, site review skipped' ;; esac
     if [ -z "$sel" ]; then
-        printf 'PRE-PR: %s\n' "$1"
+        [ "$1" = ok ] && printf 'PRE-PR: %s\n' "$ok" || printf 'PRE-PR: %s\n' "$1"
     elif [ "$1" = ok ]; then
-        printf 'PRE-PR: partial ok (%s)\n' "$sel"
+        printf 'PRE-PR: partial %s (%s)\n' "$ok" "$sel"
     else
         printf 'PRE-PR: partial, %s (%s)\n' "$1" "$sel"
     fi
-    printf 'MERGED: %s\nBUILT: %s\nGENERATED: %s\nSUITE: %s\nFMT: %s\nCHECK: %s\nFIXTURES: %s\n' \
-        "$merged" "$built" "$generated" "$suite" "$fmt" "$check" "$fixt"
+    printf 'MERGED: %s\nBUILT: %s\nGENERATED: %s\nSUITE: %s\nFMT: %s\nSITE: %s\nCHECK: %s\nFIXTURES: %s\n' \
+        "$merged" "$built" "$generated" "$suite" "$fmt" "$site" "$check" "$fixt"
     git status --porcelain 2>/dev/null | sed 's/^...//' | while IFS= read -r file; do
         printf 'MOVED: %s\n' "$file"
     done
@@ -345,6 +360,18 @@ if want fmt; then
     fi
     fmt=ok
     passed_names="$passed_names fmt"
+fi
+
+# --- the site review ---------------------------------------------------------
+# Before the build, because it takes seconds and needs no engine. A skip is in
+# neither list of names, so it clears no failure that an earlier run recorded.
+if want site; then
+    python3 "$review" site > "$logs/site.log" 2>&1
+    case $? in
+        0) site=ok; passed_names="$passed_names site" ;;
+        3) site="skipped, no browser on this host, so no page was read ($logs/site.log)" ;;
+        *) site="fail ($logs/site.log)"; step_failed site ;;
+    esac
 fi
 
 # --- build -------------------------------------------------------------------
