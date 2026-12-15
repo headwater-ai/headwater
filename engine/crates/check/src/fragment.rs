@@ -1338,6 +1338,9 @@ mod tests {
         assert_eq!(anchors_of("## Attr {: #attr}\n"), ["attr--attr"]);
         assert_eq!(anchors_of("## Class {#id .class}\n"), ["class-id-class"]);
         assert_eq!(anchors_of("## Use `{#x}`\n"), ["use-x"]);
+        // A code span is code even when it holds a comment, and it is told
+        // from inline HTML by its backticks.
+        assert_eq!(anchors_of("## Use `<!-- #x -->`\n"), ["use----x---"]);
         // The id is kept as written, with its case.
         assert_eq!(
             anchors_of("## Case {#MixedCase}\n"),
