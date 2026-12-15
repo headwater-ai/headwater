@@ -356,13 +356,18 @@ pub enum Detail {
     /// account for every file, so a shrinking denominator is still visible —
     /// which is the property that matters.
     Exceptions,
-    /// [`Detail::Exceptions`] less the excluded rows: every row that is
-    /// neither a typed document nor a file an exclusion rule covers.
+    /// [`Detail::Exceptions`] less the excluded rows and the rows that are
+    /// not a document: every row that is not a typed document, not a file an
+    /// exclusion rule covers, and not a file that is not a document.
     ///
     /// The `exclusions` block above the rows already states each pattern with
     /// the count it covers, so one row per excluded file repeats it. Over a
-    /// trial corpus that was about 240 lines of a default report (#1989). The
-    /// text report writes this form without `--verbose`.
+    /// trial corpus that was about 240 lines of a default report (#1989). A
+    /// file that is not a document asks nothing of its reader, and the totals
+    /// line `not a document` already counts it: over log4brains that was 259
+    /// rows of 307 files (#2393). An `unwalkable` row stays, because a file
+    /// the walk could not reach is not a file the census read. The text report
+    /// writes this form without `--verbose`.
     Unexplained,
 }
 
@@ -1172,7 +1177,7 @@ impl Census {
                 .filter(|row| {
                     !matches!(
                         row.outcome,
-                        Outcome::Typed { .. } | Outcome::Excluded { .. }
+                        Outcome::Typed { .. } | Outcome::Excluded { .. } | Outcome::NotADocument
                     )
                 })
                 .collect(),
@@ -2036,29 +2041,46 @@ mod tests {
         );
     }
 
-    /// The brief form leaves out each excluded row and nothing else that
-    /// [`Detail::Exceptions`] writes, and the `exclusions` block still counts
-    /// them (#1989).
+    /// The brief form leaves out each excluded row and each row that is not a
+    /// document, and nothing else that [`Detail::Exceptions`] writes. The
+    /// `exclusions` block still counts the first (#1989), and the totals line
+    /// `not a document` still counts the second (#2393).
     #[test]
     fn the_unexplained_form_is_the_exceptions_less_each_excluded_row() {
         let census = take(&corpus(), &taxonomy());
-        let excluded: Vec<&Row> = census
+        let dropped: Vec<&Row> = census
             .rows
             .iter()
-            .filter(|row| matches!(row.outcome, Outcome::Excluded { .. }))
+            .filter(|row| {
+                matches!(
+                    row.outcome,
+                    Outcome::Excluded { .. } | Outcome::NotADocument
+                )
+            })
             .collect();
-        assert!(!excluded.is_empty(), "the fixture excludes a file");
+        assert!(
+            dropped
+                .iter()
+                .any(|row| matches!(row.outcome, Outcome::Excluded { .. })),
+            "the fixture excludes a file"
+        );
+        assert!(
+            dropped
+                .iter()
+                .any(|row| matches!(row.outcome, Outcome::NotADocument)),
+            "the fixture holds a file that is not a document"
+        );
         let exceptions = census.render_rows(Detail::Exceptions);
         let brief = census.render_rows(Detail::Unexplained);
-        for row in &excluded {
+        for row in &dropped {
             assert!(
-                exceptions.contains(&format!("{}\n  excluded:", row.path)),
-                "the exceptions form writes the excluded row {}",
+                exceptions.contains(&format!("{}\n  {}:", row.path, row.outcome.class())),
+                "the exceptions form writes the row {}",
                 row.path
             );
             assert!(
                 !brief.contains(&format!("{}\n", row.path)),
-                "the brief form writes the excluded row {}:\n{brief}",
+                "the brief form writes the row {}:\n{brief}",
                 row.path
             );
         }
@@ -2066,19 +2088,30 @@ mod tests {
             .split_inclusive('\n')
             .collect::<Vec<_>>()
             .chunks(2)
-            .filter(|row| !row[1].starts_with("  excluded:"))
+            .filter(|row| {
+                !row[1].starts_with("  excluded:") && !row[1].starts_with("  not a document:")
+            })
             .map(|row| row.concat())
             .collect();
         assert_eq!(brief, expected, "the brief form moved another row");
         assert!(
             !brief.is_empty(),
-            "the fixture has an exception that is not an exclusion"
+            "the fixture has an exception that is neither excluded nor not a document"
         );
+        let report = census.render(Detail::Unexplained);
         assert!(
-            census
-                .render(Detail::Unexplained)
-                .contains("\nexclusions\n"),
+            report.contains("\nexclusions\n"),
             "the brief form keeps the count for each pattern"
+        );
+        let not_a_document = census
+            .counts()
+            .into_iter()
+            .find(|(class, _)| *class == "not a document")
+            .map(|(_, count)| count)
+            .unwrap();
+        assert!(
+            report.contains(&format!("{not_a_document:5} not a document\n")),
+            "the brief form keeps the count of files that are not documents:\n{report}"
         );
     }
 }
