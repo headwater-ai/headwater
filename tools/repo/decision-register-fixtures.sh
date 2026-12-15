@@ -211,8 +211,8 @@ more_than "the register cites decision records" 0 \
 same "every record the register cites still exists on the shelf" \
     "" "$(missing_from_shelf "$scratch/shelf" "$scratch/named" | tr '\n' '|')"
 
-# 1c. The register's front matter carries no `supersedes` edge toward the
-#     generated register. That edge is the state that misled the two readers
+# 1c. The register's front matter carries no `supersedes` edge toward
+#     `HW-REG-open-questions`. That edge is the state that misled the two readers
 #     of 2026-09-11, and HW-DR-0081 rules it dropped.
 same "the register does not claim to supersede the generated one" \
     "" "$(supersedes_open_questions "$register")"
@@ -260,8 +260,8 @@ same "declaring the supersedes edge reddens the claim check" \
     "yes" "$(supersedes_open_questions "$scratch/reg-superseding.md")"
 
 # 2d. A `supersedes` edge naming a different target does not trip the claim
-#     check, because the claim is specifically about the generated register
-#     this file used to overclaim against.
+#     check, because the claim is specifically about `HW-REG-open-questions`,
+#     the register this file used to overclaim against.
 printf -- '---\nid: HW-REG-decisions\nrelations:\n  supersedes:\n    - HW-REG-something-else\n---\n\n# 9 — The decision register\n' \
     >"$scratch/reg-other-edge.md"
 same "a supersedes edge toward a different target does not trip the claim check" \
