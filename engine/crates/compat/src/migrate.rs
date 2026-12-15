@@ -883,7 +883,7 @@ mod transitions {
         assert!(why.contains("the lock already takes 5.10.1+a"), "{why}");
     }
 
-    /// The ordering is over the three numbers and never over the text. `10`
+    /// The ordering is by precedence and never over the text. `10`
     /// sorts above `9` as a number and below it as a string.
     #[test]
     fn the_ordering_is_numeric_and_not_lexical() {
