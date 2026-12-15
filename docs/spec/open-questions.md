@@ -616,6 +616,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0154](../decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md) — Two pull requests that each add the next number of a shelf conflict on a stored list of its documents. The merge queue then ejects the second. Such a list is computed where it is read. The census and graph records read frozen fixture trees, and `corpus.json` and the lock record stay stored. (asserted, and no human has accepted it)
 
+## A facet that only a person reads declares the role carried, which claims nothing and which no declaration may read
+
+[HW-DR-0158](../decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md) — A facet that only a person reads, such as a reviewer, declares `role: carried`. The engine types and exports it and no rule reads it. Any number of facets may hold the role, which is outside the registry of seven engine roles. A declaration that reads a carried facet is refused. (asserted, and no human has accepted it)
+
 ## 161 — A check takes the date from the run, and time alone fails a strict run only where the team asked
 
 [HW-DR-0161](../decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md) — Each check takes one UTC day from the run, and a rule that reads the day has it in its cache key. A rule that reads a window is off until a team asks. Time alone fails a strict run only where a team wrote an expiry, an error severity or a blocking posture. (asserted, and no human has accepted it)
