@@ -6108,7 +6108,7 @@ fn a_directory_at_the_old_package_root_is_named_in_the_refusal() {
     //    Each but the first three fails exactly one test of the evidence and
     //    passes the rest, with `taxonomy.yml` planted beside it, so that
     //    dropping any one test from the engine turns this case red.
-    let look_alikes: [(&str, &str); 7] = [
+    let look_alikes: [(&str, &str); 11] = [
         // Another tool's manifest.
         ("another-tool", "name: app\nversion: 1.0.0\n"),
         // A file that does not parse.
@@ -6135,12 +6135,46 @@ fn a_directory_at_the_old_package_root_is_named_in_the_refusal() {
             "taxonomy-missing",
             "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: absent.yml\n",
         ),
+        // An empty version: only the test that the version is non-empty
+        // refuses this one.
+        (
+            "empty-version",
+            "package: acme/app\nversion: \"\"\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
+        // `contents.taxonomy` climbs out of the package to a file that is
+        // there, `packages/outside.yml`: only the `leaves` test refuses it.
+        (
+            "taxonomy-escapes",
+            "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: ../outside.yml\n",
+        ),
+        // `contents.taxonomy` names a directory in the package: only the test
+        // that it names a file refuses this one.
+        (
+            "taxonomy-directory",
+            "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: a-directory\n",
+        ),
+        // A name with a `/` that is not a package name, by a space or by a
+        // `..` segment: only `names_a_package` refuses these.
+        (
+            "name-with-space",
+            "package: my app/x\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
     ];
+    // The `..` name is a separate case because YAML needs it quoted.
+    let look_alikes = look_alikes.into_iter().chain([(
+        "name-climbs",
+        "package: \"../x\"\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+    )]);
     for (label, manifest) in look_alikes {
         for vendored in [false, true] {
             let tree = format!("look-alike-{label}-{vendored}");
             scratch.write(&format!("{tree}/{OLD_ROOT}/app/package.yml"), manifest);
             scratch.write(&format!("{tree}/{OLD_ROOT}/app/taxonomy.yml"), TAXONOMY);
+            scratch.write(&format!("{tree}/{OLD_ROOT}/outside.yml"), TAXONOMY);
+            scratch.write(
+                &format!("{tree}/{OLD_ROOT}/app/a-directory/taxonomy.yml"),
+                TAXONOMY,
+            );
             if vendored {
                 plant(
                     &scratch,
@@ -6157,6 +6191,41 @@ fn a_directory_at_the_old_package_root_is_named_in_the_refusal() {
             );
             assert!(!refused.to_lowercase().contains("delete"), "{refused}");
         }
+    }
+
+    // 6b. A `package.yml` that is a symbolic link to a manifest that would
+    //     read as a Headwater package. The evidence is a regular file, so the
+    //     link says nothing.
+    #[cfg(unix)]
+    for vendored in [false, true] {
+        let tree = format!("look-alike-symlink-{vendored}");
+        scratch.write(
+            &format!("{tree}/elsewhere.yml"),
+            "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+        );
+        scratch.write(&format!("{tree}/{OLD_ROOT}/app/taxonomy.yml"), TAXONOMY);
+        std::os::unix::fs::symlink(
+            scratch.path().join(&tree).join("elsewhere.yml"),
+            scratch
+                .path()
+                .join(&tree)
+                .join(OLD_ROOT)
+                .join("app/package.yml"),
+        )
+        .expect("the link is made");
+        if vendored {
+            plant(
+                &scratch,
+                &format!("{tree}/{}", package::PACKAGES),
+                "other-taxonomy",
+                "other/taxonomy",
+            );
+        }
+        let refused = refusal_over(&tree);
+        assert!(
+            !names_the_old_root(&refused),
+            "a linked `package.yml` is named (new root present: {vendored}):\n{refused}"
+        );
     }
 
     // 7. A real Headwater package beside a project's own `packages/app/`. Both
