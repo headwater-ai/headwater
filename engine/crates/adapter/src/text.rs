@@ -42,7 +42,7 @@
 //! reach the fill at all. So the layout is a pass over the composed text here,
 //! by [`headwater_check::fill::filled`], rather than a width threaded through
 //! `Census::render`, `Graph::render` and `Run::render`. That is also what keeps
-//! `crates/census/fixtures/corpus.census` and `crates/graph/fixtures/corpus.graph`
+//! `crates/census/fixtures/walk.census` and `crates/graph/fixtures/graph.report`
 //! where they are: the composers still
 //! write what they wrote, and this function lays it out.
 //!

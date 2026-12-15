@@ -23,8 +23,8 @@
 #
 # A record that decomposes into one line per entity has no such problem, and
 # where decomposing is affordable this repository decomposes instead of coming
-# here: `engine/crates/census/fixtures/corpus.census` holds one record per file
-# and no total for exactly this reason. This driver is for the folds where that
+# here: a shelf index holds one row per document and no count of them for
+# exactly this reason. This driver is for the folds where that
 # is not affordable, and the taxonomy lock is the case that names the cost: its
 # digest is over its whole canonical text, so no one-line-per-entity shape of
 # it still states it.

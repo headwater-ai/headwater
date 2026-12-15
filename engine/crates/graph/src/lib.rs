@@ -563,7 +563,7 @@ impl Graph {
     /// `2` to `3`, the merge reads one change written twice, and the record
     /// then says 3 for a tree that holds 4. The same arithmetic applies to
     /// `0 prose links that did not resolve`, and that one is worse: it is the
-    /// regression tripwire this fixture exists for, so two branches that each
+    /// number a regression moves, so two branches that each
     /// break one link merge to a record claiming one break rather than two.
     ///
     /// So the anchors are written one line per edge rather than one line per

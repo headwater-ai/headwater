@@ -113,6 +113,6 @@ A change to this crate must keep each of these. A test holds each one that names
 - **An edge onto a list anchor binds when each of its patterns matches at least one entry** ([HW-DR-0074](../decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md)). A literal path to an excluded file still binds (`an_anchor_inside_an_exclusion_resolves_and_names_the_rule`).
 - **No resolver opens a socket, and one name has one resolver.** The walk cache of `SourceTree` never outlives one process.
 - **The relation names that a document can write and the names that a template can write are one set** (`engine/crates/graph/tests/vocabulary.rs`).
-- **The recorded graph of the fixture tree and of this repository is the assertion.** Record it again with `HEADWATER_BLESS=1` and read the diff.
+- **The recorded graph of the fixture tree is the assertion** (`graph.report` and `graph.rows`)**.** Record it again with `HEADWATER_BLESS=1` and read the diff.
 
 The anchor resolver and the identifier index are correctness roots ([the check layer](../spec/check-layer.md#the-correctness-roots)). A wrong answer from either one causes no error, and every check over the graph passes on the wrong graph. [HW-OBL-0064](../obligations/0064-two-identity-components-are-correctness-roots-that-spec-12.md) records that no fixture set is asked of either one yet.
