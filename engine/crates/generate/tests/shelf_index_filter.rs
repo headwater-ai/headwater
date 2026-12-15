@@ -304,7 +304,7 @@ fn an_unfiltered_relation_view_has_a_row_for_each_document_of_the_start_shelf() 
         bytes.contains(
             "One row for each path from each document of the shelf `decisions` through the chain"
         ),
-        "an unfiltered view keeps the sentence it wrote before HW-DR-0155:\n{bytes}"
+        "an unfiltered view keeps the sentence it wrote before HW-DR-0158:\n{bytes}"
     );
 }
 
@@ -312,7 +312,7 @@ fn an_unfiltered_relation_view_has_a_row_for_each_document_of_the_start_shelf() 
 ///
 /// Before the fix the filtered view wrote the two rows of the control, because
 /// `relation_view::emit` took every document of the shelf and never asked the
-/// filter. The second half of the assertion holds the rule of HW-DR-0155: the
+/// filter. The second half of the assertion holds the rule of HW-DR-0158: the
 /// filter chooses the start documents and nothing else, so the row of the live
 /// document still names the superseded one in its later cell. A fix that
 /// filtered every cell would print a false gap there.

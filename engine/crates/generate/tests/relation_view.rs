@@ -213,7 +213,7 @@ fn a_json_view_is_not_an_export_emitter() {
 }
 
 /// A `filter` on a kind whose emitter never reads one is refused, by index and
-/// kind, with the kinds that take one named (#2379, HW-DR-0155). Before this,
+/// kind, with the kinds that take one named (#2379, HW-DR-0158). Before this,
 /// each of these read, and the file came out as if the filter were not there.
 #[test]
 fn a_filter_on_a_kind_that_cannot_apply_one_is_refused() {

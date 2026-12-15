@@ -1351,7 +1351,7 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
         ),
         // A `filter` on a kind that never applies one, and a filter clause
         // over an undeclared facet on a shelf projection, reach `resolve` and
-        // `validate` through the same gate (#2379, HW-DR-0155).
+        // `validate` through the same gate (#2379, HW-DR-0158).
         (
             "filter-on-agent-rules-refused",
             format!("{agent_rules}\n      {budget}\n      filter: {{include: {{status: [current]}}}}"),

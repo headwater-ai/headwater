@@ -965,7 +965,7 @@ fn budget(body: &Mapping, kind: Kind, index: usize) -> Result<Option<Budget>, St
 
 /// The kinds whose emitter applies a `filter`, in the order the meta-schema
 /// lists them
-/// ([HW-DR-0155](../../../../docs/decisions/0155-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
+/// ([HW-DR-0158](../../../../docs/decisions/0158-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
 pub const FILTERED: [Kind; 4] = [
     Kind::ShelfIndex,
     Kind::ShelfSections,

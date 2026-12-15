@@ -7,7 +7,10 @@
 #
 # The `decisions` shelf holds two documents. `DR-FIX-0001` is `superseded` and
 # `DR-FIX-0002` is `current`, so a filter over `status` separates them and an
-# emitter that drops the filter writes both.
+# emitter that drops the filter writes both. Every emitter declared below
+# honors the filter: the two shelf emitters on every document, and the relation
+# view on its start documents only, so that a later cell still names
+# `DR-FIX-0001` (#2379).
 #
 # The taxonomy the generated fixtures are written against. It is the smallest
 # shape in which every branch of the verb has something to produce: a shelf that
@@ -145,7 +148,7 @@ projections:
 
   # The same view, filtered. The filter chooses the start documents and nothing
   # else, so the one row starts from the `current` document and its later cell
-  # still names the `superseded` one it supersedes (HW-DR-0155).
+  # still names the `superseded` one it supersedes (HW-DR-0158).
   - kind: relation_view
     profile: live
     for: [decisions]
