@@ -64,6 +64,8 @@ pub struct Context {
     base: Option<std::path::PathBuf>,
     /// See [`Context::with_corpora`].
     corpora: Option<std::sync::Arc<crate::corpora::Found>>,
+    /// See [`Context::with_tree_absent`].
+    tree_absent: bool,
 }
 
 impl Context {
@@ -79,6 +81,7 @@ impl Context {
             baseline: false,
             base: None,
             corpora: None,
+            tree_absent: false,
         }
     }
 
@@ -96,6 +99,7 @@ impl Context {
             baseline: false,
             base: None,
             corpora: None,
+            tree_absent: false,
         }
     }
 
@@ -126,6 +130,7 @@ impl Context {
             baseline: false,
             base: None,
             corpora: None,
+            tree_absent: false,
         })
     }
 
@@ -240,6 +245,27 @@ impl Context {
             corpora: Some(std::sync::Arc::new(corpora)),
             ..self
         }
+    }
+
+    /// The same run, told whether a tree stands beside the taxonomy, as
+    /// `headwater_graph::scope::tree_directories` decides it (#2117, #1737).
+    ///
+    /// A root that holds a taxonomy and no tree, such as a package published
+    /// as its own repository, has no corpus root on disk, and that is not a
+    /// defect: the governed-scope count skips it for the same reason. So
+    /// `census.entry.unread` reads no missing corpus root where this is set.
+    /// `false` unless a caller sets it, which is every test of this crate.
+    pub fn with_tree_absent(self, tree_absent: bool) -> Self {
+        Context {
+            tree_absent,
+            ..self
+        }
+    }
+
+    /// Whether no tree stands beside the taxonomy. See
+    /// [`Context::with_tree_absent`].
+    pub fn tree_absent(&self) -> bool {
+        self.tree_absent
     }
 
     /// Every corpus of the repository. See [`Context::with_corpora`].

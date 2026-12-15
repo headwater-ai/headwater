@@ -134,7 +134,10 @@ impl NotRead<'_> {
 
 /// Every row of `census` this rule reports, in census order. A link with a
 /// regular file or a directory of this repository at its end is not here.
-pub fn rows(census: &Census) -> Vec<NotRead<'_>> {
+/// Nor is a missing corpus root where `tree_absent` says that the root holds
+/// a taxonomy and no tree, such as a package published as its own repository
+/// (#2117): that root has no corpus on disk, and that is not a defect.
+pub fn rows(census: &Census, tree_absent: bool) -> Vec<NotRead<'_>> {
     census
         .rows
         .iter()
@@ -146,7 +149,12 @@ pub fn rows(census: &Census) -> Vec<NotRead<'_>> {
                 Row::Unwalkable(Unwalkable::Symlink { inside: true, .. }) => return None,
                 Row::Unwalkable(Unwalkable::Symlink { inside: false, .. }) => Class::Link,
                 Row::Unwalkable(Unwalkable::Special) => Class::Special,
-                Row::Unwalkable(Unwalkable::UnreadableDirectory { root: true, .. }) => Class::Root,
+                Row::Unwalkable(Unwalkable::UnreadableDirectory { root: true, .. }) => {
+                    if tree_absent {
+                        return None;
+                    }
+                    Class::Root
+                }
                 Row::Unwalkable(Unwalkable::UnreadableDirectory { root: false, .. }) => {
                     Class::Directory
                 }

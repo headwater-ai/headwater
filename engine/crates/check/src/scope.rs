@@ -2917,7 +2917,7 @@ pub fn over_corpus<C: CorpusCheck>(
         unshelved: C::NEEDS_UNSHELVED.then(|| unshelved(census)),
         // Every row the census could not read. None carries a document, so
         // the set joins the key below. See `NEEDS_UNREAD`.
-        not_read: C::NEEDS_UNREAD.then(|| crate::entry_unread::rows(census)),
+        not_read: C::NEEDS_UNREAD.then(|| crate::entry_unread::rows(census, ctx.tree_absent())),
         reads: reads.clone(),
     };
     // The orphan set, in the key and not in the read set. See
@@ -2984,7 +2984,7 @@ pub fn over_corpus<C: CorpusCheck>(
     // terms, one line for each with every field the finding prints. See
     // `NEEDS_UNREAD`.
     let not_read = C::NEEDS_UNREAD.then(|| {
-        let mut listing: Vec<String> = crate::entry_unread::rows(census)
+        let mut listing: Vec<String> = crate::entry_unread::rows(census, ctx.tree_absent())
             .iter()
             .map(crate::entry_unread::NotRead::key_line)
             .collect();

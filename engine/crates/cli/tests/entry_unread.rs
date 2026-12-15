@@ -721,6 +721,33 @@ fn a_missing_corpus_root_is_one_error() {
     assert!(!json[0].remediation.contains("corpus.exclude"), "{json:#?}");
 }
 
+/// A root that holds a taxonomy and no tree, such as a package published as
+/// its own repository, has no corpus root on disk, and that is not a defect
+/// (#2117). The same root with a directory beside the taxonomy has a tree,
+/// and the missing corpus root is one error again.
+#[test]
+fn a_root_that_holds_a_taxonomy_alone_has_no_corpus_root_to_report() {
+    let root = Root::new("taxonomy-only", "", "");
+    std::fs::remove_dir_all(root.at.join("docs")).expect("the docs go");
+    std::fs::remove_dir_all(root.at.join(".headwater/ids")).expect("the claims go");
+    let (text, json) = root.strict();
+    assert_eq!(text.code, Some(0), "{text:?}");
+    assert!(json.is_empty(), "{json:#?}");
+
+    root.write("src/lib.rs", "// a tree beside the taxonomy\n");
+    let (text, json) = root.strict();
+    assert_eq!(text.code, Some(1), "{text:?}");
+    holds(
+        &text,
+        &json,
+        &[Expected {
+            path: "docs",
+            at: "docs",
+            reason: "the corpus root is not a directory",
+        }],
+    );
+}
+
 /// A directory the walk could not read is one finding, and `docs/locked/**`
 /// covers the directory itself. The case cannot run as root, which reads
 /// every directory, so it says so and returns.
