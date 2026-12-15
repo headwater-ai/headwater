@@ -163,7 +163,10 @@ impl Drop for Root {
 /// with the path of the citing document, sorted.
 fn dead(report: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
-    for finding in report.split("\"rule\": \"link.fragment.unresolved\"").skip(1) {
+    for finding in report
+        .split("\"rule\": \"link.fragment.unresolved\"")
+        .skip(1)
+    {
         let finding = finding.split('}').next().unwrap_or_default();
         let message = finding
             .split("\"message\": \"`")
