@@ -394,9 +394,7 @@ fn a_tab_after_a_closing_fence_and_a_mail_address_raise_nothing() {
     let raised: Vec<&headwater_check::Finding> = run
         .findings
         .iter()
-        .filter(|finding| {
-            finding.rule == RULE || finding.rule == headwater_check::link_path::RULE
-        })
+        .filter(|finding| finding.rule == RULE || finding.rule == headwater_check::link_path::RULE)
         .filter(|finding| finding.path == CITED_BY)
         .collect();
     assert!(raised.is_empty(), "{raised:#?}");
