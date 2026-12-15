@@ -34,7 +34,7 @@
 //! # On for every corpus
 //!
 //! The rule is not in [`crate::OPT_IN`]. Its ground is the second ground of
-//! HW-DR-0142 as HW-DR-0159 reads it: `corpus.root` requires the engine to
+//! HW-DR-0142 as HW-DR-0168 reads it: `corpus.root` requires the engine to
 //! read each entry under the root, and `corpus.exclude` admits an unread entry
 //! only where it names it. So an entry that is not read and that no exclusion
 //! names is one the declaration does not admit, and that is an error. A

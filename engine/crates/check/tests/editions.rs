@@ -244,7 +244,7 @@ enum Ground {
     /// The document does not give a value that its declaration requires or
     /// admits: a required value is absent, or a value is present that the
     /// declaration does not admit. Somebody has to write the right value.
-    /// HW-DR-0159 reads the subject as what a declaration covers, and not
+    /// HW-DR-0168 reads the subject as what a declaration covers, and not
     /// only a document: a lock entry, a declared path, and an entry under the
     /// corpus root that `corpus.root` requires read.
     DeclaredValue,
@@ -270,7 +270,7 @@ const GROUNDS: &[(&str, Ground)] = &[
     ("corpus.identifier.clash", Ground::DeclaredValue),
     // An entry under the corpus root that the census could not read and no
     // exclusion names: `corpus.root` requires it read, and `corpus.exclude`
-    // admits it unread only where it names it (HW-DR-0159).
+    // admits it unread only where it names it (HW-DR-0168).
     ("census.entry.unread", Ground::DeclaredValue),
     // The source pin names no readable export or snapshot at its path.
     ("corpus.search.unread", Ground::DeclaredValue),

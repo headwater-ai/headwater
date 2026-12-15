@@ -26,7 +26,7 @@ release:
   package: headwater/standard
   version: 5.11.0
   requires_engine: ">=0.9.0 <2"
-  digest: sha256:0f63e862222a2f9260b47a75dfe38ce19446c02efd35ea5921c2fe6b484a7f39
+  digest: sha256:bd66adfe1ae3786d776b9be21628b239db56d3a5f9a82b22bfb81cd002fdd2b6
   members:
     - path: assemblies/starter/assembly.yml
       digest: sha256:968962cc7c44dae0cab49285278b35159117a820bcf5c74dd177b2fca65b6e97
@@ -113,4 +113,4 @@ release:
     - path: package.yml
       digest: sha256:0a8993c74734453c9808c051705caf5b1cb3516893c52f07d9f4ba1b6a52898b
     - path: taxonomy.yml
-      digest: sha256:bdb8796c124826c10c2b8bc4ed5660b18c96c284a5e865d339f90e02437922ea
+      digest: sha256:3ea9f08b2ce1a575dffbdde642dedc71e99491350b9a50353392099345f2404a

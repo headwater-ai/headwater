@@ -3,7 +3,7 @@
 //! census could not read: a front-matter block that does not load, bytes that
 //! are not text, a link that leads to no file in this repository, a named pipe
 //! or a socket, a directory the walk could not read, and a corpus root that is
-//! not there (#1737, the adopter's R23, HW-DR-0159).
+//! not there (#1737, the adopter's R23, HW-DR-0168).
 //!
 //! # The defect this target exists for
 //!

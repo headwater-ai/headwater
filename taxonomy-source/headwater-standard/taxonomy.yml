@@ -172,7 +172,7 @@ taxonomy: headwater/standard
 # 5.11.0 adds one control, `CT-COV-6`, and no obligation. It names the rule
 # `census.entry.unread`: an entry under the corpus root that the census could
 # not read, and that no `corpus.exclude` entry names, is an error (#1737,
-# HW-DR-0159). That is a front-matter block or a comment header that does not
+# HW-DR-0168). That is a front-matter block or a comment header that does not
 # load, bytes that are not text, a link that leads to no file in the
 # repository, a named pipe, a socket or a device, a directory the walk could
 # not read, and a corpus root that is not there. Each was a census row and no
