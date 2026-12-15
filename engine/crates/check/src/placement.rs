@@ -70,6 +70,7 @@
 
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
+use crate::patch::Patch;
 use crate::scope::{DocumentCheck, DocumentView};
 use headwater_census::resolve::Step;
 use headwater_census::shelves::{ShelfBody, Taxonomy};
@@ -110,10 +111,11 @@ impl DocumentCheck for Placement {
     /// cached verdicts of the edition before it ([`crate::cache`]).
     ///
     /// Version 3 adds the second half, a restated bound facet (HW-DR-0139).
-    const VERSION: u32 = 3;
+    /// Version 4 gives that half a patch, [`Patch::Remove`] (#2383).
+    const VERSION: u32 = 4;
 
     fn evaluate(&self, view: &DocumentView<'_>) -> Outcome {
-        let (binds, mut findings) = restated_bindings(view);
+        let (binds, mut findings) = restated_bindings(view, &self.discriminators);
         // Which of the two bodies the shelf has, from the derivation the
         // census recorded. Reading it back costs nothing and it cannot
         // disagree with the resolution that produced the kind.
@@ -154,15 +156,13 @@ impl DocumentCheck for Placement {
                  and this document restates it as `{facet}: {value}`"
                 ),
                 remediation: format!("remove `{facet}` from the front matter of {}", view.path()),
-                // No patch, and this rule used to claim one. The remedy is
-                // mechanical — the check layer (docs/spec/check-layer.md) puts "normalize front-matter key order"
-                // among its own examples — and the engine does not write it. What
-                // [`crate::Patch`] carries is what `check --fix` will do, so the
-                // claim goes with the capability. A deletion inside front matter
-                // needs a read-back guard over a mapping, and the two shapes that
-                // ship guard a run of prose and a `relations:` block.
+                // No patch. [`Patch::Remove`] could delete the line, but a
+                // restated kind is not always a restatement: the rule fires
+                // for any value, so `kind: x` on a shelf of `y` can mean that
+                // the file is in the wrong folder, and a kind can require the
+                // facet it restates. That half of
                 // [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)
-                // holds the remainder.
+                // stays open (#2383).
                 patch: None,
             },
         );
@@ -177,7 +177,18 @@ impl DocumentCheck for Placement {
 /// [`DocumentView::facets`], the front matter as written. The derivation is
 /// the current document's, and a prior version under `--change` sits at the
 /// same path, so the folder's value is the same for both.
-fn restated_bindings(view: &DocumentView<'_>) -> (bool, Vec<Finding>) {
+///
+/// Each finding carries [`Patch::Remove`], because a removal of a value that
+/// equals the folder changes no resolved value: every reader fills it from
+/// the folder. Two cases get no patch, and the finding keeps its remedy:
+///
+/// - A file that is not Markdown, whose front matter is a comment header
+///   (HW-DR-0149). The writer refuses a file with no `---` block, and a
+///   refusal would fail every `--fix` run over it.
+/// - A facet that decides the kind on a shelf that is not homogeneous. The
+///   removal would leave the file with no kind. `headwater taxonomy validate`
+///   refuses such a shelf, so this is a guard and not a case a lock reaches.
+fn restated_bindings(view: &DocumentView<'_>, discriminators: &[String]) -> (bool, Vec<Finding>) {
     let Some(derivation) = view.derivation() else {
         return (false, Vec::new());
     };
@@ -206,6 +217,8 @@ fn restated_bindings(view: &DocumentView<'_>) -> (bool, Vec<Finding>) {
             continue;
         }
         let (line, column) = at(Some(entry.key.span));
+        let removable = view.path().ends_with(".md")
+            && !(view.placed_on().is_none() && discriminators.contains(facet));
         findings.push(Finding {
             rule: self::RULE,
             severity: Severity::Warn,
@@ -218,8 +231,11 @@ fn restated_bindings(view: &DocumentView<'_>) -> (bool, Vec<Finding>) {
                  and this document restates it"
             ),
             remediation: format!("remove `{facet}` from the front matter of {}", view.path()),
-            // No patch, for the reason the restated kind above has none.
-            patch: None,
+            patch: removable.then(|| Patch::Remove {
+                path: view.path().to_string(),
+                key: facet.clone(),
+                expect: folder.clone(),
+            }),
         });
     }
     (binds, findings)
