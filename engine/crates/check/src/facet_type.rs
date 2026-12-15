@@ -34,8 +34,8 @@
 //! # What this rule does not read
 //!
 //! A date after the run is a question about time and not about type, so
-//! `last_verified: 2999-01-01` passes here. The probe oracle `future-date`
-//! holds that question (`.headwater/probe.yml`, #1835).
+//! `last_verified: 2999-01-01` passes here. [`crate::freshness`] reports it as
+//! `facet.date.future` where a control names that rule.
 //!
 //! # Where the finding reports, and why it offers no fix
 //!

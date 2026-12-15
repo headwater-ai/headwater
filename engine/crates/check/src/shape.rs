@@ -294,9 +294,9 @@ pub struct Facet {
     /// How many days a value of this facet stands for before it is stale.
     ///
     /// The one bar a taxonomy declares about time that is not a participation
-    /// window. `taxonomy audit` is its only reader: it is the number that makes
-    /// a staleness reading a finding rather than a distribution, and no check
-    /// reads it, so nothing here turns it into a verdict about a document.
+    /// window, and it has two readers. `taxonomy audit` reads it over relation
+    /// halves. [`crate::freshness`] reads it over documents, and only where a
+    /// control of the lock names `freshness.window.exceeded`.
     pub stale_after_days: Option<i64>,
     pub span: Span,
 }

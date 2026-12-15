@@ -142,16 +142,21 @@ fn every_rule_reaches_one_obligation_of_the_standard_package() {
 /// An opt-in rule that no control of the package names makes no instance, so
 /// the register does not name it as a rule that reaches no obligation, and
 /// [`EXCEPTIONS`] stays empty (HW-DR-0148). The package names no control for
-/// `census.document.untyped`, so it is the case. A register that listed every
-/// entry of `RULES` names it here.
+/// `census.document.untyped` or for either freshness rule, so they are the
+/// case. The package ships the window that one of them reads, and it still
+/// turns neither on (HW-DR-0161). A register that listed every entry of
+/// `RULES` names them here.
 #[test]
 fn an_opt_in_rule_that_no_control_names_is_not_unbound() {
     let root = Root::shaped("standard-controls-opt-in", |_| {});
     let unbound = unbound_rules(&root);
-    assert!(
-        !unbound.iter().any(|rule| rule == "census.document.untyped"),
-        "{unbound:?}"
-    );
+    for opt_in in [
+        "census.document.untyped",
+        "freshness.window.exceeded",
+        "facet.date.future",
+    ] {
+        assert!(!unbound.iter().any(|rule| rule == opt_in), "{unbound:?}");
+    }
 }
 
 /// The case above passes when [`unbound_rules`] reads nothing, so this case

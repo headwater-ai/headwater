@@ -85,6 +85,6 @@ Two reasons are worth naming. Both kinds declare an identifier scheme, so no doc
 
 **Three business documents are past the same window and none of them fires.** `self-serve-onboarding/brd.md`, `delivery-slo/brd.md` and `webhook-replay/brd.md` each declare `status_since: 2026-01-15`, which is the same 222 days. Each one reaches a `prd` through an `elaborates` edge, so the expectation is satisfied rather than merely young. The first two declare `elaborated_by` themselves. The third declares nothing and is reached from the far end, which is what planted defect 2 is about.
 
-**Nothing here reports staleness.** `last_verified` carries a `stale_after_days: 180` policy in the base package and no rule this engine carries reads it. The recorded run lists every rule it ran, and none of them is a staleness rule.
+**Nothing here reports staleness.** `last_verified` carries a `stale_after_days: 180` policy in the base package. `freshness.window.exceeded` reads it only where a control names that rule, and this entry names none. The recorded run lists every rule it ran, and none of them is a staleness rule.
 
 **The counts move if the corpus moves and not otherwise.** The entry sits outside the corpus root, so this file, the doctrine and the two templates are absent from the census. Add a document under `corpus/docs/` and every count above changes. Edit this paragraph and none of them does.
