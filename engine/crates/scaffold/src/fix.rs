@@ -762,7 +762,11 @@ fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, 
             .facets
             .entry(key)
             .ok_or_else(|| refuse(format!("the front matter holds no `{key}`")))?;
-        let read = entry.value.value.as_scalar().map(|scalar| scalar.text.as_str());
+        let read = entry
+            .value
+            .value
+            .as_scalar()
+            .map(|scalar| scalar.text.as_str());
         if read != Some(expect.as_str()) {
             return Err(refuse(format!(
                 "`{key}` reads {} where the check read `{expect}`",
@@ -804,7 +808,9 @@ fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, 
             Some(quote @ ('"' | '\'')) => {
                 let inner = &rest[1..];
                 let close = inner.find(quote).ok_or_else(|| {
-                    refuse(format!("the quoted value of `{key}` does not close on its line"))
+                    refuse(format!(
+                        "the quoted value of `{key}` does not close on its line"
+                    ))
                 })?;
                 (&inner[..close], &inner[close + 1..])
             }
@@ -831,9 +837,8 @@ fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, 
             false => format!("{comment}{ending}"),
         };
         let next = format!("{}{kept}{}", &current[..start], &current[newline + 1..]);
-        let reread = headwater_doc::parse(&next).map_err(|errors| {
-            refuse(format!("{} parse errors after the removal", errors.len()))
-        })?;
+        let reread = headwater_doc::parse(&next)
+            .map_err(|errors| refuse(format!("{} parse errors after the removal", errors.len())))?;
         let was = current.get(parsed.block.end.offset..).unwrap_or_default();
         let now = next.get(reread.block.end.offset..).unwrap_or_default();
         if was != now {
@@ -1739,7 +1744,11 @@ mod tests {
             let source = RESTATED.replace("context: billing", &format!("context: {quoted}"));
             let dir = tree(&[("r.md", source.as_str())]);
             let composed = compose(dir.path(), &[remove_patch("r.md", "context", "billing")]);
-            assert!(composed.refused.is_empty(), "{quoted}: {:?}", composed.refused);
+            assert!(
+                composed.refused.is_empty(),
+                "{quoted}: {:?}",
+                composed.refused
+            );
             assert_eq!(
                 composed.files[0].text,
                 RESTATED.replace("context: billing\n", "")
@@ -1764,7 +1773,10 @@ mod tests {
             let composed = compose(dir.path(), &[remove_patch("r.md", "context", "billing")]);
             assert!(composed.files.is_empty(), "{label}: {:?}", composed.files);
             assert!(
-                matches!(composed.refused.as_slice(), [Refused::KeyUnremovable { .. }]),
+                matches!(
+                    composed.refused.as_slice(),
+                    [Refused::KeyUnremovable { .. }]
+                ),
                 "{label}: {:?}",
                 composed.refused
             );
