@@ -250,6 +250,124 @@ fn a_hub_recipe_outside_the_package_publishes_over_an_unedited_vendored_upstream
     );
 }
 
+/// A hub that states the upstream release in its own version, `5.10.1-acme.1`,
+/// publishes an artifact that every consumer verb reads (#2371, HW-DR-0157).
+///
+/// The version is a SemVer 2.0.0 pre-release. Every verb that compares text
+/// took it before, and the one that reads a range did not, so a consumer could
+/// take the release and could not measure the next one.
+#[test]
+fn a_hub_version_that_is_a_pre_release_is_vendored_resolved_checked_and_measured() {
+    const VERSION: &str = "5.10.1-acme.1";
+    let root = Root::new("pre-release");
+    let hub = hub(&root, &upstream());
+    let at_version = |version: &str| {
+        write(
+            &hub.join("hub/acme/assembly.yml"),
+            &recipe(version, &version_of(&upstream()), &digest_of(&upstream())),
+        );
+        let out = root.path().join(format!("acme-{version}"));
+        let (code, _stdout, stderr) = publish(&hub, &out, &[]);
+        assert_eq!(code, Some(0), "{version}: {stderr}");
+        assert_eq!(version_of(&out), version);
+        out
+    };
+    let out = at_version(VERSION);
+    let artifact = out.to_str().expect("the artifact path is UTF-8");
+
+    let spoke = root.path().join("consumer");
+    write(
+        &spoke.join(".headwater/taxonomy.yml"),
+        &format!(
+            "taxonomy:\n  package: acme/taxonomy\n  version: {VERSION}\n  digest: {}\n  overlay: .headwater/overlay.yml\ncorpus:\n  root: docs\n",
+            digest_of(&out)
+        ),
+    );
+    write(&spoke.join(".headwater/overlay.yml"), "namespace: ACME\n");
+    write(&spoke.join("docs/README.md"), "# The corpus\n");
+    for arguments in [
+        &["taxonomy", "vendor", artifact][..],
+        &["taxonomy", "resolve"],
+        &["check"],
+    ] {
+        let (code, stdout, stderr) = run(&spoke, &spoke, arguments);
+        assert_eq!(code, Some(0), "{arguments:?}: {stdout}{stderr}");
+    }
+
+    let measured = |artifact: &str, to: &str| {
+        run(
+            &spoke,
+            &spoke,
+            &[
+                "taxonomy",
+                "diff",
+                artifact,
+                "--to",
+                to,
+                "--now",
+                "2026-08-01",
+            ],
+        )
+    };
+    for to in [VERSION, "=5.10.1-acme.1", ">=5.10.1-acme.1 <6"] {
+        let (code, stdout, stderr) = measured(artifact, to);
+        assert_eq!(code, Some(0), "--to {to}: {stderr}");
+        for dimension in [
+            "classification",
+            "instance_validity",
+            "consequence",
+            "projection",
+            "identifier",
+            "addressability",
+        ] {
+            assert!(
+                stdout.contains(dimension),
+                "--to {to} measures {dimension}: {stdout}"
+            );
+        }
+    }
+    for (to, below) in [
+        ("5.10.1", true),
+        (">=5.10.1 <6", true),
+        (">=5.10 <6", false),
+    ] {
+        let (code, stdout, stderr) = measured(artifact, to);
+        assert_eq!(code, Some(1), "--to {to}: {stdout}");
+        assert!(
+            stderr.contains("the artifact declares 5.10.1-acme.1"),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("names a pre-release of the same three numbers"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("Write `=5.10.1-acme.1`"), "{stderr}");
+        assert_eq!(stderr.contains("it sorts below 5.10.1"), below, "{stderr}");
+        assert!(!stderr.contains("wrong directory"), "{stderr}");
+    }
+    // Another version is another directory, as it was for a plain release.
+    let (code, _stdout, stderr) = measured(artifact, "5.10.1-acme.2");
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("wrong directory"), "{stderr}");
+
+    // Build metadata orders nothing, and `--to` still asserts which artifact
+    // this is, because two builds are two releases with two digests.
+    let built = at_version("5.10.1+acme.1");
+    let built = built.to_str().expect("the artifact path is UTF-8");
+    for to in ["5.10.1+acme.1", "=5.10.1+acme.1", "5.10.1", ">=5.10 <6"] {
+        let (code, _stdout, stderr) = measured(built, to);
+        assert_eq!(code, Some(0), "--to {to}: {stderr}");
+    }
+    for to in ["5.10.1+acme.2", "=5.10.1+acme.2"] {
+        let (code, _stdout, stderr) = measured(built, to);
+        assert_eq!(code, Some(1), "--to {to} names another build");
+        assert!(
+            stderr.contains("5.10.1+acme.2 is another artifact"),
+            "{stderr}"
+        );
+    }
+}
+
 #[test]
 fn a_bare_value_that_names_a_recipe_directory_is_read_as_a_path() {
     let root = Root::new("bare");

@@ -109,8 +109,10 @@ const DECLARATION_TAIL: &str = r"# A bundle is an optional part of the package, 
 /// from the engine version constant rather than written here: a literal would fail
 /// this target on the next release for a reason that is not a defect.
 fn engine_line() -> String {
-    let (major, minor, _) = headwater_resolve::release::parts(headwater_resolve::release::ENGINE)
-        .expect("this engine has a version");
+    let (major, minor, _) =
+        headwater_resolve::release::Version::read(headwater_resolve::release::ENGINE)
+            .expect("this engine has a version")
+            .core();
     let range = if major == 0 {
         format!(">=0.{minor} <0.{}", minor + 1)
     } else {
