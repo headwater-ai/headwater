@@ -795,19 +795,47 @@ add:
   purposes.custody: {intent: state who holds the record}
 ";
 
-/// Removes `stewardship`, so a trial that adds it leaves no unserved
-/// `stewardship` behind, and serves nothing.
+/// Removes the base purpose `archive`, so a trial that adds it leaves no
+/// unserved `archive` behind, and serves nothing. A bundle may not remove what
+/// another bundle adds, because the two do not commute, so the purpose it
+/// removes is one the base declares.
 const ZETA: &str = "\
 bundle: zeta
 extends: acme/fixture@1.0.0
 requires: []
 remove:
-  - purposes.stewardship
+  - purposes.archive
+";
+
+/// The base with one more purpose, `archive`, that no kind serves.
+const ARCHIVE_BASE: &str = "\
+taxonomy: acme/fixture
+version: 1.0.0
+purposes:
+  behavior: {intent: state what the system does}
+  record: {intent: state what happened}
+  archive: {intent: keep what is retired}
+kinds:
+  governed_document: {abstract: true}
+  specification: {is_a: governed_document, purpose: behavior}
+  note: {is_a: governed_document, purpose: record}
+core:
+  requires:
+    - purpose: behavior
+";
+
+/// An abstract kind that declares `stewardship`. No document is of an abstract
+/// kind, so it serves nothing.
+const IOTA: &str = "\
+bundle: iota
+extends: acme/fixture@1.0.0
+requires: []
+add:
+  kinds.iota: {is_a: governed_document, abstract: true, purpose: stewardship}
 ";
 
 /// One bundle serves every unserved purpose and another serves part of them,
-/// so only the first is offered as enough, and a bundle that removes a purpose
-/// is never offered as serving it.
+/// so only the first is offered as enough.
 #[test]
 fn only_a_bundle_that_serves_every_unserved_purpose_is_offered_as_enough() {
     let scratch = Scratch::new("enough");
@@ -815,10 +843,6 @@ fn only_a_bundle_that_serves_every_unserved_purpose_is_offered_as_enough() {
     scratch.write(
         ".headwater/packages/acme-fixture/bundles/theta/bundle.yml",
         THETA,
-    );
-    scratch.write(
-        ".headwater/packages/acme-fixture/bundles/zeta/bundle.yml",
-        ZETA,
     );
     let consumer = consumer(&["beta", "theta"], None);
 
@@ -839,8 +863,8 @@ fn only_a_bundle_that_serves_every_unserved_purpose_is_offered_as_enough() {
                 vec!["custody".to_string(), "stewardship".to_string()]
             ),
         ],
-        "`zeta` removes `stewardship` and serves nothing, and `gamma` collides. The \
-         purposes are in the order the refusal reports them"
+        "`gamma` collides with `theta`. The purposes are in the order the refusal reports \
+         them"
     );
     let text = advice.render();
     assert!(
@@ -895,4 +919,54 @@ fn the_purpose_message_offers_a_line_only_where_one_bundle_is_enough() {
         "no bundle is offered as enough when none is: {text}"
     );
     assert!(!text.contains("for example"), "{text}");
+}
+
+/// A bundle that removes an unserved purpose does not serve it, so it is never
+/// named.
+///
+/// The trial that adds `zeta` leaves no unserved `archive`, because it leaves
+/// no `archive` at all. A purpose counts as served only where the trial still
+/// declares it.
+#[test]
+fn a_bundle_that_removes_an_unserved_purpose_is_not_offered_as_serving_it() {
+    let scratch = Scratch::new("removes-purpose");
+    library(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/taxonomy.yml",
+        ARCHIVE_BASE,
+    );
+    scratch.write(
+        ".headwater/packages/acme-fixture/bundles/zeta/bundle.yml",
+        ZETA,
+    );
+    let consumer = consumer(&["alpha", "beta"], None);
+
+    let before = refusal(&scratch, &consumer);
+    assert!(
+        before.contains("`purposes.archive`: purpose completeness"),
+        "the case reproduces the refusal it is about: {before}"
+    );
+    assert_eq!(selection::advice(&scratch.0, &consumer), None);
+}
+
+/// An abstract kind that declares the purpose does not serve it, so the bundle
+/// that adds one is not named. This is the reading purpose completeness makes,
+/// and the advice reads the same traversal.
+#[test]
+fn a_bundle_whose_kind_is_abstract_is_not_offered_as_serving_a_purpose() {
+    let scratch = Scratch::new("abstract-serves");
+    library(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/bundles/iota/bundle.yml",
+        IOTA,
+    );
+    let consumer = consumer(&["beta"], None);
+
+    let advice = selection::advice(&scratch.0, &consumer).expect("a bundle serves it");
+    let named: Vec<&str> = advice
+        .bundles
+        .iter()
+        .map(|one| one.bundle.as_str())
+        .collect();
+    assert_eq!(named, vec!["alpha", "eta"], "`iota` is not named");
 }
