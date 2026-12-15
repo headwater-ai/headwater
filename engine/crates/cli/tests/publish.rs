@@ -222,6 +222,12 @@ enum Arm {
     /// shelf, so it would say nothing about the name the selection leaves
     /// dangling.
     IncompleteSelection,
+    /// The recipe selects `charter`, which declares `purposes.stewardship`,
+    /// and not `steward`, whose kind is the only one that serves it. Nothing
+    /// dangles, and purpose completeness refuses the purpose (#2381). The two
+    /// bundles are written for this arm alone, so no other arm's package
+    /// changes.
+    UnservedPurpose,
 }
 
 /// A source package with one named assembly, small enough to make the publish
@@ -270,13 +276,16 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
     let selected = match arm {
         Arm::UnselectableBundle => "[alpha, missing]",
         Arm::IncompleteSelection => "[alpha]",
+        Arm::UnservedPurpose => "[alpha, beta, charter]",
         Arm::Sound | Arm::UnwrittenMembers | Arm::BreaksARule => "[alpha, beta]",
     };
     let glue = match arm {
         Arm::IncompleteSelection => "",
-        Arm::Sound | Arm::UnselectableBundle | Arm::UnwrittenMembers | Arm::BreaksARule => {
-            "overlay: overlay.yml\n"
-        }
+        Arm::Sound
+        | Arm::UnselectableBundle
+        | Arm::UnwrittenMembers
+        | Arm::BreaksARule
+        | Arm::UnservedPurpose => "overlay: overlay.yml\n",
     };
     write(
         &source.join("assemblies/starter/assembly.yml"),
@@ -286,9 +295,11 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
     );
     let blank = match arm {
         Arm::BreaksARule => "    nuclearity: multinuclear\n",
-        Arm::Sound | Arm::UnselectableBundle | Arm::UnwrittenMembers | Arm::IncompleteSelection => {
-            ""
-        }
+        Arm::Sound
+        | Arm::UnselectableBundle
+        | Arm::UnwrittenMembers
+        | Arm::IncompleteSelection
+        | Arm::UnservedPurpose => "",
     };
     write(
         &source.join("assemblies/starter/overlay.yml"),
@@ -311,10 +322,24 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
                 "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n  conformance: conformance.yml\n  glossary: glossary\n  bundles: bundles\n  assemblies: assemblies\n  doctrine: doctrine\n  templates: templates\n",
             );
         }
-        Arm::Sound | Arm::UnselectableBundle | Arm::IncompleteSelection | Arm::BreaksARule => {
+        Arm::Sound
+        | Arm::UnselectableBundle
+        | Arm::IncompleteSelection
+        | Arm::BreaksARule
+        | Arm::UnservedPurpose => {
             write(&source.join("doctrine/guide.md"), "# Fixture doctrine\n");
             write(&source.join("templates/decision.md"), "# Decision\n");
         }
+    }
+    if arm == Arm::UnservedPurpose {
+        write(
+            &source.join("bundles/charter/bundle.yml"),
+            "bundle: charter\nextends: acme/fixture@1.0.0\nrequires: []\nadd:\n  purposes.stewardship: {intent: state who tends the corpus}\n",
+        );
+        write(
+            &source.join("bundles/steward/bundle.yml"),
+            "bundle: steward\nextends: acme/fixture@1.0.0\nrequires: []\nadd:\n  kinds.steward_note: {is_a: governed_document, purpose: stewardship}\n",
+        );
     }
     source
 }
@@ -1452,6 +1477,50 @@ fn an_assembly_whose_selection_omits_a_bundle_another_bundle_needs_does_not_publ
         !out.exists(),
         "the refused run left partial output at {out:?}"
     );
+}
+
+/// A recipe that leaves a purpose unserved is told which bundle serves it, on
+/// standard error, and the publish still refuses (#2381).
+///
+/// `main.rs` prints whatever `for_publish` returns, so this is the case that
+/// holds the print at the verb for the recipe inside its package.
+#[test]
+fn an_assembly_whose_selection_leaves_a_purpose_unserved_names_the_bundle_that_serves_it() {
+    let root = Root::scratch("assembly-unserved");
+    let source = assembly_source(&root, Arm::UnservedPurpose);
+    let out = root.path().join("release");
+
+    let (code, stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("nothing was published"), "{stderr}");
+    assert!(
+        stderr.contains(
+            "`purposes.stewardship`: purpose completeness: is declared and no concrete kind \
+             serves it"
+        ),
+        "the refusal is the one it always was: {stderr}"
+    );
+    assert!(
+        stderr.contains("No kind serves one purpose that the findings above name"),
+        "the advice reaches the publisher: {stderr}"
+    );
+    assert!(
+        stderr.contains("`steward` serves 1 of the 1: `stewardship`"),
+        "and names the bundle that serves it: {stderr}"
+    );
+    assert!(
+        stderr.contains("bundles: [alpha, beta, charter, steward]"),
+        "and the line to write: {stderr}"
+    );
+    assert!(
+        stderr.contains("`from.bundles:`") && !stderr.contains(".headwater/taxonomy.yml"),
+        "in the recipe, never a consumer declaration: {stderr}"
+    );
+    assert!(
+        !stdout.contains("No kind serves"),
+        "the advice is on standard error alone: {stdout}"
+    );
+    assert!(!out.exists(), "the refused run left output at {out:?}");
 }
 
 /// The same recipe with the selection complete still publishes.
