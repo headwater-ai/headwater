@@ -237,7 +237,7 @@ pub fn bind(
                 source_id: source_id.clone(),
                 form: link.form,
                 span: link.span,
-                binding: binding_of(&row.path, path, index, base),
+                binding: binding_of(&row.path, path, link.form, index, base),
             });
         }
     }
@@ -245,7 +245,14 @@ pub fn bind(
     (links, skipped)
 }
 
-fn binding_of(source_path: &str, destination: &str, index: &Index, base: &Path) -> Binding {
+fn binding_of(
+    source_path: &str,
+    destination: &str,
+    form: LinkForm,
+    index: &Index,
+    base: &Path,
+) -> Binding {
+    let _ = form;
     if destination.is_empty() {
         return Binding::SameDocument;
     }
@@ -489,5 +496,25 @@ mod tests {
         // legal, so this is the case where the rule is a judgment call. A path
         // is the reading that a corpus of Markdown wants.
         assert!(!is_external("./c:/x"));
+    }
+
+    /// An address in angle brackets is mail, and the parser hands it over with
+    /// no `mailto:`, so no scheme says so. The form does: `<a@b.c>` leaves the
+    /// repository, and before #2395 it was read as a file and reported as
+    /// `link.path.unresolved`.
+    #[test]
+    fn an_email_in_angle_brackets_binds_as_external() {
+        let index = Index::default();
+        let base = Path::new("/nonexistent-headwater-base");
+        assert!(matches!(
+            binding_of("docs/a.md", "a@b.c", LinkForm::Email, &index, base),
+            Binding::External
+        ));
+        // The same text in an inline link is a path the author wrote, and a
+        // missing one.
+        assert!(matches!(
+            binding_of("docs/a.md", "a@b.c", LinkForm::Inline, &index, base),
+            Binding::Missing { .. }
+        ));
     }
 }

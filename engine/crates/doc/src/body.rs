@@ -926,4 +926,33 @@ mod tests {
         assert_eq!(indented.blocks[1].kind, BlockKind::Code);
         assert_eq!(indented.blocks[1].info, None);
     }
+
+    /// A closing fence that a tab follows still closes the block. CommonMark
+    /// allows any spaces or tabs after a closing fence, and the parser this
+    /// engine uses reads only spaces there. Without the repair every heading
+    /// after such a fence is code, and a live link to one reads as dead: 20
+    /// such findings in one file of kubernetes/enhancements (#2395).
+    #[test]
+    fn a_closing_fence_that_a_tab_follows_closes_the_block() {
+        for source in [
+            "```\ncode\n```\t\n\n## After\n",
+            "~~~\ncode\n~~~\t\n\n## After\n",
+            "```sh\ncode\n  ```` \t\t\n\n## After\n",
+        ] {
+            let body = body_of(source);
+            let headings: Vec<String> = body.headings().map(Block::text).collect();
+            assert_eq!(headings, ["After"], "{source:?}");
+            // One byte for one byte, so the heading keeps its own line.
+            let after = body.headings().next().unwrap();
+            assert_eq!(after.span.start.line, 5, "{source:?}");
+        }
+    }
+
+    /// The repair reaches a fence line and nothing else. A tab that ends a
+    /// line of code is the author's, and the block keeps it.
+    #[test]
+    fn a_tab_that_ends_a_line_of_code_is_kept() {
+        let body = body_of("```\nlet x = 1;\t\n```\n");
+        assert_eq!(body.blocks[0].text(), "let x = 1;\t\n");
+    }
 }
