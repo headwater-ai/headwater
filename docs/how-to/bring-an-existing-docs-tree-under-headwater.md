@@ -157,6 +157,8 @@ corpus:
         a copy of another project's pages, which that project governs
 ```
 
+Also exclude each entry that is not a document and that the engine cannot read. Examples are a symbolic link that leads out of the repository, a named pipe and a file of another format with a `---` header. Without an exclusion, `census.entry.unread` reports each such entry as an error, and `headwater check --strict` fails ([HW-DR-0168](../decisions/0168-an-entry-the-census-could-not-read-is-an-error-on-the-second-ground-and-an-exclusion-wins-over-what-the-walk-found.md)). A symbolic link to a file inside the repository needs no exclusion.
+
 The census still counts each excluded file, and it prints each pattern once with its reason and its count. `headwater check --verbose` also prints a row for each excluded file, with its pattern. An exclusion changes what a row says, and never whether there is a row.
 
 ### Record the rest as adoption debt
