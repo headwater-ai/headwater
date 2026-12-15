@@ -1697,10 +1697,8 @@ fn a_pin_that_does_not_read_back_leaves_the_declaration_byte_identical() {
 ///
 /// It is a [`Root`], so dropping it removes the tree.
 fn tree(label: &str, directories: &[(&str, usize)]) -> Root {
-    let at = std::env::temp_dir().join(format!(
-        "headwater-cli-init-{}-{label}",
-        std::process::id()
-    ));
+    let at =
+        std::env::temp_dir().join(format!("headwater-cli-init-{}-{label}", std::process::id()));
     let _ = std::fs::remove_dir_all(&at);
     std::fs::create_dir_all(&at).expect("the scratch root is made");
     for (directory, count) in directories {
@@ -1866,6 +1864,9 @@ fn a_named_corpus_prints_no_runners_up() {
     let root = tree("named-corpus", &[("docs", 2), ("packages", 5)]);
     let output = init_output(&root, &["--corpus", "packages"]);
     assert_eq!(proposed_root(&root), "packages");
-    assert!(output.contains("\n  corpus root packages\n  package "), "{output}");
+    assert!(
+        output.contains("\n  corpus root packages\n  package "),
+        "{output}"
+    );
     assert!(!output.contains("also found"), "{output}");
 }
