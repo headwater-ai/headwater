@@ -354,7 +354,7 @@ mod tests {
 facets:
   stage:
     role: state
-    values: [{{value: live, role: live}}, {{value: gone, role: terminal-replaced}}]
+    values: [{{value: draft, role: initial}}, {{value: live, role: live}}, {{value: gone, role: terminal-replaced}}]
   stage_since: {{role: state_entered, type: date}}
   checked: {{role: freshness, type: date{window}}}
   born: {{role: created, type: date}}
@@ -432,7 +432,8 @@ kinds:
     }
 
     /// Only an `asserted` warrant takes a document out, and only a terminal
-    /// state does. A terminal document is a pass whatever its date is.
+    /// state does. A terminal document is a pass whatever its date is. A
+    /// document at its initial state is read like a live one (HW-DR-0161).
     #[test]
     fn the_warrant_and_the_state_decide_whether_the_window_is_read() {
         let old = "checked: 2020-01-01\n";
@@ -444,7 +445,10 @@ kinds:
             skipped(window(&format!("{old}provenance: {{warrant: asserted}}"))),
             UNCONFIRMED
         );
-        assert_eq!(messages(window(&format!("{old}stage: live"))).len(), 1);
+        for state in ["draft", "live"] {
+            let facets = format!("{old}stage: {state}");
+            assert_eq!(messages(window(&facets)).len(), 1, "{state}");
+        }
         for facets in [
             format!("{old}stage: gone"),
             "checked: soon\nstage: gone".to_owned(),
