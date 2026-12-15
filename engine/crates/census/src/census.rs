@@ -356,13 +356,18 @@ pub enum Detail {
     /// account for every file, so a shrinking denominator is still visible —
     /// which is the property that matters.
     Exceptions,
-    /// [`Detail::Exceptions`] less the excluded rows: every row that is
-    /// neither a typed document nor a file an exclusion rule covers.
+    /// [`Detail::Exceptions`] less the excluded rows and the rows that are
+    /// not a document: every row that is not a typed document, not a file an
+    /// exclusion rule covers, and not a file that is not a document.
     ///
     /// The `exclusions` block above the rows already states each pattern with
     /// the count it covers, so one row per excluded file repeats it. Over a
-    /// trial corpus that was about 240 lines of a default report (#1989). The
-    /// text report writes this form without `--verbose`.
+    /// trial corpus that was about 240 lines of a default report (#1989). A
+    /// file that is not a document asks nothing of its reader, and the totals
+    /// line `not a document` already counts it: over log4brains that was 259
+    /// rows of 307 files (#2393). An `unwalkable` row stays, because a file
+    /// the walk could not reach is not a file the census read. The text report
+    /// writes this form without `--verbose`.
     Unexplained,
 }
 
@@ -1172,7 +1177,9 @@ impl Census {
                 .filter(|row| {
                     !matches!(
                         row.outcome,
-                        Outcome::Typed { .. } | Outcome::Excluded { .. }
+                        Outcome::Typed { .. }
+                            | Outcome::Excluded { .. }
+                            | Outcome::NotADocument
                     )
                 })
                 .collect(),
