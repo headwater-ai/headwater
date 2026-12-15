@@ -325,7 +325,32 @@ impl Payload {
         if !(release::satisfies(&self.from, from)? && release::satisfies(&self.to, to)?) {
             return Ok(false);
         }
-        Ok(release::parts(to)? > release::parts(from)?)
+        let (to, from) = (release::Version::read(to)?, release::Version::read(from)?);
+        Ok(to.precedence(&from).is_gt())
+    }
+
+    /// Why this payload does not cover a move that its two ranges read as if
+    /// they should take, or `None`.
+    ///
+    /// A pre-release satisfies only a range that names one of its three
+    /// numbers, so a payload `to: ">=5 <6"` does not cover a move to
+    /// `5.10.1-acme.1`. [`Payload::covers`] answers `false` there, which reads
+    /// the same as a payload for another upgrade, so each caller prints this
+    /// sentence too.
+    pub fn passed_over(&self, from: &str, to: &str) -> Option<String> {
+        let mut why = Vec::new();
+        for (end, range, version) in [("from", &self.from, from), ("to", &self.to, to)] {
+            if release::satisfies(range, version).ok()? {
+                continue;
+            }
+            let note = release::unnamed_pre_release(range, version)?;
+            why.push(format!("its `{end}` range does not take {version}. {note}"));
+        }
+        let forward = release::Version::read(to)
+            .ok()?
+            .precedence(&release::Version::read(from).ok()?)
+            .is_gt();
+        (forward && !why.is_empty()).then(|| why.join(". Also, "))
     }
 }
 
@@ -485,12 +510,18 @@ impl std::fmt::Display for PayloadError {
                 f,
                 "{at} states the version range `{range}`, which this engine cannot read: {why}"
             ),
-            PayloadError::NotThisVersion { at, to, version } => write!(
-                f,
-                "{at} migrates to `{to}` and this publishes {version}. A payload the artifact \
-                 carries and the artifact's own version does not answer to is a payload no \
-                 consumer of this release would ever select"
-            ),
+            PayloadError::NotThisVersion { at, to, version } => {
+                write!(
+                    f,
+                    "{at} migrates to `{to}` and this publishes {version}. A payload the artifact \
+                     carries and the artifact's own version does not answer to is a payload no \
+                     consumer of this release would ever select"
+                )?;
+                match release::unnamed_pre_release(to, version) {
+                    Some(note) => write!(f, ". {note}"),
+                    None => Ok(()),
+                }
+            }
             PayloadError::FromItself { at, from, version } => write!(
                 f,
                 "{at} migrates from `{from}`, which admits {version}, the version this publishes. \
@@ -1201,6 +1232,71 @@ mod tests {
             !built.covers("2.5.0", "2.1.0").expect("both read"),
             "a payload runs forward only"
         );
+    }
+
+    /// Two pre-releases of one release are two versions and one of them is
+    /// later. An order over the three numbers alone reads them as equal, and
+    /// the payload between them is then selected by nothing.
+    #[test]
+    fn a_payload_covers_a_move_between_two_pre_releases_of_one_release() {
+        const STEP: &str = "  - subject: facet_value\n    facet: status\n    from: draft\n    \
+                            to: [outline]\n    because: why\n";
+        let (first, second) = ("5.10.1-acme.1", "5.10.1-acme.2");
+        let built =
+            payload_over("=5.10.1-acme.1", "=5.10.1-acme.2", STEP).expect("the payload reads");
+        assert_eq!(built.covers(first, second), Ok(true));
+        assert_eq!(built.passed_over(first, second), None);
+
+        let wide = ">=5.10.1-acme.1 <5.11";
+        let built = payload_over(wide, wide, STEP).expect("the payload reads");
+        assert_eq!(built.covers(first, second), Ok(true));
+        assert_eq!(built.covers("5.10.1-acme.9", "5.10.1-acme.10"), Ok(true));
+        assert_eq!(built.covers(second, "5.10.1"), Ok(true));
+        assert_eq!(built.covers(second, first), Ok(false));
+        assert_eq!(built.covers(second, second), Ok(false));
+        assert_eq!(built.covers("5.10.1+a", "5.10.1+b"), Ok(false));
+        assert_eq!(built.passed_over(second, first), None);
+    }
+
+    /// A range that the numbers alone would hold names the version it passes
+    /// over, at either end, and a payload for another upgrade says nothing.
+    #[test]
+    fn a_payload_that_passes_over_a_pre_release_says_which_end_did() {
+        let built = payload_over(
+            ">=4 <5",
+            ">=5 <6",
+            "  - subject: facet_value\n    facet: status\n    from: draft\n    to: [outline]\n    \
+             because: why\n",
+        )
+        .expect("it reads");
+        assert_eq!(built.covers("4.2.0", "5.10.1-acme.1"), Ok(false));
+        let why = built
+            .passed_over("4.2.0", "5.10.1-acme.1")
+            .expect("the `to` range passes it over");
+        assert!(
+            why.contains("its `to` range does not take 5.10.1-acme.1"),
+            "{why}"
+        );
+        assert!(!why.contains("`from` range"), "{why}");
+        let why = built
+            .passed_over("4.2.0-acme.1", "5.1.0-acme.1")
+            .expect("both ranges pass one over");
+        assert!(why.contains("its `from` range"), "{why}");
+        assert!(why.contains("its `to` range"), "{why}");
+        assert_eq!(built.passed_over("4.2.0", "5.0.0"), None);
+        assert_eq!(built.passed_over("3.0.0", "5.10.1-acme.1"), None);
+        assert_eq!(built.passed_over("4.2.0-acme.1", "6.0.0"), None);
+
+        // Two ends that hold by the numbers and a move that runs down.
+        let built = payload_over(
+            ">=1 <9",
+            ">=1 <9",
+            "  - subject: facet_value\n    facet: status\n    from: draft\n    to: [outline]\n    \
+             because: why\n",
+        )
+        .expect("it reads");
+        assert_eq!(built.passed_over("5.1.0-a.2", "5.1.0-a.1"), None);
+        assert!(built.passed_over("5.1.0-a.1", "5.1.0-a.2").is_some());
     }
 
     /// One scope over one tree, for the cases that are not about the two ends.

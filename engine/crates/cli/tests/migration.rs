@@ -2288,6 +2288,159 @@ fn a_lock_already_on_the_artifacts_version_is_refused() {
     }
 }
 
+/// Put the candidate at `version` with `from` and `to` as the ranges of its
+/// payload, and publish it under that name.
+fn publish_revision(root: &Root, version: &str, from: &str, to: &str) -> Ran {
+    let package = root.at.join(".headwater/packages/headwater-standard");
+    for name in ["taxonomy.yml", "package.yml"] {
+        let at = package.join(name);
+        let text = std::fs::read_to_string(&at).expect("the source reads");
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("version: "))
+            .expect("it states a version")
+            .to_string();
+        std::fs::write(&at, text.replacen(&line, &format!("version: {version}"), 1))
+            .expect("the source writes");
+    }
+    let text = payload();
+    for range in ["from: \">=1 <2\"", "to: \">=2 <3\""] {
+        assert!(text.contains(range), "the fixture payload states `{range}`");
+    }
+    std::fs::write(
+        package.join("migrations/1-to-2.yml"),
+        text.replace("from: \">=1 <2\"", &format!("from: \"{from}\""))
+            .replace("to: \">=2 <3\"", &format!("to: \"{to}\"")),
+    )
+    .expect("the payload writes");
+    root.publish(version)
+}
+
+/// Two revisions of one upstream release, `2.0.0-acme.1` and `2.0.0-acme.2`,
+/// and the migration between them (#2371, HW-DR-0157).
+///
+/// The two have the same three numbers. An order over the numbers alone reads
+/// them as one version: `migrate` then says the lock already takes the second,
+/// and no payload is ever selected. Nothing else in the run goes wrong, so this
+/// case and its reverse are what hold the order.
+#[test]
+fn a_migration_runs_between_two_pre_releases_of_one_release_and_only_forward() {
+    let root = Root::new("pre-release-forward");
+    root.candidate(Some(&payload()));
+    let (first, second) = ("2.0.0-acme.1", "2.0.0-acme.2");
+    let published = publish_revision(&root, second, "=2.0.0-acme.1", "=2.0.0-acme.2");
+    assert_eq!(published.code, Some(0), "{published:?}");
+    root.heads(first);
+
+    let ran = root.migrate(second, &[]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(
+        ran.out.contains("from 2.0.0-acme.1 to 2.0.0-acme.2"),
+        "{ran:?}"
+    );
+    assert!(ran.out.contains("1-to-2.yml"), "{ran:?}");
+    let measured = root.diff(second);
+    assert_eq!(measured.code, Some(0), "{measured:?}");
+    assert!(measured.out.contains("1-to-2.yml"), "{measured:?}");
+    assert!(!measured.out.contains("was not selected"), "{measured:?}");
+    let applied = root.migrate(second, &["--apply"]);
+    assert_eq!(applied.code, Some(0), "{applied:?}");
+
+    // The reverse pair: the lock holds the later revision.
+    let root = Root::new("pre-release-reverse");
+    root.candidate(Some(&payload()));
+    let published = publish_revision(&root, first, "=2.0.0-acme.2", "=2.0.0-acme.1");
+    assert_eq!(published.code, Some(0), "{published:?}");
+    root.heads(second);
+    let ran = root.migrate(first, &[]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err
+            .contains("the lock takes 2.0.0-acme.2 and this artifact publishes 2.0.0-acme.1"),
+        "{ran:?}"
+    );
+    assert!(ran.err.contains("runs forward only"), "{ran:?}");
+}
+
+/// Three places read a payload range against a pre-release that the range does
+/// not name, and each says why it was passed over: `publish`, `migrate` and
+/// `diff` in its text and in its document.
+#[test]
+fn a_payload_range_that_passes_over_a_pre_release_says_so() {
+    const WHY: &str = "names a pre-release of the same three numbers";
+    let root = Root::new("pre-release-passed-over");
+    root.candidate(Some(&payload()));
+    let refused = publish_revision(&root, "2.1.0-acme.1", ">=1 <2", ">=2 <3");
+    assert_eq!(refused.code, Some(1), "{refused:?}");
+    assert!(
+        refused.err.contains("this publishes 2.1.0-acme.1"),
+        "{refused:?}"
+    );
+    assert!(refused.err.contains(WHY), "{refused:?}");
+    assert!(refused.err.contains("Write `=2.1.0-acme.1`"), "{refused:?}");
+
+    let published = publish_revision(&root, "2.0.0", ">=1 <2", ">=2 <3");
+    assert_eq!(published.code, Some(0), "{published:?}");
+    root.heads("1.5.0-acme.1");
+    let ran = root.migrate("2.0.0", &[]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err
+            .contains("no migration payload for 1.5.0-acme.1 to 2.0.0"),
+        "{ran:?}"
+    );
+    assert!(
+        ran.err
+            .contains("1-to-2.yml was not selected: its `from` range does not take 1.5.0-acme.1"),
+        "{ran:?}"
+    );
+    assert!(ran.err.contains(WHY), "{ran:?}");
+
+    let ran = root.diff("2.0.0");
+    assert!(
+        ran.out
+            .contains("was not selected: its `from` range does not take 1.5.0-acme.1"),
+        "{ran:?}"
+    );
+    assert!(ran.out.contains(WHY), "{ran:?}");
+    let at = root.released("2.0.0");
+    let ran = root.run(&[
+        "taxonomy",
+        "diff",
+        at.to_str().expect("utf-8"),
+        "--json",
+        "--now",
+        "2026-08-01",
+    ]);
+    let (_, member) = ran
+        .out
+        .split_once("\"passed_over_ranges\"")
+        .unwrap_or_else(|| panic!("the document carries the member: {ran:?}"));
+    let (member, _) = member
+        .split_once("\"missing_payload\"")
+        .expect("the next member follows");
+    assert!(member.contains("1-to-2.yml"), "{member}");
+    assert!(member.contains(WHY), "{member}");
+}
+
+/// Two builds of one version have no order, so no migration runs between them
+/// and the refusal does not say the lock already takes the second.
+#[test]
+fn a_migration_between_two_builds_of_one_version_is_refused_for_what_it_is() {
+    let root = Root::new("two-builds");
+    root.candidate(Some(&payload()));
+    let published = publish_revision(&root, "2.0.0+acme.2", ">=1 <2", ">=2 <3");
+    assert_eq!(published.code, Some(0), "{published:?}");
+    root.heads("2.0.0+acme.1");
+    let ran = root.migrate("2.0.0+acme.2", &[]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err.contains("the two differ only in build metadata"),
+        "{ran:?}"
+    );
+    assert!(!ran.err.contains("the lock already takes"), "{ran:?}");
+}
+
 /// The ordinary correct upgrade, unchanged.
 ///
 /// This case exists to be broken by the wrong fix rather than by a regression.

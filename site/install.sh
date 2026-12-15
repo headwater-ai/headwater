@@ -190,11 +190,13 @@ engine_range_of() {
 
 # satisfies RANGE VERSION: print yes, no or error, as the engine's
 # `release::satisfies` answers. A version is one to three dot-separated whole
-# numbers below 2^64, and an absent part is zero. A range is comparators
+# numbers below 2^64, and an absent part is zero, or it is a SemVer 2.0.0
+# version with a pre-release or build metadata. A range is comparators
 # separated by blanks, each `>=`, `<=`, `>`, `<` or `=` and a version, and a
 # bare version is `=`. Every comparator must hold, and the first that does not
-# ends the reading. Numbers are compared as digit strings, so no number is
-# rounded. With HW_EVERY=1 every comparator is read, so a comparator that
+# ends the reading. A pre-release must also be named: some comparator carries a
+# pre-release of the same three numbers. Numbers are compared as digit strings,
+# so no number is rounded. With HW_EVERY=1 every comparator is read, so a comparator that
 # cannot be read is an error wherever it stands.
 satisfies() {
     HW_RANGE=$1 HW_VERSION=$2 LC_ALL=C awk '
@@ -219,9 +221,46 @@ satisfies() {
             if (length(s) > 20 || (length(s) == 20 && s > "18446744073709551615")) return ""
             return s
         }
-        function parse(v, out,    n, p, i) {
+        # A version into out[1..3], out["pre"] for the count of pre-release
+        # identifiers and out["pre", i] for each. The plain form is read
+        # first, and the SemVer form only where the plain one does not read.
+        function parse(v, out) {
             v = trim(v)
+            out["pre"] = 0
             if (v == "") return 0
+            return numbers(v, out) || semver(v, out)
+        }
+        # Dot-separated identifiers, with no empty one. A pre-release identifier
+        # of digits alone has no leading zero.
+        function identifiers(s, pre, out,    n, p, i) {
+            n = split(s, p, ".")
+            if (n == 0) return 0
+            for (i = 1; i <= n; i++) {
+                if (("" p[i]) !~ /^[0-9A-Za-z-]+$/) return 0
+                if (!pre) continue
+                if (("" p[i]) ~ /^0[0-9]+$/) return 0
+                out["pre", i] = "" p[i]
+            }
+            if (pre) out["pre"] = n
+            return 1
+        }
+        function semver(v, out,    i, p) {
+            i = index(v, "+")
+            if (i) {
+                if (!identifiers(substr(v, i + 1), 0, out)) return 0
+                v = substr(v, 1, i - 1)
+            }
+            i = index(v, "-")
+            if (i) {
+                if (!identifiers(substr(v, i + 1), 1, out)) return 0
+                v = substr(v, 1, i - 1)
+            }
+            if (v !~ /^[0-9]+[.][0-9]+[.][0-9]+$/) return 0
+            split(v, p, ".")
+            for (i = 1; i <= 3; i++) if (("" p[i]) ~ /^0[0-9]/) return 0
+            return numbers(v, out)
+        }
+        function numbers(v, out,    n, p, i) {
             n = split(v, p, ".")
             if (n > 3) return 0
             out[1] = "0"; out[2] = "0"; out[3] = "0"
@@ -236,12 +275,32 @@ satisfies() {
             if (a == b) return 0
             return a < b ? -1 : 1
         }
-        function compare(x, y,    i, c) {
+        # Digits alone compare as a number and sort below every other
+        # identifier. The rest compare in ASCII order, which LC_ALL=C gives.
+        function identifier(a, b,    na, nb) {
+            a = "" a; b = "" b
+            na = a ~ /^[0-9]+$/; nb = b ~ /^[0-9]+$/
+            if (na && nb) return order(a, b)
+            if (na != nb) return na ? -1 : 1
+            if (a == b) return 0
+            return a < b ? -1 : 1
+        }
+        function core(x, y,    i, c) {
             for (i = 1; i <= 3; i++) {
                 c = order(x[i], y[i])
                 if (c != 0) return c
             }
             return 0
+        }
+        function compare(x, y,    i, c) {
+            c = core(x, y)
+            if (c != 0) return c
+            if (!x["pre"] || !y["pre"]) return (x["pre"] ? 0 : 1) - (y["pre"] ? 0 : 1)
+            for (i = 1; i <= x["pre"] && i <= y["pre"]; i++) {
+                c = identifier(x["pre", i], y["pre", i])
+                if (c != 0) return c
+            }
+            return x["pre"] - y["pre"]
         }
         BEGIN {
             nblanks = split("\011,\012,\013,\014,\015,\302\205,\302\240,\341\232\200,\342\200\200,\342\200\201,\342\200\202,\342\200\203,\342\200\204,\342\200\205,\342\200\206,\342\200\207,\342\200\210,\342\200\211,\342\200\212,\342\200\250,\342\200\251,\342\200\257,\342\201\237,\343\200\200", blanks, ",")
@@ -259,12 +318,14 @@ satisfies() {
                 }
                 if (!parse(rest, bound)) { print "error"; exit }
                 c = compare(target, bound)
+                if (bound["pre"] && core(target, bound) == 0) named = 1
                 held = (op == ">=" && c >= 0) || (op == ">" && c > 0) || (op == "<=" && c <= 0) || (op == "<" && c < 0) || (op == "=" && c == 0)
                 if (!held) {
                     answer = "no"
                     if (!every) break
                 }
             }
+            if (target["pre"] && !named) answer = "no"
             if (n == 0) answer = "error"
             print answer
         }'
@@ -290,10 +351,14 @@ install_from_range() {
     # The engine's own stream alone: a `taxonomy/...` tag never opens with v.
     tr ',{}' '\n\n\n' <"$work/releases.json" |
         sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\(v[0-9][^"]*\)"[[:space:]]*$/\1/p' >"$work/tags"
-    # Keep the tags the range admits, highest version first. `satisfies`
-    # refuses a tag that is no version, so the sort sees numbers alone.
+    # Keep the tags the range admits, highest version first. A tag with a
+    # pre-release or with build metadata is passed over by its form, with a
+    # range that names it and without one: a person installs an engine
+    # pre-release by naming its tag (HW-DR-0157). `satisfies` refuses a tag that
+    # is no version, so the sort sees numbers alone.
     : >"$work/admitted"
     while IFS= read -r ir_tag; do
+        case "$ir_tag" in *[-+]*) continue ;; esac
         if [ "$(satisfies "$range" "${ir_tag#v}")" = yes ]; then
             printf '%s\n' "${ir_tag#v}" >>"$work/admitted"
         fi
@@ -305,7 +370,7 @@ install_from_range() {
         fi
     done <"$work/ordered"
     say "no release has an archive for $target and satisfies the engine range \"$range\" that $declaration asks for, so nothing was installed."
-    say "Widen the range, or name a release in HEADWATER_VERSION. The releases are at https://github.com/headwater-ai/headwater/releases."
+    say "Widen the range, or name a release in HEADWATER_VERSION. A pre-release is installed only when HEADWATER_VERSION names it. The releases are at https://github.com/headwater-ai/headwater/releases."
     exit 1
 }
 

@@ -15,6 +15,7 @@ relations:
   traces_to:
     - HW-DR-0145
     - HW-DR-0146
+    - HW-DR-0157
     - HW-DR-0053
     - HW-DR-0025
     - engine/crates/cli/tests/shared_taxonomy.rs
@@ -64,6 +65,18 @@ overlay: overlay.yml
 ```
 
 Write the version of upstream that you put in the hub after `headwater/standard@`. The manifest `upstream/headwater-standard/package.yml` states it. `bundles` selects the bundles of upstream that the organization uses.
+
+### Choose the version of the hub
+
+Give the hub a version line of its own, such as `1.0.0` in this guide. Every range reads that form, and the published manifest records the version of upstream in `distribution.derived_from`.
+
+If you want the version of upstream in the version of the hub, write `5.10.1-acme.1`, then `5.10.1-acme.2`. This form is a SemVer pre-release. Obey these rules when you use it:
+
+- Use an engine at 0.11.0 or later in the hub and in each consumer. An earlier engine publishes and vendors this version, and it refuses the version in `--to` and in `headwater taxonomy migrate`.
+- Name the pre-release in each range. `5.10.1-acme.1` sorts below `5.10.1`, and `>=5.10 <6` does not take it. Write `--to 5.10.1-acme.1`, or a range such as `>=5.10.1-acme.1 <6`. [HW-DR-0157](../decisions/0157-a-package-version-is-read-as-semver-2-0-0-and-a-pre-release-satisfies-only-a-range-that-names-one.md) gives the rule.
+- Do not publish `5.10.1` first and `5.10.1-acme.1` after it under one package name. That is a move down, and `headwater taxonomy migrate` refuses it.
+- Write `acme.1` and not `acme.01`. SemVer refuses a number with a leading zero.
+- Do not number the revisions with `+acme.1`. SemVer gives build metadata no order, so no migration runs between two such versions.
 
 ### Write the hub layer
 
