@@ -93,7 +93,7 @@ A target that ends in `#` and a region name names a region of one file ([HW-DR-0
 
 ### Prose links
 
-`links::bind` binds every prose link to what it points at, and no link becomes an edge ([the conceptual model](../spec/conceptual-model.md#prose-links-are-not-relations)). A link inside a block quote is counted and never bound, because it is a claim of another author. A destination binds when the raw text or the percent-decoded text names a file, and it is broken only when neither does. A query string comes off before the path is bound, and a leading `/` is the root of the corpus. The fragment stays on the record and is not resolved, because a heading is the business of a check.
+`links::bind` binds every prose link to what it points at, and no link becomes an edge ([the conceptual model](../spec/conceptual-model.md#prose-links-are-not-relations)). A link inside a block quote is counted and never bound, because it is a claim of another author. A destination binds when the raw text or the percent-decoded text names a file, and it is broken only when neither does. A query string comes off before the path is bound, and a leading `/` is the root of the corpus. A mail address in angle brackets binds as external, because its form says that it is mail and no scheme does. The fragment stays on the record and is not resolved, because a heading is the business of a check.
 
 ### Governed scope
 

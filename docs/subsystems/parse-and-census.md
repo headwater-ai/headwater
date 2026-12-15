@@ -55,7 +55,7 @@ The public Rust API of each crate is not in this spec ([HW-DR-0098](../decisions
 
 ### Two sources in one document
 
-`split.rs` cuts a document into its front matter and its body. It is the only part of the parser that reads the source as bytes and not through a grammar. The opening fence is the first line of the file, so a thematic break later in the body is never front matter. `split` also removes a byte-order mark first, because an editor on Windows writes one, and without it every file of such a corpus is untyped.
+`split.rs` cuts a document into its front matter and its body. It and the fence repair in `body.rs` are the two parts of the parser that read the source as bytes and not through a grammar. The opening fence is the first line of the file, so a thematic break later in the body is never front matter. `split` also removes a byte-order mark first, because an editor on Windows writes one, and without it every file of such a corpus is untyped.
 
 The front matter loads through `headwater_yaml`, so the parser has no second YAML tree builder. The loader takes one parameter for this crate: empty front matter is an untyped document and not an unreadable file. A block that loads to a sequence or a scalar is `Reason::NotAMapping`, because facets have names. A block that nests its collections more than 256 deep does not load, and the census records the file as unreadable. The record gives the line and column of the first collection past that bound. `headwater check` and `headwater generate` both name such a file in their reports.
 
@@ -65,9 +65,15 @@ The front matter loads through `headwater_yaml`, so the parser has no second YAM
 
 `body.rs` scans the body with a CommonMark parser. [The check layer](../spec/check-layer.md) names the spans of the parser a correctness root, and the failure is a silent pass. A scan by regular expression reads a `# heading` inside a fenced code block as a heading, and a section contract then holds with no finding. A setext heading has no leading `#`, so a pattern match does not see it at all.
 
+Before the parse, `body.rs` changes each tab at the end of a fence-only line to a space. CommonMark lets a tab follow a closing fence, and pulldown-cmark reads only a space there. Without the repair, the block stays open and each heading after it is code (#2395). One byte replaces one byte, so each span stays true.
+
 The scan keeps three things. `Block` is each block in document order, with its span, its soft breaks and the info string of a fence. `Link` is each link with its destination as written, because normalization belongs to the anchor resolvers. `Ownership` marks each run of text as `Authored`, `Quoted` or `Code`. A voice rule that reads a block quote as the author's own prose reports the grammar of another author as a defect. No exemption in the rule can repair that, because the rule cannot see the quote, and the parser can.
 
 `lines.rs` turns a byte offset into a line and a column. A column is a count of characters from one, as the loader counts it. A byte column puts the caret inside an em dash, and this corpus has many.
+
+### One reader of link destinations
+
+`address.rs` reads a link destination and opens no file. It says whether a destination leaves the repository, and where its path stops and its fragment starts. It also says what the percent escapes of a destination spell, and which anchors the headings of a page give. The link graph binds with it, and `link.fragment.unresolved` compares with it, so two verbs cannot read one link in two ways (#2395). The question of what stands at a path belongs to the caller.
 
 ### Sentences
 
