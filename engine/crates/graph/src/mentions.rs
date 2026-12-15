@@ -89,9 +89,14 @@ pub(crate) fn tokens(text: &str) -> Vec<(usize, &str)> {
 /// The result is sorted by source path and then by the order of first mention,
 /// so a report that reads it is stable across runs.
 pub fn bind(census: &Census, index: &Index) -> Vec<Mention> {
+    // Only an identifier of this corpus is a name prose can mention. An `id`
+    // that another tool owns is a word such as `index` or `catalog`, and
+    // reading it as a mention reports every page that uses the word
+    // (HW-DR-0166).
     let held: HashMap<&str, (&str, Option<&str>)> = index
         .paths
         .iter()
+        .filter(|entry| entry.counts)
         .filter_map(|entry| {
             entry
                 .id

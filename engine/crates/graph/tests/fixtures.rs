@@ -665,6 +665,16 @@ impl Drop for Scratch {
 }
 
 fn scratch_corpus(name: &str, files: &[(&str, &str)]) -> (Scratch, Graph) {
+    scratch_corpus_claiming(name, files, None)
+}
+
+/// [`scratch_corpus`], with the declarations that say which `id` values count
+/// (HW-DR-0166).
+fn scratch_corpus_claiming(
+    name: &str,
+    files: &[(&str, &str)],
+    claims: Option<headwater_graph::Claims>,
+) -> (Scratch, Graph) {
     let dir = Scratch(
         std::env::temp_dir().join(format!("headwater-graph-{name}-{}", std::process::id())),
     );
@@ -681,6 +691,7 @@ fn scratch_corpus(name: &str, files: &[(&str, &str)]) -> (Scratch, Graph) {
     let taken = census::take(&corpus, &taxonomy);
     let config = Config {
         former_identifier_facet: Some("former_ids".to_string()),
+        claims,
         ..Config::default()
     };
     let graph = Graph::build(
@@ -871,6 +882,91 @@ fn a_former_identifier_claimed_twice_is_a_duplicate() {
             ),
         ],
         "{:?}",
+        graph.index.defects
+    );
+}
+
+/// HW-DR-0166: an `id` value, live or former, is compared only where the kind
+/// of its document declares a scheme or a declared pattern admits the value.
+/// The fixture kind `evaluation` declares none here, so only the value that
+/// the pattern admits is a clash. Given the kind, every value is.
+#[test]
+fn a_value_no_scheme_covers_is_kept_and_not_compared() {
+    let files: &[(&str, &str)] = &[
+        (
+            "graph/evaluations/a.md",
+            "---\nid: index\nformer_ids: [EVAL-OLD-01, legacy]\n---\n\n# A\n",
+        ),
+        (
+            "graph/evaluations/b.md",
+            "---\nid: index\nformer_ids: [EVAL-OLD-01, legacy]\n---\n\n# B\n",
+        ),
+    ];
+    let template = headwater_meta::identifier::Template::parse("{namespace}-OLD-{seq:02d}", "EVAL")
+        .expect("the fixture pattern parses");
+    let duplicates = |graph: &Graph| -> Vec<(String, String)> {
+        graph
+            .index
+            .defects
+            .iter()
+            .filter_map(|reported| match &reported.defect {
+                headwater_graph::index::Defect::Duplicate { id, .. } => {
+                    Some((reported.path.clone(), id.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+
+    let (_dir, graph) = scratch_corpus_claiming(
+        "foreign-id-pattern",
+        files,
+        Some(headwater_graph::Claims {
+            templates: vec![template.clone()],
+            kinds: Default::default(),
+        }),
+    );
+    assert_eq!(
+        duplicates(&graph),
+        vec![(
+            "graph/evaluations/b.md".to_string(),
+            "EVAL-OLD-01".to_string()
+        )],
+        "only the former value the pattern admits is compared: {:?}",
+        graph.index.defects
+    );
+    // Kept, and marked: the index still answers the value, and no typed
+    // document reads as one with no identifier.
+    let kept = graph
+        .index
+        .node("index")
+        .expect("the value stays in the index");
+    assert!(!kept.counts, "{kept:?}");
+    assert!(!graph.index.counts("legacy", Some("evaluation")));
+    assert!(graph.index.defects.iter().all(|reported| !matches!(
+        reported.defect,
+        headwater_graph::index::Defect::NoIdentifier { .. }
+    )));
+
+    let (_dir, graph) = scratch_corpus_claiming(
+        "foreign-id-kind",
+        files,
+        Some(headwater_graph::Claims {
+            templates: vec![template],
+            kinds: ["evaluation".to_string()].into_iter().collect(),
+        }),
+    );
+    assert_eq!(
+        duplicates(&graph),
+        vec![
+            ("graph/evaluations/b.md".to_string(), "index".to_string()),
+            (
+                "graph/evaluations/b.md".to_string(),
+                "EVAL-OLD-01".to_string()
+            ),
+            ("graph/evaluations/b.md".to_string(), "legacy".to_string()),
+        ],
+        "a kind that declares a scheme makes every value of its documents count: {:?}",
         graph.index.defects
     );
 }

@@ -532,6 +532,10 @@ impl Session {
             former_identifier_facet: shape
                 .facet_in_role("former_identifier")
                 .map(|facet| facet.name.clone()),
+            // Which `id` values are this corpus's identifiers (HW-DR-0166).
+            // Left at `None`, every `id` counts and another tool's `index`
+            // is a clash.
+            claims: Some(shape.claims()),
             ..Config::default()
         };
         let graph = Graph::build(&census, &relations, &resolvers, &corpus, &config);

@@ -201,9 +201,13 @@ pub fn bind(
 ) -> (Vec<Link>, Skipped) {
     let mut links = Vec::new();
     let mut skipped = Skipped::default();
+    // Only an identifier of this corpus is a name a link text can mismatch.
+    // An `id` that another tool owns, such as a site generator's `index`, is
+    // left out (HW-DR-0166). What a link reached is still read unfiltered.
     let identifiers: std::collections::HashSet<&str> = index
         .paths
         .iter()
+        .filter(|entry| entry.counts)
         .filter_map(|entry| entry.id.as_deref())
         .collect();
 
