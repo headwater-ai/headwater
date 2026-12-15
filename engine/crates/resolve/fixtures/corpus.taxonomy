@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.10.1
+version: 5.11.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1922,6 +1922,18 @@ controls:
       criteria:
         window: "one release of the taxonomy over an adopting corpus"
         threshold: "no false positive, because the rule reports a marked file only where no projection declaration of the taxonomy can write its path, which the declarations decide without rendering anything, and it reports nothing at a path a declaration names and declined on one run"
+        sample: "every finding of one run over the adopting corpus, adjudicated once"
+  CT-COV-6:
+    mechanism: "check:census.entry.unread"
+    discharges:
+      - OB-COV-1
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: "one release of the taxonomy over an adopting corpus"
+        threshold: "no false positive, because the rule reports only a census row the census could not read and no exclusion names, and it spares a link with a regular file or a directory of the repository at its end"
         sample: "every finding of one run over the adopting corpus, adjudicated once"
   CT-REG-1:
     mechanism: "check:obligation.disposition.not_one"
