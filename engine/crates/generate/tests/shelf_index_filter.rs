@@ -300,6 +300,12 @@ fn an_unfiltered_relation_view_has_a_row_for_each_document_of_the_start_shelf() 
         rows.iter().any(|row| row[0].contains(SUPERSEDED)),
         "the superseded document starts a row, because nothing filters this entry:\n{bytes}"
     );
+    assert!(
+        bytes.contains(
+            "One row for each path from each document of the shelf `decisions` through the chain"
+        ),
+        "an unfiltered view keeps the sentence it wrote before HW-DR-0155:\n{bytes}"
+    );
 }
 
 /// The test #2379 was built against, and it was watched to fail.
@@ -329,6 +335,10 @@ fn a_filtered_relation_view_has_a_row_for_each_start_document_the_filter_admits(
         row[1].contains(SUPERSEDED),
         "the later cell names the superseded document, because the filter chooses start \
          documents only:\n{bytes}"
+    );
+    assert!(
+        bytes.contains("each document of the shelf `decisions` that the `live` filter admits"),
+        "a filtered view says that a filter chose its rows:\n{bytes}"
     );
 }
 
