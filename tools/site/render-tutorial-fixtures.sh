@@ -146,6 +146,15 @@ curl" "mkdir -p ~/.local/bin
 curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.3.0/headwater-v0.3.0-x86_64-unknown-linux-musl.tar.gz
 curl" \
     "pins 2 (0.3.0, $pin)"
+# Two planted versions far past any pin, whose minors have one and two
+# digits: a string sort prints 2.10.0 before 2.9.0.
+refuse "two more download links are listed in version order" numeric-pins \
+    "mkdir -p ~/.local/bin
+curl" "mkdir -p ~/.local/bin
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v2.10.0/headwater-v2.10.0-x86_64-unknown-linux-musl.tar.gz
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v2.9.0/headwater-v2.9.0-x86_64-unknown-linux-musl.tar.gz
+curl" \
+    "pins 3 ($pin, 2.9.0, 2.10.0)"
 refuse "a tag in a code span at another version stops the renderer" code-span \
     "This installs version $pin" 'This installs `v0.3.0`' \
     "names version 0.3.0"

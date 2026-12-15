@@ -45,11 +45,11 @@
 #
 # A record that decomposes into one line per entity escapes this, and where the
 # decomposition is affordable this repository takes it rather than listing the
-# file here. `engine/crates/census/fixtures/corpus.census` holds one record per
-# file and no total, and `engine/crates/graph/fixtures/corpus.graph` holds one
-# record per citation rather than a count per anchor. Both merge, and both still
-# assert every number they used to state, because a total is a function of the
-# records it counts.
+# file here. A shelf index is the case: it holds one row per document and no
+# count of them, so two rows at two positions merge. Two rows at one position
+# conflict instead, which two branches that each add the next number of one
+# shelf always write. HW-DR-0154 rules that such a list is not stored at all,
+# and the recorded census and graph of this repository are gone for it.
 #
 # What is listed here is the remainder: the folds whose decomposition costs more
 # than it returns. The lock is the case that fixes the price: its digest is over
