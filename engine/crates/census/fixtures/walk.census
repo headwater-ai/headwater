@@ -1,13 +1,13 @@
-32 files under the corpus root
-      3 typed
-      3 generated
-     12 untyped
-      3 unreadable
+41 files under the corpus root
+      7 typed
+      4 generated
+     13 untyped
+      4 unreadable
       2 excluded
-      5 not a document
+      7 not a document
       4 unwalkable
       2 typed design_spec
-      1 typed evaluation
+      5 typed evaluation
       1 generated decision_register
 
 exclusions
@@ -24,12 +24,16 @@ walk/broken-link.md
   unwalkable: a symlink to `nowhere.md`, which the walk does not follow
 walk/directory.md/inside.md
   untyped: no shelf pattern claims this path
+walk/drafts/typed.sql
+  typed: evaluation
 walk/empty.md
   untyped: no shelf pattern claims this path
 walk/evaluations/no-front-matter.md
   untyped: no front matter, so nobody has typed this file. It sits on the `evaluations` shelf, which types every file `evaluation`. Type it in place: open it with a `---` front matter block. `headwater new evaluation` writes a new file and never overwrites this one
 walk/evaluations/typed-by-placement.md
   typed: evaluation
+walk/evaluations/typed.feature
+  not a document: not a Markdown file
 walk/excluded/unterminated.md
   excluded: walk/excluded/**
 walk/excluded/well-formed.md
@@ -54,6 +58,18 @@ walk/no-extension
   not a document: not a Markdown file
 walk/not-markdown.txt
   not a document: not a Markdown file
+walk/scenarios/broken-header.feature
+  unreadable: 3:1: this line is inside the comment header and does not open with `# `; every line up to the closing `# ---` is a comment line
+walk/scenarios/document.md
+  typed: evaluation
+walk/scenarios/marked.yml
+  generated: `nav`, and `headwater generate --check` holds it rather than this census
+walk/scenarios/no-header.feature
+  untyped: no front matter, so nobody has typed this file. It sits on the `scenarios` shelf, which types every file `evaluation`. Type it in place: open it with a `# ---` comment header. `headwater new evaluation` writes a new file and never overwrites this one
+walk/scenarios/run.sh
+  typed: evaluation
+walk/scenarios/typed.feature
+  typed: evaluation
 walk/spaces and ünicode.md
   untyped: no shelf pattern claims this path
 walk/spec/generated-index.md
@@ -76,5 +92,7 @@ walk/spec/unterminated.md
   unreadable: 1:1: the front-matter block is never closed by `---`
 walk/tied/document.md
   untyped: tied_first and tied_second claim this path with equal specificity, and a tie is not a coin flip
+walk/tied/scenario.feature
+  not a document: not a Markdown file
 walk/unshelved.md
   untyped: no shelf pattern claims this path
