@@ -20,6 +20,8 @@
 #   carried_filtered      a projection's `filter`
 #   carried_output        a `{name}` in a projection `output`
 #   slug                  a `{name}` in an identifier scheme `pattern`
+#   carried_twice         a kind's `facets.require` and a projection's
+#                         `filter`, so it has two lines: one for each read
 #
 # `carried_optional` is the counter-case. A kind names it under
 # `facets.optional`, which states which kind expects the facet and enforces
@@ -64,13 +66,14 @@ facets:
   carried_filtered: {type: string, required: false, volatility: stable, role: carried}
   carried_output: {type: string, required: false, volatility: stable, role: carried}
   slug: {type: string, required: false, volatility: stable, role: carried}
+  carried_twice: {type: string, required: false, volatility: stable, role: carried}
   carried_optional: {type: string, required: false, volatility: stable, role: carried}
 
 kinds:
   decision:
     purpose: rationale
     facets:
-      require: [status, created_on, carried_required]
+      require: [status, created_on, carried_required, carried_twice]
       optional: [carried_optional, carried_narrowed, carried_inherited]
       require_when:
         carried_owed: {status: current}
@@ -118,7 +121,7 @@ projections:
   - kind: shelf_index
     for: [decisions]
     output: "docs/decisions/{carried_output}.md"
-    filter: {exclude: {carried_filtered: [x]}}
+    filter: {exclude: {carried_filtered: [x], carried_twice: [x]}}
 
 core:
   requires:

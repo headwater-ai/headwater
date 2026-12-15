@@ -12,3 +12,5 @@ the resolved taxonomy `kinds.decision.relations.expect.decision-refined.when`: f
 the resolved taxonomy `projections.0.filter.exclude`: facet canons: carried: reads `carried_filtered`, whose role `carried` says that no rule reads it. Remove `facets.carried_filtered.role`, or remove the read
 the resolved taxonomy `projections.0.output`: facet canons: carried: reads `carried_output`, whose role `carried` says that no rule reads it. Remove `facets.carried_output.role`, or remove the read
 the resolved taxonomy `identifier_schemes.decision_id.pattern`: facet canons: carried: reads `slug`, whose role `carried` says that no rule reads it. Remove `facets.slug.role`, or remove the read
+the resolved taxonomy `kinds.decision.facets.require`: facet canons: carried: reads `carried_twice`, whose role `carried` says that no rule reads it. Remove `facets.carried_twice.role`, or remove the read
+the resolved taxonomy `projections.0.filter.exclude`: facet canons: carried: reads `carried_twice`, whose role `carried` says that no rule reads it. Remove `facets.carried_twice.role`, or remove the read
