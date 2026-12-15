@@ -623,3 +623,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## A facet that only a person reads declares the role carried, which claims nothing and which no declaration may read
 
 [HW-DR-0158](../decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md) — A facet that only a person reads, such as a reviewer, declares `role: carried`. The engine types and exports it and no rule reads it. Any number of facets may hold the role, which is outside the registry of seven engine roles. A declaration that reads a carried facet is refused. (asserted, and no human has accepted it)
+
+## A heading that ends in an explicit id answers to that id and to the anchor it had before
+
+[HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md) — A heading that ends in `{#id}`, `{/* #id */}` or `<!-- #id -->` answers to that id as written, as on Docusaurus. It also answers to the GitHub anchor of its whole text. It does not answer to the slug of the text without the marker, because no renderer serves it. (asserted, and no human has accepted it)

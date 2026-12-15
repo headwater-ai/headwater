@@ -872,9 +872,9 @@ read set
   version surface.local_path.instructed 5
   version surface.command.undeclared 3
   version language.source_form.not_met 1
-  version section.required.missing 1
+  version section.required.missing 2
   version scaffold.placeholder.unwritten 1
-  version link.fragment.unresolved 4
+  version link.fragment.unresolved 5
   version link.path.unresolved 1
   version link.identifier.mismatch 2
   version relation.mention.undeclared 3

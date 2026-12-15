@@ -36,7 +36,7 @@ pub mod lines;
 pub mod sentences;
 pub mod split;
 
-pub use body::{Block, BlockKind, Body, Link, LinkForm, Ownership, Run};
+pub use body::{Block, BlockKind, Body, ExplicitId, Link, LinkForm, Ownership, Run};
 pub use comment::{parse_commented, parse_commented_shared, CommentStyle};
 pub use error::{ParseError, Reason};
 pub use headwater_yaml::{Mapping, Position, Span, Spanned, Value};

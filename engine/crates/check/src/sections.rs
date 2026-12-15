@@ -74,10 +74,12 @@ impl Sections {
 
 impl DocumentCheck for Sections {
     const RULE: &'static str = self::RULE;
-    /// The first edition of this rule.
+    /// The second edition, and this one reads a heading that ends in an
+    /// explicit id by its text without the marker as well (HW-DR-0167), so it
+    /// passes a document that the first edition reported.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     /// The headings are in the body, so the body is declared.
     const NEEDS_BODY: bool = true;
 
@@ -129,10 +131,21 @@ impl DocumentCheck for Sections {
 /// two copies of this comparison would let the two readers disagree about what
 /// a heading satisfies.
 pub fn absent_from_body(body: &Body, required: &[String]) -> Vec<String> {
+    // A heading names its section by its whole text or by the text without an
+    // explicit id at its end. The whole text too, because a contract that
+    // `headwater infer` wrote before HW-DR-0167 can name the braces.
     let headings: Vec<String> = body
         .headings()
         .filter(|heading| heading.quote_depth == 0)
-        .map(|heading| normalized(&heading.text()))
+        .flat_map(|heading| {
+            let mut names = vec![normalized(&heading.text())];
+            names.extend(
+                heading
+                    .explicit_id()
+                    .map(|explicit| normalized(&explicit.text)),
+            );
+            names
+        })
         .collect();
     required
         .iter()
@@ -164,4 +177,25 @@ pub fn absent_from_source(source: &str, required: &[String]) -> Vec<String> {
 /// means.
 fn normalized(text: &str) -> String {
     text.trim().to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::absent_from_source;
+
+    fn absent(source: &str, required: &str) -> Vec<String> {
+        absent_from_source(source, &[required.to_string()])
+    }
+
+    /// A heading that ends in an explicit id names the section of its text
+    /// without the marker, and of its whole text, which a contract written
+    /// before HW-DR-0167 can name (#2394).
+    #[test]
+    fn a_heading_with_an_explicit_id_names_its_section() {
+        assert!(absent("## Setup {#install}\n", "Setup").is_empty());
+        assert!(absent("## Setup <!-- #install -->\n", "Setup").is_empty());
+        assert!(absent("## Setup {#install}\n", "Setup {#install}").is_empty());
+        assert_eq!(absent("## Setups {#setup}\n", "Setup"), ["Setup"]);
+        assert_eq!(absent("## Use `{#x}`\n", "Use"), ["Use"]);
+    }
 }
