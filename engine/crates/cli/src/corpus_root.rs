@@ -112,6 +112,10 @@ fn named_rank(name: &str) -> Option<usize> {
 
 /// The Markdown count of each top-level directory of `root`.
 ///
+/// One level down, and never `root` itself. A repository whose Markdown is at
+/// the top is a repository whose corpus root is the whole of it, and proposing
+/// that would put the census over `target/` and `node_modules/`.
+///
 /// A directory whose name starts with `.`, or is one of [`SKIPPED`], is left
 /// out, and so is a symbolic link.
 #[must_use]
