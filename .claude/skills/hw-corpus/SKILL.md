@@ -31,7 +31,7 @@ A `Write` of a new document under `docs/` is refused by the `PreToolUse` hook, w
 
 Prose under `docs/spec/`, `docs/subsystems/`, `docs/decisions/`, `docs/evaluations/`, `docs/obligations/`, `docs/interfaces/`, `docs/requirements/`, `docs/acceptance-criteria/`, `docs/tutorials/`, `docs/how-to/` and every shelf under `docs/process/` answers to the `ste_house` language regime. Invoke the `ste-editor` skill for the rules that no check reads. A probe result over an edited document is under `docs/probe-results/`.
 
-Adding or removing a document under `docs/` moves three recorded fixtures. Run `cargo test --workspace --manifest-path engine/Cargo.toml`, re-record with `HEADWATER_BLESS=1`, and read the diff: `check --strict` and `generate --check` both pass while all three are stale.
+Adding or removing a document under `docs/` moves no recorded fixture under `engine/` ([HW-DR-0154](../../../docs/decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md)). Run `headwater generate` for the shelf index and the navigation. A document that the parser refuses is the one exception: it adds a row to `engine/crates/doc/fixtures/corpus.exceptions`.
 
 ## Beside headwater-taxonomy
 

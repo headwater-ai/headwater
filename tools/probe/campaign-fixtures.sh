@@ -76,14 +76,13 @@ fresh_workspace() {
     mkdir -p "$scratch/ablate-ws/.claude" "$scratch/ablate-ws/.githooks" \
         "$scratch/ablate-ws/.headwater" "$scratch/ablate-ws/docs/spec" \
         "$scratch/ablate-ws/docs/probes" "$scratch/ablate-ws/docs/probe-runs" \
-        "$scratch/ablate-ws/engine/crates/census/fixtures" \
+        "$scratch/ablate-ws/engine/crates" \
         "$scratch/ablate-ws/site/tutorial" "$scratch/ablate-ws/tools"
     : > "$scratch/ablate-ws/CLAUDE.md"
     : > "$scratch/ablate-ws/.headwater/export.json"
     : > "$scratch/ablate-ws/.headwater/taxonomy.lock"
     : > "$scratch/ablate-ws/docs/spec/05.md"
     : > "$scratch/ablate-ws/docs/probes/p.md"
-    : > "$scratch/ablate-ws/engine/crates/census/fixtures/corpus.census"
     : > "$scratch/ablate-ws/site/tutorial/index.html"
     : > "$scratch/ablate-ws/site/index.html"
 }
@@ -113,23 +112,23 @@ fresh_workspace
 sh "$ablate" campaign "$scratch/ablate-ws" >/dev/null 2>"$scratch/ablate.err"
 same "ablate.sh produces the campaign's absent arm" "0" "$?"
 kept "the campaign removes the four governance paths and the instrument, and keeps the rest of docs/" \
-    docs docs/spec/05.md engine/crates/census/fixtures/corpus.census site/tutorial/index.html tools \
+    docs docs/spec/05.md site/tutorial/index.html tools \
     -- CLAUDE.md .claude .githooks .headwater docs/probes docs/probe-runs
 
 fresh_workspace
 sh "$ablate" documentation "$scratch/ablate-ws" >/dev/null 2>"$scratch/ablate.err"
 same "ablate.sh produces the documentation tier's absent arm" "0" "$?"
-kept "the documentation tier removes the four governance paths, docs/ and the two copies outside it" \
-    engine/crates/census/fixtures site/index.html tools \
+kept "the documentation tier removes the four governance paths, docs/ and the one copy outside it" \
+    engine/crates site/index.html tools \
     -- CLAUDE.md .claude .githooks .headwater docs \
-    engine/crates/census/fixtures/corpus.census site/tutorial/index.html
+    site/tutorial/index.html
 
 fresh_workspace
 sh "$ablate" --present "$scratch/ablate-ws" >/dev/null 2>"$scratch/ablate.err"
 same "ablate.sh produces a present arm" "0" "$?"
 kept "a present arm loses the instrument and nothing else" \
     CLAUDE.md .claude .githooks .headwater/taxonomy.lock docs/spec/05.md \
-    engine/crates/census/fixtures/corpus.census site/tutorial/index.html \
+    site/tutorial/index.html \
     -- docs/probes docs/probe-runs .headwater/export.json
 
 same "ablate.sh lists the instrument the checkout declares" \
@@ -1021,7 +1020,7 @@ fi
 # (#1872). The decisive case: each scenario's tree differs from its base by
 # exactly the layers the decision names, and no scenario holds this
 # repository's own tooling, in a present tree that holds the Codex copies,
-# the census fixture, a built binary and the whole `settings.json` with more
+# a built binary and the whole `settings.json` with more
 # than one hook. A builder that leaves `AGENTS.md` or `.agents/` in plain
 # code fails the second assertion, and one that lets scenario 6 keep
 # `CLAUDE.md` or a `hw-*` skill fails the third. Either is the #1712
@@ -1058,7 +1057,7 @@ scenario_tree() {
     done
     # The shapes the adjudication of #1774 names.
     for held in docs/spec/05.md docs/decisions/0001.md .headwater/taxonomy.lock CLAUDE.md AGENTS.md \
-        .agents/skills/x/SKILL.md .codex/hooks.json engine/crates/census/fixtures/corpus.census \
+        .agents/skills/x/SKILL.md .codex/hooks.json \
         site/tutorial/index.html engine/target/dev-release/headwater .githooks/pre-commit \
         .claude/skills/headwater-orient/SKILL.md .claude/skills/hw-corpus/SKILL.md \
         .claude/agents/headwater-maintainer.md .claude/agents/hw-build.md .claude/commands/next.md \
@@ -1152,7 +1151,7 @@ sh "$ablate" --scenario 0 "$scratch/scen-zero" > /dev/null 2> "$scratch/scen-zer
 same "ablate.sh --scenario 0 builds plain code" "0" "$?"
 left=
 for headwater_path in docs .headwater CLAUDE.md AGENTS.md .claude .agents .codex .githooks .mcp.json \
-    engine/crates/census/fixtures/corpus.census site/tutorial engine/target engine/crates/cli/harness \
+    site/tutorial engine/target engine/crates/cli/harness \
     .github/copilot-instructions.md .github/agents .github/hooks .github/prompts; do
     if [ -e "$scratch/scen-zero/$headwater_path" ] || [ -L "$scratch/scen-zero/$headwater_path" ]; then
         left="$left $headwater_path"
