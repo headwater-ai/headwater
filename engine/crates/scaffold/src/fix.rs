@@ -1767,6 +1767,8 @@ mod tests {
             ("escaped", "context: \"bil\\u006cing\"\n"),
             ("trailing", "context: \"billing\" x\n"),
             ("flow", "context: {a: billing}\n"),
+            ("glued", "context: \"billing\"x\n"),
+            ("glued-single", "context: 'billing'x\n"),
         ] {
             let source = RESTATED.replace("context: billing\n", line);
             let dir = tree(&[("r.md", source.as_str())]);
