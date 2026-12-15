@@ -329,13 +329,17 @@ fn an_id_another_tool_owns_is_not_compared_and_one_a_scheme_covers_is() {
     );
 }
 
-/// With one `intro` gone, the relation binds to the one that is left.
+/// With one `intro` gone, the relation binds to the one that is left. An
+/// untyped page that also says `id: intro` is no second holder: only a typed
+/// document is an edge endpoint, so only a second typed one makes the name
+/// ambiguous (HW-DR-0166).
 #[test]
 fn a_name_one_document_holds_binds() {
-    let files: Vec<(&str, String)> = tree()
+    let mut files: Vec<(&str, String)> = tree()
         .into_iter()
         .filter(|(path, _)| *path != "docs/pages/two.md")
         .collect();
+    files.push(("docs/site/intro.md", untyped("intro", "A copy.")));
     let root = Root::new("one-intro", &files);
     let found = root.check();
     assert!(
