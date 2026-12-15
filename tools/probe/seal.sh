@@ -32,8 +32,7 @@
 #   identifier or slug, unless `folds:` in `.headwater/probe.yml` declares it
 #   (#1384), as `headwater probe plan --folds` prints it. A fold names a probe by path or title and states no answer: the
 #   derived `.headwater/nav.yml`, `.headwater/corpus.json` and
-#   `.headwater/capture-cost.jsonl`, the census and graph fixtures under
-#   `engine/`, the hand-written overlay and probe declaration, and the route
+#   `.headwater/capture-cost.jsonl`, the hand-written overlay and probe declaration, and the route
 #   fixtures of the IDE clients. The present arm is meant to test
 #   `.headwater/`, so each fold stays as a file, less the lines that name a
 #   deleted document. A file that is not a fold states an answer, as
@@ -544,7 +543,7 @@ echo "seal: removed $removed of $declared instrument paths from $here"
 # workspace that names it, from the files that hold such a line. Most files
 # that cite a record are shelf indexes, registers and paragraphs, each one
 # line per item, so each file keeps every other line and stays a file. The
-# removal also reaches scripts and fixtures, such as the census fixture,
+# removal also reaches scripts and fixtures, such as
 # `probe-record-fixtures.sh` and `campaign-fixtures.sh`, so the workspace
 # copy of such a file can no longer run. A session answers from the corpus
 # and does not run them.

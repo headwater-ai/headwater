@@ -97,22 +97,17 @@ fn the_pathological_tree_walks_to_the_recorded_census() {
 
 /// This repository, typed by the taxonomy that types it.
 ///
-/// M1 exists to put the real corpus in front of the code. The recorded file
-/// holds every row and no total, which is a deliberate reversal of what it
-/// held before. It used to hold the totals and only the rows that were not
-/// typed documents, on the argument that a file which changes on every commit
-/// is a file nobody reads. That argument was about a reader. This one is about
-/// a merge, and it wins because the earlier form is not merely noisy but
-/// wrong: a total is a fold over the rows, two branches that each add one
-/// document both rewrite the same total to the same value, and the merge takes
-/// it without a conflict for a tree that holds one more file than the number
-/// says. [`Census::render_rows`] carries the argument in full.
+/// M1 exists to put the real corpus in front of the code, and this is the live
+/// half of that: the corpus of this repository walks, and the walk reaches it.
+/// It records nothing. Until #2328 a file beside this one held every row, and
+/// every pull request that added a document moved it, so two that each added
+/// the next document of one shelf conflicted in the merge queue. HW-DR-0154
+/// states what stopped being asserted with it.
 ///
-/// A shrinking denominator, which is the failure this census exists to catch,
-/// is still what the diff shows. It shows it better: a deleted row names the
-/// file that vanished, where a total that fell by one named nothing.
+/// What each outcome looks like is recorded over the frozen tree, in
+/// `the_pathological_tree_walks_to_the_recorded_census`.
 #[test]
-fn this_repository_takes_the_recorded_census() {
+fn this_repository_walks_to_more_than_forty_files_and_types_most_of_them() {
     let root = repository_root();
     let taken = census::take(&corpus_of(&root), &resolved_taxonomy(&root));
 
@@ -121,23 +116,107 @@ fn this_repository_takes_the_recorded_census() {
         "only {} files under docs/, which is fewer than this repository has",
         taken.rows.len()
     );
-    compare(
-        &fixtures_dir().join("corpus.census"),
-        &taken.render_rows(Detail::EveryRow),
+    let of = |class: &str| {
+        taken
+            .rows
+            .iter()
+            .filter(|row| row.outcome.class() == class)
+            .count()
+    };
+    assert!(
+        of("typed") > 40,
+        "only {} of {} files are typed, so the taxonomy no longer reaches this corpus",
+        of("typed"),
+        taken.rows.len()
+    );
+    // Neither outcome has a legitimate member here: a document that does not
+    // open, and a symlink that the walk does not follow.
+    assert_eq!((of("unreadable"), of("unwalkable")), (0, 0));
+}
+
+/// No recorded fixture is a list of the documents of this repository.
+///
+/// The merge queue builds `main` and each queued pull request into one tree. A
+/// record with one row for each document takes two rows at one position when
+/// two pull requests each add the next document of a numbered shelf. Git
+/// cannot order them, and the queue ejects the second pull request (#2328).
+/// So the recorded outcomes are read over the frozen tree under
+/// `fixtures/walk/`, and no file that a live run records may name the
+/// documents of this repository one by one.
+///
+/// A recorded file may still cite a few documents, as the comments of the
+/// resolved taxonomy do. The ceiling separates those from a list: the largest
+/// count was 12 on 2026-12-15, and the list that #2328 removed from the graph
+/// crate named 156.
+#[test]
+fn no_recorded_fixture_lists_the_documents_of_this_repository() {
+    const CEILING: usize = 25;
+    let root = repository_root();
+    let taken = census::take(&corpus_of(&root), &resolved_taxonomy(&root));
+    // The typed rows alone. The exception list of the document parser names each
+    // file that does not parse, and a new document that parses adds no row.
+    let paths: Vec<String> = taken
+        .rows
+        .iter()
+        .filter(|row| matches!(row.outcome, Outcome::Typed { .. }))
+        .map(|row| row.path.clone())
+        .collect();
+    let minted: Vec<String> = claimed_identifiers(&root);
+    assert!(
+        paths.len() > CEILING && minted.len() > CEILING,
+        "{} paths and {} claims, so no list can pass the ceiling and this proves nothing",
+        paths.len(),
+        minted.len()
+    );
+
+    let mut read = 0;
+    let mut lists = Vec::new();
+    for entry in std::fs::read_dir(root.join("engine/crates")).expect("the crates") {
+        // Every file under `fixtures/`, at any depth and whatever its name: a
+        // list recorded as `corpus.census`, under another name or in a
+        // directory below conflicts the same way. A fixture tree names its own
+        // documents, which are not this repository's, so it stays far below the
+        // ceiling.
+        let mut pending = vec![entry.expect("a crate").path().join("fixtures")];
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries {
+                let path = entry.expect("a fixture").path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                read += 1;
+                for (what, names) in [("paths", &paths), ("identifiers", &minted)] {
+                    let named = names.iter().filter(|name| text.contains(*name)).count();
+                    if named > CEILING {
+                        lists.push(format!("{} names {named} {what}", path.display()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(read > 0, "no recorded fixture was read");
+    assert!(
+        lists.is_empty(),
+        "a recorded fixture lists the documents of this repository, so two pull \
+         requests that each add a document conflict on it in the merge queue. \
+         Record the case over a frozen fixture tree instead (HW-DR-0154): {lists:#?}"
     );
 }
 
-/// The recorded rows are in path order, and the order is what makes them merge.
+/// The rows are in path order.
 ///
-/// Two branches that each add a document insert one record each. They merge
-/// cleanly when the two records sit apart, and they raise an ordinary conflict
-/// when they sit within a few lines of each other. Both outcomes are safe. An
-/// unordered walk gives up the first and keeps none of the safety, because two
-/// records could then land in one place for no reason a reader could predict.
-///
-/// So the ordering is not a presentation choice that a later change may take
-/// back. It is the property the recorded form rests on, and this is the test
-/// that says so.
+/// A reader compares two reports of `headwater check` line by line, and a
+/// recorded form of the rows merges only where each row has one place. An
+/// unordered walk gives a report that moves for no reason a reader could
+/// predict. This is the only tree large enough to show an order that the walk
+/// did not sort.
 #[test]
 fn the_census_rows_are_in_path_order() {
     let root = repository_root();
@@ -146,10 +225,7 @@ fn the_census_rows_are_in_path_order() {
     let paths: Vec<&str> = taken.rows.iter().map(|row| row.path.as_str()).collect();
     let mut sorted = paths.clone();
     sorted.sort_unstable();
-    assert_eq!(
-        paths, sorted,
-        "the census rows are not in path order, so the recorded form no longer merges"
-    );
+    assert_eq!(paths, sorted, "the census rows are not in path order");
 }
 
 /// No generated document carries a merge attribute, because none is a fold.
@@ -376,7 +452,21 @@ fn the_census_and_the_parsers_exception_list_agree() {
 // `headwater-resolve` reads the consumer declaration, resolves the package plus
 // the bundle plus the overlay, and hands back both halves: what to walk, and
 // the taxonomy to walk it with. It replaced the stand-in that this crate used
-// to carry, and `corpus.census` did not move when it did.
+// to carry.
+
+/// Every identifier that the claim store of this repository holds.
+fn claimed_identifiers(root: &Path) -> Vec<String> {
+    std::fs::read_dir(root.join(".headwater/ids"))
+        .expect("the claim store")
+        .flat_map(|scheme| {
+            std::fs::read_dir(scheme.expect("a scheme").path()).expect("the claims of a scheme")
+        })
+        .map(|claim| {
+            let name = claim.expect("a claim").file_name();
+            name.to_string_lossy().into_owned()
+        })
+        .collect()
+}
 
 fn repository(root: &Path) -> headwater_resolve::Repository {
     headwater_resolve::repository(root)
@@ -782,9 +872,10 @@ fn a_page_under_site_whose_figures_are_blank_is_claimed_by_no_producer() {
 ///
 /// This is the rule that separates a file that opens with a corpus-wide count
 /// (the recorded `corpus.checks` had that shape until #1251 deleted it) from
-/// `corpus.census`.
-/// HW-DR-0049 decomposed the second so that it merges, and a decomposed
-/// artifact that declared the driver would refuse a merge it is built to take.
+/// one that holds a record for each entity, as `corpus.census` did until #2328
+/// deleted it. HW-DR-0049 decomposed the second so that it merges, and a
+/// decomposed artifact that declared the driver would refuse a merge it is
+/// built to take. The tree below is synthetic, so it names both.
 #[test]
 fn a_decomposed_recorded_fixture_is_not_a_member_and_a_folded_one_is() {
     let Some(root) = TempTree::outside("folds") else {

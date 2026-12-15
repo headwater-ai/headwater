@@ -79,8 +79,6 @@ folds:
   - .headwater/nav.yml
   - .headwater/overlay.yml
   - .headwater/probe.yml
-  - engine/crates/census/fixtures/corpus.census
-  - engine/crates/graph/fixtures/corpus.graph
   - integrations/jetbrains/test/ClientTest.java
   - integrations/jetbrains/test/fixtures/route-pointers.jsonl
   - integrations/jetbrains/test/fixtures/route-text-only.jsonl
@@ -751,11 +749,11 @@ tiers:
   # `patched` probes are admitted, and `--category sufficiency` is the
   # selection meant for this tier.
   #
-  # Two files outside `docs/` copy what a document states, and the ablation
-  # removes them with it. `engine/crates/census/fixtures/corpus.census` lists
-  # every path under `docs/`, and a decision's file name states its ruling.
-  # `site/tutorial/index.html` states the ruling of HW-DR-0052 in one step.
-  # Both are kept in the campaign's absent arm, like `docs/` itself.
+  # One file outside `docs/` copies what a document states, and the ablation
+  # removes it with them. `site/tutorial/index.html` states the ruling of
+  # HW-DR-0052 in one step. It is kept in the campaign's absent arm, like
+  # `docs/` itself. The recorded census was a second one, because it listed
+  # every path under `docs/`, until HW-DR-0154 stopped the record of it.
   #
   # The absent tree is produced by
   # `sh tools/probe/ablate.sh documentation <workspace>`. Its cost over the
@@ -774,7 +772,6 @@ tiers:
       - .githooks
       - .headwater
       - docs
-      - engine/crates/census/fixtures/corpus.census
       - site/tutorial/index.html
 
   # The additive campaign (#1774): one `scenario-<n>` arm for each scenario
@@ -827,11 +824,10 @@ tiers:
 # Plain code is the present tree with the path of every layer and every
 # `tooling` path removed. A path of this repository that delivers Headwater
 # and belongs to neither is in plain code, and every scenario holds it. The
-# census fixture and the tutorial page go with `docs`, because each states
-# what a document says, and the documentation tier removes them for that
-# reason. The built engine goes with `engine`: a session has no network and
-# cannot build it, so a tree with the engine source and no binary has no
-# `headwater` command. `.agents/skills` goes with `skills`, because
+# tutorial page goes with `docs`, because it states what a document says, and
+# the documentation tier removes it for that reason. The built engine goes with
+# `engine`: a session has no network and cannot build it, so a tree with the
+# engine source and no binary has no `headwater` command. `.agents/skills` goes with `skills`, because
 # `headwater init --harness` writes it. `engine/crates/cli/harness/skills`
 # and `/agents` go with `skills` too: they are the engine's source copies of
 # the same text, which `include_str!` embeds in the binary. The campaign
@@ -865,7 +861,6 @@ layers:
   docs:
     paths:
       - docs
-      - engine/crates/census/fixtures/corpus.census
       - site/tutorial/index.html
   engine:
     paths:
@@ -1309,9 +1304,8 @@ base_invalidators:
 # line.
 #
 # The seal deletes no other file. Every other file that names a probe does so
-# by path or title and states no answer: the derived folds listed above, the
-# census and graph fixtures, and a comment in the hand-written
-# `.headwater/overlay.yml`. The present arm is meant to test `.headwater/`, so
+# by path or title and states no answer: the derived folds listed above, and a
+# comment in the hand-written `.headwater/overlay.yml`. The present arm is meant to test `.headwater/`, so
 # the seal keeps each one as a file. No probe's `examines` target names a
 # probe, so the documents that a probe tests survive the seal.
 #

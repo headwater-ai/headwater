@@ -40,8 +40,8 @@
 //! empty markers, and it merges as the hand-written text it is.
 //!
 //! The third is the one that needs its rule stated, because most recorded
-//! fixtures are **not** members. HW-DR-0049 decomposed `corpus.census` and
-//! `corpus.graph` into one record per entity precisely so that they merge, and
+//! fixtures are **not** members. A recorded fixture that holds one record per
+//! entity merges as text (HW-DR-0049), as `corpus.taxonomy` does, and
 //! a decomposed artifact must not declare the driver. What separates them is
 //! the shape of the artifact rather than the identity of its producer, so the
 //! rule reads the artifact's opening rather than a list of file names.

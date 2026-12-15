@@ -1,7 +1,7 @@
-9 nodes, 16 declared edge halves
+10 nodes, 18 declared edge halves
       6 to a document
-      5 to an anchor
-      5 unbound
+      6 to an anchor
+      6 unbound
 13 prose links
       7 to a corpus file
       1 to this document
@@ -16,6 +16,7 @@ anchors
       1 code_path `graph.taxonomy.yml` via source-tree
       1 code_path `graph/excluded/note.md` via source-tree
         inside `graph/excluded/**`, which this corpus declares is not corpus content
+      1 test_site `graph/sites/cites.rs` via comment-scan
       1 code_path `graph/spec/01-second.md` via source-tree
 
 nodes
@@ -37,6 +38,8 @@ nodes
     graph/spec/07-list-anchor.md
   design_spec SPEC-FIX-list-anchor-reordered
     graph/spec/08-list-anchor-reordered.md
+  design_spec SPEC-FIX-scanned
+    graph/spec/09-comment-scan.md
 
 edges
   EVAL-FIX-alpha --cited_by--> SPEC-FIX-first
@@ -71,6 +74,10 @@ edges
     unbound: `code_path`: `graph/no-such-file.rs` no `graph/no-such-file.rs` in the source tree
   SPEC-FIX-list-anchor-reordered --governs--> 12:graph.report18:graph.taxonomy.yml
     code_path via source-tree
+  SPEC-FIX-scanned --shown_by--> graph/sites/cites.rs
+    test_site via comment-scan
+  SPEC-FIX-scanned --shown_by--> graph/sites/silent.rs
+    unbound: `test_site`: no comment in `graph/sites/silent.rs` cites an identifier starting `SPEC-FIX-`
 
 links
   graph/notes/loose.md -> a%20spaced.md
@@ -136,3 +143,5 @@ graph/spec/05-sequence-identifier.md:2:1
   identifier: the identifier is not a scalar, and an identifier is a word
 graph/spec/07-list-anchor.md:7:7
   edge: `governs` -> graph/no-such-file.rs, graph.report `code_path`: `graph/no-such-file.rs` no `graph/no-such-file.rs` in the source tree
+graph/spec/09-comment-scan.md:7:7
+  edge: `shown_by` -> graph/sites/silent.rs `test_site`: no comment in `graph/sites/silent.rs` cites an identifier starting `SPEC-FIX-`
