@@ -162,7 +162,7 @@ Seven facet roles are engine-significant, and the registry is closed ([the taxon
 - **`name`** — the text that a projection writes as a heading or as a row (the `title` facet in the default taxonomy). A projection may not read a facet by the name of the facet ([the `headwater generate` contract](../interfaces/headwater-generate.md#what-a-projection-writes-and-why)).
 - **`former_identifier`** — the identifiers that a document held before its current one (the `former_ids` facet in the default taxonomy). The identifier index resolves each one to that document ([authoring and lifecycle](authoring-and-lifecycle.md#identifiers)).
 
-The facet that plays each role is declared, not assumed. A corpus may call its state facet `status`, `stage`, or `état`. But the roles themselves come only from the registry.
+The facet that plays each role is declared, not assumed. A corpus may call its state facet `status`, `stage`, or `état`. But the roles themselves come only from the registry. A facet may also declare `carried`, which is not one of the seven. It says that only a person reads the facet: the engine types and exports its value, and no rule reads it ([the taxonomy model](taxonomy-model.md#facet-acceptance-tests)).
 
 ## Regimes
 
