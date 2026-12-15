@@ -23,7 +23,7 @@
 //! **error** by severity and carries remediation prose, which is where
 //! `CLAUDE.md` already puts the first reading.
 //!
-//! # Five shapes, and only the first one edits prose
+//! # Six shapes, and only the first one edits prose
 //!
 //! [`Patch::Text`] replaces a byte range of one file. [`Patch::Half`] declares
 //! one edge half in a document's front matter, and the writer for it is
@@ -55,6 +55,10 @@
 //! block. It is the first writer that removes a key from front matter, which
 //! is the first step of
 //! [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md).
+//!
+//! [`Patch::Remove`] deletes a top-level scalar key and writes nothing in its
+//! place. It exists for a restated bound facet, whose value the folder
+//! already supplies (HW-DR-0139), and it is the second step of HW-OBL-0103.
 //!
 //! # Nothing here writes, and nothing here reads a file
 //!
@@ -142,6 +146,21 @@ pub enum Patch {
         key: String,
         ids: Vec<String>,
     },
+    /// Delete the top-level scalar key `key` of `path`, whose value the check
+    /// read as `expect`.
+    ///
+    /// No offset, for [`Patch::Half`]'s reason. `expect` is the belief, and
+    /// the applier refuses where the key no longer reads as that value. It
+    /// exists for `shelf.placement_is_primary`, whose remedy for a restated
+    /// bound facet is the deletion of one line that changes no resolved value
+    /// (HW-DR-0139). The writer cuts the bytes of that line out of the source
+    /// and keeps every other byte, a CRLF line end included. A comment after
+    /// the value is the author's and stays, on a line of its own.
+    Remove {
+        path: String,
+        key: String,
+        expect: String,
+    },
 }
 
 impl Patch {
@@ -155,6 +174,7 @@ impl Patch {
             Patch::Create { path, .. } => path,
             Patch::Facets { path, .. } => path,
             Patch::Relocate { path, .. } => path,
+            Patch::Remove { path, .. } => path,
         }
     }
 }

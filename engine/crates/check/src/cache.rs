@@ -775,6 +775,12 @@ fn encode_patch(patch: Option<&Patch>) -> String {
             }
             record
         }
+        Some(Patch::Remove { path, key, expect }) => format!(
+            "remove\t{}\t{}\t{}",
+            escape(path),
+            escape(key),
+            escape(expect)
+        ),
     }
 }
 
@@ -867,6 +873,11 @@ fn decode_patch<'a>(fields: &mut impl Iterator<Item = &'a str>) -> Option<Option
             }
             Some(Some(Patch::Relocate { path, key, ids }))
         }
+        "remove" => Some(Some(Patch::Remove {
+            path: unescape(fields.next()?),
+            key: unescape(fields.next()?),
+            expect: unescape(fields.next()?),
+        })),
         _ => None,
     }
 }
@@ -1078,6 +1089,23 @@ mod tests {
         let record = format!("{}\tnone", encode_patch(Some(&facets)));
         let mut fields = record.split('\t');
         assert_eq!(decode_patch(&mut fields), Some(Some(facets)));
+        assert_eq!(decode_patch(&mut fields), Some(None));
+        assert_eq!(fields.next(), None);
+    }
+
+    /// A removal survives a round trip with its key and the value the check
+    /// read, and a patch after it still reads, so a cached restatement keeps
+    /// its patch (#2383).
+    #[test]
+    fn a_remove_patch_round_trips() {
+        let remove = Patch::Remove {
+            path: "docs/a b.md".to_string(),
+            key: "context".to_string(),
+            expect: "bill\ting".to_string(),
+        };
+        let record = format!("{}\tnone", encode_patch(Some(&remove)));
+        let mut fields = record.split('\t');
+        assert_eq!(decode_patch(&mut fields), Some(Some(remove)));
         assert_eq!(decode_patch(&mut fields), Some(None));
         assert_eq!(fields.next(), None);
     }
