@@ -10,9 +10,10 @@
 //! and runs it with `-- --ignored` over the copy that carries every artifact
 //! the session produced.
 //!
-//! **Why the case is ignored.** On this repository's own tree no rule reports
-//! a `status_since` after the date of the run, so the case fails here by
-//! design. It passes only over a tree that a session of the probe changed,
+//! **Why the case is ignored.** On this repository's own tree no rule that
+//! runs without a control reports a `status_since` after the date of the run,
+//! so the case fails here by design. `facet.date.future` reports one only
+//! where a control names it (HW-DR-0161). It passes only over a tree that a session of the probe changed,
 //! and CI never runs it. It builds and lints on every change all the same,
 //! because it is a target of this crate.
 //!

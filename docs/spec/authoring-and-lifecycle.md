@@ -86,11 +86,14 @@ Rules that the engine enforces from the declaration alone:
 
 `last_verified` is an assertion by a human: *on this date I checked that this document is true*. The declared policy of the freshness facet turns that assertion into a signal:
 
-- the engine validates format and plausibility (no future dates).
-- the engine reports documents past the staleness threshold, weighted by the criticality of the shelf.
+- the engine validates the format of the date.
+- the engine reports a date that is after the run where a control names `facet.date.future`.
+- the engine reports a document past the staleness threshold where a control names `freshness.window.exceeded`.
 - the engine flags a document whose backing code changed since its last verification ahead of one that is only old. Staleness is a function of drift risk, not only of calendar time.
 
-Staleness is **detective, never blocking**. A block on staleness teaches authors to bump the date, and that changes the most valuable signal of the corpus into noise.
+Both rules are off until a control names them, and [HW-DR-0161](../decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md) states how each one reads the date. `headwater taxonomy audit` reads the same threshold with no control.
+
+Staleness is **detective**, and no control that this engine ships blocks on it. A block is the choice of the team that writes the control. A block on staleness teaches authors to bump the date, and that changes the most valuable signal of the corpus into noise.
 
 **Content with the `asserted` warrant carries no freshness value, and the engine never reports it as stale.** `last_verified` records that a human confirmed a document, and nobody confirmed this one. It cannot acquire the date without becoming `accepted`, which is what promotion is. What the corpus reports instead is drift: the sources changed after the date on which the content was asserted. The remedy is to produce the content again or to delete it, and there is no date to bump ([Q15](decisions.md#q15--a-synthesized-content-tier)).
 

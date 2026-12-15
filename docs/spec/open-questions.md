@@ -524,6 +524,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0113](../decisions/0113-whether-an-agent-may-write-the-acceptance-stamp-while-the-default-branch-requires-no-approving-review.md) — Proposed, not ruled: while main requires no approving review, an agent writes no acceptance stamp, against HW-DR-0034. It is also the draft fixture of the superseded-target axis of HW-DR-0112. (asserted, and no human has accepted it)
 
+## A filter on a relation view chooses its start documents, and a kind that cannot apply a filter refuses one
+
+[HW-DR-0169](../decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md) — A filter on a relation_view removes the rows of the start documents it withholds, and every later cell still names its document. Five kinds that ignore a filter refuse one. (asserted, and no human has accepted it)
+
 ## 114 — A relation view follows an ordered chain of relations from every document of one shelf
 
 [HW-DR-0114](../decisions/0114-a-relation-view-follows-an-ordered-chain-of-relations-from-every-document-of-one-shelf.md) — A relation view is a matrix with one row per path from each document of one shelf through an ordered chain of relations. A missing link is an empty cell, and a cell states the status, the stamp or freshness, and the observation of its document
@@ -624,6 +628,14 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0158](../decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md) — A facet that only a person reads, such as a reviewer, declares `role: carried`. The engine types and exports it and no rule reads it. Any number of facets may hold the role, which is outside the registry of seven engine roles. A declaration that reads a carried facet is refused. (asserted, and no human has accepted it)
 
+## 161 — A check takes the date from the run, and time alone fails a strict run only where the team asked
+
+[HW-DR-0161](../decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md) — Each check takes one UTC day from the run, and a rule that reads the day has it in its cache key. A rule that reads a window is off until a team asks. Time alone fails a strict run only where a team wrote an expiry, an error severity or a blocking posture. (asserted, and no human has accepted it)
+
 ## A heading that ends in an explicit id answers to that id and to the anchor it had before
 
 [HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md) — A heading that ends in `{#id}`, `{/* #id */}` or `<!-- #id -->` answers to that id as written, as on Docusaurus. It also answers to the GitHub anchor of its whole text. It does not answer to the slug of the text without the marker, because no renderer serves it. (asserted, and no human has accepted it)
+
+## The engine names the last released standard package and its digest, and its setup advice is one order
+
+[HW-DR-0170](../decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md) — The engine names the address and the digest of the last released `headwater/standard`. `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor --expect`, one namespace line, `resolve`. `vendor` writes the installed version over `0.0.0`, and `init` never writes a digest. (asserted, and no human has accepted it)

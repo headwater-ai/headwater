@@ -15,6 +15,12 @@
 //! the shelf and never from the edges, and a document that reaches nothing is
 //! one row whose later cells are all empty.
 //!
+//! A `filter` on the declaration narrows the start shelf and nothing else
+//! ([HW-DR-0169](../../../../docs/decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
+//! Only the taxonomy that asks for it in writing loses a row, and a later cell
+//! still names its document whatever the filter says, because an empty cell is
+//! the claim "no such link" and a filtered document is not that.
+//!
 //! # One row per path
 //!
 //! A requirement that three criteria verify cannot hold three criteria in one
@@ -418,13 +424,29 @@ pub(crate) fn emit(
         .output
         .replace(SHELF, &shelf_index::directory_of(shelf.pattern.source()));
 
-    let mut starts: Vec<_> = surface
+    let starts: Vec<_> = surface
         .documents()
         .into_iter()
         .filter(|document| {
             shelf_of(document.path, surface).is_some_and(|found| &found.name == shelf_name)
         })
         .collect();
+    // The filter chooses the start documents and nothing else (HW-DR-0169). A
+    // later cell names its document whatever the filter says, because an empty
+    // cell means "no such link" and a filtered criterion would read as a
+    // requirement nothing verifies. A shelf that holds documents of which the
+    // filter admits none writes nothing, as `shelf_index` does; an unfiltered
+    // view of an empty shelf keeps its output.
+    let had_starts = !starts.is_empty();
+    let mut starts = shelf_index::admitted(declaration, starts);
+    if had_starts && starts.is_empty() {
+        decline(
+            plan,
+            path,
+            shelf_index::filtered_out(declaration, shelf_name),
+        );
+        return;
+    }
     starts.sort_by(|a, b| a.path.cmp(b.path));
 
     let walker = Walker {
@@ -467,7 +489,7 @@ pub(crate) fn emit(
     }
 
     let bytes = match view.format {
-        Format::Markdown => markdown(&path, shelf, &view.relations, &rows),
+        Format::Markdown => markdown(&path, shelf, declaration, &view.relations, &rows),
         Format::Csv => csv(&path, shelf_name, &view.relations, &rows),
         Format::Json => json(shelf_name, &view.relations, &rows),
     };
@@ -541,7 +563,8 @@ impl Walker<'_, '_> {
                         Stand::Ended,
                     )),
                     // An export filter withheld it. A view reads the corpus,
-                    // and nothing here is filtered.
+                    // and its own filter chooses start documents only, so no
+                    // later cell is filtered (HW-DR-0169).
                     Target::Withheld { .. } => {}
                 },
                 (Direction::Inverse, Target::Document { path, .. })
@@ -631,18 +654,26 @@ fn headings(start: &str, relations: &[String]) -> Vec<String> {
 fn markdown(
     output: &str,
     shelf: &headwater_census::shelves::Shelf,
+    declaration: &Declaration,
     relations: &[String],
     rows: &[Vec<Cell>],
 ) -> String {
+    // A filtered view says so, so that a reader does not take a missing start
+    // document for one the shelf does not hold. An unfiltered view writes the
+    // bytes it wrote before HW-DR-0169.
+    let admitted = match declaration.membership.filter.is_empty() {
+        true => String::new(),
+        false => format!(" that the `{}` filter admits", declaration.membership.name),
+    };
     let base = shelf_index::parent_of(output);
     let mut out = headwater_mark::marker(Kind::RelationView.name(), output)
         .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
     let title = shelf.title.clone().unwrap_or_else(|| shelf.name.clone());
     out.push_str(&format!("\n\n# {title}: {}\n\n", relations.join(", ")));
     out.push_str(&format!(
-        "One row for each path from each document of the shelf `{}` through the chain {}. A \
-         document that reaches nothing at a step has an empty cell there, and that cell is what \
-         this file is for.\n\n",
+        "One row for each path from each document of the shelf `{}`{admitted} through the chain \
+         {}. A document that reaches nothing at a step has an empty cell there, and that cell is \
+         what this file is for.\n\n",
         shelf.name,
         relations
             .iter()
