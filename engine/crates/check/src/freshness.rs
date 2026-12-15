@@ -299,8 +299,7 @@ impl FutureDate {
                     days(ahead)
                 ),
                 remediation: format!(
-                    "write the day it happened in `{facet}` of {}, as `YYYY-MM-DD`",
-                    path
+                    "write the day it happened in `{facet}` of {path}, as `YYYY-MM-DD`"
                 ),
                 patch: None,
             });
