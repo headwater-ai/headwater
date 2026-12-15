@@ -194,9 +194,26 @@ add:
 
 `headwater taxonomy validate` refuses a pattern that matches no entry. `headwater taxonomy audit` prints the share of the in-scope entries that a `governs` edge reaches, for each pattern and in total.
 
-### Require a facet that only a person reads
+### Declare a facet that only a person reads
 
-You can declare a facet that no rule reads, such as an `owner` that a person reads to know who to ask. `headwater taxonomy resolve` then refuses it, with a line that starts `relevance: nothing reads it`. A facet that nothing reads is a facet that nobody keeps true. Make a kind require it, under `facets.require` of that kind, and the refusal stops. The requirement is what makes `headwater check` report a page that omits it.
+You can declare a facet that no rule reads, such as an `owner` that a person reads to know who to ask. `headwater taxonomy resolve` then refuses it, with a line that starts `relevance: nothing reads it`. You have two ways to stop the refusal, and the choice is whether `headwater check` must report a page that omits the value.
+
+If nothing must be enforced, declare the role `carried` on the facet. The engine types the value and exports it, and no rule reads it:
+
+```yaml
+add:
+  facets.reviewer:
+    type: string
+    required: false
+    volatility: stable
+    role: carried
+```
+
+If `headwater check` must report a page that omits the value, list the facet under `facets.require` of a kind, and do not declare the role. A carried facet that a kind requires is refused, because the role says that no rule reads it.
+
+Do not list the facet under `facets.optional` of a kind only to stop the refusal. `optional` states which kind expects the facet, and no rule acts on it.
+
+Give a carried facet whose value is a list no `type`, because a list under `type: string` is an error. `headwater new --facet` sets only a facet that the kind requires, so you type a carried value into the front matter yourself.
 
 ### Move an authored file off a generated path
 

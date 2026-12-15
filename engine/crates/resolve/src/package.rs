@@ -1179,7 +1179,7 @@ pub fn manifest_at(directory: &Path) -> Result<Mapping, Vec<ResolveError>> {
 /// the same fallback `vendor`'s own collision guard already relies on — read
 /// exactly this way, so a kill mid-swap and a genuine duplicate that happens
 /// to reuse the reserved suffix are never mistaken for each other.
-fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<ResolveError>> {
+pub(crate) fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<ResolveError>> {
     let packages = root.join(PACKAGES);
     let mut entries: Vec<PathBuf> = std::fs::read_dir(&packages)
         .map_err(|error| {
