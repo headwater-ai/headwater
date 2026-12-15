@@ -54,7 +54,7 @@ relations:
 
 ## Consequences
 
-**Two artifacts changed shape.** The recorded census holds one record per file and no total. The recorded graph holds one line per citation rather than a count for each anchor. It drops the count of prose links that did not resolve, because the exceptions section already names each broken link.
+**Two artifacts changed shape.** The recorded census holds one record per file and no total. The recorded graph holds one line per citation rather than a count for each anchor. It drops the count of prose links that did not resolve, because the exceptions section already names each broken link. (The amendment of 2026-12-14 below deletes both records of the live corpus.)
 
 **The artifacts that keep their folds declare `-merge`, and `headwater derived` is what says which they are and of what shape.** Every count of them written by hand has been wrong, including the count this clause stated until [#676](https://github.com/headwater-ai/headwater/issues/676) removed it. The verb asks each producer for its own output set and takes the union, so the answer moves when the tree moves. `.gitattributes` names each path and says why it is on the list, and the verb holds that file against the computed set in both directions. The verb also computes the shape of each path, from the structure of the artifact and the rule of its producer. It reports a path whose merge attribute is not the treatment that shape takes.
 

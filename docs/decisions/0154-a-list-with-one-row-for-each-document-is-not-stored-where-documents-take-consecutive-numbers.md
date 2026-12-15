@@ -33,7 +33,7 @@ The issue gave the owner three options: do not store the lists, store one file f
 
 ## Decision
 
-**A file with one row for each document is not stored where two of those documents can take consecutive numbers.** The list is computed where a reader needs it. This extends HW-DR-0049. That record lets an artifact keep one record for each entity, and this one removes that permission where the entities are the documents of a numbered shelf.
+**A file with one row for each document is not stored where two of those documents can take consecutive numbers.** The list is computed where a reader needs it. This extends HW-DR-0049. That record lets an artifact keep one record for each entity. This record removes that permission where the entities are the documents of a numbered shelf.
 
 | file | what this record rules |
 |---|---|
