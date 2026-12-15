@@ -105,7 +105,7 @@ fn tree() -> Vec<(&'static str, String)> {
             "docs/site/linker.md",
             untyped(
                 "linker",
-                "See [index](b/index.md), and [HW-DR-0001](a/index.md).",
+                "See [index](b/index.md), [index](five.md), and [HW-DR-0001](a/index.md).",
             ),
         ),
         // Does not count: a kind with no scheme, and two pages of it that
