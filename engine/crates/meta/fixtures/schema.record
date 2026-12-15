@@ -1,4 +1,4 @@
-headwater/taxonomy 0.19.0
+headwater/taxonomy 0.20.0
 
 declarations
   taxonomy (required) scalar:string
@@ -11,7 +11,7 @@ declarations
       intent (required) scalar:string
       answers seq of scalar:string
   facets map of members
-      role enum[state state_entered created freshness scent name former_identifier]
+      role enum[state state_entered created freshness scent name former_identifier carried]
       values seq reference:allowed of one of [scalar:string | members
             value (required) scalar:string
             role enum[initial live terminal-retained]]

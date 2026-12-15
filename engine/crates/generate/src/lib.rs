@@ -965,7 +965,7 @@ fn budget(body: &Mapping, kind: Kind, index: usize) -> Result<Option<Budget>, St
 
 /// The kinds whose emitter applies a `filter`, in the order the meta-schema
 /// lists them
-/// ([HW-DR-0158](../../../../docs/decisions/0158-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
+/// ([HW-DR-0169](../../../../docs/decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
 pub const FILTERED: [Kind; 4] = [
     Kind::ShelfIndex,
     Kind::ShelfSections,
@@ -985,15 +985,10 @@ fn filter_on(body: &Mapping, kind: Kind, index: usize) -> Result<(), String> {
     if body.get("filter").is_none() {
         return Ok(());
     }
-    let ignores = matches!(
-        kind,
-        Kind::AgentRules
-            | Kind::SiteNav
-            | Kind::VerbIndex
-            | Kind::ConsumerSurface
-            | Kind::ProbeResult
-    );
-    if !ignores {
+    // Refused unless the kind is listed as one that applies a filter, so a
+    // kind added later refuses a filter until its emitter reads one.
+    let unbuilt = matches!(kind, Kind::Template | Kind::Transcription);
+    if FILTERED.contains(&kind) || unbuilt {
         return Ok(());
     }
     Err(format!(

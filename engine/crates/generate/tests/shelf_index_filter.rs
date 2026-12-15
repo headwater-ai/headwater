@@ -304,7 +304,7 @@ fn an_unfiltered_relation_view_has_a_row_for_each_document_of_the_start_shelf() 
         bytes.contains(
             "One row for each path from each document of the shelf `decisions` through the chain"
         ),
-        "an unfiltered view keeps the sentence it wrote before HW-DR-0158:\n{bytes}"
+        "an unfiltered view keeps the sentence it wrote before HW-DR-0169:\n{bytes}"
     );
 }
 
@@ -312,7 +312,7 @@ fn an_unfiltered_relation_view_has_a_row_for_each_document_of_the_start_shelf() 
 ///
 /// Before the fix the filtered view wrote the two rows of the control, because
 /// `relation_view::emit` took every document of the shelf and never asked the
-/// filter. The second half of the assertion holds the rule of HW-DR-0158: the
+/// filter. The second half of the assertion holds the rule of HW-DR-0169: the
 /// filter chooses the start documents and nothing else, so the row of the live
 /// document still names the superseded one in its later cell. A fix that
 /// filtered every cell would print a false gap there.
@@ -362,7 +362,7 @@ fn a_relation_view_whose_filter_admits_nothing_writes_no_file() {
 }
 
 /// An unfiltered view of a shelf that holds no document keeps the output it
-/// had before HW-DR-0158: a matrix with no row. The decline above is for a
+/// had before HW-DR-0169: a matrix with no row. The decline above is for a
 /// filter that admits nothing, and this view states none.
 #[test]
 fn an_unfiltered_relation_view_of_an_empty_shelf_is_still_written() {

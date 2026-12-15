@@ -1,5 +1,5 @@
 ---
-id: HW-DR-0158
+id: HW-DR-0169
 status: current
 status_since: 2026-12-15
 summary: "A filter on a relation_view removes the rows of the start documents it withholds, and every later cell still names its document. Five kinds that ignore a filter refuse one."

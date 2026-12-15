@@ -156,7 +156,7 @@ projections:
 
   # The same view, filtered. The filter chooses the start documents and nothing
   # else, so the one row starts from the `current` document and its later cell
-  # still names the `superseded` one it supersedes (HW-DR-0158).
+  # still names the `superseded` one it supersedes (HW-DR-0169).
   - kind: relation_view
     profile: live
     for: [decisions]

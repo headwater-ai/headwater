@@ -88,6 +88,12 @@ pub struct Config {
     /// `former_identifier` role (#2025). It is found by role and never by name,
     /// so a taxonomy that names it differently still reaches the index.
     pub former_identifier_facet: Option<String>,
+    /// Which `id` values are identifiers of this corpus, and `None` where no
+    /// declaration was supplied, so that every `id` counts as it did before
+    /// [HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md).
+    /// A shipped caller supplies it from the lock, and `Config::default()` is
+    /// for the tests that build a graph with no taxonomy.
+    pub claims: Option<Claims>,
 }
 
 impl Default for Config {
@@ -96,7 +102,37 @@ impl Default for Config {
             identifier_facet: "id".to_string(),
             relations_facet: "relations".to_string(),
             former_identifier_facet: None,
+            claims: None,
         }
+    }
+}
+
+/// The declarations that say which `id` values this corpus claims
+/// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+///
+/// An `id` value is a claimed identifier where the document's kind declares
+/// an identifier scheme, or where the pattern of any declared scheme admits
+/// the value. Any other `id` is a name that another tool owns, such as the
+/// `id: index` a site generator writes on each page. The index keeps such a
+/// value, and the readers that compare identifiers skip it.
+#[derive(Clone, Debug, Default)]
+pub struct Claims {
+    /// The parsed pattern of each declared scheme whose pattern parses. A
+    /// pattern that does not parse admits nothing.
+    pub templates: Vec<headwater_meta::identifier::Template>,
+    /// Every kind that declares an identifier scheme, itself or through an
+    /// ancestor.
+    pub kinds: std::collections::BTreeSet<String>,
+}
+
+impl Claims {
+    /// Whether `value`, written as the `id` (or a former identifier) of a
+    /// document of `kind`, is an identifier of this corpus. The test is
+    /// [`headwater_meta::identifier::Template::admits`], the exact match, and
+    /// not the prefix.
+    pub fn counts(&self, value: &str, kind: Option<&str>) -> bool {
+        kind.is_some_and(|kind| self.kinds.contains(kind))
+            || self.templates.iter().any(|template| template.admits(value))
     }
 }
 

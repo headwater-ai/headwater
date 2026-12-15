@@ -82,4 +82,4 @@ Two open findings move. [HW-OBL-0049](../obligations/0049-the-meta-schema-closes
 
 **What reopens this record.** A reader who needs one row for each start document, with the paths nested inside it, reopens choice 1. That reader is a consumer of the JSON format, and a nested shape would be a fourth format, not a change to these three. An owner ruling on point 4 that limits a code step to `traces_to` and `governs` reopens choice 2.
 
-**Note, 2026-12-15.** [HW-DR-0158](0158-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md) narrows point 2 for a view that states a `filter`. Such a view has no row for a start document that its filter withholds. A view with no filter keeps every document of the start shelf, as choice 1 states.
+**Note, 2026-12-15.** [HW-DR-0169](0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md) narrows point 2 for a view that states a `filter`. Such a view has no row for a start document that its filter withholds. A view with no filter keeps every document of the start shelf, as choice 1 states.

@@ -231,6 +231,37 @@ impl Root {
     }
 }
 
+impl Root {
+    /// Select `[evidence-and-obligation, requirement-verification]` and no
+    /// overlay, which leaves no name dangling and `purposes.obligation`
+    /// unserved (#2381).
+    ///
+    /// The overlay goes because it reads kinds of the bundles this drops, and a
+    /// dangling name there would be answered first, so the case would measure
+    /// the other message.
+    fn selects_the_pair_that_leaves_obligation_unserved(&self) {
+        let path = self.at.join(".headwater/taxonomy.yml");
+        let text = std::fs::read_to_string(&path).expect("the consumer declaration reads");
+        let rewritten: Vec<String> = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("overlay:"))
+            .map(|line| match line.trim_start().starts_with("bundles:") {
+                true => {
+                    let indent = &line[..line.len() - line.trim_start().len()];
+                    format!("{indent}bundles: [{PAIR}]")
+                }
+                false => line.to_string(),
+            })
+            .collect();
+        std::fs::write(&path, rewritten.join("\n") + "\n")
+            .expect("the consumer declaration writes");
+    }
+}
+
+/// A selection of `headwater/standard` that leaves `purposes.obligation`
+/// unserved and no name dangling.
+const PAIR: &str = "evidence-and-obligation, requirement-verification";
+
 /// The bundle the shipped selection carries that the other two read.
 const DROPPED: &str = "evidence-and-obligation";
 
@@ -540,6 +571,66 @@ fn validate_names_the_bundle_an_incomplete_selection_left_out() {
         !ran.out.contains(ADVICE),
         "on standard error and never on standard output: {ran:?}"
     );
+}
+
+/// A selection that leaves a purpose unserved is told which bundles serve it,
+/// at both verbs (#2381).
+///
+/// Each verb is a second call site in `main.rs`, so each one is run, and the
+/// stream and the status are asserted with the text.
+#[test]
+fn resolve_and_validate_name_the_bundles_that_serve_an_unserved_purpose() {
+    let root = Root::new("unserved-purpose");
+    root.selects_the_pair_that_leaves_obligation_unserved();
+
+    for verb in ["resolve", "validate"] {
+        let ran = root.run(&["taxonomy", verb]);
+        assert_eq!(ran.code, Some(1), "`{verb}` still refuses: {ran:?}");
+        assert!(
+            ran.err.contains(
+                "`purposes.obligation`: purpose completeness: is declared and no concrete kind \
+                 serves it, so no document can answer it"
+            ),
+            "`{verb}` prints the refusal it always printed: {ran:?}"
+        );
+        assert!(
+            ran.err
+                .contains("No kind serves one purpose that the findings above name"),
+            "`{verb}` prints the advice: {ran:?}"
+        );
+        for bundle in ["decision-record", "design-spec"] {
+            assert!(
+                ran.err
+                    .contains(&format!("`{bundle}` serves 1 of the 1: `obligation`")),
+                "`{verb}` names `{bundle}`: {ran:?}"
+            );
+        }
+        for name in shipped_bundles() {
+            if ["decision-record", "design-spec"].contains(&name.as_str())
+                || PAIR.contains(name.as_str())
+            {
+                continue;
+            }
+            assert!(
+                !ran.err.contains(&format!("`{name}` serves")),
+                "`{verb}` names no bundle that does not serve it (`{name}`): {ran:?}"
+            );
+        }
+        assert!(
+            ran.err.contains(
+                &format!(
+                    "One of these is enough. Add it to `bundles:` in .headwater/taxonomy.yml, for \
+                 example:\n  bundles: [{PAIR}, decision-record]"
+                )
+                .replace("\n  ", "\n    ")
+            ),
+            "`{verb}` gives the line to write: {ran:?}"
+        );
+        assert!(
+            !ran.out.contains("No kind serves"),
+            "`{verb}` keeps the advice off standard output: {ran:?}"
+        );
+    }
 }
 
 /// The quiet direction, which is the one a message can lose in silence.
@@ -1351,7 +1442,7 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
         ),
         // A `filter` on a kind that never applies one, and a filter clause
         // over an undeclared facet on a shelf projection, reach `resolve` and
-        // `validate` through the same gate (#2379, HW-DR-0158).
+        // `validate` through the same gate (#2379, HW-DR-0169).
         (
             "filter-on-agent-rules-refused",
             format!("{agent_rules}\n      {budget}\n      filter: {{include: {{status: [current]}}}}"),

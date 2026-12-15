@@ -376,6 +376,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0067](../decisions/0067-the-vendored-package-root-moves-under-headwater-and-the-old-root-is-named-in-a-refusal.md) — The vendored package root is `.headwater/packages/`, because the old root bought only the visibility of one explainer, and a tree there meets a named refusal. (asserted, and no human has accepted it)
 
+## 166 — An id value is a claimed identifier only where a scheme covers it
+
+[HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md) — An `id` value is an identifier of the corpus where its kind declares an identifier scheme, or where a declared pattern admits the value. Any other `id`, such as the `index` that a site generator writes, belongs to another tool. The engine keeps it in the index, and the rules that compare identifiers do not read it. (asserted, and no human has accepted it)
+
 ## 68 — The front-matter key that carries a minted identifier is id
 
 [HW-DR-0068](../decisions/0068-the-front-matter-key-that-carries-a-minted-identifier-is-id.md) — The front-matter key `id` is the fixed, global name for the value a kind's `identifier: {scheme: …}` facet mints. (asserted, and no human has accepted it)
@@ -522,7 +526,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 ## A filter on a relation view chooses its start documents, and a kind that cannot apply a filter refuses one
 
-[HW-DR-0158](../decisions/0158-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md) — A filter on a relation_view removes the rows of the start documents it withholds, and every later cell still names its document. Five kinds that ignore a filter refuse one. (asserted, and no human has accepted it)
+[HW-DR-0169](../decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md) — A filter on a relation_view removes the rows of the start documents it withholds, and every later cell still names its document. Five kinds that ignore a filter refuse one. (asserted, and no human has accepted it)
 
 ## 114 — A relation view follows an ordered chain of relations from every document of one shelf
 
@@ -619,3 +623,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 154 — A list with one row for each document is not stored where documents take consecutive numbers
 
 [HW-DR-0154](../decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md) — Two pull requests that each add the next number of a shelf conflict on a stored list of its documents. The merge queue then ejects the second. Such a list is computed where it is read. The census and graph records read frozen fixture trees, and `corpus.json` and the lock record stay stored. (asserted, and no human has accepted it)
+
+## A facet that only a person reads declares the role carried, which claims nothing and which no declaration may read
+
+[HW-DR-0158](../decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md) — A facet that only a person reads, such as a reviewer, declares `role: carried`. The engine types and exports it and no rule reads it. Any number of facets may hold the role, which is outside the registry of seven engine roles. A declaration that reads a carried facet is refused. (asserted, and no human has accepted it)

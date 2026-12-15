@@ -16,7 +16,7 @@
 //! one row whose later cells are all empty.
 //!
 //! A `filter` on the declaration narrows the start shelf and nothing else
-//! ([HW-DR-0158](../../../../docs/decisions/0158-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
+//! ([HW-DR-0169](../../../../docs/decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
 //! Only the taxonomy that asks for it in writing loses a row, and a later cell
 //! still names its document whatever the filter says, because an empty cell is
 //! the claim "no such link" and a filtered document is not that.
@@ -431,7 +431,7 @@ pub(crate) fn emit(
             shelf_of(document.path, surface).is_some_and(|found| &found.name == shelf_name)
         })
         .collect();
-    // The filter chooses the start documents and nothing else (HW-DR-0158). A
+    // The filter chooses the start documents and nothing else (HW-DR-0169). A
     // later cell names its document whatever the filter says, because an empty
     // cell means "no such link" and a filtered criterion would read as a
     // requirement nothing verifies. A shelf that holds documents of which the
@@ -564,7 +564,7 @@ impl Walker<'_, '_> {
                     )),
                     // An export filter withheld it. A view reads the corpus,
                     // and its own filter chooses start documents only, so no
-                    // later cell is filtered (HW-DR-0158).
+                    // later cell is filtered (HW-DR-0169).
                     Target::Withheld { .. } => {}
                 },
                 (Direction::Inverse, Target::Document { path, .. })
@@ -660,7 +660,7 @@ fn markdown(
 ) -> String {
     // A filtered view says so, so that a reader does not take a missing start
     // document for one the shelf does not hold. An unfiltered view writes the
-    // bytes it wrote before HW-DR-0158.
+    // bytes it wrote before HW-DR-0169.
     let admitted = match declaration.membership.filter.is_empty() {
         true => String::new(),
         false => format!(" that the `{}` filter admits", declaration.membership.name),
