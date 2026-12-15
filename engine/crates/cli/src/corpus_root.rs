@@ -25,13 +25,26 @@ use std::path::Path;
 /// ASCII case, in the order a tie between two of them is broken.
 pub const NAMED: [&str; 3] = ["docs", "doc", "documentation"];
 
-/// Top-level directories that are never a corpus root and never counted.
+/// Directories that are never a corpus root and never counted, at any depth.
 ///
 /// Each holds Markdown a tool put there rather than the repository's own:
 /// `npm install` fills `node_modules` with READMEs, and a vendored dependency
 /// tree does the same. A directory whose name starts with `.` is skipped as
-/// well, which takes `.git` and `.headwater`.
+/// well, which takes `.git` and `.headwater`. The skip holds below the top
+/// level too, because a JavaScript monorepo has a `node_modules` under each
+/// package, and its READMEs would make `packages` win.
 pub const SKIPPED: [&str; 2] = ["node_modules", "vendor"];
+
+/// The extensions counted as Markdown, which are the ones the census reads as
+/// Markdown.
+pub const MARKDOWN: [&str; 3] = ["md", "mdx", "markdown"];
+
+/// Whether a directory named `name` is skipped: one of [`SKIPPED`], or a name
+/// that starts with `.`.
+#[must_use]
+pub fn skipped(name: &str) -> bool {
+    name.starts_with('.') || SKIPPED.contains(&name)
+}
 
 /// Why a directory was proposed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,7 +147,7 @@ pub fn counts(root: &Path) -> Vec<(String, usize)> {
     let mut counts = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || SKIPPED.contains(&name.as_str()) {
+        if skipped(&name) {
             continue;
         }
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
@@ -151,10 +164,12 @@ pub fn propose(root: &Path) -> Option<Choice> {
     choose(counts(root))
 }
 
-/// The `.md` files under `directory`, at any depth.
+/// The Markdown files under `directory`, at any depth: each extension of
+/// [`MARKDOWN`].
 ///
 /// It follows no symbolic link and has no depth cap, because the walk of the
-/// census does neither and `init` prints this number.
+/// census does neither and `init` prints this number. It descends into no
+/// directory that [`skipped`] names.
 #[must_use]
 pub fn markdown_under(directory: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(directory) else {
@@ -166,11 +181,13 @@ pub fn markdown_under(directory: &Path) -> usize {
             continue;
         };
         if kind.is_dir() {
-            count += markdown_under(&entry.path());
+            if !skipped(&entry.file_name().to_string_lossy()) {
+                count += markdown_under(&entry.path());
+            }
         } else if !kind.is_symlink()
             && Path::new(&entry.file_name())
                 .extension()
-                .is_some_and(|extension| extension == "md")
+                .is_some_and(|extension| MARKDOWN.iter().any(|known| extension == *known))
         {
             count += 1;
         }
