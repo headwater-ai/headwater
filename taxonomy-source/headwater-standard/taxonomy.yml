@@ -169,6 +169,26 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
+# 5.11.0 adds one control, `CT-COV-6`, and no obligation. It names the rule
+# `census.entry.unread`: an entry under the corpus root that the census could
+# not read, and that no `corpus.exclude` entry names, is an error (#1737,
+# HW-DR-0159). That is a front-matter block or a comment header that does not
+# load, bytes that are not text, a link that leads to no file in the
+# repository, a named pipe, a socket or a device, a directory the walk could
+# not read, and a corpus root that is not there. Each was a census row and no
+# finding, so a strict run passed over documents nobody had read. The control
+# discharges `OB-COV-1`, because the most broken document is the one that
+# classification is most likely to miss. It is advisory with promotion
+# criteria, and the rule reports an error whatever the posture, so a corpus
+# on an older package gets the rule from the engine alone. Nothing is
+# removed, so it is a minor. `requires_engine` does not move in this source:
+# the floor can name the engine release that ships the rule only once the
+# workspace carries that version, which is the release commit.
+# Migration: a corpus that held such an entry passed `check --strict` before
+# and fails one now. Name an entry that is not a document under
+# `corpus.exclude`, with a reason, or record the findings as adoption debt
+# with `headwater infer --write --owner <name>`.
+#
 # 5.10.1 changes prose and no rule. The diataxis doctrine and the comment of
 # its bundle stop recommending `shelves.<s>.group_by`, which meta-schema
 # 0.17.0 removes, because no crate read it (#2263). They name a
@@ -618,7 +638,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.10.1
+version: 5.11.0
 
 purposes:
   rationale:
@@ -1473,6 +1493,18 @@ controls:
       criteria:
         window: one release of the taxonomy over an adopting corpus
         threshold: no false positive, because the rule reports a marked file only where no projection declaration of the taxonomy can write its path, which the declarations decide without rendering anything, and it reports nothing at a path a declaration names and declined on one run
+        sample: every finding of one run over the adopting corpus, adjudicated once
+
+  CT-COV-6:
+    mechanism: check:census.entry.unread
+    discharges: [OB-COV-1]
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: one release of the taxonomy over an adopting corpus
+        threshold: no false positive, because the rule reports only a census row the census could not read and no exclusion names, and it spares a link with a regular file or a directory of the repository at its end
         sample: every finding of one run over the adopting corpus, adjudicated once
 
   CT-REG-1:
