@@ -310,6 +310,8 @@ docs/decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-th
   typed: decision
 docs/decisions/0157-a-package-version-is-read-as-semver-2-0-0-and-a-pre-release-satisfies-only-a-range-that-names-one.md
   typed: decision
+docs/decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md
+  typed: decision
 docs/decisions/README.md
   generated: `shelf_index`, and `headwater generate --check` holds it rather than this census
 docs/doctrine/maturity-model.md
