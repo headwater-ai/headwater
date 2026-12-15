@@ -116,8 +116,8 @@ fn legacy_package(directory: &Path) -> Option<(String, String)> {
     let package =
         text(map, "package").filter(|name| names_a_package(name) && name.contains('/'))?;
     let version = text(map, "version").filter(|version| !version.is_empty())?;
-    let taxonomy =
-        text(&contents_of(map), "taxonomy").filter(|path| !path.is_empty() && !leaves(path))?;
+    // An empty path joins to the directory itself, which `is_file` refuses.
+    let taxonomy = text(&contents_of(map), "taxonomy").filter(|path| !leaves(path))?;
     directory
         .join(taxonomy)
         .is_file()
