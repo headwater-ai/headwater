@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! How a link destination reads, with no file opened.
 //!
 //! One reader of link destinations for every verb that judges a link: whether

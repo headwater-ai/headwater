@@ -601,7 +601,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 5,
+                  "version": 6,
                   "obligations": [
                     "OB-FIX-10"
                   ],
@@ -617,7 +617,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 1,
+                  "version": 2,
                   "obligations": [],
                   "exportable_as": []
                 }
