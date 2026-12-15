@@ -2801,7 +2801,7 @@ fn declared_reads(view: &View) -> Vec<(String, String)> {
             out.push((format!("relations.{relation}.inherits"), facet));
         }
         if let Some(condition) = block(body, "invalid_when").and_then(|node| block(node, "both")) {
-            for entry in condition.iter() {
+            for entry in condition {
                 out.push((
                     format!("relations.{relation}.invalid_when"),
                     entry.key.value.clone(),
@@ -2821,7 +2821,7 @@ fn declared_reads(view: &View) -> Vec<(String, String)> {
         if let Some(filter) = block(body, "filter") {
             for member in ["include", "exclude"] {
                 if let Some(set) = block(filter, member) {
-                    for entry in set.iter() {
+                    for entry in set {
                         out.push((
                             format!("projections.{index}.filter.{member}"),
                             entry.key.value.clone(),
