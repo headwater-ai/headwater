@@ -177,14 +177,17 @@ fn no_recorded_fixture_lists_the_documents_of_this_repository() {
             continue;
         };
         for entry in entries {
+            // Every file directly under `fixtures/`, whatever its name: a list
+            // recorded as `corpus.census` and one recorded under any other name
+            // conflict the same way. A fixture tree in a directory below is a
+            // corpus of its own and names no document of this one.
             let path = entry.expect("a fixture").path();
-            let recorded = path
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with("corpus."));
-            if !recorded {
+            if !path.is_file() {
                 continue;
             }
-            let text = std::fs::read_to_string(&path).expect("a recorded fixture is text");
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
             read += 1;
             for (what, names) in [("paths", &paths), ("identifiers", &minted)] {
                 let named = names.iter().filter(|name| text.contains(*name)).count();
