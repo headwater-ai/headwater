@@ -611,3 +611,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## 150 — A literal segment beats a wildcard at one position before the first any-depth segment
 
 [HW-DR-0150](../decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md) — Shelf specificity compares the literal positions before the first `**` from the left, then the count of literal characters. So a shelf pair behind a leading `*` resolves as the same pair at the root does. A pairwise comparison is rejected because it is not transitive, and a leading `**` stays a tie. (asserted, and no human has accepted it)
+
+## A heading that ends in an explicit id answers to that id and to the anchor it had before
+
+[HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md) — A heading that ends in `{#id}`, `{/* #id */}` or `<!-- #id -->` answers to that id as written, as on Docusaurus. It also answers to the GitHub anchor of its whole text. It does not answer to the slug of the text without the marker, because no renderer serves it. (asserted, and no human has accepted it)
