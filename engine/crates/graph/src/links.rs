@@ -63,6 +63,7 @@
 
 use crate::anchors::normalize;
 use crate::index::Index;
+use headwater_doc::address::{leaves, percent_decoded, split_fragment};
 use headwater_doc::LinkForm;
 use headwater_yaml::Span;
 use std::path::Path;
@@ -237,7 +238,7 @@ pub fn bind(
                 source_id: source_id.clone(),
                 form: link.form,
                 span: link.span,
-                binding: binding_of(&row.path, path, index, base),
+                binding: binding_of(&row.path, path, link.form, index, base),
             });
         }
     }
@@ -245,11 +246,17 @@ pub fn bind(
     (links, skipped)
 }
 
-fn binding_of(source_path: &str, destination: &str, index: &Index, base: &Path) -> Binding {
+fn binding_of(
+    source_path: &str,
+    destination: &str,
+    form: LinkForm,
+    index: &Index,
+    base: &Path,
+) -> Binding {
     if destination.is_empty() {
         return Binding::SameDocument;
     }
-    if is_external(destination) {
+    if leaves(destination, form) {
         return Binding::External;
     }
 
@@ -327,167 +334,27 @@ fn standing_at(path: &str, index: &Index, base: &Path) -> Option<Binding> {
     None
 }
 
-/// A destination with every `%XX` escape turned back into the byte it spells,
-/// or nothing where the destination carries no escape and nothing where the
-/// bytes are not text.
-///
-/// Written here rather than taken off a registry. This is the one place in the
-/// engine that reads an escape, the rule is two hexadecimal digits, and a
-/// dependency added for it reaches every corpus that vendors this engine.
-fn percent_decoded(destination: &str) -> Option<String> {
-    if !destination.contains('%') {
-        return None;
-    }
-    let raw = destination.as_bytes();
-    let mut bytes = Vec::with_capacity(raw.len());
-    let mut at = 0;
-    while at < raw.len() {
-        match (raw[at], raw.get(at + 1), raw.get(at + 2)) {
-            (b'%', Some(high), Some(low)) => match (digit(*high), digit(*low)) {
-                (Some(high), Some(low)) => {
-                    bytes.push((high << 4) | low);
-                    at += 3;
-                }
-                // A `%` that two hexadecimal digits do not follow is a literal
-                // one, which is what a filesystem calls it too.
-                _ => {
-                    bytes.push(b'%');
-                    at += 1;
-                }
-            },
-            _ => {
-                bytes.push(raw[at]);
-                at += 1;
-            }
-        }
-    }
-    // Bytes that are not text name no file this engine can open, and a
-    // destination that decoded to itself is one reading rather than two.
-    let decoded = String::from_utf8(bytes).ok()?;
-    match decoded == destination {
-        true => None,
-        false => Some(decoded),
-    }
-}
-
-/// One hexadecimal digit, in either case.
-fn digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// Split a destination into its path, its query string and its fragment.
-///
-/// The order is the one every reader uses: the path first, then `?query`, then
-/// `#fragment`. A `#` before a `?` therefore makes the `?` part of the
-/// fragment rather than the start of a query, which is why the fragment comes
-/// off first and the query is looked for in what is left.
-fn split_fragment(destination: &str) -> (&str, Option<String>) {
-    let (before, fragment) = match destination.split_once('#') {
-        Some((before, fragment)) => (before, Some(fragment.to_string())),
-        None => (destination, None),
-    };
-    let path = match before.split_once('?') {
-        Some((path, _query)) => path,
-        None => before,
-    };
-    (path, fragment)
-}
-
-/// Whether the destination leaves the repository.
-///
-/// A scheme is what decides it, rather than a list of known schemes: `mailto:`,
-/// `https:` and a scheme nobody has invented yet all mean the same thing here,
-/// which is that no file on this disk is the target.
-fn is_external(destination: &str) -> bool {
-    if destination.starts_with("//") {
-        return true;
-    }
-    let Some((scheme, _)) = destination.split_once(':') else {
-        return false;
-    };
-    !scheme.is_empty()
-        && scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
-        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// An address in angle brackets is mail, and the parser hands it over with
+    /// no `mailto:`, so no scheme says so. The form does: `<a@b.c>` leaves the
+    /// repository, and before #2395 it was read as a file and reported as
+    /// `link.path.unresolved`.
     #[test]
-    fn a_fragment_is_split_off_and_kept() {
-        assert_eq!(
-            split_fragment("09-decisions.md#q4--relation-storage"),
-            ("09-decisions.md", Some("q4--relation-storage".to_string()))
-        );
-        assert_eq!(split_fragment("#scope"), ("", Some("scope".to_string())));
-    }
-
-    /// A query string is not part of the path, and the order decides which of
-    /// `?` and `#` opens what.
-    #[test]
-    fn a_query_string_comes_off_the_path_in_reading_order() {
-        assert_eq!(
-            split_fragment("09-decisions.md?v=2"),
-            ("09-decisions.md", None)
-        );
-        assert_eq!(
-            split_fragment("09-decisions.md?v=2#q4"),
-            ("09-decisions.md", Some("q4".to_string()))
-        );
-        // A `#` before a `?` makes the `?` part of the fragment, because the
-        // fragment is last and runs to the end of the destination.
-        assert_eq!(
-            split_fragment("09-decisions.md#q4?v=2"),
-            ("09-decisions.md", Some("q4?v=2".to_string()))
-        );
-        // A destination that is a query string and nothing else names this
-        // document, which is what an empty path already means.
-        assert_eq!(split_fragment("?v=2"), ("", None));
-    }
-
-    /// The escape is read back, and a destination that writes none is one
-    /// reading rather than two.
-    #[test]
-    fn an_escape_is_read_back_into_the_byte_it_spells() {
-        assert_eq!(
-            percent_decoded("Design%20Notes.md"),
-            Some("Design Notes.md".to_string())
-        );
-        assert_eq!(percent_decoded("a%2Fb.md"), Some("a/b.md".to_string()));
-        // Either case of hexadecimal, and a character outside ASCII written as
-        // the bytes of its encoding.
-        assert_eq!(
-            percent_decoded("caf%C3%A9.md"),
-            Some("caf\u{e9}.md".to_string())
-        );
-        assert_eq!(percent_decoded("plain.md"), None);
-        // A `%` that two hexadecimal digits do not follow is a literal one, so
-        // these two destinations are one reading each.
-        assert_eq!(percent_decoded("100%25.md"), Some("100%.md".to_string()));
-        assert_eq!(percent_decoded("50%off.md"), None);
-        assert_eq!(percent_decoded("ends-with-%"), None);
-        // Bytes that are not text name no file this engine can open.
-        assert_eq!(percent_decoded("%FF%FE.md"), None);
-    }
-
-    #[test]
-    fn a_scheme_is_what_makes_a_destination_external() {
-        assert!(is_external("https://w3id.org/headwater/"));
-        assert!(is_external("mailto:security@example.com"));
-        assert!(is_external("//example.com/x"));
-        assert!(!is_external("09-decisions.md"));
-        assert!(!is_external("../evaluations/relation-storage.md"));
-        // A Windows drive letter is one character, and a one-letter scheme is
-        // legal, so this is the case where the rule is a judgment call. A path
-        // is the reading that a corpus of Markdown wants.
-        assert!(!is_external("./c:/x"));
+    fn an_email_in_angle_brackets_binds_as_external() {
+        let index = Index::default();
+        let base = Path::new("/nonexistent-headwater-base");
+        assert!(matches!(
+            binding_of("docs/a.md", "a@b.c", LinkForm::Email, &index, base),
+            Binding::External
+        ));
+        // The same text in an inline link is a path the author wrote, and a
+        // missing one.
+        assert!(matches!(
+            binding_of("docs/a.md", "a@b.c", LinkForm::Inline, &index, base),
+            Binding::Missing { .. }
+        ));
     }
 }
