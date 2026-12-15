@@ -1702,8 +1702,7 @@ fn purpose_completeness(view: &View, out: &mut Vec<ResolveError>) {
         out.push(refusal(
             RULE,
             &format!("purposes.{purpose}"),
-            "is declared and no concrete kind serves it, so no document can answer it"
-                .to_string(),
+            "is declared and no concrete kind serves it, so no document can answer it".to_string(),
         ));
     }
 }

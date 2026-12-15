@@ -610,8 +610,16 @@ fn a_purpose_no_selected_kind_serves_is_told_which_bundle_serves_it() {
         selection::advice(&scratch.0, &consumer).expect("a bundle in the library serves it");
     assert_eq!(advice.dangling, 1);
     assert_eq!(advice.supplied, 1);
-    let named: Vec<&str> = advice.bundles.iter().map(|one| one.bundle.as_str()).collect();
-    assert_eq!(named, vec!["alpha", "eta"], "in the order the package ships them");
+    let named: Vec<&str> = advice
+        .bundles
+        .iter()
+        .map(|one| one.bundle.as_str())
+        .collect();
+    assert_eq!(
+        named,
+        vec!["alpha", "eta"],
+        "in the order the package ships them"
+    );
     for one in &advice.bundles {
         assert_eq!(one.names, vec!["stewardship".to_string()]);
     }
@@ -670,10 +678,17 @@ fn a_dangling_name_is_answered_before_an_unserved_purpose() {
 
     let before = refusal(&scratch, &consumer);
     assert!(before.contains("reads `stewardship`"), "{before}");
-    assert!(before.contains("`purposes.oversight`: purpose completeness"), "{before}");
+    assert!(
+        before.contains("`purposes.oversight`: purpose completeness"),
+        "{before}"
+    );
 
     let advice = selection::advice(&scratch.0, &consumer).expect("a bundle supplies the name");
-    let named: Vec<&str> = advice.bundles.iter().map(|one| one.bundle.as_str()).collect();
+    let named: Vec<&str> = advice
+        .bundles
+        .iter()
+        .map(|one| one.bundle.as_str())
+        .collect();
     assert_eq!(named, vec!["beta"]);
     let text = advice.render();
     assert!(
@@ -703,7 +718,10 @@ fn a_recipe_that_leaves_a_purpose_unserved_names_the_key_a_publisher_edits() {
         ),
         "the remedy names the recipe file, its key and the line: {text}"
     );
-    assert!(text.contains("ships that this recipe did not select"), "{text}");
+    assert!(
+        text.contains("ships that this recipe did not select"),
+        "{text}"
+    );
 }
 
 /// The decisive case, over this repository's own package (#2381).
@@ -727,7 +745,11 @@ fn the_shipped_pair_is_told_which_bundles_serve_obligation() {
 
     let advice = selection::advice(&root, &consumer)
         .expect("the shipped pair leaves `obligation` unserved, and a shipped bundle serves it");
-    let named: Vec<String> = advice.bundles.iter().map(|one| one.bundle.clone()).collect();
+    let named: Vec<String> = advice
+        .bundles
+        .iter()
+        .map(|one| one.bundle.clone())
+        .collect();
     assert_eq!(
         named,
         vec!["decision-record".to_string(), "design-spec".to_string()],

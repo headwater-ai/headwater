@@ -535,7 +535,11 @@ fn derive(
 /// refusal with a different remedy, and this module is about the two refusals
 /// it can explain.
 fn taxonomy(root: &Path, consumer: &Consumer) -> Option<Mapping> {
-    Some(crate::resolve(&package::sources(root, consumer).ok()?).ok()?.taxonomy)
+    Some(
+        crate::resolve(&package::sources(root, consumer).ok()?)
+            .ok()?
+            .taxonomy,
+    )
 }
 
 /// The same taxonomy out of a package directory the caller already holds.
@@ -570,6 +574,11 @@ fn declared_purposes(taxonomy: &Mapping) -> BTreeSet<String> {
     taxonomy
         .get("purposes")
         .and_then(|node| node.value.as_map())
-        .map(|purposes| purposes.iter().map(|entry| entry.key.value.clone()).collect())
+        .map(|purposes| {
+            purposes
+                .iter()
+                .map(|entry| entry.key.value.clone())
+                .collect()
+        })
         .unwrap_or_default()
 }
