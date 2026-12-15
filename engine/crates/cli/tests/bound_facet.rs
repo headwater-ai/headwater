@@ -1068,11 +1068,16 @@ const ZONED_DECISIONS: &str = "  shelves.decisions.path: \"docs/design/{zone}/ac
 /// `new` on a shelf whose path binds a facet to a folder, as `root` states
 /// it, with `extra` after the title and the summary.
 fn new_decision(root: &Root, extra: &[&str]) -> Ran {
+    new_decision_titled(root, "A first one", extra)
+}
+
+/// [`new_decision`], under a title the case chooses.
+fn new_decision_titled(root: &Root, title: &str, extra: &[&str]) -> Ran {
     let mut arguments = vec![
         "new",
         "decision",
         "--title",
-        "A first one",
+        title,
         "--summary",
         "A decision the zone folder places.",
         "--now",
@@ -1217,4 +1222,149 @@ fn new_refuses_a_bound_folder_it_has_no_value_for_and_writes_nothing() {
     assert!(west.err.contains("west"), "{}", west.err);
     assert!(!root.at.join("docs/design").exists(), "{}", west.err);
     assert_eq!(files_under(&root, ".headwater/ids"), claims_before);
+}
+
+/// Every file of the scratch that a run of `new` could add to or extend, with
+/// its length: the documents, the identifier claims and the capture cost.
+fn written_state(root: &Root) -> Vec<(String, u64)> {
+    let mut files = files_under(root, "docs");
+    files.extend(files_under(root, ".headwater/ids"));
+    let ledger = ".headwater/capture-cost.jsonl";
+    if root.at.join(ledger).exists() {
+        files.push(ledger.to_string());
+    }
+    files
+        .into_iter()
+        .map(|path| {
+            let length = std::fs::metadata(root.at.join(&path))
+                .expect("the file reads")
+                .len();
+            (path, length)
+        })
+        .collect()
+}
+
+/// `new` exits 1, its message holds each of `named`, and it wrote no document,
+/// no claim and no capture-cost line.
+fn refuses_and_writes_nothing(root: &Root, title: &str, extra: &[&str], named: &[&str]) {
+    let before = written_state(root);
+    let ran = new_decision_titled(root, title, extra);
+    assert_eq!(ran.code, Some(1), "{extra:?}: {}{}", ran.out, ran.err);
+    for text in named {
+        assert!(
+            ran.err.contains(text),
+            "{extra:?}: the refusal does not name `{text}`: {}",
+            ran.err
+        );
+    }
+    assert_eq!(written_state(root), before, "{extra:?}: {}", ran.err);
+}
+
+/// The decision shelf of the scratch under a folder per title. `title` is the
+/// facet in the `name` role, which `--title` fills, so the folder and the
+/// heading name one thing (#2385).
+const TITLED_DECISIONS: &str = "  shelves.decisions.path: \"docs/design/{title}/acme-*.md\"
+  shelves.decisions.layout: \"acme-{seq:04d}-{slug}.md\"
+";
+
+/// On a shelf whose path binds `{title}`, a folder that disagrees with
+/// `--title` is refused, and the refusal names both values and a folder the
+/// verb accepts. Before #2385 the document landed in `docs/design/other/`
+/// under the heading `A first one`, and a strict run passed.
+///
+/// `slugify` drops every letter outside ASCII, so the last pair has one slug
+/// and two names: a comparison of slugs alone accepts it.
+#[test]
+fn new_refuses_a_title_its_bound_folder_disagrees_with() {
+    let root = Root::overriding("new-titled-refused", TITLED_DECISIONS);
+    for (title, folder, accepted) in [
+        ("A first one", "other", "a-first-one"),
+        ("A first one", "a-first", "a-first-one"),
+        ("A first one", "one-first-a", "a-first-one"),
+        ("A first one", "a-firstone", "a-first-one"),
+        ("日本 guide", "中国 guide", "guide"),
+    ] {
+        refuses_and_writes_nothing(
+            &root,
+            title,
+            &["--facet", &format!("title={folder}")],
+            &[
+                &format!("`{title}`"),
+                &format!("--facet title={folder}"),
+                &format!("`--facet title={accepted}`"),
+            ],
+        );
+    }
+    assert!(!root.at.join("docs/design").exists());
+}
+
+/// The pairs that agree are written: the same words whatever their case and
+/// separators, in any script, and the slug of the title, which is a folder
+/// name for a title that holds a `/`.
+#[test]
+fn new_writes_where_the_bound_folder_and_the_title_agree() {
+    for (at, (title, folder, file)) in [
+        ("A first one", "a-first-one", "a-first-one"),
+        ("A first one", "A first one", "a-first-one"),
+        ("A first one", "A_First_One", "a-first-one"),
+        ("日本 guide", "日本-Guide", "guide"),
+        ("Café menu", "caf-menu", "caf-menu"),
+        ("Input/output", "input-output", "input-output"),
+        ("C++ guide", "C guide", "c-guide"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let root = Root::overriding(&format!("new-titled-{at}"), TITLED_DECISIONS);
+        let ran = new_decision_titled(&root, title, &["--facet", &format!("title={folder}")]);
+        assert_eq!(ran.code, Some(0), "{folder}: {}{}", ran.out, ran.err);
+        assert_eq!(
+            files_under(&root, "docs/design"),
+            vec![format!("docs/design/{folder}/acme-0001-{file}.md")]
+        );
+    }
+}
+
+/// A bound folder that is not the title's keeps no tie to `--title`: the zone
+/// is a place, and any title goes in it.
+#[test]
+fn a_bound_facet_outside_the_name_role_is_not_compared_with_the_title() {
+    let root = Root::overriding("new-zoned-any-title", ZONED_DECISIONS);
+    let ran = new_decision_titled(&root, "Elsewhere", &["--facet", "zone=north"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}
+
+/// One facet given twice is refused, whether or not the values are equal, and
+/// whether a folder holds the facet or the front matter does (#2385). Before
+/// the change the first value won and the run said nothing of the second.
+#[test]
+fn new_refuses_a_facet_given_twice_and_writes_nothing() {
+    let bound = Root::overriding("new-repeat-bound", ZONED_DECISIONS);
+    let unbound = Root::overriding(
+        "new-repeat-unbound",
+        "  kinds.decision.facets: {require: [zone]}\n",
+    );
+    for root in [&bound, &unbound] {
+        for (first, second) in [("north", "south"), ("north", "north")] {
+            refuses_and_writes_nothing(
+                root,
+                "A first one",
+                &[
+                    "--facet",
+                    &format!("zone={first}"),
+                    "--facet",
+                    &format!("zone={second}"),
+                ],
+                &[
+                    "`zone`",
+                    &format!("--facet zone={first}"),
+                    &format!("then `--facet zone={second}`"),
+                ],
+            );
+        }
+        // The control: one value is written on both shelves, so the refusals
+        // above are the repeat's and not the declaration's.
+        let ran = new_decision(root, &["--facet", "zone=north"]);
+        assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    }
 }

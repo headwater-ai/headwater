@@ -268,7 +268,19 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
         .shape
         .facet_in_role("former_identifier")
         .map(|facet| facet.name.clone());
-    for (_, facet) in mapped_fields(&ask.shape) {
+    let mapped = mapped_fields(&ask.shape);
+    for (at, (column, facet)) in mapped.iter().copied().enumerate() {
+        // A facet holds one value, so a second mapping of it would write its
+        // key twice, and no reader loads that document (#2385).
+        if let Some((first, _)) = mapped[..at].iter().find(|(_, known)| *known == facet) {
+            refused.push(refuse(
+                None,
+                format!(
+                    "`--field {first}={facet}` and `--field {column}={facet}` both map to the \
+                     facet `{facet}`, which holds one value. Map one column to it"
+                ),
+            ));
+        }
         let declared = sources
             .shape
             .facets

@@ -59,7 +59,7 @@ pub struct SplitArgs {
         long,
         value_name = "column=facet",
         help = "write a column's cell as the value of a front matter facet. Repeat it for each \
-                column. A column that no flag maps is refused rather than dropped"
+                column. Two columns that map to one facet are refused. A column that no flag maps is refused rather than dropped"
     )]
     pub field: Vec<String>,
     #[arg(
