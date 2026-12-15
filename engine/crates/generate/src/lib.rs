@@ -739,6 +739,13 @@ impl Projections {
                     continue;
                 }
             };
+            if let Err(message) = filter_on(body, kind, index) {
+                errors.push(DeclarationError {
+                    message,
+                    span: item.span,
+                });
+                continue;
+            }
             let view = match relation_view::read(root, body, kind, index, &shelves, &output.text) {
                 Ok(view) => view,
                 Err(message) => {
@@ -785,6 +792,13 @@ impl Projections {
                 }
                 false => profile::Membership::read(body, index, item.span, &mut errors),
             };
+            if let Err(message) = filter_facets(root, &membership.filter, kind, index) {
+                errors.push(DeclarationError {
+                    message,
+                    span: item.span,
+                });
+                continue;
+            }
             let identity = identity::read(body, kind, index, item.span, &mut errors);
             let committed = match committed(body, kind, index) {
                 Ok(committed) => committed,
@@ -947,6 +961,92 @@ fn budget(body: &Mapping, kind: Kind, index: usize) -> Result<Option<Budget>, St
         per_file,
         aggregate,
     }))
+}
+
+/// The kinds whose emitter applies a `filter`, in the order the meta-schema
+/// lists them
+/// ([HW-DR-0155](../../../../docs/decisions/0155-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
+pub const FILTERED: [Kind; 4] = [
+    Kind::ShelfIndex,
+    Kind::ShelfSections,
+    Kind::RelationView,
+    Kind::GraphExport,
+];
+
+/// The refusal of a `filter` on a kind whose emitter never reads one (#2379).
+///
+/// The meta-schema declares `filter` on every kind and cannot say "on four",
+/// so before this a filter on an `agent_rules` validated, resolved and
+/// generated, and the file came out byte for byte as if it had none. A
+/// declaration that changes nothing is refused rather than kept, in the form
+/// [`budget`] uses. `template` and `transcription` are not built, and each
+/// already says why it writes nothing, so neither is refused here.
+fn filter_on(body: &Mapping, kind: Kind, index: usize) -> Result<(), String> {
+    if body.get("filter").is_none() {
+        return Ok(());
+    }
+    let ignores = matches!(
+        kind,
+        Kind::AgentRules
+            | Kind::SiteNav
+            | Kind::VerbIndex
+            | Kind::ConsumerSurface
+            | Kind::ProbeResult
+    );
+    if !ignores {
+        return Ok(());
+    }
+    Err(format!(
+        "`projections.{index}` is a `{}` and states `filter`, and only {} apply a filter. A \
+         `{}` writes what it writes whatever a filter says, so this one would change nothing. \
+         Remove it, or state it on the `graph_export` of the same `profile`",
+        kind.name(),
+        names(&FILTERED),
+        kind.name()
+    ))
+}
+
+/// The refusal of a filter clause over a facet the taxonomy does not declare,
+/// on a shelf projection (#2379).
+///
+/// A clause over a facet no document can state admits nothing when it
+/// includes and withholds nothing when it excludes, so one misspelled facet
+/// turns a filtered view back into an unfiltered one at exit 0. A
+/// `graph_export` is not read here: its export refuses the same clause as
+/// [`export::Refusal::Unevaluable`], and moving that refusal would change what
+/// `headwater export` does.
+fn filter_facets(
+    root: &Mapping,
+    filter: &profile::Filter,
+    kind: Kind,
+    index: usize,
+) -> Result<(), String> {
+    if !matches!(
+        kind,
+        Kind::ShelfIndex | Kind::ShelfSections | Kind::RelationView
+    ) {
+        return Ok(());
+    }
+    let declared = root.get("facets").and_then(|node| node.value.as_map());
+    for (direction, clauses) in [("include", &filter.include), ("exclude", &filter.exclude)] {
+        for clause in clauses {
+            if declared.is_some_and(|facets| facets.get(&clause.facet).is_some()) {
+                continue;
+            }
+            return Err(format!(
+                "`projections.{index}.filter.{direction}` names the facet `{}`, and this \
+                 taxonomy declares no such facet. No document states it, so the `{}` {}. \
+                 Name a facet the taxonomy declares",
+                clause.facet,
+                kind.name(),
+                match direction {
+                    "include" => "would admit no document and write nothing",
+                    _ => "would withhold nothing, as if the filter were not there",
+                }
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The scalar items of a sequence member, in order. A member that is absent or

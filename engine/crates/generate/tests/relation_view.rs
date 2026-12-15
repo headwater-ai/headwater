@@ -12,8 +12,11 @@ use headwater_generate::{Kind, Projections};
 
 /// A small taxonomy root: the three kinds of the verification chain, an
 /// abstract parent, two anchors and the relations between them, as the
-/// `requirement-verification` entry declares them.
+/// `requirement-verification` entry declares them, and one facet for the
+/// filter cases of #2379.
 const TAXONOMY: &str = "\
+facets:
+  status: {values: [current, superseded]}
 kinds:
   governed_document: {abstract: true}
   requirement: {is_a: governed_document}
@@ -207,4 +210,92 @@ fn a_json_view_is_not_an_export_emitter() {
         read.declared[0].view.as_ref().map(|view| view.format),
         Some(Format::Json)
     );
+}
+
+/// A `filter` on a kind whose emitter never reads one is refused, by index and
+/// kind, with the kinds that take one named (#2379, HW-DR-0155). Before this,
+/// each of these read, and the file came out as if the filter were not there.
+#[test]
+fn a_filter_on_a_kind_that_cannot_apply_one_is_refused() {
+    let ignoring = [
+        Kind::AgentRules,
+        Kind::SiteNav,
+        Kind::VerbIndex,
+        Kind::ConsumerSurface,
+        Kind::ProbeResult,
+    ];
+    for kind in Kind::DECLARABLE {
+        let entry = format!(
+            "  - kind: {}\n    output: \"out/{}.md\"\n    filter: {{include: {{status: [current]}}}}\n",
+            kind.name(),
+            kind.name()
+        );
+        let says = format!("is a `{}` and states `filter`", kind.name());
+        match ignoring.contains(&kind) {
+            true => refused(
+                &entry,
+                &format!(
+                    "`projections.0` {says}, and only `shelf_index`, `shelf_sections`, \
+                     `relation_view`, `graph_export` apply a filter"
+                ),
+            ),
+            // A kind that applies a filter, and the two that are not built, may
+            // be refused for what else the entry leaves out, never for this.
+            false => {
+                if let Err(errors) = read(&entry) {
+                    assert!(
+                        !errors.iter().any(|error| error.contains(&says)),
+                        "a `{}` takes a filter: {errors:?}",
+                        kind.name()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The four kinds that apply a filter read with one, so a reader that refused
+/// every filter fails here.
+#[test]
+fn a_filter_on_a_kind_that_applies_one_reads() {
+    let filter = "    filter: {exclude: {status: [superseded]}}\n";
+    for entry in [
+        format!("  - kind: shelf_index\n    for: [verified_requirements]\n    output: docs/a.md\n{filter}"),
+        format!("  - kind: shelf_sections\n    for: [verified_requirements]\n    output: docs/b.md\n{filter}"),
+        format!("  - kind: graph_export\n    output: export/c.json\n{filter}"),
+        view("verified_by", filter),
+    ] {
+        let read = read(&entry).unwrap_or_else(|errors| panic!("refused: {errors:?}\n{entry}"));
+        assert!(
+            !read.declared[0].membership.filter.is_empty(),
+            "the filter is kept:\n{entry}"
+        );
+    }
+}
+
+/// A filter clause over a facet the taxonomy does not declare is refused on the
+/// three shelf projections, in both directions, because one misspelling turns a
+/// filtered file back into an unfiltered one (#2379). A `graph_export` still
+/// reads it, and its export refuses it as `Refusal::Unevaluable`.
+#[test]
+fn a_filter_over_an_undeclared_facet_is_refused_on_a_shelf_projection() {
+    for direction in ["include", "exclude"] {
+        let filter = format!("    filter: {{{direction}: {{stauts: [superseded]}}}}\n");
+        for entry in [
+            format!("  - kind: shelf_index\n    for: [verified_requirements]\n    output: docs/a.md\n{filter}"),
+            format!("  - kind: shelf_sections\n    for: [verified_requirements]\n    output: docs/b.md\n{filter}"),
+            view("verified_by", &filter),
+        ] {
+            refused(
+                &entry,
+                &format!(
+                    "`projections.0.filter.{direction}` names the facet `stauts`, and this \
+                     taxonomy declares no such facet"
+                ),
+            );
+        }
+        let export = format!("  - kind: graph_export\n    output: export/c.json\n{filter}");
+        let read = read(&export).unwrap_or_else(|errors| panic!("refused: {errors:?}"));
+        assert_eq!(read.declared[0].kind, Kind::GraphExport);
+    }
 }
