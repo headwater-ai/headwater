@@ -184,7 +184,9 @@ fn set_engine(at: &Path, range: Option<&str>) {
 
 /// The caret range of this engine, built by the rule `init` writes.
 fn caret() -> String {
-    let (major, minor, _) = release::parts(release::ENGINE).expect("this engine has a version");
+    let (major, minor, _) = release::Version::read(release::ENGINE)
+        .expect("this engine has a version")
+        .core();
     if major == 0 {
         format!(">={major}.{minor} <{major}.{}", minor + 1)
     } else {
@@ -777,7 +779,9 @@ fn a_resolve_refuses_a_corpus_range_the_package_range_does_not_meet() {
     // resolves, and the resolve reports the engine once. The floor is the
     // minor above this engine, so the range moves with each release; a
     // literal floor stopped excluding the engine at the 0.6.0 bump.
-    let (major, minor, _) = release::parts(release::ENGINE).expect("this engine has a version");
+    let (major, minor, _) = release::Version::read(release::ENGINE)
+        .expect("this engine has a version")
+        .core();
     assert!(major < 2, "the package range of this fixture ends below 2");
     set_engine(&root.at, Some(&format!(">={major}.{} <2", minor + 1)));
     let reported = root.run(&["taxonomy", "resolve"]);

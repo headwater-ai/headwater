@@ -91,6 +91,7 @@
 use crate::error::{ResolveError, ResolveErrorKind};
 use headwater_yaml::json::Json;
 use headwater_yaml::Mapping;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -852,32 +853,120 @@ pub fn engine_range(package: &str, range: Option<&str>) -> Result<(), ReleaseErr
 /// Whether a version satisfies a range.
 ///
 /// A range is a space-separated list of comparators, in the form [distribution and federation](../../../../docs/spec/distribution-and-federation.md) writes:
-/// `">=1.4 <2"`. Every comparator must hold. A version is one, two or three
-/// numeric parts, and an absent part is zero, so `1.4` in a comparator means
-/// `1.4.0` and `<2` excludes every `2.x`.
+/// `">=1.4 <2"`. Every comparator must hold, by the precedence of SemVer 2.0.0.
+/// A version is read by [`Version::read`], so an absent part is zero: `1.4` in
+/// a comparator means `1.4.0` and `<2` excludes every `2.x`.
+///
+/// **A pre-release asks for one thing more.** It satisfies a range only when
+/// some comparator of the range carries a pre-release of the same three
+/// numbers (HW-DR-0157). Cargo and npm read a range the same way. Precedence
+/// alone would let `<6` admit `6.0.0-acme.1`, which has the content of 6.0.0.
+/// The condition is over the whole range and it is read last, so the first
+/// comparator that does not hold still ends the reading.
 pub fn satisfies(range: &str, version: &str) -> Result<bool, String> {
-    let target = parse(version)?;
-    let mut comparators = 0;
+    let target = Version::read(version)?;
+    let mut read = Vec::new();
     for term in range.split_whitespace() {
-        comparators += 1;
-        let (operator, rest) = split_operator(term);
-        let bound = parse(rest)?;
-        let held = match operator {
-            ">=" => target >= bound,
-            ">" => target > bound,
-            "<=" => target <= bound,
-            "<" => target < bound,
-            "=" => target == bound,
-            _ => return Err(format!("`{term}` states no comparison this engine reads")),
-        };
-        if !held {
+        let comparator = Comparator::read(term)?;
+        if !comparator.holds(&target) {
             return Ok(false);
         }
+        read.push(comparator);
     }
-    if comparators == 0 {
-        return Err("it states no comparison at all".to_string());
+    if read.is_empty() {
+        return Err(NO_COMPARATOR.to_string());
     }
-    Ok(true)
+    Ok(names(&read, &target))
+}
+
+/// Why a pre-release is outside a range that reads as if it should take it, or
+/// `None` where the version is inside the range or is outside it for another
+/// reason.
+///
+/// [`satisfies`] answers `false` for `5.10.1-acme.1` against `>=5.10 <6`, and a
+/// reader who compares the numbers sees a range that holds. So each refusal of
+/// a version range prints this sentence beside its own. It answers where the
+/// range takes the release that the pre-release leads to, or where every
+/// comparator holds, and no comparator names a pre-release of those numbers.
+pub fn unnamed_pre_release(range: &str, version: &str) -> Option<String> {
+    let target = Version::read(version).ok()?;
+    let read = comparators(range).ok()?;
+    if names(&read, &target) {
+        return None;
+    }
+    let release = target.release();
+    let admits = |version: &Version| read.iter().all(|comparator| comparator.holds(version));
+    let below = match (admits(&target), admits(&release)) {
+        (true, _) => String::new(),
+        (false, true) => format!(", and it sorts below {release}"),
+        (false, false) => return None,
+    };
+    Some(format!(
+        "{target} is a pre-release of {release}{below}. A pre-release satisfies only a range that \
+         names a pre-release of the same three numbers, so `{}` does not take it. Write \
+         `={target}`, or `>={target}` with an upper bound",
+        range.trim()
+    ))
+}
+
+/// Whether an artifact is the one a caller expected, where `--to` named the
+/// expectation as a range. The refusal is the sentence that follows the flag.
+///
+/// A range that passes over a pre-release is the one to change, because the
+/// directory is then the one the caller meant. Any other mismatch is a wrong
+/// directory, because the verbs that take the flag fetch nothing.
+///
+/// `1.0.0+a` and `1.0.0+b` are two versions with two digests (HW-DR-0130), and
+/// a range reads them as one. So a range that is one version with build
+/// metadata takes only the same text, or the flag would pass on another
+/// artifact than the one it names.
+pub fn expected(range: &str, version: &str) -> Result<(), String> {
+    let declares = format!("and the artifact declares {version}.");
+    let held = satisfies(range, version)
+        .map_err(|why| format!("states no version comparison this engine reads: {why}"))?;
+    if !held {
+        return Err(match unnamed_pre_release(range, version) {
+            Some(note) => format!("{declares} {note}"),
+            None => format!(
+                "{declares} The flag names the version the caller expected, and this verb fetches \
+                 nothing, so a mismatch is a wrong directory rather than a wrong number"
+            ),
+        });
+    }
+    let named = range.trim();
+    let named = named.strip_prefix('=').unwrap_or(named);
+    let names_a_build = Version::read(named).is_ok_and(|read| read.build().is_some());
+    if names_a_build && named != version.trim() {
+        return Err(format!(
+            "{declares} A range does not read build metadata, and a flag that is one version with \
+             build metadata names the whole text, so {named} is another artifact"
+        ));
+    }
+    Ok(())
+}
+
+/// The caret range of a version: the releases a corpus started on it can take
+/// without a change it did not ask for (#1600).
+///
+/// Below 1.0 a minor release may break, so `0.5.0` gives `>=0.5 <0.6`. From
+/// 1.0 only a major release may, so `1.4.2` gives `>=1.4 <2`. A pre-release is
+/// the floor of its own range, because `>=0.11 <0.12` does not take
+/// `0.11.0-rc.1`: that gives `>=0.11.0-rc.1 <0.12`. A version this engine
+/// cannot read is its own version, which [`ENGINE`] always is, so the fallback
+/// is the pin of the version as written.
+pub fn caret(version: &str) -> String {
+    let Ok(read) = Version::read(version) else {
+        return version.to_string();
+    };
+    let (major, minor, _) = read.core();
+    let floor = match read.is_pre_release() {
+        true => read.without_build().to_string(),
+        false => format!("{major}.{minor}"),
+    };
+    match major {
+        0 => format!(">={floor} <0.{}", minor + 1),
+        _ => format!(">={floor} <{}", major + 1),
+    }
 }
 
 /// Whether some version satisfies every comparator of two ranges at once.
@@ -888,56 +977,90 @@ pub fn satisfies(range: &str, version: &str) -> Result<bool, String> {
 /// engine that cannot exist. Both ranges are read with the parser
 /// [`satisfies`] uses, so a range one refuses the other refuses as well.
 ///
-/// The two ranges are one list of comparators. Each `>x` becomes `>=` the next
-/// patch version, because versions are whole numbers. The greatest lower bound
-/// and the least upper bound then decide it, and an `=` pin must satisfy every
-/// other comparator.
+/// It searches for a witness: a version that both ranges admit, by the same
+/// reading [`satisfies`] makes. The least release inside both is `0.0.0`, the
+/// release of a bound or the next patch release after one. Where no release is
+/// inside both, the least pre-release is `0.0.0-0`, a bound, or the version
+/// that follows a pre-release bound at once, which is its text with `.0`
+/// added. So a finite list of candidates is enough.
 pub fn overlap(a: &str, b: &str) -> Result<bool, String> {
-    let mut floor = (0u64, 0u64, 0u64);
-    // The least upper bound and whether it is strict.
-    let mut ceiling: Option<((u64, u64, u64), bool)> = None;
-    let mut pins = Vec::new();
-    for range in [a, b] {
-        let mut comparators = 0;
-        for term in range.split_whitespace() {
-            comparators += 1;
-            let (operator, rest) = split_operator(term);
-            let bound = parse(rest)?;
-            match operator {
-                ">=" => floor = floor.max(bound),
-                ">" => floor = floor.max((bound.0, bound.1, bound.2.saturating_add(1))),
-                "<=" | "<" => {
-                    let strict = operator == "<";
-                    ceiling = Some(match ceiling {
-                        None => (bound, strict),
-                        Some((held, _)) if bound < held => (bound, strict),
-                        Some((held, held_strict)) if bound == held => (held, held_strict || strict),
-                        Some(kept) => kept,
-                    });
-                }
-                "=" => pins.push(bound),
-                _ => return Err(format!("`{term}` states no comparison this engine reads")),
-            }
-        }
-        if comparators == 0 {
-            return Err("it states no comparison at all".to_string());
-        }
-    }
-    let admits = |version: (u64, u64, u64)| {
-        version >= floor
-            && match ceiling {
-                None => true,
-                Some((bound, true)) => version < bound,
-                Some((bound, false)) => version <= bound,
-            }
+    let (a, b) = (comparators(a)?, comparators(b)?);
+    let least = Version {
+        pre: vec!["0".to_string()],
+        ..Version::default()
     };
-    if let Some(first) = pins.first() {
-        return Ok(pins.iter().all(|pin| pin == first) && admits(*first));
+    let mut candidates = vec![Version::default(), least];
+    for Comparator { bound, .. } in a.iter().chain(&b) {
+        candidates.push(bound.clone());
+        candidates.push(bound.release());
+        candidates.extend(bound.next_patch());
+        if bound.is_pre_release() {
+            let mut next = bound.clone();
+            next.pre.push("0".to_string());
+            candidates.push(next);
+        }
     }
-    Ok(admits(floor))
+    let admits = |range: &[Comparator], version: &Version| {
+        range.iter().all(|comparator| comparator.holds(version)) && names(range, version)
+    };
+    Ok(candidates
+        .iter()
+        .any(|version| admits(&a, version) && admits(&b, version)))
 }
 
-fn split_operator(term: &str) -> (&str, &str) {
+const NO_COMPARATOR: &str = "it states no comparison at all";
+
+/// One comparator of a range: an operator and the version it compares with.
+struct Comparator {
+    operator: &'static str,
+    bound: Version,
+}
+
+impl Comparator {
+    fn read(term: &str) -> Result<Comparator, String> {
+        let (operator, rest) = split_operator(term);
+        Ok(Comparator {
+            operator,
+            bound: Version::read(rest)?,
+        })
+    }
+
+    fn holds(&self, version: &Version) -> bool {
+        let order = version.precedence(&self.bound);
+        match self.operator {
+            ">=" => order.is_ge(),
+            ">" => order.is_gt(),
+            "<=" => order.is_le(),
+            "<" => order.is_lt(),
+            _ => order.is_eq(),
+        }
+    }
+}
+
+/// Every comparator of a range, so a range with one that cannot be read is
+/// refused wherever it stands.
+fn comparators(range: &str) -> Result<Vec<Comparator>, String> {
+    let read = range
+        .split_whitespace()
+        .map(Comparator::read)
+        .collect::<Result<Vec<_>, _>>()?;
+    match read.is_empty() {
+        true => Err(NO_COMPARATOR.to_string()),
+        false => Ok(read),
+    }
+}
+
+/// Whether a range may take a version as far as pre-releases go: always for a
+/// release, and for a pre-release only when some comparator carries a
+/// pre-release of the same three numbers.
+fn names(range: &[Comparator], version: &Version) -> bool {
+    !version.is_pre_release()
+        || range.iter().any(|comparator| {
+            comparator.bound.is_pre_release() && comparator.bound.core == version.core
+        })
+}
+
+fn split_operator(term: &str) -> (&'static str, &str) {
     for operator in [">=", "<=", ">", "<", "="] {
         if let Some(rest) = term.strip_prefix(operator) {
             return (operator, rest);
@@ -946,33 +1069,219 @@ fn split_operator(term: &str) -> (&str, &str) {
     ("=", term)
 }
 
-/// A version as three numbers.
+/// A version, read as SemVer 2.0.0.
 ///
 /// Public because a caller that needs the major alone would otherwise write a
 /// second reading of a version string, and this crate exists partly so that the
 /// engine has one. [`satisfies`] is built on it, so a version this answers for
 /// is a version a range can be asked about, and a version it refuses is refused
 /// everywhere.
-pub fn parts(version: &str) -> Result<(u64, u64, u64), String> {
-    parse(version)
+///
+/// **It has no `Ord` and no `Eq`, on purpose.** SemVer orders `1.0.0+a` and
+/// `1.0.0+b` as one version, and HW-DR-0130 reads them as two, because each
+/// names its own digest. A caller asks [`Version::precedence`] for the order
+/// and compares the text for the identity.
+#[derive(Clone, Debug, Default)]
+pub struct Version {
+    core: (u64, u64, u64),
+    /// The identifiers of the pre-release. Empty for a release.
+    pre: Vec<String>,
+    build: Option<String>,
 }
 
-fn parse(version: &str) -> Result<(u64, u64, u64), String> {
+impl Version {
+    /// Read a version in one of two forms.
+    ///
+    /// The first form is one to three numbers, and an absent part is zero. It
+    /// is the form this engine has always read, so it is tried first and its
+    /// answer stands. The second is SemVer 2.0.0 in full: exactly three
+    /// numbers with no leading zero, then a pre-release, then build metadata.
+    /// No string is in both, because the second always carries a `-` or a `+`
+    /// after its third number.
+    pub fn read(version: &str) -> Result<Version, String> {
+        let trimmed = version.trim();
+        if trimmed.is_empty() {
+            return Err("a version with no digits in it".to_string());
+        }
+        if let Some(core) = numbers(trimmed) {
+            return Ok(Version {
+                core,
+                ..Version::default()
+            });
+        }
+        if !trimmed.contains(['-', '+']) {
+            return Err(format!(
+                "`{trimmed}` is not one to three numbers, and it is no SemVer 2.0.0 version"
+            ));
+        }
+        semver(trimmed).map_err(|why| format!("`{trimmed}` is no SemVer 2.0.0 version: {why}"))
+    }
+
+    /// The major, the minor and the patch. **Never an order**: two
+    /// pre-releases of one release have the same three numbers.
+    pub fn core(&self) -> (u64, u64, u64) {
+        self.core
+    }
+
+    pub fn is_pre_release(&self) -> bool {
+        !self.pre.is_empty()
+    }
+
+    /// The build metadata, which no comparison reads.
+    pub fn build(&self) -> Option<&str> {
+        self.build.as_deref()
+    }
+
+    /// The release of the same three numbers.
+    pub fn release(&self) -> Version {
+        Version {
+            core: self.core,
+            ..Version::default()
+        }
+    }
+
+    /// This version with no build metadata.
+    pub fn without_build(&self) -> Version {
+        Version {
+            build: None,
+            ..self.clone()
+        }
+    }
+
+    /// The order of two versions, by clause 11 of SemVer 2.0.0.
+    ///
+    /// A pre-release sorts below its release. Two pre-releases compare one
+    /// identifier at a time, and the one that ends first sorts below. Build
+    /// metadata takes no part.
+    pub fn precedence(&self, other: &Version) -> Ordering {
+        self.core.cmp(&other.core).then_with(|| {
+            match (self.is_pre_release(), other.is_pre_release()) {
+                (false, false) => Ordering::Equal,
+                (false, true) => Ordering::Greater,
+                (true, false) => Ordering::Less,
+                (true, true) => self
+                    .pre
+                    .iter()
+                    .zip(&other.pre)
+                    .map(|(a, b)| identifiers(a, b))
+                    .find(|order| order.is_ne())
+                    .unwrap_or_else(|| self.pre.len().cmp(&other.pre.len())),
+            }
+        })
+    }
+
+    /// The least release above the release of these three numbers, or `None`
+    /// where every number is at its limit.
+    fn next_patch(&self) -> Option<Version> {
+        let (major, minor, patch) = self.core;
+        let core = match (major, minor, patch) {
+            (u64::MAX, u64::MAX, u64::MAX) => return None,
+            (major, u64::MAX, u64::MAX) => (major + 1, 0, 0),
+            (major, minor, u64::MAX) => (major, minor + 1, 0),
+            (major, minor, patch) => (major, minor, patch + 1),
+        };
+        Some(Version {
+            core,
+            ..Version::default()
+        })
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (major, minor, patch) = self.core;
+        write!(f, "{major}.{minor}.{patch}")?;
+        if self.is_pre_release() {
+            write!(f, "-{}", self.pre.join("."))?;
+        }
+        match &self.build {
+            Some(build) => write!(f, "+{build}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The order of two pre-release identifiers. Digits alone compare as a number
+/// and sort below every other identifier, and the rest compare in ASCII order.
+///
+/// A numeric identifier has no leading zero and SemVer sets no limit on its
+/// size, so the length decides first and the text after it. A `u64` would
+/// refuse a date and time stamp of twenty digits or more.
+fn identifiers(a: &str, b: &str) -> Ordering {
+    match (is_numeric(a), is_numeric(b)) {
+        (true, true) => a.len().cmp(&b.len()).then_with(|| a.cmp(b)),
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (false, false) => a.cmp(b),
+    }
+}
+
+fn is_numeric(identifier: &str) -> bool {
+    identifier.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// One to three numbers, and an absent part is zero.
+fn numbers(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = [0u64; 3];
-    let trimmed = version.trim();
-    if trimmed.is_empty() {
-        return Err("a version with no digits in it".to_string());
+    for (index, part) in version.split('.').enumerate() {
+        *parts.get_mut(index)? = part.parse().ok()?;
     }
-    let split: Vec<&str> = trimmed.split('.').collect();
-    if split.len() > 3 {
-        return Err(format!("`{trimmed}` has more than three parts"));
+    Some((parts[0], parts[1], parts[2]))
+}
+
+/// The form SemVer 2.0.0 states, for a version that [`numbers`] does not read.
+fn semver(version: &str) -> Result<Version, String> {
+    let (rest, build) = match version.split_once('+') {
+        Some((rest, build)) => (rest, Some(build)),
+        None => (version, None),
+    };
+    let (core, pre) = match rest.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (rest, None),
+    };
+    let leading_zero = |part: &str| part.len() > 1 && part.starts_with('0');
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !is_numeric(part))
+    {
+        return Err(format!("`{core}` is not three numbers"));
     }
-    for (index, part) in split.iter().enumerate() {
-        parts[index] = part.parse().map_err(|_| {
-            format!("`{trimmed}` is not three numbers, and this engine reads no other form")
-        })?;
+    if parts.iter().any(|part| leading_zero(part)) {
+        return Err(format!("a number of `{core}` has a leading zero"));
     }
-    Ok((parts[0], parts[1], parts[2]))
+    let core = numbers(core).ok_or_else(|| format!("`{core}` holds a number past 2^64"))?;
+    for (what, tail) in [("pre-release", pre), ("build metadata", build)] {
+        for identifier in tail.into_iter().flat_map(|tail| tail.split('.')) {
+            if identifier.is_empty() {
+                return Err(format!("its {what} has an empty identifier"));
+            }
+            if !identifier
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            {
+                return Err(format!(
+                    "`{identifier}` of its {what} holds a character that is not an ASCII letter, \
+                     a digit or a hyphen"
+                ));
+            }
+            if what == "pre-release" && is_numeric(identifier) && leading_zero(identifier) {
+                return Err(format!(
+                    "the number `{identifier}` of its {what} has a leading zero"
+                ));
+            }
+        }
+    }
+    Ok(Version {
+        core,
+        pre: pre
+            .into_iter()
+            .flat_map(|pre| pre.split('.'))
+            .map(str::to_string)
+            .collect(),
+        build: build.map(str::to_string),
+    })
 }
 
 /// The release record a directory of package content produces.
@@ -1223,15 +1532,122 @@ mod tests {
         assert_eq!(overlap("<1.0", ">=1.0"), Ok(false));
         assert_eq!(overlap("<1.0 <=1.0", ">=1.0"), Ok(false));
         assert_eq!(overlap("<=1.0 <1.0", ">=1.0"), Ok(false));
+        // Neither bound is the witness here: it is the release below every
+        // bound, and the one just above the strict floor.
+        assert_eq!(overlap("<1", "<2"), Ok(true));
+        assert_eq!(overlap(">0.5.0", "<0.5.2"), Ok(true));
+        // The next release after a patch at its limit is the next minor.
+        let last = format!(">0.0.{}", u64::MAX);
+        assert_eq!(overlap(&last, "<=0.1"), Ok(true));
+        assert_eq!(overlap(&last, "<0.1"), Ok(false));
+        assert_eq!(overlap(&last, "<0.1.1"), Ok(true));
         assert!(overlap("~1.4", ">=1").is_err());
+        assert!(overlap(">=1 <0.5 ~1.4", ">=1").is_err());
         assert!(overlap(">=1", "").is_err());
+    }
+
+    /// A pre-release is a witness only where both ranges name one of its three
+    /// numbers, and the versions are no longer whole numbers: between a bound
+    /// and the next patch there is room for a pre-release.
+    #[test]
+    fn two_ranges_overlap_on_a_pre_release_only_when_both_name_one() {
+        let candidates = ">=1.0.0-rc.1 <1.0.0";
+        assert_eq!(overlap(candidates, candidates), Ok(true));
+        assert_eq!(overlap(candidates, ">=0.9"), Ok(false));
+        assert_eq!(overlap(">=0.9", candidates), Ok(false));
+        assert_eq!(overlap(">1.0.0-a", "<1.0.0-a.0"), Ok(false));
+        assert_eq!(overlap(">1.0.0-a", "<=1.0.0-a.0"), Ok(true));
+        assert_eq!(overlap(">1.0.0-a", "<1.0.0-b"), Ok(true));
+        // The bound itself, the release above it, and the least version of all.
+        assert_eq!(overlap("=1.0.0-a", "=1.0.0-a"), Ok(true));
+        assert_eq!(overlap(">=1.0.0-a", ">=0.5 <1.0.1"), Ok(true));
+        assert_eq!(overlap("<0.0.0-a", "<0.0.0-b"), Ok(true));
+        assert_eq!(overlap("<0.0.0-a", ">=0.0.0"), Ok(false));
+        assert_eq!(overlap("<1.0.0-0", ">=1.0.0-0"), Ok(false));
+        assert_eq!(overlap(">=1.0.0-rc.1", ">=0.9 <2"), Ok(true));
+        assert_eq!(overlap("=1.0.0+a", "=1.0.0+b"), Ok(true));
+    }
+
+    /// The chain clause 11 of SemVer 2.0.0 gives, each pair of it in both
+    /// directions.
+    #[test]
+    fn precedence_is_the_chain_semver_states() {
+        let chain = [
+            "0.9.9",
+            "1.0.0-0",
+            "1.0.0-alpha",
+            "1.0.0-alpha.1",
+            "1.0.0-alpha.beta",
+            "1.0.0-beta",
+            "1.0.0-beta.2",
+            "1.0.0-beta.11",
+            "1.0.0-rc.1",
+            "1.0.0",
+            "1.0.1-acme.1",
+            "1.0.1-acme.2",
+            "1.0.1-acme.99999999999999999999",
+            "1.0.1-acme.100000000000000000000",
+            "1.0.1",
+        ]
+        .map(|text| Version::read(text).expect("it reads"));
+        for (i, a) in chain.iter().enumerate() {
+            for (j, b) in chain.iter().enumerate() {
+                assert_eq!(a.precedence(b), i.cmp(&j), "{a} against {b}");
+            }
+        }
+        let read = |text| Version::read(text).expect("it reads");
+        assert!(read("1.0.0+a").precedence(&read("1.0.0+b")).is_eq());
+        assert!(read("1.0.0-a+b").precedence(&read("1.0.0-a")).is_eq());
+    }
+
+    /// A version prints as it was written, with the absent parts filled in.
+    #[test]
+    fn a_version_prints_as_it_was_read() {
+        for text in ["1.4.0", "5.10.1-acme.1", "5.10.1+01", "1.0.0-a-b.2+c.d-e"] {
+            assert_eq!(Version::read(text).expect("it reads").to_string(), text);
+        }
+        assert_eq!(Version::read("1.4").expect("it reads").to_string(), "1.4.0");
+    }
+
+    /// The range `init` writes. Below 1.0 a minor release may break, and from
+    /// 1.0 only a major release may, so the two arms bound different parts.
+    #[test]
+    fn the_caret_range_init_writes() {
+        assert_eq!(caret("0.5.0"), ">=0.5 <0.6");
+        assert_eq!(caret("0.5.7"), ">=0.5 <0.6");
+        assert_eq!(caret("1.4.2"), ">=1.4 <2");
+        assert_eq!(caret("2.0.0"), ">=2.0 <3");
+        assert_eq!(caret("0.11.0-rc.1"), ">=0.11.0-rc.1 <0.12");
+        assert_eq!(caret("1.4.2-rc.1+b"), ">=1.4.2-rc.1 <2");
+        assert_eq!(caret("0.11.0+b"), ">=0.11 <0.12");
+        for version in ["0.5.0", "1.4.2", "2.0.0", "0.11.0-rc.1", "1.4.2-rc.1+b"] {
+            assert_eq!(satisfies(&caret(version), version), Ok(true), "{version}");
+        }
+    }
+
+    /// The sentence a refusal adds, and the three cases that get none.
+    #[test]
+    fn a_pre_release_outside_a_range_says_which_range_takes_it() {
+        let note = |range| unnamed_pre_release(range, "5.10.1-acme.1");
+        for range in [">=5.10 <6", "<5.10.1"] {
+            let why = note(range).expect("the order holds and the range names none");
+            assert!(why.contains("same three numbers"), "{why}");
+            assert!(why.contains("`=5.10.1-acme.1`"), "{why}");
+            assert!(!why.contains("sorts below"), "{why}");
+        }
+        let why = note("=5.10.1").expect("the range takes the release");
+        assert!(why.contains("it sorts below 5.10.1"), "{why}");
+        for range in [">=4 <5", ">=5.10.1-acme.2 <6", "=5.10.1-acme.1", "~5"] {
+            assert_eq!(note(range), None, "{range}");
+        }
+        assert_eq!(unnamed_pre_release(">=6", "5.10.1"), None);
     }
 
     /// A range this engine cannot read is a refusal and never a pass. A range
     /// read as no range is a claim the publisher made and the consumer dropped.
     #[test]
     fn a_range_that_cannot_be_read_is_refused() {
-        assert!(satisfies(">=1.4.0-beta", "1.4.0").is_err());
+        assert!(satisfies(">=1.4.0-beta_1", "1.4.0").is_err());
         assert!(satisfies("~1.4", "1.4.0").is_err());
         assert!(satisfies("", "1.4.0").is_err());
         assert!(matches!(

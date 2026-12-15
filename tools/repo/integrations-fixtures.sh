@@ -259,8 +259,9 @@ same '  and a range this syntax cannot read exits 2' 2 "$?"
 printf '%s' "$json5" | python3 "$resolver" --range '>=0.4 ~0.5' >/dev/null 2>&1
 same '  and so does one whose second comparator cannot be read' 2 "$?"
 
-# Shape 6: a `v` tag that is no version, such as a pre-release, carries the
-# assets and sits first. A range cannot admit it, so it is skipped.
+# Shape 6: the tag of a pre-release carries the assets and sits first. It is a
+# version that a range can name, and it is skipped by its form, because a
+# person installs an engine pre-release by naming its tag (HW-DR-0157).
 json6='[
   {"tag_name": "v0.6.0-rc1", "assets": [
     {"name": "headwater-v0.6.0-rc1-x86_64-unknown-linux-gnu.tar.gz"},
@@ -271,8 +272,14 @@ json6='[
     {"name": "headwater-v0.4.1-x86_64-unknown-linux-gnu.tar.gz.sha256"}
   ]}
 ]'
-same '  and a tag that is no version is never what a range picks' 'v0.4.1' \
+same '  and a pre-release is never what a range picks' 'v0.4.1' \
     "$(printf '%s' "$json6" | python3 "$resolver" --range '>=0.4')"
+same '  and a range that names the pre-release does not pick it either' '' \
+    "$(printf '%s' "$json6" | python3 "$resolver" --range '>=0.6.0-rc1')"
+same '  and the range does admit it, so the skip is what decides' yes \
+    "$(python3 "$resolver" --satisfies '>=0.6.0-rc1' 0.6.0-rc1)"
+same '  and a tag with build metadata is skipped in the same way' 'v0.4.1' \
+    "$(printf '%s' "$json6" | sed 's/-rc1/+b1/g' | python3 "$resolver" --range '>=0.4')"
 
 # Shape 7 (#1756): the list order is not the version order. A patch release of
 # an older line, published after a newer line, sits first. The answer is the

@@ -4890,8 +4890,8 @@ same "  and the script's last line is the one call to its body" 'main "$@"' \
 #      root, so the case also holds the walk up. `v0.4.1` is planted as a
 #      release; `v0.4.2` is listed and has no archive, so the script must go
 #      on to the next release in the range rather than stop at it.
-mkdir -p "$ih/rel/v0.4.1" "$ih/rel/v0.4.11" "$ih/rel/v0.5.9" "$ih/rel/v0.5.10" "$ih/rel/v98.9.0" "$ih/rel/v99.0.0" "$ih/corpus/.headwater" "$ih/corpus/docs/deep"
-for ih_rel in v0.4.1 v0.4.11 v0.5.9 v0.5.10 v98.9.0 v99.0.0; do
+mkdir -p "$ih/rel/v0.4.1" "$ih/rel/v0.4.11" "$ih/rel/v0.5.9" "$ih/rel/v0.5.10" "$ih/rel/v98.9.0" "$ih/rel/v99.0.0" "$ih/rel/v99.1.0-rc1" "$ih/rel/v99.0.0+b1" "$ih/corpus/.headwater" "$ih/corpus/docs/deep"
+for ih_rel in v0.4.1 v0.4.11 v0.5.9 v0.5.10 v98.9.0 v99.0.0 v99.1.0-rc1 v99.0.0+b1; do
     for target in x86_64-unknown-linux-musl aarch64-apple-darwin; do
         ih_archive="headwater-$ih_rel-$target.tar.gz"
         tar -czf "$ih/rel/$ih_rel/$ih_archive" -C "$ih/bin" headwater
@@ -4981,6 +4981,21 @@ printf 'engine: ">=98.9 <99.1"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and the major part of a version outranks the minor part" \
     "0|yes|0|$ih_api $ih_new $ih_new.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+# The tag of an engine pre-release or of a build sits first, with an archive,
+# above every release (HW-DR-0157). The script passes over both, with a range
+# that does not name the pre-release and with one that does.
+printf '[{"tag_name":"v99.1.0-rc1","assets":[]},{"tag_name":"v99.0.0+b1","assets":[]},{"tag_name":"v98.9.0","assets":[]}]\n' >"$ih/releases-unordered.json"
+ih_new="https://github.com/headwater-ai/headwater/releases/download/v98.9.0/headwater-v98.9.0-x86_64-unknown-linux-musl.tar.gz"
+printf 'engine: ">=98.9 <99.2"\n' >"$ih/corpus/.headwater/taxonomy.yml"
+r=$(install_run Linux x86_64)
+same "  and a pre-release or a build of the engine is never what a range picks" \
+    "0|yes|0|$ih_api $ih_new $ih_new.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+printf 'engine: ">=99.1.0-rc1 <99.2"\n' >"$ih/corpus/.headwater/taxonomy.yml"
+r=$(install_run Linux x86_64)
+same "  and a range that names the pre-release installs nothing rather than the pre-release" \
+    "1|no|0|$ih_api" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+same "  and that refusal says a pre-release is installed by its name" yes \
+    "$(printf '%s' "$r" | grep -q 'A pre-release is installed only when HEADWATER_VERSION names it' && echo yes || echo no)"
 STUB_API="$ih/releases.json"
 
 printf 'engine: ">=0.4 <0.5"\n' >"$ih/corpus/.headwater/taxonomy.yml"

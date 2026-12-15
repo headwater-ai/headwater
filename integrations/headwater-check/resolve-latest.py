@@ -5,9 +5,10 @@
 # standard input, and print the tag with the highest version in the engine's
 # own release stream that carries both the archive and its checksum. The list
 # order has no effect on the answer (#1756): the endpoint lists by publish
-# date, so a patch release of an older line can sit above a newer line. A tag
-# that is no version, such as the pre-release `v0.6.0-rc1`, is never the
-# answer, because a pre-release is not a release tag. Print nothing, and exit
+# date, so a patch release of an older line can sit above a newer line. The
+# tag of a pre-release, such as `v0.6.0-rc1`, and a tag with build metadata are
+# never the answer, not even for a range that names one: a person installs an
+# engine pre-release by naming its tag (HW-DR-0157). Print nothing, and exit
 # 0, when no tag qualifies: the caller (`resolve-version.sh`) decides that a
 # "latest" no release answers is a refusal, and this script's job is finding,
 # not judging.
@@ -54,25 +55,68 @@ def terms_of(range_):
     return [term for term in re.split(f"[{BLANKS}]+", range_) if term]
 
 
-def parse(version):
+def numbers(version):
     """One to three dot-separated whole numbers; an absent part is zero."""
-    trimmed = version.strip(BLANKS)
-    if not trimmed:
-        raise ValueError("a version with no digits in it")
-    split = trimmed.split(".")
+    split = version.split(".")
     if len(split) > 3:
-        raise ValueError(f"`{trimmed}` has more than three parts")
+        raise ValueError(f"`{version}` has more than three parts")
     parts = [0, 0, 0]
     for index, part in enumerate(split):
         # Rust's u64 parse: an optional `+`, then ASCII digits, below 2^64.
         # Leading zeros go first, so a long run of them is no large number.
         if not re.fullmatch(r"\+?[0-9]+", part):
-            raise ValueError(f"`{trimmed}` is not three numbers")
+            raise ValueError(f"`{version}` is not three numbers")
         digits = part.lstrip("+").lstrip("0") or "0"
         if len(digits) > 20 or int(digits) > U64_MAX:
-            raise ValueError(f"`{trimmed}` holds a number past 2^64")
+            raise ValueError(f"`{version}` holds a number past 2^64")
         parts[index] = int(digits)
     return tuple(parts)
+
+
+# SemVer 2.0.0 in full: three numbers, a pre-release, then build metadata.
+NUMBER = r"(?:0|[1-9][0-9]*)"
+SEMVER = re.compile(
+    rf"({NUMBER}\.{NUMBER}\.{NUMBER})"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
+
+
+def identifier(text):
+    """The sort key of one pre-release identifier.
+
+    Digits alone compare as a number of any size, so the length goes before
+    the text, and they sort below every other identifier."""
+    if re.fullmatch(r"[0-9]+", text):
+        if len(text) > 1 and text.startswith("0"):
+            raise ValueError(f"the number `{text}` has a leading zero")
+        return (0, len(text), text)
+    return (1, 0, text)
+
+
+def parse(version):
+    """The sort key of a version: its three numbers, then its pre-release.
+
+    The plain form is read first, and the SemVer form only where the plain one
+    does not read. A release sorts above every pre-release of its numbers. The
+    build metadata is read and dropped, because no comparison reads it."""
+    trimmed = version.strip(BLANKS)
+    if not trimmed:
+        raise ValueError("a version with no digits in it")
+    try:
+        return numbers(trimmed), (1, ())
+    except ValueError:
+        match = SEMVER.fullmatch(trimmed)
+        if not match:
+            raise
+    core = numbers(match.group(1))
+    if match.group(2) is None:
+        return core, (1, ())
+    return core, (0, tuple(identifier(part) for part in match.group(2).split(".")))
+
+
+def is_pre_release(key):
+    return key[1][0] == 0
 
 
 def split_operator(term):
@@ -86,6 +130,9 @@ def satisfies(range_, version):
     """True or False, or ValueError, as `release::satisfies` answers."""
     target = parse(version)
     comparators = 0
+    # A pre-release satisfies a range only when some comparator carries a
+    # pre-release of the same three numbers.
+    named = not is_pre_release(target)
     for term in terms_of(range_):
         comparators += 1
         operator, rest = split_operator(term)
@@ -99,9 +146,10 @@ def satisfies(range_, version):
         }[operator]
         if not held:
             return False
+        named = named or (is_pre_release(bound) and bound[0] == target[0])
     if comparators == 0:
         raise ValueError("it states no comparison at all")
-    return True
+    return named
 
 
 def check_range(range_):
@@ -144,13 +192,16 @@ def resolve_latest(releases, range_=None):
             continue
         if len(tag) < 2 or not tag[1].isdigit():
             continue
+        # A pre-release or a build, by its form and before any range is read.
+        if "-" in tag or "+" in tag:
+            continue
         try:
             version = parse(tag[1:])
             if range_ is not None and not satisfies(range_, tag[1:]):
                 continue
         except ValueError:
-            # A tag that is no version, such as a pre-release, is never an
-            # answer, with a range or without one.
+            # A tag that is no version is never an answer, with a range or
+            # without one.
             continue
         names = {asset.get("name", "") for asset in release.get("assets", [])}
         want = f"headwater-{tag}-x86_64-unknown-linux-gnu.tar.gz"
