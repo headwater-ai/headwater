@@ -1635,10 +1635,43 @@ fn narrowed_value_sets(view: &View, out: &mut Vec<ResolveError>) {
     }
 }
 
+/// Every purpose a resolved taxonomy declares and no concrete kind serves, in
+/// the order the taxonomy declares them.
+///
+/// The same traversal the purpose-completeness refusal reports from, exposed
+/// for a caller that has a question about the purposes rather than about the
+/// verdict, as [`dangling`] is for the names. [`crate::selection`] reads it to
+/// say which bundle would serve one, and because it is this function and not a
+/// second reading of what a kind serves, the advice and the refusal cannot
+/// disagree about which purposes are unserved.
+pub fn unserved(taxonomy: &Mapping) -> Vec<String> {
+    unserved_purposes(&View::new(taxonomy))
+}
+
+/// The purpose a kind serves: its own, else its nearest ancestor's.
+fn purpose_of<'a>(view: &View<'a>, kind: &str) -> Option<&'a str> {
+    view.ancestry(kind)
+        .into_iter()
+        .find_map(|step| view.kind(step).and_then(|body| text(body, "purpose")))
+}
+
+fn unserved_purposes(view: &View) -> Vec<String> {
+    let served: BTreeSet<&str> = view
+        .members("kinds")
+        .into_iter()
+        .filter(|(kind, _)| !view.is_abstract(kind))
+        .filter_map(|(kind, _)| purpose_of(view, kind))
+        .collect();
+    view.members("purposes")
+        .into_iter()
+        .filter(|(purpose, _)| !served.contains(*purpose))
+        .map(|(purpose, _)| purpose.to_string())
+        .collect()
+}
+
 /// Every concrete kind has a purpose, and every purpose is served.
 fn purpose_completeness(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "purpose completeness";
-    let mut served: BTreeSet<String> = BTreeSet::new();
     for (kind, body) in view.members("kinds") {
         // `write_when` stands beside the purpose and says when to write one
         // (#1580). A blank sentence tells a writer nothing, and a reader would
@@ -1655,34 +1688,23 @@ fn purpose_completeness(view: &View, out: &mut Vec<ResolveError>) {
                     .to_string(),
             ));
         }
-        let purpose = view
-            .ancestry(kind)
-            .into_iter()
-            .find_map(|step| view.kind(step).and_then(|body| text(body, "purpose")));
-        match purpose {
-            Some(purpose) if !view.is_abstract(kind) => {
-                served.insert(purpose.to_string());
-            }
-            Some(_) => {}
-            None if !view.is_abstract(kind) => out.push(refusal(
+        if purpose_of(view, kind).is_none() && !view.is_abstract(kind) {
+            out.push(refusal(
                 RULE,
                 &format!("kinds.{kind}"),
                 "declares no purpose and inherits none. Every concrete kind serves a reader \
                  intent"
                     .to_string(),
-            )),
-            None => {}
-        }
-    }
-    for (purpose, _) in view.members("purposes") {
-        if !served.contains(purpose) {
-            out.push(refusal(
-                RULE,
-                &format!("purposes.{purpose}"),
-                "is declared and no concrete kind serves it, so no document can answer it"
-                    .to_string(),
             ));
         }
+    }
+    for purpose in unserved_purposes(view) {
+        out.push(refusal(
+            RULE,
+            &format!("purposes.{purpose}"),
+            "is declared and no concrete kind serves it, so no document can answer it"
+                .to_string(),
+        ));
     }
 }
 
