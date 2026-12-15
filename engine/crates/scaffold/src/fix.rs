@@ -798,72 +798,101 @@ fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, 
             )));
         }
         let line = &current[start..content_end];
-        let opened = format!("{key}:");
-        let rest = line
-            .strip_prefix(&opened)
-            .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
-            .ok_or_else(|| refuse(format!("the line of `{key}` does not open with `{opened}`")))?
-            .trim_start_matches([' ', '\t']);
-        let (value, after) = match rest.chars().next() {
-            Some(quote @ ('"' | '\'')) => {
-                let inner = &rest[1..];
-                let close = inner.find(quote).ok_or_else(|| {
-                    refuse(format!(
-                        "the quoted value of `{key}` does not close on its line"
-                    ))
-                })?;
-                (&inner[..close], &inner[close + 1..])
-            }
-            _ => match rest.find(" #").or_else(|| rest.find("\t#")) {
-                Some(at) => (rest[..at].trim_end_matches([' ', '\t']), &rest[at..]),
-                None => (rest.trim_end_matches([' ', '\t']), ""),
-            },
-        };
-        if value != expect {
-            return Err(refuse(format!(
-                "the line of `{key}` holds `{line}`, which is not the value `{expect}` alone, so \
-                 removing the line is not safe"
-            )));
-        }
-        let comment = after.trim_start_matches([' ', '\t']);
-        if !(comment.is_empty() || comment.starts_with('#')) {
-            return Err(refuse(format!(
-                "the line of `{key}` holds `{line}`, which is more than the value and a comment, \
-                 so removing the line is not safe"
-            )));
-        }
+        let comment = comment_after(line, key, expect).map_err(refuse)?;
         let kept = match comment.is_empty() {
             true => String::new(),
             false => format!("{comment}{ending}"),
         };
         let next = format!("{}{kept}{}", &current[..start], &current[newline + 1..]);
-        let reread = headwater_doc::parse(&next)
-            .map_err(|errors| refuse(format!("{} parse errors after the removal", errors.len())))?;
-        let was = current.get(parsed.block.end.offset..).unwrap_or_default();
-        let now = next.get(reread.block.end.offset..).unwrap_or_default();
-        if was != now {
-            return Err(refuse(
-                "the bytes after the front matter are not the bytes they were".to_string(),
-            ));
-        }
-        let expected: Vec<(String, String)> = crate::migrate::scalars(&parsed.facets, "")
-            .into_iter()
-            .filter(|(at, _, _)| at != key)
-            .map(|(at, text, _)| (at, text))
-            .collect();
-        let read: Vec<(String, String)> = crate::migrate::scalars(&reread.facets, "")
-            .into_iter()
-            .map(|(at, text, _)| (at, text))
-            .collect();
-        if expected != read {
-            return Err(refuse(format!(
-                "the front matter does not read back as the source minus `{key}`"
-            )));
-        }
+        reads_back_without(&current, &parsed, &next, key).map_err(refuse)?;
         removed.push(key.as_str());
         current = next;
     }
     Ok((current, removed.len()))
+}
+
+/// The comment that follows the value on the line of `key`, or the empty
+/// string where none does, when the line is `key:`, the value `expect` alone
+/// (plain, or in one pair of quotes with no escape), and at most white space
+/// and a `#` comment after it. Anything else is the reason for a refusal.
+///
+/// The parser reads most lines that fail here as another value or refuses
+/// them first, and this is the second reading of the same line: the writer
+/// cuts bytes, so it holds the bytes and not only the parse.
+fn comment_after<'a>(line: &'a str, key: &str, expect: &str) -> Result<&'a str, String> {
+    let opened = format!("{key}:");
+    let rest = line
+        .strip_prefix(&opened)
+        .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+        .ok_or_else(|| format!("the line of `{key}` does not open with `{opened}`"))?
+        .trim_start_matches([' ', '\t']);
+    let (value, after) = match rest.chars().next() {
+        Some(quote @ ('"' | '\'')) => {
+            let inner = &rest[1..];
+            let close = inner
+                .find(quote)
+                .ok_or_else(|| format!("the quoted value of `{key}` does not close on its line"))?;
+            (&inner[..close], &inner[close + 1..])
+        }
+        _ => match rest.find(" #").or_else(|| rest.find("\t#")) {
+            Some(at) => (rest[..at].trim_end_matches([' ', '\t']), &rest[at..]),
+            None => (rest.trim_end_matches([' ', '\t']), ""),
+        },
+    };
+    if value != expect {
+        return Err(format!(
+            "the line of `{key}` holds `{line}`, which is not the value `{expect}` alone, so \
+             removing the line is not safe"
+        ));
+    }
+    let comment = after.trim_start_matches([' ', '\t']);
+    if !(comment.is_empty() || comment.starts_with('#')) {
+        return Err(format!(
+            "the line of `{key}` holds `{line}`, which is more than the value and a comment, so \
+             removing the line is not safe"
+        ));
+    }
+    Ok(comment)
+}
+
+/// Whether `next` reads as `source` minus the top-level scalar `key`: the
+/// body byte for byte, and the scalars of the front matter by key path, in
+/// source order, minus that one, which is the read-back
+/// [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)
+/// states for a deletion.
+///
+/// [`remove_keys`] cuts one line whose bytes [`comment_after`] has read, so
+/// no input found so far reaches the refusal through it. The read-back is the
+/// statement of what the writer promises, and it is held on its own terms by
+/// the tests of this function.
+fn reads_back_without(
+    source: &str,
+    parsed: &headwater_doc::Document,
+    next: &str,
+    key: &str,
+) -> Result<(), String> {
+    let reread = headwater_doc::parse(next)
+        .map_err(|errors| format!("{} parse errors after the removal", errors.len()))?;
+    let was = source.get(parsed.block.end.offset..).unwrap_or_default();
+    let now = next.get(reread.block.end.offset..).unwrap_or_default();
+    if was != now {
+        return Err("the bytes after the front matter are not the bytes they were".to_string());
+    }
+    let expected: Vec<(String, String)> = crate::migrate::scalars(&parsed.facets, "")
+        .into_iter()
+        .filter(|(at, _, _)| at != key)
+        .map(|(at, text, _)| (at, text))
+        .collect();
+    let read: Vec<(String, String)> = crate::migrate::scalars(&reread.facets, "")
+        .into_iter()
+        .map(|(at, text, _)| (at, text))
+        .collect();
+    if expected != read {
+        return Err(format!(
+            "the front matter does not read back as the source minus `{key}`"
+        ));
+    }
+    Ok(())
 }
 
 /// The halves this file owes, each one once.
@@ -1809,6 +1838,52 @@ mod tests {
             "{}",
             composed.files[0].text
         );
+    }
+
+    /// The second reading of the key's line refuses every line that is not
+    /// the value alone and a comment, on its own terms. The parser refuses a
+    /// glued quote before the writer reads it, so this holds the reading
+    /// directly.
+    #[test]
+    fn the_line_of_a_removed_key_is_the_value_and_a_comment_or_a_refusal() {
+        assert_eq!(
+            comment_after("context: billing", "context", "billing"),
+            Ok("")
+        );
+        assert_eq!(
+            comment_after("context: 'billing'  # pinned", "context", "billing"),
+            Ok("# pinned")
+        );
+        for line in [
+            "context: \"billing\"x",
+            "context: 'billing' x",
+            "context: \"billing",
+            "context: shipping",
+            "contexts: billing",
+        ] {
+            assert!(
+                comment_after(line, "context", "billing").is_err(),
+                "{line} was taken as the value alone"
+            );
+        }
+    }
+
+    /// The read-back refuses a result that lost another scalar, or that moved
+    /// a byte of the body, and takes the result that lost the key alone.
+    #[test]
+    fn a_removal_reads_back_as_the_source_minus_the_key_or_refuses() {
+        let parsed = headwater_doc::parse(RESTATED).expect("the fixture parses");
+        let minus = RESTATED.replace("context: billing\n", "");
+        assert_eq!(
+            reads_back_without(RESTATED, &parsed, &minus, "context"),
+            Ok(())
+        );
+        let lost = minus.replace("summary: five\n", "");
+        assert!(reads_back_without(RESTATED, &parsed, &lost, "context").is_err());
+        let changed = minus.replace("summary: five", "summary: six");
+        assert!(reads_back_without(RESTATED, &parsed, &changed, "context").is_err());
+        let body = minus.replace("# Five", "# Six");
+        assert!(reads_back_without(RESTATED, &parsed, &body, "context").is_err());
     }
 
     /// A file with no `---` block is refused by name.
