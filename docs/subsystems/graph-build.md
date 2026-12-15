@@ -47,7 +47,7 @@ The public Rust API of the crate is not in this spec ([HW-DR-0098](../decisions/
 
 The census decides the node set. A row is a node when `Outcome::node` of the census crate gives it a kind and the row declares an identifier. That set includes a generated document that declares an identifier. The [generate contract](../interfaces/headwater-generate.md#a-generated-document-is-a-document-of-the-corpus) excuses a generated file from checks and not from identity. So a projection that other documents cite can be an end of an edge.
 
-`Config` names the front matter key of the identifier (`id`, [HW-DR-0068](../decisions/0068-the-front-matter-key-that-carries-a-minted-identifier-is-id.md)) and of the relation block (`relations`, [Q4](../spec/decisions.md#q4--relation-storage)). Both are parameters and not literals, so a change to either declaration changes one default.
+`Config` names the front matter key of the identifier (`id`, [HW-DR-0068](../decisions/0068-the-front-matter-key-that-carries-a-minted-identifier-is-id.md)) and of the relation block (`relations`, [Q4](../spec/decisions.md#q4--relation-storage)). Both are parameters and not literals, so a change to either declaration changes one default. `Config::claims` holds the parsed pattern of each declared scheme and the kinds that mint under a scheme. An `id` value counts as an identifier of the corpus where its kind is one of those kinds, or where a pattern admits the value ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). With no `claims`, every value counts, which is what a test with no taxonomy gets.
 
 ### Two indexes
 
@@ -57,7 +57,7 @@ The identifier index has two parts. `Index::typed` is the node set. `Index::unty
 
 Each node also carries the former identifiers that its document lists in the facet in the `former_identifier` role, and `Config::former_identifier_facet` names that facet. `Index::node` and `Index::near_miss` try the live identifier first and then the former ones. The node that they return carries its live identifier, so an edge to a former identifier binds to the live one ([authoring and lifecycle](../spec/authoring-and-lifecycle.md#identifiers)).
 
-`Index::near_miss` answers the second question: it finds the document with no kind that carries the identifier an edge names. The path index holds every row of the census. So a link to a file that the corpus excludes says so, and it is not reported as broken. `Defect` records what the index could not make of a document: no identifier, an identifier that is not a scalar, or a duplicate. A duplicate compares every live and every former identifier.
+`Index::near_miss` answers the second question: it finds the document with no kind that carries the identifier an edge names. The path index holds every row of the census. So a link to a file that the corpus excludes says so, and it is not reported as broken. `Defect` records what the index could not make of a document: no identifier, an identifier that is not a scalar, or a duplicate. A duplicate compares every live and every former identifier that counts. The index keeps a value that does not count, such as the `id: index` of a site generator, and marks it with `Node::counts` and `PathEntry::counts`. The link and mention binders read only a value that counts, and an edge to a value that does not count, where two typed documents hold it, binds to nothing (`Unbound::AmbiguousName`).
 
 ### Declarations
 

@@ -73,10 +73,12 @@ pub struct Identifiers;
 
 impl CorpusCheck for Identifiers {
     const RULE: &'static str = self::RULE;
-    /// The first edition of this rule.
+    /// The second edition reads as a name only an `id` that a scheme covers,
+    /// so link text that equals another tool's `id` is not a mismatch
+    /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). The first read every `id`.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     const NEEDS_LINKS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {

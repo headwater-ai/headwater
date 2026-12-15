@@ -359,13 +359,17 @@ pub fn contents_for(claimant: &str) -> String {
 /// `former` flag. The index compares each claim with the first one only, so
 /// where a former claim comes first in path order, two live claims of one
 /// value are both reported as former pairs.
+///
+/// A live holder counts only where its `id` is an identifier of this corpus
+/// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)), so that this and the duplicate
+/// report agree on who claims a value.
 fn contended<'a>(identity: &'a [headwater_graph::index::Reported], index: &Index) -> Vec<&'a str> {
     let live_holders = |id: &str| {
         index
             .typed
             .iter()
             .chain(index.untyped.iter())
-            .filter(|node| node.id == id)
+            .filter(|node| node.counts && node.id == id)
             .count()
     };
     let mut out: Vec<&str> = identity
@@ -456,8 +460,12 @@ impl CorpusCheck for Missing<'_> {
     /// Edition 3 owes the claim of a value that one document holds live and
     /// another lists as former, which edition 2 skipped as contended (#2025).
     ///
+    /// Edition 4 counts as a live holder only a document whose `id` a scheme
+    /// covers, so a page that another tool gave the same value no longer makes
+    /// the claim contended ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     /// The duplicate guard reads the build's own report, on
     /// [`crate::duplicate`]'s terms, and counts the live holders of each value
     /// it reports on the index, as [`contended`] says.
@@ -785,6 +793,7 @@ mod tests {
             },
             id: Some(id.to_string()),
             kind: kind.map(str::to_string),
+            counts: true,
         }
     }
 
