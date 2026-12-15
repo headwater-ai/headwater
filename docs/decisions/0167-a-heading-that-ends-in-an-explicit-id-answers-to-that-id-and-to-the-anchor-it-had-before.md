@@ -2,7 +2,7 @@
 id: HW-DR-0167
 status: current
 status_since: 2026-12-15
-summary: "A heading that ends in `{#id}`, `{/* #id */}` or `<!-- #id -->` answers to that id as written, as on Docusaurus, and also to the GitHub anchor of its whole text. It does not answer to the slug of the text without the marker, because no renderer serves it."
+summary: "A heading that ends in `{#id}`, `{/* #id */}` or `<!-- #id -->` answers to that id as written, as on Docusaurus. It also answers to the GitHub anchor of its whole text. It does not answer to the slug of the text without the marker, because no renderer serves it."
 last_verified: 2026-12-15
 title: "A heading that ends in an explicit id answers to that id and to the anchor it had before"
 provenance:
