@@ -252,7 +252,13 @@ fn a_carried_facet_resolves_passes_and_is_exported() {
     let root = Root::new("exported");
     root.write(RECORD, &record("2026-02-28"));
     let ran = root.strict();
-    assert_eq!(ran.code, Some(0), "a strict run passes\n{}{}", ran.out, ran.err);
+    assert_eq!(
+        ran.code,
+        Some(0),
+        "a strict run passes\n{}{}",
+        ran.out,
+        ran.err
+    );
 
     let exported = root.run(&["export", "--format", "json"]);
     assert_eq!(exported.code, Some(0), "{exported:?}");
@@ -287,10 +293,10 @@ fn a_carried_value_that_is_not_of_its_type_fails_a_strict_run() {
     let ran = root.strict();
     assert_ne!(ran.code, Some(0), "a strict run fails\n{}", ran.out);
     assert!(
-        ran.out
-            .lines()
-            .any(|line| line.trim_start().starts_with("facet.value.not_of_type")
-                && line.contains("reviewed_on")),
+        ran.out.lines().any(
+            |line| line.trim_start().starts_with("facet.value.not_of_type")
+                && line.contains("reviewed_on")
+        ),
         "`facet.value.not_of_type` names `reviewed_on`\n{}",
         ran.out
     );
