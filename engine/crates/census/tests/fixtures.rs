@@ -146,7 +146,7 @@ fn this_repository_walks_to_more_than_forty_files_and_types_most_of_them() {
 ///
 /// A recorded file may still cite a few documents, as the comments of the
 /// resolved taxonomy do. The ceiling separates those from a list: the largest
-/// count was 4 on 2026-12-14, and the list that #2328 removed from the graph
+/// count was 12 on 2026-12-15, and the list that #2328 removed from the graph
 /// crate named 156.
 #[test]
 fn no_recorded_fixture_lists_the_documents_of_this_repository() {
@@ -172,27 +172,31 @@ fn no_recorded_fixture_lists_the_documents_of_this_repository() {
     let mut read = 0;
     let mut lists = Vec::new();
     for entry in std::fs::read_dir(root.join("engine/crates")).expect("the crates") {
-        let fixtures = entry.expect("a crate").path().join("fixtures");
-        let Ok(entries) = std::fs::read_dir(&fixtures) else {
-            continue;
-        };
-        for entry in entries {
-            // Every file directly under `fixtures/`, whatever its name: a list
-            // recorded as `corpus.census` and one recorded under any other name
-            // conflict the same way. A fixture tree in a directory below is a
-            // corpus of its own and names no document of this one.
-            let path = entry.expect("a fixture").path();
-            if !path.is_file() {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else {
+        // Every file under `fixtures/`, at any depth and whatever its name: a
+        // list recorded as `corpus.census`, under another name or in a
+        // directory below conflicts the same way. A fixture tree names its own
+        // documents, which are not this repository's, so it stays far below the
+        // ceiling.
+        let mut pending = vec![entry.expect("a crate").path().join("fixtures")];
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
                 continue;
             };
-            read += 1;
-            for (what, names) in [("paths", &paths), ("identifiers", &minted)] {
-                let named = names.iter().filter(|name| text.contains(*name)).count();
-                if named > CEILING {
-                    lists.push(format!("{} names {named} {what}", path.display()));
+            for entry in entries {
+                let path = entry.expect("a fixture").path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                read += 1;
+                for (what, names) in [("paths", &paths), ("identifiers", &minted)] {
+                    let named = names.iter().filter(|name| text.contains(*name)).count();
+                    if named > CEILING {
+                        lists.push(format!("{} names {named} {what}", path.display()));
+                    }
                 }
             }
         }
