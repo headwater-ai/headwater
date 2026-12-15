@@ -5,7 +5,7 @@ status: current
 status_since: 2026-08-14
 waiting_on: build
 last_verified: 2026-12-15
-summary: "`Patch::Facets` replaces the value of a declared facet, `Patch::Relocate` and `Patch::Remove` delete one key, and a fix that re-orders or adds a front-matter key still has no writer."
+summary: "`Patch::Facets` replaces a facet value and `Patch::Relocate` and `Patch::Remove` delete one key, and no writer re-orders or adds a front-matter key."
 provenance:
   warrant: asserted
   agency: mixed
@@ -31,7 +31,7 @@ relations:
 
 `Patch::Relocate` arrived with [#1639](https://github.com/headwater-ai/headwater/issues/1639). It deletes a top-level key whose name is a declared relation, and the splice then writes each identifier of that key as a half under `relations:`. Its first customer is `relation.key.outside_block`. Its read-back for the deletion is the expectation that the Obligation section states: the scalar list of the source, minus each entry under the removed key path, in source order. The module comment of `headwater_scaffold::fix` states it, and fixtures in that module and in `engine/crates/cli/tests/relation_outside_block.rs` hold it.
 
-`Patch::Remove` arrived with [#2383](https://github.com/headwater-ai/headwater/issues/2383). It deletes a top-level scalar key and writes nothing in its place. Its first customer is the restated bound facet of `shelf.placement_is_primary`. It cuts the bytes of one line out of the source, so a CRLF file keeps each CRLF, and its read-back is the deletion expectation of the Obligation section. Fixtures in `headwater_scaffold::fix` and in `engine/crates/cli/tests/bound_facet.rs` hold it.
+`Patch::Remove` arrived with [#2383](https://github.com/headwater-ai/headwater/issues/2383). It deletes a top-level scalar key and writes nothing in its place. Its first customer is the restated bound facet of `shelf.placement_is_primary`. It cuts the bytes of one line out of the source, so a CRLF file keeps each CRLF. Its read-back is the deletion expectation of the Obligation section. Fixtures in `headwater_scaffold::fix` and in `engine/crates/cli/tests/bound_facet.rs` hold it.
 
 ## Obligation
 
@@ -39,7 +39,7 @@ The corpus owes a writer for the three front-matter edits that change the list o
 
 The read-back that ships compares every scalar of the front matter, as a key path and a text in document order. It also compares the bytes of the body. For a replacement, the expectation is the scalar list of the source with the written values substituted. That expectation does not hold the three corrections that this record opens with. Each one changes the key-path list itself:
 
-- **A deletion.** Two writers for it now exist. `relation.key.outside_block` uses `Patch::Relocate`, and the restated bound facet of `shelf.placement_is_primary` uses `Patch::Remove`. A restated kind is the half that remains: the rule reports an error whose remedy is to remove the key, with remediation prose and no patch. The rule reports any value of the kind, so the value can show a file in the wrong folder, and the kind can require the facet that it restates.
+- **A deletion.** Two writers for it now exist. `relation.key.outside_block` uses `Patch::Relocate`. The restated bound facet of `shelf.placement_is_primary` uses `Patch::Remove`. A restated kind is the half that remains: the rule reports an error whose remedy is to remove the key, with no patch. The rule reports any value of the kind, so the value can show a file in the wrong folder. Also, the kind can require the facet that it restates.
 - **A normalization of key order.** It moves every key, so no entry stays at its source position.
 - **An added key.** [The taxonomy model](../spec/taxonomy-model.md) stamps a date where the source holds no date key.
 
