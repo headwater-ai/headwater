@@ -2,7 +2,7 @@
 id: HW-DR-0170
 status: current
 status_since: 2026-12-15
-summary: "The engine names the address and the digest of the last released `headwater/standard`, and `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor --expect`, one namespace line in the overlay, `resolve`. `vendor` writes the installed version over the placeholder `0.0.0`, and `init` never writes a digest."
+summary: "The engine names the address and the digest of the last released `headwater/standard`. `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor --expect`, one namespace line, `resolve`. `vendor` writes the installed version over `0.0.0`, and `init` never writes a digest."
 last_verified: 2026-12-15
 title: "The engine names the last released standard package and its digest, and its setup advice is one order"
 provenance:
@@ -42,20 +42,20 @@ No message gave the address or the digest of a package. So no text in the loop l
 
 ## Decision
 
-**The order is `init`, then `vendor`, then one edit, then `resolve`.** Every verb that gives setup advice prints the steps that are left for the tree, from one function. That function reads the tree: whether `.headwater/` is there, whether the declaration reads, whether the package is installed, and whether the overlay states a top-level `namespace`. On a tree with no `.headwater/`, `check` prints four steps:
+**The order is `init`, then `vendor`, then one edit, then `resolve`.** Every verb that gives setup advice prints the steps that are left for the tree, from one function. That function reads four facts off the tree. Is `.headwater/` there? Does the declaration read? Is the package installed? Does the overlay state a top-level `namespace`? On a tree with no `.headwater/`, `check` prints four steps:
 
 1. `headwater init`
 2. `headwater taxonomy vendor <the address> --expect <the digest>`
 3. In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`.
 4. `headwater taxonomy resolve`
 
-A line after the steps tells a reader with no network to get the zip another way, unpack it outside the repository, and give `vendor` the directory.
+A line after the steps is for a reader with no network. It says to get the zip another way, unpack it outside the repository, and give `vendor` the directory.
 
 **The engine names the last released `headwater/standard`.** The version, the address of its zip and its digest are constants in `engine/crates/resolve/src/first_run.rs`. They are text. A verb that prints them opens no socket, so HW-DR-0075 and HW-REQ-0001 hold. For another package, the steps print `<location>` and `<digest>` and say that the publisher prints both.
 
 **`vendor` writes the version.** Where the declaration names the package that `vendor` installed, and its version is the placeholder `0.0.0`, `vendor` writes the installed version over it. It touches no other version. The digest that the reader gave already fixes the version, so this asks for no new trust.
 
-**`init` never writes a digest.** Where a package is already installed, `init` says that nothing is pinned. It prints the `digest:` line from the release record of the package and tells the reader to compare it with the digest that the publisher printed.
+**`init` never writes a digest.** Where a package is already installed, `init` says that nothing is pinned. It prints the `digest:` line from the release record of the package. The reader compares that value with the digest that the publisher printed.
 
 **A release of the taxonomy moves the constants.** The file is in `standard_pin_files` in `tools/repo/readme-fixtures.sh`, beside the tutorial, so CI is red until the version moves. A unit test holds the address and the digest equal to the `vendor` line of the tutorial. A released engine keeps the package of its day. That asset stays published, and its engine range admits that engine.
 
