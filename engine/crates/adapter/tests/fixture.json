@@ -1203,7 +1203,7 @@
     {
       "rule": "section.required.missing",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": [
         "OB-FIX-9"
       ]
@@ -1217,7 +1217,7 @@
     {
       "rule": "link.fragment.unresolved",
       "scope": "corpus",
-      "version": 4,
+      "version": 5,
       "obligations": [
         "OB-FIX-10"
       ],
