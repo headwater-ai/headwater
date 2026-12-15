@@ -6071,4 +6071,33 @@ fn a_directory_at_the_old_package_root_is_named_in_the_refusal() {
         !names_the_old_root(&bare),
         "a tree with neither root is told about a directory at the old one:\n{bare}"
     );
+
+    // 5. A `packages/` directory that is not a Headwater package at all: a
+    //    JavaScript monorepo's workspace, with `packages/app/package.json`.
+    //    Both arms must stay silent about it (#2389), because the advice to move
+    //    it would move the project's own source.
+    scratch.write(
+        &format!("monorepo-bare/{OLD_ROOT}/app/package.json"),
+        "{\"name\": \"app\"}\n",
+    );
+    let monorepo_bare = refusal_over("monorepo-bare");
+    assert!(
+        !names_the_old_root(&monorepo_bare),
+        "a `packages/` of another tool is named in the `read_dir` arm:\n{monorepo_bare}"
+    );
+    scratch.write(
+        &format!("monorepo-vendored/{OLD_ROOT}/app/package.json"),
+        "{\"name\": \"app\"}\n",
+    );
+    plant(
+        &scratch,
+        &format!("monorepo-vendored/{}", package::PACKAGES),
+        "other-taxonomy",
+        "other/taxonomy",
+    );
+    let monorepo_vendored = refusal_over("monorepo-vendored");
+    assert!(
+        !names_the_old_root(&monorepo_vendored),
+        "a `packages/` of another tool is named in the zero-match arm:\n{monorepo_vendored}"
+    );
 }
