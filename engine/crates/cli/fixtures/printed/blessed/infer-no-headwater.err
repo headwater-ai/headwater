@@ -1,1 +1,6 @@
-headwater: ./.headwater is not there, so nobody has started a corpus in this tree. Run `headwater init` to write a consumer declaration and an overlay, then `headwater taxonomy resolve` to write the lock that every other verb reads
+headwater: ./.headwater is not there, so nobody has started a corpus in this tree. Four steps start one:
+  1. headwater init
+  2. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.10.1/headwater-standard-5.10.1.zip --expect sha256:131b2d0571deffac3e7b92fbfe8aa8759a049d868c5cd487696282405d821e56
+  3. In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
+  4. headwater taxonomy resolve
+Step 2 downloads the package. With no network, get that zip another way, unpack it outside this repository, and give `vendor` the directory in place of the address

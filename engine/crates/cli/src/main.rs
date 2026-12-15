@@ -2399,54 +2399,65 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
 
     println!(
         "\nThe digest says these are the bytes the pin was written for. It is not a signature, \
-         so it says nothing about who published them. Run `headwater taxonomy resolve` to write \
-         the lock this package produces."
+         so it says nothing about who published them."
     );
 
     // **The pin `--expect` verified is recorded, and a declared pin is never
     // replaced** (#1063). The value came from the publisher by the caller's
     // hand and the artifact has just matched it, so it is not a pin against
-    // itself (distribution and federation (docs/spec/distribution-and-federation.md)). Without this write the identical next run with no flag
-    // refused with "nothing pins this artifact", which is #641.
-    //
-    // A tree whose declaration does not read is not edited. The install stands,
-    // as it did before #1063, and the report says where the pin goes.
-    if let Some(expected) = expect {
-        match (&consumer, &declared) {
-            (None, _) => println!(
-                "  {} does not read as a consumer declaration, so no pin was written. Write \
-                 `digest: {expected}` under `taxonomy:` there",
-                headwater_resolve::package::CONSUMER
-            ),
-            (Some(_), None) => match record_pin(root, expected) {
-                Ok(()) => println!(
-                    "  pinned taxonomy.digest in {}",
-                    headwater_cli::paint::paint(
-                        headwater_cli::paint::Role::Path,
-                        headwater_resolve::package::CONSUMER,
-                        mode
-                    )
-                ),
-                Err(reason) => {
-                    eprintln!(
-                        "headwater: {}",
-                        err(&format!(
-                            "the package is installed, and the pin was not written: {reason}. \
-                             Write `digest: {expected}` under `taxonomy:` in {} by hand",
-                            headwater_resolve::package::CONSUMER
-                        ))
-                    );
-                    return ExitCode::FAILURE;
-                }
-            },
-            (Some(_), Some(declared)) if declared != expected => println!(
+    // itself (distribution and federation (docs/spec/distribution-and-federation.md)). **The installed version is
+    // written over the placeholder `0.0.0`**, for the declared package alone
+    // (#2391). A tree whose declaration does not read is not edited. See
+    // `headwater_cli::setup`.
+    let pin = expect.filter(|_| consumer.is_some() && declared.is_none());
+    let version = consumer
+        .as_ref()
+        .filter(|consumer| {
+            consumer.package == record.package
+                && consumer.version == headwater_resolve::first_run::PLACEHOLDER_VERSION
+        })
+        .map(|_| record.version.as_str());
+    if pin.is_some() || version.is_some() {
+        if let Err(reason) = headwater_cli::setup::record(root, pin, version) {
+            let mut lines = Vec::new();
+            lines.extend(pin.map(|pin| format!("`digest: {pin}`")));
+            lines.extend(version.map(|version| format!("`version: {version}`")));
+            eprintln!(
+                "headwater: {}",
+                err(&format!(
+                    "the package is installed, and {CONSUMER} was not edited: {reason}. Write \
+                     {} under `taxonomy:` there by hand",
+                    lines.join(" and "),
+                    CONSUMER = headwater_resolve::package::CONSUMER
+                ))
+            );
+            return ExitCode::FAILURE;
+        }
+        let at = headwater_cli::paint::paint(
+            headwater_cli::paint::Role::Path,
+            headwater_resolve::package::CONSUMER,
+            mode,
+        );
+        if pin.is_some() {
+            println!("  pinned taxonomy.digest in {at}");
+        }
+        if let Some(version) = version {
+            println!("  wrote taxonomy.version {version} in {at}, over the placeholder 0.0.0");
+        }
+    }
+    if let (Some(expected), Some(declared)) = (expect, &declared) {
+        if declared != expected {
+            println!(
                 "  {} declares taxonomy.digest {declared}, and this run installed {expected}. \
                  The declared pin is left as it is",
                 headwater_resolve::package::CONSUMER
-            ),
-            (Some(_), Some(_)) => {}
+            );
         }
     }
+    print!(
+        "{}",
+        headwater_cli::setup::after_vendor(root, &record.package, expect)
+    );
 
     // The one fact this run can see that no other run of this engine can, so it
     // is said last, where a reader who read nothing else still meets it.
@@ -2477,103 +2488,6 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Write `digest: <value>` into the `taxonomy:` block of the consumer
-/// declaration, as a one-line edit of its text.
-///
-/// The file is not re-serialized, so every comment and every key keeps its
-/// bytes. The placeholder line that `init` writes is replaced where it is
-/// there, and no other comment is touched. Otherwise the line goes after the
-/// value of `version:`, or of the last key of the block, at the indentation of
-/// its sibling keys. The file is read back
-/// through the parser every verb reads it with, and a result that does not
-/// declare this digest puts the original bytes back and refuses.
-fn record_pin(root: &Path, digest: &str) -> Result<(), String> {
-    let path = root.join(headwater_resolve::package::CONSUMER);
-    let original = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-    let edited = with_pin(&original, digest)
-        .ok_or_else(|| "no block `taxonomy:` with keys on their own lines is there".to_string())?;
-    std::fs::write(&path, &edited).map_err(|error| error.to_string())?;
-    let read_back = headwater_resolve::package::consumer(root)
-        .ok()
-        .and_then(|consumer| consumer.digest);
-    if read_back.as_deref() == Some(digest) {
-        return Ok(());
-    }
-    std::fs::write(&path, &original).map_err(|error| error.to_string())?;
-    Err("the edited file did not read back with this digest, so it was restored".to_string())
-}
-
-/// The commented line `init` writes where the vendor route puts its pin, less
-/// its indentation. `init.rs` holds the declaration byte for byte, and
-/// `vendor_with_expect_writes_the_pin_the_next_run_reads` fails where the two
-/// drift, because the placeholder would then survive beside the pin.
-const INIT_DIGEST_PLACEHOLDER: &str = "# digest: sha256:<the digest the publisher printed>";
-
-/// The declaration text with one `digest:` line in its `taxonomy:` block, or
-/// `None` where that block is not a block of keys on their own lines.
-fn with_pin(text: &str, digest: &str) -> Option<String> {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let start = lines
-        .iter()
-        .position(|line| line.trim_end() == "taxonomy:")?;
-    // The block ends at the next line at column zero that is not a comment.
-    let end = lines[start + 1..]
-        .iter()
-        .position(|line| {
-            let first = line.chars().next();
-            !matches!(first, None | Some(' ' | '\t' | '#' | '\n' | '\r'))
-        })
-        .map_or(lines.len(), |offset| start + 1 + offset);
-    let block = &lines[start + 1..end];
-    let is_key = |line: &str| {
-        let trimmed = line.trim_start();
-        line.starts_with(' ') && !trimmed.starts_with('#') && trimmed.contains(':')
-    };
-    let first_key = block.iter().find(|line| is_key(line))?;
-    let indent = &first_key[..first_key.len() - first_key.trim_start().len()];
-    // A sibling key sits at exactly this indentation; a deeper line is a value.
-    let is_key = |line: &str| {
-        is_key(line) && line.starts_with(indent) && !line[indent.len()..].starts_with([' ', '\t'])
-    };
-    let pin = format!("{indent}digest: {digest}\n");
-
-    let mut out: Vec<String> = lines.iter().map(|line| (*line).to_string()).collect();
-    // Only the placeholder `init` wrote, at the indentation of the sibling
-    // keys, is this verb's to replace. Any other comment is the adopter's, and
-    // it keeps its bytes whatever it says.
-    let placeholder = block.iter().position(|line| {
-        line.strip_prefix(indent)
-            .is_some_and(|rest| rest.trim_end() == INIT_DIGEST_PLACEHOLDER)
-    });
-    if let Some(offset) = placeholder {
-        out[start + 1 + offset] = pin;
-    } else {
-        let key = block
-            .iter()
-            .position(|line| is_key(line) && line[indent.len()..].starts_with("version:"))
-            .or_else(|| block.iter().rposition(|line| is_key(line)))?;
-        // Past every line that continues the value of that key, so the pin
-        // never lands inside a multi-line scalar or a nested block.
-        let deeper = |line: &str| {
-            line.trim() != ""
-                && line
-                    .strip_prefix(indent)
-                    .is_some_and(|rest| rest.starts_with([' ', '\t']))
-        };
-        let after = key
-            + block[key + 1..]
-                .iter()
-                .take_while(|line| deeper(line))
-                .count();
-        let at = start + 1 + after;
-        if !out[at].ends_with('\n') {
-            out[at].push('\n');
-        }
-        out.insert(at + 1, pin);
-    }
-    Some(out.concat())
-}
-
 /// Resolve a location to a temporary directory, or pass a path through as
 /// `None`. The `Err` is the exit code of a refusal already printed.
 #[cfg(feature = "fetch")]
@@ -2584,6 +2498,7 @@ fn fetch_location(source: &str) -> Result<Option<headwater_fetch::Fetched>, Exit
     headwater_fetch::fetch(source).map(Some).map_err(|error| {
         eprintln!("headwater: {}", err("nothing was vendored"));
         eprint!("{}", indent(&err(&error.to_string())));
+        eprint!("{}", indent(headwater_cli::setup::OFFLINE));
         ExitCode::FAILURE
     })
 }
@@ -7582,44 +7497,20 @@ taxonomy:
     ));
     match &found {
         Some(version) => declaration_text.push_str(&format!("  version: {version}\n")),
-        // **The same ruling as the printed line below, and for the same reason.**
-        // This arm writes a second message under the identical condition, and it
-        // said "Vendor the package, then pin the version it declares" until
-        // [#276](https://github.com/headwater-ai/headwater/issues/276). That was
-        // the single-route wording, and it was worse here than in the report: an
-        // adopter who copied a package directory cannot vendor, and the version
-        // they pin comes from the package they copied rather than from an
-        // artifact. So it named a dead end in the file they then edit and commit.
-        // It names both routes now, and says where the number comes from either
-        // way.
-        //
-        // **The two routes do not need the same field, and saying "either way"
-        // held that they did.**
-        // [#641](https://github.com/headwater-ai/headwater/issues/641) is the
-        // adopter who ran the command this comment names and met `nothing pins
-        // this artifact`. The copy route needs the version alone. The vendor
-        // route needs the digest before `vendor` will accept the artifact, and
-        // the version as well before `resolve` will accept the package, so it
-        // needs two fields in that order. The commented `digest` line below is
-        // the only place an adopter learns the key exists, and it is left
-        // commented because the value is theirs to write.
-        //
-        // `--expect <digest>` was deliberately not named here until #1063,
-        // because it wrote nothing into this file and an adopter who took it
-        // committed a declaration that pinned nothing. It now writes the
-        // digest it verified into the commented line below, so either route
-        // leaves a pin. The text is unchanged because what it says still holds
-        // for a run with no flag.
+        // **One order, the one every verb prints** (#2391, HW-DR-0170):
+        // `vendor --expect` writes the digest on the commented line below and
+        // the installed version over `0.0.0`, so the vendor route needs no hand
+        // edit of this block. The copy route needs the version alone (#276,
+        // #641). The commented `digest` line is the only place an adopter
+        // learns the key exists, and `headwater_cli::setup` replaces exactly
+        // that line.
         None => declaration_text.push_str(
-            "  # INTERVIEW: no package of this name is under `.headwater/packages/`. Two routes\n\
-             \x20 # reach a lock, and each one needs a different field below.\n\
-             \x20 # Copy a package directory into `.headwater/packages/`, and pin `version` at\n\
-             \x20 # the version that package declares. Or run\n\
-             \x20 # `headwater taxonomy vendor <dir-or-location>` on a published artifact,\n\
-             \x20 # unpacked or at the `https://` location of its zip: that verb reads `digest`\n\
-             \x20 # and refuses until it holds the digest the publisher printed, and\n\
-             \x20 # `headwater taxonomy resolve` reads `version` after it, so the vendor route\n\
-             \x20 # needs the digest first and the version as well.\n\
+            "  # INTERVIEW: no package of this name is under `.headwater/packages/` yet.\n\
+             \x20 # `headwater taxonomy vendor <dir-or-location> --expect <digest>` installs a\n\
+             \x20 # published artifact, unpacked or at the `https://` location of its zip. It\n\
+             \x20 # writes the digest on the line below and the version over 0.0.0. A package\n\
+             \x20 # directory copied into `.headwater/packages/` by hand writes neither: set\n\
+             \x20 # `version` to the version that package declares.\n\
              \x20 # digest: sha256:<the digest the publisher printed>\n\
              \x20 version: 0.0.0\n",
         ),
@@ -7721,49 +7612,16 @@ add: {{}}
     }
     match &found {
         Some(version) => println!("  package {package} {version}, under `.headwater/packages/`"),
-        // **Two routes, because this verb cannot know which one the reader
-        // holds.** The line said "Vendor it before resolving" until
-        // [#276](https://github.com/headwater-ai/headwater/issues/276) ruled on
-        // it. `vendor` in this engine took a published artifact and nothing
-        // here fetched one, which `HW-OBL-0085` recorded, so the old line named
-        // the single action a reader on a fresh tree could not perform — in the
-        // first verb an adopter runs. A newcomer read it as *copy*, which is
-        // the misreading #271 was filed from and which the tutorial spent a
-        // paragraph repairing. So the copy is named, because it is what an
-        // adopter can do, and `vendor` keeps its own sense with the artifact
-        // beside it.
-        //
-        // **The vendor route names the argument the contract states.**
-        // [#959](https://github.com/headwater-ai/headwater/issues/959) gave
-        // `vendor` an `https://` location, so the clause that said this engine
-        // fetched nothing became false, and `<dir>` told a reader with no copy on disk to fetch and
-        // unpack the artifact by other means. The placeholder is the one
-        // `docs/interfaces/headwater-taxonomy.md` states, and `tests/init.rs`
-        // holds both messages to that row and runs the route from a location.
-        // That discharges `HW-OBL-0085`.
-        //
-        // The routes need different fields, which is the same correction the
-        // written comment carries and for the same reason. See the arm above,
-        // and [#641](https://github.com/headwater-ai/headwater/issues/641).
-        None => println!(
-            "  package {package} is not under `.headwater/packages/`. Two routes reach a lock, and \
-             each one needs a different field of `.headwater/taxonomy.yml`. Copy a package \
-             directory into `.headwater/packages/`, and pin `taxonomy.version` at the version that \
-             package declares. Or run `headwater taxonomy vendor <dir-or-location>` on a published \
-             artifact, unpacked or at the `https://` location of its zip: that verb reads \
-             `taxonomy.digest` and refuses \
-             until it holds the digest the publisher printed, and `headwater taxonomy resolve` \
-             reads `taxonomy.version` after it, so the vendor route needs the digest first and \
-             the version as well"
-        ),
+        // The steps are printed last, from `headwater_cli::setup` (#2391).
+        None => println!("  package {package} is not under `.headwater/packages/`"),
     }
     println!("\nwhat it cannot read off a tree, and asked instead");
     println!("  the phrases each purpose answers, which decide what a task routes to");
     println!("  the identifier scheme, and what its prefix discriminates");
     println!("  which bundles this corpus already follows");
-    println!(
-        "\nAnswer them in .headwater/overlay.yml, then run `headwater taxonomy resolve` and \
-         `headwater infer`"
+    print!(
+        "{}",
+        headwater_cli::setup::after_init(root, &package, found.is_some())
     );
     ExitCode::SUCCESS
 }

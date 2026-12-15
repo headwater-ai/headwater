@@ -218,11 +218,7 @@ impl Walk<'_> {
                 })
                 .collect();
             let (code, text) = self.tree.run(&words);
-            assert_eq!(
-                code,
-                Some(0),
-                "the printed step `{step}` exits 0:\n{text}"
-            );
+            assert_eq!(code, Some(0), "the printed step `{step}` exits 0:\n{text}");
             return Some(text);
         }
         // An edit: "In `<file>`, add the line `<line>` above `<anchor>`".

@@ -53,3 +53,7 @@ The printed fixtures of the CLI hold each message: `check-untyped-existing`, `ch
 A new refusal in one of these verbs owes the same test. Does it name the front matter, the directive or the declaration that the author must change? No check reads that question, so it stays with the author and the reviewer.
 
 **What reopens this record.** A refusal whose cause the engine cannot name, because the cause is outside the tree that the engine reads, reopens the rule for that refusal.
+
+## Amendment (2026-12-15)
+
+**The "No corpus" clause now names every step, in one order.** [HW-DR-0170](0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md) replaces the two names with four numbered steps: `headwater init`, `headwater taxonomy vendor` with the address and the digest of the last released `headwater/standard`, one namespace line in the overlay, and `headwater taxonomy resolve`. [#2391](https://github.com/headwater-ai/headwater/issues/2391) found that the two names led a reader back to the start. A lock that is absent where a declaration is there names the steps that are left, and it keeps the old sentence where the resolve is all that is left. The `infer-no-headwater` fixture moved with the text.

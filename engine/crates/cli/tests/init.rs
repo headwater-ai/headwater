@@ -79,15 +79,12 @@ taxonomy:
 /// nothing but itself is what #641 cost. The last case in this file runs the
 /// route these bytes name, so the bytes have a reader that is not another copy
 /// of them.
-const NO_PACKAGE_VERSION: &str = r"  # INTERVIEW: no package of this name is under `.headwater/packages/`. Two routes
-  # reach a lock, and each one needs a different field below.
-  # Copy a package directory into `.headwater/packages/`, and pin `version` at
-  # the version that package declares. Or run
-  # `headwater taxonomy vendor <dir-or-location>` on a published artifact,
-  # unpacked or at the `https://` location of its zip: that verb reads `digest`
-  # and refuses until it holds the digest the publisher printed, and
-  # `headwater taxonomy resolve` reads `version` after it, so the vendor route
-  # needs the digest first and the version as well.
+const NO_PACKAGE_VERSION: &str = r"  # INTERVIEW: no package of this name is under `.headwater/packages/` yet.
+  # `headwater taxonomy vendor <dir-or-location> --expect <digest>` installs a
+  # published artifact, unpacked or at the `https://` location of its zip. It
+  # writes the digest on the line below and the version over 0.0.0. A package
+  # directory copied into `.headwater/packages/` by hand writes neither: set
+  # `version` to the version that package declares.
   # digest: sha256:<the digest the publisher printed>
   version: 0.0.0
 ";
@@ -1245,16 +1242,25 @@ fn the_vendor_route_init_names_takes_the_location_a_release_publishes() {
     let declaration = root.read(".headwater/taxonomy.yml");
 
     let argument = the_vendor_argument_the_contract_states();
+    assert_eq!(
+        vendor_placeholders(&declaration),
+        vec![argument.clone()],
+        "the declaration names `headwater taxonomy vendor <{argument}>`, the argument the \
+         contract states:\n{declaration}"
+    );
+    // The report names the command itself, with the address and the digest
+    // of the last released package (#2391, HW-DR-0170).
+    assert!(
+        report.contains(&format!(
+            "  1. {}\n",
+            headwater_resolve::first_run::vendor_command()
+        )),
+        "the printed report names the `vendor` command with its address:\n{report}"
+    );
     for (name, text) in [
         ("the printed report", &report),
         ("the declaration", &declaration),
     ] {
-        assert_eq!(
-            vendor_placeholders(text),
-            vec![argument.clone()],
-            "{name} names `headwater taxonomy vendor <{argument}>`, the argument the contract \
-             states:\n{text}"
-        );
         assert!(
             !text.contains("fetches one"),
             "{name} no longer says that nothing fetches a package:\n{text}"
@@ -1438,9 +1444,14 @@ fn vendor_with_expect_never_overwrites_a_declared_pin() {
             Some(0),
             "`vendor --expect` installs the artifact:\n{stderr}"
         );
+        // The pin keeps its bytes, and the one line that moves is the
+        // placeholder version, which `vendor` writes over (#2391).
         assert_eq!(
             root.read(".headwater/taxonomy.yml"),
-            pinned,
+            pinned.replace(
+                "  version: 0.0.0\n",
+                &format!("  version: {}\n", maintained_version())
+            ),
             "{label} `--expect` leaves a declared pin byte-identical"
         );
     }
@@ -1950,5 +1961,154 @@ fn only_a_lower_case_md_file_counts_as_markdown() {
     assert!(
         output.contains("\n  corpus root notes\n"),
         "no other directory holds a counted file, so the root is printed alone:\n{output}"
+    );
+}
+
+/// `vendor` writes the installed version over the placeholder `0.0.0`, and
+/// over nothing else (#2391, HW-DR-0170).
+///
+/// Three declarations, each one held byte for byte: a version other than the
+/// placeholder stands, a declaration that names another package is not
+/// touched, and the placeholder becomes the installed version with no other
+/// byte moved.
+#[test]
+fn vendor_writes_the_version_over_the_placeholder_alone() {
+    let root = Root::over("vendor-version");
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    let version = maintained_version();
+    root.init();
+    let written = root.read(".headwater/taxonomy.yml");
+    let commented = written
+        .lines()
+        .find(|line| line.trim_start().starts_with("# digest:"))
+        .expect("the declaration names the field `taxonomy vendor` reads")
+        .to_string();
+    let pinned = written.replace(&commented, &format!("  digest: {digest}"));
+
+    for (label, declared, expected) in [
+        (
+            "the placeholder",
+            pinned.clone(),
+            pinned.replace("  version: 0.0.0\n", &format!("  version: {version}\n")),
+        ),
+        (
+            "another version",
+            pinned.replace("  version: 0.0.0\n", "  version: 1.2.3\n"),
+            pinned.replace("  version: 0.0.0\n", "  version: 1.2.3\n"),
+        ),
+        (
+            "another package",
+            pinned.replace("package: headwater/standard", "package: acme/other"),
+            pinned.replace("package: headwater/standard", "package: acme/other"),
+        ),
+    ] {
+        root.write(".headwater/taxonomy.yml", &declared);
+        let (code, stderr) = root.run(&["taxonomy", "vendor"], Some(&artifact));
+        assert_eq!(code, Some(0), "{label}: `vendor` installs:\n{stderr}");
+        assert_eq!(
+            root.read(".headwater/taxonomy.yml"),
+            expected,
+            "{label}: `vendor` writes the version over `0.0.0` alone"
+        );
+    }
+}
+
+/// `vendor` before `init`: `init` finds the package, pins its version, and
+/// says that nothing is pinned, with the `digest:` line to add.
+#[test]
+fn init_after_vendor_says_nothing_is_pinned_and_prints_the_line() {
+    let root = Root::over("vendor-then-init");
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    let (code, stderr) = root.run(
+        &["taxonomy", "vendor", "--expect", digest.as_str()],
+        Some(&artifact),
+    );
+    assert_eq!(code, Some(0), "`vendor` installs before `init`:\n{stderr}");
+
+    let report = init_output(&root, &[]);
+    assert!(
+        report.contains("Nothing is pinned."),
+        "`init` says that nothing is pinned:\n{report}"
+    );
+    assert!(
+        report.contains(&format!("\n  digest: {digest}\n")),
+        "`init` prints the line to add:\n{report}"
+    );
+    assert_eq!(
+        pinned_digest(&root),
+        None,
+        "`init` writes no digest itself, because the value is the reader's to compare"
+    );
+    assert!(
+        report.contains("  1. In `.headwater/overlay.yml`, add the line `namespace: ACME`")
+            && report.contains("  2. headwater taxonomy resolve\n"),
+        "the steps left are the namespace and the resolve:\n{report}"
+    );
+}
+
+/// The two refusals a first run meets name what to write: the placeholder
+/// version names `init` and the value, and a missing package names `vendor`.
+#[test]
+fn the_version_and_the_package_refusals_name_the_value_and_the_command() {
+    let root = Root::over("first-run-refusals");
+    root.init();
+    let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+    assert_eq!(code, Some(1), "no package is installed:\n{stderr}");
+    assert!(
+        stderr.contains(&headwater_resolve::first_run::vendor_command())
+            && !stderr.contains("os error"),
+        "the refusal names the `vendor` command, not an operating system error:\n{stderr}"
+    );
+
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    let (code, stderr) = root.run(
+        &["taxonomy", "vendor", "--expect", digest.as_str()],
+        Some(&artifact),
+    );
+    assert_eq!(code, Some(0), "`vendor` installs:\n{stderr}");
+    let version = maintained_version();
+    let declaration = root
+        .read(".headwater/taxonomy.yml")
+        .replace(&format!("  version: {version}\n"), "  version: 0.0.0\n");
+    root.write(".headwater/taxonomy.yml", &declaration);
+    let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+    assert_eq!(code, Some(1), "the placeholder is refused:\n{stderr}");
+    assert!(
+        stderr.contains("`headwater init` wrote 0.0.0 as a placeholder")
+            && stderr.contains(&format!("Write `version: {version}` under `taxonomy:`")),
+        "the refusal says who wrote 0.0.0 and names the value to write:\n{stderr}"
+    );
+}
+
+/// A fetch that fails names the directory form, which needs no network.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_failed_fetch_names_the_directory_form() {
+    let root = Root::over("offline");
+    root.init();
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
+    let location = format!(
+        "http://{}/headwater-standard.zip",
+        closed.local_addr().expect("the port reads")
+    );
+    drop(closed);
+    let (code, stderr) = root.run(
+        &[
+            "taxonomy",
+            "vendor",
+            location.as_str(),
+            "--expect",
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        ],
+        None,
+    );
+    assert_eq!(code, Some(1), "the fetch fails:\n{stderr}");
+    assert!(
+        stderr.contains("With no network, get the zip another way, unpack it outside this")
+            && stderr.contains("give `vendor` the directory in place of the address"),
+        "the failure names the directory form:\n{stderr}"
     );
 }

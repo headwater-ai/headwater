@@ -42,21 +42,19 @@ Two facts decide most of the work.
 
 ### Start the corpus in the right order
 
-Run three verbs, in this order:
+Do these five things, in this order:
 
-```sh
-headwater init
-headwater taxonomy resolve
-headwater infer
-```
+1. Run `headwater init`.
+2. Run the `headwater taxonomy vendor` command that `init` prints. It names the address and the digest of the package.
+3. Add the line `namespace: ACME` above `add:` in `.headwater/overlay.yml`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001.
+4. Run `headwater taxonomy resolve`.
+5. Run `headwater infer`.
 
-`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It proposes a directory named `docs`, `doc` or `documentation` as the corpus root, and otherwise the directory with the most Markdown files. It prints the other directories that it found, with their counts. Vendor the package that it names before you resolve, as the tutorial shows. `headwater taxonomy resolve` then writes `.headwater/taxonomy.lock`, and every other verb reads that lock.
+`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It proposes a directory named `docs`, `doc` or `documentation` as the corpus root, and otherwise the directory with the most Markdown files. It prints the other directories that it found, with their counts. Then it prints the steps that are left, with their numbers.
 
-On a tree with no `.headwater/` directory, each verb that reads the lock refuses and names the first step:
+`headwater taxonomy vendor` installs the package and writes its digest into `.headwater/taxonomy.yml`. Look at the `version` line under `taxonomy:` in that file. If it still says `0.0.0`, write there the version that `vendor` printed. With no network, get the zip another way, unpack it outside the repository, and give `vendor` the directory in place of the address. `headwater taxonomy resolve` then writes `.headwater/taxonomy.lock`, and every other verb reads that lock.
 
-```text
-headwater: ./.headwater is not there, so nobody has started a corpus in this tree. Run `headwater init` to write a consumer declaration and an overlay, then `headwater taxonomy resolve` to write the lock that every other verb reads
-```
+On a tree with no `.headwater/` directory, each verb that reads the lock refuses and prints the same steps with their numbers ([HW-DR-0170](../decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md)).
 
 ### Declare a shelf and a kind from the fragment
 
