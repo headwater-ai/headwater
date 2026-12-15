@@ -58,6 +58,10 @@ rules, and for each the scope that binds it
     document scope, one document and its front matter
   facet.value.not_of_type
     document scope, one document and its front matter
+  freshness.window.exceeded
+    document scope, one document and its front matter, and the injected clock
+  facet.date.future
+    document scope, one document and its front matter, and the injected clock
   identifier.pattern.not_met
     document scope, one document and its front matter
   shelf.placement_is_primary

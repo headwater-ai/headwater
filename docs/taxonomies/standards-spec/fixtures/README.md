@@ -89,6 +89,6 @@ So the finding arrives through the placement rule rather than through the facet 
 
 **Two documents are inside a window that a later clock closes.** `docs/standards/api-design.md` and `docs/standards/logging-baseline.md` each declare `status_since: 2026-03-01`, and the `standard-applied` expectation allows 180 days. Neither one fires, and neither one ever will. Each standard declares a `regulates` edge to a functional spec, so the expectation is satisfied rather than merely young. The window is unreachable for both.
 
-**Nothing here reports staleness.** `last_verified` carries a `stale_after_days: 180` policy in the base package and no rule this engine carries reads it. The recorded run lists every rule it ran, and none of them is a staleness rule.
+**Nothing here reports staleness.** `last_verified` carries a `stale_after_days: 180` policy in the base package. `freshness.window.exceeded` reads it only where a control names that rule, and this entry names none. The recorded run lists every rule it ran, and none of them is a staleness rule.
 
 **The counts move if the corpus moves and not otherwise.** The entry sits outside the corpus root, so this file, the doctrine and the three templates are absent from the census. Add a document under `corpus/docs/` and every count above changes. Edit this paragraph and none of them does.
