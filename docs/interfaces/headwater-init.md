@@ -24,7 +24,24 @@ The command writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml` for a 
 
 ## Description
 
-It proposes the corpus root from the directory with the most Markdown files unless `--corpus` supplies one. It uses `headwater/standard` unless `--package` supplies a package name.
+It proposes the corpus root from the top-level directories of the repository, unless `--corpus` supplies one. It uses `headwater/standard` unless `--package` supplies a package name.
+
+**The proposal follows three rules** ([#2392](https://github.com/headwater-ai/headwater/issues/2392)):
+
+1. A directory named for documentation wins. Its name, compared without ASCII case, is `docs`, `doc` or `documentation`, and it holds at least one Markdown file. Where more than one such directory holds Markdown, the directory with the most Markdown wins. On a tie, the name earlier in that list wins, and then the lower name in byte order.
+2. Where no directory has such a name, the directory with the most Markdown files wins.
+3. A tie in the count goes to the lower name in byte order. So the answer does not depend on the order in which the file system lists the directories.
+
+The count is of the `.md` files under the directory, at all depths. It follows no symbolic link, as the census does not. The command never proposes or counts `node_modules`, `vendor`, or a directory whose name starts with `.`. A tool fills those with Markdown that the repository does not own.
+
+**What it prints.** Under `what this read off the tree`, the line `corpus root <dir>` names the root. Where only one directory holds Markdown, that line is all. Where more than one does, the line also gives the count and the rule that chose the directory. A line `also found:` follows, with each other directory and its count, by count and then by name. It names five directories at most and then `and <N> more`. A last line tells the adopter to edit `corpus.root` in `.headwater/taxonomy.yml` to change the root:
+
+    what this read off the tree
+      corpus root docs (14 Markdown files), the directory named for documentation
+        also found: packages (48), docker (1)
+        to change it, edit `corpus.root` in `.headwater/taxonomy.yml`
+
+With `--corpus`, the command weighs nothing and prints the root alone.
 
 It writes questions that the tree cannot answer into the overlay. The second question asks for one corpus `namespace`, written once at the top of the overlay. Every identifier scheme that states no namespace of its own takes that value, in the package and in every bundle that the corpus selects later. It does not resolve the taxonomy, fetch a package or write a lock.
 

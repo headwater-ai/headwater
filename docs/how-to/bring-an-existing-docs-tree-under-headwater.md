@@ -49,7 +49,7 @@ headwater taxonomy resolve
 headwater infer
 ```
 
-`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It proposes the corpus root from the directory with the most Markdown files. Vendor the package that it names before you resolve, as the tutorial shows. `headwater taxonomy resolve` then writes `.headwater/taxonomy.lock`, and every other verb reads that lock.
+`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It proposes a directory named `docs`, `doc` or `documentation` as the corpus root, and otherwise the directory with the most Markdown files. It prints the other directories that it found, with their counts. Vendor the package that it names before you resolve, as the tutorial shows. `headwater taxonomy resolve` then writes `.headwater/taxonomy.lock`, and every other verb reads that lock.
 
 On a tree with no `.headwater/` directory, each verb that reads the lock refuses and names the first step:
 
