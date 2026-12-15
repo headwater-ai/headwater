@@ -983,14 +983,20 @@ mod tests {
             "```\ncode\n```\t\n\n## After\n",
             "~~~\ncode\n~~~\t\n\n## After\n",
             "```sh\ncode\n  ```` \t\t\n\n## After\n",
-            "> ```\n> code\n> ```\t\n\n## After\n",
+            "> ```\n> code\n> ```\t\n>\n> ## After\n",
+            "- item\n\n  ```\n  code\n  ```\t\n## After\n",
         ] {
             let body = body_of(source);
             let headings: Vec<String> = body.headings().map(Block::text).collect();
             assert_eq!(headings, ["After"], "{source:?}");
             // One byte for one byte, so the heading keeps its own line.
             let after = body.headings().next().unwrap();
-            assert_eq!(after.span.start.line, 5, "{source:?}");
+            let line = source
+                .lines()
+                .position(|l| l.ends_with("## After"))
+                .unwrap()
+                + 1;
+            assert_eq!(after.span.start.line, line, "{source:?}");
         }
     }
 
@@ -1000,5 +1006,9 @@ mod tests {
     fn a_tab_that_ends_a_line_of_code_is_kept() {
         let body = body_of("```\nlet x = 1;\t\n```\n");
         assert_eq!(body.blocks[0].text(), "let x = 1;\t\n");
+        // A line that opens with three backticks and goes on past its tab is
+        // a paragraph with a code span in it, and not a fence.
+        let body = body_of("```a\tb``` and more\n");
+        assert_eq!(body.blocks[0].text(), "a\tb and more");
     }
 }
