@@ -306,7 +306,7 @@ fn an_id_another_tool_owns_is_not_compared_and_one_a_scheme_covers_is() {
         // The ambiguous name, at the line that wrote the relation.
         ("relation.target.unresolved", "docs/decisions/0001-one.md"),
     ];
-    expected.sort();
+    expected.sort_unstable();
     assert_eq!(pairs(&found), expected, "{found:#?}");
 
     let mismatch = &found
