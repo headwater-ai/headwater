@@ -35,9 +35,19 @@ pub const NAMED: [&str; 3] = ["docs", "doc", "documentation"];
 /// package, and its READMEs would make `packages` win.
 pub const SKIPPED: [&str; 2] = ["node_modules", "vendor"];
 
-/// The extensions counted as Markdown, which are the ones the census reads as
-/// Markdown.
-pub const MARKDOWN: [&str; 3] = ["md", "mdx", "markdown"];
+/// Whether a file named `name` is a Markdown file that the census reads.
+///
+/// This is the census's own test, `entry.path.ends_with(".md")` in
+/// `outcome_of` in `engine/crates/census/src/census.rs`: exact, in lower case,
+/// and nothing else. A `.mdx`, `.markdown` or `.MD` file is not a document
+/// there unless a shelf declares a comment form for it, so counting one here
+/// could propose a root that `check` reads as empty. Change the two together.
+/// `tests/init.rs::only_a_lower_case_md_file_counts_as_markdown` holds this
+/// side.
+#[must_use]
+pub fn is_markdown(name: &str) -> bool {
+    name.ends_with(".md")
+}
 
 /// Whether a directory named `name` is skipped: one of [`SKIPPED`], or a name
 /// that starts with `.`.
@@ -164,8 +174,8 @@ pub fn propose(root: &Path) -> Option<Choice> {
     choose(counts(root))
 }
 
-/// The Markdown files under `directory`, at any depth: each extension of
-/// [`MARKDOWN`].
+/// The Markdown files under `directory`, at any depth: each file that
+/// [`is_markdown`] names.
 ///
 /// It follows no symbolic link and has no depth cap, because the walk of the
 /// census does neither and `init` prints this number. It descends into no
@@ -184,11 +194,7 @@ pub fn markdown_under(directory: &Path) -> usize {
             if !skipped(&entry.file_name().to_string_lossy()) {
                 count += markdown_under(&entry.path());
             }
-        } else if !kind.is_symlink()
-            && Path::new(&entry.file_name())
-                .extension()
-                .is_some_and(|extension| MARKDOWN.iter().any(|known| extension == *known))
-        {
+        } else if !kind.is_symlink() && is_markdown(&entry.file_name().to_string_lossy()) {
             count += 1;
         }
     }
