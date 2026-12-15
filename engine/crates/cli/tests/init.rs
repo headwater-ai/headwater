@@ -2004,6 +2004,7 @@ fn vendor_writes_the_version_over_the_placeholder_alone() {
         ),
     ] {
         root.write(".headwater/taxonomy.yml", &declared);
+        let before = outside_the_packages(&root);
         let (code, stderr) = root.run(&["taxonomy", "vendor"], Some(&artifact));
         assert_eq!(code, Some(0), "{label}: `vendor` installs:\n{stderr}");
         assert_eq!(
@@ -2011,7 +2012,41 @@ fn vendor_writes_the_version_over_the_placeholder_alone() {
             expected,
             "{label}: `vendor` writes the version over `0.0.0` alone"
         );
+        let mut after = outside_the_packages(&root);
+        after.retain(|(path, _)| path != ".headwater/taxonomy.yml");
+        let mut before = before;
+        before.retain(|(path, _)| path != ".headwater/taxonomy.yml");
+        assert_eq!(
+            after, before,
+            "{label}: every other file outside `.headwater/packages/` keeps its bytes"
+        );
     }
+}
+
+/// Every file of the tree outside `.headwater/packages/`, with its bytes.
+fn outside_the_packages(root: &Root) -> Vec<(String, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.at.clone()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the directory reads") {
+            let path = entry.expect("the entry reads").path();
+            let relative = path
+                .strip_prefix(&root.at)
+                .expect("under the root")
+                .to_string_lossy()
+                .replace('\\', "/");
+            if relative == ".headwater/packages" {
+                continue;
+            }
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push((relative, std::fs::read(&path).expect("the file reads")));
+            }
+        }
+    }
+    files.sort();
+    files
 }
 
 /// `vendor` before `init`: `init` finds the package, pins its version, and
