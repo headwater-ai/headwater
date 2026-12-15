@@ -612,6 +612,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0150](../decisions/0150-a-literal-segment-beats-a-wildcard-at-one-position-before-the-first-any-depth-segment.md) — Shelf specificity compares the literal positions before the first `**` from the left, then the count of literal characters. So a shelf pair behind a leading `*` resolves as the same pair at the root does. A pairwise comparison is rejected because it is not transitive, and a leading `**` stays a tie. (asserted, and no human has accepted it)
 
+## 154 — A list with one row for each document is not stored where documents take consecutive numbers
+
+[HW-DR-0154](../decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md) — Two pull requests that each add the next number of a shelf conflict on a stored list of its documents. The merge queue then ejects the second. Such a list is computed where it is read. The census and graph records read frozen fixture trees, and `corpus.json` and the lock record stay stored. (asserted, and no human has accepted it)
+
 ## 161 — A check takes the date from the run, and time alone fails a strict run only where the team asked
 
 [HW-DR-0161](../decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md) — Each check takes one UTC day from the run, and a rule that reads the day has it in its cache key. A rule that reads a window is off until a team asks. Time alone fails a strict run only where a team wrote an expiry, an error severity or a blocking posture. (asserted, and no human has accepted it)

@@ -213,6 +213,8 @@ The rate is not evidence that the failure is common. It is evidence that the win
 | A fold over everything | `corpus.checks`, a lock digest | Silently wrong | Check the merged state |
 | A dense sequence of identifiers | `HW-OBL-0159` | Two claims on one identifier | The corpus-grain rule reports it |
 
+**The second row lost both of its examples on 2026-12-14.** [HW-DR-0154](../decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md) deletes `corpus.census` and `corpus.graph`, because the ordinary conflict of that row is what a merge queue cannot resolve. `corpus.taxonomy`, which holds one entry for each declaration, is an example that stays.
+
 **The last row is the one shape that this engine already covers.** `identity.duplicate` reads both claimants at corpus grain, and it reports an error. Its module states the reason that a document-grain instance cannot hold it. A cache key over one document survives every edit to the other claimant. That edit is the one that settles the question.
 
 ## What stays open
