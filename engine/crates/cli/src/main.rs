@@ -7547,15 +7547,16 @@ fn bind(root: &Path, corpus_root: Option<String>, package: Option<String>) -> Ex
         ));
     }
 
-    // The corpus root, proposed from the tree. The directory holding the most
-    // Markdown, because that is the evidence a tree offers about where its
-    // documentation is, and the adopter overrides it with one word.
-    let proposed = corpus_root.or_else(|| busiest_directory(root));
+    // The corpus root, proposed from the tree by the rule `corpus_root` states,
+    // because that is the evidence a tree offers about where its documentation
+    // is, and the adopter overrides it with one word.
+    let choice = match corpus_root {
+        Some(_) => None,
+        None => headwater_cli::corpus_root::propose(root),
+    };
+    let proposed = corpus_root.or_else(|| choice.as_ref().map(|choice| choice.root.clone()));
     let Some(corpus_root) = proposed else {
-        return refuse(
-            "no directory under this repository holds a Markdown file, so nothing here \
-             proposes a corpus root. Pass --corpus <dir> to name one",
-        );
+        return refuse(headwater_cli::corpus_root::NOTHING);
     };
 
     // The package, found rather than assumed. Nothing in this engine fetches
@@ -7636,7 +7637,7 @@ taxonomy:
 engine: \"{engine}\"
 
 corpus:
-  # Proposed from this tree: the directory holding the most Markdown.
+  # Written by `headwater init`. Edit it here to move the corpus root.
   root: {corpus_root}
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
@@ -7712,7 +7713,12 @@ add: {{}}
     println!("wrote {}", headwater_resolve::package::CONSUMER);
     println!("wrote .headwater/overlay.yml");
     println!("\nwhat this read off the tree");
-    println!("  corpus root {corpus_root}");
+    match &choice {
+        Some(choice) => headwater_cli::corpus_root::report(choice)
+            .iter()
+            .for_each(|line| println!("{line}")),
+        None => println!("  corpus root {corpus_root}"),
+    }
     match &found {
         Some(version) => println!("  package {package} {version}, under `.headwater/packages/`"),
         // **Two routes, because this verb cannot know which one the reader
@@ -7762,11 +7768,6 @@ add: {{}}
     ExitCode::SUCCESS
 }
 
-/// The directory under `root` holding the most Markdown files.
-///
-/// One level down, and never `root` itself. A repository whose Markdown is at
-/// the top is a repository whose corpus root is the whole of it, and proposing
-/// that would put the census over `target/` and `node_modules/`.
 /// A scalar as a double-quoted YAML string.
 ///
 /// Everything this verb emits goes through it rather than only the fields that
@@ -7808,44 +7809,6 @@ add: {{}}
 /// drives every route.
 fn quoted(text: &str) -> String {
     headwater_resolve::render::quoted(text)
-}
-
-fn busiest_directory(root: &Path) -> Option<String> {
-    let mut best: Option<(String, usize)> = None;
-    let entries = std::fs::read_dir(root).ok()?;
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || !entry.path().is_dir() {
-            continue;
-        }
-        let count = markdown_under(&entry.path(), 0);
-        if count == 0 {
-            continue;
-        }
-        if best.as_ref().is_none_or(|(_, most)| count > *most) {
-            best = Some((name, count));
-        }
-    }
-    best.map(|(name, _)| name)
-}
-
-fn markdown_under(directory: &Path, depth: usize) -> usize {
-    if depth > 6 {
-        return 0;
-    }
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return 0;
-    };
-    let mut count = 0;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            count += markdown_under(&path, depth + 1);
-        } else if path.extension().is_some_and(|extension| extension == "md") {
-            count += 1;
-        }
-    }
-    count
 }
 
 /// Two spaces in front of each line of a section, so that three reports in one

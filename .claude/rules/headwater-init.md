@@ -2,6 +2,7 @@
 paths:
   - 'engine/crates/cli/src/lib.rs'
   - 'engine/crates/cli/src/main.rs'
+  - 'engine/crates/cli/src/corpus_root.rs'
   - 'engine/crates/cli/tests/init.rs'
   - 'engine/crates/cli/src/harness.rs'
   - 'engine/crates/cli/harness/**'
