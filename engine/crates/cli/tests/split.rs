@@ -586,6 +586,21 @@ fn two_fields_that_map_to_one_facet_are_refused_and_nothing_is_written() {
         }
     }
 
+    // A repeat with another field between, so that a reader of the field
+    // before alone does not see it.
+    let mut apart = flags("Short=summary", "Long=owner");
+    apart.extend(["--field", "Short=summary"]);
+    let refused = root.split("register.md", &apart, &["--write"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    let stderr = String::from_utf8_lossy(&refused.stderr).to_string();
+    assert!(
+        stderr.contains(
+            "`--field Short=summary` and `--field Short=summary` both map to the facet `summary`"
+        ),
+        "{stderr}"
+    );
+    assert_eq!(root.tree(), before);
+
     let written = root.split(
         "register.md",
         &flags("Short=summary", "Long=owner"),

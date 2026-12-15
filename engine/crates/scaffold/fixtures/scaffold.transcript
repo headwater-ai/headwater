@@ -994,6 +994,11 @@ refused, FacetRepeated
 refused, FacetRepeated
   the facet `area` is given twice: `--facet area=billing`, then `--facet area=shipping`. A facet holds one value, so give `--facet` once for each facet
 
+=== new addressed --title "A closed set stated twice apart" --facet audience=internal --facet chapter=3 --facet audience=public
+
+refused, FacetRepeated
+  the facet `audience` is given twice: `--facet audience=internal`, then `--facet audience=public`. A facet holds one value, so give `--facet` once for each facet
+
 === new contexted --title "A bound folder named twice and once wrongly" --facet area=.. --facet area=billing
 
 refused, FacetRepeated

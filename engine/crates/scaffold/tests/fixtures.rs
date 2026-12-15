@@ -509,6 +509,12 @@ fn cases() -> Vec<Case> {
         case("contexted", "A bound folder named twice")
             .stating("area", "billing")
             .stating("area", "shipping"),
+        // A repeat with another facet between, so that a reader of the
+        // flag before alone does not see it.
+        case("addressed", "A closed set stated twice apart")
+            .stating("audience", "internal")
+            .stating("chapter", "3")
+            .stating("audience", "public"),
         case("contexted", "A bound folder named twice and once wrongly")
             .stating("area", "..")
             .stating("area", "billing"),
