@@ -447,6 +447,12 @@ VERSION_MENTIONS = (re.compile(r"(?<![\w.])v(\d+\.\d+\.\d+)\b"),
                                re.IGNORECASE))
 
 
+def version_key(version):
+    """Order versions by number, so 0.9.0 comes before 0.10.0. A string sort
+    put 0.10.0 first, and v0.10.0 was the first two-digit minor."""
+    return tuple(int(part) for part in version.split("."))
+
+
 def check_version_pin(chunk):
     """Stop when the section names a version other than the tag in its
     download link. The two used to be edited by hand in step, one release
@@ -455,7 +461,7 @@ def check_version_pin(chunk):
     if len(pins) != 1:
         sys.exit("render-tutorial: Before you start must pin one release in "
                  "its download link, and it pins %d (%s)"
-                 % (len(pins), ", ".join(sorted(pins)) or "none"))
+                 % (len(pins), ", ".join(sorted(pins, key=version_key)) or "none"))
     pin = pins.pop()
     for pattern in VERSION_MENTIONS:
         for found in pattern.findall(chunk):
