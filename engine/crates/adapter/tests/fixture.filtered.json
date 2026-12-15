@@ -984,6 +984,18 @@
       "obligations": []
     },
     {
+      "rule": "freshness.window.exceeded",
+      "scope": "document",
+      "version": 1,
+      "obligations": []
+    },
+    {
+      "rule": "facet.date.future",
+      "scope": "document",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "identifier.pattern.not_met",
       "scope": "document",
       "version": 1,

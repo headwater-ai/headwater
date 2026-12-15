@@ -15,6 +15,7 @@ relations:
     - HW-DR-0115
     - HW-DR-0117
     - HW-DR-0124
+    - HW-DR-0169
 ---
 
 # headwater generate
@@ -130,7 +131,11 @@ A `verb_index` carries one row for each verb that the binary dispatches. Each ro
 
 A `relation_view` is a traceability matrix ([HW-DR-0114](../decisions/0114-a-relation-view-follows-an-ordered-chain-of-relations-from-every-document-of-one-shelf.md)). It starts from each document of the one shelf that `for` names, and it follows the relations that `relations` names, in order. The first column is the start document, and each later column is one step of the chain.
 
-**A row is one path, and a missing link is an empty cell.** A document that reaches three documents at a step has three rows, and its own cell repeats on each of them. A document that reaches nothing at a step has one row, with an empty cell at that step and at each later step. So no document of the start shelf drops from the matrix. The rows sort by the path in each cell, from the first cell to the last.
+**A row is one path, and a missing link is an empty cell.** A document that reaches three documents at a step has three rows, and its own cell repeats on each of them. A document that reaches nothing at a step has one row, with an empty cell at that step and at each later step. So no document of the start shelf drops from the matrix, unless a `filter` withholds it. The rows sort by the path in each cell, from the first cell to the last.
+
+**A `filter` chooses the start documents and nothing else** ([HW-DR-0169](../decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)). A start document that the filter withholds has no row. A later cell names its document whatever the filter says, because an empty cell states that no link exists. A filter that admits no document of a shelf that holds documents writes no file, and the reason names the filter. A filtered view says in its opening sentence that a filter chose its rows. A later cell can name a withheld document, so a filtered view is not a disclosure boundary. An entry with no `profile` joins the profile `default`, and its filter then filters the unnamed `graph_export` too. So give a filtered view a `profile` of its own.
+
+**Four kinds apply a `filter`: `shelf_index`, `shelf_sections`, `relation_view` and `graph_export`.** The command refuses a `filter` on `agent_rules`, `site_nav`, `verb_index`, `consumer_surface` and `probe_result`. Each of them writes the same bytes with a filter and without one. It refuses a filter clause over a facet that the taxonomy does not declare on `shelf_index`, `shelf_sections` and `relation_view`. The export refuses the same clause on a `graph_export`.
 
 **A cell states four things.** It names the document, its lifecycle status, a state and the snapshot entry of `.headwater/observations.yml` that names the document. A verification states `declared`, `observed`, `suspect` or `unknown` against the document before it, as `headwater check` reads it. Any other edge between two documents holds `no stamp`. No cell reads the clock, so a change to a document, a stamp or the snapshot makes the committed view stale, and `--check` reports it.
 
