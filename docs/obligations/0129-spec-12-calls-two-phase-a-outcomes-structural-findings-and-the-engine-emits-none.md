@@ -3,7 +3,7 @@ id: HW-OBL-0129
 status: current
 status_since: 2026-09-06
 waiting_on: build
-summary: "The check layer lists an unparseable file and an unclassifiable path among the structural findings of Phase A, and the engine emits no finding for either. The census and `corpus.classified` report both, which is what the control on OB-COV-1 declares, and no document says so."
+summary: "The check layer lists an unparseable file and an unclassifiable path among the structural findings of Phase A. Since HW-DR-0168, `census.entry.unread` reports an unparseable file as an error. An untyped file is still a census row and no finding by default, and no document separates the two readings of findings for it."
 last_verified: 2026-08-16
 title: "The check layer calls two Phase A outcomes structural findings and the engine emits none"
 provenance:
@@ -44,6 +44,6 @@ The corpus owes one sentence that says which Phase A outcomes are findings and w
 
 **What would not discharge this.** A new rule that turns an untyped file into a finding. That would move a decision the taxonomy has already taken, and it would take it in a diff about wording. It would also break the exemption this corpus relies on. `docs/doctrine/maturity-model.md` and `docs/w3id/README.md` stand untyped by choice, and the conformance gap is where that choice is reported.
 
-**Note of 2026-12-15: one of the two outcomes is now a finding.** An unparseable file is an `unreadable` row, and `census.entry.unread` reports it as an error on every corpus ([HW-DR-0168](../decisions/0168-an-entry-the-census-could-not-read-is-an-error-on-the-second-ground-and-an-exclusion-wins-over-what-the-walk-found.md)). [The check layer](../spec/check-layer.md#two-phases-and-why-the-order-matters) now names that rule beside the outcome. An untyped file stays a census row and no finding, unless a control names `census.document.untyped`. What stays owed is the sentence that separates the two readings of "findings" for an untyped file.
+**Note of 2026-12-15: one of the two outcomes is now a finding.** An unparseable file is an `unreadable` row, and `census.entry.unread` reports it as an error on every corpus ([HW-DR-0168](../decisions/0168-an-entry-the-census-could-not-read-is-an-error-on-the-second-ground-and-an-exclusion-wins-over-what-the-walk-found.md)). [The check layer](../spec/check-layer.md#two-phases-and-why-the-order-matters) now names that rule beside the outcome. An untyped file stays a census row and no finding, unless a control names `census.document.untyped`. The control `CT-COV-6` of `headwater/standard` 5.11.0 names that rule and discharges `OB-COV-1` beside the control that produces facts. What stays owed is the sentence that separates the two readings of "findings" for an untyped file.
 
 **Why this record exists rather than a correction.** The sentence is a normative claim of a specification part, and a change to it is a change to what an adopter is promised. [Q29](../spec/decisions.md#q29--whether-a-corpus-root-may-contain-code-and-what-an-interface-contract-may-reach) leaned on the same sentence for a gloss and had to withdraw it, which is how this was found. The finding is filed here so that the correction is argued in its own change rather than inside a ruling about something else.
