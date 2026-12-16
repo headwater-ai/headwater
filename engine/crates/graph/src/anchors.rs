@@ -45,7 +45,7 @@
 use crate::comments::Syntax;
 use headwater_census::walk::{Corpus, Entry, EntryKind, Exclusion};
 use headwater_meta::pattern::Pattern;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -612,6 +612,11 @@ pub struct SourceTree {
     /// and this one does not touch it: a fresh process still reads a fresh
     /// tree, because it builds a fresh `SourceTree`.
     walked: RefCell<HashMap<String, Rc<[Entry]>>>,
+    /// The files git tracks under `base`, read the first time a pattern that
+    /// opens with `**/` resolves, and never where no such pattern is written.
+    /// `Some(None)` records that git gave no list, so a second such pattern
+    /// does not run git again. Scoped to this resolver, as `walked` is.
+    tracked: OnceCell<Option<Rc<[String]>>>,
     /// The digest of every file a revision of this resolver has read, on the
     /// same terms as `walked`: one read of a file per resolver, never across
     /// a run. See [`FileDigests`].
@@ -620,10 +625,16 @@ pub struct SourceTree {
 
 impl SourceTree {
     pub fn over(corpus: &Corpus) -> Self {
+        Self::at(corpus.base.clone(), corpus.exclusions.clone())
+    }
+
+    /// A resolver over `base` with `exclusions`, that has read nothing yet.
+    fn at(base: PathBuf, exclusions: Vec<Exclusion>) -> Self {
         Self {
-            base: corpus.base.clone(),
-            exclusions: corpus.exclusions.clone(),
+            base,
+            exclusions,
             walked: RefCell::new(HashMap::new()),
+            tracked: OnceCell::new(),
             digested: FileDigests::default(),
         }
     }
@@ -673,6 +684,59 @@ impl SourceTree {
             matched: vec![path.to_string()],
             excluded_by,
             revision: Revision::of_region(&self.base, path, name),
+        }
+    }
+
+    /// Bind a pattern that opens with `**/` over the files git tracks under
+    /// `base` (HW-DR-0074, #2461).
+    ///
+    /// git runs once for this resolver, the first time such a pattern
+    /// resolves. A tracked path counts when the work tree holds it as a file
+    /// or a symlink, which drops a path the work tree deleted, a
+    /// sparse-checkout entry and a submodule, and when no corpus exclusion
+    /// matches it, the test the walk applies to each entry. An untracked file
+    /// is not a match until it is staged. Where git gives no list, the
+    /// pattern does not bind, and nothing falls back to a walk, because a
+    /// walk is the cost HW-DR-0074 refuses and its answer would differ from
+    /// the answer in CI.
+    fn resolve_tracked(&self, pattern: &Pattern, normalized: String) -> Binding {
+        let tracked = self
+            .tracked
+            .get_or_init(|| headwater_vcs::tracked(&self.base).map(Rc::from));
+        let Some(tracked) = tracked else {
+            return Binding::Unresolved(format!(
+                "`{normalized}` opens with `**/`, which is read over the files git tracks, \
+                 and `{}` is in no git work tree, or git did not run",
+                self.base.display()
+            ));
+        };
+        let mut matched: Vec<String> = tracked
+            .iter()
+            .filter(|path| pattern.matches(path))
+            .filter(|path| {
+                !self
+                    .exclusions
+                    .iter()
+                    .any(|exclusion| exclusion.pattern.matches(path))
+            })
+            .filter(|path| {
+                std::fs::symlink_metadata(self.base.join(path.as_str()))
+                    .is_ok_and(|metadata| metadata.is_file() || metadata.is_symlink())
+            })
+            .cloned()
+            .collect();
+        matched.sort();
+        matched.dedup();
+
+        if matched.is_empty() {
+            return Binding::Unresolved(format!("no file git tracks matches `{normalized}`"));
+        }
+
+        Binding::Resolved {
+            normalized,
+            excluded_by: None,
+            revision: Revision::of_tree_in(&self.base, &matched, &self.digested),
+            matched,
         }
     }
 }
@@ -753,21 +817,27 @@ impl Resolver for SourceTree {
         // can lie outside of, and keep every non-excluded entry it matches.
         let prefix = pattern.literal_prefix();
         if prefix.is_empty() {
-            // A pattern that opens with `**` or `*` fixes no leading segment,
-            // so the one subtree "no path it admits can lie outside of" is
-            // the whole tree this resolver was given — every repository this
-            // engine has ever measured opens every one of its own patterns on
-            // a literal directory (see `Pattern::literal_prefix`'s doc
-            // comment), and a walk with no root also has no way to write a
-            // relative path for what it finds: `headwater_census::walk`'s
-            // `descend` starts one level of recursion in with an empty
-            // `prefix` and unconditionally writes `{prefix}/{name}`, which is
-            // `/name` rather than `name` for every entry at the top of that
-            // walk. Refused rather than fixed with a leading-separator strip,
-            // because the cost this shape pays even fixed — a walk of
-            // everything under the repository root, `.git` and every
-            // `target/` included — is the one this repository's own patterns
-            // never pay and a caller almost certainly did not mean to.
+            // HW-DR-0074: a pattern that opens with `**/` and names at least
+            // one segment after it is read over the files git tracks, and
+            // never by a walk of the whole tree (#2461).
+            if normalized
+                .strip_prefix("**/")
+                .is_some_and(|rest| !rest.is_empty())
+            {
+                return self.resolve_tracked(&pattern, normalized);
+            }
+            // Every other pattern that opens with `**` or `*` fixes no leading
+            // segment, so the one subtree "no path it admits can lie outside
+            // of" is the whole tree this resolver was given, and a walk with
+            // no root also has no way to write a relative path for what it
+            // finds: `headwater_census::walk`'s `descend` starts one level of
+            // recursion in with an empty `prefix` and unconditionally writes
+            // `{prefix}/{name}`, which is `/name` rather than `name` for every
+            // entry at the top of that walk. Refused rather than fixed with a
+            // leading-separator strip, because the cost this shape pays even
+            // fixed is a walk of everything under the repository root, `.git`
+            // and every `target/` included. `**/` alone escapes it, because
+            // git lists the tracked files without a walk.
             return Binding::Unresolved(format!(
                 "`{normalized}` opens with a wildcard, and no literal segment bounds the search; \
                  write a literal directory before the first `*` or `**`"
@@ -1511,12 +1581,7 @@ mod tests {
 
     #[test]
     fn a_path_that_is_not_in_the_tree_is_unresolved_and_says_which_path() {
-        let resolver = SourceTree {
-            base: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(PathBuf::from(env!("CARGO_MANIFEST_DIR")), Vec::new());
         assert!(matches!(
             resolver.resolve("Cargo.toml"),
             Binding::Resolved { .. }
@@ -1584,12 +1649,7 @@ mod tests {
     #[test]
     fn a_wildcard_anchor_reaches_its_own_subtree_and_never_a_sibling_that_shares_a_prefix() {
         let dir = pattern_fixture("boundary");
-        let resolver = SourceTree {
-            base: dir.to_path_buf(),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
 
         let Binding::Resolved { matched, .. } = resolver.resolve(".claude/hooks/**") else {
             panic!("the pattern matches a real file under it");
@@ -1609,12 +1669,7 @@ mod tests {
     #[test]
     fn a_bare_directory_matches_the_directory_and_nothing_under_it() {
         let dir = pattern_fixture("bare-directory");
-        let resolver = SourceTree {
-            base: dir.to_path_buf(),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
 
         let Binding::Resolved { matched, .. } = resolver.resolve(".claude/hooks") else {
             panic!("the directory is there, so the anchor resolves");
@@ -1629,12 +1684,7 @@ mod tests {
     #[test]
     fn a_pattern_that_matches_no_entry_is_unresolved_and_names_the_pattern() {
         let dir = pattern_fixture("no-match");
-        let resolver = SourceTree {
-            base: dir.to_path_buf(),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
 
         let Binding::Unresolved(why) = resolver.resolve(".claude/nothing-here/*.sh") else {
             panic!("a pattern with no match resolved");
@@ -1644,29 +1694,116 @@ mod tests {
         assert!(why.contains(".claude/nothing-here/*.sh"), "{why}");
     }
 
-    /// A pattern with no literal segment before its first wildcard is
-    /// refused rather than walked. `literal_prefix()` answers `""` there, and
-    /// a walk rooted at that empty prefix is the one case
-    /// `headwater_census::walk::descend` writes a leading `/` for every entry
-    /// at its top level: it starts one recursion in with `prefix = ""` and
-    /// unconditionally writes `{prefix}/{name}`.
+    /// A pattern that opens with `*` has no literal segment before its first
+    /// wildcard, and it is refused rather than walked. `literal_prefix()`
+    /// answers `""` there, and a walk rooted at that empty prefix is the one
+    /// case `headwater_census::walk::descend` writes a leading `/` for every
+    /// entry at its top level: it starts one recursion in with `prefix = ""`
+    /// and unconditionally writes `{prefix}/{name}`.
     #[test]
     fn a_pattern_with_no_literal_prefix_is_refused_rather_than_walked_from_the_root() {
         let dir = pattern_fixture("no-prefix");
-        let resolver = SourceTree {
-            base: dir.to_path_buf(),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
+
+        for pattern in ["*/hooks/write.sh", "**"] {
+            let Binding::Unresolved(why) = resolver.resolve(pattern) else {
+                panic!("`{pattern}` has no literal prefix and resolved");
+            };
+            assert!(why.contains(&format!("`{pattern}`")), "{why}");
+            assert!(why.contains("opens with a wildcard"), "{why}");
+        }
+        assert!(
+            resolver.tracked.get().is_none(),
+            "a refused pattern asked git for the tracked files"
+        );
+    }
+
+    /// A pattern that opens with `**/` is read over the files git tracks
+    /// (#2461). Where git gave no list, it does not bind, the reason names
+    /// git, and nothing falls back to a walk, although the fixture holds a
+    /// file the pattern would match. The cell is filled by hand, so the case
+    /// needs no git and no tree outside every work tree.
+    #[test]
+    fn a_leading_globstar_with_no_git_list_is_unresolved_and_names_git() {
+        let dir = pattern_fixture("no-git-list");
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
+        resolver
+            .tracked
+            .set(None)
+            .expect("the cell is empty before the first resolve");
 
         let Binding::Unresolved(why) = resolver.resolve("**/write.sh") else {
-            panic!("a pattern with no literal prefix resolved");
+            panic!("a `**/` pattern with no git list resolved");
         };
-        std::fs::remove_dir_all(&dir).ok();
 
-        assert!(why.contains("**/write.sh"), "{why}");
-        assert!(why.contains("wildcard"), "{why}");
+        assert!(why.contains("`**/write.sh`"), "{why}");
+        assert!(why.contains("files git tracks"), "{why}");
+        assert!(why.contains("no git work tree"), "{why}");
+    }
+
+    /// A pattern that opens with `**/` keeps a tracked file the work tree
+    /// holds, and drops a tracked path the work tree deleted, a tracked path
+    /// that is a directory (a submodule's gitlink), and a path a corpus
+    /// exclusion matches. Only the list git would give is filled by hand.
+    #[test]
+    fn a_leading_globstar_keeps_each_tracked_file_on_disk_that_no_exclusion_matches() {
+        let dir = pattern_fixture("tracked-list");
+        std::fs::create_dir_all(dir.join("sub/write.sh")).expect("a directory named like a file");
+        std::fs::create_dir_all(dir.join("vendor")).expect("a vendored folder");
+        std::fs::write(dir.join("vendor/write.sh"), "#!/bin/sh\n").expect("a vendored file");
+        let resolver = SourceTree::at(
+            dir.to_path_buf(),
+            vec![Exclusion::new("vendor/**", "a fixture exclusion")],
+        );
+        let listed: Rc<[String]> = [
+            ".claude/hooks-disabled/write.sh",
+            ".claude/hooks/write.sh",
+            "deleted/write.sh",
+            "sub/write.sh",
+            "vendor/write.sh",
+            "untouched.txt",
+        ]
+        .map(str::to_string)
+        .into();
+        resolver
+            .tracked
+            .set(Some(listed))
+            .expect("the cell is empty before the first resolve");
+
+        let Binding::Resolved { matched, .. } = resolver.resolve("**/write.sh") else {
+            panic!("two tracked files on disk match the pattern");
+        };
+
+        assert_eq!(
+            matched,
+            vec![
+                ".claude/hooks-disabled/write.sh".to_string(),
+                ".claude/hooks/write.sh".to_string(),
+            ]
+        );
+    }
+
+    /// A tracked symlink counts under a `**/` pattern, as the walk of a
+    /// literal prefix keeps a symlink entry. The link names a file that is
+    /// not there, so only the link itself can make the pattern bind.
+    #[cfg(unix)]
+    #[test]
+    fn a_leading_globstar_keeps_a_tracked_symlink() {
+        let dir = pattern_fixture("tracked-symlink");
+        std::fs::create_dir_all(dir.join("l")).expect("a folder for the link");
+        std::os::unix::fs::symlink("../absent.scala", dir.join("l/l.scala")).expect("a symlink");
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
+        let listed: Rc<[String]> = ["l/l.scala"].map(str::to_string).into();
+        resolver
+            .tracked
+            .set(Some(listed))
+            .expect("the cell is empty before the first resolve");
+
+        let Binding::Resolved { matched, .. } = resolver.resolve("**/*.scala") else {
+            panic!("a tracked symlink matches the pattern");
+        };
+
+        assert_eq!(matched, vec!["l/l.scala".to_string()]);
     }
 
     /// An entry the corpus excludes does not count as a match, so a pattern
@@ -1675,12 +1812,10 @@ mod tests {
     #[test]
     fn an_excluded_entry_is_not_a_match() {
         let dir = pattern_fixture("excluded");
-        let resolver = SourceTree {
-            base: dir.to_path_buf(),
-            exclusions: vec![Exclusion::new(".claude/hooks/**", "a fixture exclusion")],
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(
+            dir.to_path_buf(),
+            vec![Exclusion::new(".claude/hooks/**", "a fixture exclusion")],
+        );
 
         let Binding::Unresolved(why) = resolver.resolve(".claude/hooks/**") else {
             panic!("every match is excluded, so the pattern should not resolve");
@@ -1698,12 +1833,7 @@ mod tests {
     #[test]
     fn a_file_added_under_a_wildcard_anchor_changes_the_matched_set_and_so_the_cache_key() {
         let dir = pattern_fixture("cache-key");
-        let build = || SourceTree {
-            base: dir.to_path_buf(),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let build = || SourceTree::at(dir.to_path_buf(), Vec::new());
 
         // Two resolvers, not one asked twice: `SourceTree::walked` caches a
         // walk for its own lifetime, and one `headwater check` process builds
@@ -1766,12 +1896,7 @@ mod tests {
     #[test]
     fn two_patterns_that_share_a_prefix_walk_the_tree_once() {
         let dir = pattern_fixture("shared-prefix");
-        let resolver = SourceTree {
-            base: dir.to_path_buf(),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
 
         // Same prefix (`.claude/hooks`) as the pattern below, asked first so
         // the walk lands in the cache under that key.
@@ -1839,12 +1964,10 @@ mod tests {
 
     #[test]
     fn a_hit_inside_a_declared_exclusion_resolves_and_names_the_rule() {
-        let resolver = SourceTree {
-            base: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
-            exclusions: vec![Exclusion::new("src/**", "a fixture exclusion")],
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+            vec![Exclusion::new("src/**", "a fixture exclusion")],
+        );
         let Binding::Resolved { excluded_by, .. } = resolver.resolve("src/anchors.rs") else {
             panic!("the file is there, so the anchor resolves");
         };
@@ -2115,12 +2238,7 @@ mod tests {
             .expect("a link out of the tree");
         std::os::unix::fs::symlink("notes/gone.md", dir.join("broken.md")).expect("a broken link");
 
-        let resolver = SourceTree {
-            base: dir.to_path_buf(),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
 
         assert_eq!(
             resolver.real_path("notes/b.md").as_deref(),
@@ -2143,12 +2261,7 @@ mod tests {
         let via = scratch("real-path-via");
         std::fs::remove_dir(&*via).expect("the name is free for a link");
         std::os::unix::fs::symlink(&*dir, &*via).expect("a link onto the root");
-        let through = SourceTree {
-            base: via.to_path_buf(),
-            exclusions: Vec::new(),
-            walked: RefCell::new(HashMap::new()),
-            digested: FileDigests::default(),
-        };
+        let through = SourceTree::at(via.to_path_buf(), Vec::new());
         assert_eq!(through.real_path("alias.md").as_deref(), Some("notes/b.md"));
     }
 
