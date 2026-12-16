@@ -639,3 +639,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## A heading that ends in an explicit id answers to that id and to the anchor it had before
 
 [HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md) — A heading that ends in `{#id}`, `{/* #id */}` or `<!-- #id -->` answers to that id as written, as on Docusaurus. It also answers to the GitHub anchor of its whole text. It does not answer to the slug of the text without the marker, because no renderer serves it. (asserted, and no human has accepted it)
+
+## The engine names the last released standard package and its digest, and its setup advice is one order
+
+[HW-DR-0170](../decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md) — The engine names the address and the digest of the last released `headwater/standard`. `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor --expect`, one namespace line, `resolve`. `vendor` writes the installed version over `0.0.0`, and `init` never writes a digest. (asserted, and no human has accepted it)

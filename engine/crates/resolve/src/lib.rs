@@ -74,6 +74,7 @@ pub mod confluence;
 pub mod containment;
 pub mod core;
 pub mod error;
+pub mod first_run;
 pub mod flatten;
 pub mod merge;
 pub mod migration;
