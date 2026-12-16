@@ -1495,6 +1495,27 @@ mod tests {
         );
     }
 
+    /// A setext heading is a heading, closing `#` marks are not part of the
+    /// text, and a source with CRLF line ends is copied with its own line
+    /// ends, because the copy is the source's bytes.
+    #[test]
+    fn a_setext_heading_closing_marks_and_crlf_line_ends_are_read_as_written() {
+        let source = "---\nid: X\n---\n\nRules\n-----\n\nDo this.\n\n## Next ##\n\nThen.\n";
+        assert_eq!(
+            copied(source, "Rules").as_deref(),
+            Some("Rules\n-----\n\nDo this.")
+        );
+        assert_eq!(
+            copied(source, "Next").as_deref(),
+            Some("## Next ##\n\nThen.")
+        );
+        let crlf = "---\r\nid: X\r\n---\r\n\r\n## Rules\r\n\r\nDo this.\r\n\r\n## Next\r\n";
+        assert_eq!(
+            copied(crlf, "Rules").as_deref(),
+            Some("## Rules\r\n\r\nDo this.")
+        );
+    }
+
     /// The name is the text a reader sees: an explicit `{#id}` is not part
     /// of it, and inline markup is not either.
     #[test]

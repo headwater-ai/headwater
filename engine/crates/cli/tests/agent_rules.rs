@@ -466,6 +466,18 @@ fn a_declared_section_is_copied_byte_for_byte_and_an_edit_inside_it_makes_the_ru
     );
     let current = run(&consumer, &["generate", "--check"]);
     assert_eq!(current.code, Some(0), "{current:?}");
+
+    // A hand edit of the copy in the rule file is stale too, so the copy
+    // cannot be changed anywhere but in its source.
+    let rule = consumer.join(RULE);
+    std::fs::write(
+        &rule,
+        read(&rule).replace("is paginated", "is usually paginated"),
+    )
+    .expect("the copy is edited by hand");
+    let tampered = run(&consumer, &["generate", "--check"]);
+    assert_eq!(tampered.code, Some(1), "{tampered:?}");
+    assert!(tampered.out.contains(RULE), "{tampered:?}");
 }
 
 /// The copied section counts against `per_file` as every other byte of the
