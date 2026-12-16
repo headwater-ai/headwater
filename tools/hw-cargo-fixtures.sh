@@ -331,6 +331,59 @@ else
     echo "  FAIL  no flock on this host, so the prune never runs; unrun"
 fi
 
+echo "an idle reserved target goes whole, a recent one stays, and the prune stops once the volume is back"
+# target-verify-77 has not changed in three hours, so it is idle; its removal
+# lifts the volume over the threshold. target-verify-78 changed a moment ago,
+# as a verifier between two calls leaves it, and slot 2's debug products are
+# never reached, because the prune stops after the step that was enough.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$worktree_b/engine/target"
+    mkdir -p "$pool/target-verify-77/debug/deps" "$pool/target-verify-78/debug/deps" "$pool/target-2/debug/deps"
+    : >"$pool/target-verify-77/debug/deps/y"
+    : >"$pool/target-verify-77.root"
+    : >"$pool/slot.verify-77.lock"
+    : >"$pool/target-verify-78/debug/deps/y"
+    : >"$pool/target-2/debug/deps/y"
+    touch -d '3 hours ago' "$pool/target-verify-77" "$pool/target-verify-77/debug" \
+        "$pool/target-verify-77/debug/deps" "$pool/target-verify-77/debug/deps/y"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOTS=3 HW_CARGO_SLOT=verify-5 \
+            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_GONE="$pool/target-verify-77" \
+            sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "exit 0" test "$status" -eq 0
+    expect "the idle reserved target, its .root and its lock are gone" \
+        sh -c '[ ! -e "$1/target-verify-77" ] && [ ! -e "$1/target-verify-77.root" ] && [ ! -e "$1/slot.verify-77.lock" ]' sh "$pool"
+    expect "the recent reserved target stays" test -e "$pool/target-verify-78/debug/deps/y"
+    expect "the prune stopped before the numbered slot's debug" test -e "$pool/target-2/debug/deps/y"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
+echo "when removing incremental is enough, the debug products stay"
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$worktree_b/engine/target"
+    mkdir -p "$pool/target-2/debug/incremental" "$pool/target-2/debug/deps"
+    : >"$pool/target-2/debug/incremental/x"
+    : >"$pool/target-2/debug/deps/y"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOTS=3 HW_CARGO_SLOT=verify-5 \
+            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_GONE="$pool/target-2/debug/incremental" \
+            sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "exit 0" test "$status" -eq 0
+    expect "the idle slot's incremental is gone" absent "$pool/target-2/debug/incremental"
+    expect "and its deps stay" test -e "$pool/target-2/debug/deps/y"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
 echo "over the prune threshold, the tool removes nothing and still builds"
 if command -v flock >/dev/null 2>&1; then
     rm -rf "$pool" "$worktree_b/engine/target"
