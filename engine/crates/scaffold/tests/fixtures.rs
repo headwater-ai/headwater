@@ -591,6 +591,15 @@ fn cases() -> Vec<Case> {
         case("spec_pair", "A specification in a globbed folder")
             .within("corpus/specifications/a*")
             .file("technical.md"),
+        // A bound segment takes its value before the folder is read, so a
+        // directory under another value's folder is off the shelf.
+        case("contexted", "A bound folder with a folder under it")
+            .stating("area", "billing")
+            .within("corpus/contexts/billing/contracts/v2")
+            .file("README.md"),
+        case("contexted", "A bound folder with another value's folder")
+            .stating("area", "billing")
+            .within("corpus/contexts/shipping/contracts"),
         case("annexed", "An annex the deeper shelf claims").within("corpus/annexes/deep"),
         case("module_readme", "A fixed name renamed")
             .within("corpus/modules/alpha")

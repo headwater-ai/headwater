@@ -1407,6 +1407,32 @@ refused, DirectoryOffShelf
 refused, DirectoryOffShelf
   `--directory corpus/specifications/a* --file-name technical.md` does not place a document on the shelf `spec_pairs`, which declares `corpus/specifications/*/*.md`: the segment `a*` holds a glob character, and a directory the caller names is a literal path
 
+=== new contexted --title "A bound folder with a folder under it" --facet area=billing --directory corpus/contexts/billing/contracts/v2 --file-name README.md
+
+wrote corpus/contexts/billing/contracts/v2/README.md
+identifier SPEC-FIX-a-bound-folder-with-a-folder-under-it under `spec_id`, allocation minted-once, reconciled from nothing
+no claim
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+assisted 3 of 4 — fields 2/3, sections 0/0, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: SPEC-FIX-a-bound-folder-with-a-folder-under-it
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+provenance:
+  warrant: asserted
+---
+
+# A bound folder with a folder under it
+
+=== new contexted --title "A bound folder with another value's folder" --facet area=billing --directory corpus/contexts/shipping/contracts
+
+refused, DirectoryOffShelf
+  `--directory corpus/contexts/shipping/contracts` does not place a document on the shelf `contexts`, which declares `corpus/contexts/{area}/contracts/**`: corpus/contexts/shipping/contracts is not `corpus/contexts/billing/contracts` or a directory under it
+
 === new annexed --title "An annex the deeper shelf claims" --directory corpus/annexes/deep
 
 refused, DirectoryOffShelf
