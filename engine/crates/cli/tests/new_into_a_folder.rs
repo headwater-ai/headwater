@@ -41,9 +41,9 @@ fn repository() -> PathBuf {
 /// The adopter's three shelves, each with a kind of its own, because `new`
 /// refuses a kind that sits on two shelves before it reads a placement.
 const DECLARED: &str = "
-  identifier_schemes.spec_doc_id: {pattern: \"{namespace}-SPC-{seq:04d}\", allocation: reconcile-first}
-  identifier_schemes.standard_doc_id: {pattern: \"{namespace}-STD-{seq:04d}\", allocation: reconcile-first}
-  identifier_schemes.proposal_doc_id: {pattern: \"{namespace}-PRP-{seq:04d}\", allocation: reconcile-first}
+  identifier_schemes.spec_doc_id: {pattern: \"{namespace}-SPC-{seq:04d}\", namespace: HW, allocation: reconcile-first}
+  identifier_schemes.standard_doc_id: {pattern: \"{namespace}-STD-{seq:04d}\", namespace: HW, allocation: reconcile-first}
+  identifier_schemes.proposal_doc_id: {pattern: \"{namespace}-PRP-{seq:04d}\", namespace: HW, allocation: reconcile-first}
 
   kinds.spec_doc:
     is_a: governed_document
