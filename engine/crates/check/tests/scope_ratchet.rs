@@ -521,7 +521,11 @@ const LISTED: &str = "      - {pattern: scope-reached-by-src/**, reached_by: [sp
 /// the `scope` sequence.
 fn entry_as(entry: &str) -> String {
     let text = taxonomy_text(REACHED_BY);
-    assert_eq!(text.matches(LISTED).count(), 1, "the fixture declares the entry once");
+    assert_eq!(
+        text.matches(LISTED).count(),
+        1,
+        "the fixture declares the entry once"
+    );
     text.replacen(LISTED, &format!("      - {entry}\n"), 1)
 }
 
@@ -602,7 +606,10 @@ fn a_dropped_entry_of_a_listed_kind_is_a_removal() {
     );
     let found = findings(&run);
     assert_eq!(sorted_paths(&run), [B_JAVA], "{found:?}");
-    assert!(found[0].1.contains(SPEC), "the finding names the spec: {found:?}");
+    assert!(
+        found[0].1.contains(SPEC),
+        "the finding names the spec: {found:?}"
+    );
 }
 
 /// A deleted document has no census row, so the removal half classifies its
