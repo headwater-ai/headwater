@@ -49,7 +49,9 @@
 //! the entry's slug. Such an entry is reported and not written.
 
 use crate::tree::{create_all, Composed, Unmade};
-use crate::{mint, one_shelf, place, placement, Place, propose, slugify, Refusal, Request, Sources};
+use crate::{
+    mint, one_shelf, place, placement, propose, slugify, Place, Refusal, Request, Sources,
+};
 use headwater_check::Date;
 use headwater_meta::identifier::Template;
 

@@ -1611,7 +1611,11 @@ fn placement(
                 });
             };
             let directory = literal_directory(shelf, place, given)?;
-            if !directory.split('/').collect::<Vec<_>>().starts_with(leading) {
+            if !directory
+                .split('/')
+                .collect::<Vec<_>>()
+                .starts_with(leading)
+            {
                 return Err(Refusal::DirectoryOffShelf {
                     shelf: shelf.name.clone(),
                     pattern: source.to_string(),
@@ -1630,9 +1634,9 @@ fn placement(
             None if name.is_some() => Err(name_not_asked("the pattern is the path of one file")),
             None => Ok(Placement::File(segments.join("/"))),
         },
-        (false, true) if name.is_some() => {
-            Err(name_not_asked(&format!("the pattern fixes the file name `{last}`")))
-        }
+        (false, true) if name.is_some() => Err(name_not_asked(&format!(
+            "the pattern fixes the file name `{last}`"
+        ))),
         (false, true) => named(shelf, last, place),
     }
 }

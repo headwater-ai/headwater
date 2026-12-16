@@ -297,7 +297,10 @@ fn new_writes_each_of_the_three_layouts_and_never_overwrites() {
         }
         let ran = root.new_document(kind, title, &extra);
         assert_eq!(ran.code, Some(0), "{path}: {ran:?}");
-        assert!(root.at.join(path).is_file(), "{path} was not written: {ran:?}");
+        assert!(
+            root.at.join(path).is_file(),
+            "{path} was not written: {ran:?}"
+        );
     }
     let mut expected: Vec<String> = written.iter().map(|w| w.4.to_string()).collect();
     expected.sort();
@@ -306,7 +309,10 @@ fn new_writes_each_of_the_three_layouts_and_never_overwrites() {
     landed.extend(root.paths("docs/standards"));
     landed.extend(root.paths("docs/proposals"));
     landed.sort();
-    assert_eq!(landed, expected, "each file is at the path named, and no other");
+    assert_eq!(
+        landed, expected,
+        "each file is at the path named, and no other"
+    );
 
     let strict = root.run(&["check", "--strict", "--no-cache"]);
     assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
