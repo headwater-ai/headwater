@@ -641,14 +641,14 @@ fn every_output_carries_its_own_marker() {
     }
 }
 
-/// This repository generates its twenty-five artifacts and one agent rule
+/// This repository generates its twenty-four artifacts and one agent rule
 /// for each document that governs code, and it says why for everything else.
 ///
 /// A property and not a recording, for the reason the query crate states about
 /// its own repository run: the corpus is prose somebody edits. What is asserted
 /// is what a prose edit must not change.
 ///
-/// **Nineteen of the twenty-five are shelf indexes, one per shelf that holds a
+/// **Nineteen of the twenty-four are shelf indexes, one per shelf that holds a
 /// document.** The first is the decisions shelf, which the package has declared
 /// since the first-run walkthrough and which produced a reason rather than a
 /// file until #124 filled that shelf. The other eighteen are the overlay's own
@@ -670,11 +670,10 @@ fn every_output_carries_its_own_marker() {
 /// documents onto each of them. The seventeenth, `subsystems`, gave a reason
 /// rather than a file until #1288 put the graph build subsystem spec on it.
 ///
-/// **The other six are one each.** The traceability matrix of #2018
+/// **The other five are one each.** The traceability matrix of #2018
 /// (HW-DR-0114), which the `requirement-verification` entry appends to the
 /// projections after the package's own decisions index, so it is planned
-/// second. The redirect map that the open-questions tombstone carries. The verb
-/// index #257 asked for, which reads the binary rather than the `interfaces`
+/// second. The verb index #257 asked for, which reads the binary rather than the `interfaces`
 /// shelf and is why that shelf is absent from the index list above. The
 /// consumer surface page #1051 asked for, which reads the `surface` block of
 /// the taxonomy and no shelf. The site navigation HW-DR-0036 and #418 name:
@@ -713,7 +712,7 @@ fn every_output_carries_its_own_marker() {
 /// compares bytes, so a contributor who edits a `summary` and does not
 /// regenerate fails this test before CI runs.
 #[test]
-fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest() {
+fn this_repository_generates_its_twenty_four_artifacts_and_accounts_for_the_rest() {
     let root = repository_root();
     let resolved = headwater_resolve::repository(&root)
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
@@ -841,15 +840,15 @@ fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest
             "docs/process/explanations/README.md",
             "docs/process/how-to/README.md",
             "docs/subsystems/README.md",
-            "docs/spec/open-questions.md",
             "docs/interfaces/README.md",
             "docs/interfaces/consumer-surface.md",
             ".headwater/nav.yml",
             descriptor::PATH
         ],
         "this repository writes the decisions index, the traceability matrix, an index for \
-         each of its other eighteen shelves that hold a document, then the redirect map, the verb index, the consumer surface page, the \
-         site navigation and the descriptor, in that order"
+         each of its other eighteen shelves that hold a document, then the verb index, the consumer surface page, the \
+         site navigation and the descriptor, in that order. The redirect map at \
+         `docs/spec/open-questions.md` is authored since HW-DR-0154 and no projection writes it"
     );
     // One declared shelf holds no document: `specifications`. `subsystems`
     // (HW-DR-0098) held none until #1288 wrote its first spec, which moved
@@ -915,34 +914,30 @@ fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest
     );
 }
 
-/// The redirect map, which is the artifact the `identity` block exists for.
+/// The redirect map at `docs/spec/open-questions.md` is an authored page, and
+/// no projection writes it (HW-DR-0154).
 ///
-/// `docs/spec/open-questions.md` is a tombstone. All twenty-one questions
-/// closed, each one is a document on the decisions shelf, and 136 citations in
-/// this corpus name an anchor in this file. So three properties have to hold at
-/// once, and each one fails differently.
+/// The file is a tombstone. The twenty-one design-phase questions closed, each
+/// one is a document on the decisions shelf, and more than a hundred citations
+/// in this corpus name an anchor in this file. Until #2328 a `shelf_sections`
+/// projection wrote one heading for each decision, so every pull request that
+/// added a decision moved this file, and two such pull requests conflicted on
+/// it in the merge queue. The set of anchors that citations name is closed, so
+/// the page is now written once by hand. Four properties hold.
 ///
-/// 1. **Every anchor a citation names is a heading of the file.** A heading is
-///    the only thing that makes an anchor, so a projection that wrote a bullet
-///    would drop all 136 in silence.
-/// 2. **The file declares the identity three other documents name.** A generated
-///    file with no front matter is no node, and the three edges into
-///    `HW-REG-open-questions` would resolve to nothing.
-/// 3. **The reciprocal half of each of those edges is in the block**, derived
-///    and never declared. Two documents supersede this one, `supersedes` says
-///    `reciprocal: required`, and a file that omitted the halves would report
-///    two findings against documents nobody edited.
-///
-/// The anchors are computed here rather than listed, so a decision renamed in
-/// its own document fails this test at the citation rather than in a reader's
-/// browser.
-///
-/// **The bytes come from the plan and not from the file**, so that a regression
-/// in the emitter fails here rather than only in the byte comparison of the test
-/// above. The committed file is then held against the same bytes, which is what
-/// makes this one test cover both the derivation and the commit.
+/// 1. **The plan writes nothing at the path.** A projection that came back
+///    would move the file again for each new decision, and `generate` would
+///    overwrite the authored page or refuse it as occupied.
+/// 2. **The committed file is authored.** It carries no marker, so the census
+///    reads it as a governed document and the language rules reach it.
+/// 3. **The file declares the identity other documents name**, and the
+///    reciprocal half of the `supersedes` edge into it.
+/// 4. **Every anchor a citation names is a heading of the file.** A heading is
+///    the only thing that makes an anchor. The anchors are computed here rather
+///    than listed, so a heading renamed by hand fails this test at the citation
+///    rather than in a reader's browser.
 #[test]
-fn the_redirect_map_keeps_every_anchor_that_this_corpus_cites_into_it() {
+fn the_redirect_map_is_authored_and_keeps_every_anchor_that_this_corpus_cites_into_it() {
     let root = repository_root();
     let resolved = headwater_resolve::repository(&root)
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)));
@@ -962,23 +957,21 @@ fn the_redirect_map_keeps_every_anchor_that_this_corpus_cites_into_it() {
         &Runs::default(),
         headwater_verbs::VERBS,
     );
-    let map = plan
-        .outputs
-        .iter()
-        .find(|output| output.path == "docs/spec/open-questions.md")
-        .map(|output| output.bytes.clone())
-        .expect("the redirect map is planned");
-    assert_eq!(
-        std::fs::read_to_string(root.join("docs/spec/open-questions.md"))
-            .expect("the redirect map is committed"),
-        map,
-        "the committed redirect map is not what this corpus and this lock produce"
+
+    // 1: no projection writes the path.
+    assert!(
+        plan.outputs
+            .iter()
+            .all(|output| output.path != "docs/spec/open-questions.md"),
+        "a projection writes `docs/spec/open-questions.md`, so each new decision moves it again"
     );
 
-    // 2 and 3: the block, read as the census reads it.
+    // 2 and 3: the committed file, read as the census reads it.
+    let map = std::fs::read_to_string(root.join("docs/spec/open-questions.md"))
+        .expect("the redirect map is committed");
     assert!(
-        headwater_mark::carries_marker("docs/spec/open-questions.md", &map),
-        "the redirect map carries no marker this engine can find"
+        !headwater_mark::carries_marker("docs/spec/open-questions.md", &map),
+        "the redirect map carries a generated marker, but no projection writes it"
     );
     assert!(
         map.starts_with("---\n"),
@@ -987,6 +980,7 @@ fn the_redirect_map_keeps_every_anchor_that_this_corpus_cites_into_it() {
     for member in [
         "id: HW-REG-open-questions",
         "doc_type: decision_register",
+        "status: superseded",
         "  superseded_by:",
         "    - HW-REG-open-obligations",
     ] {
@@ -996,7 +990,7 @@ fn the_redirect_map_keeps_every_anchor_that_this_corpus_cites_into_it() {
         );
     }
 
-    // 1: every anchor cited into the file, against every heading it writes.
+    // 4: every anchor cited into the file, against every heading it carries.
     let headings: Vec<String> = map
         .lines()
         .filter_map(|line| line.strip_prefix("## "))
@@ -1021,7 +1015,7 @@ fn the_redirect_map_keeps_every_anchor_that_this_corpus_cites_into_it() {
     assert_eq!(
         missing,
         Vec::<&str>::new(),
-        "an anchor this corpus cites reaches no heading of the generated file"
+        "an anchor this corpus cites reaches no heading of the redirect map"
     );
 }
 

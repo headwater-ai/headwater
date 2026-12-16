@@ -55,10 +55,10 @@ import resolve_engine  # noqa: E402 — path must be set first
 DOC = 'docs/tutorials/your-first-governed-corpus.md'
 STATED_DATE = '2026-09-09'
 
-# The paragraph after step 9 that states the size of the jump in prose (#1757),
-# and the two coverage blocks whose counts it repeats: step 7's and step 9's.
+# The paragraph after step 7 that states the size of the jump in prose (#1757),
+# and the two coverage blocks whose counts it repeats: step 5's and step 7's.
 JUMP_PARAGRAPH = 'The corpus did not grow.'
-JUMP_FROM_BLOCK, JUMP_TO_BLOCK = 18, 25
+JUMP_FROM_BLOCK, JUMP_TO_BLOCK = 14, 21
 BLOCK_COUNT = re.compile(r'(\d+) check instances')
 _UNITS = ('zero one two three four five six seven eight nine ten eleven twelve thirteen '
           'fourteen fifteen sixteen seventeen eighteen nineteen').split()
@@ -73,7 +73,7 @@ _TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split()
 # apart, which is why `adopter_interface.py` imports this constant rather
 # than re-deriving it by reading the page a second, different way.
 COMMAND_BLOCK_INDICES = frozenset({
-    0, 1, 3, 5, 8, 11, 14, 16, 20, 23, 26, 28, 31, 35, 38, 40, 42, 44, 45,
+    0, 1, 3, 5, 10, 12, 16, 19, 22, 24, 27, 31, 34, 36, 38, 40, 41,
 })
 
 # A fence opens or closes on three or more backticks or tildes, and
@@ -190,7 +190,7 @@ def read_body(root):
     """The tutorial's text with its front matter stripped.
 
     The front matter ends at the first `---` after the opening one. A split on
-    the delimiter would cut at the scaffolded front matter that step 8 prints
+    the delimiter would cut at the scaffolded front matter that step 6 prints
     inside a fence, which is a `---` the document quotes rather than one it uses.
     """
     lines = open(os.path.join(root, DOC)).read().split('\n')
@@ -208,13 +208,13 @@ def number_word(n):
 
 
 def prose_counts_match_blocks(text, blocks):
-    """The paragraph after step 9 that opens `The corpus did not grow.` repeats
+    """The paragraph after step 7 that opens `The corpus did not grow.` repeats
     numbers that two output blocks show, and nothing else read it (#1757): it
     was moved by hand from 7 to 21 to 8 to 22, then to 8 to 23 when #1832 added
     a rule.
 
     The paragraph must state the jump as `from <a> to <b>`, where `a` is the
-    count in step 7's coverage block and `b` the count in step 9's, and it must
+    count in step 5's coverage block and `b` the count in step 7's, and it must
     state the size of the jump, `b - a`, as a number word or in digits. Every
     other number it states, in either form, is a claim no block holds, so it
     fails too. The paragraph is found outside fences only, and exactly once.
@@ -258,7 +258,7 @@ def prose_counts_match_blocks(text, blocks):
 
 
 def stale_prose_counts_are_refused(text, blocks):
-    """The regression case for #1757: the jump paragraph after step 9, fed in
+    """The regression case for #1757: the jump paragraph after step 7, fed in
     the stale forms it has actually had, must fail the prose claim.
 
     #1832 moved the step 9 block from 22 to 23 check instances and the
@@ -390,19 +390,72 @@ def version_claim_refuses_another_engine(text):
     return not survivors, 'the version claim passed: ' + '; '.join(survivors)
 
 
+def setup_runs_without_a_failure(blocks, history):
+    """#2391: the setup a reader runs before the first `headwater check` has no
+    step that fails on purpose. Every command that the walk ran out of a
+    command block before that `headwater check` must have exited 0.
+
+    The boundary is the first block whose text opens `headwater check`, read
+    from the page and not from a block index, so an edit that puts a failing
+    step back in front of it fails here. `history` is the `(block index,
+    command, exit status)` of every command the walk ran, in order, with
+    `None` for a command that no block of the page holds. The setup must have
+    run at least one command, so a walk that ran none cannot pass in silence.
+    Returns `(ok, detail)`.
+    """
+    boundary = next((i for i, block in enumerate(blocks)
+                     if block.lstrip('\n').startswith('headwater check')), None)
+    if boundary is None:
+        return False, 'the page runs no `headwater check`, so the setup has no end'
+    setup = [(index, command, status) for index, command, status in history
+             if index is not None and index < boundary]
+    if not setup:
+        return False, f'the walk ran no command of a block before block {boundary}'
+    failed = [f'block {index}: `{command.strip()}` exited {status}'
+              for index, command, status in setup if status != 0]
+    if failed:
+        return False, '; '.join(failed)
+    blocks_run = sorted({index for index, _, _ in setup})
+    return True, f'{len(setup)} commands of blocks {blocks_run}, before block {boundary}, exited 0'
+
+
+def setup_claim_refuses_a_failing_step():
+    """The self-test for `setup_runs_without_a_failure`, in three directions:
+    a setup whose commands all exit 0 passes, and a setup with one command that
+    exits 1, a walk that ran no setup command, and a page with no `headwater
+    check` each fail. A failing command after the boundary, or one that no
+    block holds, does not count. Returns `(ok, detail)`.
+    """
+    blocks = ['curl x', 'headwater init', 'out', 'headwater taxonomy resolve',
+              'headwater check', 'headwater check --strict']
+    passing = [(1, 'headwater init', 0), (None, 'ls .headwater', 2),
+               (3, 'headwater taxonomy resolve', 0),
+               (4, 'headwater check', 1), (5, 'headwater check --strict', 1)]
+    if not setup_runs_without_a_failure(blocks, passing)[0]:
+        return False, 'the setup claim refused a setup whose commands all exit 0'
+    survivors = [case for case, (page, history) in {
+        'a setup command that exits 1': (
+            blocks, [(1, 'headwater init', 0), (3, 'headwater taxonomy resolve', 1)]),
+        'a walk that ran no setup command': (blocks, [(4, 'headwater check', 0)]),
+        'a page with no headwater check': (
+            [b.replace('headwater check', 'headwater infer') for b in blocks], passing),
+    }.items() if setup_runs_without_a_failure(page, history)[0]]
+    return not survivors, 'the setup claim passed: ' + '; '.join(survivors)
+
+
 def read_blocks(root):
     """Every fenced code block of the tutorial body, and whether it is marked trimmed.
 
     The tutorial states its own convention in *Before you start*: "A block that
     is shorter than the real output says so on the line above it." A block is
     marked when the nearest prose paragraph above it opens with `Trimmed`, and
-    one marker covers the run of fences under it, which is how steps 7, 9, 11
-    and 12 show two or three cuts of one run.
+    one marker covers the run of fences under it, which is how steps 5, 7, 9
+    and 10 show two or three cuts of one run.
 
     The flag is what `compare` holds the page to. A comparison that passes on a
     subset of the real output is a claim that the block is a cut of it, and a cut
     the page does not declare is the page breaking its own rule. That is the one
-    thing sixteen steps of substring matching cannot otherwise see.
+    thing fourteen steps of substring matching cannot otherwise see.
     """
     lines = read_body(root).split('\n')
     blocks, trimmed, current, inside, paragraph = [], [], [], False, ''
@@ -470,19 +523,22 @@ def main():
         raise SystemExit('tutorial: ' + resolve_engine.missing_message(root))
 
     blocks, trimmed = read_blocks(root)
-    if len(blocks) != 46:
-        raise SystemExit(f'tutorial: expected 46 code blocks and found {len(blocks)}')
+    if len(blocks) != 42:
+        raise SystemExit(f'tutorial: expected 42 code blocks and found {len(blocks)}')
 
-    # #1757: the paragraph after step 9 repeats the two coverage counts and their
+    # #1757: the paragraph after step 7 repeats the two coverage counts and their
     # difference in prose; this holds the prose to the blocks, which `compare`
     # holds to the engine.
     body = read_body(root)
     ok, detail = prose_counts_match_blocks(body, blocks)
-    assert_true('step 9: the jump paragraph states the counts its blocks show', ok, detail)
+    assert_true('step 7: the jump paragraph states the counts its blocks show', ok, detail)
     ok, detail = stale_prose_counts_are_refused(body, blocks)
-    assert_true('step 9: the jump paragraph claim refuses a stale paragraph', ok, detail)
+    assert_true('step 7: the jump paragraph claim refuses a stale paragraph', ok, detail)
     ok, detail = version_claim_refuses_another_engine(body)
     assert_true('before you start: the release-mode version claim refuses another engine', ok, detail)
+
+    ok, detail = setup_claim_refuses_a_failing_step()
+    assert_true('setup: the claim that no setup step fails refuses a failing one', ok, detail)
 
     ok, detail = clock_reads_the_engine_s_day_and_not_the_local_one()
     assert_true("the substitution clock reads the engine's UTC day, not the local one", ok, detail)
@@ -508,9 +564,23 @@ def main():
     env['GIT_AUTHOR_EMAIL'] = env['GIT_COMMITTER_EMAIL'] = 'you@example.com'
     cwd = {'at': scratch}
 
+    # Every command this walk ran, with the block it came from and its exit
+    # status, in order, so that `setup_runs_without_a_failure` can hold the
+    # setup to exit 0 (#2391). A command belongs to the last block `used`
+    # returned when that block holds it, whole or as one of its lines. Three
+    # blocks can hold the same text, so the text alone does not name a block.
+    history = []
+    last = {'index': None}
+
     def run(command):
-        return subprocess.run(['bash', '-c', command], cwd=cwd['at'], env=env,
-                              capture_output=True, text=True)
+        result = subprocess.run(['bash', '-c', command], cwd=cwd['at'], env=env,
+                                capture_output=True, text=True)
+        index = last['index']
+        if index is None or command.strip() not in (
+                [blocks[index].strip()] + [line.strip() for line in blocks[index].split('\n')]):
+            index = None
+        history.append((index, command, result.returncode))
+        return result
 
     # Every block index a command actually came from, so this run can hold
     # `COMMAND_BLOCK_INDICES` to what it did rather than to what a comment
@@ -521,6 +591,7 @@ def main():
 
     def used(index):
         executed.add(index)
+        last['index'] = index
         return blocks[index]
 
     try:
@@ -574,11 +645,9 @@ def main():
         whole('step 3: ls .headwater/packages/headwater-standard',
               run('ls .headwater/packages/headwater-standard').stdout, 7)
 
-        # Step 4.
-        result = run(used(8).strip())
-        whole('step 4: the first refusal', result.stdout + result.stderr, 9)
-        assert_true('step 4: exit status 1', result.returncode == 1)
-
+        # Step 4. The reader answers the version and the namespace by hand
+        # and then resolves once, and no command of the step fails (#2391).
+        #
         # One `match` arm of `headwater init` emits two messages under the same
         # condition: the report line that step 2 above compares whole, and the
         # comment it writes above `version: 0.0.0`. #276 found them drifted apart
@@ -598,148 +667,162 @@ def main():
                 ('the field the vendor route needs first, which step 3 filled', '  digest: sha256:')]:
             assert_true('step 4: what init wrote names ' + claim, token in declaration)
 
-        # Step 5. The tutorial names the line to change rather than a command,
-        # so this makes the edit the reader would make by hand. The digest line
-        # is the one `vendor --expect` wrote at step 3 (#1063).
+        # The tutorial names the line to change rather than a command, so this
+        # makes the edit the reader would make by hand. The digest line is the
+        # one `vendor --expect` wrote at step 3 (#1063).
         #
-        # The new lines are read out of block 10, which is the output the page
+        # The new lines are read out of block 8, which is the output the page
         # says `grep -E 'digest:|version:' .headwater/taxonomy.yml` prints after
         # the edit, and never typed here. A literal in this file would be a
         # second copy of the package version and the release digest, and #427
         # bumped the package to 4.0.0 and moved six mentions in the tutorial
         # while this one stayed at 3.5.0, so every step from 5 to 16 failed on a
         # tutorial that was right.
+        #
+        # The page says to change the version only where it still says
+        # `0.0.0`. An engine that already wrote the version at `vendor` leaves
+        # no placeholder, and then the file must already hold the line that
+        # block 8 states, so the same walk holds the page on either engine.
         path = os.path.join(cwd['at'], '.headwater/taxonomy.yml')
         source = open(path).read()
-        assert_true('step 5: the line the tutorial names is in the file',
-                    '  version: 0.0.0' in source)
-        lines = blocks[10].strip('\n').split('\n')
-        assert_true('step 5: the page states the digest and the version to pin',
+        lines = blocks[8].strip('\n').split('\n')
+        assert_true('step 4: the page states the digest and the version to pin',
                     len(lines) == 2
                     and lines[0].startswith('  digest: sha256:')
                     and lines[1].startswith('  version: ') and lines[1] != '  version: 0.0.0',
-                    blocks[10])
-        assert_true('step 5: step 3 wrote the digest the page states',
-                    lines[0] + '\n  version: 0.0.0' in source, source)
-        source = source.replace('  version: 0.0.0', lines[1])
-        open(path, 'w').write(source)
-        whole("step 5: grep -E 'digest:|version:'",
-              run("grep -E 'digest:|version:' .headwater/taxonomy.yml").stdout, 10)
-        result = run(used(11).strip())
-        whole('step 5: the second refusal', result.stdout + result.stderr, 12)
-        assert_true('step 5: exit status 1', result.returncode == 1)
+                    blocks[8])
+        if '  version: 0.0.0' in source:
+            assert_true('step 4: step 3 wrote the digest the page states',
+                        lines[0] + '\n  version: 0.0.0' in source, source)
+            source = source.replace('  version: 0.0.0', lines[1])
+            open(path, 'w').write(source)
+        else:
+            assert_true('step 4: with no placeholder, the file already pins what the page states',
+                        lines[0] + '\n' + lines[1] in source, source)
+        whole("step 4: grep -E 'digest:|version:'",
+              run("grep -E 'digest:|version:' .headwater/taxonomy.yml").stdout, 8)
 
-        # Step 6. The tutorial names the last line to replace.
+        # The namespace line is the first line of block 9, which is what the
+        # page says the overlay then ends with, and never typed here.
         path = os.path.join(cwd['at'], '.headwater/overlay.yml')
         source = open(path).read()
-        assert_true('step 6: the last line is `add: {}`', source.rstrip('\n').endswith('add: {}'))
-        open(path, 'w').write(source.rstrip('\n')[:-len('add: {}')] + blocks[13].strip('\n') + '\n')
-        whole('step 6: tail -2 .headwater/overlay.yml',
-              run('tail -2 .headwater/overlay.yml').stdout, 13)
-        result = run(used(14).strip())
-        whole('step 6: the lock is written', result.stdout + result.stderr, 15)
-        compare('step 6: ls .headwater/taxonomy.lock',
+        ending = blocks[9].strip('\n').split('\n')
+        assert_true('step 4: the page adds one line above `add: {}`',
+                    len(ending) == 2 and ending[1] == 'add: {}', blocks[9])
+        assert_true('step 4: the last line is `add: {}`', source.rstrip('\n').endswith('add: {}'))
+        open(path, 'w').write(source.rstrip('\n')[:-len('add: {}')] + blocks[9].strip('\n') + '\n')
+        whole('step 4: tail -2 .headwater/overlay.yml',
+              run('tail -2 .headwater/overlay.yml').stdout, 9)
+        result = run(used(10).strip())
+        whole('step 4: the lock is written', result.stdout + result.stderr, 11)
+        compare('step 4: ls .headwater/taxonomy.lock',
                 run('ls .headwater/taxonomy.lock').stdout, '.headwater/taxonomy.lock', today)
 
-        # Step 7.
-        result = run(used(16).strip())
-        cut('step 7: the census', result.stdout, 17)
-        cut('step 7: the coverage line', result.stdout, 18)
-        cut('step 7: the findings line', result.stdout, 19)
-        compare('step 7: strict exit',
+        # #2391: no step before the first `headwater check` fails on purpose.
+        # This runs here, before step 5 runs that check, so a later step that
+        # stops the walk cannot hide a failure of the setup.
+        ok, detail = setup_runs_without_a_failure(blocks, history)
+        assert_true('setup: every command before the first headwater check exits 0', ok, detail)
+
+        # Step 5.
+        result = run(used(12).strip())
+        cut('step 5: the census', result.stdout, 13)
+        cut('step 5: the coverage line', result.stdout, 14)
+        cut('step 5: the findings line', result.stdout, 15)
+        compare('step 5: strict exit',
                 run('headwater check --strict > /dev/null 2>&1; echo $?').stdout, '0', today)
 
-        # Step 8.
-        result = run(used(20).strip())
-        cut('step 8: what the taxonomy decided', result.stdout, 21)
-        whole('step 8: the document the verb wrote',
-              run('cat docs/decisions/0001-store-attempts-in-postgres.md').stdout, 22)
+        # Step 6.
+        result = run(used(16).strip())
+        cut('step 6: what the taxonomy decided', result.stdout, 17)
+        whole('step 6: the document the verb wrote',
+              run('cat docs/decisions/0001-store-attempts-in-postgres.md').stdout, 18)
 
-        # Step 9.
-        result = run(used(23).strip())
-        cut('step 9: the census', result.stdout, 24)
-        cut('step 9: the coverage line', result.stdout, 25)
-        whole('step 9: grep check instances',
-              run("headwater check 2>/dev/null | grep 'check instances'").stdout, 25)
+        # Step 7.
+        result = run(used(19).strip())
+        cut('step 7: the census', result.stdout, 20)
+        cut('step 7: the coverage line', result.stdout, 21)
+        whole('step 7: grep check instances',
+              run("headwater check 2>/dev/null | grep 'check instances'").stdout, 21)
 
-        # Step 10. `headwater check` already wrote the cache's own ignore file
-        # by step 9, so this step is one commit and no more.
-        for command in used(26).strip('\n').split('\n'):
+        # Step 8. `headwater check` already wrote the cache's own ignore file
+        # by step 7, so this step is one commit and no more.
+        for command in used(22).strip('\n').split('\n'):
             run(command)
         log = run('git log --oneline').stdout.strip()
-        assert_true('step 10: one commit',
+        assert_true('step 8: one commit',
                     len(log.split('\n')) == 1 and log.endswith('A first governed corpus'), log)
-        whole('step 10: git ls-files .headwater',
-              run("git ls-files .headwater ':!.headwater/packages'").stdout, 27)
+        whole('step 8: git ls-files .headwater',
+              run("git ls-files .headwater ':!.headwater/packages'").stdout, 23)
         # Held to the file on disk rather than to a copy of it: the pattern the
         # page claims the run wrote is read back from the run's own tree.
         ignore = os.path.join(cwd['at'], '.headwater/cache/.gitignore')
-        compare('step 10: the cache excludes itself', open(ignore).read(),
+        compare('step 8: the cache excludes itself', open(ignore).read(),
                 '*\n!.gitignore\n', today)
 
-        # Step 11.
-        result = run(used(28).strip())
-        cut('step 11: wrote and edited', result.stdout, 29)
-        cut('step 11: the edges it proposed', result.stdout, 30)
-        compare('step 11: strict exit',
+        # Step 9.
+        result = run(used(24).strip())
+        cut('step 9: wrote and edited', result.stdout, 25)
+        cut('step 9: the edges it proposed', result.stdout, 26)
+        compare('step 9: strict exit',
                 run('headwater check --strict > /dev/null 2>&1; echo $?').stdout, '0', today)
 
-        # Step 12.
-        # The promotion is an edit the reader makes by hand, as step 5's is, so
+        # Step 10.
+        # The promotion is an edit the reader makes by hand, as step 4's is, so
         # this makes it. The far half is owed only once the new decision
         # leaves its initial state (HW-DR-0086), which is what the finding
         # below reports.
         path = os.path.join(cwd['at'], 'docs/decisions/0002-deliver-at-least-once.md')
         source = open(path).read()
-        assert_true('step 12: the new decision opens at draft',
+        assert_true('step 10: the new decision opens at draft',
                     '\nstatus: draft\n' in source, source[:200])
         open(path, 'w').write(source.replace('\nstatus: draft\n', '\nstatus: current\n', 1))
-        result = run(used(31).strip())
-        cut('step 12: the finding', result.stdout, 32)
-        cut('step 12: the head of the register', result.stdout, 33)
-        cut('step 12: the first rule that reaches no obligation', result.stdout, 34)
+        result = run(used(27).strip())
+        cut('step 10: the finding', result.stdout, 28)
+        cut('step 10: the head of the register', result.stdout, 29)
+        cut('step 10: the first rule that reaches no obligation', result.stdout, 30)
         # The page's own check names the `31 obligations:` line of the register block,
         # which is the second line of it.
-        compare('step 12: grep obligations:',
+        compare('step 10: grep obligations:',
                 run("headwater check 2>/dev/null | grep 'obligations:'").stdout,
-                blocks[33].strip('\n').split('\n')[1], today)
-        compare('step 12: strict exit',
+                blocks[29].strip('\n').split('\n')[1], today)
+        compare('step 10: strict exit',
                 run('headwater check --strict > /dev/null 2>&1; echo $?').stdout, '1', today)
 
-        # Step 13.
-        result = run(used(35).strip())
-        cut('step 13: the fix account, on standard error', result.stderr, 36)
-        compare('step 13: strict exit',
+        # Step 11.
+        result = run(used(31).strip())
+        cut('step 11: the fix account, on standard error', result.stderr, 32)
+        compare('step 11: strict exit',
                 run('headwater check --strict > /dev/null 2>&1; echo $?').stdout, '0', today)
-        whole('step 13: the repaired front matter',
+        whole('step 11: the repaired front matter',
               run("grep -A2 '^relations:' docs/decisions/"
-                  "0001-store-attempts-in-postgres.md").stdout, 37)
+                  "0001-store-attempts-in-postgres.md").stdout, 33)
 
-        # Step 14.
-        whole('step 14: explain', run(used(38).strip()).stdout, 39)
+        # Step 12.
+        whole('step 12: explain', run(used(34).strip()).stdout, 35)
 
-        # Step 15.
-        whole('step 15: route', run(used(40).strip()).stdout, 41)
+        # Step 13.
+        whole('step 13: route', run(used(36).strip()).stdout, 37)
 
-        # Step 16. Pinning the digest in step 3 already carried this corpus onto
+        # Step 14. Pinning the digest in step 3 already carried this corpus onto
         # `L0` and `L1`, unlike the copy route the page used to take, so the
         # only gap left here is `projections.current`. The version is the one
-        # step 5 read out of block 10, never a literal here: a literal is a
+        # step 4 read out of block 8, never a literal here: a literal is a
         # second copy of the pin, and one stayed behind when the page moved
         # (#1341).
-        result = run(used(42).strip())
-        cut('step 16: the levels', result.stdout, 43)
-        for command in used(44).strip('\n').split('\n'):
+        result = run(used(38).strip())
+        cut('step 14: the levels', result.stdout, 39)
+        for command in used(40).strip('\n').split('\n'):
             run(command)
         pinned = lines[1][len('  version: '):]
-        compare("step 16: grep 'L2'",
+        compare("step 14: grep 'L2'",
                 run("headwater conformance 2>/dev/null | grep 'L2'").stdout,
                 '  L2 Regenerated — reached, 4 of 4 rules met\n'
                 'L2 reached, against headwater/standard ' + pinned, today)
 
         # Where to go next.
         assert_true('where to go next: headwater infer exits 0',
-                    run(used(45).strip()).returncode == 0)
+                    run(used(41).strip()).returncode == 0)
 
         # #933: `COMMAND_BLOCK_INDICES` is what `adopter_interface.py` trusts
         # to know which blocks of this page are commands. Tying it to what
