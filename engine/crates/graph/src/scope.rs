@@ -933,7 +933,14 @@ mod tests {
         let units = reach.units(|file| file == "a/src/A.java");
         let read: Vec<(&str, Vec<&str>, bool, usize)> = units
             .iter()
-            .map(|unit| (unit.path.as_str(), unit.files.clone(), unit.reached, unit.depth()))
+            .map(|unit| {
+                (
+                    unit.path.as_str(),
+                    unit.files.clone(),
+                    unit.reached,
+                    unit.depth(),
+                )
+            })
             .collect();
         assert_eq!(
             read,

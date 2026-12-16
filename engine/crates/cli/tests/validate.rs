@@ -784,6 +784,45 @@ fn validate_refuses_a_scope_entry_that_lists_an_undeclared_kind() {
     }
 }
 
+/// A scope entry's `marker` is one file name, and `taxonomy validate` refuses
+/// a path or a pattern under anchor integrity, at the entry's address. A file
+/// name validates (#2460).
+#[test]
+fn validate_refuses_a_scope_marker_that_is_not_one_file_name() {
+    for (label, marker, refused) in [
+        ("marker-path", "a/pom.xml", Some("which is a path")),
+        ("marker-glob", "\"*.xml\"", Some("which is a pattern")),
+        ("marker-empty", "\"\"", Some("is empty")),
+        ("marker-name", "pom.xml", None),
+    ] {
+        let root = Root::new(label);
+        let overlay = root.at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        let anchor = "    - site/**\n";
+        assert!(text.contains(anchor), "the overlay still declares site/**");
+        std::fs::write(
+            &overlay,
+            text.replacen(
+                anchor,
+                &format!("    - {{pattern: site/**, marker: {marker}}}\n"),
+                1,
+            ),
+        )
+        .expect("the overlay writes");
+        let ran = root.run(&["taxonomy", "validate"]);
+        let Some(reason) = refused else {
+            assert_eq!(ran.code, Some(0), "{label}: {ran:?}");
+            continue;
+        };
+        assert_eq!(ran.code, Some(1), "{label}: {ran:?}");
+        assert!(ran.err.contains("anchor integrity"), "{label}: {ran:?}");
+        assert!(
+            ran.err.contains("anchors.code_path.scope.7.marker") && ran.err.contains(reason),
+            "{label}: {ran:?}"
+        );
+    }
+}
+
 /// Add `extra` to the `outside_root` list of `ste_house` in a root's overlay.
 fn lists_outside_root(root: &Root, extra: &str) {
     let overlay = root.at.join(".headwater/overlay.yml");

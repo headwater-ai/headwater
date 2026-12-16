@@ -192,7 +192,9 @@ impl<'a> Ungoverned<'a> {
                 .is_ok();
             let Some(unit) = admits
                 .then(|| reach.unit_of(path))
-                .flatten().and_then(|folder| units.get(&folder)) else {
+                .flatten()
+                .and_then(|folder| units.get(&folder))
+            else {
                 continue;
             };
             if found.is_none_or(|(best, _)| unit.depth() > best.depth()) {
@@ -361,7 +363,10 @@ impl CorpusCheck for Ungoverned<'_> {
                 // is old debt at unit grain, as a file that stood ungoverned
                 // is at file grain: no finding.
                 if added.contains(unit.marker_file().as_str()) {
-                    new_units.entry(unit.path.as_str()).or_insert((unit, reach, 0)).2 += 1;
+                    new_units
+                        .entry(unit.path.as_str())
+                        .or_insert((unit, reach, 0))
+                        .2 += 1;
                 }
                 continue;
             }

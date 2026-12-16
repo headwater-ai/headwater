@@ -796,7 +796,10 @@ fn a_module_that_loses_its_last_edge_is_one_finding_under_a_marker() {
     let marked = marker_run(&taxonomy_text(MARKER), &lines);
     let found = findings(&marked);
     assert_eq!(sorted_paths(&marked), ["scope-marker-src/c"], "{found:?}");
-    assert!(found[0].1.contains(MARKER_SPEC), "names the spec: {found:?}");
+    assert!(
+        found[0].1.contains(MARKER_SPEC),
+        "names the spec: {found:?}"
+    );
     let plain = marker_run(&unmarked(), &lines);
     assert_eq!(
         sorted_paths(&plain),
