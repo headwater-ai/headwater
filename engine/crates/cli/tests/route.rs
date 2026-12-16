@@ -1072,3 +1072,125 @@ fn a_route_between_two_checks_leaves_the_cache_and_the_tree_as_they_were() {
     assert_eq!(cold.out, without.out, "the cold report differs");
     assert_eq!(warm.out, without.out, "the warm report differs");
 }
+
+/// Four decisions that one task reaches by its terms, the first `summarized`
+/// of them with a `summary` line and the rest with none (#2464).
+fn summary_root(label: &str, summarized: usize) -> Root {
+    Root::shaped(label, |at| {
+        let decisions = at.join("docs/decisions");
+        let titles = [
+            "The zebrafish tank holds fresh water",
+            "The zebrafish tank keeps one heater",
+            "The zebrafish tank feeds twice a day",
+            "The zebrafish tank drains on a Sunday",
+        ];
+        for (place, title) in titles.iter().enumerate() {
+            let number = place + 2;
+            let summary = match place < summarized {
+                true => format!("summary: One decision about the zebrafish tank, number {number}.\n"),
+                false => String::new(),
+            };
+            let slug = title.to_lowercase().replace(' ', "-");
+            std::fs::write(
+                decisions.join(format!("{number:04}-{slug}.md")),
+                format!(
+                    "---\nid: HW-DR-{number:04}\ntitle: {title}\nstatus: current\nstatus_since: \
+                     2026-08-01\nlast_verified: 2026-08-01\n{summary}provenance:\n  warrant: \
+                     asserted\n  agency: human\n  evidence_basis: unevidenced\n---\n\n# {title}\n\n\
+                     ## Context\n\nA fixture.\n\n## Decision\n\nIt decides one thing.\n\n## \
+                     Consequences\n\nThe route ranks it.\n"
+                ),
+            )
+            .expect("the decision writes");
+        }
+    })
+}
+
+/// The task the summary fixture routes, which reaches its four decisions by
+/// the term they share and no other document.
+const ZEBRAFISH: &str = "why the zebrafish tank";
+
+/// The count of the `summaries` member, read through the JSON reader.
+fn summaries(json: &str, member: &str) -> Option<String> {
+    headwater_yaml::json::field(json, &["summaries".to_string(), member.to_string()])
+}
+
+const UNSUMMARIZED: &str =
+    "3 of 4 ranked documents carry no summary, so the route read only their paths and facet values";
+
+/// A route over documents most of which carry no summary says so, with the
+/// count, in the text, in the `summaries` member and in the `text` member that
+/// the intent hook forwards. The same corpus with every summary present
+/// prints no such line (#2464, `docs/interfaces/headwater-route.md`).
+#[test]
+fn a_route_over_documents_that_mostly_carry_no_summary_says_so_with_the_count() {
+    let root = summary_root("route-summaries-thin", 1);
+    let text = root.run(&["route", ZEBRAFISH]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    assert!(text.out.contains(UNSUMMARIZED), "{}", text.out);
+    let json = root.run(&["route", ZEBRAFISH, "--json"]);
+    assert_eq!(json.code, Some(0), "{json:?}");
+    assert_eq!(summaries(&json.out, "ranked").as_deref(), Some("4"), "{}", json.out);
+    assert_eq!(summaries(&json.out, "without").as_deref(), Some("3"), "{}", json.out);
+    let forwarded = headwater_yaml::json::field(&json.out, &["text".to_string()])
+        .expect("the text member is there");
+    assert!(forwarded.contains(UNSUMMARIZED), "{forwarded}");
+
+    let full = summary_root("route-summaries-full", 4);
+    let text = full.run(&["route", ZEBRAFISH]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    assert!(!text.out.contains("carry no summary"), "{}", text.out);
+    assert!(text.out.contains("HW-DR-0005"), "{}", text.out);
+    let json = full.run(&["route", ZEBRAFISH, "--json"]);
+    assert_eq!(summaries(&json.out, "ranked").as_deref(), Some("4"), "{}", json.out);
+    assert_eq!(summaries(&json.out, "without").as_deref(), Some("0"), "{}", json.out);
+}
+
+/// The shipped intent hook forwards the line to the agent, because it copies
+/// the `text` member of `route --json` byte for byte (#2464). The hook is run
+/// from its own directory, as the harness runs an installed copy.
+#[cfg(unix)]
+#[test]
+fn the_intent_hook_forwards_the_line_that_most_ranked_documents_carry_no_summary() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let root = summary_root("route-summaries-hook", 1);
+    let hook = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/hooks/intent.sh");
+    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_headwater"))
+        .parent()
+        .expect("the binary has a directory")
+        .display()
+        .to_string();
+    let parent = root.at.parent().expect("a scratch root has a parent");
+    let quoted = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
+    let payload = format!(
+        "{{\"session_id\":\"s1\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+        quoted(&root.at.display().to_string()),
+        quoted(ZEBRAFISH)
+    );
+    let mut child = Command::new("sh")
+        .arg(&hook)
+        .current_dir(&root.at)
+        .env_clear()
+        .env("PATH", format!("{binary}:/usr/bin:/bin"))
+        .env("HOME", &root.at)
+        .env("CLAUDE_PROJECT_DIR", &root.at)
+        .env("GIT_CEILING_DIRECTORIES", parent)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the hook runs");
+    child
+        .stdin
+        .take()
+        .expect("a stdin")
+        .write_all(payload.as_bytes())
+        .expect("the payload writes");
+    let output = child.wait_with_output().expect("the hook ends");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(stdout.contains(UNSUMMARIZED), "{stdout}");
+}
