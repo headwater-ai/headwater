@@ -2082,30 +2082,212 @@ projections:
     }
 }
 
-/// `committed: false` is read on a `graph_export` alone. Every other kind is
-/// read in the tree, so an absent file there breaks a reader.
+/// `committed: false` is read on three kinds: a `graph_export`, a
+/// `shelf_index` and a `site_nav` (HW-DR-0154). Every other kind is read in the
+/// tree, so an absent file there breaks a reader, and a `verb_index` is one.
 #[test]
-fn committed_false_on_a_shelf_index_is_refused() {
+fn committed_false_is_taken_by_a_shelf_index_and_a_navigation_and_refused_on_a_verb_index() {
+    let read = |source: &str| {
+        let root = headwater_yaml::load(source)
+            .expect("it loads")
+            .value
+            .as_map()
+            .expect("a mapping")
+            .clone();
+        Projections::read(&root)
+    };
+    for (kind, extra) in [("shelf_index", "    for: [decisions]\n"), ("site_nav", "")] {
+        let source = format!(
+            "projections:\n  - kind: {kind}\n{extra}    output: generate/out.{}\n    committed: false\n",
+            match kind {
+                "site_nav" => "yml",
+                _ => "md",
+            }
+        );
+        let projections = read(&source)
+            .unwrap_or_else(|errors| panic!("a {kind} takes `committed: false`: {errors:?}"));
+        assert!(
+            projections
+                .declared
+                .iter()
+                .all(|declaration| !declaration.committed),
+            "the {kind} declaration reads as uncommitted"
+        );
+    }
+    let errors = read(
+        "projections:\n  - kind: verb_index\n    output: generate/verbs.md\n    committed: false\n",
+    )
+    .expect_err("an uncommitted verb index is refused");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.message.contains("verb_index")
+                && error.message.contains("graph_export")
+                && error.message.contains("shelf_index")
+                && error.message.contains("site_nav")),
+        "the refusal does not name the kind and the three kinds that take the member: {errors:?}"
+    );
+}
+
+/// A shelf index and a site navigation declared `committed: false`
+/// (HW-DR-0154, #2328).
+///
+/// The tree holds a pointer page at the index's path, whose bytes name no
+/// document, so adding a document to the shelf leaves `generate --check` green
+/// with nothing regenerated: that is what lets two pull requests that each add
+/// the next document merge. The tree holds no navigation. `headwater export
+/// --into` builds both in full under another directory, with the marker that
+/// says no gate compares them, and the navigation there links the index.
+#[test]
+fn an_uncommitted_shelf_index_keeps_a_pointer_page_and_the_lists_are_built_at_publish() {
+    const INDEX: &str = "generate/decisions/README.md";
+    const NAV: &str = "generate/nav.yml";
     let source = "\
 projections:
   - kind: shelf_index
     for: [decisions]
     output: generate/decisions/README.md
     committed: false
+  - kind: site_nav
+    output: generate/nav.yml
+    committed: false
 ";
-    let root = headwater_yaml::load(source)
+    let declared = headwater_yaml::load(source)
         .expect("it loads")
         .value
         .as_map()
         .expect("a mapping")
         .clone();
-    let errors = Projections::read(&root).expect_err("an uncommitted shelf index is refused");
+    let projections = Projections::read(&declared).expect("the projections read");
+    let tree = empty_tree("shelf-index-uncommitted");
+    copy_tree(&fixtures_dir().join("generate"), &tree.join("generate"));
+    let root = load_map(&fixtures_dir().join("generate.taxonomy.yml"));
+    let planned = |built: &Built| {
+        plan(
+            &built.surface(),
+            &built.census,
+            &projections,
+            &fixture_identity(),
+            &Runs::default(),
+            headwater_verbs::VERBS,
+        )
+    };
+    let before = Built::over(&Corpus::new(&tree, "generate"), &root);
+    let first = planned(&before);
+    let written = write(&tree, &first);
     assert!(
-        errors
+        !written.has_errors(),
+        "{}",
+        written.render(ColorMode::Plain)
+    );
+    let pointer = std::fs::read_to_string(tree.join(INDEX)).expect("`generate` writes a page");
+    assert!(
+        pointer.starts_with("<!-- headwater:generated shelf_index.")
+            && !pointer.contains("0001-store-the-graph")
+            && pointer.contains("headwater export --into"),
+        "the page in the tree is a pointer that names no document and says how to build \
+         the list:\n{pointer}"
+    );
+    assert!(
+        !tree.join(NAV).exists(),
+        "`generate` wrote a navigation declared `committed: false`"
+    );
+
+    // A third decision, and nothing regenerated: the gate still passes.
+    std::fs::write(
+        tree.join("generate/decisions/0003-a-third.md"),
+        std::fs::read_to_string(tree.join("generate/decisions/0002-rebuild-the-graph.md"))
+            .expect("a decision reads")
+            .replace("0002", "0003"),
+    )
+    .expect("a third decision writes");
+    let after = Built::over(&Corpus::new(&tree, "generate"), &root);
+    let second = planned(&after);
+    let held = check(&tree, &second);
+    assert!(
+        !held.has_errors(),
+        "a new document moved the pointer page, so two branches would conflict on it: {}",
+        held.render(ColorMode::Plain)
+    );
+
+    // The publish step writes the full lists under another directory, and
+    // nothing in the tree.
+    let site = empty_tree("shelf-index-uncommitted-site");
+    let published = publish(
+        &site,
+        &headwater_generate::published(&second, &Plan::default()),
+    );
+    assert!(
+        !published.has_errors(),
+        "{}",
+        published.render(ColorMode::Plain)
+    );
+    let full = std::fs::read_to_string(site.join(INDEX)).expect("the full index is built");
+    assert!(
+        full.contains("(0001-store-the-graph.md)") && full.contains("(0003-a-third.md)"),
+        "the full index lists every decision:\n{full}"
+    );
+    assert!(
+        headwater_mark::built_at_publish(INDEX, &full),
+        "the full index says it is built at publish time:\n{full}"
+    );
+    let nav = std::fs::read_to_string(site.join(NAV)).expect("the navigation is built");
+    assert!(
+        nav.contains("decisions/README.md") && headwater_mark::built_at_publish(NAV, &nav),
+        "the navigation links the index and says it is built at publish time:\n{nav}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(tree.join(INDEX)).expect("the pointer is there"),
+        pointer,
+        "the publish step wrote over the pointer page in the tree"
+    );
+}
+
+/// An identity makes a shelf index a document of the corpus, which is read in
+/// the tree, so it does not combine with `committed: false`, and the plan says
+/// so rather than writing a pointer page with no front matter.
+#[test]
+fn an_uncommitted_shelf_index_with_an_identity_is_not_written() {
+    let source = "\
+projections:
+  - kind: shelf_index
+    for: [decisions]
+    output: generate/decisions/README.md
+    committed: false
+    identity: {id: GD-FIX-index, kind: guide}
+";
+    let declared = headwater_yaml::load(source)
+        .expect("it loads")
+        .value
+        .as_map()
+        .expect("a mapping")
+        .clone();
+    let projections = Projections::read(&declared).expect("the projections read");
+    let tree = empty_tree("shelf-index-uncommitted-identity");
+    copy_tree(&fixtures_dir().join("generate"), &tree.join("generate"));
+    let root = load_map(&fixtures_dir().join("generate.taxonomy.yml"));
+    let built = Built::over(&Corpus::new(&tree, "generate"), &root);
+    let planned = plan(
+        &built.surface(),
+        &built.census,
+        &projections,
+        &fixture_identity(),
+        &Runs::default(),
+        headwater_verbs::VERBS,
+    );
+    assert!(
+        planned
+            .outputs
             .iter()
-            .any(|error| error.message.contains("shelf_index")
-                && error.message.contains("graph_export")),
-        "the refusal does not name the kind and the one kind that takes the member: {errors:?}"
+            .all(|output| output.kind != Kind::ShelfIndex),
+        "an uncommitted index with an identity was planned"
+    );
+    assert!(
+        planned.unwritten.iter().any(|unwritten| unwritten
+            .reason
+            .contains("`committed: false` and an `identity`")),
+        "the plan does not say why: {:?}",
+        planned.unwritten
     );
 }
 

@@ -1006,6 +1006,31 @@ fn two_decisions_with_consecutive_numbers_merge_with_no_attribute_and_no_driver(
     tree.headwater_ok(&["generate", "--check"]);
     tree.headwater_ok(&["check", "--strict"]);
     assert_every_claim_names_a_document(&tree);
+
+    // The site build reads the two lists in full from `export --into`, and
+    // both decisions are in them. The directory sits beside the tree.
+    let mut site = tree.at.as_os_str().to_owned();
+    site.push("-site");
+    let site = PathBuf::from(site);
+    remove_all(&site);
+    let pointer = tree.read("docs/decisions/README.md");
+    tree.headwater_ok(&["export", "--into", &site.to_string_lossy()]);
+    let index = std::fs::read_to_string(site.join("docs/decisions/README.md"))
+        .expect("`export --into` builds the full index");
+    let nav = std::fs::read_to_string(site.join(".headwater/nav.yml"))
+        .expect("`export --into` builds the navigation");
+    remove_all(&site);
+    for listed in ["0002-alpha.md", "0003-beta.md"] {
+        assert!(
+            index.contains(listed) && nav.contains(listed),
+            "the built index and navigation list {listed}:\n{index}\n{nav}"
+        );
+    }
+    assert_eq!(
+        tree.read("docs/decisions/README.md"),
+        pointer,
+        "`export --into` left the pointer page in the tree as it was"
+    );
 }
 
 /// The control arm of the case above: the same tree and the same two branches,
