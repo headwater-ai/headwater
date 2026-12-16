@@ -2457,7 +2457,7 @@ jobs:
           done
       - name: The tutorial says what a reader will see, and this sees it
         # `docs/tutorials/your-first-governed-corpus.md` states, after every one
-        # of its sixteen steps, what the reader should now see. Each of those is
+        # of its fourteen steps, what the reader should now see. Each of those is
         # a claim about an engine, copied into prose, and prose does not
         # re-derive. This step is the verb that produces them: it reads the
         # commands out of the document, runs them against a scratch repository,
