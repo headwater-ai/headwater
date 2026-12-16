@@ -313,9 +313,9 @@ fn a_marker_on_an_authored_document_is_an_error_from_check_alone() {
 #[test]
 fn the_index_of_a_shelf_whose_declaration_was_removed_is_an_error() {
     let root = Root::with_overlay("removed", |overlay| {
-        let listed = "for: [spec_series, obligations, ";
+        let listed = "for: [decisions, obligations, ";
         assert!(overlay.contains(listed), "the overlay moved");
-        overlay.replacen(listed, "for: [spec_series, ", 1)
+        overlay.replacen(listed, "for: [decisions, ", 1)
     });
     let index = |title: &str| {
         format!(

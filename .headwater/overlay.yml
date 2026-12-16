@@ -1475,20 +1475,8 @@ add:
 # The base declares an index for the two shelves that it declares, `decisions`
 # and `specifications`. This corpus holds the first and not the second, so the
 # base writes `docs/decisions/README.md` and reports the other as an index of
-# an empty shelf. Every other shelf of this corpus is named below.
-#
-# **The base's entry is taken out and declared again as two (HW-DR-0154).** The
-# decisions shelf numbers its files, so two pull requests that each add the
-# next decision write two adjacent rows of its index, and the merge queue
-# ejects the second (#2328). Its index is declared `committed: false` below:
-# the tree holds a pointer page at `docs/decisions/README.md`, and the site
-# build writes the full list with `headwater export --into`. The
-# specifications index keeps the base's form. No package version moves for
-# this, because the overlay alone changes.
-
-remove_from:
-  projections:
-    - {kind: shelf_index, for: [decisions, specifications], output: "{shelf}/README.md"}
+# an empty shelf. Every other shelf of this corpus is named below. The base's
+# entry for the two is taken out at the foot of this file (HW-DR-0154).
 
 add_to:
 
@@ -1743,6 +1731,21 @@ add_to:
   # satisfies it. The adopter's overlay applies after every bundle, so it may
   # append to a list a bundle declares (#2022).
   relations.verified_by.to: [probe]
+
+# **The base's entry is taken out and declared again as two (HW-DR-0154).** The
+# decisions shelf numbers its files, so two pull requests that each add the
+# next decision write two adjacent rows of its index, and the merge queue
+# ejects the second (#2328). Its index is declared `committed: false` above:
+# the tree holds a pointer page at `docs/decisions/README.md`, and the site
+# build writes the full list with `headwater export --into`. The
+# specifications index keeps the base's form. No package version moves for
+# this, because the overlay alone changes. The block stands after `add_to`,
+# because a test inserts its own projection at the first `projections:` key of
+# this file.
+
+remove_from:
+  projections:
+    - {kind: shelf_index, for: [decisions, specifications], output: "{shelf}/README.md"}
 
 # Two overrides. The first: `relation.scope.ungoverned` reports a file a change adds
 # inside the governed scope that no governance edge reaches, and a file in the

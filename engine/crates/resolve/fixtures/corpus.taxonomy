@@ -1347,11 +1347,6 @@ core:
     - relation_family: succession
       lifecycle_sensitive: true
 projections:
-  - kind: shelf_index
-    for:
-      - decisions
-      - specifications
-    output: "{shelf}/README.md"
   - kind: relation_view
     for:
       - verified_requirements
@@ -1368,26 +1363,35 @@ projections:
   - kind: shelf_index
     for:
       - spec_series
-      - obligations
       - evaluations
-      - verified_requirements
-      - acceptance_criteria
-      - verifications
       - probes
       - probe_results
       - probe_runs
       - reviews
       - tutorials
       - how_to
-      - process_decisions
       - process_specs
       - process_evaluations
-      - process_obligations
       - explanations
       - process_explanations
       - process_how_to
       - subsystems
     output: "{shelf}/README.md"
+  - kind: shelf_index
+    for:
+      - specifications
+    output: "{shelf}/README.md"
+  - kind: shelf_index
+    for:
+      - decisions
+      - obligations
+      - verified_requirements
+      - acceptance_criteria
+      - verifications
+      - process_decisions
+      - process_obligations
+    output: "{shelf}/README.md"
+    committed: false
   - kind: shelf_sections
     for:
       - decisions
@@ -1410,6 +1414,7 @@ projections:
     output: docs/interfaces/consumer-surface.md
   - kind: site_nav
     output: ".headwater/nav.yml"
+    committed: false
     precedence:
       - spec_series
     sections:

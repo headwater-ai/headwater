@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:49a97c728d7ac94daeefb3e8c657ca80c6206999b06ce10ccdeaf68836dce711
+      digest: sha256:100432feadaee251a53c3a2e75a4a0628b30ba99005ac6be5c106e8d3644ac5e
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.

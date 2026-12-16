@@ -70,6 +70,7 @@
 //! strings here are written as one long line each and reach a caller folded.
 
 pub mod corpus_root;
+pub mod export;
 pub mod harness;
 pub mod paint;
 pub mod propose;

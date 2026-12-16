@@ -60,7 +60,7 @@ use headwater_census::walk::Corpus;
 use headwater_check::paint::visible;
 use headwater_check::{Cache, Context, Date, Shape};
 use headwater_cli::refusals::{self, projection_refusals, projections_read, register_refusals};
-use headwater_cli::{JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb};
+use headwater_cli::{export as exported, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb};
 use headwater_graph::declarations::Declarations;
 use headwater_query::explain::{classification_text, identifier_text, Answer};
 use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
@@ -560,10 +560,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             check,
             into,
             json,
-        } => match into {
-            Some(into) => export_into(root, &into, profile, at),
-            None => export(root, profile, chosen(json, format), typed(json), at, check),
-        },
+        } => export(root, profile, chosen(json, format), typed(json), at, check, into.as_deref()),
         Verb::Init {
             corpus,
             package,
@@ -5287,71 +5284,6 @@ fn generate(root: &Path, check_only: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `headwater export --into <dir>`: every projection declared `committed:
-/// false`, in full, under `dir` at its declared path (HW-DR-0154).
-///
-/// A shelf index declared so is two outputs at one path, the pointer page the
-/// tree holds and the full list, and the full list is written here and never
-/// in the tree, so this run cannot put the list over the tracked pointer page.
-/// The plan is the one `generate` builds, so the list is the bytes a stored
-/// index would have held, and the graph exports are the ones `export_plan`
-/// builds, so `--profile` and `--at` reach them as they do without `--into`.
-fn export_into(
-    root: &Path,
-    into: &Path,
-    profile: Option<String>,
-    generated_at: Option<String>,
-) -> ExitCode {
-    let loaded = match opened(root) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
-    let projections = match loaded.projections() {
-        Ok(projections) => projections,
-        Err(errors) => return refused("the projections", &errors),
-    };
-    let surface = loaded.surface();
-    let full = headwater_generate::plan(
-        &surface,
-        &loaded.census,
-        &projections,
-        &loaded.identity(),
-        &loaded.runs(root),
-        headwater_verbs::VERBS,
-    );
-    let exports = match headwater_generate::export_plan(
-        &surface,
-        &projections,
-        profile.as_deref(),
-        generated_at.as_deref(),
-        &loaded.export_source(root),
-    ) {
-        Ok(plan) => plan,
-        Err(message) => return fail(&message),
-    };
-    let plan = headwater_generate::published(&full, &exports);
-    if let Err(error) = std::fs::create_dir_all(into) {
-        return fail(&format!("{} cannot be made: {error}", into.display()));
-    }
-    let report = headwater_generate::publish(into, &plan);
-    print!("{}", report.render(headwater_cli::paint::stdout_color()));
-    if let Some(remedy) = report.remedy().filter(|_| report.withheld) {
-        eprintln!("headwater: {}", err(&remedy));
-        return ExitCode::FAILURE;
-    }
-    if report.has_errors() {
-        eprintln!(
-            "headwater: {}",
-            err(&format!(
-                "a projection declared `committed: false` was not written under {}",
-                into.display()
-            ))
-        );
-        return ExitCode::FAILURE;
-    }
-    ExitCode::SUCCESS
-}
-
 /// `headwater export`.
 ///
 /// Two modes, and the flag that separates them is `--format`.
@@ -5377,6 +5309,7 @@ fn export(
     typed: &str,
     generated_at: Option<String>,
     check_only: bool,
+    into: Option<&Path>,
 ) -> ExitCode {
     let loaded = match opened(root) {
         Ok(loaded) => loaded,
@@ -5402,9 +5335,13 @@ fn export(
             Ok(plan) => plan,
             Err(message) => return fail(&message),
         };
+        let (at, plan) = match exported::target(root, into, &loaded, &projections, plan) {
+            Ok(target) => target,
+            Err(message) => return refuse(&message),
+        };
         let report = match check_only {
             true => headwater_generate::check(root, &plan),
-            false => headwater_generate::publish(root, &plan),
+            false => headwater_generate::publish(at, &plan),
         };
         print!("{}", report.render(headwater_cli::paint::stdout_color()));
         // A declared export was written by an emitter set too, so the same
@@ -5432,14 +5369,7 @@ fn export(
     };
 
     let Some(emitter) = headwater_generate::Emitter::parse(&target) else {
-        return fail(&format!(
-            "`{target}` is not an emitter target. The engine architecture names {}",
-            headwater_generate::Emitter::ALL
-                .iter()
-                .map(|one| format!("`{}`", one.name()))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
+        return fail(&exported::not_an_emitter(&target));
     };
     if check_only {
         return fail(&format!(

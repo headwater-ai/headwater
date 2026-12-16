@@ -406,7 +406,40 @@ enum Decisions {
     /// With adjacent file names past the last record, so that the shelf index
     /// and the navigation each take one hunk, which is the record shape's
     /// ordinary conflict under a text merge.
+    ///
+    /// This repository stores no index of its decisions and no navigation
+    /// since HW-DR-0154, which is how it escapes that conflict. These arms read
+    /// what a stored record per entity does under each treatment, so the copy
+    /// declares the decisions index committed again before its base commit.
     Adjacent,
+}
+
+/// State the decisions index committed in a scratch copy, and write it, so that
+/// the copy stores the record per entity that this repository no longer does
+/// (HW-DR-0154).
+fn store_the_decisions_index(copy: &Scratch) {
+    let overlay = copy.read(".headwater/overlay.yml");
+    let edits = [
+        (
+            "    - kind: shelf_index\n      for: [specifications]\n",
+            "    - kind: shelf_index\n      for: [decisions, specifications]\n",
+        ),
+        (
+            "      for: [decisions, obligations, ",
+            "      for: [obligations, ",
+        ),
+    ];
+    let mut edited = overlay;
+    for (from, to) in edits {
+        assert!(
+            edited.contains(from),
+            "the overlay declares the decisions index as HW-DR-0154 left it: {from}"
+        );
+        edited = edited.replacen(from, to, 1);
+    }
+    copy.write(".headwater/overlay.yml", &edited);
+    copy.headwater_ok(&["taxonomy", "resolve"]);
+    copy.headwater_ok(&["generate"]);
 }
 
 /// Two committed branches over one scratch copy, and what the base computed.
@@ -508,6 +541,9 @@ impl Pair {
     /// population, and build branches `a` and `b` over it.
     fn built(label: &str, decisions: Decisions) -> Option<Pair> {
         let copy = Scratch::of_this_repository(label)?;
+        if let Decisions::Adjacent = decisions {
+            store_the_decisions_index(&copy);
+        }
         copy.git(&["add", "-A"]);
         copy.git(&["commit", "-q", "-m", "the base"]);
         let population = derived::population(&copy.at);

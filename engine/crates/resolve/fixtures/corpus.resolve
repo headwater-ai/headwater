@@ -139,6 +139,7 @@ operations
   override.shelves.verified_requirements.path (.headwater/overlay.yml)
   add_to.projections (.headwater/overlay.yml)
   add_to.relations.verified_by.to (.headwater/overlay.yml)
+  remove_from.projections (.headwater/overlay.yml)
 
 declarations, by member count
   taxonomy: headwater/standard
@@ -153,7 +154,7 @@ declarations, by member count
   shelves: 24 members
   identifier_schemes: 20 members
   core: 1 member
-  projections: 9 items
+  projections: 10 items
   obligations: 68 members
   controls: 74 members
   surface: 8 members
