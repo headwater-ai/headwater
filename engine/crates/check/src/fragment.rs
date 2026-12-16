@@ -104,8 +104,10 @@
 use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{CorpusCheck, CorpusView};
+use headwater_doc::address::anchors;
+#[cfg(test)]
+use headwater_doc::address::slug;
 use headwater_graph::links::{Binding, Link};
-use std::collections::{HashMap, HashSet};
 
 pub const RULE: &str = "link.fragment.unresolved";
 
@@ -126,10 +128,15 @@ pub struct Fragments;
 
 impl CorpusCheck for Fragments {
     const RULE: &'static str = self::RULE;
-    /// The fifth edition, and this one gives a heading that ends in an
+    /// The sixth edition, and this one reads a heading that follows a closing
+    /// fence with a tab after it, which the parser used to read as code
+    /// (#2395). It passes links to such a heading that the fifth edition
+    /// reported, and a warm cache holding an edition-5 verdict would serve
+    /// those findings forever.
+    ///
+    /// The fifth edition gave a heading that ends in an
     /// explicit id that id beside its default anchor (HW-DR-0167), so it
-    /// passes links that every earlier edition reported. A warm cache holding
-    /// an edition-4 verdict would serve those findings forever.
+    /// passed links that every earlier edition reported, for the same reason.
     ///
     /// The fourth edition stopped case folding the citation, so
     /// it reports links that every earlier edition passed. A warm cache holding
@@ -141,7 +148,7 @@ impl CorpusCheck for Fragments {
     /// what a renderer does.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
     const NEEDS_LINKS: bool = true;
     const NEEDS_ANCHORS: bool = true;
 
@@ -326,87 +333,6 @@ impl Anchors {
         // link was ever reported. The case table carries what Chrome did.
         Some(self.by_path[at].1.iter().any(|it| it == fragment))
     }
-}
-
-/// Every anchor a renderer gives this document, in heading order.
-///
-/// A repeated heading takes a numeric suffix, first occurrence bare. Two
-/// `## Consequences` headings therefore give `consequences` and
-/// `consequences-1`, and a link to the second resolves.
-///
-/// # Two rules, and either one alone gets a document of this corpus wrong
-///
-/// The suffix counts how many anchors this **exact** slug has already been the
-/// base of. A longer heading whose slug merely begins with a shorter one is
-/// not a repeat of it, so `## Edit sites, as spec 2 stands` standing above two
-/// `## Edit sites` leaves them `edit-sites` and `edit-sites-1`.
-/// `docs/evaluations/schema-format-walkthrough.md` is that document.
-///
-/// Then a candidate an earlier heading already took is stepped past, and the
-/// counter resumes from where the search stopped. So `## One`, `## One` and
-/// `## One-1` give `one`, `one-1` and `one-1-1`, and a fourth `## One` gives
-/// `one-2` rather than colliding with the third heading.
-///
-/// That second half is what makes this function injective: two headings that
-/// differ never receive one anchor, because an anchor is issued once. Counting
-/// a prefix as a repeat was not injective, and the witness is short —
-/// `## One-1` above two `## One` gave the first two headings the anchor
-/// `one-1` each.
-///
-/// Both halves are settled against GitHub's own renderer rather than against a
-/// second implementation of the rule, by posting headings to its `/markdown`
-/// endpoint and reading the `user-content-` identifiers it returns. The tests
-/// below carry the cases that endpoint answered.
-fn anchors(body: &headwater_doc::Body) -> Vec<String> {
-    let mut anchors: Vec<String> = Vec::new();
-    let mut issued: HashSet<String> = HashSet::new();
-    let mut repeats: HashMap<String, usize> = HashMap::new();
-    for heading in body.headings() {
-        let slug = slug(&heading.text());
-        let mut n = repeats.get(&slug).copied().unwrap_or(0);
-        let anchor = loop {
-            let candidate = if n == 0 {
-                slug.clone()
-            } else {
-                format!("{slug}-{n}")
-            };
-            n += 1;
-            if !issued.contains(&candidate) {
-                break candidate;
-            }
-        };
-        repeats.insert(slug, n);
-        issued.insert(anchor.clone());
-        anchors.push(anchor);
-    }
-    // An explicit id is added beside the list, after it, and never enters
-    // `issued` or `repeats`. Docusaurus takes the id as written and makes a
-    // repeated one unique by nothing, and an id uses up no number of the
-    // default anchors, so `## One {#two}` and then `## Two` still give `two`
-    // (HW-DR-0167).
-    for heading in body.headings() {
-        if let Some(explicit) = heading.explicit_id() {
-            if !anchors.contains(&explicit.id) {
-                anchors.push(explicit.id);
-            }
-        }
-    }
-    anchors
-}
-
-/// The anchor a renderer derives from a heading.
-///
-/// Lower case; every character that is not a letter, a digit, a space or a
-/// hyphen removed; then each space becomes a hyphen. An em dash therefore
-/// leaves the two spaces around it, and `Q5 — Voice checking depth` resolves as
-/// `q5--voice-checking-depth`, which is what this corpus writes.
-fn slug(text: &str) -> String {
-    text.trim()
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_')
-        .map(|c| if c == ' ' { '-' } else { c })
-        .collect()
 }
 
 /// Every relative link this engine's own comments write into `docs/`.

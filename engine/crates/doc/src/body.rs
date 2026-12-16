@@ -292,6 +292,50 @@ fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH
 }
 
+/// The body with each tab that ends a fence-only line turned into a space.
+///
+/// CommonMark lets spaces or tabs follow a closing fence, and the parser this
+/// engine uses (pulldown-cmark 0.13.4) reads only spaces there. A tab after a
+/// closing fence leaves the block open, so every heading after it is read as
+/// code, and a live link to one of them reads as dead (#2395). One byte stands
+/// for one byte, so every offset the parser reports is still an offset into
+/// the file.
+///
+/// A fence-only line is a run of three or more of one fence character, after
+/// whatever spaces and `>` marks a block quotation or a list puts before it,
+/// with nothing but spaces and tabs after the run. Such a line inside a block
+/// of another fence is code, and the repair turns its trailing tab into a space
+/// there too. That changes a character of code that no rule reads, and it is
+/// the price of a rule that does not track which fence is open.
+fn fences_mended(body: &str) -> std::borrow::Cow<'_, str> {
+    if !body.contains('\t') {
+        return std::borrow::Cow::Borrowed(body);
+    }
+    let mut bytes = body.as_bytes().to_vec();
+    let mut start = 0;
+    for line in body.split_inclusive('\n') {
+        let end = start + line.len();
+        let content = line.trim_end_matches(['\n', '\r']);
+        let lead = content.trim_start_matches([' ', '>']);
+        let fence = lead.chars().next().filter(|c| *c == '`' || *c == '~');
+        if let Some(fence) = fence {
+            let run = lead.len() - lead.trim_start_matches(fence).len();
+            let rest = &lead[run..];
+            if run >= 3 && rest.contains('\t') && rest.chars().all(|c| c == ' ' || c == '\t') {
+                let at = start + (content.len() - rest.len());
+                for byte in &mut bytes[at..start + content.len()] {
+                    if *byte == b'\t' {
+                        *byte = b' ';
+                    }
+                }
+            }
+        }
+        start = end;
+    }
+    // Only an ASCII tab became an ASCII space, so the bytes are still text.
+    std::borrow::Cow::Owned(String::from_utf8(bytes).expect("a tab replaced by a space stays text"))
+}
+
 /// Scan a body.
 ///
 /// `offset` is where the body begins in the file, because the CommonMark
@@ -330,7 +374,8 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
         }
     };
 
-    for (event, range) in Parser::new_ext(body, options()).into_offset_iter() {
+    let mended = fences_mended(body);
+    for (event, range) in Parser::new_ext(&mended, options()).into_offset_iter() {
         match event {
             Event::Start(tag) => match tag {
                 Tag::BlockQuote(_) => quote_depth += 1,
@@ -925,5 +970,46 @@ mod tests {
         let indented = body_of("Text.\n\n    x\n");
         assert_eq!(indented.blocks[1].kind, BlockKind::Code);
         assert_eq!(indented.blocks[1].info, None);
+    }
+
+    /// A closing fence that a tab follows still closes the block. CommonMark
+    /// allows any spaces or tabs after a closing fence, and the parser this
+    /// engine uses reads only spaces there. Without the repair every heading
+    /// after such a fence is code, and a live link to one reads as dead: 20
+    /// such findings in one file of kubernetes/enhancements (#2395).
+    #[test]
+    fn a_closing_fence_that_a_tab_follows_closes_the_block() {
+        for source in [
+            "```\ncode\n```\t\n\n## After\n",
+            "~~~\ncode\n~~~\t\n\n## After\n",
+            "```sh\ncode\n  ```` \t\t\n\n## After\n",
+            "> ```\n> code\n> ```\t\n>\n> ## After\n",
+            "- item\n\n  ```\n  code\n  ```\t\n## After\n",
+            "```\r\ncode \u{e9}\r\n```\t\r\n\r\n## After\r\n",
+        ] {
+            let body = body_of(source);
+            let headings: Vec<String> = body.headings().map(Block::text).collect();
+            assert_eq!(headings, ["After"], "{source:?}");
+            // One byte for one byte, so the heading keeps its own line.
+            let after = body.headings().next().unwrap();
+            let line = source
+                .lines()
+                .position(|l| l.ends_with("## After"))
+                .unwrap()
+                + 1;
+            assert_eq!(after.span.start.line, line, "{source:?}");
+        }
+    }
+
+    /// The repair reaches a fence line and nothing else. A tab that ends a
+    /// line of code is the author's, and the block keeps it.
+    #[test]
+    fn a_tab_that_ends_a_line_of_code_is_kept() {
+        let body = body_of("```\nlet x = 1;\t\n```\n");
+        assert_eq!(body.blocks[0].text(), "let x = 1;\t\n");
+        // A line that opens with three backticks and goes on past its tab is
+        // a paragraph with a code span in it, and not a fence.
+        let body = body_of("```a\tb``` and more\n");
+        assert_eq!(body.blocks[0].text(), "a\tb and more");
     }
 }
