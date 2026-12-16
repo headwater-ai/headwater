@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The parts of `headwater export` that need no stream, so that the shell in
 //! `src/main.rs` keeps only what it prints (#1959).
 
