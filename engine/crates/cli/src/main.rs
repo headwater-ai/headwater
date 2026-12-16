@@ -6219,10 +6219,7 @@ fn infer(
     // One task per rule, of the findings that fail a strict run, and the count
     // of the advisory findings left live. `adoption::proposal` says why (#1989).
     let (tasks, advisory) = headwater_check::adoption::proposal(&run);
-    run.adoption
-        .moved
-        .iter()
-        .for_each(|moved| println!("{}", moved.line()));
+    headwater_cli::moving::hints(&run.adoption);
 
     let owner =
         match (&owner, write) {

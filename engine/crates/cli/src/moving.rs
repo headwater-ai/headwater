@@ -12,7 +12,7 @@
 //! The evidence for a move is the person who runs the verb. Nothing here
 //! guesses one from git's rename detection, which is a similarity score, or
 //! from an identifier, which not every kind carries. The decision record
-//! HW-DR-0171 says why the other mechanisms were refused.
+//! HW-DR-0172 says why the other mechanisms were refused.
 //!
 //! The block is edited as it was written, as `infer --write` merges, so a pair
 //! in a task that [`headwater_check::adoption::read`] refuses still moves. It is
@@ -47,6 +47,15 @@ impl Moved {
             visible(&self.owner),
             visible(&self.until)
         )
+    }
+}
+
+/// The lines of the ledger that name a pair which looks moved, printed by
+/// `headwater infer` before its proposal. A new task minted over a moved pair
+/// would extend the debt in silence, and this line makes it visible (#2458).
+pub fn hints(ledger: &headwater_check::adoption::Ledger) {
+    for moved in &ledger.moved {
+        println!("{}", moved.line());
     }
 }
 
