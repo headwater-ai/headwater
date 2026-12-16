@@ -593,8 +593,8 @@ pub enum Refusal {
         kind: String,
         shelves: Vec<String>,
     },
-    /// The shelf's path is a glob before its last segment, so no directory
-    /// follows from it.
+    /// The shelf's path is a lone glob, or binds a facet the caller gave no
+    /// value for, so no directory follows from it.
     ShelfPathNotLiteral {
         shelf: String,
         pattern: String,
@@ -911,8 +911,8 @@ impl std::fmt::Display for Refusal {
             ),
             Refusal::ShelfPathNotLiteral { shelf, pattern } => write!(
                 f,
-                "the shelf `{shelf}` declares `{pattern}`, and a glob or a bound facet before \
-                 the last segment names no directory to write into"
+                "the shelf `{shelf}` declares `{pattern}`, which names no directory to write \
+                 into: the path is a lone glob, or a bound facet in it has no value"
             ),
             Refusal::FolderFacetNeeded {
                 shelf,

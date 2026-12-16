@@ -1450,7 +1450,7 @@ refused, FileNameNotASegment
 === new rootless --title "A shelf that is a lone glob"
 
 refused, ShelfPathNotLiteral
-  the shelf `rootlesses` declares `lone-*.md`, and a glob or a bound facet before the last segment names no directory to write into
+  the shelf `rootlesses` declares `lone-*.md`, which names no directory to write into: the path is a lone glob, or a bound facet in it has no value
 
 === new stray --title "A shelf under no corpus root"
 
