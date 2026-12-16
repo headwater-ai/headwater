@@ -82,10 +82,20 @@ fn run_with(ctx: &Context, cache: &mut Cache) -> Run {
 /// A run over one fixture corpus: `fixtures/<name>/` with the taxonomy
 /// `fixtures/<name>.taxonomy.yml`.
 fn run_in(name: &str, ctx: &Context, cache: &mut Cache) -> Run {
+    run_over(name, &taxonomy_text(name), ctx, cache)
+}
+
+/// The fixture taxonomy `fixtures/<name>.taxonomy.yml`, as written.
+fn taxonomy_text(name: &str) -> String {
+    std::fs::read_to_string(fixtures_dir().join(format!("{name}.taxonomy.yml")))
+        .expect("the fixture taxonomy")
+}
+
+/// A run over the fixture corpus `fixtures/<name>/` with the taxonomy `source`,
+/// which a case may have rewritten from the one beside the corpus.
+fn run_over(name: &str, source: &str, ctx: &Context, cache: &mut Cache) -> Run {
     let corpus = Corpus::new(fixtures_dir(), name);
-    let source = std::fs::read_to_string(fixtures_dir().join(format!("{name}.taxonomy.yml")))
-        .expect("the fixture taxonomy");
-    let root = headwater_yaml::load(&source)
+    let root = headwater_yaml::load(source)
         .expect("the fixture taxonomy loads")
         .value
         .as_map()
@@ -123,7 +133,7 @@ fn run_in(name: &str, ctx: &Context, cache: &mut Cache) -> Run {
             harvests: &[],
             imports: &[],
             adoption: None,
-            source: "engine/crates/check/fixtures/scope-ratchet.taxonomy.yml",
+            source: &format!("engine/crates/check/fixtures/{name}.taxonomy.yml"),
         },
         &headwater_check::claim::Claims::empty(),
         ctx,
@@ -479,4 +489,155 @@ fn a_cached_pass_does_not_survive_a_prior_that_governed_more() {
         "the prior moved the key, so the rule ran again and found them"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+// A scope entry that names the kinds whose edges satisfy it (#2459).
+//
+// The corpus is `fixtures/scope-reached-by/`, and its taxonomy and tree are
+// described in `fixtures/scope-reached-by.taxonomy.yml`. The entry lists
+// `spec_fixture`. A standard governs every file under the scope and a spec
+// governs `a/` alone, so under the list `b/B.java` is ungoverned. Each case
+// that rewrites the entry replaces its one line, so the corpus, the tree and
+// the change stay the same and only the entry differs.
+
+const REACHED_BY: &str = "scope-reached-by";
+
+/// The two documents of the corpus.
+const REACHED_BY_HELD: [&str; 2] = [
+    "scope-reached-by/specs/spec.md",
+    "scope-reached-by/standards/standard.md",
+];
+
+const SPEC: &str = "scope-reached-by/specs/spec.md";
+const STANDARD: &str = "scope-reached-by/standards/standard.md";
+const A_JAVA: &str = "scope-reached-by-src/a/A.java";
+const B_JAVA: &str = "scope-reached-by-src/b/B.java";
+const REACHED_BY_BEFORE: &str = "scope-reached-by-before";
+
+/// The one line of the fixture taxonomy that declares the scope entry.
+const LISTED: &str = "      - {pattern: scope-reached-by-src/**, reached_by: [spec_fixture]}\n";
+
+/// The fixture taxonomy with the scope entry written as `entry`, one line of
+/// the `scope` sequence.
+fn entry_as(entry: &str) -> String {
+    let text = taxonomy_text(REACHED_BY);
+    assert_eq!(text.matches(LISTED).count(), 1, "the fixture declares the entry once");
+    text.replacen(LISTED, &format!("      - {entry}\n"), 1)
+}
+
+fn reached_by_run(source: &str, lines: &str) -> Run {
+    let change = unbound(lines).bind(|path| REACHED_BY_HELD.contains(&path));
+    run_over(REACHED_BY, source, &context(change), &mut Cache::disabled())
+}
+
+/// The change of the adopter's reproduction: it adds a file under `a/`, which
+/// the spec governs, and one under `b/`, which only the standard governs.
+fn both_added() -> String {
+    format!("added\t{A_JAVA}\nadded\t{B_JAVA}\n")
+}
+
+/// The decisive case (#2459). Under `reached_by: [spec_fixture]`, the
+/// standard's edge onto every file reaches none of the scope, so the file the
+/// change adds under `b/` is ungoverned and the one under `a/` is not. The
+/// same taxonomy with the entry written as a plain string gives no finding,
+/// so the list decides the result and not the fixture.
+#[test]
+fn a_scope_entry_that_lists_kinds_counts_only_their_edges() {
+    let listed = reached_by_run(&taxonomy_text(REACHED_BY), &both_added());
+    assert_eq!(
+        sorted_paths(&listed),
+        [B_JAVA],
+        "only the file no spec governs: {:?}",
+        findings(&listed)
+    );
+    let plain = reached_by_run(&entry_as("scope-reached-by-src/**"), &both_added());
+    assert_eq!(
+        sorted_paths(&plain),
+        Vec::<&str>::new(),
+        "a plain entry counts the standard's edge: {:?}",
+        findings(&plain)
+    );
+}
+
+/// A listed abstract kind admits every kind that descends from it, as a
+/// relation endpoint does, and still refuses a kind outside it.
+#[test]
+fn a_listed_abstract_kind_admits_the_kinds_below_it() {
+    let parent = entry_as("{pattern: scope-reached-by-src/**, reached_by: [component_fixture]}");
+    let run = reached_by_run(&parent, &both_added());
+    assert_eq!(
+        sorted_paths(&run),
+        [B_JAVA],
+        "the spec's edge reaches a/, the standard's reaches nothing: {:?}",
+        findings(&run)
+    );
+}
+
+/// The removal half reads a prior entry toward a listed scope entry only where
+/// the prior document's kind is admitted. The prior standard governed every
+/// file, as it does now, and `b/` has no spec, so `b/B.java` stood ungoverned
+/// under the list before the change too: no finding. A rule that counted the
+/// standard's prior entry would report a file the change did not touch.
+#[test]
+fn a_prior_entry_of_an_unlisted_kind_is_no_removal() {
+    let run = reached_by_run(
+        &taxonomy_text(REACHED_BY),
+        &prior_line(STANDARD, REACHED_BY_BEFORE),
+    );
+    assert_eq!(
+        sorted_paths(&run),
+        Vec::<&str>::new(),
+        "{:?}",
+        findings(&run)
+    );
+}
+
+/// The removal half: the spec's prior version also governed `b/`, and the
+/// change drops it, so `b/B.java` loses the one edge of a listed kind.
+#[test]
+fn a_dropped_entry_of_a_listed_kind_is_a_removal() {
+    let run = reached_by_run(
+        &taxonomy_text(REACHED_BY),
+        &prior_line(SPEC, REACHED_BY_BEFORE),
+    );
+    let found = findings(&run);
+    assert_eq!(sorted_paths(&run), [B_JAVA], "{found:?}");
+    assert!(found[0].1.contains(SPEC), "the finding names the spec: {found:?}");
+}
+
+/// A deleted document has no census row, so the removal half classifies its
+/// prior version with the taxonomy. A standard the change deletes is a
+/// `standard_fixture` by its shelf, and is no removal. A document at a path no
+/// shelf places cannot be classified, so its prior entry counts, as every
+/// prior entry did before kind lists.
+#[test]
+fn a_deleted_document_is_classified_by_the_taxonomy_and_counts_where_it_cannot_be() {
+    let retired = format!(
+        "prior\tscope-reached-by/standards/retired.md\t{}\n",
+        fixtures_dir()
+            .join(REACHED_BY_BEFORE)
+            .join("retired.md")
+            .display()
+    );
+    let run = reached_by_run(&taxonomy_text(REACHED_BY), &retired);
+    assert_eq!(
+        sorted_paths(&run),
+        Vec::<&str>::new(),
+        "a deleted standard: {:?}",
+        findings(&run)
+    );
+    let loose = format!(
+        "prior\tscope-reached-by-elsewhere/loose.md\t{}\n",
+        fixtures_dir()
+            .join(REACHED_BY_BEFORE)
+            .join("loose.md")
+            .display()
+    );
+    let run = reached_by_run(&taxonomy_text(REACHED_BY), &loose);
+    assert_eq!(
+        sorted_paths(&run),
+        [B_JAVA],
+        "a deleted document no shelf places: {:?}",
+        findings(&run)
+    );
 }
