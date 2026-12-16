@@ -159,6 +159,12 @@ impl Root {
     }
 }
 
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.top.parent().expect("a parent"));
+    }
+}
+
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the directory is there");
     for entry in std::fs::read_dir(from).expect("the fixture directory reads") {
