@@ -1126,7 +1126,9 @@ fn run_hook_without_an_engine(
     environment: &[(&str, &str)],
 ) -> Output {
     let mut child = Command::new(the_shell())
-        .arg(shell(&root.join(".claude/hooks").join(format!("{name}.sh"))))
+        .arg(shell(
+            &root.join(".claude/hooks").join(format!("{name}.sh")),
+        ))
         .current_dir(root)
         .env_clear()
         .env("PATH", posix(path))
@@ -1163,7 +1165,9 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
     let tools = root.join("tools-path");
     std::fs::create_dir_all(&tools).expect("the tools directory is made");
     let system = std::env::var_os("PATH").expect("the test has a PATH");
-    for tool in ["cat", "sed", "awk", "git", "mkdir", "tr", "head", "grep", "rm", "date"] {
+    for tool in [
+        "cat", "sed", "awk", "git", "mkdir", "tr", "head", "grep", "rm", "date",
+    ] {
         let found = std::env::split_paths(&system)
             .flat_map(|directory| [directory.join(tool), directory.join(format!("{tool}.exe"))])
             .find(|candidate| candidate.is_file());
@@ -1181,13 +1185,19 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
     let field = |document: &str, path: &[&str]| {
         headwater_yaml::json::field(
             document,
-            &path.iter().map(|step| (*step).to_owned()).collect::<Vec<_>>(),
+            &path
+                .iter()
+                .map(|step| (*step).to_owned())
+                .collect::<Vec<_>>(),
         )
     };
     let members = |document: &str, path: &[&str]| {
         headwater_yaml::json::count(
             document,
-            &path.iter().map(|step| (*step).to_owned()).collect::<Vec<_>>(),
+            &path
+                .iter()
+                .map(|step| (*step).to_owned())
+                .collect::<Vec<_>>(),
         )
     };
     let prompt = format!(
@@ -1211,7 +1221,11 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
     ];
     for path in [&empty, &tools] {
         for copilot in [false, true] {
-            let environment: &[(&str, &str)] = if copilot { &[("COPILOT_CLI", "1")] } else { &[] };
+            let environment: &[(&str, &str)] = if copilot {
+                &[("COPILOT_CLI", "1")]
+            } else {
+                &[]
+            };
             for (name, what, payload) in cases {
                 let output = run_hook_without_an_engine(root, name, payload, path, environment);
                 let what = format!(
@@ -1234,27 +1248,47 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
                         // One member, or the two of a Copilot `progress` line:
                         // never a `decision` or a `permissionDecision`.
                         let expected = if name == "review" && copilot { 2 } else { 1 };
-                        assert_eq!(members(&out, &[]), Some(expected), "{what} blocks nothing: {out}");
+                        assert_eq!(
+                            members(&out, &[]),
+                            Some(expected),
+                            "{what} blocks nothing: {out}"
+                        );
                         let line = match (name, copilot) {
                             ("write", false) => {
                                 assert_eq!(
-                                    field(&out, &["hookSpecificOutput", "hookEventName"]).as_deref(),
+                                    field(&out, &["hookSpecificOutput", "hookEventName"])
+                                        .as_deref(),
                                     Some("PreToolUse"),
                                     "{what}: {out}"
                                 );
-                                assert_eq!(members(&out, &["hookSpecificOutput"]), Some(2), "{what} denies nothing: {out}");
+                                assert_eq!(
+                                    members(&out, &["hookSpecificOutput"]),
+                                    Some(2),
+                                    "{what} denies nothing: {out}"
+                                );
                                 field(&out, &["hookSpecificOutput", "additionalContext"])
                             }
                             ("write", true) => field(&out, &["additionalContext"]),
                             ("review", false) => field(&out, &["systemMessage"]),
                             _ => {
-                                assert_eq!(field(&out, &["type"]).as_deref(), Some("progress"), "{what}: {out}");
+                                assert_eq!(
+                                    field(&out, &["type"]).as_deref(),
+                                    Some("progress"),
+                                    "{what}: {out}"
+                                );
                                 field(&out, &["message"])
                             }
                         };
-                        let line = line.unwrap_or_else(|| panic!("{what} names the missing engine: {out}"));
-                        assert!(line.contains("no headwater engine was found"), "{what}: {line}");
-                        assert!(line.contains("https://github.com/headwater-ai/headwater"), "{what} says how to install it: {line}");
+                        let line = line
+                            .unwrap_or_else(|| panic!("{what} names the missing engine: {out}"));
+                        assert!(
+                            line.contains("no headwater engine was found"),
+                            "{what}: {line}"
+                        );
+                        assert!(
+                            line.contains("https://github.com/headwater-ai/headwater"),
+                            "{what} says how to install it: {line}"
+                        );
                     }
                 }
             }
@@ -1265,10 +1299,12 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
 /// A script at `at` that runs `tool` with its arguments, which a `PATH` entry
 /// can hold where a symbolic link is not available.
 fn write_a_wrapper(at: &Path, tool: &Path) {
-    std::fs::write(at, format!("#!/bin/sh\nexec '{}' \"$@\"\n", shell(tool))).expect("the wrapper writes");
+    std::fs::write(at, format!("#!/bin/sh\nexec '{}' \"$@\"\n", shell(tool)))
+        .expect("the wrapper writes");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).expect("the wrapper is executable");
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755))
+            .expect("the wrapper is executable");
     }
 }
