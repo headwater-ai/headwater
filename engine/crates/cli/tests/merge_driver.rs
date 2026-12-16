@@ -985,11 +985,7 @@ fn add_adjacent_decisions(tree: &Tree) -> Output {
 /// arm below is the same tree with the two members absent.
 #[test]
 fn two_decisions_with_consecutive_numbers_merge_with_no_attribute_and_no_driver() {
-    let tree = governed_tree(
-        "adjacent-uncommitted",
-        &indexes_and_navigation(true),
-        true,
-    );
+    let tree = governed_tree("adjacent-uncommitted", &indexes_and_navigation(true), true);
     let attributes = tree.read(".gitattributes");
     assert!(
         !attributes.contains("README.md") && !attributes.contains("nav.yml"),
@@ -1017,11 +1013,7 @@ fn two_decisions_with_consecutive_numbers_merge_with_no_attribute_and_no_driver(
 /// those two lists, which is what the case above measures the absence of.
 #[test]
 fn the_same_two_decisions_conflict_on_the_index_and_the_navigation_where_both_are_committed() {
-    let tree = governed_tree(
-        "adjacent-committed",
-        &indexes_and_navigation(false),
-        true,
-    );
+    let tree = governed_tree("adjacent-committed", &indexes_and_navigation(false), true);
     let merge = add_adjacent_decisions(&tree);
     assert!(!merge.status.success(), "the merge stops on the two lists");
     assert_eq!(
@@ -1052,13 +1044,14 @@ fn this_repository_stores_no_index_of_a_numbered_shelf_and_no_navigation() {
         .and_then(|top| top.get("resolved"))
         .and_then(|resolved| resolved.value.as_map())
         .expect("the lock has a `resolved` block");
-    let scalar = |node: &headwater_yaml::Spanned<headwater_yaml::Value>, key: &str| -> Option<String> {
-        node.value
-            .as_map()
-            .and_then(|fields| fields.get(key))
-            .and_then(|field| field.value.as_scalar())
-            .map(|value| value.text.clone())
-    };
+    let scalar =
+        |node: &headwater_yaml::Spanned<headwater_yaml::Value>, key: &str| -> Option<String> {
+            node.value
+                .as_map()
+                .and_then(|fields| fields.get(key))
+                .and_then(|field| field.value.as_scalar())
+                .map(|value| value.text.clone())
+        };
     let numbered: Vec<String> = resolved
         .get("shelves")
         .and_then(|shelves| shelves.value.as_map())
