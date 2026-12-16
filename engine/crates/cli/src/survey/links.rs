@@ -612,14 +612,22 @@ mod tests {
     /// when only `docs/guide.md` is there. Neither is on disk as spelled.
     #[test]
     fn a_path_is_on_disk_only_as_it_is_spelled() {
-        let top =
-            std::env::temp_dir().join(format!("headwater-survey-on-disk-{}", std::process::id()));
+        /// Removes the scratch tree when the test ends, failed or not.
+        struct Scratch(std::path::PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let scratch = Scratch(
+            std::env::temp_dir().join(format!("headwater-survey-on-disk-{}", std::process::id())),
+        );
+        let top = &scratch.0;
         std::fs::create_dir_all(top.join("docs")).unwrap();
         std::fs::write(top.join("docs/guide.md"), "# Guide\n").unwrap();
-        assert!(on_disk(&top, "docs/guide.md"));
-        assert!(!on_disk(&top, "docs/GUIDE.md"));
-        assert!(!on_disk(&top, "DOCS/guide.md"));
-        assert!(!on_disk(&top, "docs/missing.md"));
-        std::fs::remove_dir_all(&top).unwrap();
+        assert!(on_disk(top, "docs/guide.md"));
+        assert!(!on_disk(top, "docs/GUIDE.md"));
+        assert!(!on_disk(top, "DOCS/guide.md"));
+        assert!(!on_disk(top, "docs/missing.md"));
     }
 }
