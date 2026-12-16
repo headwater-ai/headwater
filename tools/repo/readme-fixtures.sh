@@ -3492,6 +3492,7 @@ standard_pin_files=".claude/tutorial/drive.py
 .github/assets/headwater-demo.tape
 README.md
 docs/tutorials/your-first-governed-corpus.md
+engine/crates/resolve/src/first_run.rs
 site/tutorial/index.html"
 
 # `.claude/tutorial/drive.py` reads the version off the page it drives, so it
@@ -3577,10 +3578,10 @@ for f in $standard_pin_files; do
     fi
 done
 
-# The five files are the population, and each one is on disk. awk skips a file
-# it cannot open and the judge below then reads four as `ok`, so a page that
+# The six files are the population, and each one is on disk. awk skips a file
+# it cannot open and the judge below then reads five as `ok`, so a page that
 # moved, or a name dropped from the list above, would pass without this count.
-same "the five files that name a headwater/standard version are all on disk" 5 "$standard_present"
+same "the six files that name a headwater/standard version are all on disk" 6 "$standard_present"
 
 # 8j. The population: the clone carries a tag to compare with.
 if [ -n "$standard_newest" ]; then
@@ -3590,10 +3591,10 @@ else
         "none, so the case below compares the pages with nothing"
 fi
 
-# 8k. THE DECISIVE CASE: the five files a newcomer follows, or that follow them,
+# 8k. THE DECISIVE CASE: the six files a newcomer follows, or that follow them,
 #     name the newest version and no other.
 # shellcheck disable=SC2086
-same "the tutorial, its site page, this page, the demo tape and the tutorial driver name the newest headwater/standard" ok \
+same "the tutorial, its site page, this page, the demo tape, the setup steps of the engine and the tutorial driver name the newest headwater/standard" ok \
     "$(standard_pin_judge "$standard_newest" $standard_paths | tr '\n' '|' | sed 's/|$//')"
 
 # 8l. Provoked: a scratch copy of the tutorial moved back to 4.9.1 fails, and
@@ -3641,7 +3642,7 @@ same "  and a stale 0.9.0 beside the newest version is still reported" \
     "$scratch/standard/zero-nine.md:1: headwater/standard 0.9.0" \
     "$(standard_pin_judge 99.0.0 "$scratch/standard/zero-nine.md")"
 
-# 8m, continued. The shape the five files actually use puts the tag path and
+# 8m, continued. The shape the six files actually use puts the tag path and
 # the zip name on ONE line, so a judge that read only the first match on a
 # line passed a current tag path beside a stale zip name. 8l counts lines and
 # the cases above put one shape on each, so neither could see it. A `v` before
@@ -3655,7 +3656,7 @@ same "  a \`headwater/standard v<version>\` in prose naming another version fail
     "$scratch/standard/vprose.md:1: headwater/standard v4.9.1" \
     "$(standard_pin_judge 99.0.0 "$scratch/standard/vprose.md")"
 
-# 8m, continued. The judge reads EVERY file it is handed. 8k hands it five, and
+# 8m, continued. The judge reads EVERY file it is handed. 8k hands it six, and
 # a judge that read only the first, or that was handed one path that does not
 # exist, reported `ok` over pages it never opened. So: three files with the
 # stale one last, and three files with a missing one among them.

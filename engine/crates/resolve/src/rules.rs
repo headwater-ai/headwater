@@ -1194,9 +1194,10 @@ fn identifier_integrity(view: &View, absent: AbsentNamespace, out: &mut Vec<Reso
                     RULE,
                     &format!("identifier_schemes.{scheme}"),
                     format!(
-                        "carries no namespace after resolution. A package leaves the namespace \
-                         to the corpus that adopts it, so an overlay of this corpus has to \
-                         declare one. Write `namespace: <PREFIX>` once at the top of the overlay \
+                        "carries no namespace after resolution. The namespace is the prefix of \
+                         this corpus's own document numbers, as ACME is in ACME-DR-0001. A \
+                         package leaves it to the corpus that adopts it, so an overlay of this \
+                         corpus has to declare one. Write `namespace: <PREFIX>` once at the top of the overlay \
                          to cover every scheme that states none, or \
                          `identifier_schemes.{scheme}.namespace: <PREFIX>` under `add` to cover \
                          this scheme alone"

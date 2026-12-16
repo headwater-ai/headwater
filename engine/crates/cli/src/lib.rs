@@ -76,6 +76,7 @@ pub mod propose;
 pub mod refusals;
 pub mod route;
 pub mod scaffolding;
+pub mod setup;
 pub mod split;
 pub mod taxonomy_graph;
 
