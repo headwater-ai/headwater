@@ -812,6 +812,25 @@ impl Projections {
             };
             if kind == Kind::AgentRules {
                 rule_outputs.push((index, output.text.clone(), item.span));
+                // A placeholder the emitter cannot fill would be text in a
+                // file name (HW-DR-0171). `{dir}` is the per-directory form's,
+                // which the plan polices whole (HW-DR-0140).
+                for placeholder in agent_rules::placeholders(&output.text) {
+                    if agent_rules::FILLED.contains(&placeholder) || placeholder == agent_rules::DIR
+                    {
+                        continue;
+                    }
+                    errors.push(DeclarationError {
+                        message: format!(
+                            "`projections.{index}.output` holds the placeholder `{placeholder}`, \
+                             and an `agent_rules` output fills only `{{name}}`, `{{id}}` and \
+                             `{{folder}}`, besides `{{dir}}` in the output `{{dir}}/AGENTS.md`. \
+                             HW-DR-0171 refuses a placeholder the emitter cannot fill, rather \
+                             than write it into a file name"
+                        ),
+                        span: item.span,
+                    });
+                }
             }
             out.declared.push(Declaration {
                 kind,
@@ -1722,6 +1741,12 @@ pub struct Plan {
     /// `agent_rules` declarations name is therefore pruned once and written by
     /// neither.
     pub pruned: Vec<String>,
+    /// The sources an `agent_rules` output gives no path of their own: two
+    /// sources on one path, a source that cannot fill a placeholder, and the
+    /// sources on a path two declarations name. Each is also named by an
+    /// [`Unwritten`] that says why. A source here gets no file, so the run
+    /// fails, without and with `--check` (HW-DR-0171).
+    pub unserved: Vec<String>,
     /// Every path a `site_nav` output names, in the order it names them, as a
     /// path from the repository root. `headwater site` reads this rather than
     /// the YAML a nav writes, so the verb and the file hold one list. Empty for
@@ -2385,6 +2410,11 @@ pub struct Report {
     /// verb: `generate` does not delete files, so writing the plan does not
     /// clear one.
     pub orphaned: Vec<Orphaned>,
+    /// Carried from the plan, sorted and once each. An error in both
+    /// directions of the verb, and not a refusal before the first write, so a
+    /// write still writes every other file (HW-DR-0171). See
+    /// [`Plan::unserved`].
+    pub unserved: Vec<String>,
     /// Whether this run wrote anything, or only compared.
     pub checked: bool,
     /// `--check` only: the committed artifacts name an emitter set that is not
@@ -2405,6 +2435,14 @@ pub struct Report {
 
 impl Report {
     pub fn has_errors(&self) -> bool {
+        self.halts() || !self.unserved.is_empty()
+    }
+
+    /// Every term of [`Report::has_errors`] but [`Report::unserved`], which
+    /// is what stops [`write_settled`] from writing another pass. A source
+    /// with no path of its own fails the run and does not stop the passes,
+    /// because another pass can still settle every other file.
+    fn halts(&self) -> bool {
         self.producer.is_some()
             || self.unsettled.is_some()
             || self.wrote.iter().any(|wrote| wrote.verdict.is_error())
@@ -2510,6 +2548,29 @@ impl Report {
                  refuses again. Record the session again against this tree, or retire the \
                  transcript to a state whose role is terminal until somebody does",
                 refused.transcript, refused.confirmation
+            ));
+        }
+        // Before the drift sentences, because a second run of this verb
+        // writes these sources no more than this one did (HW-DR-0171).
+        if !self.unserved.is_empty() {
+            let named: Vec<String> = self
+                .unserved
+                .iter()
+                .map(|source| format!("`{source}`"))
+                .collect();
+            let (count, them) = match named.len() {
+                1 => ("1 source".to_string(), "it"),
+                n => (format!("{n} sources"), "them"),
+            };
+            return Some(format!(
+                "an `agent_rules` output gives {count} no rule path of {} own, so no file is \
+                 written for {them}: {}. The line under each path above says why. Change the \
+                 output template, for example with `{{folder}}` or `{{id}}`, or rename a source",
+                match named.len() {
+                    1 => "its",
+                    _ => "their",
+                },
+                named.join(", ")
             ));
         }
         // A projection that drifted and a marked file this run did not write
@@ -2832,7 +2893,7 @@ pub fn write_settled<E>(
                 None => seen.push(wrote.clone()),
             }
         }
-        if !changed || report.has_errors() || pass == PASSES {
+        if !changed || report.halts() || pass == PASSES {
             report.wrote = seen;
             // A later pass that refused wrote nothing itself, and an earlier
             // pass did write, so the run as a whole did not leave the tree as
@@ -2845,7 +2906,7 @@ pub fn write_settled<E>(
             }) {
                 report.withheld = false;
             }
-            if changed && !report.has_errors() {
+            if changed && !report.halts() {
                 report.unsettled = Some(pass);
             }
             return Ok(report);
@@ -2917,6 +2978,12 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         defective_arms: plan.defective_arms.clone(),
         ambiguous_arms: plan.ambiguous_arms.clone(),
         unreadable: plan.unreadable.clone(),
+        unserved: {
+            let mut unserved = plan.unserved.clone();
+            unserved.sort();
+            unserved.dedup();
+            unserved
+        },
         producer,
         ..Report::default()
     };
@@ -3378,6 +3445,9 @@ mod paint_tests {
                 kind: Some("shelf_index".to_string()),
                 declined: None,
             }],
+            // The report prints no section for it: the closing sentence
+            // names each source, and the unwritten lines say why.
+            unserved: Vec::new(),
             checked: true,
             producer: Some(Producer {
                 recorded: 1,
