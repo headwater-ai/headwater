@@ -357,11 +357,35 @@ fn two_sources_with_one_file_stem_write_neither_rule_file_and_say_why() {
             .replace("id: SCR-STD-api-design", "id: SCR-STD-api-design-v2"),
     );
 
+    // A fresh tree, with no copy of the rule an earlier run wrote: the
+    // failure is the collision itself and not a stale file (#2462,
+    // HW-DR-0171).
     let generated = run(&consumer, &["generate"]);
+    let checked = run(&consumer, &["generate", "--check"]);
     assert!(
         !consumer.join(RULE).exists(),
         "two standards named api-design.md own one rule path, and neither may overwrite the other\n{generated:?}"
     );
+    for ran in [&checked, &generated] {
+        assert_eq!(
+            ran.code,
+            Some(1),
+            "two sources get no rule file, so the run fails rather than staying green\n{ran:?}"
+        );
+        for named in [
+            "docs/standards/api-design.md",
+            "docs/standards/v2/api-design.md",
+        ] {
+            assert!(
+                ran.err.contains(named),
+                "the closing sentence names `{named}`\n{ran:?}"
+            );
+        }
+        assert!(
+            !ran.err.contains("Run `headwater generate`"),
+            "a second run fails the same way, so the remedy is not to run it\n{ran:?}"
+        );
+    }
     let printed = format!("{}{}", generated.out, generated.err);
     for named in [
         "docs/standards/api-design.md",
@@ -372,6 +396,252 @@ fn two_sources_with_one_file_stem_write_neither_rule_file_and_say_why() {
         assert!(
             printed.contains(named),
             "the refusal names `{named}`\n{generated:?}"
+        );
+    }
+    // Every other source is still written: one collision does not cost the
+    // rest of the rule files.
+    govern(&consumer.join("docs/standards/logging-baseline.md"));
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(1), "{generated:?}");
+    assert!(
+        consumer
+            .join(".github/instructions/logging-baseline.instructions.md")
+            .is_file(),
+        "a source with a path of its own is written beside the collision\n{generated:?}"
+    );
+}
+
+/// The case of #2462: two sources with one stem in two folders. `{folder}`
+/// gives each a path of its own, so both are written and the gate is green
+/// (HW-DR-0171).
+#[test]
+fn two_sources_with_one_stem_in_two_folders_write_two_files_under_folder() {
+    let root = Root::scratch("folder");
+    let consumer = beacon_declaring(
+        &root,
+        &PROJECTION.replace(
+            "{name}.instructions.md",
+            "hw-{folder}-{name}.instructions.md",
+        ),
+    );
+    let standard = read(&consumer.join("docs/standards/api-design.md"));
+    for folder in ["a", "b"] {
+        write(
+            &consumer.join(format!("docs/standards/{folder}/technical.md")),
+            &standard.replace(
+                "id: SCR-STD-api-design",
+                &format!("id: SCR-STD-technical-{folder}"),
+            ),
+        );
+    }
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    for (path, source) in [
+        (
+            ".github/instructions/hw-a-technical.instructions.md",
+            "docs/standards/a/technical.md",
+        ),
+        (
+            ".github/instructions/hw-b-technical.instructions.md",
+            "docs/standards/b/technical.md",
+        ),
+        (
+            ".github/instructions/hw-standards-api-design.instructions.md",
+            "docs/standards/api-design.md",
+        ),
+    ] {
+        let text = read(&consumer.join(path));
+        assert!(
+            text.contains(&format!("(`{source}`)")),
+            "{path} points at {source}\n{text}"
+        );
+    }
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+
+    // `generated.marker.unclaimed` in `check` claims the paths the plan
+    // writes, and reads the rule directory once it is a corpus root. A copy
+    // at a path no source fills is the control that the rule reads at all.
+    let declaration = consumer.join(".headwater/taxonomy.yml");
+    write(
+        &declaration,
+        &read(&declaration).replace(
+            "corpus:\n  root: docs\n",
+            "corpus:\n  roots:\n    - docs\n    - .github\n",
+        ),
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let unclaimed = |ran: &Ran| -> Vec<String> {
+        ran.out
+            .lines()
+            .filter(|line| line.trim().starts_with("generated.marker.unclaimed"))
+            .map(str::to_string)
+            .collect()
+    };
+    let linted = run(&consumer, &["check"]);
+    assert_eq!(unclaimed(&linted), Vec::<String>::new(), "{linted:?}");
+    std::fs::copy(
+        consumer.join(".github/instructions/hw-a-technical.instructions.md"),
+        consumer.join(".github/instructions/hw-c-technical.instructions.md"),
+    )
+    .expect("the control is copied");
+    let linted = run(&consumer, &["check"]);
+    assert_eq!(unclaimed(&linted).len(), 1, "{linted:?}");
+    assert!(linted.out.contains("hw-c-technical"), "{linted:?}");
+    std::fs::remove_file(consumer.join(".github/instructions/hw-c-technical.instructions.md"))
+        .expect("the control is removed");
+
+    // `{name}` alone puts both on one path again, and the gate is red.
+    redeclare(&consumer, &format!("add_to:\n  projections:\n{PROJECTION}"));
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    assert!(
+        checked.err.contains("docs/standards/a/technical.md")
+            && checked.err.contains("docs/standards/b/technical.md"),
+        "{checked:?}"
+    );
+}
+
+/// `{id}` names each source by its identifier, which two sources never share
+/// (HW-DR-0171).
+#[test]
+fn an_output_that_names_the_identifier_writes_one_file_for_each_source_with_one_stem() {
+    let root = Root::scratch("id");
+    let consumer = beacon_declaring(
+        &root,
+        &PROJECTION.replace("{name}.instructions.md", "hw-{id}.instructions.md"),
+    );
+    write(
+        &consumer.join("docs/standards/v2/api-design.md"),
+        &read(&consumer.join("docs/standards/api-design.md"))
+            .replace("id: SCR-STD-api-design", "id: SCR-STD-api-design-v2"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    for (path, source) in [
+        (
+            ".github/instructions/hw-SCR-STD-api-design.instructions.md",
+            "docs/standards/api-design.md",
+        ),
+        (
+            ".github/instructions/hw-SCR-STD-api-design-v2.instructions.md",
+            "docs/standards/v2/api-design.md",
+        ),
+    ] {
+        let text = read(&consumer.join(path));
+        assert!(
+            text.contains(&format!("(`{source}`)")),
+            "{path} points at {source}\n{text}"
+        );
+    }
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+
+    // A source whose identifier is not one file name cannot fill `{id}`: it
+    // gets no file, the run fails and names it, and every other source is
+    // written. A document with no identifier is no node of the graph, so it
+    // has no `governs` edge and is no source at all.
+    let third = consumer.join("docs/standards/v3/api-design.md");
+    write(
+        &third,
+        &read(&consumer.join("docs/standards/api-design.md"))
+            .replace("id: SCR-STD-api-design\n", "id: SCR-STD-api/v3\n"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    let checked = run(&consumer, &["generate", "--check"]);
+    for ran in [&generated, &checked] {
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        assert!(
+            ran.err.contains("`docs/standards/v3/api-design.md`"),
+            "the closing sentence names the source\n{ran:?}"
+        );
+        assert!(
+            ran.out
+                .contains("`SCR-STD-api/v3`, which is not one file name"),
+            "the unwritten line says why\n{ran:?}"
+        );
+    }
+    assert!(
+        consumer
+            .join(".github/instructions/hw-SCR-STD-api-design-v2.instructions.md")
+            .is_file(),
+        "{generated:?}"
+    );
+}
+
+/// One source on a path that two declarations name is one source with no
+/// file, and the closing sentence counts and names it once: `{name}` and
+/// `{id}` agree for a source whose stem is its identifier (HW-DR-0171).
+#[test]
+fn a_source_two_declarations_put_on_one_path_is_counted_once() {
+    let root = Root::scratch("counted-once");
+    let by_id = PROJECTION.replace("{name}.instructions.md", "{id}.instructions.md");
+    let consumer = beacon_declaring(&root, &format!("{PROJECTION}{by_id}"));
+    write(
+        &consumer.join("docs/standards/v2/SCR-STD-api-design-v2.md"),
+        &read(&consumer.join("docs/standards/api-design.md"))
+            .replace("id: SCR-STD-api-design", "id: SCR-STD-api-design-v2"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    let checked = run(&consumer, &["generate", "--check"]);
+    for ran in [&generated, &checked] {
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        assert!(
+            ran.err.contains("gives 1 source no rule path of its own"),
+            "one source, counted once\n{ran:?}"
+        );
+        assert_eq!(
+            ran.err
+                .matches("`docs/standards/v2/SCR-STD-api-design-v2.md`")
+                .count(),
+            1,
+            "the source is named once\n{ran:?}"
+        );
+    }
+    assert!(
+        !consumer
+            .join(".github/instructions/SCR-STD-api-design-v2.instructions.md")
+            .exists(),
+        "{generated:?}"
+    );
+    assert!(
+        consumer.join(RULE).is_file()
+            && consumer
+                .join(".github/instructions/SCR-STD-api-design.instructions.md")
+                .is_file(),
+        "every other source is written under both declarations\n{generated:?}"
+    );
+}
+
+/// A placeholder the emitter cannot fill is refused before a lock is written,
+/// and never written into a file name as text (HW-DR-0171).
+#[test]
+fn an_output_with_a_placeholder_the_emitter_cannot_fill_is_refused_by_resolve_and_names_the_declaration(
+) {
+    let root = Root::scratch("component");
+    let consumer = beacon(&root);
+    write(
+        &consumer.join(".headwater/overlay.yml"),
+        &format!(
+            "add:\n  identifier_schemes.standard_id.namespace: SCR\n  identifier_schemes.functional_spec_id.namespace: SCR\n  identifier_schemes.technical_spec_id.namespace: SCR\n  identifier_schemes.decision_id.namespace: SCR\nadd_to:\n  projections:\n{}",
+            PROJECTION.replace("{name}.instructions.md", "{component}-{name}.instructions.md")
+        ),
+    );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_ne!(resolved.code, Some(0), "{resolved:?}");
+    let printed = format!("{}{}", resolved.out, resolved.err);
+    for named in [
+        "projections.",
+        ".output",
+        "`{component}`",
+        "`{folder}`",
+        "`{id}`",
+    ] {
+        assert!(
+            printed.contains(named),
+            "the refusal names {named}\n{resolved:?}"
         );
     }
 }
@@ -434,12 +704,27 @@ fn two_declarations_whose_templates_meet_on_one_path_write_neither_and_generate_
         "the shared path is reported once, not once per declaration\n{generated:?}"
     );
 
+    assert_eq!(
+        generated.code,
+        Some(1),
+        "the sources on the shared path get no file, so the write fails too\n{generated:?}"
+    );
     let checked = run(&consumer, &["generate", "--check"]);
     assert_eq!(
         checked.code,
-        Some(0),
-        "generate and generate --check agree straight after\n{checked:?}"
+        Some(1),
+        "generate and generate --check agree straight after: both fail, and on the same sources\n{checked:?}"
     );
+    assert_eq!(
+        checked.err, generated.err,
+        "the two runs end on one sentence"
+    );
+    for source in [
+        "docs/standards/api-design.md",
+        "docs/standards/api-design.instructions.md",
+    ] {
+        assert!(checked.err.contains(source), "{source}\n{checked:?}");
+    }
 }
 
 #[test]
