@@ -12,13 +12,6 @@ provenance:
   activity: draft
   evidence_basis: reconstructed
 relations:
-  governs:
-    - to: .github/workflows/ci.yml
-      verified_revision: sha256:148eccf1a83ac324be1d0ec8407c9ec42c1e2e2d0e3193209e10b8633e5dc4cc
-    - to: tools/ci/route.sh
-      verified_revision: sha256:b596d2e3dbf3cb75a53ede4d5624352bd95ad586826b06f6951967e91125e4dd
-    - to: tools/ci/route-fixtures.sh
-      verified_revision: sha256:ff1ba9c16be21ccfff50c8324794955a37426c860b35a46ff45c43744bafd22f
   superseded_by:
     - HW-PD-0029
 ---
