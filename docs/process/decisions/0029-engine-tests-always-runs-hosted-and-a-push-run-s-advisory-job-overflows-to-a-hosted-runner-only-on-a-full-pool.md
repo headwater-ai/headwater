@@ -16,11 +16,11 @@ relations:
     - HW-PD-0018
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:7d72fc2378be7589c382baef99dcb243564c16592ee4c7f842dbc69784909a27
+      verified_revision: sha256:81c453c191067b88957d823a1b344c1f4b376e86676d6876077904781c643533
     - to: tools/ci/route.sh
       verified_revision: sha256:24f1206dfbf67e9e976f7de36ec75663c807fd0c562804a4e2232f45f980129a
     - to: tools/ci/route-fixtures.sh
-      verified_revision: sha256:241471495b89bc379d3c2d9035f09fae97dba3e3f8e38343ced0f68abbe802cc
+      verified_revision: sha256:957056a749447b18bd5b17379747e9c491fa17a9d699daf883154e5d1357a8ee
 ---
 
 # Engine tests always runs hosted, and a push run's advisory job overflows to a hosted runner only on a full pool

@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:7d72fc2378be7589c382baef99dcb243564c16592ee4c7f842dbc69784909a27
+      verified_revision: sha256:81c453c191067b88957d823a1b344c1f4b376e86676d6876077904781c643533
 ---
 
 # Self-hosted eligibility in CI is decided by the event alone, and a push to any branch is eligible
