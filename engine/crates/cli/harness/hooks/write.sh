@@ -46,13 +46,33 @@
 # A refusal stops the tool call, and the agent reads the reason. A write
 # through a shell command reaches no hook, so the commit and the pull request
 # are what hold the result. The hook fails open, silently, on every path it
-# cannot decide.
+# cannot decide, with one exception.
+#
+# With no binary, the hook cannot read its own input, so it cannot refuse a
+# new document. It then prints one line that says so, before it reads the
+# input, and lets the edit go on, because a missing engine never denies an
+# edit. It cannot tell `PreToolUse` from
+# `PostToolUse` either, so it prints the same object on both. Claude Code
+# shows a `hookSpecificOutput` object named `PreToolUse` to the model on the
+# call before the edit, and drops it on the call after (measured for #2456).
+# The Copilot CLI reads a top-level `additionalContext` after the edit and
+# ignores it before. So the model reads the line once for each edit.
 #
 # Claude Code names the path `tool_input.file_path`, Copilot names it
 # `tool_input.path`, and Codex passes a patch under `tool_input.command`.
 # `hw_patch_path` in `lib.sh` reads the last one.
 
 . "${0%/*}/lib.sh"
+
+if ! hw_engine >/dev/null; then
+    line=$(hw_no_engine_line 'this edit was not checked, and this hook could not refuse a new document')
+    if [ -n "${COPILOT_CLI:-}" ]; then
+        printf '{"additionalContext":"%s"}\n' "$line"
+    else
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$line"
+    fi
+    exit 0
+fi
 
 input=$(cat)
 event=$(hw_field "$input" hook_event_name) || exit 0

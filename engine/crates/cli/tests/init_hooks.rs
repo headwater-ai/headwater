@@ -1231,7 +1231,10 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
                     _ => {
                         assert!(output.stderr.is_empty(), "{what}: {}", text(&output.stderr));
                         assert_eq!(out.lines().count(), 1, "{what} prints one line: {out}");
-                        assert_eq!(members(&out, &[]), Some(1), "{what} prints one member: {out}");
+                        // One member, or the two of a Copilot `progress` line:
+                        // never a `decision` or a `permissionDecision`.
+                        let expected = if name == "review" && copilot { 2 } else { 1 };
+                        assert_eq!(members(&out, &[]), Some(expected), "{what} blocks nothing: {out}");
                         let line = match (name, copilot) {
                             ("write", false) => {
                                 assert_eq!(
