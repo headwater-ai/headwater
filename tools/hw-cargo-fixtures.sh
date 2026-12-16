@@ -300,6 +300,7 @@ if command -v flock >/dev/null 2>&1; then
     : >"$pool/slot.3.lock"
     : >"$pool/slot.verify-99.lock"
     : >"$pool/target-release.root"
+    : >"$pool/target-3.root"
     flock -o "$pool/slot.1.lock" sleep 60 &
     holder_1=$!
     flock -o "$pool/slot.verify-98.lock" sleep 60 &
@@ -320,6 +321,7 @@ if command -v flock >/dev/null 2>&1; then
         test -e "$pool/target-1/debug/incremental/x" -a -e "$pool/target-1/debug/deps/y"
     expect "a lock file with no target is removed" absent "$pool/slot.verify-99.lock"
     expect "a .root with no target is removed" absent "$pool/target-release.root"
+    expect "a numbered slot's .root with no target is removed" absent "$pool/target-3.root"
     expect "a held lock file stays" test -e "$pool/slot.verify-98.lock"
     expect "the numbered lock files stay" \
         test -e "$pool/slot.1.lock" -a -e "$pool/slot.2.lock" -a -e "$pool/slot.3.lock"
@@ -385,7 +387,7 @@ else
     echo "  FAIL  no flock on this host; unrun"
 fi
 
-echo "when removing incremental is enough, the debug products stay"
+echo "when removing incremental brings the volume to exactly the threshold, the debug products stay"
 if command -v flock >/dev/null 2>&1; then
     rm -rf "$pool" "$worktree_b/engine/target"
     mkdir -p "$pool/target-2/debug/incremental" "$pool/target-2/debug/deps"
@@ -394,7 +396,7 @@ if command -v flock >/dev/null 2>&1; then
     (
         cd "$worktree_b" || exit 1
         PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOTS=3 HW_CARGO_SLOT=verify-5 \
-            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_GONE="$pool/target-2/debug/incremental" \
+            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_K=62914560 FAKE_DF_GONE="$pool/target-2/debug/incremental" \
             sh "$tool" build --profile dev-release -p headwater-cli --locked
     ) >"$scratch/out" 2>"$scratch/err"
     status=$?
@@ -406,7 +408,7 @@ else
     echo "  FAIL  no flock on this host; unrun"
 fi
 
-echo "over the prune threshold, the tool removes nothing and still builds"
+echo "at exactly the prune threshold, the tool removes nothing and still builds"
 if command -v flock >/dev/null 2>&1; then
     rm -rf "$pool" "$worktree_b/engine/target"
     mkdir -p "$pool/target-2/debug/incremental"
@@ -416,7 +418,7 @@ if command -v flock >/dev/null 2>&1; then
     (
         cd "$worktree_b" || exit 1
         PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-5 \
-            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_K=104857600 \
+            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_K=62914560 \
             sh "$tool" build --profile dev-release -p headwater-cli --locked
     ) >"$scratch/out" 2>"$scratch/err"
     status=$?
@@ -424,6 +426,51 @@ if command -v flock >/dev/null 2>&1; then
         test "$status" -eq 0 -a -x "$worktree_b/engine/target/dev-release/headwater"
     expect "nothing is removed" test -e "$pool/target-2/debug/incremental/x" \
         -a -e "$pool/slot.verify-99.lock" -a -e "$pool/target-release.root"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
+echo "the numbered slots' debug products go largest first"
+# Slot 3's debug is the larger, and its removal is what lifts the volume, so
+# slot 2's smaller debug is never reached. Smallest first would take both.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$worktree_b/engine/target"
+    mkdir -p "$pool/target-2/debug/deps" "$pool/target-3/debug/deps"
+    : >"$pool/target-2/debug/deps/y"
+    dd if=/dev/zero of="$pool/target-3/debug/deps/big" bs=1024 count=512 2>/dev/null
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOTS=3 HW_CARGO_SLOT=verify-5 \
+            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_GONE="$pool/target-3/debug" \
+            sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "exit 0" test "$status" -eq 0
+    expect "the larger debug is gone" absent "$pool/target-3/debug"
+    expect "and the smaller one stays" test -e "$pool/target-2/debug/deps/y"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
+echo "a lock file the tool cannot open is skipped, and the build still runs"
+# A directory stands where a lock file would be, which no user can open for
+# writing, root included. The prune must skip it, not end the build.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$worktree_b/engine/target"
+    mkdir -p "$pool/slot.zed.lock"
+    : >"$pool/slot.verify-99.lock"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-5 \
+            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_K=10485760 \
+            sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "exit 0, and the built binary is copied back" \
+        test "$status" -eq 0 -a -x "$worktree_b/engine/target/dev-release/headwater"
+    expect "the other stale lock is still removed" absent "$pool/slot.verify-99.lock"
 else
     failed=$((failed + 1))
     echo "  FAIL  no flock on this host; unrun"
