@@ -25,7 +25,14 @@
 #
 # The merge base and not the previous push: a later push that changes only the
 # engine, on a branch whose earlier commit changed a probe path, still runs the
-# suites. `tools/ci/probe-gate-fixtures.sh` holds each sentence above.
+# suites.
+#
+# Each path is read as git wrote it, with two settings. `--no-renames` prints
+# both sides of a rename, so a move out of a probe path names the old path.
+# `core.quotepath=off` prints a non-ASCII name as it is. A name git still has
+# to quote, one with a quote, a backslash or a control character, opens with
+# `"`, and the gate reads it as a probe path, because it cannot read it.
+# `tools/ci/probe-gate-fixtures.sh` holds each sentence above.
 
 say() {
   echo "probe-gate: $1"
@@ -45,8 +52,8 @@ if [ "${GITHUB_REF:-}" = refs/heads/main ]; then
   say "a push to main runs every probe suite" true
 fi
 base=$(git merge-base origin/main HEAD 2>/dev/null) || say "no merge base with origin/main, so the suites run" true
-changed=$(git diff --name-only "$base" HEAD 2>/dev/null) || say "git diff from $base failed, so the suites run" true
-hit=$(printf '%s\n' "$changed" | grep -m 1 -e '^tools/probe/' -e '^\.headwater/probe\.yml$' -e '^\.github/workflows/ci\.yml$')
+changed=$(git -c core.quotepath=off diff --no-renames --name-only "$base" HEAD 2>/dev/null) || say "git diff from $base failed, so the suites run" true
+hit=$(printf '%s\n' "$changed" | grep -m 1 -e '^tools/probe/' -e '^\.headwater/probe\.yml$' -e '^\.github/workflows/ci\.yml$' -e '^"')
 if [ -n "$hit" ]; then
   say "this branch changes $hit since its merge base with origin/main" true
 fi

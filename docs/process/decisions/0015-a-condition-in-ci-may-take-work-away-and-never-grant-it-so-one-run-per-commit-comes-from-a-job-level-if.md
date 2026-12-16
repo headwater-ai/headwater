@@ -16,9 +16,9 @@ relations:
     - to: .github/workflows/ci.yml
       verified_revision: sha256:562e358eefc25ad0a522a1788483645a7180578a574a6533fb257f6a0c7ea730
     - to: tools/ci/probe-gate.sh
-      verified_revision: sha256:a9b81b97a8513f6ebf1b83ccea9fa0387872ee940cf4cdb793bec7ae8c0b8523
+      verified_revision: sha256:45642b1f4ea6e540eaaf37590d5348c6c456237f3e073608082d94867daa3c23
     - to: tools/ci/probe-gate-fixtures.sh
-      verified_revision: sha256:1a67e939d2fa7f08fa0eef6f54dc7b1c3f3d255dd87e3d18dd28a8bd724494f4
+      verified_revision: sha256:2528224ae697152cb5b9ce330107d2ae1a997966988731b2ecf3b5693bcc2a47
 ---
 
 # A condition in CI may take work away and never grant it, so one run per commit comes from a job-level if

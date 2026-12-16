@@ -104,6 +104,7 @@ done
 # path, so a gate that reads it sees `docs/x.sh` and nothing under
 # `tools/probe/`.
 git checkout --quiet -b rename-out origin/main
+mkdir -p docs
 git mv tools/probe/x.sh docs/x.sh
 git commit --quiet -m 'move a probe script out'
 
@@ -112,6 +113,14 @@ git commit --quiet -m 'move a probe script out'
 # anchored at `tools/probe/` misses it.
 git checkout --quiet -b quoted-path origin/main
 commit "tools/probe/$(printf '\303\251') b.sh" 'a probe script with a non-ASCII name'
+
+# A name git quotes whatever `core.quotepath` says, because it holds a double
+# quote. The gate cannot read it, so it runs the suites. And a non-ASCII name
+# outside every probe path, which the gate can read, so it skips.
+git checkout --quiet -b always-quoted origin/main
+commit 'docs/a"b.md' 'a name git always quotes'
+git checkout --quiet -b plain-non-ascii origin/main
+commit "docs/$(printf '\303\251').md" 'a non-ASCII name outside the probe paths'
 
 # A branch that merged a newer `origin/main` which changed a probe path. The
 # probe change is `main`'s, already graded there, and the branch's own change
@@ -166,6 +175,12 @@ same 'a rename out of tools/probe/ runs the suites' true "$got"
 git checkout --quiet quoted-path
 gate "$repo" push refs/heads/quoted-path
 same 'a probe path with a non-ASCII name runs the suites' true "$got"
+git checkout --quiet always-quoted
+gate "$repo" push refs/heads/always-quoted
+same 'a name git must quote runs the suites' true "$got"
+git checkout --quiet plain-non-ascii
+gate "$repo" push refs/heads/plain-non-ascii
+same 'a non-ASCII name outside the probe paths skips the suites' false "$got"
 
 printf '# the events that always run\n'
 git checkout --quiet engine-only
@@ -215,7 +230,7 @@ unset GIT_CEILING_DIRECTORIES
 # repository here can be made to do on demand.
 real_git=$(command -v git)
 mkdir "$scratch/bin"
-printf '#!/bin/sh\n[ "$1" = diff ] && exit 1\nexec "%s" "$@"\n' "$real_git" >"$scratch/bin/git"
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = diff ] && exit 1; done\nexec "%s" "$@"\n' "$real_git" >"$scratch/bin/git"
 chmod +x "$scratch/bin/git"
 cd "$repo" || exit 1
 git checkout --quiet engine-only
