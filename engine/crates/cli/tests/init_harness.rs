@@ -954,3 +954,49 @@ fn the_authoring_skill_lets_an_agent_stamp_a_document_it_drafts_where_a_named_hu
         "a sentence of the provenance section of {skill} forbids the move to `accepted` on every document: {forbids:?}"
     );
 }
+
+/// Every skill, agent and command of this repository that opens front matter
+/// has front matter a strict YAML reader loads as a mapping. The Copilot CLI
+/// parses front matter as YAML and drops a file it cannot parse, and this
+/// repository's own runs may meet it (#2455).
+#[test]
+fn every_front_matter_of_this_repository_loads_under_a_strict_yaml_reader() {
+    let mut files = Vec::new();
+    for directory in [".claude/agents", ".claude/commands"] {
+        for entry in std::fs::read_dir(repository().join(directory))
+            .expect("the directory reads")
+            .flatten()
+        {
+            files.push(entry.path());
+        }
+    }
+    for entry in std::fs::read_dir(repository().join(".claude/skills"))
+        .expect("the skills read")
+        .flatten()
+    {
+        files.push(entry.path().join("SKILL.md"));
+    }
+    let mut read = 0;
+    let mut refused = Vec::new();
+    for file in files {
+        if file.extension().and_then(|extension| extension.to_str()) != Some("md") {
+            continue;
+        }
+        let Ok(source) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let mut lines = source.lines();
+        if lines.next() != Some("---") {
+            continue;
+        }
+        read += 1;
+        let front: Vec<&str> = lines.take_while(|line| *line != "---").collect();
+        let loads = headwater_yaml::load(&(front.join("\n") + "\n"))
+            .is_ok_and(|loaded| loaded.value.as_map().is_some());
+        if !loads {
+            refused.push(file.display().to_string());
+        }
+    }
+    assert!(read > 10, "the walk read {read} files with front matter");
+    assert!(refused.is_empty(), "a strict YAML reader refuses {refused:?}");
+}
