@@ -272,6 +272,7 @@ nav:
               - "A heading that ends in an explicit id answers to that id and to the anchor it had before": "decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md"
               - "168 — An entry the census could not read is an error, and an exclusion wins over what the walk found": "decisions/0168-an-entry-the-census-could-not-read-is-an-error-on-the-second-ground-and-an-exclusion-wins-over-what-the-walk-found.md"
               - "A filter on a relation view chooses its start documents, and a kind that cannot apply a filter refuses one": "decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md"
+              - "The engine names the last released standard package and its digest, and its setup advice is one order": "decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"

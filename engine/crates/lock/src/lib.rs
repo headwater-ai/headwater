@@ -301,19 +301,50 @@ pub enum LockError {
 impl std::fmt::Display for LockError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LockError::Absent(path) => write!(
-                f,
-                "{} is not there. Everything downstream reads the lock and never the sources, \
-                 so run `headwater taxonomy resolve` to write one",
-                headwater_resolve::spelling::slash(path)
-            ),
-            LockError::Uninitialized(path) => write!(
-                f,
-                "{} is not there, so nobody has started a corpus in this tree. Run \
-                 `headwater init` to write a consumer declaration and an overlay, then \
-                 `headwater taxonomy resolve` to write the lock that every other verb reads",
-                headwater_resolve::spelling::slash(path)
-            ),
+            LockError::Absent(path) => {
+                // The steps left are read off the tree beside the lock, where
+                // a declaration is there. Where the resolve is all that is
+                // left, or the declaration does not read, the sentence names
+                // the resolve alone (#2391).
+                let steps = path
+                    .parent()
+                    .and_then(Path::parent)
+                    .filter(|root| root.join(headwater_resolve::package::CONSUMER).is_file())
+                    .and_then(headwater_resolve::first_run::left)
+                    .filter(|steps| steps.len() > 1);
+                match steps {
+                    Some(steps) => write!(
+                        f,
+                        "{} is not there. Everything downstream reads the lock and never the \
+                         sources. {} write one:\n{}",
+                        headwater_resolve::spelling::slash(path),
+                        headwater_resolve::first_run::count(&steps),
+                        headwater_resolve::first_run::numbered(&steps).trim_end()
+                    ),
+                    None => write!(
+                        f,
+                        "{} is not there. Everything downstream reads the lock and never the \
+                         sources, so run `headwater taxonomy resolve` to write one",
+                        headwater_resolve::spelling::slash(path)
+                    ),
+                }
+            }
+            LockError::Uninitialized(path) => {
+                // Every step from nothing to a lock, in the one order, with the
+                // package named (#2391).
+                let steps = path
+                    .parent()
+                    .and_then(headwater_resolve::first_run::left)
+                    .unwrap_or_default();
+                write!(
+                    f,
+                    "{} is not there, so nobody has started a corpus in this tree. {} start \
+                     one:\n{}",
+                    headwater_resolve::spelling::slash(path),
+                    headwater_resolve::first_run::count(&steps),
+                    headwater_resolve::first_run::numbered(&steps).trim_end()
+                )
+            }
             LockError::Unreadable(why) => write!(f, "the lock cannot be read: {why}"),
             LockError::Malformed(what) => write!(f, "the lock is malformed: {what}"),
             LockError::Format { found } => write!(
@@ -1134,9 +1165,9 @@ mod tests {
         match at(&root) {
             Err(why @ LockError::Uninitialized(_)) => {
                 let message = why.to_string();
-                let init = message.find("`headwater init`").expect("names init");
+                let init = message.find("1. headwater init").expect("names init");
                 let resolve = message
-                    .find("`headwater taxonomy resolve`")
+                    .find("4. headwater taxonomy resolve")
                     .expect("names the resolve");
                 assert!(init < resolve, "init comes first: {message}");
             }
