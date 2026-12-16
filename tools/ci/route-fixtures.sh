@@ -264,6 +264,9 @@ case $log in
     *'::warning'*) fail "report: 33 minutes raises no warning" "got: $log" ;;
     *) pass "report: 33 minutes raises no warning" ;;
 esac
+# Minutes round to the nearest: 50 s is 1 min, and 110 s is 2.
+report round 1000 1050 1110
+contains "report: minutes round to the nearest" "waited 1 min for a runner, ran 1 min, 2 min since route" "$log"
 report long 1000 1060 6460
 contains "report: past 90 minutes warns" "::warning" "$log"
 contains "report: the warning names the 91 minutes" "91 min since route" "$log"
