@@ -44,10 +44,10 @@
 #
 # 5. `engine/target` is never carried between self-hosted jobs (HW-PD-0019).
 #
-# 6. The `route` job can only move a `push` or `merge_group` run to a
-#    hosted runner, and a `push` run keeps one slot free for merge groups.
-#    Keep the `!cancelled()` prefix on the `if:` of `engine` and
-#    `headwater`, and give `route` no `if:` of its own (HW-PD-0018).
+# 6. `engine` always runs on `ubuntu-latest`. The `route` job can only move
+#    the `headwater` job of a `push` run to a hosted runner, and it keeps no
+#    slot. Keep the `!cancelled()` prefix on the `if:` of `headwater`, and
+#    give `route` no `if:` of its own (HW-PD-0029).
 #
 # 7. `CI_RUNNER` is an opt-in that only a `push` or a `merge_group` reads,
 #    and unset means `ubuntu-latest` (HW-PD-0016). Concurrency is per ref,
@@ -67,16 +67,15 @@
 name: CI
 
 # `branches` starts from `'**'` rather than `[main]`: a push is eligible for
-# self-hosted whichever branch it lands on (HW-PD-0013). `merge_group` is
-# the merge queue's trigger, and the queue's own `gh-readonly-queue/`
-# branches are excluded from `push`, so a queued commit starts one run and
-# not two in one concurrency group (HW-PD-0020).
+# self-hosted whichever branch it lands on (HW-PD-0013). The merge queue was
+# removed on 2026-12-17, and its `merge_group` trigger with it (HW-PD-0029),
+# so a pull request merges on the verdict of the `push` run on its head. The
+# `gh-readonly-queue/` exclusion is the queue's, and #2478 retires it with
+# the rest of the queue's text in this file.
 on:
   push:
     branches: ['**', '!gh-readonly-queue/**']
   pull_request:
-  merge_group:
-    types: [checks_requested]
 
 # Per ref, so two pull requests never cancel each other. Every ref but
 # `main` cancels a superseded run, and `main` keeps every run because it
@@ -109,6 +108,9 @@ jobs:
       contents: read
     outputs:
       overflow: ${{ steps.measure.outputs.overflow }}
+      # The time of the route in epoch seconds. The last step of `headwater`
+      # reads it to say how long the run took since the route.
+      routed_at: ${{ steps.measure.outputs.routed_at }}
     steps:
       # The router is `tools/ci/route.sh`, so that `tools/ci/route-fixtures.sh`
       # can hold it, and this checkout fetches that one file. If it fails,
@@ -139,20 +141,15 @@ jobs:
           # variable so that a pool that grows or shrinks moves one value
           # and no commit.
           SLOTS: ${{ vars.CI_SELF_HOSTED_SLOTS || '3' }}
-        # The rule: self-hosted when no job waits for the `headwater` label
-        # and the jobs running on it, plus the two jobs of this run, fit the
-        # pool. Otherwise hosted. A self-hosted job is faster than a hosted
-        # one by about 2.5 minutes for each of the two jobs (3.2 against 5.8
-        # minutes, and 6.8 against 9.3), and a queued job waits for a slot
-        # that frees in 3 to 7 minutes. So a run that cannot start both jobs
-        # at once finishes sooner on a hosted runner. Two routers that read
-        # the pool at the same moment can both choose it, and that costs one
-        # wait, which is what every run paid before this job existed.
-        # A `push` run keeps one slot free for merge groups, so it routes
-        # self-hosted only when its two jobs plus that one slot fit. A
-        # `merge_group` run keeps none. The kept slot is half of a merge
-        # group's two jobs, so a merge group still overflows while one push
-        # run holds two slots (HW-PD-0018, owner 2026-12-07).
+        # The rule: a `push` run's `headwater` job goes self-hosted when no
+        # job waits for the `headwater` label and the jobs running on it,
+        # plus this one, fit the pool. Otherwise hosted. `Engine tests`
+        # always runs hosted, so a run asks for one slot, and no slot is
+        # kept. On the push runs of 2026-12-15 and 2026-12-16 the advisory
+        # job took a median of 42.7 minutes self-hosted (n=18) and 77.0
+        # hosted (n=53), and `Engine tests` 13.8 (n=20) and 16.7 (n=71).
+        # Two routers that read the pool at the same moment can both choose
+        # it, and that costs one wait for a slot (HW-PD-0029).
         run: sh tools/ci/route.sh
 
   engine:
@@ -167,22 +164,14 @@ jobs:
     # grants none (header rule 3), which is why it may read a pull request
     # field here and `runs-on` below may not.
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name != github.repository) }}
-    # `!cancelled()` in the `if:` above runs this job when `route` fails as
-    # a job, so this `needs:` delays it by one short hosted job and never
-    # skips it (header rule 6). With no output the job routes as it did
-    # before `route` existed.
-    needs: route
-    # `CI_RUNNER` is only read on a `push` or a `merge_group`, and its own unset fallback is
-    # `ubuntu-latest`: the self-hosted labels are an opt-in the variable has
-    # to name explicitly (`gh variable set CI_RUNNER --body '["self-hosted",
-    # "headwater"]'`), not a default. A `pull_request` never reaches that
-    # branch of the expression regardless of what `CI_RUNNER` holds. Read
-    # the live value with `gh variable list` before treating either name as
-    # fact, and before reading a missing check-suite as a dead runner: a
-    # pull request that has gone `CONFLICTING` against a moved `main` gets
-    # no check-suite at all, on either runner, which looks the same from
-    # here.
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'merge_group') && needs.route.outputs.overflow != 'true' && fromJSON(vars.CI_RUNNER || '["ubuntu-latest"]') || fromJSON('["ubuntu-latest"]') }}
+    # Always hosted, and so no `needs: route`: it reads no output of that
+    # job. On the push runs of 2026-12-15 and 2026-12-16 it took a median of
+    # 16.7 minutes hosted (n=71) and 13.8 self-hosted (n=20), and its slot
+    # is worth more to `headwater`, whose penalty on a hosted runner was 34
+    # minutes (HW-PD-0029). A pull request that has gone `CONFLICTING`
+    # against a moved `main` gets no check-suite at all, which reads like a
+    # dead runner.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: The cargo cache, on a hosted runner only
@@ -373,26 +362,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mount-point"
           sudo mount -t tmpfs -o "size=64m,uid=$(id -u),gid=$(id -g),mode=0755" tmpfs "$RUNNER_TEMP/mount-point"
           echo "HEADWATER_MOUNT_POINT=$RUNNER_TEMP/mount-point" >> "$GITHUB_ENV"
-      - name: A real mount point, on the self-hosted runner's own container
-        # The container this job runs in is started with `--tmpfs
-        # /home/runner/hw-mount:size=64m,uid=<runner uid>,gid=<runner
-        # gid>,mode=0755` by whatever provisions the runner,
-        # so route 1's tmpfs already exists before the runner process starts
-        # — there is no `sudo` in this image to make one from inside the
-        # job, and `mount` needs a capability Docker drops by default. This
-        # step only names the path the container already gave it; naming
-        # the same `HEADWATER_MOUNT_POINT` variable is what keeps
-        # `killed_publish.rs` unable to tell the two routes apart.
-        #
-        # Under /home/runner, not /mnt: the atomic-publish case in that
-        # suite creates a staging directory as a sibling of the mount point
-        # (`<mount>~staging`), which needs write access to the mount's own
-        # parent directory — `/mnt` is root-owned in this image, `/home/
-        # runner` is this container's own runner user's home (`Permission
-        # denied (os error 13)` making `/mnt/hw-mount~staging`, hit for real
-        # on the runner's fourth trial job).
-        if: runner.environment == 'self-hosted'
-        run: echo "HEADWATER_MOUNT_POINT=/home/runner/hw-mount" >> "$GITHUB_ENV"
       - name: A temporary directory private to this job
         # Both test steps below set `TMPDIR` to this directory, so that
         # `std::env::temp_dir()` names it in every test and in every binary a
@@ -501,6 +470,10 @@ jobs:
     needs: route
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'merge_group') && needs.route.outputs.overflow != 'true' && fromJSON(vars.CI_RUNNER || '["ubuntu-latest"]') || fromJSON('["ubuntu-latest"]') }}
     steps:
+      - name: The time this job started on its runner
+        # The last step of this job reads it, with `routed_at` from `route`,
+        # to say how long the run waited for a runner and how long it ran.
+        run: echo "HW_JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           # The whole history, because the step that describes this change reads
@@ -714,14 +687,15 @@ jobs:
         # makes every verdict it reports worthless. It writes only under a
         # temporary directory.
         run: sh tools/ci/beside-fixtures.sh
-      - name: The router sends a push to hosted on a pool that a merge group may still enter
+      - name: The router sends a push to hosted only on a full pool
         # `tools/ci/route.sh` is the `route` job's script, and that job must
         # never fail, so a broken rule shows only as runs on the wrong
         # runner. This suite runs it against a stub `gh` on planted pools: a
-        # `push` and a `merge_group` on the same counts, a full pool, a
-        # queued job, an unlabeled job, the router's own run, and each error
-        # that falls back. A runner without `jq` skips with a warning. It
-        # writes only under a temporary directory.
+        # `push` on one, two and three running jobs, a full pool, a queued
+        # job, an unlabeled job, the router's own run, an event it does not
+        # know, each error that falls back, `routed_at` on every path, and
+        # the run-time line of its `report` verb. A runner without `jq`
+        # skips with a warning. It writes only under a temporary directory.
         run: |
           status=0
           sh tools/ci/route-fixtures.sh || status=$?
@@ -2567,6 +2541,19 @@ jobs:
         # `sha256sum`, opens no socket, and writes only under a temporary
         # directory.
         run: sh tools/repo/decision-record-fixtures.sh
+      - name: How long this run took since the route
+        # One line in the step summary on every run that was not cancelled,
+        # red or green: the wait for a runner, the time on it, and the time
+        # since `route`. From 90 minutes since the route it adds a warning
+        # annotation, so that a slow run stays visible rather than absorbed
+        # (owner, 2026-12-16; HW-PD-0029). With no `routed_at` it says the
+        # time is unknown. It never fails the job.
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          ROUTED_AT: ${{ needs.route.outputs.routed_at }}
+          STARTED_AT: ${{ env.HW_JOB_STARTED_AT }}
+        run: sh tools/ci/route.sh report
 
   recorder:
     # The recorder's and the campaign's fixtures, and since #2447 the one job
