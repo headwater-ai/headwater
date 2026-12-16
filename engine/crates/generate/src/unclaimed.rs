@@ -138,10 +138,12 @@ pub fn claimed(
                             || shelf_of(document.path, surface)
                                 .is_some_and(|shelf| declaration.shelves.contains(&shelf.name))
                     })
-                    .map(|document| {
-                        let name = shelf_index::file_name(document.path);
-                        let stem = name.strip_suffix(".md").unwrap_or(&name);
-                        agent_rules::placed(output, stem, &projections.prefix).path
+                    // A source that cannot fill the output claims no path
+                    // (HW-DR-0171).
+                    .filter_map(|document| {
+                        agent_rules::filled(output, document.path, document.id)
+                            .ok()
+                            .map(|expanded| agent_rules::placed(&expanded, &projections.prefix).path)
                     }),
             ),
             _ => {}

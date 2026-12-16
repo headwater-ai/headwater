@@ -58,11 +58,17 @@
 //! [`measure`], so the rule and the prune cannot disagree. A source document is
 //! never edited to fit: the projection writes rule files and nothing else.
 //!
-//! # Two sources with one stem
+//! # A source with no path of its own
 //!
-//! `{name}` is the file stem of the source, so two sources with one stem own
-//! one path. Neither is written, and the plan names both, because a file that
-//! one of them silently overwrote would load the wrong document's pointer.
+//! [HW-DR-0171](../../../../docs/decisions/0171-an-agent-rules-output-names-each-source-by-its-stem-folder-or-identifier-and-a-source-with-no-path-of-its-own-fails-generate.md)
+//! states the three placeholders and what fails. [`filled`] fills `{name}`,
+//! the file stem of the source, `{folder}`, the directory that holds it, and
+//! `{id}`, its identifier. Two sources whose output is one path own one path.
+//! Neither is written, and the plan names both, because a file that one of
+//! them silently overwrote would load the wrong document's pointer. A source
+//! that cannot fill a placeholder is not written either. Each such source
+//! joins [`Plan::unserved`], which fails `generate` and `generate --check`
+//! alike, so a gate never stays green while a source gets no file.
 //!
 //! # Two declarations on one path
 //!
@@ -104,6 +110,91 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The placeholder for the source's file stem in `output`.
 pub(crate) const NAME: &str = "{name}";
 
+/// The placeholder for the source's identifier in `output` (HW-DR-0171).
+pub(crate) const ID: &str = "{id}";
+
+/// The placeholder for the name of the directory that holds the source in
+/// `output` (HW-DR-0171).
+pub(crate) const FOLDER: &str = "{folder}";
+
+/// Every placeholder that [`filled`] fills.
+pub(crate) const FILLED: [&str; 3] = [NAME, ID, FOLDER];
+
+/// Every placeholder in `output`, in order: a `{`, one or more ASCII letters,
+/// digits, `_` or `-`, and a `}`. Any other brace is text.
+pub(crate) fn placeholders(output: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = output;
+    let mut at = 0;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let length = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(after.len());
+        let start = at + open;
+        if length > 0 && after[length..].starts_with('}') {
+            found.push(&output[start..start + length + 2]);
+            at = start + length + 2;
+        } else {
+            at = start + 1;
+        }
+        rest = &output[at..];
+    }
+    found
+}
+
+/// `output` with each placeholder of [`FILLED`] filled for the source at
+/// `path` whose identifier is `id`, or why the source cannot fill one.
+///
+/// One pass, so a value that holds a placeholder is never filled again. Any
+/// other placeholder stays as it is: the reader refuses it before a plan is
+/// made, and `{dir}` is the per-directory form's (HW-DR-0140).
+pub(crate) fn filled(output: &str, path: &str, id: Option<&str>) -> Result<String, String> {
+    let mut expanded = String::new();
+    let mut from = 0;
+    for placeholder in placeholders(output) {
+        let start = from + output[from..].find(placeholder).unwrap_or(0);
+        expanded.push_str(&output[from..start]);
+        from = start + placeholder.len();
+        let value = match placeholder {
+            NAME => {
+                let name = shelf_index::file_name(path);
+                name.strip_suffix(".md").unwrap_or(&name).to_string()
+            }
+            FOLDER => match path.rsplit_once('/') {
+                Some((directory, _)) => directory
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(directory)
+                    .to_string(),
+                None => {
+                    return Err(format!(
+                        "is at the root of the corpus, so it has no folder to fill `{FOLDER}`"
+                    ))
+                }
+            },
+            ID => match id {
+                None => {
+                    return Err(format!(
+                        "declares no identifier, so it has none to fill `{ID}`"
+                    ))
+                }
+                Some(id) if id.is_empty() || id.starts_with('.') || id.contains(['/', '\\']) => {
+                    return Err(format!(
+                        "has the identifier `{id}`, which is not one file name, so it cannot \
+                         fill `{ID}`"
+                    ))
+                }
+                Some(id) => id.to_string(),
+            },
+            other => other.to_string(),
+        };
+        expanded.push_str(&value);
+    }
+    expanded.push_str(&output[from..]);
+    Ok(expanded)
+}
+
 /// The placeholder for a governed directory in `output` (HW-DR-0140).
 pub(crate) const DIR: &str = "{dir}";
 
@@ -137,15 +228,15 @@ pub(crate) struct Placed {
     pub(crate) prefix: String,
 }
 
-/// The rule file `output` names for the file stem `stem`, under a root whose
-/// `git rev-parse --show-prefix` is `prefix`.
+/// Where the rule file at `expanded`, an output [`filled`] for one source,
+/// lands under a root whose `git rev-parse --show-prefix` is `prefix`.
 ///
 /// An output under a rule directory, under a root below the top level, moves
 /// to the top level with the prefix after that directory. Every other output
 /// stays where its declaration puts it, relative to the root, and so does
 /// every output of a root at the top level or outside a work tree.
-pub(crate) fn placed(output: &str, stem: &str, prefix: &str) -> Placed {
-    let expanded = output.replace(NAME, stem);
+pub(crate) fn placed(expanded: &str, prefix: &str) -> Placed {
+    let expanded = expanded.to_string();
     let under = RULE_DIRECTORIES.iter().find_map(|directory| {
         expanded
             .strip_prefix(directory)
@@ -243,6 +334,14 @@ pub struct Measured {
     /// The paths two sources share, which neither writes. Not measured,
     /// because neither is a rule.
     pub collisions: Vec<Unwritten>,
+    /// The sources that hold a placeholder of the output they cannot fill,
+    /// each at the source's own path, because the output names none for it
+    /// (HW-DR-0171). Not measured, because none is a rule.
+    pub unfilled: Vec<Unwritten>,
+    /// The path of every source of [`Measured::collisions`] and
+    /// [`Measured::unfilled`]: the sources the output gives no path of their
+    /// own, which [`Plan::unserved`] fails the run for (HW-DR-0171).
+    pub unserved: Vec<String>,
     /// The paths of the sources whose patterns the output's form cannot
     /// state, which are not written and are pruned: a Claude Code rule over a
     /// pattern that holds `{` or `\` (HW-DR-0124). Not measured, because
@@ -272,8 +371,9 @@ pub struct Measured {
 /// `prefix` is the root's path below the top level of its work tree, which
 /// [`Projections::prefix`] carries, and [`placed`] says what it moves.
 ///
-/// `Err` where the output names no `{name}` and is not `{dir}/AGENTS.md`, or
-/// holds `{dir}` in any other template, which is no measurement at all.
+/// `Err` where the output names neither `{name}` nor `{id}` and is not
+/// `{dir}/AGENTS.md`, or holds `{dir}` in any other template, which is no
+/// measurement at all.
 pub fn measure(
     surface: &Surface<'_>,
     declaration: &Declaration,
@@ -290,13 +390,17 @@ pub fn measure(
             ),
         });
     }
-    if !declaration.output.contains(NAME) && !per_directory(&declaration.output) {
+    if !declaration.output.contains(NAME)
+        && !declaration.output.contains(ID)
+        && !per_directory(&declaration.output)
+    {
         return Err(Unwritten {
             at: declaration.output.clone(),
             kind: Kind::AgentRules,
             reason: format!(
-                "the output names no `{NAME}`, so every source would own this one path. \
-                 HW-DR-0115 writes one file for each source, named by its file stem"
+                "the output names no `{NAME}` and no `{ID}`, so every source would own this \
+                 one path. HW-DR-0115 writes one file for each source, named by its file stem, \
+                 and HW-DR-0171 admits its identifier too"
             ),
         });
     }
@@ -320,10 +424,26 @@ pub fn measure(
     }
 
     let mut by_path: BTreeMap<String, Vec<_>> = BTreeMap::new();
+    let mut unfilled = Vec::new();
+    let mut unserved = Vec::new();
     for (document, patterns) in sources {
-        let name = shelf_index::file_name(document.path);
-        let stem = name.strip_suffix(".md").unwrap_or(&name);
-        let placed = placed(&declaration.output, stem, prefix);
+        let expanded = match filled(&declaration.output, document.path, document.id) {
+            Ok(expanded) => expanded,
+            Err(why) => {
+                unserved.push(document.path.to_string());
+                unfilled.push(Unwritten {
+                    at: document.path.to_string(),
+                    kind: Kind::AgentRules,
+                    reason: format!(
+                        "this source {why}, so `{}` names no rule path for it and no file is \
+                         written. HW-DR-0171 fails the run for it. Change the output template",
+                        declaration.output
+                    ),
+                });
+                continue;
+            }
+        };
+        let placed = placed(&expanded, prefix);
         let patterns: Vec<String> = patterns
             .into_iter()
             .map(|pattern| format!("{}{pattern}", placed.prefix))
@@ -367,14 +487,33 @@ pub fn measure(
             .iter()
             .map(|(document, _, _)| format!("`{}`", document.path))
             .collect();
+        unserved.extend(
+            owners
+                .iter()
+                .map(|(document, _, _)| document.path.to_string()),
+        );
+        let reason = match declaration.output.contains(NAME)
+            && !declaration.output.contains(ID)
+            && !declaration.output.contains(FOLDER)
+        {
+            true => format!(
+                "{} share one file stem and so one rule path. HW-DR-0115 refuses, and does \
+                 not overwrite, so neither is written. Add `{FOLDER}` or `{ID}` to the output \
+                 template, or rename one of them",
+                named.join(" and ")
+            ),
+            false => format!(
+                "{} fill `{}` with one rule path. HW-DR-0115 refuses, and does not \
+                 overwrite, so neither is written. Change the output template, or rename one \
+                 of them",
+                named.join(" and "),
+                declaration.output
+            ),
+        };
         collisions.push(Unwritten {
             at: path,
             kind: Kind::AgentRules,
-            reason: format!(
-                "{} share one file stem and so one rule path. HW-DR-0115 refuses, and does \
-                 not overwrite, so neither is written. Rename one of them",
-                named.join(" and ")
-            ),
+            reason,
         });
     }
 
@@ -420,6 +559,8 @@ pub fn measure(
     Ok(Measured {
         candidates,
         collisions,
+        unfilled,
+        unserved,
         untranslatable,
         withheld: Vec::new(),
         per_directory: false,
@@ -618,6 +759,8 @@ fn directories<'a>(
     Measured {
         candidates,
         collisions: Vec::new(),
+        unfilled: Vec::new(),
+        unserved: Vec::new(),
         untranslatable: Vec::new(),
         withheld,
         per_directory: true,
@@ -771,6 +914,9 @@ pub(crate) fn emit(
     let mut reported: BTreeSet<&str> = BTreeSet::new();
     for candidate in &measured.candidates {
         if let Some(indices) = measurements.shared.get(&candidate.path) {
+            // Every declaration names its own source, so the run names each
+            // source the shared path leaves with no file (HW-DR-0171).
+            plan.unserved.push(candidate.source.clone());
             if indices.first() == Some(&index) && reported.insert(candidate.path.as_str()) {
                 plan.pruned.push(candidate.path.clone());
                 let named: Vec<String> = indices
@@ -870,6 +1016,8 @@ pub(crate) fn emit(
     plan.outputs.extend(written);
     plan.unwritten.extend(withheld);
     plan.unwritten.extend(measured.collisions);
+    plan.unwritten.extend(measured.unfilled);
+    plan.unserved.extend(measured.unserved);
     plan.unwritten.extend(measured.withheld);
     for refused in measured.untranslatable {
         plan.pruned.push(refused.at.clone());
@@ -990,7 +1138,57 @@ fn render(
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_to, directory_of, paths, per_directory, untranslated, Form};
+    use super::{
+        apply_to, directory_of, filled, paths, per_directory, placeholders, untranslated, Form,
+    };
+
+    /// A placeholder is a brace around one or more name characters, and any
+    /// other brace is text: a glob's `{a,b}` and a lone `{` are not one.
+    #[test]
+    fn a_placeholder_is_a_name_in_braces_and_every_other_brace_is_text() {
+        for (output, found) in [
+            (".github/instructions/{name}.instructions.md", vec!["{name}"]),
+            ("hw-{folder}-{name}-{id}.md", vec!["{folder}", "{name}", "{id}"]),
+            ("{component}/{Name}/{a_b-1}", vec!["{component}", "{Name}", "{a_b-1}"]),
+            ("{}{a,b}{ x}{{name}}", vec!["{name}"]),
+            ("{name", vec![]),
+            ("no braces", vec![]),
+        ] {
+            assert_eq!(placeholders(output), found, "{output}");
+        }
+    }
+
+    /// Each of the three placeholders fills from the source, in one pass, and
+    /// a source that cannot fill one says why (HW-DR-0171).
+    #[test]
+    fn an_output_fills_name_folder_and_id_and_a_source_that_cannot_says_why() {
+        let output = "hw-{folder}-{name}-{id}.md";
+        assert_eq!(
+            filled(output, "docs/specs/a/technical.md", Some("SCR-TS-a")),
+            Ok("hw-a-technical-SCR-TS-a.md".to_string())
+        );
+        // One pass: an identifier that holds a placeholder is not filled again.
+        assert_eq!(
+            filled("{id}-{name}.md", "docs/x.md", Some("{name}")),
+            Ok("{name}-x.md".to_string())
+        );
+        assert_eq!(
+            filled("{name}.md", "top.md", None),
+            Ok("top.md".to_string()),
+            "a source needs no identifier and no folder to fill `{{name}}` alone"
+        );
+        for (output, path, id, says) in [
+            ("{folder}-{name}.md", "top.md", Some("X-1"), "root of the corpus"),
+            ("{id}.md", "docs/x.md", None, "declares no identifier"),
+            ("{id}.md", "docs/x.md", Some("a/b"), "`a/b`, which is not one file name"),
+            ("{id}.md", "docs/x.md", Some("a\\b"), "which is not one file name"),
+            ("{id}.md", "docs/x.md", Some(".hidden"), "which is not one file name"),
+            ("{id}.md", "docs/x.md", Some(""), "which is not one file name"),
+        ] {
+            let why = filled(output, path, id).expect_err(output);
+            assert!(why.contains(says), "{output} {path} {id:?}: {why}");
+        }
+    }
 
     /// A pattern maps to its segments before the first wildcard, and a
     /// literal path to its parent. `[` and `{` are literal in the pattern

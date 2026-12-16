@@ -544,6 +544,10 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 
 [HW-DR-0140](../decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md) — An agent_rules output of {dir}/AGENTS.md writes one Codex file in each directory that a source governs, with one pointer entry per source. It yields to a file a person wrote there and reports the path, and it withholds the root (asserted, and no human has accepted it)
 
+## An agent_rules output names each source by its stem, folder or identifier, and a source with no path of its own fails generate
+
+[HW-DR-0171](../decisions/0171-an-agent-rules-output-names-each-source-by-its-stem-folder-or-identifier-and-a-source-with-no-path-of-its-own-fails-generate.md) — An agent_rules output names a source by `{name}`, `{folder}` and `{id}`. Validate refuses every other placeholder. A source that the template cannot give a path of its own gets no file, and `generate` and `generate --check` exit 1 and name it. A budget prune, a Claude Code pattern with a brace and the root of an AGENTS.md stay report lines (asserted, and no human has accepted it)
+
 ## 115 — An agent rules file is a budgeted pointer at the Copilot instructions path
 
 [HW-DR-0115](../decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md) — An agent_rules file is one Copilot .instructions.md file for each source document with a governs edge. Its applyTo is the governs patterns, its marker is in its front matter, and its body points at the source. The projection declares a byte budget for one file and for all of them (asserted, and no human has accepted it)
