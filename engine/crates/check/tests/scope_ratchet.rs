@@ -577,6 +577,23 @@ fn a_listed_abstract_kind_admits_the_kinds_below_it() {
     );
 }
 
+/// A list of two kinds admits an edge from either one. Each document here is
+/// of one listed kind, so a test that asked every listed kind of one document
+/// would admit no edge and report both files (#2459).
+#[test]
+fn a_list_of_two_kinds_admits_an_edge_from_either() {
+    let both = entry_as(
+        "{pattern: scope-reached-by-src/**, reached_by: [spec_fixture, standard_fixture]}",
+    );
+    let run = reached_by_run(&both, &both_added());
+    assert_eq!(
+        sorted_paths(&run),
+        Vec::<&str>::new(),
+        "the standard's edge governs b/: {:?}",
+        findings(&run)
+    );
+}
+
 /// The removal half reads a prior entry toward a listed scope entry only where
 /// the prior document's kind is admitted. The prior standard governed every
 /// file, as it does now, and `b/` has no spec, so `b/B.java` stood ungoverned

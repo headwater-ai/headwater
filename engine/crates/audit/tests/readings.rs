@@ -441,6 +441,18 @@ fn a_scope_entry_that_lists_kinds_counts_only_their_edges() {
             vec!["scope-reached-by-src/a/A.java"],
         ),
         (
+            "two kinds",
+            source.replacen(
+                listed,
+                "{pattern: scope-reached-by-src/**, reached_by: [spec_fixture, standard_fixture]}",
+                1,
+            ),
+            vec![
+                "scope-reached-by-src/a/A.java",
+                "scope-reached-by-src/b/B.java",
+            ],
+        ),
+        (
             "plain",
             source.replacen(listed, "scope-reached-by-src/**", 1),
             vec![
