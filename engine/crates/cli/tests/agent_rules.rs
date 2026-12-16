@@ -459,6 +459,12 @@ fn two_sources_with_one_stem_in_two_folders_write_two_files_under_folder() {
     }
     let checked = run(&consumer, &["generate", "--check"]);
     assert_eq!(checked.code, Some(0), "{checked:?}");
+    // The orphan rule of `check` claims the same paths the plan writes.
+    let linted = run(&consumer, &["check"]);
+    assert!(
+        !linted.out.contains("hw-a-technical"),
+        "check names a rule file that generate wrote\n{linted:?}"
+    );
 
     // `{name}` alone puts both on one path again, and the gate is red.
     redeclare(&consumer, &format!("add_to:\n  projections:\n{PROJECTION}"));
