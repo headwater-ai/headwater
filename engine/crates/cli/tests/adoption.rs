@@ -2118,6 +2118,53 @@ fn a_refused_move_writes_nothing() {
     assert_eq!(root.text(), collided);
 }
 
+/// A pair of another rule at the new path is a second cell, not a collision:
+/// the move succeeds and both pairs stand at the new path, each in its task.
+#[test]
+fn a_move_onto_a_path_held_for_another_rule_keeps_both_pairs() {
+    let root = Root::new("move-other-rule");
+    root.corpus_with_error();
+    let from = root.erring();
+    let ran = root.run(&["infer", "--owner", "team-a", "--until", FAR, "--write"]);
+    assert_eq!(ran.code, Some(0), "the write runs\n{}{}", ran.out, ran.err);
+    let to = from.replace(".md", "-moved.md");
+    let lock = root.text();
+    assert!(
+        lock.contains(&format!("        - path: {from}\n          rule: language.controlled.not_met\n")),
+        "the write holds the erring rule at the old path\n{lock}"
+    );
+    let other = lock.replacen(
+        "  tasks:\n",
+        &format!(
+            "  tasks:\n    - id: AD-7\n      statement: \"Another rule at the new path\"\n      owner: \"team-b\"\n      until: {FAR}\n      pairs:\n        - path: {to}\n          rule: language.retired_term.used\n"
+        ),
+        1,
+    );
+    assert_ne!(other, lock, "the fixture adds the second task");
+    root.write(&other);
+    std::fs::rename(root.at.join(&from), root.at.join(&to)).expect("the document moves");
+
+    let moved = root.run(&["infer", "--move", &from, &to]);
+    assert_eq!(
+        moved.code,
+        Some(0),
+        "a pair of another rule at the new path does not refuse\n{}{}",
+        moved.out,
+        moved.err
+    );
+    let after = root.text();
+    assert!(
+        after.contains(&format!("        - path: {to}\n          rule: language.retired_term.used\n")),
+        "the other task keeps its pair\n{after}"
+    );
+    assert!(
+        after.contains(&format!("        - path: {to}\n          rule: language.controlled.not_met\n")),
+        "the moved pair stands at the new path\n{after}"
+    );
+    assert!(!after.contains(&format!("path: {from}\n")), "{after}");
+    assert!(after.contains("- id: AD-7\n"), "{after}");
+}
+
 /// The directory form moves every pair under a directory, and each keeps its
 /// own task (the case of `relocate-a-shelf`).
 #[test]
