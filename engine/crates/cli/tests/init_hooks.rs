@@ -985,6 +985,25 @@ fn the_shipped_intent_hook_writes_one_json_object_under_the_copilot_cli() {
         context.contains("docs/answers/main.md") && context.contains("Headwater routed this task"),
         "{context}"
     );
+    // An empty `COPILOT_CLI` is not the Copilot CLI: the plain form, as with
+    // no variable at all.
+    let empty = run_hook_with(
+        root,
+        "intent",
+        &format!(
+            "{{\"session_id\":\"c2\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+            quoted(&root.display().to_string()),
+            quoted("why is main the entry point of the program")
+        ),
+        &[],
+        &[("COPILOT_CLI", "")],
+    );
+    succeeded(&empty, "the intent hook under an empty COPILOT_CLI");
+    let plain = text(&empty.stdout);
+    assert!(
+        plain.starts_with("Headwater routed this task") && plain.contains("docs/answers/main.md"),
+        "{plain}"
+    );
     let notification = prompt("<task-notification>main is the entry</task-notification>");
     succeeded(
         &notification,
