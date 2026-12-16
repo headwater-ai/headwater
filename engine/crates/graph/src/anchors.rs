@@ -1783,6 +1783,29 @@ mod tests {
         );
     }
 
+    /// A tracked symlink counts under a `**/` pattern, as the walk of a
+    /// literal prefix keeps a symlink entry. The link names a file that is
+    /// not there, so only the link itself can make the pattern bind.
+    #[cfg(unix)]
+    #[test]
+    fn a_leading_globstar_keeps_a_tracked_symlink() {
+        let dir = pattern_fixture("tracked-symlink");
+        std::fs::create_dir_all(dir.join("l")).expect("a folder for the link");
+        std::os::unix::fs::symlink("../absent.scala", dir.join("l/l.scala")).expect("a symlink");
+        let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
+        let listed: Rc<[String]> = ["l/l.scala"].map(str::to_string).into();
+        resolver
+            .tracked
+            .set(Some(listed))
+            .expect("the cell is empty before the first resolve");
+
+        let Binding::Resolved { matched, .. } = resolver.resolve("**/*.scala") else {
+            panic!("a tracked symlink matches the pattern");
+        };
+
+        assert_eq!(matched, vec!["l/l.scala".to_string()]);
+    }
+
     /// An entry the corpus excludes does not count as a match, so a pattern
     /// whose every hit is excluded is unresolved rather than resolved on the
     /// strength of a file the corpus has said is not its content.
