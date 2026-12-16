@@ -15,7 +15,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:d6e2c627609e209b11f399334c6da3f670c86ad466c4b8e046aec944a0568972
+      verified_revision: sha256:448e7b19eefa7fd0d2922e47904568474492759fa04e2e10dbd53b843b42eba8
     - to: tools/run/queue-done.sh
       verified_revision: sha256:8f78819c2ec10471c380efa02b1804325f7b91f1ae43c486f7117a6277183858
     - to: tools/run/queue-done-fixtures.sh
@@ -66,7 +66,7 @@ The `required_status_checks` rule stays as it is, with one change: `strict_requi
 
 **Amended 2026-12-07: a `push` keeps one self-hosted slot for merge groups, and a `merge_group` run keeps none.** The owner ruled on [#2313](https://github.com/headwater-ai/headwater/issues/2313) to keep one self-hosted slot free for merge groups. A `push` now routes self-hosted only when its two jobs plus that slot fit the pool, and a `merge_group` run keeps no slot ([HW-PD-0018](0018-a-router-sends-a-push-or-merge-group-run-to-a-hosted-runner-when-the-self-hosted-pool-is-full-and-it-can-only-take-work-away.md)). The paragraph above states the rule before that ruling. The record is not superseded, and the other clauses do not change.
 
-**Amended 2026-12-16: the `recorder` job runs on every merge group ([#2447](https://github.com/headwater-ai/headwater/issues/2447)).** The recorder's and the campaign's cases left the `headwater` job. The `recorder` job now runs them on a hosted runner, whatever `route` measures. It runs in every `push`, `merge_group` and fork `pull_request` run. The owner ruled on 2026-12-16 to make `Recorder confinement (hosted)` a required check. When the `Protect main` ruleset names it, the required contexts are three, not the two that the section above names. The queue then waits for it on every merge group, and it always gets that check. The first paragraph of this section states the rule before this change. It says that the `recorder` job runs only when `CI_RUNNER` opts the run in.
+**Amended 2026-12-16: the `recorder` job runs on every merge group ([#2447](https://github.com/headwater-ai/headwater/issues/2447)).** The recorder's and the campaign's cases left the `headwater` job. The `recorder` job now runs them on a hosted runner, whatever `route` measures. It runs in every `push`, `merge_group` and `pull_request` run, of any origin. The owner ruled on 2026-12-16 to make `Recorder confinement (hosted)` a required check. When the `Protect main` ruleset names it, the required contexts are three, not the two that the section above names. The queue then waits for it on every merge group, and it always gets that check. The first paragraph of this section states the rule before this change. It says that the `recorder` job runs only when `CI_RUNNER` opts the run in.
 
 This record amends four others on one point each, and each of them now says so. [HW-PD-0013](0013-self-hosted-eligibility-in-ci-is-decided-by-the-event-alone-and-a-push-to-any-branch-is-eligible.md) and [HW-PD-0016](0016-ci-runner-is-an-opt-in-that-only-a-push-or-a-merge-group-reads-and-an-unset-value-falls-back-to-ubuntu-latest.md) named `push` as the only eligible event. [HW-PD-0018](0018-a-router-sends-a-push-or-merge-group-run-to-a-hosted-runner-when-the-self-hosted-pool-is-full-and-it-can-only-take-work-away.md) measured the pool only for a `push`. [HW-PD-0017](0017-ci-concurrency-is-per-ref-and-every-ref-but-main-cancels-a-superseded-run.md) called the run on `main` the only composition check.
 

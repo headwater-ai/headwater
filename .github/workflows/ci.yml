@@ -688,9 +688,10 @@ jobs:
         # it with stub `bwrap`, `sudo` and suite on a `PATH` without the real
         # two, and hold every branch: install, `sysctl`, skip, fail, and the
         # suite's own status. They also read this file and hold where the two
-        # suites run: in the `recorder` job alone, whose `if:` is the `engine`
-        # job's and which needs no other job (#2447). It needs only `sh` and
-        # `awk`.
+        # suites run: in the `recorder` job alone, which runs on every `push`,
+        # `pull_request` and `merge_group`, needs no other job, and has
+        # nothing that lets a suite pass without passing (#2447). It needs
+        # only `sh` and `awk`.
         run: sh tools/probe/ci-confine-fixtures.sh
       - name: The campaign's driver loop holds one cap over both batches and reads each exit from the files
         # `tools/probe/campaign-drive.sh` runs a staggered campaign detached
@@ -2537,18 +2538,22 @@ jobs:
     # beside it.
     #
     # A context the `Protect main` ruleset requires (owner, 2026-12-16), so
-    # it stays a literal (header rule 4), and every run that can carry it
-    # reports a conclusion for it. Its `if:` is the `engine` job's, word for
-    # word, for the reason that job gives: a `push`, a `merge_group` and a
-    # fork's `pull_request` run it, and a same-repo `pull_request` run skips
-    # it because the `push` run of the same commit already answered. A job
-    # that its `if:` skips reports `skipped`, which a required check accepts,
-    # and GitHub reads that pair conjunctively, as the `engine` job says.
+    # it stays a literal (header rule 4). Since the owner took the merge
+    # queue off `Protect main` (2026-12-17), the ruleset reads its required
+    # checks from the pull request's head, so this job runs, and reports
+    # success or failure, on every `pull_request` run of any origin, and on
+    # every `push`. It does not skip a same-repo `pull_request` as the
+    # `engine` job does, because a skipped check is not a run of the cases.
+    # That costs one more hosted run of about 17.5 minutes per pull request
+    # (push median, n=24), beside the `headwater` job and never inside it.
+    # `merge_group` stays in the `if:` so that a queue, if one comes back,
+    # gets the check too. The `if:` reads no job output and no repository
+    # variable, so nothing a run varies can skip it.
     #
     # It reads no output of `route`, so it has no `needs:`. It starts when
     # the run starts, and no other job's failure or skip can skip it.
     name: Recorder confinement (hosted)
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

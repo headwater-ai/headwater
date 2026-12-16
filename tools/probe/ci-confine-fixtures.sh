@@ -188,9 +188,11 @@ fi
 
 # Where CI runs the two suites (#2447). They held about 14 minutes of a
 # hosted `headwater` job's critical path, so they run in the `recorder` job
-# alone, and that job is a required check: its `if:` is the `engine` job's,
-# so every run that can carry it reports a conclusion, and it has no
-# `needs:`, so no other job's failure or skip can leave it pending. Each
+# alone, and that job is a required check: its `if:` runs it on every
+# `push`, `pull_request` and `merge_group`, because the ruleset reads the
+# check from a pull request's own head (no merge queue since 2026-12-17),
+# and it has no `needs:`, so no other job's failure or skip can leave it
+# pending or skipped. Each
 # case reads the workflow as text, job by job. `HW_CI_YML` names another
 # copy of the workflow, which is how a case is seen to fail.
 ci=${HW_CI_YML:-$root/.github/workflows/ci.yml}
@@ -218,9 +220,9 @@ runs=$(suite_runs)
 if [ "$runs" = "2 recorder;" ]; then static "both suites run in the recorder job and in no other" ok
 else static "both suites run in the recorder job and in no other" no "the jobs that run them: ${runs:-none}"; fi
 r_if=$(job_key recorder if)
-e_if=$(job_key engine if)
-if [ -n "$r_if" ] && [ "$r_if" = "$e_if" ]; then static "the recorder job's if: is the engine job's, word for word" ok
-else static "the recorder job's if: is the engine job's, word for word" no "recorder: ${r_if:-none}; engine: ${e_if:-none}"; fi
+want_if="\${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}"
+if [ "$r_if" = "$want_if" ]; then static "the recorder job's if: runs it on every push, pull_request and merge_group" ok
+else static "the recorder job's if: runs it on every push, pull_request and merge_group" no "if: ${r_if:-none}"; fi
 # A required check that its `if:` skips on a `merge_group` or a `push`
 # would leave the queue on a skip that GitHub's documentation does not
 # settle, so the `if:` names both events and reads nothing that a run can
