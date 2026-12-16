@@ -1,6 +1,6 @@
 headwater: ./.headwater is not there, so nobody has started a corpus in this tree. Four steps start one:
   1. headwater init
-  2. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.10.1/headwater-standard-5.10.1.zip --expect sha256:131b2d0571deffac3e7b92fbfe8aa8759a049d868c5cd487696282405d821e56
+  2. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.11.0/headwater-standard-5.11.0.zip --expect sha256:b631c0b3fa2e242f5f9a0b0403358425578be73250c628493798b3c69d859596
   3. In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
   4. headwater taxonomy resolve
 Step 2 downloads the package. With no network, get that zip another way, unpack it outside this repository, and give `vendor` the directory in place of the address

@@ -39,14 +39,14 @@ use crate::package;
 pub const STANDARD_PACKAGE: &str = "headwater/standard";
 
 /// The last released version of [`STANDARD_PACKAGE`].
-pub const STANDARD_VERSION: &str = "5.10.1";
+pub const STANDARD_VERSION: &str = "5.11.0";
 
 /// The address of the zip of [`STANDARD_VERSION`].
-pub const STANDARD_LOCATION: &str = "https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.10.1/headwater-standard-5.10.1.zip";
+pub const STANDARD_LOCATION: &str = "https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.11.0/headwater-standard-5.11.0.zip";
 
 /// The digest the publisher printed for [`STANDARD_LOCATION`].
 pub const STANDARD_DIGEST: &str =
-    "sha256:131b2d0571deffac3e7b92fbfe8aa8759a049d868c5cd487696282405d821e56";
+    "sha256:b631c0b3fa2e242f5f9a0b0403358425578be73250c628493798b3c69d859596";
 
 /// The version `headwater init` writes where no package is installed yet.
 pub const PLACEHOLDER_VERSION: &str = "0.0.0";
@@ -304,18 +304,28 @@ mod tests {
     /// held to the newest tag by `standard_pin_files`, and this file is on the
     /// same list, so the two move together.
     #[test]
-    fn the_constants_are_the_pins_of_the_tutorial() {
-        let tutorial = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../docs/tutorials/your-first-governed-corpus.md");
-        let text = std::fs::read_to_string(&tutorial).expect("the tutorial reads");
-        let line = text
-            .lines()
-            .find(|line| line.starts_with("headwater taxonomy vendor https://"))
-            .expect("the tutorial vendors the package from its address");
+    fn the_constants_are_the_release_this_repository_vendors() {
+        // The vendored copy is the newest release of the package, and
+        // `tools/repo/readme-fixtures.sh` holds that to the newest tag. The
+        // tutorial names the same release once the install text moves to it,
+        // and the same script holds the tutorial and this file to one version.
+        let record = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.headwater/packages/headwater-standard/release.yml");
+        let text = std::fs::read_to_string(&record).expect("the release record reads");
+        let field = |key: &str| {
+            text.lines()
+                .map(str::trim)
+                .find_map(|line| line.strip_prefix(key))
+                .map(str::trim)
+                .expect("the release record names the field")
+                .to_string()
+        };
+        assert_eq!(field("package:"), STANDARD_PACKAGE);
+        assert_eq!(field("version:"), STANDARD_VERSION);
         assert_eq!(
-            line,
-            vendor_command(),
-            "the tutorial and the engine name one package"
+            field("digest:"),
+            STANDARD_DIGEST,
+            "the first `digest:` of the record is the digest of the release"
         );
         assert!(STANDARD_LOCATION.contains(&format!("/v{STANDARD_VERSION}/")));
         assert!(STANDARD_LOCATION.ends_with(&format!("-{STANDARD_VERSION}.zip")));
