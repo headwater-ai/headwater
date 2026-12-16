@@ -2049,10 +2049,17 @@ fn a_refused_move_writes_nothing() {
 
     std::fs::remove_file(root.at.join(&to)).expect("the copy goes");
     std::fs::rename(root.at.join(&from), root.at.join(&to)).expect("the document moves");
-    let cases: [(&[&str], &str); 5] = [
+    // An empty directory stands, and the new path of the pair under it does
+    // not: the directory form checks each pair's new path.
+    std::fs::create_dir_all(root.at.join("docs/elsewhere")).expect("an empty directory");
+    let cases: [(&[&str], &str); 6] = [
         (
             &["infer", "--move", &from, "docs/spec/nothing.md"],
             "nothing stands at",
+        ),
+        (
+            &["infer", "--move", "docs/spec", "docs/elsewhere"],
+            "where the pair at",
         ),
         (&["infer", "--move", "docs/spec/none.md", &to], "no pair"),
         (&["infer", "--move", "/abs.md", &to], "relative"),
