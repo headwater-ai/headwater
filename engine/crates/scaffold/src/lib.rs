@@ -130,6 +130,46 @@ use headwater_meta::identifier::{Needs, Template};
 use headwater_meta::pattern::bound_name;
 use headwater_yaml::Mapping;
 
+/// The directory and the file name a caller names, `--directory` and
+/// `--file-name` on the command line (#2457).
+///
+/// The taxonomy decides each of them where it can, and the scaffolder asks
+/// where it cannot. So each one is accepted only where the shelf leaves it
+/// open, and refused rather than dropped elsewhere, for the reason
+/// [`Refusal::FacetNotAsked`] gives:
+///
+/// | shelf pattern | `directory` | `file_name` |
+/// |---|---|---|
+/// | `docs/standards/**`, a glob last and literals before it | optional, the folder or one under it | optional, with no `layout` |
+/// | `docs/specifications/*/*.md`, a glob before a glob | required | optional, with no `layout` |
+/// | `docs/modules/*/README.md`, a glob before a literal name | required | refused |
+/// | `docs/INDEX.md`, every segment literal | refused | refused |
+///
+/// Every path the two make must match the shelf's pattern and classify back
+/// to the shelf, and the put never writes over a file, so a caller can name
+/// where a document goes and not what it replaces.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Place<'a> {
+    /// A directory relative to the corpus root.
+    pub directory: Option<&'a str>,
+    /// One path segment that ends in `.md`, in place of the slug of the title.
+    pub file_name: Option<&'a str>,
+}
+
+impl Place<'_> {
+    /// The flags as the caller typed them, for a refusal to quote.
+    fn flags(&self) -> String {
+        let mut flags = Vec::new();
+        if let Some(directory) = self.directory {
+            flags.push(format!("--directory {directory}"));
+        }
+        if let Some(name) = self.file_name {
+            flags.push(format!("--file-name {name}"));
+        }
+        flags.join(" ")
+    }
+}
+
 /// What a caller asks for.
 pub struct Request<'a> {
     pub kind: &'a str,
@@ -176,16 +216,9 @@ pub struct Request<'a> {
     /// No facet takes two values, so a facet named twice here is refused,
     /// whether or not the two values are equal (#2385).
     pub given: &'a [(String, String)],
-    /// The directory a caller names for a shelf whose pattern fixes the file
-    /// name and globs a directory before it, such as `docs/modules/*/README.md`.
-    ///
-    /// The taxonomy does not decide which directory the glob stands for, so
-    /// the scaffolder asks for it rather than inventing one from the slug. The
-    /// path written is this directory joined to the pattern's last segment, and
-    /// it must classify back to the shelf. On any other shelf a value here is
-    /// refused rather than dropped, for the reason [`Refusal::FacetNotAsked`]
-    /// gives.
-    pub directory: Option<&'a str>,
+    /// The directory and the file name a caller names where the shelf leaves
+    /// them open. [`Place`] says which shelves those are.
+    pub place: Place<'a>,
     /// Who drafted the document, written as `drafted_by` under `provenance`.
     ///
     /// The caller resolves it: the CLI reads `--drafted-by` or the git
@@ -609,8 +642,8 @@ pub enum Refusal {
         kind: String,
         shelves: Vec<String>,
     },
-    /// The shelf's path is a glob before its last segment, so no directory
-    /// follows from it.
+    /// The shelf's path is a lone glob, or binds a facet the caller gave no
+    /// value for, so no directory follows from it.
     ShelfPathNotLiteral {
         shelf: String,
         pattern: String,
@@ -651,13 +684,14 @@ pub enum Refusal {
         shelf: String,
         pattern: String,
     },
-    /// The caller named a directory, and the path it makes is not a path the
-    /// shelf claims. This is the caller's input, so it is reported as that and
-    /// not as [`Refusal::PlacementDoesNotResolve`], which blames this crate.
+    /// The caller named a directory or a file name, and the path it makes is
+    /// not a path the shelf claims. This is the caller's input, so it is
+    /// reported as that and not as [`Refusal::PlacementDoesNotResolve`], which
+    /// blames this crate. `given` is the flags as the caller typed them.
     DirectoryOffShelf {
         shelf: String,
         pattern: String,
-        directory: String,
+        given: String,
         why: String,
     },
     /// The caller named a directory for a shelf whose path already decides
@@ -667,6 +701,22 @@ pub enum Refusal {
         shelf: String,
         pattern: String,
         directory: String,
+    },
+    /// The caller named a file name for a shelf whose pattern or layout
+    /// already decides it, so nothing would have read the value. `why` names
+    /// which of the two decides.
+    FileNameNotAsked {
+        shelf: String,
+        pattern: String,
+        file_name: String,
+        why: String,
+    },
+    /// The file name the caller named is not one path segment that ends in
+    /// `.md`, so writing it would leave the directory, name a pattern, or
+    /// write a file the census does not read as a document.
+    FileNameNotASegment {
+        file_name: String,
+        why: String,
     },
     /// The shelf's layout names a placeholder that this document holds nothing
     /// for, so the rendered file name would carry a hole where a value belongs.
@@ -910,8 +960,8 @@ impl std::fmt::Display for Refusal {
             ),
             Refusal::ShelfPathNotLiteral { shelf, pattern } => write!(
                 f,
-                "the shelf `{shelf}` declares `{pattern}`, and a glob or a bound facet before \
-                 the last segment names no directory to write into"
+                "the shelf `{shelf}` declares `{pattern}`, which names no directory to write \
+                 into: the path is a lone glob, or a bound facet in it has no value"
             ),
             Refusal::FolderFacetNeeded {
                 shelf,
@@ -967,18 +1017,18 @@ impl std::fmt::Display for Refusal {
             ),
             Refusal::DirectoryNeeded { shelf, pattern } => write!(
                 f,
-                "the shelf `{shelf}` declares `{pattern}`, which fixes the file name and not the \
-                 directory. Name the directory the glob stands for with `--directory <path>`"
+                "the shelf `{shelf}` declares `{pattern}`, which leaves the directory open. Name \
+                 the directory the glob stands for with `--directory <path>`"
             ),
             Refusal::DirectoryOffShelf {
                 shelf,
                 pattern,
-                directory,
+                given,
                 why,
             } => write!(
                 f,
-                "`--directory {directory}` does not place a document on the shelf `{shelf}`, \
-                 which declares `{pattern}`: {why}"
+                "`{given}` does not place a document on the shelf `{shelf}`, which declares \
+                 `{pattern}`: {why}"
             ),
             Refusal::DirectoryNotAsked {
                 shelf,
@@ -989,6 +1039,22 @@ impl std::fmt::Display for Refusal {
                 "`--directory {directory}` names a directory, and the shelf `{shelf}` declares \
                  `{pattern}`, which decides the directory itself. Nothing would have read the \
                  value, so leave the flag out"
+            ),
+            Refusal::FileNameNotAsked {
+                shelf,
+                pattern,
+                file_name,
+                why,
+            } => write!(
+                f,
+                "`--file-name {file_name}` names a file, and the shelf `{shelf}` declares \
+                 `{pattern}`, where {why}. Nothing would have read the value, so leave the flag \
+                 out"
+            ),
+            Refusal::FileNameNotASegment { file_name, why } => write!(
+                f,
+                "`--file-name {file_name}` is not a file name the command can write: {why}. Name \
+                 one path segment that ends in `.md`, such as `README.md`"
             ),
             Refusal::LayoutUnresolved {
                 shelf,
@@ -1281,7 +1347,7 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     let shelf = one_shelf(sources.shelves, kind)?;
     let folders = folders(sources, kind, shelf, request.given)?;
     folder_agrees_with_title(sources, shelf, title, &slug, &folders)?;
-    let placement = placement(shelf, request.directory, &folders)?;
+    let placement = placement(shelf, request.place, &folders)?;
 
     let fields = front_matter(
         sources,
@@ -1306,6 +1372,22 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         &slug,
         minting.as_ref(),
     )?;
+    let chosen = matches!(
+        placement,
+        Placement::Named { .. } | Placement::Chosen { .. }
+    );
+    // A path the caller's directory or file name made is the caller's input,
+    // and a file name such as `README` or a directory below a `*` makes a
+    // path the shelf's own pattern does not match. That is reported as the
+    // caller's, before the classifier reads it as this crate's defect.
+    if chosen && !shelf.pattern.matches(&path) {
+        return Err(Refusal::DirectoryOffShelf {
+            shelf: shelf.name.clone(),
+            pattern: shelf.pattern.source().to_string(),
+            given: request.place.flags(),
+            why: format!("{path} is not a path the pattern matches"),
+        });
+    }
 
     // The census reads only what lies under a declared root, so a document
     // placed elsewhere is written and then governed by nothing (#2253).
@@ -1327,15 +1409,14 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     // and it is reported rather than written.
     match shelf_for(&path, sources.shelves) {
         ShelfMatch::Matched { shelf: found, .. } if found.name == shelf.name => {}
-        // A path the caller's directory made is the caller's input. The
-        // pattern matched it, so what claims it instead is a narrower shelf.
-        ShelfMatch::Matched { shelf: found, .. }
-            if matches!(placement, Placement::Named { .. }) =>
-        {
+        // A path the caller's directory or file name made is the caller's
+        // input. The pattern matched it, so what claims it instead is a
+        // narrower shelf.
+        ShelfMatch::Matched { shelf: found, .. } if chosen => {
             return Err(Refusal::DirectoryOffShelf {
                 shelf: shelf.name.clone(),
                 pattern: shelf.pattern.source().to_string(),
-                directory: request.directory.unwrap_or_default().to_string(),
+                given: request.place.flags(),
                 why: format!("{path} belongs to the shelf `{}`", found.name),
             })
         }
@@ -1470,23 +1551,36 @@ enum Placement {
     Named { directory: String, name: String },
     /// `docs/INDEX.md` is one file, and the pattern is its path.
     File(String),
+    /// `docs/standards/**` or `docs/specifications/*/*.md`, where the caller
+    /// named the directory, the file name, or both (#2457). With no `name`,
+    /// the file name comes from the slug or the layout, as on `Directory`.
+    Chosen {
+        directory: String,
+        name: Option<String>,
+    },
 }
 
-/// The placement a shelf pattern allows, with the caller's `--directory`.
+/// The placement a shelf pattern allows, with the caller's `--directory` and
+/// `--file-name`.
 ///
 /// A pattern whose last segment is a glob names a directory, which is its run
-/// of leading literals. A glob before that last segment names no directory,
-/// and this crate refuses rather than picking one of the paths it could mean.
+/// of leading literals. The caller may name that directory or one under it,
+/// compared by segments, and may name the file. A glob before that last
+/// segment names no directory, so the caller names one (#2457). A lone glob
+/// names nothing at all, and this crate refuses rather than picking one of
+/// the paths it could mean.
 ///
 /// A pattern whose last segment is literal fixes the file name. Every segment
 /// literal is one file. A glob before a literal file name is a directory the
 /// taxonomy leaves open, so the caller names it, and the path is that directory
-/// joined to the file name. It must match the pattern, and the classifier in
-/// [`propose`] checks it again against every other shelf.
+/// joined to the file name. Every path a caller's value made must match the
+/// pattern, and the classifier in [`propose`] checks it again against every
+/// other shelf.
 ///
 /// A shelf `layout` is not read on either fixed-name shape, because the
 /// pattern already fixes the file name and a layout would be a second writer
-/// of it.
+/// of it. For the same reason `--file-name` is refused on a fixed-name shape
+/// and on a shelf that declares a layout.
 ///
 /// A segment that binds a facet names one folder per value, and `folders`
 /// holds the caller's value for each one ([`folders`] checked them). Each
@@ -1495,7 +1589,7 @@ enum Placement {
 /// `docs/design/billing/acme-*.md` would.
 fn placement(
     shelf: &Shelf,
-    directory: Option<&str>,
+    place: Place<'_>,
     folders: &[(String, String)],
 ) -> Result<Placement, Refusal> {
     let source = shelf.pattern.source();
@@ -1527,22 +1621,100 @@ fn placement(
         return Err(not_literal());
     };
     let open = leading.iter().any(|segment| globbed(segment));
-
-    let placement = match (globbed(last), open) {
-        (true, true) => return Err(not_literal()),
-        (true, false) if leading.is_empty() => return Err(not_literal()),
-        (true, false) => Placement::Directory(leading.join("/")),
-        (false, false) => Placement::File(segments.join("/")),
-        (false, true) => return named(shelf, last, directory),
+    let name = place.file_name.map(file_name).transpose()?;
+    let name_not_asked = |why: &str| Refusal::FileNameNotAsked {
+        shelf: shelf.name.clone(),
+        pattern: source.to_string(),
+        file_name: place.file_name.unwrap_or_default().to_string(),
+        why: why.to_string(),
     };
-    match directory {
-        Some(given) => Err(Refusal::DirectoryNotAsked {
-            shelf: shelf.name.clone(),
-            pattern: source.to_string(),
-            directory: given.to_string(),
-        }),
-        None => Ok(placement),
+
+    match (globbed(last), open) {
+        (true, false) if leading.is_empty() => Err(not_literal()),
+        (true, _) if name.is_some() && shelf.layout.is_some() => Err(name_not_asked(&format!(
+            "the layout `{}` decides the file name",
+            shelf.layout.as_deref().unwrap_or_default()
+        ))),
+        // A glob before a glob: the caller names the directory (#2457).
+        (true, true) => {
+            let Some(given) = place.directory else {
+                return Err(Refusal::DirectoryNeeded {
+                    shelf: shelf.name.clone(),
+                    pattern: source.to_string(),
+                });
+            };
+            Ok(Placement::Chosen {
+                directory: literal_directory(shelf, place, given)?,
+                name,
+            })
+        }
+        (true, false) => {
+            let folder = leading.join("/");
+            let Some(given) = place.directory else {
+                return Ok(match name {
+                    Some(name) => Placement::Chosen {
+                        directory: folder,
+                        name: Some(name),
+                    },
+                    None => Placement::Directory(folder),
+                });
+            };
+            let directory = literal_directory(shelf, place, given)?;
+            if !directory
+                .split('/')
+                .collect::<Vec<_>>()
+                .starts_with(leading)
+            {
+                return Err(Refusal::DirectoryOffShelf {
+                    shelf: shelf.name.clone(),
+                    pattern: source.to_string(),
+                    given: place.flags(),
+                    why: format!("{directory} is not `{folder}` or a directory under it"),
+                });
+            }
+            Ok(Placement::Chosen { directory, name })
+        }
+        (false, false) => match place.directory {
+            Some(given) => Err(Refusal::DirectoryNotAsked {
+                shelf: shelf.name.clone(),
+                pattern: source.to_string(),
+                directory: given.to_string(),
+            }),
+            None if name.is_some() => Err(name_not_asked("the pattern is the path of one file")),
+            None => Ok(Placement::File(segments.join("/"))),
+        },
+        (false, true) if name.is_some() => Err(name_not_asked(&format!(
+            "the pattern fixes the file name `{last}`"
+        ))),
+        (false, true) => named(shelf, last, place),
     }
+}
+
+/// The caller's `--file-name`, checked as one literal path segment that the
+/// census reads as a document.
+fn file_name(given: &str) -> Result<String, Refusal> {
+    let refuse = |why: &str| {
+        Err(Refusal::FileNameNotASegment {
+            file_name: given.to_string(),
+            why: why.to_string(),
+        })
+    };
+    if matches!(given, "" | "." | "..") {
+        return refuse("an empty name, `.` and `..` name no file");
+    }
+    if given.contains(['/', '\\']) {
+        return refuse("a `/` or `\\` would name a directory as well as a file");
+    }
+    if given.contains(['*', '?', '[', '{', '}']) {
+        return refuse("a glob or brace character would name a pattern, not a file");
+    }
+    if given == ".md" {
+        return refuse("`.md` alone is the suffix with no name before it");
+    }
+    if !given.ends_with(".md") {
+        return refuse("the census reads a document from a file that ends in `.md`");
+    }
+    Ok(given.to_string())
 }
 
 /// Refuse a facet the caller named twice, before any reader takes the first
@@ -1682,25 +1854,43 @@ fn folders(
 
 /// The caller's directory for a shelf that fixes the file name `name` under a
 /// glob, checked before anything is derived from it.
-///
-/// The directory is relative to the corpus root, and a trailing `/` is dropped.
-/// A `.`, `..` or empty segment is refused rather than normalized: a `**`
-/// before the file name would match `..` itself, so the pattern check alone
-/// would pass a path that leaves the directory the shelf names. A segment
-/// that holds `*`, `?` or `[` is refused too, because the shelf's own glob
-/// would match it and the verb would write a directory named for the glob.
-fn named(shelf: &Shelf, name: &str, directory: Option<&str>) -> Result<Placement, Refusal> {
+fn named(shelf: &Shelf, name: &str, place: Place<'_>) -> Result<Placement, Refusal> {
     let pattern = shelf.pattern.source();
-    let Some(given) = directory else {
+    let Some(given) = place.directory else {
         return Err(Refusal::DirectoryNeeded {
             shelf: shelf.name.clone(),
             pattern: pattern.to_string(),
         });
     };
+    let directory = literal_directory(shelf, place, given)?;
+    let path = format!("{directory}/{name}");
+    if !shelf.pattern.matches(&path) {
+        return Err(Refusal::DirectoryOffShelf {
+            shelf: shelf.name.clone(),
+            pattern: pattern.to_string(),
+            given: place.flags(),
+            why: format!("{path} is not a path the pattern matches"),
+        });
+    }
+    Ok(Placement::Named {
+        directory,
+        name: name.to_string(),
+    })
+}
+
+/// A directory the caller named, as a literal path relative to the corpus
+/// root, with a trailing `/` dropped.
+///
+/// A `.`, `..` or empty segment is refused rather than normalized: a `**`
+/// before the file name would match `..` itself, so the pattern check alone
+/// would pass a path that leaves the directory the shelf names. A segment
+/// that holds `*`, `?` or `[` is refused too, because the shelf's own glob
+/// would match it and the verb would write a directory named for the glob.
+fn literal_directory(shelf: &Shelf, place: Place<'_>, given: &str) -> Result<String, Refusal> {
     let off = |why: String| Refusal::DirectoryOffShelf {
         shelf: shelf.name.clone(),
-        pattern: pattern.to_string(),
-        directory: given.to_string(),
+        pattern: shelf.pattern.source().to_string(),
+        given: place.flags(),
         why,
     };
     if given.starts_with('/') {
@@ -1729,14 +1919,7 @@ fn named(shelf: &Shelf, name: &str, directory: Option<&str>) -> Result<Placement
              names is a literal path"
         )));
     }
-    let path = format!("{trimmed}/{name}");
-    if !shelf.pattern.matches(&path) {
-        return Err(off(format!("{path} is not a path the pattern matches")));
-    }
-    Ok(Placement::Named {
-        directory: trimmed.to_string(),
-        name: name.to_string(),
-    })
+    Ok(trimmed.to_string())
 }
 
 /// The path, from the shelf's `layout` where it declares one.
@@ -1770,8 +1953,16 @@ fn place(
     minting: Option<&Minting>,
 ) -> Result<String, Refusal> {
     let directory = match placement {
-        Placement::Directory(directory) => directory,
-        Placement::Named { directory, name } => return Ok(format!("{directory}/{name}")),
+        Placement::Directory(directory)
+        | Placement::Chosen {
+            directory,
+            name: None,
+        } => directory,
+        Placement::Named { directory, name }
+        | Placement::Chosen {
+            directory,
+            name: Some(name),
+        } => return Ok(format!("{directory}/{name}")),
         Placement::File(path) => return Ok(path.clone()),
     };
     let Some(layout) = shelf.layout.as_deref() else {

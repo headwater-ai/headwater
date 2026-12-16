@@ -169,7 +169,7 @@ headwater merge-driver <ancestor> <current> <other> <path>
 headwater generate    [--check]
 headwater new         <kind> --title <text> [--summary <text>]
                       [--relates <relation>=<identifier>] [--facet <facet>=<value>]
-                      [--directory <path>] [--now <date>]
+                      [--directory <path>] [--file-name <name>] [--now <date>]
 headwater capture     [--format text|json | --json]
 headwater sweep       plan [--under <path>]
                     | report <path> [--format text|json | --json]
