@@ -37,7 +37,7 @@ The statement of each task names the rule and states no count. The statement is 
 A pair holds a rule on a path. After `git mv`, the pair at the old path meets no finding and closes, and the finding at the new path is held by no task, so `check --strict` fails. `headwater infer --move <from> <to>` carries the pair to the new path in the task that holds it ([HW-DR-0172](../decisions/0172-a-pair-of-adoption-debt-follows-a-moved-document-by-an-explicit-move-and-the-report-names-the-move.md)).
 
 - Every pair whose path is `<from>`, in any task, gets the path `<to>`. The task, its `id`, `statement`, `owner` and `until`, the rule and the order of the pairs do not change.
-- Where `<to>` is a directory, every pair whose path is under `<from>/` gets the same path under `<to>/`. This is the step after a shelf moves.
+- Where `<to>` is a directory, every pair whose path is under `<from>/` gets the same path under `<to>/`. This is the step after a shelf moves. A pair at `<from>` itself gets `<to>/` and its own file name, as after `git mv <file> <directory>/`.
 - The command edits the block as it is written, so a pair in a task that `headwater check` refuses also moves. It runs no check.
 - It writes only the `adoption` block. The resolution and its `digest` do not change, because the digest does not cover the block.
 - It prints one line for each pair that it moved, with the old path, the new path, the rule, the task, the owner and the end date.

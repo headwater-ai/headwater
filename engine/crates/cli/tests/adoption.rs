@@ -1927,7 +1927,10 @@ fn a_pair_follows_a_moved_document_by_one_command_and_keeps_its_task() {
     let warm = root.run(&["check", "--strict"]);
     let cold = root.run(&["check", "--strict", "--no-cache"]);
     assert_eq!(warm.out, failed.out, "a warm run prints the same report");
-    assert_eq!(cold.out, failed.out, "a run with no cache prints the same report");
+    assert_eq!(
+        cold.out, failed.out,
+        "a run with no cache prints the same report"
+    );
     let proposed = root.run(&["infer"]);
     assert!(
         proposed.out.contains(&hint),
@@ -1971,6 +1974,22 @@ fn a_pair_follows_a_moved_document_by_one_command_and_keeps_its_task() {
     assert!(
         after.contains(&format!("path: {to}\n")) && !after.contains(&format!("path: {from}\n")),
         "the pair names the new path:\n{after}"
+    );
+
+    // The next writer of the lock reads the moved block and writes it back
+    // as it stands.
+    let resolved_again = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(
+        resolved_again.code,
+        Some(0),
+        "{}{}",
+        resolved_again.out,
+        resolved_again.err
+    );
+    assert_eq!(
+        root.text(),
+        after,
+        "a resolve after the move changes nothing"
     );
 
     let passed = root.run(&["check", "--strict"]);
@@ -2159,6 +2178,38 @@ fn a_directory_move_carries_every_pair_under_it_in_its_own_task() {
         passed.code,
         Some(0),
         "both pairs hold\n{}{}",
+        passed.out,
+        passed.err
+    );
+
+    // A file that moves into a directory keeps its file name, as `git mv
+    // a.md dir/` keeps it.
+    std::fs::create_dir_all(root.at.join("docs/spec/into")).expect("the target directory");
+    let file = "docs/spec/new/another.md";
+    std::fs::rename(
+        root.at.join(file),
+        root.at.join("docs/spec/into/another.md"),
+    )
+    .expect("the file moves in");
+    let into = root.run(&["infer", "--move", file, "docs/spec/into"]);
+    assert_eq!(
+        into.code,
+        Some(0),
+        "the move into a directory runs\n{}{}",
+        into.out,
+        into.err
+    );
+    let after = root.text();
+    assert!(
+        after.contains("path: docs/spec/into/another.md\n")
+            && !after.contains(&format!("path: {file}\n")),
+        "the pair keeps its file name:\n{after}"
+    );
+    let passed = root.run(&["check", "--strict"]);
+    assert_eq!(
+        passed.code,
+        Some(0),
+        "the pairs hold\n{}{}",
         passed.out,
         passed.err
     );

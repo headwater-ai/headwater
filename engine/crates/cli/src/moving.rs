@@ -100,7 +100,8 @@ pub fn run(root: &Path, from: &str, to: &str) -> Result<Vec<Moved>, String> {
 /// The block with every pair under `from` moved to `to`, and the pairs moved.
 ///
 /// Where `to` is a directory, every pair whose path is under `from/` moves to
-/// the same place under `to/`. Otherwise every pair whose path is `from` moves
+/// the same place under `to/`, and a pair at `from` moves into `to/` under its
+/// own file name. Otherwise every pair whose path is `from` moves
 /// to `to`. Each refusal is a state in which the move would be a guess.
 pub fn plan(
     root: &Path,
@@ -117,8 +118,12 @@ pub fn plan(
         ));
     }
     let directory = root.join(&to).is_dir();
+    // Into a directory, a pair at `<from>` itself is a file that moved into
+    // it, as `git mv a.md dir/` moves it, and keeps its file name.
+    let name = from.rsplit('/').next().unwrap_or(&from).to_string();
     let target = |path: &str| -> Option<String> {
         match directory {
+            true if path == from => Some(format!("{to}/{name}")),
             true => path
                 .strip_prefix(&format!("{from}/"))
                 .map(|rest| format!("{to}/{rest}")),

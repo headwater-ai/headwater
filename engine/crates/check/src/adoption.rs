@@ -1628,7 +1628,8 @@ tasks:
             moves(&ledger, &kept, |_| false, gone).is_empty(),
             "a finding that fails nothing names no move"
         );
-        let named = moves(&ledger, &kept, |f| f.path == "docs/b.md", gone);
+        // Both fail a strict run here, so only the rule can tell them apart.
+        let named = moves(&ledger, &kept, |_| true, gone);
         assert_eq!(named.len(), 1);
         assert_eq!(
             named[0].to,
