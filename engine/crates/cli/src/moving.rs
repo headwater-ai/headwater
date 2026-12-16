@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `headwater infer --move <from> <to>`: carry the pairs of adoption debt that
 //! name a moved document to the path it moved to (#2458).
 //!
