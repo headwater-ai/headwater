@@ -159,8 +159,8 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> Printed {
         }
     };
 
-    let index = headwater_graph::index::Index::build(&loaded.census, &loaded.config);
-    let sources = crate::scaffolding::sources(loaded, &index, root);
+    let held = crate::scaffolding::Held::read(loaded, root);
+    let sources = crate::scaffolding::sources(loaded, &held, root);
     let ask = Ask {
         file: &file,
         text: &text,

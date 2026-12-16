@@ -71,6 +71,7 @@ fn scaffold(kind: &str, relation: &str) -> (Plan, Vec<(String, String)>) {
         index: &index,
         config: &config,
         claims: &claims,
+        refs: None,
         resolvers: &headwater_graph::anchors::Resolvers::over(&corpus),
         root: &root,
         roots: &[TREE.to_string()],
