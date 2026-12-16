@@ -2130,7 +2130,9 @@ fn a_move_onto_a_path_held_for_another_rule_keeps_both_pairs() {
     let to = from.replace(".md", "-moved.md");
     let lock = root.text();
     assert!(
-        lock.contains(&format!("        - path: {from}\n          rule: language.controlled.not_met\n")),
+        lock.contains(&format!(
+            "        - path: {from}\n          rule: language.controlled.not_met\n"
+        )),
         "the write holds the erring rule at the old path\n{lock}"
     );
     let other = lock.replacen(
@@ -2154,11 +2156,15 @@ fn a_move_onto_a_path_held_for_another_rule_keeps_both_pairs() {
     );
     let after = root.text();
     assert!(
-        after.contains(&format!("        - path: {to}\n          rule: language.retired_term.used\n")),
+        after.contains(&format!(
+            "        - path: {to}\n          rule: language.retired_term.used\n"
+        )),
         "the other task keeps its pair\n{after}"
     );
     assert!(
-        after.contains(&format!("        - path: {to}\n          rule: language.controlled.not_met\n")),
+        after.contains(&format!(
+            "        - path: {to}\n          rule: language.controlled.not_met\n"
+        )),
         "the moved pair stands at the new path\n{after}"
     );
     assert!(!after.contains(&format!("path: {from}\n")), "{after}");
