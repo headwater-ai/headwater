@@ -3504,3 +3504,33 @@ fn is_identifier_shaped(label: &str) -> bool {
     };
     !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_uppercase())
 }
+
+/// `plan` and `export_plan` both carry a `graph_export` that states
+/// `committed: false`, so `published` takes it from the export plan alone.
+/// A publish plan that held it twice would write one path twice, and the
+/// second write would decide the bytes (#2328).
+#[test]
+fn an_uncommitted_graph_export_is_published_once() {
+    let export = headwater_generate::Output {
+        path: "dist/corpus.jsonld".to_string(),
+        kind: Kind::GraphExport,
+        bytes: "{}\n".to_string(),
+        committed: false,
+        declared: Some("dist/corpus.jsonld".to_string()),
+    };
+    let full = Plan {
+        outputs: vec![export.clone()],
+        ..Plan::default()
+    };
+    let exports = Plan {
+        outputs: vec![export],
+        ..Plan::default()
+    };
+    let built = headwater_generate::published(&full, &exports);
+    let paths: Vec<&str> = built.outputs.iter().map(|output| output.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        vec!["dist/corpus.jsonld"],
+        "the publish plan holds the graph export once"
+    );
+}
