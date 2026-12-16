@@ -1670,10 +1670,8 @@ mod tests {
     /// the identity of the edge, and a resolver over no corpus leaves it.
     #[test]
     fn a_source_tree_over_one_root_binds_a_root_target_to_the_filled_path() {
-        let dir = std::env::temp_dir().join(format!(
-            "headwater-graph-fill-root-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("headwater-graph-fill-root-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("docs/planner/specifications")).unwrap();
         std::fs::write(dir.join("docs/planner/specifications/a.json"), "{}").unwrap();

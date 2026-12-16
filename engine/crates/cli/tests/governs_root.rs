@@ -356,16 +356,35 @@ fn a_warm_cache_follows_a_change_of_the_corpus_root() {
 
     std::fs::rename(root.at.join("docs/planner"), root.at.join("docs/other"))
         .expect("the root moves");
-    rewrite(&root, ".headwater/taxonomy.yml", "  root: docs/planner\n", "  root: docs/other\n");
-    rewrite(&root, ".headwater/overlay.yml", "docs/planner/decisions/**", "docs/other/decisions/**");
-    rewrite(&root, &format!(".headwater/ids/decision_id/{ID}"), "docs/planner/", "docs/other/");
+    rewrite(
+        &root,
+        ".headwater/taxonomy.yml",
+        "  root: docs/planner\n",
+        "  root: docs/other\n",
+    );
+    rewrite(
+        &root,
+        ".headwater/overlay.yml",
+        "docs/planner/decisions/**",
+        "docs/other/decisions/**",
+    );
+    rewrite(
+        &root,
+        &format!(".headwater/ids/decision_id/{ID}"),
+        "docs/planner/",
+        "docs/other/",
+    );
     let resolved = root.run(&["taxonomy", "resolve"]);
     assert_eq!(resolved.code, Some(0), "{resolved:?}");
     let (cached, uncached) = cached_and_uncached(&root);
     assert_eq!(cached, uncached);
     assert_eq!(unresolved(&root), Vec::<String>::new());
     let decision = root.run(&["explain", ID]);
-    assert!(decision.out.contains("docs/other/specifications/**"), "{}", decision.out);
+    assert!(
+        decision.out.contains("docs/other/specifications/**"),
+        "{}",
+        decision.out
+    );
 
     std::fs::create_dir_all(root.at.join("svc/docs")).expect("the second root is made");
     rewrite(
@@ -379,14 +398,25 @@ fn a_warm_cache_follows_a_change_of_the_corpus_root() {
     let (cached, uncached) = cached_and_uncached(&root);
     assert_eq!(cached, uncached);
     let found = unresolved(&root);
-    assert!(found.len() == 1 && found[0].contains("`svc/docs`"), "{found:?}");
+    assert!(
+        found.len() == 1 && found[0].contains("`svc/docs`"),
+        "{found:?}"
+    );
 
     std::fs::create_dir_all(root.at.join("svc/more")).expect("the third root is made");
-    rewrite(&root, ".headwater/taxonomy.yml", "    - svc/docs\n", "    - svc/more\n");
+    rewrite(
+        &root,
+        ".headwater/taxonomy.yml",
+        "    - svc/docs\n",
+        "    - svc/more\n",
+    );
     let resolved = root.run(&["taxonomy", "resolve"]);
     assert_eq!(resolved.code, Some(0), "{resolved:?}");
     let (cached, uncached) = cached_and_uncached(&root);
     assert_eq!(cached, uncached);
     let found = unresolved(&root);
-    assert!(found.len() == 1 && found[0].contains("`svc/more`"), "{found:?}");
+    assert!(
+        found.len() == 1 && found[0].contains("`svc/more`"),
+        "{found:?}"
+    );
 }
