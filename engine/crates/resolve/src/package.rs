@@ -407,13 +407,20 @@ pub fn sources(root: &Path, consumer: &Consumer) -> Result<Vec<Source>, Vec<Reso
 
     let declared = text(&manifest, "version").unwrap_or_default();
     if declared != consumer.version {
-        return Err(refusal(
-            CONSUMER,
-            &format!(
-                "this takes {} {}, and the package here is {declared}",
-                consumer.package, consumer.version
-            ),
-        ));
+        let mut said = format!(
+            "this takes {} {}, and the package here is {declared}",
+            consumer.package, consumer.version
+        );
+        // The placeholder is the one value no publisher writes, so the
+        // refusal says who wrote it and names the value to write (#2391).
+        if consumer.version == crate::first_run::PLACEHOLDER_VERSION {
+            said.push_str(&format!(
+                ". `headwater init` wrote {} as a placeholder until a package was installed. \
+                 Write `version: {declared}` under `taxonomy:` in {CONSUMER}",
+                crate::first_run::PLACEHOLDER_VERSION
+            ));
+        }
+        return Err(refusal(CONSUMER, &said));
     }
 
     selected(root, &directory, &contents, consumer, base)
@@ -1183,10 +1190,18 @@ pub(crate) fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<Re
     let packages = root.join(PACKAGES);
     let mut entries: Vec<PathBuf> = std::fs::read_dir(&packages)
         .map_err(|error| {
-            let mut errors = refusal(
-                PACKAGES,
-                &format!("cannot read {}: {error}", packages.display()),
-            );
+            // Nothing installed is the state of every tree before its first
+            // `vendor`, and the refusal names that command rather than an
+            // operating system error (#2391).
+            let said = if error.kind() == std::io::ErrorKind::NotFound {
+                format!(
+                    "no package is installed: `{PACKAGES}/` is not there. {}",
+                    crate::first_run::install_advice(name)
+                )
+            } else {
+                format!("cannot read {}: {error}", packages.display())
+            };
+            let mut errors = refusal(PACKAGES, &said);
             // The commonest reason this directory cannot be read is that the
             // tree was vendored before the root moved, so the answer to "where
             // is it then" belongs beside the failure rather than nowhere.
@@ -1260,7 +1275,10 @@ pub(crate) fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<Re
             _ => {
                 broken.extend(refusal(
                     PACKAGES,
-                    &format!("no package under `{PACKAGES}/` declares `{name}`"),
+                    &format!(
+                        "no package under `{PACKAGES}/` declares `{name}`. {}",
+                        crate::first_run::install_advice(name)
+                    ),
                 ));
                 broken.extend(
                     stale_root_note(root)
