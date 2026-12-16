@@ -15,7 +15,7 @@
 - `check/spec/00-both-halves.markdown`
 - `engine/crates/check/src/change.rs`
 
-**Coverage.** This run saw 31 files and classified 29 of them, and left 1 to `headwater generate --check`, which holds a generated file to the bytes its emitter writes. It created 512 check instances, and 120 of them reached no verdict.
+**Coverage.** This run saw 31 files and classified 29 of them, and left 1 to `headwater generate --check`, which holds a generated file to the bytes its emitter writes. It created 513 check instances, and 120 of them reached no verdict.
 
 - 58 — this document declares no warrant, and an absent warrant is not a value outside the closed set
 - 29 — this document writes no provenance block, and an absent block has no shape to read
@@ -117,4 +117,4 @@
 
 </details>
 
-35 documents in the read set, and 10 barriers that no gate carries across a merge. 29 obligations, 23 verified.
+35 documents in the read set, and 11 barriers that no gate carries across a merge. 29 obligations, 23 verified.
