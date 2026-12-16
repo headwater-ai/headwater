@@ -816,7 +816,8 @@ impl Projections {
                 // file name (HW-DR-0171). `{dir}` is the per-directory form's,
                 // which the plan polices whole (HW-DR-0140).
                 for placeholder in agent_rules::placeholders(&output.text) {
-                    if agent_rules::FILLED.contains(&placeholder) || placeholder == agent_rules::DIR {
+                    if agent_rules::FILLED.contains(&placeholder) || placeholder == agent_rules::DIR
+                    {
                         continue;
                     }
                     errors.push(DeclarationError {

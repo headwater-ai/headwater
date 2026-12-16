@@ -524,8 +524,17 @@ fn an_output_with_a_placeholder_the_emitter_cannot_fill_is_refused_by_resolve_an
     let resolved = run(&consumer, &["taxonomy", "resolve"]);
     assert_ne!(resolved.code, Some(0), "{resolved:?}");
     let printed = format!("{}{}", resolved.out, resolved.err);
-    for named in ["projections.", ".output", "`{component}`", "`{folder}`", "`{id}`"] {
-        assert!(printed.contains(named), "the refusal names {named}\n{resolved:?}");
+    for named in [
+        "projections.",
+        ".output",
+        "`{component}`",
+        "`{folder}`",
+        "`{id}`",
+    ] {
+        assert!(
+            printed.contains(named),
+            "the refusal names {named}\n{resolved:?}"
+        );
     }
 }
 

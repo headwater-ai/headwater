@@ -1147,9 +1147,18 @@ mod tests {
     #[test]
     fn a_placeholder_is_a_name_in_braces_and_every_other_brace_is_text() {
         for (output, found) in [
-            (".github/instructions/{name}.instructions.md", vec!["{name}"]),
-            ("hw-{folder}-{name}-{id}.md", vec!["{folder}", "{name}", "{id}"]),
-            ("{component}/{Name}/{a_b-1}", vec!["{component}", "{Name}", "{a_b-1}"]),
+            (
+                ".github/instructions/{name}.instructions.md",
+                vec!["{name}"],
+            ),
+            (
+                "hw-{folder}-{name}-{id}.md",
+                vec!["{folder}", "{name}", "{id}"],
+            ),
+            (
+                "{component}/{Name}/{a_b-1}",
+                vec!["{component}", "{Name}", "{a_b-1}"],
+            ),
             ("{}{a,b}{ x}{{name}}", vec!["{name}"]),
             ("{name", vec![]),
             ("no braces", vec![]),
@@ -1178,12 +1187,37 @@ mod tests {
             "a source needs no identifier and no folder to fill `{{name}}` alone"
         );
         for (output, path, id, says) in [
-            ("{folder}-{name}.md", "top.md", Some("X-1"), "root of the corpus"),
+            (
+                "{folder}-{name}.md",
+                "top.md",
+                Some("X-1"),
+                "root of the corpus",
+            ),
             ("{id}.md", "docs/x.md", None, "declares no identifier"),
-            ("{id}.md", "docs/x.md", Some("a/b"), "`a/b`, which is not one file name"),
-            ("{id}.md", "docs/x.md", Some("a\\b"), "which is not one file name"),
-            ("{id}.md", "docs/x.md", Some(".hidden"), "which is not one file name"),
-            ("{id}.md", "docs/x.md", Some(""), "which is not one file name"),
+            (
+                "{id}.md",
+                "docs/x.md",
+                Some("a/b"),
+                "`a/b`, which is not one file name",
+            ),
+            (
+                "{id}.md",
+                "docs/x.md",
+                Some("a\\b"),
+                "which is not one file name",
+            ),
+            (
+                "{id}.md",
+                "docs/x.md",
+                Some(".hidden"),
+                "which is not one file name",
+            ),
+            (
+                "{id}.md",
+                "docs/x.md",
+                Some(""),
+                "which is not one file name",
+            ),
         ] {
             let why = filled(output, path, id).expect_err(output);
             assert!(why.contains(says), "{output} {path} {id:?}: {why}");

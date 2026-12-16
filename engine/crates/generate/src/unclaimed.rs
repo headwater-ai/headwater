@@ -143,7 +143,9 @@ pub fn claimed(
                     .filter_map(|document| {
                         agent_rules::filled(output, document.path, document.id)
                             .ok()
-                            .map(|expanded| agent_rules::placed(&expanded, &projections.prefix).path)
+                            .map(|expanded| {
+                                agent_rules::placed(&expanded, &projections.prefix).path
+                            })
                     }),
             ),
             _ => {}
