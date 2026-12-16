@@ -3527,7 +3527,11 @@ fn an_uncommitted_graph_export_is_published_once() {
         ..Plan::default()
     };
     let built = headwater_generate::published(&full, &exports);
-    let paths: Vec<&str> = built.outputs.iter().map(|output| output.path.as_str()).collect();
+    let paths: Vec<&str> = built
+        .outputs
+        .iter()
+        .map(|output| output.path.as_str())
+        .collect();
     assert_eq!(
         paths,
         vec!["dist/corpus.jsonld"],
