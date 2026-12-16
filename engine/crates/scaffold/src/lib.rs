@@ -423,7 +423,9 @@ pub struct Minting {
     /// nothing where it declares none.
     pub allocation: Option<String>,
     /// The highest value this run found already spent, for a scheme whose
-    /// pattern carries a sequence. It is a reading of the tree, and [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md) asks
+    /// pattern carries a sequence, over the tree, its claim store and the
+    /// claim stores of the refs that [`Minting::coverage`] names. It is a
+    /// reading of what the local repository holds, and [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md) asks
     /// for a reading of every value ever allocated. A document that was deleted
     /// is not on the tree, so this number can only be a lower bound and the
     /// report says so.
@@ -2250,7 +2252,7 @@ fn mint(
             .max_by(|left, right| left.0.cmp(&right.0).then(right.1.cmp(left.1))),
         _ => None,
     };
-    let reconciled_from = on_tree;
+    let reconciled_from = on_tree.max(on_refs.map(|(value, _)| value));
     let coverage = needs_sequence.then(|| match sources.refs.map(|refs| &refs.read) {
         Some(Ok(count)) => Coverage::Refs {
             refs: *count,
