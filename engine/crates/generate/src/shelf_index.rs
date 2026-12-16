@@ -116,6 +116,21 @@ pub(crate) fn emit(
         return;
     }
 
+    // An identity makes the index a document of the corpus, which is read in
+    // the tree, and the pointer page that stands at the path of an index
+    // declared `committed: false` carries no front matter. The two do not
+    // combine (HW-DR-0154).
+    if !declaration.committed && declaration.identity.is_some() {
+        plan.unwritten.push(Unwritten {
+            at: declaration.output.clone(),
+            kind: Kind::ShelfIndex,
+            reason: "states `committed: false` and an `identity`, and a document of the corpus \
+                     is read in the tree, so its list cannot be built at publish time alone"
+                .to_string(),
+        });
+        return;
+    }
+
     for name in wanted {
         let Some(shelf) = taxonomy.shelves.iter().find(|shelf| shelf.name == name) else {
             plan.unwritten.push(Unwritten {
@@ -203,6 +218,7 @@ pub(crate) fn emit(
             &ordered,
             &marks,
             front.as_deref(),
+            !declaration.committed,
         );
         if let Some(declared) = &declaration.identity {
             if let Err(reason) = crate::identity::unheld(surface, &declared.kind, &bytes) {
@@ -214,14 +230,48 @@ pub(crate) fn emit(
                 continue;
             }
         }
+        // An index declared `committed: false` is two files at one path
+        // (HW-DR-0154). The tree holds a pointer page, whose bytes name no
+        // document and no count, so two branches that each add a document
+        // leave it as it was. `headwater export --into` writes the full list,
+        // and the site build serves that one in its place.
+        if !declaration.committed {
+            plan.outputs.push(Output {
+                bytes: pointer_page(&crate::shelf_label(shelf), &path),
+                path: path.clone(),
+                kind: Kind::ShelfIndex,
+                committed: true,
+                declared: Some(declaration.output.clone()),
+            });
+        }
         plan.outputs.push(Output {
             bytes,
             path,
             kind: Kind::ShelfIndex,
-            committed: true,
+            committed: declaration.committed,
             declared: Some(declaration.output.clone()),
         });
     }
+}
+
+/// The page the tree holds at the path of a shelf index declared `committed:
+/// false` (HW-DR-0154).
+///
+/// It names the shelf and says where the list is, and it names no document and
+/// no count, so its bytes are a function of the shelf's title and the path
+/// alone. A reader who follows a link to the index, or opens the directory on
+/// a forge, finds a page that says why the list is not here and how to build
+/// it. `generate --check` holds it like any committed output.
+pub(crate) fn pointer_page(shelf: &str, output: &str) -> String {
+    let mark = headwater_mark::marker(Kind::ShelfIndex.name(), output)
+        .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
+    format!(
+        "{mark}\n\n# {shelf}\n\nThe list of the documents on this shelf is built when the site is \
+         published, and this repository does not store it. Two changes that each add the next \
+         document of this shelf would both change one line of a stored list, and so they \
+         would conflict.\n\nTo read the list without the site, open the files in this \
+         directory, or run `headwater export --into <dir>` and open `<dir>/{output}`.\n"
+    )
 }
 
 /// One line for each shelf of the taxonomy that no `shelf_index` declaration
@@ -286,6 +336,7 @@ fn render(
     ordered: &[Pointer],
     marks: &std::collections::BTreeMap<String, String>,
     front: Option<&str>,
+    published: bool,
 ) -> String {
     let mut out = String::new();
     // One marker, in whichever of the two places the file's shape admits: a
@@ -300,8 +351,14 @@ fn render(
     match front {
         Some(block) => out.push_str(block),
         None => {
-            let mark = headwater_mark::marker(Kind::ShelfIndex.name(), output)
-                .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
+            // The full list of an index declared `committed: false` is
+            // built by `headwater export` and compared by no gate, so its
+            // marker says that and not that a gate holds it.
+            let mark = match published {
+                true => headwater_mark::published_marker(Kind::ShelfIndex.name(), output),
+                false => headwater_mark::marker(Kind::ShelfIndex.name(), output),
+            }
+            .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
             out.push_str(&mark);
             out.push_str("\n\n");
         }
@@ -419,6 +476,7 @@ mod tests {
             ],
             &std::collections::BTreeMap::new(),
             None,
+            false,
         );
         assert!(
             out.contains(

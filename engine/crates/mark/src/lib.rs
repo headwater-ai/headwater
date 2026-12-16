@@ -146,6 +146,22 @@ pub fn marker(kind: &str, path: &str) -> Option<String> {
     }
 }
 
+/// The marker line of a file that `headwater export` builds at publish time,
+/// for a kind at a path, or `None` when the format carries no comment.
+///
+/// [`marker`] with [`published_marker_text`] in place of [`marker_text`]. A
+/// `shelf_index` or a `site_nav` declared `committed: false` writes its full
+/// list here (HW-DR-0154), and no gate compares that file, so the marker that
+/// names a gate would be false in it.
+pub fn published_marker(kind: &str, path: &str) -> Option<String> {
+    let body = format!("{MARKER} {}", published_marker_text(kind));
+    match comment_for(path) {
+        Comment::Html => Some(format!("<!-- {body} -->")),
+        Comment::Hash => Some(format!("# {body}")),
+        Comment::None => None,
+    }
+}
+
 /// Whether a file at a path marks itself as this engine's output.
 ///
 /// Two rules, because the false positive the first one guards against exists in

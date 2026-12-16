@@ -558,8 +558,12 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             format,
             at,
             check,
+            into,
             json,
-        } => export(root, profile, chosen(json, format), typed(json), at, check),
+        } => match into {
+            Some(into) => export_into(root, &into, profile, at),
+            None => export(root, profile, chosen(json, format), typed(json), at, check),
+        },
         Verb::Init {
             corpus,
             package,
@@ -5278,6 +5282,71 @@ fn generate(root: &Path, check_only: bool) -> ExitCode {
     // bar in one place a fixture can reach.
     if let Some(remedy) = report.remedy() {
         eprintln!("headwater: {}", err(&remedy));
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// `headwater export --into <dir>`: every projection declared `committed:
+/// false`, in full, under `dir` at its declared path (HW-DR-0154).
+///
+/// A shelf index declared so is two outputs at one path, the pointer page the
+/// tree holds and the full list, and the full list is written here and never
+/// in the tree, so this run cannot put the list over the tracked pointer page.
+/// The plan is the one `generate` builds, so the list is the bytes a stored
+/// index would have held, and the graph exports are the ones `export_plan`
+/// builds, so `--profile` and `--at` reach them as they do without `--into`.
+fn export_into(
+    root: &Path,
+    into: &Path,
+    profile: Option<String>,
+    generated_at: Option<String>,
+) -> ExitCode {
+    let loaded = match opened(root) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    let projections = match loaded.projections() {
+        Ok(projections) => projections,
+        Err(errors) => return refused("the projections", &errors),
+    };
+    let surface = loaded.surface();
+    let full = headwater_generate::plan(
+        &surface,
+        &loaded.census,
+        &projections,
+        &loaded.identity(),
+        &loaded.runs(root),
+        headwater_verbs::VERBS,
+    );
+    let exports = match headwater_generate::export_plan(
+        &surface,
+        &projections,
+        profile.as_deref(),
+        generated_at.as_deref(),
+        &loaded.export_source(root),
+    ) {
+        Ok(plan) => plan,
+        Err(message) => return fail(&message),
+    };
+    let plan = headwater_generate::published(&full, &exports);
+    if let Err(error) = std::fs::create_dir_all(into) {
+        return fail(&format!("{} cannot be made: {error}", into.display()));
+    }
+    let report = headwater_generate::publish(into, &plan);
+    print!("{}", report.render(headwater_cli::paint::stdout_color()));
+    if let Some(remedy) = report.remedy().filter(|_| report.withheld) {
+        eprintln!("headwater: {}", err(&remedy));
+        return ExitCode::FAILURE;
+    }
+    if report.has_errors() {
+        eprintln!(
+            "headwater: {}",
+            err(&format!(
+                "a projection declared `committed: false` was not written under {}",
+                into.display()
+            ))
+        );
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

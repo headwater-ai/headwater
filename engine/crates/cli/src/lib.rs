@@ -989,6 +989,16 @@ pub enum Verb {
                     produces. It holds every export the taxonomy names a path for to regeneration"
         )]
         check: bool,
+        #[arg(
+            long,
+            value_name = "dir",
+            conflicts_with_all = ["check", "format", "json"],
+            help = "write every projection declared `committed: false` in full under this \
+                    directory, at its declared path, and nothing in the tree. A shelf index \
+                    declared so keeps a pointer page in the tree, and this is where its full list \
+                    is built. The directory is made if it is not there"
+        )]
+        into: Option<std::path::PathBuf>,
         #[arg(long, conflicts_with = "format", help = JSON_BESIDE_FORMAT)]
         json: bool,
     },
