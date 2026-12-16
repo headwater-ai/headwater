@@ -6,15 +6,16 @@ summary: "The integrator hands each ruled pull request to the GitHub merge queue
 last_verified: 2026-12-16
 title: "Merges go through the GitHub merge queue, one squash commit per pull request"
 provenance:
-  warrant: asserted
+  warrant: accepted
   agency: agent
   drafted_by: claude-opus-5.5
   activity: draft
+  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:c1827756188da686c64301f57a4109961eb87b5fa61bcdb850f3c9eed29f8c03
+      verified_revision: sha256:d6e2c627609e209b11f399334c6da3f670c86ad466c4b8e046aec944a0568972
     - to: tools/run/queue-done.sh
       verified_revision: sha256:8f78819c2ec10471c380efa02b1804325f7b91f1ae43c486f7117a6277183858
     - to: tools/run/queue-done-fixtures.sh
@@ -61,9 +62,11 @@ The `required_status_checks` rule stays as it is, with one change: `strict_requi
 
 ## Consequences
 
-`.github/workflows/ci.yml` runs on `merge_group` with the type `checks_requested`. Every required job runs on that event under its own name, so the queue always gets each check that it waits for. A `merge_group` ref is built from branches of this repository that a person with write access queued. So the workflow trusts it as it trusts a `push`, and the job can use the self-hosted runner. The `route` job runs on `merge_group` too, and it measures the pool as it does for a `push`. The `recorder` job runs on that event on a hosted runner, whatever `route` measures (#2447). The `deploy` job is not a required check, and it runs only on a push to `main`. So the queue waits on no job that the event skips. The queue branches are excluded from the `push` trigger, so one queued commit starts one run.
+`.github/workflows/ci.yml` runs on `merge_group` with the type `checks_requested`. Both required jobs run on that event under the same names, so the queue always gets the two checks that it waits for. A `merge_group` ref is built from branches of this repository that a person with write access queued. So the workflow trusts it as it trusts a `push`, and the job can use the self-hosted runner. The `route` job runs on `merge_group` too, and it measures the pool as it does for a `push`. Two jobs that are not required checks do not always run on that event. The `deploy` job runs only on a push to `main`. The `recorder` job runs only when `CI_RUNNER` opts the run in and `route` did not move the run to a hosted runner. So the queue waits on no job that the event skips. The queue branches are excluded from the `push` trigger, so one queued commit starts one run.
 
 **Amended 2026-12-07: a `push` keeps one self-hosted slot for merge groups, and a `merge_group` run keeps none.** The owner ruled on [#2313](https://github.com/headwater-ai/headwater/issues/2313) to keep one self-hosted slot free for merge groups. A `push` now routes self-hosted only when its two jobs plus that slot fit the pool, and a `merge_group` run keeps no slot ([HW-PD-0018](0018-a-router-sends-a-push-or-merge-group-run-to-a-hosted-runner-when-the-self-hosted-pool-is-full-and-it-can-only-take-work-away.md)). The paragraph above states the rule before that ruling. The record is not superseded, and the other clauses do not change.
+
+**Amended 2026-12-16: the `recorder` job runs on every merge group ([#2447](https://github.com/headwater-ai/headwater/issues/2447)).** The recorder's and the campaign's cases left the `headwater` job, and the `recorder` job now runs them on a hosted runner in every `push`, `merge_group` and fork `pull_request` run, whatever `route` measures. The owner ruled on 2026-12-16 to make `Recorder confinement (hosted)` a required check. So the queue waits for it on every merge group, and it always gets that check. The first paragraph of this section states the rule before this change, where it says that the `recorder` job runs only when `CI_RUNNER` opts the run in.
 
 This record amends four others on one point each, and each of them now says so. [HW-PD-0013](0013-self-hosted-eligibility-in-ci-is-decided-by-the-event-alone-and-a-push-to-any-branch-is-eligible.md) and [HW-PD-0016](0016-ci-runner-is-an-opt-in-that-only-a-push-or-a-merge-group-reads-and-an-unset-value-falls-back-to-ubuntu-latest.md) named `push` as the only eligible event. [HW-PD-0018](0018-a-router-sends-a-push-or-merge-group-run-to-a-hosted-runner-when-the-self-hosted-pool-is-full-and-it-can-only-take-work-away.md) measured the pool only for a `push`. [HW-PD-0017](0017-ci-concurrency-is-per-ref-and-every-ref-but-main-cancels-a-superseded-run.md) called the run on `main` the only composition check.
 
