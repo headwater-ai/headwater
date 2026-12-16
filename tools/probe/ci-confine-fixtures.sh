@@ -205,8 +205,11 @@ static() {
         printf 'FAIL %s\n  %s\n' "$1" "$3"; failed=$((failed + 1))
     fi
 }
+# Every line that is not a comment and names either suite or the gate,
+# whatever shape the `run:` takes: a one-line value, a line of a `|` block,
+# or a direct call of a suite that skips the gate.
 suite_runs() {
-    grep -E "^[^	]*	 +(- )?run: sh tools/probe/ci-confine\.sh( tools/probe/campaign-fixtures\.sh)?[ ]*$" "$w/jobs.tsv" | cut -f1 | sort | uniq -c | sed 's/^ *//' | tr '\n' ';'
+    grep -E "^[^	]*	 *[^ #].*(ci-confine\.sh|probe-record-fixtures\.sh|campaign-fixtures\.sh)" "$w/jobs.tsv" | cut -f1 | sort | uniq -c | sed 's/^ *//' | tr '\n' ';'
 }
 job_key() {
     grep -E "^$1	    $2:" "$w/jobs.tsv" | cut -f2- | sed "s/^    $2: *//"
@@ -228,8 +231,9 @@ case $r_if in
     *"github.event_name == 'push'"*"github.event_name == 'merge_group'"*) static "the recorder job's if: reads no job output and no variable" ok ;;
     *) static "the recorder job's if: reads no job output and no variable" no "if: ${r_if:-none} does not name push and merge_group" ;;
 esac
-if [ -z "$(job_key recorder needs)" ]; then static "the recorder job needs no other job" ok
-else static "the recorder job needs no other job" no "needs: $(job_key recorder needs)"; fi
+# Any `needs:` key, inline or as a block list on the lines below it.
+if ! grep -qE "^recorder	    needs:" "$w/jobs.tsv"; then static "the recorder job needs no other job" ok
+else static "the recorder job needs no other job" no "$(grep -E -A2 "^recorder	    needs:" "$w/jobs.tsv" | cut -f2- | tr '\n' ' ')"; fi
 if [ "$(job_key recorder name)" = "Recorder confinement (hosted)" ]; then static "the recorder job's name is the literal the ruleset requires" ok
 else static "the recorder job's name is the literal the ruleset requires" no "name: $(job_key recorder name)"; fi
 if [ "$(job_key recorder runs-on)" = "ubuntu-latest" ]; then static "the recorder job is hosted" ok
