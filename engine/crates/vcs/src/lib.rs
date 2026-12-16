@@ -627,6 +627,33 @@ pub fn listed(top: &Path, names: &[&str]) -> Option<Vec<String>> {
     Some(paths)
 }
 
+/// Every file under `root` that the index tracks, as paths from `root`,
+/// sorted. `None` where git does not run or `root` is in no work tree.
+///
+/// One run of `git -C <root> ls-files --cached -z`. A staged file is in the
+/// index, so it counts. An untracked file does not, and neither does an
+/// ignored one unless somebody force-added it. The resolver of a `code_path`
+/// pattern that opens with `**/` reads this list in place of a walk of the
+/// whole tree
+/// ([HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md)).
+/// The index lists a file that the work tree has deleted, and a submodule as
+/// one gitlink entry, so the caller tests each path on disk.
+pub fn tracked(root: &Path) -> Option<Vec<String>> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-files", "--cached", "-z"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut paths = split_nul(&output.stdout);
+    paths.sort();
+    paths.dedup();
+    Some(paths)
+}
+
 /// Every path under `root` that git's ignore rules exclude, read with
 /// `git ls-files --others --ignored --exclude-standard --directory -z`: a
 /// whole directory collapses to one entry ending in `/` where everything
