@@ -343,8 +343,9 @@ fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
 }
 
-/// The ledger, relative to the crate.
-const LEDGER: &str = "fixtures/editions.ledger";
+/// The ledger directory, relative to the crate: one `<rule>/<corpus>.row`
+/// file for each row (#2429).
+const LEDGER: &str = "fixtures/editions-ledger";
 
 fn ledger_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(LEDGER)
@@ -742,17 +743,10 @@ fn computed() -> &'static [Row] {
     ROWS.get_or_init(compute)
 }
 
-const HEADER: &str = "\
-# The verdict ledger of tests/editions.rs: rule, recorded corpus, VERSION,
-# fingerprint of the corpus, digest of every verdict, instance count.
-# HEADWATER_BLESS=1 re-records a row whose VERSION moved, or whose corpus moved
-# where the corpus as recorded still gives the recorded verdicts. It never
-# re-records a row whose verdicts moved over the same corpus at the same VERSION:
-# raise VERSION for that.
-";
-
+/// The ledger as text: one line for each row, in the order of `rows`. The
+/// rule and the corpus open the line, as the path of its file names them.
 fn render(rows: &[Row]) -> String {
-    let mut text = HEADER.to_string();
+    let mut text = String::new();
     for row in rows {
         text.push_str(&format!(
             "{}\t{}\t{}\t{}\t{}\t{}\n",
@@ -991,6 +985,106 @@ fn ledger_commit() -> Option<String> {
     (!commit.is_empty()).then_some(commit)
 }
 
+/// The suffix of a ledger file. It lets a file and a directory share a stem,
+/// as a corpus label such as `editions/governs-suspect` asks.
+const ROW: &str = ".row";
+
+/// The ledger under `dir` as the text [`parse`] reads: one line for each
+/// `<rule>/<corpus label>.row` file, sorted by rule and then by corpus, with
+/// the rule and the corpus taken from the path. A file that is not of that
+/// shape, or that does not hold one line, gives a line that [`parse`]
+/// reports as unreadable. A directory that does not exist is an empty
+/// ledger.
+fn load(dir: &Path) -> String {
+    let mut files = Vec::new();
+    if dir.is_dir() {
+        walk(dir, &mut files);
+    }
+    let mut lines: Vec<((String, String), String)> = Vec::new();
+    for path in files {
+        // A label holds `/` on every platform, so the path is read with `/`.
+        let relative = path
+            .strip_prefix(dir)
+            .expect("a walked path is under its root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let fields = text.strip_suffix('\n').map(|t| t.trim_end_matches('\r'));
+        let line = relative
+            .strip_suffix(ROW)
+            .and_then(|stem| stem.split_once('/'))
+            .zip(fields.filter(|f| !f.is_empty() && !f.contains('\n')));
+        match line {
+            Some(((rule, corpus), fields)) => lines.push((
+                (rule.to_string(), corpus.to_string()),
+                format!("{rule}\t{corpus}\t{fields}"),
+            )),
+            None => lines.push((
+                (relative.clone(), String::new()),
+                format!("{relative}: not one line in a <rule>/<corpus>{ROW} file"),
+            )),
+        }
+    }
+    lines.sort();
+    lines.into_iter().map(|(_, line)| line + "\n").collect()
+}
+
+/// Write `ledger` under `dir`, one `<rule>/<corpus label>.row` file for each
+/// row. A file whose bytes do not change is not written, the file of a row
+/// that `ledger` does not hold is removed, and so is a directory left empty.
+/// So two changes conflict as text only where they touch the same rule over
+/// the same corpus (#2429).
+fn store(dir: &Path, ledger: &str) {
+    let (rows, failures) = parse(ledger);
+    assert!(failures.is_empty(), "{failures:?}");
+    let mut kept = std::collections::BTreeSet::new();
+    for row in &rows {
+        let path = dir.join(&row.rule).join(format!("{}{ROW}", row.corpus));
+        let bytes = format!(
+            "{}\t{}\t{}\t{}\n",
+            row.version, row.inputs, row.digest, row.instances
+        );
+        if std::fs::read(&path).ok().as_deref() != Some(bytes.as_bytes()) {
+            std::fs::create_dir_all(path.parent().expect("a row file has a directory"))
+                .expect("cannot make a ledger directory");
+            std::fs::write(&path, bytes).expect("cannot write a ledger row");
+        }
+        kept.insert(path);
+    }
+    let mut files = Vec::new();
+    if dir.is_dir() {
+        walk(dir, &mut files);
+    }
+    for path in files {
+        if !kept.contains(&path) {
+            std::fs::remove_file(&path).expect("cannot remove a ledger row");
+        }
+    }
+    prune(dir);
+}
+
+/// Remove every empty directory below `dir`, deepest first.
+fn prune(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            prune(&path);
+            let _ = std::fs::remove_dir(&path);
+        }
+    }
+}
+
+/// The ledger as `rev` records it, or `None` if git cannot read it there.
+fn ledger_at(rev: &str) -> Option<String> {
+    let root = scratch();
+    let path = LEDGER.strip_prefix("fixtures/")?;
+    extract(rev, path, &root)?;
+    Some(load(&root.join(path)))
+}
+
 /// A scratch path that is removed when this value is dropped, so a test that
 /// panics leaves no tree in the temporary directory (#2164).
 struct Scratch(std::path::PathBuf);
@@ -1145,7 +1239,7 @@ fn bless() -> bool {
 #[test]
 fn every_ledgered_rule_decides_what_its_version_recorded() {
     let path = ledger_path();
-    let recorded = std::fs::read_to_string(&path).unwrap_or_default();
+    let recorded = load(&path);
     let judgement = judge(
         &recorded,
         computed(),
@@ -1153,7 +1247,7 @@ fn every_ledgered_rule_decides_what_its_version_recorded() {
         bless(),
     );
     if bless() && judgement.ledger != recorded {
-        std::fs::write(&path, &judgement.ledger).expect("cannot write the ledger");
+        store(&path, &judgement.ledger);
     }
     assert!(
         judgement.failures.is_empty(),
@@ -1550,10 +1644,7 @@ fn a_moved_corpus_that_cannot_be_replayed_fails_and_bless_keeps_the_row() {
 /// whose fingerprint is not the recorded one is no replay.
 #[test]
 fn a_corpus_rebuilt_from_head_reaches_the_rows_head_records() {
-    let ledger = String::from_utf8(
-        git(&["show", &format!("HEAD:./{LEDGER}")]).expect("git reads the ledger at HEAD"),
-    )
-    .expect("the ledger is text");
+    let ledger = ledger_at("HEAD").expect("git reads the ledger at HEAD");
     let (recorded, failures) = parse(&ledger);
     assert!(failures.is_empty(), "{failures:?}");
     let over: Vec<&Row> = recorded
@@ -1590,10 +1681,7 @@ fn a_corpus_rebuilt_from_head_reaches_the_rows_head_records() {
 /// the code moved them, and bless refuses.
 #[test]
 fn replays_answers_a_moved_corpus_from_the_corpus_head_records() {
-    let ledger = String::from_utf8(
-        git(&["show", &format!("HEAD:./{LEDGER}")]).expect("git reads the ledger at HEAD"),
-    )
-    .expect("the ledger is text");
+    let ledger = ledger_at("HEAD").expect("git reads the ledger at HEAD");
     let (recorded, _) = parse(&ledger);
     let moved = with(&recorded, suspect::RULE, SUSPECT_CORPUS, |r| {
         r.inputs = "sha256:the-corpus-after-an-edit".to_string();
@@ -1755,10 +1843,7 @@ fn a_row_that_pins_nothing_and_a_rule_with_no_row_fail_outside_bless() {
 #[test]
 fn the_standing_test_replays_from_the_commit_that_last_wrote_the_ledger() {
     let commit = ledger_commit().expect("git names the commit that last wrote the ledger");
-    let ledger = String::from_utf8(
-        git(&["show", &format!("{commit}:./{LEDGER}")]).expect("git reads that ledger"),
-    )
-    .expect("the ledger is text");
+    let ledger = ledger_at(&commit).expect("git reads that ledger");
     let (recorded, _) = parse(&ledger);
     let moved = with(&recorded, suspect::RULE, SUSPECT_CORPUS, |r| {
         r.inputs = "sha256:the-corpus-after-an-edit".to_string();
@@ -1769,17 +1854,6 @@ fn the_standing_test_replays_from_the_commit_that_last_wrote_the_ledger() {
     let judgement = judge(&ledger, &moved, &answered, true);
     assert!(judgement.failures.is_empty(), "{:?}", judgement.failures);
     assert_eq!(judgement.ledger, render(&moved));
-}
-
-/// TEMPORARY one-file boundary, for the red run of the decisive case.
-fn load(dir: &Path) -> String {
-    std::fs::read_to_string(dir.join("ledger")).unwrap_or_default()
-}
-
-/// TEMPORARY one-file boundary, for the red run of the decisive case.
-fn store(dir: &Path, ledger: &str) {
-    std::fs::create_dir_all(dir).expect("the ledger directory");
-    std::fs::write(dir.join("ledger"), ledger).expect("the ledger");
 }
 
 /// A git command in `dir`, with an identity of its own and with no variable
