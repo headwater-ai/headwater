@@ -571,6 +571,50 @@ fn an_output_that_names_the_identifier_writes_one_file_for_each_source_with_one_
     );
 }
 
+/// One source on a path that two declarations name is one source with no
+/// file, and the closing sentence counts and names it once: `{name}` and
+/// `{id}` agree for a source whose stem is its identifier (HW-DR-0171).
+#[test]
+fn a_source_two_declarations_put_on_one_path_is_counted_once() {
+    let root = Root::scratch("counted-once");
+    let by_id = PROJECTION.replace("{name}.instructions.md", "{id}.instructions.md");
+    let consumer = beacon_declaring(&root, &format!("{PROJECTION}{by_id}"));
+    write(
+        &consumer.join("docs/standards/v2/SCR-STD-api-design-v2.md"),
+        &read(&consumer.join("docs/standards/api-design.md"))
+            .replace("id: SCR-STD-api-design", "id: SCR-STD-api-design-v2"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    let checked = run(&consumer, &["generate", "--check"]);
+    for ran in [&generated, &checked] {
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        assert!(
+            ran.err.contains("gives 1 source no rule path of its own"),
+            "one source, counted once\n{ran:?}"
+        );
+        assert_eq!(
+            ran.err
+                .matches("`docs/standards/v2/SCR-STD-api-design-v2.md`")
+                .count(),
+            1,
+            "the source is named once\n{ran:?}"
+        );
+    }
+    assert!(
+        !consumer
+            .join(".github/instructions/SCR-STD-api-design-v2.instructions.md")
+            .exists(),
+        "{generated:?}"
+    );
+    assert!(
+        consumer.join(RULE).is_file()
+            && consumer
+                .join(".github/instructions/SCR-STD-api-design.instructions.md")
+                .is_file(),
+        "every other source is written under both declarations\n{generated:?}"
+    );
+}
+
 /// A placeholder the emitter cannot fill is refused before a lock is written,
 /// and never written into a file name as text (HW-DR-0171).
 #[test]
