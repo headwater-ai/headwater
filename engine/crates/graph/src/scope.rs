@@ -20,8 +20,9 @@
 //!
 //! The last two go through the anchor kind's own resolver, so "matches an
 //! entry" means for a scope exactly what it means for an anchor: the same
-//! prefix walk, the same corpus exclusions, and the same refusal of a pattern
-//! that opens on a wildcard. No second matcher exists here.
+//! prefix walk, the same corpus exclusions, the same reading of a pattern that
+//! opens with `**/` over the files git tracks, and the same refusal of every
+//! other pattern that opens on a wildcard. No second matcher exists here.
 //!
 //! Two readings sit beside the resolver's, both ruled by the owner on
 //! 2026-09-25. A scope counts only files git does not ignore, so a cache that

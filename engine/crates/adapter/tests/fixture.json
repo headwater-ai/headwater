@@ -1016,7 +1016,7 @@
     {
       "rule": "relation.target.unresolved",
       "scope": "edge",
-      "version": 5,
+      "version": 6,
       "obligations": [
         "OB-FIX-24"
       ]
