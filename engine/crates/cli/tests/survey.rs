@@ -183,6 +183,10 @@ const PLANTED: &[(&str, &str)] = &[
          [readme](../../README.md#readme). Not judged: [f](#Cust_om), [i](../inc.md#anything), \
          [script page](../app.js). Broken, with a repair: [contributing](CONTRIBUTING.md).\n",
     ),
+    (
+        "docs/sub/forms.md",
+        "# Forms\n\nEach form alone: [a query](#a=b), [a route](#/route), [a directive](#:~:note).\n",
+    ),
     ("docs/app.js.md", "# App\n"),
     ("docs/inc.md", "# Inc\n\n{% include part.md %}\n"),
     (
@@ -238,8 +242,8 @@ docs/sub/more.md:9
 docs/sub/page.md:7
   links to #gone in docs/sub/page.md, which has no such heading.
 
-Read 13 Markdown files and 39 links inside this repository.
-Left out 1 broken link in templates and test files, and 17 links this command cannot judge. See them with --all.
+Read 14 Markdown files and 42 links inside this repository.
+Left out 1 broken link in templates and test files, and 20 links this command cannot judge. See them with --all.
 
 4 files look like decision records. 2 say another record replaced them.
   docs/adr/0001-first.md says it was replaced by 0002-second.md, which does not mention it.
@@ -259,7 +263,7 @@ fn the_json_report_carries_every_finding_and_every_link_not_judged() {
     assert_eq!(ran.code, Some(0), "{ran:?}");
     let root = repo.at.display().to_string();
     let expected = format!(
-        "{{\"survey\":1,\"root\":\"{root}\",\"files\":{{\"read\":13,\"not_read\":[]}},\"links\":{{\"inside\":39,\"images\":1,\"web\":2,\"not_judged\":17}},\"findings\":[{{\"rule\":\"link.fragment.unresolved\",\"path\":\"README.md\",\"line\":5,\"column\":17,\"destination\":\"docs/guide.md#nowhere\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
+        "{{\"survey\":1,\"root\":\"{root}\",\"files\":{{\"read\":14,\"not_read\":[]}},\"links\":{{\"inside\":42,\"images\":1,\"web\":2,\"not_judged\":20}},\"findings\":[{{\"rule\":\"link.fragment.unresolved\",\"path\":\"README.md\",\"line\":5,\"column\":17,\"destination\":\"docs/guide.md#nowhere\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":7,\"column\":8,\"destination\":\"(https://example.com/x)\",\"problem\":\"bad_address\",\"repair\":\"https://example.com/x\",\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":13,\"column\":9,\"destination\":\"docs/GUIDE.md\",\"problem\":\"wrong_case\",\"repair\":\"docs/guide.md\",\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":13,\"column\":40,\"destination\":\"docs/missing.md\",\"problem\":\"missing_file\",\"repair\":null,\"left_out\":false}},\
@@ -275,6 +279,9 @@ fn the_json_report_carries_every_finding_and_every_link_not_judged() {
          {{\"path\":\"README.md\",\"line\":11,\"destination\":\"build/out.pdf\",\"reason\":\"generated\"}},\
          {{\"path\":\"README.md\",\"line\":11,\"destination\":\"notes.js\",\"reason\":\"generated\"}},\
          {{\"path\":\"README.md\",\"line\":11,\"destination\":\"dist/bundle.js\",\"reason\":\"generated\"}},\
+         {{\"path\":\"docs/sub/forms.md\",\"line\":3,\"destination\":\"#a=b\",\"reason\":\"heading_form\"}},\
+         {{\"path\":\"docs/sub/forms.md\",\"line\":3,\"destination\":\"#/route\",\"reason\":\"heading_form\"}},\
+         {{\"path\":\"docs/sub/forms.md\",\"line\":3,\"destination\":\"#:~:note\",\"reason\":\"heading_form\"}},\
          {{\"path\":\"docs/sub/more.md\",\"line\":9,\"destination\":\"#Cust_om\",\"reason\":\"other_slug\"}},\
          {{\"path\":\"docs/sub/more.md\",\"line\":9,\"destination\":\"../inc.md#anything\",\"reason\":\"included_page\"}},\
          {{\"path\":\"docs/sub/more.md\",\"line\":9,\"destination\":\"../app.js\",\"reason\":\"site_page\"}},\
