@@ -185,7 +185,7 @@ const PLANTED: &[(&str, &str)] = &[
     ),
     (
         "docs/sub/forms.md",
-        "# Forms\n\nEach form alone: [a query](#a=b), [a route](#/route), [a directive](#:~:note).\n",
+        "# Forms\n\nEach form alone: [a query](#a=b), [a route](#/route), [a directive](#:~:note). Not one: [x](#:~x).\n",
     ),
     ("docs/app.js.md", "# App\n"),
     ("docs/inc.md", "# Inc\n\n{% include part.md %}\n"),
@@ -219,7 +219,7 @@ fn the_planted_repository_gives_one_verdict_per_row() {
     assert_eq!(
         ran.out,
         "\
-4 broken links, 2 dead heading links.
+4 broken links, 3 dead heading links.
 
 README.md:5
   links to #nowhere in docs/guide.md, which has no such heading.
@@ -235,6 +235,9 @@ README.md:13
 README.md:13
   links to docs/missing.md, and no file is there.
 
+docs/sub/forms.md:3
+  links to #:~x in docs/sub/forms.md, which has no such heading.
+
 docs/sub/more.md:9
   links to CONTRIBUTING.md, and no file is there.
   A file of that name is at the top of the repository: ../../CONTRIBUTING.md
@@ -242,7 +245,7 @@ docs/sub/more.md:9
 docs/sub/page.md:7
   links to #gone in docs/sub/page.md, which has no such heading.
 
-Read 14 Markdown files and 42 links inside this repository.
+Read 14 Markdown files and 43 links inside this repository.
 Left out 1 broken link in templates and test files, and 20 links this command cannot judge. See them with --all.
 
 4 files look like decision records. 2 say another record replaced them.
@@ -264,11 +267,12 @@ fn the_json_report_carries_every_finding_and_every_link_not_judged() {
     // The root as JSON writes it: a backslash of a Windows path is escaped.
     let root = repo.at.display().to_string().replace('\\', "\\\\");
     let expected = format!(
-        "{{\"survey\":1,\"root\":\"{root}\",\"files\":{{\"read\":14,\"not_read\":[]}},\"links\":{{\"inside\":42,\"images\":1,\"web\":2,\"not_judged\":20}},\"findings\":[{{\"rule\":\"link.fragment.unresolved\",\"path\":\"README.md\",\"line\":5,\"column\":17,\"destination\":\"docs/guide.md#nowhere\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
+        "{{\"survey\":1,\"root\":\"{root}\",\"files\":{{\"read\":14,\"not_read\":[]}},\"links\":{{\"inside\":43,\"images\":1,\"web\":2,\"not_judged\":20}},\"findings\":[{{\"rule\":\"link.fragment.unresolved\",\"path\":\"README.md\",\"line\":5,\"column\":17,\"destination\":\"docs/guide.md#nowhere\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":7,\"column\":8,\"destination\":\"(https://example.com/x)\",\"problem\":\"bad_address\",\"repair\":\"https://example.com/x\",\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":13,\"column\":9,\"destination\":\"docs/GUIDE.md\",\"problem\":\"wrong_case\",\"repair\":\"docs/guide.md\",\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":13,\"column\":40,\"destination\":\"docs/missing.md\",\"problem\":\"missing_file\",\"repair\":null,\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"docs/adr/template.md\",\"line\":3,\"column\":1,\"destination\":\"yyyymmdd-xxx.md\",\"problem\":\"missing_file\",\"repair\":null,\"left_out\":true}},\
+         {{\"rule\":\"link.fragment.unresolved\",\"path\":\"docs/sub/forms.md\",\"line\":3,\"column\":89,\"destination\":\"#:~x\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"docs/sub/more.md\",\"line\":9,\"column\":223,\"destination\":\"CONTRIBUTING.md\",\"problem\":\"missing_file\",\"repair\":\"../../CONTRIBUTING.md\",\"left_out\":false}},\
          {{\"rule\":\"link.fragment.unresolved\",\"path\":\"docs/sub/page.md\",\"line\":7,\"column\":125,\"destination\":\"#gone\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}}],\"not_judged\":[{{\"path\":\"README.md\",\"line\":9,\"destination\":\"docs/{{name}}.md\",\"reason\":\"placeholder\"}},\
          {{\"path\":\"README.md\",\"line\":9,\"destination\":\"@site/docs/x.md\",\"reason\":\"alias\"}},\

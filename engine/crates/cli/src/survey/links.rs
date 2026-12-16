@@ -607,4 +607,19 @@ mod tests {
             attribute_values("<a id=\"one\"></a> <div id='two'/> <X id={\"three\"}/> grid=\"no\"");
         assert_eq!(values, vec!["one", "two", "three"]);
     }
+
+    /// A filesystem that ignores case finds `GUIDE.md` and `DOCS/guide.md`
+    /// when only `docs/guide.md` is there. Neither is on disk as spelled.
+    #[test]
+    fn a_path_is_on_disk_only_as_it_is_spelled() {
+        let top =
+            std::env::temp_dir().join(format!("headwater-survey-on-disk-{}", std::process::id()));
+        std::fs::create_dir_all(top.join("docs")).unwrap();
+        std::fs::write(top.join("docs/guide.md"), "# Guide\n").unwrap();
+        assert!(on_disk(&top, "docs/guide.md"));
+        assert!(!on_disk(&top, "docs/GUIDE.md"));
+        assert!(!on_disk(&top, "DOCS/guide.md"));
+        assert!(!on_disk(&top, "docs/missing.md"));
+        std::fs::remove_dir_all(&top).unwrap();
+    }
 }
