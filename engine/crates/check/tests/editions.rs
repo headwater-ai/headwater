@@ -2018,8 +2018,11 @@ fn a_stored_ledger_loads_back_and_a_dropped_row_leaves_no_file() {
 
     std::fs::write(dir.join("a.rule/notes.txt"), "a note\n").expect("a stray file");
     std::fs::write(dir.join("b.rule/k3.row"), "1\tsha256:k3\n2\tsha256:k3\n").expect("two lines");
+    // A row with no newline at its end is a file cut off, and is refused too.
+    std::fs::write(dir.join("b.rule/k4.row"), "1\tsha256:k4\tsha256:d\t1").expect("no newline");
     let (_, failures) = parse(&load(&dir));
-    assert_eq!(failures.len(), 2, "{failures:?}");
+    assert_eq!(failures.len(), 3, "{failures:?}");
     assert!(failures[0].contains("a.rule/notes.txt"), "{failures:?}");
     assert!(failures[1].contains("b.rule/k3.row"), "{failures:?}");
+    assert!(failures[2].contains("b.rule/k4.row"), "{failures:?}");
 }
