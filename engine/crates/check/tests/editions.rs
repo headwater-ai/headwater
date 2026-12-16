@@ -10,9 +10,19 @@
 //! runs under one binary, so none of them could see it: a cold run and a warm
 //! run of the same compiled rule agree.
 //!
-//! `fixtures/editions.ledger` records one row for each rule over each
+//! `fixtures/editions-ledger/` records one row for each rule over each
 //! recorded corpus it reaches: the rule's `VERSION`, a fingerprint of the
-//! corpus, and a digest of every verdict the rule reaches there. The digest is
+//! corpus, and a digest of every verdict the rule reaches there. Each row is
+//! one file, `<rule>/<corpus label>.row`, which holds one line of four fields
+//! separated by tabs: `VERSION`, fingerprint, digest and instance count. The
+//! path gives the rule and the corpus, and a label that holds `/` is a
+//! subdirectory. So two changes conflict as text only where they touch the
+//! same rule over the same corpus: two new rules, a raised `VERSION` beside
+//! another, and a new corpus beside a raise all merge (#2429). A file of
+//! another shape, or one that does not hold one line, fails as an unreadable
+//! row. The directory is not under `fixtures/editions/`, because the corpus
+//! `editions/governs-suspect` reads that directory and its fingerprint would
+//! move each time the ledger is written. The digest is
 //! over what a cache would store for each instance: the instance's identity
 //! (its grain and the paths it read, without their byte hashes) and
 //! [`headwater_check::cached_form`] of its outcome. A skip is not cached and is
@@ -60,7 +70,10 @@
 //!     HEADWATER_BLESS=1 cargo test -p headwater-check --test editions
 //!
 //! Read the diff before committing it. A re-recorded row is a rule that now
-//! decides something else.
+//! decides something else. Bless writes only a file whose bytes change,
+//! removes the file of a row that pins nothing, and removes a directory left
+//! empty. A branch that merges `main` after another branch added rows runs
+//! the same command after the merge, and commits what it moves.
 
 use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
@@ -343,8 +356,9 @@ fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
 }
 
-/// The ledger, relative to the crate.
-const LEDGER: &str = "fixtures/editions.ledger";
+/// The ledger directory, relative to the crate: one `<rule>/<corpus>.row`
+/// file for each row (#2429).
+const LEDGER: &str = "fixtures/editions-ledger";
 
 fn ledger_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(LEDGER)
@@ -742,17 +756,10 @@ fn computed() -> &'static [Row] {
     ROWS.get_or_init(compute)
 }
 
-const HEADER: &str = "\
-# The verdict ledger of tests/editions.rs: rule, recorded corpus, VERSION,
-# fingerprint of the corpus, digest of every verdict, instance count.
-# HEADWATER_BLESS=1 re-records a row whose VERSION moved, or whose corpus moved
-# where the corpus as recorded still gives the recorded verdicts. It never
-# re-records a row whose verdicts moved over the same corpus at the same VERSION:
-# raise VERSION for that.
-";
-
+/// The ledger as text: one line for each row, in the order of `rows`. The
+/// rule and the corpus open the line, as the path of its file names them.
 fn render(rows: &[Row]) -> String {
-    let mut text = HEADER.to_string();
+    let mut text = String::new();
     for row in rows {
         text.push_str(&format!(
             "{}\t{}\t{}\t{}\t{}\t{}\n",
@@ -991,6 +998,106 @@ fn ledger_commit() -> Option<String> {
     (!commit.is_empty()).then_some(commit)
 }
 
+/// The suffix of a ledger file. It lets a file and a directory share a stem,
+/// as a corpus label such as `editions/governs-suspect` asks.
+const ROW: &str = ".row";
+
+/// The ledger under `dir` as the text [`parse`] reads: one line for each
+/// `<rule>/<corpus label>.row` file, sorted by rule and then by corpus, with
+/// the rule and the corpus taken from the path. A file that is not of that
+/// shape, or that does not hold one line, gives a line that [`parse`]
+/// reports as unreadable. A directory that does not exist is an empty
+/// ledger.
+fn load(dir: &Path) -> String {
+    let mut files = Vec::new();
+    if dir.is_dir() {
+        walk(dir, &mut files);
+    }
+    let mut lines: Vec<((String, String), String)> = Vec::new();
+    for path in files {
+        // A label holds `/` on every platform, so the path is read with `/`.
+        let relative = path
+            .strip_prefix(dir)
+            .expect("a walked path is under its root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let fields = text.strip_suffix('\n').map(|t| t.trim_end_matches('\r'));
+        let line = relative
+            .strip_suffix(ROW)
+            .and_then(|stem| stem.split_once('/'))
+            .zip(fields.filter(|f| !f.is_empty() && !f.contains('\n')));
+        match line {
+            Some(((rule, corpus), fields)) => lines.push((
+                (rule.to_string(), corpus.to_string()),
+                format!("{rule}\t{corpus}\t{fields}"),
+            )),
+            None => lines.push((
+                (relative.clone(), String::new()),
+                format!("{relative}: not one line in a <rule>/<corpus>{ROW} file"),
+            )),
+        }
+    }
+    lines.sort();
+    lines.into_iter().map(|(_, line)| line + "\n").collect()
+}
+
+/// Write `ledger` under `dir`, one `<rule>/<corpus label>.row` file for each
+/// row. A file whose bytes do not change is not written, the file of a row
+/// that `ledger` does not hold is removed, and so is a directory left empty.
+/// So two changes conflict as text only where they touch the same rule over
+/// the same corpus (#2429).
+fn store(dir: &Path, ledger: &str) {
+    let (rows, failures) = parse(ledger);
+    assert!(failures.is_empty(), "{failures:?}");
+    let mut kept = std::collections::BTreeSet::new();
+    for row in &rows {
+        let path = dir.join(&row.rule).join(format!("{}{ROW}", row.corpus));
+        let bytes = format!(
+            "{}\t{}\t{}\t{}\n",
+            row.version, row.inputs, row.digest, row.instances
+        );
+        if std::fs::read(&path).ok().as_deref() != Some(bytes.as_bytes()) {
+            std::fs::create_dir_all(path.parent().expect("a row file has a directory"))
+                .expect("cannot make a ledger directory");
+            std::fs::write(&path, bytes).expect("cannot write a ledger row");
+        }
+        kept.insert(path);
+    }
+    let mut files = Vec::new();
+    if dir.is_dir() {
+        walk(dir, &mut files);
+    }
+    for path in files {
+        if !kept.contains(&path) {
+            std::fs::remove_file(&path).expect("cannot remove a ledger row");
+        }
+    }
+    prune(dir);
+}
+
+/// Remove every empty directory below `dir`, deepest first.
+fn prune(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            prune(&path);
+            let _ = std::fs::remove_dir(&path);
+        }
+    }
+}
+
+/// The ledger as `rev` records it, or `None` if git cannot read it there.
+fn ledger_at(rev: &str) -> Option<String> {
+    let root = scratch();
+    let path = LEDGER.strip_prefix("fixtures/")?;
+    extract(rev, path, &root)?;
+    Some(load(&root.join(path)))
+}
+
 /// A scratch path that is removed when this value is dropped, so a test that
 /// panics leaves no tree in the temporary directory (#2164).
 struct Scratch(std::path::PathBuf);
@@ -1145,7 +1252,7 @@ fn bless() -> bool {
 #[test]
 fn every_ledgered_rule_decides_what_its_version_recorded() {
     let path = ledger_path();
-    let recorded = std::fs::read_to_string(&path).unwrap_or_default();
+    let recorded = load(&path);
     let judgement = judge(
         &recorded,
         computed(),
@@ -1153,7 +1260,7 @@ fn every_ledgered_rule_decides_what_its_version_recorded() {
         bless(),
     );
     if bless() && judgement.ledger != recorded {
-        std::fs::write(&path, &judgement.ledger).expect("cannot write the ledger");
+        store(&path, &judgement.ledger);
     }
     assert!(
         judgement.failures.is_empty(),
@@ -1550,10 +1657,7 @@ fn a_moved_corpus_that_cannot_be_replayed_fails_and_bless_keeps_the_row() {
 /// whose fingerprint is not the recorded one is no replay.
 #[test]
 fn a_corpus_rebuilt_from_head_reaches_the_rows_head_records() {
-    let ledger = String::from_utf8(
-        git(&["show", &format!("HEAD:./{LEDGER}")]).expect("git reads the ledger at HEAD"),
-    )
-    .expect("the ledger is text");
+    let ledger = ledger_at("HEAD").expect("git reads the ledger at HEAD");
     let (recorded, failures) = parse(&ledger);
     assert!(failures.is_empty(), "{failures:?}");
     let over: Vec<&Row> = recorded
@@ -1579,6 +1683,10 @@ fn a_corpus_rebuilt_from_head_reaches_the_rows_head_records() {
     assert_eq!(replayed.len(), over.len());
 
     assert!(
+        ledger_at("refs/heads/no-such-branch-2429").is_none(),
+        "the ledger at a revision git cannot name was read from somewhere else"
+    );
+    assert!(
         replay("HEAD", SUSPECT_CORPUS, "sha256:not-the-recorded-corpus").is_none(),
         "a replay whose fingerprint is not the recorded one was trusted"
     );
@@ -1590,10 +1698,7 @@ fn a_corpus_rebuilt_from_head_reaches_the_rows_head_records() {
 /// the code moved them, and bless refuses.
 #[test]
 fn replays_answers_a_moved_corpus_from_the_corpus_head_records() {
-    let ledger = String::from_utf8(
-        git(&["show", &format!("HEAD:./{LEDGER}")]).expect("git reads the ledger at HEAD"),
-    )
-    .expect("the ledger is text");
+    let ledger = ledger_at("HEAD").expect("git reads the ledger at HEAD");
     let (recorded, _) = parse(&ledger);
     let moved = with(&recorded, suspect::RULE, SUSPECT_CORPUS, |r| {
         r.inputs = "sha256:the-corpus-after-an-edit".to_string();
@@ -1755,10 +1860,7 @@ fn a_row_that_pins_nothing_and_a_rule_with_no_row_fail_outside_bless() {
 #[test]
 fn the_standing_test_replays_from_the_commit_that_last_wrote_the_ledger() {
     let commit = ledger_commit().expect("git names the commit that last wrote the ledger");
-    let ledger = String::from_utf8(
-        git(&["show", &format!("{commit}:./{LEDGER}")]).expect("git reads that ledger"),
-    )
-    .expect("the ledger is text");
+    let ledger = ledger_at(&commit).expect("git reads that ledger");
     let (recorded, _) = parse(&ledger);
     let moved = with(&recorded, suspect::RULE, SUSPECT_CORPUS, |r| {
         r.inputs = "sha256:the-corpus-after-an-edit".to_string();
@@ -1769,4 +1871,158 @@ fn the_standing_test_replays_from_the_commit_that_last_wrote_the_ledger() {
     let judgement = judge(&ledger, &moved, &answered, true);
     assert!(judgement.failures.is_empty(), "{:?}", judgement.failures);
     assert_eq!(judgement.ledger, render(&moved));
+}
+
+/// A git command in `dir`, with an identity of its own and with no variable
+/// of an enclosing git process, so that a hook that runs this suite does not
+/// point it at the enclosing repository.
+fn git_in(dir: &Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.autocrlf=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .output()
+        .expect("git runs")
+}
+
+/// A hand-made row whose digest names its rule, corpus and version.
+fn hand_row(rule: &str, corpus: &str, version: u32) -> Row {
+    Row {
+        rule: rule.to_string(),
+        corpus: corpus.to_string(),
+        version,
+        inputs: format!("sha256:{corpus}"),
+        digest: format!("sha256:{rule}-{corpus}-{version}"),
+        instances: 1,
+    }
+}
+
+/// The rows of `rules` over two corpora, one of whose labels holds a `/`.
+fn hand_rows(rules: &[(&str, u32)]) -> Vec<Row> {
+    let mut rows: Vec<Row> = rules
+        .iter()
+        .flat_map(|(rule, version)| {
+            ["k1", "editions/k2"]
+                .into_iter()
+                .map(move |corpus| hand_row(rule, corpus, *version))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.key().cmp(&b.key()));
+    rows
+}
+
+/// #2429: two branches cut from one `main`, each adding a rule and raising
+/// another rule's `VERSION`, merge in either order with no conflict on the
+/// ledger, and the merged ledger is the union of their rows. In one file the
+/// two new rules sort next to each other, so git conflicts on rows that no
+/// two changes share.
+#[test]
+fn two_branches_that_each_add_a_rule_merge_in_either_order_with_no_conflict() {
+    let base = hand_rows(&[("a.rule", 1), ("c.rule", 1)]);
+    let one = hand_rows(&[("a.rule", 2), ("b.rule", 1), ("c.rule", 1)]);
+    let two = hand_rows(&[("a.rule", 1), ("b.second", 1), ("c.rule", 2)]);
+    let union = hand_rows(&[("a.rule", 2), ("b.rule", 1), ("b.second", 1), ("c.rule", 2)]);
+
+    for (first, second) in [("one", "two"), ("two", "one")] {
+        let repo = scratch();
+        std::fs::create_dir_all(&*repo).expect("the scratch repository");
+        let ledger = repo.join("editions-ledger");
+        let ok = |args: &[&str]| {
+            let out = git_in(&repo, args);
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        ok(&["init", "-q", "-b", "main"]);
+        store(&ledger, &render(&base));
+        ok(&["add", "-A"]);
+        ok(&["commit", "-q", "-m", "base"]);
+        for (branch, rows) in [("one", &one), ("two", &two)] {
+            ok(&["checkout", "-q", "-b", branch, "main"]);
+            store(&ledger, &render(rows));
+            ok(&["add", "-A"]);
+            ok(&["commit", "-q", "-m", branch]);
+        }
+        ok(&["checkout", "-q", first]);
+        let merged = git_in(&repo, &["merge", "--no-edit", second]);
+        assert!(
+            merged.status.success(),
+            "{second} into {first} conflicts on the ledger:\n{}",
+            String::from_utf8_lossy(&merged.stdout)
+        );
+        assert_eq!(load(&ledger), render(&union), "{second} into {first}");
+    }
+}
+
+/// `store` then `load` gives the ledger back. A `store` that drops a row
+/// removes its file and the directory it leaves empty, and leaves the bytes
+/// of every other file alone. A file that is not `<rule>/<corpus>.row`, or
+/// that does not hold one line, is a line [`parse`] refuses.
+#[test]
+fn a_stored_ledger_loads_back_and_a_dropped_row_leaves_no_file() {
+    let root = scratch();
+    let dir = root.join("editions-ledger");
+    let rows = hand_rows(&[("a.rule", 1), ("b.rule", 3)]);
+    store(&dir, &render(&rows));
+    assert_eq!(load(&dir), render(&rows));
+    assert!(dir.join("a.rule/editions/k2.row").is_file());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("b.rule/k1.row")).expect("a row file"),
+        "3\tsha256:k1\tsha256:b.rule-k1-3\t1\n"
+    );
+
+    // A row whose bytes do not change is not written again.
+    let unchanged = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    std::fs::File::options()
+        .write(true)
+        .open(dir.join("b.rule/k1.row"))
+        .and_then(|file| file.set_modified(unchanged))
+        .expect("a row file takes a time");
+    store(&dir, &render(&rows));
+    assert_eq!(
+        std::fs::metadata(dir.join("b.rule/k1.row"))
+            .and_then(|m| m.modified())
+            .expect("a row file has a time"),
+        unchanged,
+        "store wrote a row whose bytes did not change"
+    );
+
+    let fewer: Vec<Row> = rows
+        .iter()
+        .filter(|row| !(row.rule == "a.rule" && row.corpus == "editions/k2"))
+        .cloned()
+        .collect();
+    store(&dir, &render(&fewer));
+    assert_eq!(load(&dir), render(&fewer));
+    assert!(
+        !dir.join("a.rule/editions").exists(),
+        "an empty directory stayed"
+    );
+    assert!(dir.join("a.rule/k1.row").is_file());
+
+    std::fs::write(dir.join("a.rule/notes.txt"), "a note\n").expect("a stray file");
+    std::fs::write(dir.join("b.rule/k3.row"), "1\tsha256:k3\n2\tsha256:k3\n").expect("two lines");
+    // A row with no newline at its end is a file cut off, and is refused too.
+    std::fs::write(dir.join("b.rule/k4.row"), "1\tsha256:k4\tsha256:d\t1").expect("no newline");
+    let (_, failures) = parse(&load(&dir));
+    assert_eq!(failures.len(), 3, "{failures:?}");
+    assert!(failures[0].contains("a.rule/notes.txt"), "{failures:?}");
+    assert!(failures[1].contains("b.rule/k3.row"), "{failures:?}");
+    assert!(failures[2].contains("b.rule/k4.row"), "{failures:?}");
 }
