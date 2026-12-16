@@ -274,6 +274,7 @@ nav:
               - "A filter on a relation view chooses its start documents, and a kind that cannot apply a filter refuses one": "decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md"
               - "The engine names the last released standard package and its digest, and its setup advice is one order": "decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md"
               - "An agent_rules output names each source by its stem, folder or identifier, and a source with no path of its own fails generate": "decisions/0171-an-agent-rules-output-names-each-source-by-its-stem-folder-or-identifier-and-a-source-with-no-path-of-its-own-fails-generate.md"
+              - "A governed scope entry may name a folder marker, and a folder that nothing reaches is one finding and one debt": "decisions/0175-a-governed-scope-entry-may-name-a-folder-marker-and-a-folder-that-nothing-reaches-is-one-finding-and-one-debt.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
