@@ -42,7 +42,7 @@ A scratch program over the link reader of the engine gave the true findings on a
 
 **One direction only.** Survey and `check` call one reader of destinations, fragments, percent escapes and slugs, which is `headwater_doc::address`. Where `check` reports a link as broken, survey can say "not judged". Survey never reports a link as broken where `check` reads the page and passes the link. The one exception is a difference in case on a file system that ignores case. The test `survey_never_reports_a_link_that_check_passes` holds this over one corpus.
 
-**Decision records.** The verb counts the files that look like decision records, and it names a record that says another record replaced it when the replacement does not mention it. Each doubt ends in silence. Over 30 repositories, 16 had records, 9 pairs were found, and both of the 2 claims were true by hand.
+**Decision records.** The verb counts the files that look like decision records. It names a record that says another record replaced it, when the replacement does not mention it. Each doubt ends in silence. Over 30 repositories, 16 had records, 9 pairs were found, and both of the 2 claims were true by hand.
 
 ## Consequences
 
