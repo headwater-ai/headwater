@@ -248,10 +248,11 @@ impl Pattern {
     /// This is where a search for this pattern's matches has to start: no path
     /// this pattern admits lies outside it, because every segment before the
     /// first wildcard is fixed. A pattern with no literal segment at all (one
-    /// that opens with `**`) answers the empty string, and a search rooted
-    /// there walks the whole tree the resolver was given — a cost this
-    /// repository's own patterns never pay, because every one of them opens on
-    /// a literal directory.
+    /// that opens with `*` or `**`) answers the empty string, and a search
+    /// rooted there would walk the whole tree the resolver was given. The
+    /// `source-tree` resolver never pays that cost: it reads a pattern that
+    /// opens with `**/` over the files git tracks, and it refuses every other
+    /// pattern with an empty prefix (HW-DR-0074).
     pub fn literal_prefix(&self) -> String {
         self.segments
             .iter()
