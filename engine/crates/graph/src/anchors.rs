@@ -1789,7 +1789,10 @@ mod tests {
     #[test]
     fn an_excluded_entry_is_not_a_match() {
         let dir = pattern_fixture("excluded");
-        let resolver = SourceTree::at(dir.to_path_buf(), vec![Exclusion::new(".claude/hooks/**", "a fixture exclusion")]);
+        let resolver = SourceTree::at(
+            dir.to_path_buf(),
+            vec![Exclusion::new(".claude/hooks/**", "a fixture exclusion")],
+        );
 
         let Binding::Unresolved(why) = resolver.resolve(".claude/hooks/**") else {
             panic!("every match is excluded, so the pattern should not resolve");
@@ -1938,7 +1941,10 @@ mod tests {
 
     #[test]
     fn a_hit_inside_a_declared_exclusion_resolves_and_names_the_rule() {
-        let resolver = SourceTree::at(PathBuf::from(env!("CARGO_MANIFEST_DIR")), vec![Exclusion::new("src/**", "a fixture exclusion")]);
+        let resolver = SourceTree::at(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+            vec![Exclusion::new("src/**", "a fixture exclusion")],
+        );
         let Binding::Resolved { excluded_by, .. } = resolver.resolve("src/anchors.rs") else {
             panic!("the file is there, so the anchor resolves");
         };

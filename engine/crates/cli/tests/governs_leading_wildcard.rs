@@ -15,7 +15,7 @@
 //! `git init` is outside every work tree.
 
 mod common;
-use common::{Root, fence};
+use common::{fence, Root};
 use std::process::Command;
 
 /// The decision every case writes.
@@ -110,7 +110,13 @@ fn unresolved(root: &Root) -> Vec<String> {
         .iter()
         .filter_map(|finding| finding.value.as_map())
         .filter(|finding| text(finding, "rule") == "relation.target.unresolved")
-        .map(|finding| format!("{}: {}", text(finding, "severity"), text(finding, "message")))
+        .map(|finding| {
+            format!(
+                "{}: {}",
+                text(finding, "severity"),
+                text(finding, "message")
+            )
+        })
         .collect()
 }
 
@@ -137,8 +143,7 @@ fn a_leading_globstar_reaches_a_new_top_level_folder_once_git_tracks_it() {
     assert!(before.contains("(reaches 1 entry)"), "{before}");
 
     let added = root.at.join("newtop/y.scala");
-    std::fs::create_dir_all(added.parent().expect("it has a parent"))
-        .expect("the folder is made");
+    std::fs::create_dir_all(added.parent().expect("it has a parent")).expect("the folder is made");
     std::fs::write(&added, "object Y\n").expect("the source writes");
     let untracked = edge(&root, "**/*.scala");
     assert!(untracked.contains("(reaches 1 entry)"), "{untracked}");
