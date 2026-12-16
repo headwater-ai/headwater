@@ -718,6 +718,12 @@ def main():
         compare('step 4: ls .headwater/taxonomy.lock',
                 run('ls .headwater/taxonomy.lock').stdout, '.headwater/taxonomy.lock', today)
 
+        # #2391: no step before the first `headwater check` fails on purpose.
+        # This runs here, before step 5 runs that check, so a later step that
+        # stops the walk cannot hide a failure of the setup.
+        ok, detail = setup_runs_without_a_failure(blocks, history)
+        assert_true('setup: every command before the first headwater check exits 0', ok, detail)
+
         # Step 5.
         result = run(used(12).strip())
         cut('step 5: the census', result.stdout, 13)
@@ -817,10 +823,6 @@ def main():
         # Where to go next.
         assert_true('where to go next: headwater infer exits 0',
                     run(used(41).strip()).returncode == 0)
-
-        # #2391: no step before the first `headwater check` fails on purpose.
-        ok, detail = setup_runs_without_a_failure(blocks, history)
-        assert_true('setup: every command before the first headwater check exits 0', ok, detail)
 
         # #933: `COMMAND_BLOCK_INDICES` is what `adopter_interface.py` trusts
         # to know which blocks of this page are commands. Tying it to what
