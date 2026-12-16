@@ -30,7 +30,7 @@ WHAT THIS READS, AND THE RULE IT APPLIES TO EACH FENCED BLOCK
   The document's headings, prose paragraphs and fenced code blocks, walked
   one step at a time. Every split — into top-level `## ` sections, into
   `### Step N —` steps, into paragraphs — tracks fence state as it goes and
-  never treats a line inside a fence as a heading, because step 8 quotes a
+  never treats a line inside a fence as a heading, because step 6 quotes a
   scaffolded document whose own body carries `## Context`, `## Decision` and
   `## Consequences`, and a naive split on `\n## ` cuts the document there.
 
@@ -52,7 +52,7 @@ WHAT THIS READS, AND THE RULE IT APPLIES TO EACH FENCED BLOCK
     5. anything else, including no paragraph at all           -> a command
 
   This reproduces every block classification the hand-built page carried
-  except one: step 5's `grep 'version:'` block, which the page styled as an
+  except one: step 4's `grep 'version:'` block, which the page styled as an
   edit block because it doubles as the line to type. Rule 2 reads it as
   output here instead, which keeps the check that produced it visible rather
   than treating a verification command as invisible scaffolding. Documented
@@ -327,7 +327,7 @@ def render_right_column(fences, folded):
                     % (f.role, esc(f.text)))
         # The trimnote closes a run of trimmed blocks right where the run
         # ends, rather than trailing every block in the step — a step can
-        # run a command after a trimmed block (step 16 does), and the note
+        # run a command after a trimmed block (step 14 does), and the note
         # belongs to the trim, not to the step.
         at_run_end = f.trimmed and (
             i + 1 >= len(visible) or not visible[i + 1].trimmed)

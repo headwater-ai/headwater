@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:f154583b38c89a569a4275c4c8d32bae00002dce8d643e0d8d0f9115a6255315
+  digest: sha256:6a7871f34d71e012a389433dfb6194969d9bdbb8a5872350860c8f23d143326f
   rules: 7
   package: headwater/standard
   version: 5.11.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:100432feadaee251a53c3a2e75a4a0628b30ba99005ac6be5c106e8d3644ac5e
+      digest: sha256:215f5d32322832b1323e12966e8d951f4d92c06ae25941cd2d008729656946cc
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -1484,14 +1484,6 @@ resolved:
         - process_obligations
       output: "{shelf}/README.md"
       committed: false
-    - kind: shelf_sections
-      for:
-        - decisions
-      output: docs/spec/open-questions.md
-      identity:
-        id: HW-REG-open-questions
-        kind: decision_register
-        name: "Open questions, closed and redirected"
     - kind: probe_result
       output: "docs/probe-results/{run}.md"
       identity:

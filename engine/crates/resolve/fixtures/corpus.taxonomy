@@ -1392,14 +1392,6 @@ projections:
       - process_obligations
     output: "{shelf}/README.md"
     committed: false
-  - kind: shelf_sections
-    for:
-      - decisions
-    output: docs/spec/open-questions.md
-    identity:
-      id: HW-REG-open-questions
-      kind: decision_register
-      name: "Open questions, closed and redirected"
   - kind: probe_result
     output: "docs/probe-results/{run}.md"
     identity:

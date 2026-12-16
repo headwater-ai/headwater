@@ -47,7 +47,7 @@
 //! One instance, and its findings name the citing document each time, so an
 //! author still reads the defect at the line they wrote.
 //!
-//! # What the read set covers, and the one case it does not
+//! # What the key covers
 //!
 //! A corpus-scoped instance reads every row of the census that carries a
 //! document, and that is what makes the common case sound. A link into
@@ -58,13 +58,12 @@
 //! A target that is **not** a typed document is the case the read set does not
 //! reach: a file outside the corpus root, and an untyped or excluded file
 //! inside it. `binding_of` answers for both by asking the tree whether the file
-//! exists, and no row of the read set carries that answer, so creating or
-//! deleting one of those files leaves this instance's key where it was.
-//! Closing it means putting those paths in the read set of a corpus-scoped
-//! instance, which is machinery four rules share and a change of its own. It is
-//! recorded rather than shipped here, and it is a false negative in one
-//! direction and a stale finding in the other — never a wrong verdict about a
-//! link whose target is a document of this corpus.
+//! exists, and no row of the read set carries that answer. So the binding of
+//! every link joins the key instead, as the `links` line that
+//! [`crate::scope::over_corpus`] writes for each rule that declares
+//! `NEEDS_LINKS`. Creating or deleting one of those files moves the binding,
+//! and the binding moves the key, so a warm run gives the verdict a cold one
+//! gives (#2454).
 //!
 //! # Severity, and the two messages
 //!

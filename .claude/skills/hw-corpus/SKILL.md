@@ -1,6 +1,6 @@
 ---
 name: hw-corpus
-description: The rulings, paths and kinds of this repository's own corpus that the four shipped skills and the maintainer agent do not carry, because an adopter has none of them. A settled document goes into its pull request at `status: current`, not `draft` (HW-DR-0052), which is the first settled state of the rule that headwater-authoring ships. Use beside headwater-authoring, headwater-taxonomy, headwater-sweep, headwater-orient or headwater-maintainer whenever the work is on this repository's corpus.
+description: "The rulings, paths and kinds of this repository's own corpus that the four shipped skills and the maintainer agent do not carry, because an adopter has none of them. A settled document goes into its pull request at `status: current`, not `draft` (HW-DR-0052), which is the first settled state of the rule that headwater-authoring ships. Use beside headwater-authoring, headwater-taxonomy, headwater-sweep, headwater-orient or headwater-maintainer whenever the work is on this repository's corpus."
 ---
 
 # This corpus, beside the shipped skills

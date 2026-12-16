@@ -1180,7 +1180,8 @@ fn assert_every_claim_names_a_document(tree: &Tree) {
 /// The residual #1251 leaves open, and its remedy, over a merge and a rebase.
 ///
 /// Two branches that each run `headwater new decision` both mint the next
-/// number, `ACME-DR-0002`. Meeting them conflicts on the shelf index, because
+/// number, `ACME-DR-0002`, when the first is on no ref the second can read,
+/// as for a clone that has not fetched it (#2433). Meeting them conflicts on the shelf index, because
 /// both insert a row at one position, and on the claim file of the identifier,
 /// by design (HW-DR-0054). Held exactly, so the set cannot grow without this
 /// case moving.
@@ -1211,11 +1212,18 @@ fn mint_twice_and_renumber(meet: Meet) {
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-q", "-m", "a decision"]);
     tree.git(&["checkout", "-q", "main"]);
+    // `headwater new` reads the claim stores of the local branches and the
+    // remote-tracking refs (#2433), so `a` is parked outside both while `b`
+    // mints. That is the residual the scan leaves: a claim pushed from another
+    // clone and not yet fetched, which still meets this one only at the merge.
+    tree.git(&["update-ref", "refs/parked/a", "a"]);
+    tree.git(&["branch", "-q", "-D", "a"]);
     tree.git(&["checkout", "-q", "-b", "b"]);
     tree.headwater_ok(&["new", "decision", "--title", "Beta"]);
     tree.headwater_ok(&["generate"]);
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-q", "-m", "another decision"]);
+    tree.git(&["branch", "-q", "a", "refs/parked/a"]);
 
     let met = match meet {
         Meet::Merge => tree.git_output(&["merge", "--no-edit", "a"]),

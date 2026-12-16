@@ -24,6 +24,17 @@
 # the engine is the one parser of a range, and a hook always runs beside one
 # (#1600).
 #
+# The output has two forms, one for each kind of harness. Claude Code and
+# Codex add plain text on standard output to the context, and that is the form
+# above. The Copilot CLI parses the whole of standard output as one JSON object
+# and drops text that does not parse, so under it the hook writes the same text
+# as the string of `{"additionalContext": ...}`, at exit 0. The Copilot CLI
+# changelog, read on 2026-12-16, says from 1.0.65 that it adds that member to
+# the prompt. Claude Code does not read that member at the top level, so no
+# single output serves both. `COPILOT_CLI` tells the two apart, as in
+# `review.sh`: the Copilot CLI sets it in the environment of a hook, and its
+# hooks reference does not document it (#2455).
+#
 # A repository that defines `hw_local_intent` in `lib.local.sh` hears of each
 # route after it is decided. The function reads `input`, `task`, `route`,
 # `skip` and `injected`, and it must write nothing to either stream.
@@ -96,6 +107,23 @@ fi
 
 hw_intent_done
 
+if [ -n "${COPILOT_CLI:-}" ]; then
+    context=$engine_line
+    if [ "$injected" = true ]; then
+        [ -n "$context" ] && context="$context
+
+"
+        context="${context}Headwater routed this task to the documents that govern it, before you open a file.
+These are pointers, not content. Open the ones that bear on the task.
+
+$report"
+    fi
+    [ -n "$context" ] || exit 0
+    quoted=$(hw_quote "$context") || exit 0
+    printf '{"additionalContext":%s}\n' "$quoted"
+    exit 0
+fi
+
 if [ -n "$engine_line" ]; then
     printf '%s\n' "$engine_line"
     [ "$injected" = true ] && printf '\n'
@@ -106,4 +134,4 @@ if [ "$injected" = true ]; then
     printf '%s\n' "$report"
 fi
 exit 0
-# installed by headwater init --harness, digest sha256:aae9d0031b8228a2fc3c0c96bdcc8d70569bbeefb5fb456a0cadfea6e6030f9c
+# installed by headwater init --harness, digest sha256:76e9ef992f4535f6bd0f605883ca53005774549d425cf15441090b5adc1913ef

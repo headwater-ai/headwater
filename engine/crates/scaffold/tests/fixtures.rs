@@ -212,6 +212,7 @@ impl Loaded {
             index: &self.index,
             config: &self.config,
             claims: &self.claims,
+            refs: None,
             resolvers: &self.resolvers,
             root: &self.root,
             roots: &self.roots,
@@ -1268,6 +1269,113 @@ fn a_value_the_store_holds_is_taken_and_the_allocator_mints_past_it() {
     assert_eq!(
         claims.claimant("decision_id", &taken),
         Some("corpus/decisions/on-another-branch.md")
+    );
+}
+
+/// A value that only a ref of the local repository claims is skipped by the
+/// allocator, and it is not taken on this tree (#2433).
+///
+/// The tree's own store is empty here, so the claim on the ref is the only
+/// reader that knows `DR-FIX-0008` is spent. The mint is `DR-FIX-0009`, the
+/// plan names the ref that raised the bound, and `propose` refuses nothing:
+/// the ref's claims move the maximum and are never asked whether a value is
+/// taken.
+#[test]
+fn a_value_only_a_ref_claims_is_skipped_and_not_taken() {
+    let loaded = Loaded::over(
+        &fixtures_dir(),
+        "corpus",
+        &fixtures_dir().join("scaffold.taxonomy.yml"),
+    );
+    let ask = Request {
+        kind: "decision_record",
+        title: "A decision minted against a ref",
+        summary: None,
+        now: pinned(),
+        relates: &[],
+        given: &[],
+        directory: None,
+        drafted_by: None,
+    };
+    let empty = headwater_check::claim::Claims::empty();
+    let refs = headwater_scaffold::OnRefs {
+        read: Ok(2),
+        claims: vec![
+            headwater_scaffold::RefClaim {
+                scheme: "decision_id".to_string(),
+                id: "DR-FIX-0008".to_string(),
+                reference: "refs/heads/peer".to_string(),
+            },
+            // Another scheme's claim, at a higher value, moves nothing here.
+            headwater_scaffold::RefClaim {
+                scheme: "requirement_id".to_string(),
+                id: "DR-FIX-0042".to_string(),
+                reference: "refs/remotes/origin/other".to_string(),
+            },
+        ],
+    };
+    let sources = Sources {
+        claims: &empty,
+        refs: Some(&refs),
+        ..loaded.sources()
+    };
+    let plan = propose(&sources, &ask).expect("a value a ref claims is skipped, not taken");
+    let minting = plan.minting.as_ref().expect("a minted identifier");
+    assert_eq!(
+        minting.id, "DR-FIX-0009",
+        "the allocator took the maximum of the corpus and the refs"
+    );
+    assert_eq!(
+        minting.coverage,
+        Some(headwater_scaffold::Coverage::Refs {
+            refs: 2,
+            raised_by: Some("refs/heads/peer".to_string()),
+        })
+    );
+
+    // A ref whose claim the tree's own store already passes raises nothing,
+    // so the plan names no ref.
+    let ahead = headwater_check::claim::Claims::of(vec![headwater_check::claim::Claim {
+        scheme: "decision_id".to_string(),
+        id: "DR-FIX-0010".to_string(),
+        claimant: "corpus/decisions/on-this-tree.md".to_string(),
+        special: false,
+    }]);
+    let sources = Sources {
+        claims: &ahead,
+        refs: Some(&refs),
+        ..loaded.sources()
+    };
+    let plan = propose(&sources, &ask).expect("the tree's store bounds the mint");
+    let minting = plan.minting.as_ref().expect("a minted identifier");
+    assert_eq!(minting.id, "DR-FIX-0011");
+    assert_eq!(
+        minting.coverage,
+        Some(headwater_scaffold::Coverage::Refs {
+            refs: 2,
+            raised_by: None,
+        }),
+        "a ref that raised nothing is not named"
+    );
+
+    // Refs that could not be read leave today's bound, and say why.
+    let unread = headwater_scaffold::OnRefs {
+        read: Err("no git work tree".to_string()),
+        claims: Vec::new(),
+    };
+    let sources = Sources {
+        claims: &empty,
+        refs: Some(&unread),
+        ..loaded.sources()
+    };
+    let plan = propose(&sources, &ask).expect("the tree alone offers a value");
+    let minting = plan.minting.as_ref().expect("a minted identifier");
+    assert_eq!(minting.id, "DR-FIX-0008");
+    assert_eq!(
+        minting.coverage,
+        Some(headwater_scaffold::Coverage::TreeOnly {
+            why: "no git work tree".to_string(),
+        })
     );
 }
 

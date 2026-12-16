@@ -1,5 +1,5 @@
 headwater/standard 5.11.0
-sha256:f154583b38c89a569a4275c4c8d32bae00002dce8d643e0d8d0f9115a6255315
+sha256:6a7871f34d71e012a389433dfb6194969d9bdbb8a5872350860c8f23d143326f
 
 sources
   sha256:e523f825c34568ff07775c6d1caaa6f05b86797b989fde854d235758ee859433 .headwater/packages/headwater-standard/taxonomy.yml
@@ -7,6 +7,6 @@ sources
   sha256:0127152348f4a7d536094c9d1894e0d016aaae7009320184f7ac5e043add0857 .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
   sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0 .headwater/packages/headwater-standard/bundles/design-spec/bundle.yml
   sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9 .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
-  sha256:100432feadaee251a53c3a2e75a4a0628b30ba99005ac6be5c106e8d3644ac5e .headwater/overlay.yml
+  sha256:215f5d32322832b1323e12966e8d951f4d92c06ae25941cd2d008729656946cc .headwater/overlay.yml
 
-2715 lines of canonical taxonomy
+2707 lines of canonical taxonomy

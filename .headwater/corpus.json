@@ -30,7 +30,7 @@
       "taxonomy": {
         "package": "headwater/standard",
         "version": "5.11.0",
-        "lock": "sha256:f154583b38c89a569a4275c4c8d32bae00002dce8d643e0d8d0f9115a6255315"
+        "lock": "sha256:6a7871f34d71e012a389433dfb6194969d9bdbb8a5872350860c8f23d143326f"
       },
       "entry_points": [
         {

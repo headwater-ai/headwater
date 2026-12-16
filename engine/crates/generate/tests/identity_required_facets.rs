@@ -338,8 +338,9 @@ fn a_kind_that_requires_no_name_facet_is_written_as_before() {
 
 /// This repository's own declarations, which is what item 2 of the bar measures.
 ///
-/// Two `identity` blocks, and both refusals must be silent over both after this
-/// change merges. The numerator and the denominator are both printed, because a
+/// One `identity` block since #2328, the probe result's, and both refusals must
+/// be silent over it. The tombstone at `docs/spec/open-questions.md` declared
+/// the second until no projection wrote that file (HW-DR-0154). The numerator and the denominator are both printed, because a
 /// property over an empty set reports as a pass and a refactor that stopped
 /// reading the declarations would empty this one.
 ///
@@ -368,10 +369,9 @@ fn every_identity_this_repository_declares_supplies_what_this_refusal_reads() {
         .filter(|entry| entry.identity.is_some())
         .count();
     assert!(
-        declared >= 2,
-        "this repository declares {declared} `identity` blocks, and it declares at least two: the \
-         tombstone at `docs/spec/open-questions.md` and the probe result. The reader of the \
-         declarations is looking at the wrong field."
+        declared >= 1,
+        "this repository declares {declared} `identity` blocks, and it declares at least one: the \
+         probe result. The reader of the declarations is looking at the wrong field."
     );
 
     let plan: Plan = plan(

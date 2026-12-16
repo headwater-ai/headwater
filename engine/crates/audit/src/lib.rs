@@ -716,22 +716,25 @@ pub fn take(
         warrants,
         adoption,
         waiting,
-        scope: scope(graph, relations),
+        scope: scope(graph, relations, shape),
     }
 }
 
 /// The tree side of `governs`, per scope pattern.
 ///
 /// An entry is governed when a `governance` edge onto the pattern's anchor
-/// kind matched it. [`headwater_graph::scope::governed`] is that test, and
-/// `relation.scope.ungoverned` asks the same one (#1573).
-fn scope(graph: &Graph, relations: &Declarations) -> Vec<ScopeReading> {
+/// kind matched it, from a document of a kind the entry's `reached_by` list
+/// admits where it has one (#2459). [`headwater_graph::scope::governed`] is
+/// that test, and `relation.scope.ungoverned` asks the same one (#1573).
+fn scope(graph: &Graph, relations: &Declarations, shape: &Shape) -> Vec<ScopeReading> {
     graph
         .scope
         .iter()
         .map(|reach| {
             let reached =
-                headwater_graph::scope::governed(&graph.edges, relations, &reach.anchor_kind);
+                headwater_graph::scope::governed(&graph.edges, relations, reach, |kind, listed| {
+                    shape.descends_from(kind, listed)
+                });
             let entries: Vec<(String, bool)> = reach
                 .entries
                 .iter()

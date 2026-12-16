@@ -56,7 +56,7 @@ The issue gave the owner three options: do not store the lists, store one file f
 
 ## Consequences
 
-- **The tree obeys this record for the census, the graph, the shelf indexes and the navigation.** The census and the graph follow it since #2406, and the shelf indexes and the navigation since the amendment below. Pull request #2423 makes `docs/spec/open-questions.md` an authored page.
+- **The tree obeys this record for the census, the graph, `docs/spec/open-questions.md`, the shelf indexes and the navigation.** The census and the graph follow it since #2406. Since the second slice of #2328, no projection writes `docs/spec/open-questions.md`. It is closed, with one heading for each anchor that a citation reaches. The shelf indexes of the numbered shelves and the navigation follow it since the amendment below.
 - **Cost: the decisions folder on GitHub has no list of documents.** A reader there has the directory itself, the site, and `headwater explain`. This cost starts when the shelf index leaves the tree.
 - **Cost: the records miss an engine change that only the live corpus shows.** A frozen tree holds the cases that somebody wrote down. The live corpus held 1,105 files, and some of them can hold a case that nobody wrote. CI still runs `headwater check --strict`, `headwater generate --check` and `headwater taxonomy resolve --check` over the live corpus. Each one reports a defect as a finding and not as a diff.
 - **The condition that reopens this decision** is an engine regression that the frozen records passed. A recorded census or graph of the live corpus would have shown it. The first remedy is a case in the frozen tree. A stored list comes back only where no small case can show the defect.

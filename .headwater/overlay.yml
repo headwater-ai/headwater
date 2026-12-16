@@ -1565,49 +1565,6 @@ add_to:
       output: "{shelf}/README.md"
       committed: false
 
-    # The redirect map. `docs/spec/open-questions.md` is a tombstone: the
-    # twenty-one original questions all closed, each one is a document on the
-    # decisions shelf now, and citations in this corpus name an anchor in this
-    # file. An anchor exists because a heading does, so the file has to keep
-    # writing one heading for each decision, which is what `shelf_sections`
-    # does.
-    #
-    # **No count here is authoritative, and one that was is why.** This comment
-    # read "all twenty-one questions closed" on a day the file wrote 61
-    # headings over 61 decision records, so it was stale by forty and nothing
-    # reported it. A comment in this file is prose in a taxonomy source, which
-    # sits outside the corpus root: no census row covers it, no language regime
-    # binds it, and no rule reads it. The count that is held is the one the
-    # emitter composes into the `summary` of the file it writes, because
-    # `generate --check` compares those bytes
-    # ([HW-DR-0063](../docs/decisions/0063-every-required-facet-of-a-generated-document-is-derived-and-the-emitter-composes-the-summary.md)).
-    #
-    # The `identity` block is why a projection may take this path at all. Three
-    # documents name `HW-REG-open-questions`, and a generated file with no front
-    # matter holds no identifier, so all three edges would resolve to nothing.
-    # The block declares the identifier, the kind and the name, and the engine
-    # derives the rest: `doc_type` because the `spec_series` shelf is
-    # heterogeneous, and the `superseded_by` half of each `supersedes` that
-    # another document declares into this one.
-    #
-    # **The name is what the kind already requires.** `decision_register`
-    # requires `title`, and until the block could carry it this document supplied
-    # none, so the navigation sidebar, the browser tab and the row on
-    # `docs/spec/README.md` all read `HW-REG-open-questions`
-    # ([#627](https://github.com/headwater-ai/headwater/issues/627)). The value
-    # says the page is a tombstone rather than a live register, because a reader
-    # who follows a five-year-old citation lands here and needs to be told that
-    # before reading. It has to differ from every other served title, and
-    # `tools/site/check-site-fragments.py` exits 1 on a repeat, so nothing here has to
-    # guard it a second time.
-    - kind: shelf_sections
-      for: [decisions]
-      output: docs/spec/open-questions.md
-      identity:
-        id: HW-REG-open-questions
-        kind: decision_register
-        name: Open questions, closed and redirected
-
     # The standing test of the grader, which the check layer (docs/spec/check-layer.md) asks a correctness root for
     # and which nothing could run while a result was something a verb printed.
     # One transcript is one run and one result, so `{run}` is the transcript's
