@@ -218,6 +218,16 @@ r_if=$(job_key recorder if)
 e_if=$(job_key engine if)
 if [ -n "$r_if" ] && [ "$r_if" = "$e_if" ]; then static "the recorder job's if: is the engine job's, word for word" ok
 else static "the recorder job's if: is the engine job's, word for word" no "recorder: ${r_if:-none}; engine: ${e_if:-none}"; fi
+# A required check that its `if:` skips on a `merge_group` or a `push`
+# would leave the queue on a skip that GitHub's documentation does not
+# settle, so the `if:` names both events and reads nothing that a run can
+# vary: no output of another job and no repository variable. The merge
+# group of #2451 skipped this job on 2026-12-16 for exactly that reason.
+case $r_if in
+    *needs.*|*vars.*|*"&& github.event_name"*) static "the recorder job's if: reads no job output and no variable" no "if: $r_if" ;;
+    *"github.event_name == 'push'"*"github.event_name == 'merge_group'"*) static "the recorder job's if: reads no job output and no variable" ok ;;
+    *) static "the recorder job's if: reads no job output and no variable" no "if: ${r_if:-none} does not name push and merge_group" ;;
+esac
 if [ -z "$(job_key recorder needs)" ]; then static "the recorder job needs no other job" ok
 else static "the recorder job needs no other job" no "needs: $(job_key recorder needs)"; fi
 if [ "$(job_key recorder name)" = "Recorder confinement (hosted)" ]; then static "the recorder job's name is the literal the ruleset requires" ok
