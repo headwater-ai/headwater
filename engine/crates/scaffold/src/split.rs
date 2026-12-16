@@ -49,7 +49,9 @@
 //! the entry's slug. Such an entry is reported and not written.
 
 use crate::tree::{create_all, Composed, Unmade};
-use crate::{mint, one_shelf, place, placement, propose, slugify, Refusal, Request, Sources};
+use crate::{
+    mint, one_shelf, place, placement, propose, slugify, Place, Refusal, Request, Sources,
+};
 use headwater_check::Date;
 use headwater_meta::identifier::Template;
 
@@ -354,7 +356,7 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
             now: ask.now,
             relates: &[],
             given: &[],
-            directory: None,
+            place: Default::default(),
             drafted_by: ask.drafted_by,
         };
         let mut proposed = match propose(sources, &request) {
@@ -461,7 +463,7 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                 .map(|scheme| headwater_check::claim::path_of(&scheme.name, &minting.id));
         }
 
-        let place_at = match placement(shelf, None, &[])
+        let place_at = match placement(shelf, Place::default(), &[])
             .and_then(|at| place(&at, shelf, &proposed.fields, &[], &slug, minting.as_ref()))
         {
             Ok(path) => path,
@@ -601,7 +603,7 @@ fn propose_untaken(
         now: ask.now,
         relates: &[],
         given: &[],
-        directory: None,
+        place: Default::default(),
         drafted_by: ask.drafted_by,
     };
     let mut proposed = propose(sources, &request).map_err(|why| why.to_string())?;

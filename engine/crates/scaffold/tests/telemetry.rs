@@ -121,7 +121,7 @@ fn scaffold(root: &Path, kind: &str, title: &str) -> headwater_scaffold::Plan {
             now: Date::parse(PINNED).expect("the pinned date"),
             relates: &[],
             given: &[],
-            directory: None,
+            place: Default::default(),
             drafted_by: None,
         },
     )

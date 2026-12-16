@@ -85,7 +85,7 @@ fn scaffold(kind: &str, relation: &str) -> (Plan, Vec<(String, String)>) {
         now: Date::parse(PINNED).expect("the pinned date"),
         relates: &relates,
         given: &[],
-        directory: None,
+        place: Default::default(),
         drafted_by: None,
     };
     let plan = propose(&sources, &request).unwrap_or_else(|refusal| panic!("{kind}: {refusal}"));
