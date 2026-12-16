@@ -322,3 +322,71 @@ fn a_root_target_and_the_path_it_fills_to_are_one_edge() {
     );
     assert_eq!(unresolved(&root), Vec::<String>::new());
 }
+
+/// Replace `from` with `to` in the file at `path` under the root, once.
+fn rewrite(root: &Root, path: &str, from: &str, to: &str) {
+    let at = root.at.join(path);
+    let text = std::fs::read_to_string(&at).expect("the file reads");
+    assert!(text.contains(from), "`{path}` holds `{from}`");
+    std::fs::write(&at, text.replace(from, to)).expect("the file writes");
+}
+
+/// The findings of a cached run and of an uncached run, which must be one.
+fn cached_and_uncached(root: &Root) -> (String, String) {
+    let cached = root.run(&["check", "--format", "json"]);
+    let uncached = root.run(&["check", "--format", "json", "--no-cache"]);
+    (cached.out, uncached.out)
+}
+
+/// A warm cache does not outlive a change of the corpus root. The cache is
+/// written while the edge binds under `docs/planner`. The root then moves to
+/// `docs/other` with its files, and the cached run binds the edge to the new
+/// path, as an uncached run does. Then the roots become two, and the same
+/// holds for the refusal, whose message names the roots.
+#[test]
+fn a_warm_cache_follows_a_change_of_the_corpus_root() {
+    let root = root(
+        "warm",
+        "  root: docs/planner\n",
+        &["{root}/specifications/**"],
+    );
+    let (cached, uncached) = cached_and_uncached(&root);
+    assert_eq!(cached, uncached);
+    assert_eq!(unresolved(&root), Vec::<String>::new());
+
+    std::fs::rename(root.at.join("docs/planner"), root.at.join("docs/other"))
+        .expect("the root moves");
+    rewrite(&root, ".headwater/taxonomy.yml", "  root: docs/planner\n", "  root: docs/other\n");
+    rewrite(&root, ".headwater/overlay.yml", "docs/planner/decisions/**", "docs/other/decisions/**");
+    rewrite(&root, &format!(".headwater/ids/decision_id/{ID}"), "docs/planner/", "docs/other/");
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let (cached, uncached) = cached_and_uncached(&root);
+    assert_eq!(cached, uncached);
+    assert_eq!(unresolved(&root), Vec::<String>::new());
+    let decision = root.run(&["explain", ID]);
+    assert!(decision.out.contains("docs/other/specifications/**"), "{}", decision.out);
+
+    std::fs::create_dir_all(root.at.join("svc/docs")).expect("the second root is made");
+    rewrite(
+        &root,
+        ".headwater/taxonomy.yml",
+        "  root: docs/other\n",
+        "  roots:\n    - docs/other\n    - svc/docs\n",
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let (cached, uncached) = cached_and_uncached(&root);
+    assert_eq!(cached, uncached);
+    let found = unresolved(&root);
+    assert!(found.len() == 1 && found[0].contains("`svc/docs`"), "{found:?}");
+
+    std::fs::create_dir_all(root.at.join("svc/more")).expect("the third root is made");
+    rewrite(&root, ".headwater/taxonomy.yml", "    - svc/docs\n", "    - svc/more\n");
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let (cached, uncached) = cached_and_uncached(&root);
+    assert_eq!(cached, uncached);
+    let found = unresolved(&root);
+    assert!(found.len() == 1 && found[0].contains("`svc/more`"), "{found:?}");
+}
