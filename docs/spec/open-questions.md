@@ -643,3 +643,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## The engine names the last released standard package and its digest, and its setup advice is one order
 
 [HW-DR-0170](../decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md) — The engine names the address and the digest of the last released `headwater/standard`. `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor --expect`, one namespace line, `resolve`. `vendor` writes the installed version over `0.0.0`, and `init` never writes a digest. (asserted, and no human has accepted it)
+
+## A repository with no setup gets its broken links from one verb that writes nothing
+
+[HW-DR-0173](../decisions/0173-a-repository-with-no-setup-gets-its-broken-links-from-one-verb-that-writes-nothing.md) — `headwater survey` reports the broken links of any git repository with no setup. It is its own verb and writes nothing. It reads every tracked Markdown file, leaves templates and test files out of its text, exits 0, and differs from `check` in one direction only. (asserted, and no human has accepted it)

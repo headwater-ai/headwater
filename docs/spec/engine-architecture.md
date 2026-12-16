@@ -160,6 +160,7 @@ A filtered export claims one boundary and states beside it what it does not clai
 headwater check       [--strict] [--fix] [--no-cache] [--now <date>] [--change <manifest>]
                       [--read-set <path>] [--register <path>]
                       [--format text|json|sarif|markdown | --json]
+headwater survey      [--exclude <glob>]... [--all] [--json]
 headwater change      <base-rev> <out-dir>
 headwater observe     <verification>... --commit <sha>
 headwater gate        --read-set <path> [--now <date>] [--json]

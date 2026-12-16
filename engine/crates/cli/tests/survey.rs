@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `headwater survey` over git repositories with no setup: the decisive
+//! fixture of #2395.
+//!
+//! The planted repository holds one case for each row of the case table in
+//! `docs/interfaces/headwater-survey.md`, and the text and the JSON are held
+//! byte for byte. Every case also holds that the run wrote nothing: each byte
+//! of the tree and `git status --porcelain --ignored` are the same after it.
+
+mod common;
+
+use common::{fence, scratch_base, Ran};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// A git repository with one commit, which removes itself.
+struct Repo {
+    at: PathBuf,
+}
+
+impl Repo {
+    fn new(label: &str, files: &[(&str, &str)]) -> Repo {
+        let repo = Repo::bare(label);
+        for (path, text) in files {
+            repo.write(path, text);
+        }
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.git(&["add", "-A"]);
+        repo.git(&[
+            "-c",
+            "user.name=survey",
+            "-c",
+            "user.email=survey@example.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "planted",
+        ]);
+        repo
+    }
+
+    /// A directory that is no repository.
+    fn bare(label: &str) -> Repo {
+        let at = scratch_base().join(format!("headwater-survey-{}-{label}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).expect("the root is made");
+        Repo { at }
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let to = self.at.join(path);
+        std::fs::create_dir_all(to.parent().expect("a parent")).expect("the directory is made");
+        std::fs::write(to, text).expect("the file writes");
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let mut command = Command::new("git");
+        fence(&mut command, &self.at);
+        let output = command
+            .arg("-C")
+            .arg(&self.at)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    fn survey(&self, args: &[&str]) -> Ran {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+        fence(&mut command, &self.at);
+        let output = command
+            .arg("survey")
+            .args(args)
+            .arg("--root")
+            .arg(&self.at)
+            .output()
+            .expect("the binary runs");
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
+    /// Every file under the root but `.git`, with its bytes, and what git
+    /// says of the tree.
+    fn state(&self) -> (BTreeMap<PathBuf, Vec<u8>>, String) {
+        fn walk(dir: &Path, into: &mut BTreeMap<PathBuf, Vec<u8>>) {
+            for entry in std::fs::read_dir(dir).expect("the directory reads") {
+                let path = entry.expect("the entry reads").path();
+                let meta = std::fs::symlink_metadata(&path).expect("the entry stats");
+                if path.file_name().is_some_and(|name| name == ".git") {
+                    continue;
+                }
+                if meta.is_dir() {
+                    walk(&path, into);
+                } else if meta.is_file() {
+                    into.insert(path.clone(), std::fs::read(&path).expect("the file reads"));
+                } else {
+                    into.insert(path, Vec::new());
+                }
+            }
+        }
+        let mut files = BTreeMap::new();
+        walk(&self.at, &mut files);
+        (files, self.git(&["status", "--porcelain", "--ignored"]))
+    }
+
+    /// Run the survey and hold that it changed nothing.
+    fn unchanged(&self, args: &[&str]) -> Ran {
+        let before = self.state();
+        let ran = self.survey(args);
+        assert_eq!(self.state(), before, "the survey wrote to the tree: {ran:?}");
+        ran
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.at);
+    }
+}
+
+/// The planted repository: one link for each row of the case table.
+const PLANTED: &[(&str, &str)] = &[
+    (".gitignore", "dist/\n"),
+    ("app.js", "// a tracked script, so `.js` is an extension the tree has\n"),
+    (
+        "README.md",
+        "# Project\n\
+         \n\
+         Row 1: [guide](docs/guide.md), [a directory](docs), [an escape](docs/My%20Notes.md), \
+         [from the top](/docs/guide.md) and [a heading](docs/guide.md#install).\n\
+         \n\
+         A dead heading: [nowhere](docs/guide.md#nowhere).\n\
+         \n\
+         Row 2: [parentheses]((https://example.com/x)).\n\
+         \n\
+         Row 3: [placeholder](docs/{name}.md). Row 4: [alias](@site/docs/x.md). \
+         Row 5: [site](/blog/post). Row 6: [out](../elsewhere.md).\n\
+         \n\
+         Row 8: [no ending](docs/guide). Row 9: [a site directory](later/) and \
+         [a site page](page.html). Row 10: [a build output](build/out.pdf). \
+         Row 11: [ignored](dist/bundle.js) and [untracked](notes.js).\n\
+         \n\
+         Row 12: [case](docs/GUIDE.md). Row 13: [gone](docs/missing.md).\n\
+         \n\
+         Not links to judge: ![an image](logo.png), [the web](https://example.com), \
+         <a@b.c>, `[code](code.md)`, a footnote[^1].\n\
+         \n\
+         > [quoted](quoted.md)\n\
+         \n\
+         <!-- [a comment](comment.md) -->\n\
+         \n\
+         [^1]: footnote.md\n",
+    ),
+    (
+        "docs/guide.md",
+        "---\ntitle: Guide\n---\n\n# Guide\n\n## Install\n\nSee [the top](../CONTRIBUTING.md).\n",
+    ),
+    ("docs/My Notes.md", "# Notes\n"),
+    ("CONTRIBUTING.md", "# Contributing\n"),
+    (
+        "docs/sub/page.md",
+        "# Page\n\n## Also\n\n<a id=\"anchor\"></a>\n\n\
+         Row 7: [a site address](guide.md). [here](#also), [an id](#anchor), \
+         [case only](#ALSO), [a line](#L10), [text](#:~:text=x), [dead](#gone).\n",
+    ),
+    (
+        "docs/adr/0001-first.md",
+        "# First\n\nSuperseded by [the second](0002-second.md).\n",
+    ),
+    ("docs/adr/0002-second.md", "# Second\n\nIt replaces an older record.\n"),
+    ("docs/adr/0003-third.md", "# Third\n\nSuperseded by 4.\n"),
+    ("docs/adr/0004-fourth.md", "# Fourth\n\nThis replaces 0003.\n"),
+    ("docs/adr/template.md", "# Title\n\n[an example](yyyymmdd-xxx.md)\n"),
+];
+
+#[test]
+fn the_planted_repository_gives_one_verdict_per_row() {
+    let repo = Repo::new("planted", PLANTED);
+    // On disk and not tracked, and an ignored file on disk: row 11.
+    repo.write("notes.js", "");
+    let ran = repo.unchanged(&[]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(ran.err, "");
+    assert_eq!(
+        ran.out,
+        "\
+3 broken links, 2 dead heading links.
+
+README.md:5
+  links to #nowhere in docs/guide.md, which has no such heading.
+
+README.md:7
+  links to (https://example.com/x), which is not a usable address.
+  Remove the parentheses around it.
+
+README.md:13
+  links to docs/GUIDE.md, and no file of that spelling is there.
+  Spell it as the file is: docs/guide.md
+
+README.md:13
+  links to docs/missing.md, and no file is there.
+
+docs/sub/page.md:7
+  links to #gone in docs/sub/page.md, which has no such heading.
+
+Read 10 Markdown files and 29 links inside this repository.
+Left out 1 broken link in templates and test files, and 14 links this command cannot judge. See them with --all.
+
+4 files look like decision records. 2 say another record replaced them.
+  docs/adr/0001-first.md says it was replaced by 0002-second.md, which does not mention it.
+Headwater can check this each time you commit. Each record needs a short header first.
+To start: headwater init
+
+Nothing was written to this repository.
+"
+    );
+}
+
+#[test]
+fn the_json_report_carries_every_finding_and_every_link_not_judged() {
+    let repo = Repo::new("json", PLANTED);
+    repo.write("notes.js", "");
+    let ran = repo.unchanged(&["--json"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let root = repo.at.display().to_string();
+    let expected = format!(
+        "{{\"survey\":1,\"root\":\"{root}\",\"files\":{{\"read\":10,\"not_read\":[]}},\"links\":{{\"inside\":29,\"images\":1,\"web\":2,\"not_judged\":14}},\"findings\":[{{\"rule\":\"link.fragment.unresolved\",\"path\":\"README.md\",\"line\":5,\"column\":17,\"destination\":\"docs/guide.md#nowhere\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
+         {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":7,\"column\":8,\"destination\":\"(https://example.com/x)\",\"problem\":\"bad_address\",\"repair\":\"https://example.com/x\",\"left_out\":false}},\
+         {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":13,\"column\":9,\"destination\":\"docs/GUIDE.md\",\"problem\":\"wrong_case\",\"repair\":\"docs/guide.md\",\"left_out\":false}},\
+         {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":13,\"column\":40,\"destination\":\"docs/missing.md\",\"problem\":\"missing_file\",\"repair\":null,\"left_out\":false}},\
+         {{\"rule\":\"link.path.unresolved\",\"path\":\"docs/adr/template.md\",\"line\":3,\"column\":1,\"destination\":\"yyyymmdd-xxx.md\",\"problem\":\"missing_file\",\"repair\":null,\"left_out\":true}},\
+         {{\"rule\":\"link.fragment.unresolved\",\"path\":\"docs/sub/page.md\",\"line\":7,\"column\":125,\"destination\":\"#gone\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}}],\"not_judged\":[{{\"path\":\"README.md\",\"line\":9,\"destination\":\"docs/{{name}}.md\",\"reason\":\"placeholder\"}},\
+         {{\"path\":\"README.md\",\"line\":9,\"destination\":\"@site/docs/x.md\",\"reason\":\"alias\"}},\
+         {{\"path\":\"README.md\",\"line\":9,\"destination\":\"/blog/post\",\"reason\":\"site_address\"}},\
+         {{\"path\":\"README.md\",\"line\":9,\"destination\":\"../elsewhere.md\",\"reason\":\"outside\"}},\
+         {{\"path\":\"README.md\",\"line\":11,\"destination\":\"docs/guide\",\"reason\":\"site_page\"}},\
+         {{\"path\":\"README.md\",\"line\":11,\"destination\":\"later/\",\"reason\":\"site_page\"}},\
+         {{\"path\":\"README.md\",\"line\":11,\"destination\":\"page.html\",\"reason\":\"site_page\"}},\
+         {{\"path\":\"README.md\",\"line\":11,\"destination\":\"build/out.pdf\",\"reason\":\"generated\"}},\
+         {{\"path\":\"README.md\",\"line\":11,\"destination\":\"notes.js\",\"reason\":\"generated\"}},\
+         {{\"path\":\"README.md\",\"line\":11,\"destination\":\"dist/bundle.js\",\"reason\":\"generated\"}},\
+         {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"guide.md\",\"reason\":\"site_address\"}},\
+         {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#ALSO\",\"reason\":\"heading_case\"}},\
+         {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#L10\",\"reason\":\"heading_form\"}},\
+         {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#:~:text=x\",\"reason\":\"heading_form\"}}],\"records\":{{\"seen\":4,\"replaced\":2,\"unmentioned\":[{{\"path\":\"docs/adr/0001-first.md\",\"by\":\"docs/adr/0002-second.md\"}}]}},\"excluded\":[],\"uses_headwater\":false}}\n"
+    );
+    assert_eq!(ran.out, expected);
+}
+
+#[test]
+fn a_repository_with_nothing_broken_says_so_and_what_it_read() {
+    let repo = Repo::new(
+        "clean",
+        &[
+            ("README.md", "# Top\n\n## Usage\n\nSee [usage](#usage) and [the guide](docs/guide.md).\n"),
+            ("docs/guide.md", "# Guide\n"),
+        ],
+    );
+    let ran = repo.unchanged(&[]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(
+        ran.out,
+        "\
+No broken links.
+
+Read 2 Markdown files and 2 links inside this repository. Each link to a file finds it, and each link to a heading finds the heading.
+
+Headwater can also check how your documents refer to each other, each time you commit. Each document needs a short header first.
+To start: headwater init
+
+Nothing was written to this repository.
+"
+    );
+}
+
+#[test]
+fn a_repository_with_no_markdown_is_told_what_is_read() {
+    let repo = Repo::new("empty", &[("main.c", "int main(void) { return 0; }\n")]);
+    // A Markdown file git does not track is not read.
+    repo.write("draft.md", "[gone](gone.md)\n");
+    let ran = repo.unchanged(&[]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(
+        ran.out,
+        "\
+No Markdown files to read.
+
+This command reads the .md, .mdx and .markdown files that git tracks. If yours are new, run git add and try again.
+
+Nothing was written to this repository.
+"
+    );
+}
+
+#[test]
+fn a_repository_with_files_and_no_links_has_none_to_check() {
+    let repo = Repo::new(
+        "no-links",
+        &[("a.md", "# A\n"), ("b.markdown", "# B\n"), ("c.mdx", "# C\n")],
+    );
+    let ran = repo.unchanged(&[]);
+    assert_eq!(
+        ran.out,
+        "\
+No links inside this repository to check.
+
+Read 3 Markdown files.
+
+Headwater can also check how your documents refer to each other, each time you commit. Each document needs a short header first.
+To start: headwater init
+
+Nothing was written to this repository.
+"
+    );
+}
+
+#[test]
+fn a_directory_that_no_repository_holds_is_refused_in_one_sentence() {
+    let repo = Repo::bare("no-git");
+    repo.write("README.md", "[gone](gone.md)\n");
+    for args in [&[][..], &["--json"][..]] {
+        let ran = repo.unchanged_outside(args);
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        assert_eq!(ran.out, "");
+        assert_eq!(
+            ran.err,
+            format!(
+                "headwater: {} is not inside a git repository, and `headwater survey` reads the \
+                 files that git tracks. Run it inside a clone\n",
+                repo.at.display()
+            )
+        );
+    }
+}
+
+impl Repo {
+    /// [`Repo::unchanged`] for a directory with no `.git`, whose state is its
+    /// files alone.
+    fn unchanged_outside(&self, args: &[&str]) -> Ran {
+        let files = |repo: &Repo| {
+            let mut out = Vec::new();
+            for entry in std::fs::read_dir(&repo.at).expect("the root reads") {
+                let path = entry.expect("the entry reads").path();
+                out.push((path.clone(), std::fs::read(&path).unwrap_or_default()));
+            }
+            out.sort();
+            out
+        };
+        let before = files(self);
+        let ran = self.survey(args);
+        assert_eq!(files(self), before);
+        ran
+    }
+}
+
+#[test]
+fn a_repository_that_uses_headwater_is_sent_to_check_and_its_lock_is_never_read() {
+    let repo = Repo::new(
+        "uses",
+        &[
+            ("README.md", "[gone](gone.md)\n"),
+            (".headwater/taxonomy.lock", "this is not a lock\n"),
+            (".headwater/overlay.yml", ": not yaml : [\n"),
+        ],
+    );
+    let ran = repo.unchanged(&[]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(
+        ran.out,
+        "\
+1 broken link.
+
+README.md:1
+  links to gone.md, and no file is there.
+
+Read 1 Markdown file and 1 link inside this repository.
+
+This repository already uses Headwater. For its full report, run: headwater check
+
+Nothing was written to this repository.
+"
+    );
+}
+
+#[test]
+fn an_excluded_page_is_not_read_and_still_stands_as_a_target() {
+    let repo = Repo::new(
+        "exclude",
+        &[
+            ("README.md", "[kept](generated/api.md)\n"),
+            ("generated/api.md", "[gone](nowhere.md)\n"),
+        ],
+    );
+    let ran = repo.unchanged(&["--exclude", "generated/**"]);
+    assert_eq!(
+        ran.out,
+        "\
+No broken links.
+
+Read 1 Markdown file and 1 link inside this repository. Each link to a file finds it, and each link to a heading finds the heading.
+Excluded 1 file by --exclude.
+
+Headwater can also check how your documents refer to each other, each time you commit. Each document needs a short header first.
+To start: headwater init
+
+Nothing was written to this repository.
+"
+    );
+}
+
+#[test]
+fn ten_findings_print_and_the_rest_are_counted() {
+    let page: String = (1..=11).map(|n| format!("[gone {n}](gone-{n}.md)\n\n")).collect();
+    let repo = Repo::new("cap", &[("README.md", &page)]);
+    let ran = repo.unchanged(&[]);
+    assert!(ran.out.starts_with("11 broken links.\n\nREADME.md:1\n"), "{}", ran.out);
+    assert!(ran.out.contains("README.md:19\n"), "{}", ran.out);
+    assert!(!ran.out.contains("README.md:21\n"), "{}", ran.out);
+    assert!(ran.out.contains("\n1 more. See them with --all.\n"), "{}", ran.out);
+    let all = repo.unchanged(&["--all"]);
+    assert!(all.out.contains("README.md:21\n"), "{}", all.out);
+    assert!(!all.out.contains("more. See them"), "{}", all.out);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_out_of_the_tree_is_never_opened_or_followed() {
+    let repo = Repo::bare("symlink");
+    repo.write("README.md", "[linked](linked.md) and [through](outside/x.md)\n");
+    let elsewhere = Repo::bare("symlink-target");
+    elsewhere.write("linked.md", "[gone](gone.md)\n");
+    elsewhere.write("x.md", "# X\n");
+    std::os::unix::fs::symlink(elsewhere.at.join("linked.md"), repo.at.join("linked.md")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere.at, repo.at.join("outside")).unwrap();
+    repo.git(&["init", "-q", "-b", "main"]);
+    repo.git(&["add", "-A"]);
+    let ran = repo.unchanged(&["--json"]);
+    assert!(ran.out.contains("\"read\":1,"), "{}", ran.out);
+    assert!(ran.out.contains("\"findings\":[]"), "{}", ran.out);
+    assert!(
+        ran.out.contains(
+            "\"not_judged\":[{\"path\":\"README.md\",\"line\":1,\"destination\":\"linked.md\",\"reason\":\"outside\"},\
+             {\"path\":\"README.md\",\"line\":1,\"destination\":\"outside/x.md\",\"reason\":\"outside\"}]"
+        ),
+        "{}",
+        ran.out
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_escape_in_a_file_name_or_a_destination_is_printed_as_text() {
+    // A destination holds a control character only between angle brackets.
+    let repo = Repo::new("escape", &[("bad\u{1b}[31mname.md", "[gone](<gone\u{1b}[0m.md>)\n")]);
+    let ran = repo.unchanged(&[]);
+    assert!(!ran.out.contains('\u{1b}'), "{:?}", ran.out);
+    assert!(ran.out.contains("bad\\x1b[31mname.md:1\n"), "{:?}", ran.out);
+    assert!(ran.out.contains("links to gone\\x1b[0m.md, and no file"), "{:?}", ran.out);
+    // JSON carries the exact value, in JSON's own escape.
+    let json = repo.unchanged(&["--json"]);
+    assert!(json.out.contains("\"path\":\"bad\\u001b[31mname.md\""), "{}", json.out);
+}
+
+/// Survey and `check` read one corpus, and they differ in one direction only:
+/// each link survey reports is one `check` reports at the same line under the
+/// same rule, and each link `check` reports is one survey reports or one it
+/// does not judge.
+#[test]
+fn survey_never_reports_a_link_that_check_passes() {
+    let root = common::Root::shaped("survey-agrees", |at| {
+        let path = at.join("docs/decisions/0001-the-warrant-a-person-set.md");
+        let mut text = std::fs::read_to_string(&path).expect("the decision reads");
+        text.push_str(
+            "\n[gone](missing.md) and [dead](#nowhere) and [case](#CONTEXT).\n\n\
+             [fine](#context) and [site](/blog/post) and [placeholder](<{name}.md>).\n",
+        );
+        std::fs::write(&path, text).expect("the decision writes");
+    });
+    let repo = Repo {
+        at: root.at.clone(),
+    };
+    repo.git(&["init", "-q", "-b", "main"]);
+    repo.git(&["add", "-A"]);
+    let survey = repo.unchanged(&["--json"]);
+    std::mem::forget(repo);
+    let check = root.run(&["check", "--json"]);
+    let page = "docs/decisions/0001-the-warrant-a-person-set.md";
+    // Survey's findings on the page, as (rule, line).
+    let findings: Vec<(String, usize)> = survey
+        .out
+        .split("{\"rule\":")
+        .skip(1)
+        .map(|f| f.split('}').next().unwrap_or_default())
+        .filter(|f| f.contains(&format!("\"path\":\"{page}\"")))
+        .map(|f| {
+            let rule = f.split('"').nth(1).unwrap_or_default().to_string();
+            let line = f
+                .split("\"line\":")
+                .nth(1)
+                .and_then(|l| l.split(',').next())
+                .and_then(|l| l.parse().ok())
+                .unwrap_or_default();
+            (rule, line)
+        })
+        .collect();
+    assert_eq!(
+        findings,
+        vec![
+            ("link.path.unresolved".to_string(), 29),
+            ("link.fragment.unresolved".to_string(), 29),
+        ],
+        "{}",
+        survey.out
+    );
+    // Check's link findings on the page, as (rule, line, column).
+    let compact = check.out.replace("\": ", "\":");
+    let checked: Vec<(String, usize, usize)> = compact
+        .split("{\n")
+        .filter(|f| f.contains("\"rule\":\"link.") && f.contains(&format!("\"path\":\"{page}\"")))
+        .map(|f| {
+            let field = |name: &str| {
+                f.split(&format!("\"{name}\":"))
+                    .nth(1)
+                    .and_then(|v| v.split([',', '\n']).next())
+                    .unwrap_or_default()
+                    .trim_matches('"')
+                    .to_string()
+            };
+            (
+                field("rule"),
+                field("line").parse().unwrap_or_default(),
+                field("column").parse().unwrap_or_default(),
+            )
+        })
+        .collect();
+    for (rule, line) in &findings {
+        assert!(
+            checked.iter().any(|(r, l, _)| r == rule && l == line),
+            "check does not report {rule} at {line}: {checked:?}"
+        );
+    }
+    // Each link check reports is one survey reports, or one of the three
+    // below that it does not judge.
+    assert_eq!(
+        checked,
+        vec![
+            ("link.path.unresolved".to_string(), 29, 1),
+            ("link.fragment.unresolved".to_string(), 29, 24),
+            ("link.fragment.unresolved".to_string(), 29, 45),
+            ("link.path.unresolved".to_string(), 31, 22),
+            ("link.path.unresolved".to_string(), 31, 45),
+        ],
+        "check's link findings on the page"
+    );
+    for not_judged in [
+        "\"line\":29,\"destination\":\"#CONTEXT\",\"reason\":\"heading_case\"",
+        "\"line\":31,\"destination\":\"/blog/post\",\"reason\":\"site_address\"",
+        "\"line\":31,\"destination\":\"{name}.md\",\"reason\":\"placeholder\"",
+    ] {
+        assert!(survey.out.contains(not_judged), "{}", survey.out);
+    }
+}

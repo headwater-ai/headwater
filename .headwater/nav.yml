@@ -67,6 +67,7 @@ nav:
               - "headwater show": "interfaces/headwater-show.md"
               - "headwater site": "interfaces/headwater-site.md"
               - "headwater split": "interfaces/headwater-split.md"
+              - "headwater survey": "interfaces/headwater-survey.md"
               - "headwater sweep": "interfaces/headwater-sweep.md"
               - "headwater taxonomy": "interfaces/headwater-taxonomy.md"
           - "Requirements":
@@ -273,6 +274,7 @@ nav:
               - "168 — An entry the census could not read is an error, and an exclusion wins over what the walk found": "decisions/0168-an-entry-the-census-could-not-read-is-an-error-on-the-second-ground-and-an-exclusion-wins-over-what-the-walk-found.md"
               - "A filter on a relation view chooses its start documents, and a kind that cannot apply a filter refuses one": "decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md"
               - "The engine names the last released standard package and its digest, and its setup advice is one order": "decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md"
+              - "A repository with no setup gets its broken links from one verb that writes nothing": "decisions/0173-a-repository-with-no-setup-gets-its-broken-links-from-one-verb-that-writes-nothing.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"
