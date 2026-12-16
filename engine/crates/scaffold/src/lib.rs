@@ -213,6 +213,15 @@ pub struct Sources<'a> {
     /// store is the second half of the bound, and [`crate::claim`] is what
     /// writes into it. See [`headwater_check::claim`].
     pub claims: &'a headwater_check::claim::Claims,
+    /// The claim stores of the refs the local repository holds, which the
+    /// caller read, or `None` where the caller read none.
+    ///
+    /// It is apart from [`Sources::claims`] because it is not this tree's
+    /// store. It raises the allocator's bound and does nothing else: a value
+    /// that only a ref claims is skipped by the maximum and is never taken on
+    /// this tree, and the check layer, whose digest keys its cache on the
+    /// tree's store, never reads it (#2433).
+    pub refs: Option<&'a OnRefs>,
     /// The resolver set `headwater check` binds an anchor with. A relation
     /// whose far end admits an anchor kind binds its target here, through
     /// [`headwater_graph::edges::bind`], so the verb and the check agree on
@@ -230,6 +239,40 @@ pub struct Sources<'a> {
     /// refuses it with [`Refusal::ShelfOutsideRoots`] (#2253). An empty list
     /// declares no corpus, and refuses nothing.
     pub roots: &'a [String],
+}
+
+/// The claim stores of the local branches and the remote-tracking refs of the
+/// repository a corpus sits in, as the caller read them with no network (#2433).
+///
+/// `read` is the count of refs whose stores were read, or the reason none
+/// were: no git work tree, or refs git could not read. Each claim names the
+/// first ref, in ref-name order, that carries it.
+#[derive(Clone, Debug)]
+pub struct OnRefs {
+    pub read: Result<usize, String>,
+    pub claims: Vec<RefClaim>,
+}
+
+/// One claim file on a ref: the scheme, the whole identifier, and the ref.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefClaim {
+    pub scheme: String,
+    pub id: String,
+    pub reference: String,
+}
+
+/// What the bound of a mint covered past the tree and its own claim store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Coverage {
+    /// The claim stores of `refs` refs were read too. `raised_by` names the
+    /// ref whose claim carried a value above every value of the tree, which
+    /// is the one case where the number skips.
+    Refs {
+        refs: usize,
+        raised_by: Option<String>,
+    },
+    /// The tree alone, and why no ref was read.
+    TreeOnly { why: String },
 }
 
 /// Where a value came from, which is the whole of the assisted fraction.
@@ -385,6 +428,10 @@ pub struct Minting {
     /// is not on the tree, so this number can only be a lower bound and the
     /// report says so.
     pub reconciled_from: Option<u64>,
+    /// What the bound covered past the tree and its store, for a scheme whose
+    /// pattern carries a sequence, and nothing for one whose pattern carries
+    /// none (#2433).
+    pub coverage: Option<Coverage>,
     /// The value the identifier writes at its `{seq}` segment, and nothing for
     /// a scheme whose pattern carries none. A shelf layout may name it, which
     /// is how a file name carries the number its identifier already holds.
@@ -2170,7 +2217,7 @@ fn mint(
     // taken, and one grammar reads both — the same `sequence_of` call over the
     // same template, which is why a claim file is named for the whole identifier
     // rather than for the bare sequence.
-    let reconciled_from = match needs_sequence {
+    let on_tree = match needs_sequence {
         false => None,
         true => sources
             .index
@@ -2185,6 +2232,37 @@ fn mint(
             .filter_map(|id| template.sequence_of(id))
             .max(),
     };
+    // The claim stores of the local repository's refs are the third half of
+    // the bound, read by the caller with no network (HW-DR-0054, amended by
+    // #2433). A sibling branch commits its claim before it pushes, and its ref
+    // is in the local repository from that commit on, so a scan of the refs
+    // sees what the tree cannot. They raise the maximum and nothing else.
+    let on_refs = match (needs_sequence, sources.refs) {
+        (true, Some(refs)) => refs
+            .claims
+            .iter()
+            .filter(|claim| claim.scheme == scheme.name)
+            .filter_map(|claim| {
+                template
+                    .sequence_of(&claim.id)
+                    .map(|value| (value, &claim.reference))
+            })
+            .max_by(|left, right| left.0.cmp(&right.0).then(right.1.cmp(left.1))),
+        _ => None,
+    };
+    let reconciled_from = on_tree;
+    let coverage = needs_sequence.then(|| match sources.refs.map(|refs| &refs.read) {
+        Some(Ok(count)) => Coverage::Refs {
+            refs: *count,
+            raised_by: on_refs
+                .filter(|(value, _)| Some(*value) > on_tree)
+                .map(|(_, reference)| reference.clone()),
+        },
+        Some(Err(why)) => Coverage::TreeOnly { why: why.clone() },
+        None => Coverage::TreeOnly {
+            why: "the caller read no refs".to_string(),
+        },
+    });
     let next = reconciled_from
         .map(|highest| highest + 1)
         .or(match needs_sequence {
@@ -2219,6 +2297,7 @@ fn mint(
         scheme: scheme.name.clone(),
         allocation: declared::allocation(sources.resolved, &scheme.name).map(str::to_string),
         reconciled_from,
+        coverage,
         sequence: next,
         claim,
     }))
