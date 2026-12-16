@@ -192,3 +192,96 @@ fn an_agent_rules_output_placeholder_other_than_name_id_and_folder_is_refused_an
     );
     read(&codex).unwrap_or_else(|errors| panic!("{{dir}}/AGENTS.md is refused: {errors:?}"));
 }
+
+/// An `agent_rules` entry with `output` and `copy_section`, under a budget.
+fn copying(output: &str, copy_section: &str) -> String {
+    format!(
+        "  - kind: agent_rules\n    for: [decisions]\n    output: \"{output}\"\n    budget: {{per_file: 2048, aggregate: 8192}}\n    copy_section: {copy_section}\n"
+    )
+}
+
+/// `copy_section` names the heading of the section an `agent_rules` copies
+/// into each rule file (#2465). The Copilot and the Claude Code forms both
+/// read it, and the name is the heading text as written.
+#[test]
+fn copy_section_reads_on_a_copilot_and_a_claude_code_output() {
+    for output in [
+        ".github/instructions/{name}.instructions.md",
+        ".claude/rules/{name}.md",
+    ] {
+        let read = read(&copying(output, "Requirements")).expect("it reads");
+        assert_eq!(
+            read.declared[0].copy_section.as_deref(),
+            Some("Requirements"),
+            "{output}"
+        );
+    }
+    let read = read(&copying(
+        ".claude/rules/{name}.md",
+        "\"Rules for agents\"",
+    ))
+    .expect("it reads");
+    assert_eq!(
+        read.declared[0].copy_section.as_deref(),
+        Some("Rules for agents")
+    );
+    let read = read_none();
+    assert_eq!(read.declared[0].copy_section, None, "absent reads as none");
+}
+
+fn read_none() -> Projections {
+    read(&rules("    budget: {per_file: 600, aggregate: 8192}\n")).expect("it reads")
+}
+
+/// `copy_section` on any kind but `agent_rules` is refused, because no other
+/// kind writes a rule file for an agent.
+#[test]
+fn copy_section_on_every_other_declarable_kind_is_refused() {
+    for kind in Kind::DECLARABLE {
+        if kind == Kind::AgentRules {
+            continue;
+        }
+        let entry = format!(
+            "  - kind: {}\n    output: \"out/{}.md\"\n    copy_section: Requirements\n",
+            kind.name(),
+            kind.name()
+        );
+        refused(
+            &entry,
+            &format!(
+                "is a `{}` and states `copy_section`, and only an `agent_rules` takes \
+                 `copy_section`",
+                kind.name()
+            ),
+        );
+    }
+}
+
+/// An empty heading name matches no heading anyone meant, and a value that is
+/// not one string names no heading at all.
+#[test]
+fn an_empty_or_non_scalar_copy_section_is_refused() {
+    for (value, says) in [
+        ("\"\"", "`projections.0.copy_section` is empty"),
+        ("\"   \"", "`projections.0.copy_section` is empty"),
+        ("[Requirements]", "`projections.0.copy_section` is a sequence"),
+        ("{a: b}", "`projections.0.copy_section` is a mapping"),
+    ] {
+        refused(
+            &copying(".github/instructions/{name}.instructions.md", value),
+            says,
+        );
+    }
+}
+
+/// The per-directory form writes list entries, one for each source in a
+/// directory, and a section copied into each entry would put several
+/// documents' text into one file. HW-DR-0174 refuses it there until an
+/// adopter asks for it on Codex.
+#[test]
+fn copy_section_on_the_per_directory_output_is_refused_and_names_hw_dr_0140() {
+    refused(
+        &copying("{dir}/AGENTS.md", "Requirements"),
+        "`{dir}/AGENTS.md` writes one list entry for each source (HW-DR-0140)",
+    );
+}
