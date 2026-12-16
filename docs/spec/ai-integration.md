@@ -106,7 +106,7 @@ headwater route "add rate limiting to the ingest API"
 
 ### Read-time rule loading
 
-Rules load additively when an agent opens a file that matches. They are **generated projections of canonical documents**, not a parallel copy. A rule file is a short pointer to the standard that it derives from. It carries only enough content to make the agent stop and read the source. CI checks the regeneration, so a standard and its rule cannot disagree.
+Rules load additively when an agent opens a file that matches. They are **generated projections of canonical documents**, not a parallel copy. A rule file is a short pointer to the standard that it derives from. It carries only enough content to make the agent stop and read the source. A projection can also copy one named section of the standard into the rule file, and the projection states that choice ([HW-DR-0174](../decisions/0174-an-agent-rules-projection-may-copy-one-named-section-of-its-source-into-the-rule-file.md)). The copy counts against the budget. CI checks the regeneration, so a standard and its rule cannot disagree.
 
 Rules obey a **size budget** declared on the kind or projection that produces them. The engine meters always-loaded context on every request, so it enforces budgets per file and in aggregate. An over-budget rule is a finding that names the layer that must trim it. The budget is not optional: an agent-facing projection with no applicable budget fails `taxonomy validate` ([the taxonomy model](taxonomy-model.md#the-meta-schema)).
 
