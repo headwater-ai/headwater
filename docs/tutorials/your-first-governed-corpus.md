@@ -148,7 +148,7 @@ A second route pins a fixed version of the engine and of this package. The READM
 
 ### Step 4 — Answer what the package cannot know, and resolve
 
-A **lock** is a validated taxonomy or it is nothing, and `headwater taxonomy resolve` writes it. Before it can, you give two answers that no package can know: the version of the package that your corpus takes, and the namespace of your own documents. A resolve without them refuses, and its message names the answer that is missing.
+A **lock** is a validated taxonomy or it is nothing, and `headwater taxonomy resolve` writes it. Before it can, you give two answers that no package can know. One is the version of the package that your corpus takes, and one is the namespace of your own documents. A resolve without them refuses, and its message names the answer that is missing.
 
 Open `.headwater/taxonomy.yml`. If the `version` line under `taxonomy:` says `version: 0.0.0`, change it to `version: 5.11.0`. `headwater init` wrote `0.0.0` as a placeholder, because it had no package to read a number from. The `digest` line above it is the one that step 3 wrote.
 
