@@ -121,8 +121,12 @@ holds() {
     [ "$held" = "$at" ]
 }
 
-# take NAME: lock slot NAME on descriptor 8 without waiting.
+# take NAME: lock slot NAME on descriptor 8 without waiting. The open is
+# tried in a subshell first, because a failed redirect on `exec` ends the
+# whole shell in dash, and an `||` around the prune does not catch it: a lock
+# file this user cannot open is skipped, not the end of the build.
 take() {
+    ( : >>"$pool/slot.$1.lock" ) 2>/dev/null || return 1
     exec 8>>"$pool/slot.$1.lock"
     if flock -n 8 && holds 8 "$pool/slot.$1.lock"; then
         return 0
