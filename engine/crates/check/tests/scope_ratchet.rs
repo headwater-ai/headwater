@@ -901,6 +901,12 @@ fn a_unit_comes_from_an_entry_that_admits_the_file() {
             .map(|(_, message)| *message)
             .expect("a finding at the unit")
     };
-    assert!(message("scope-marker-src/e").contains("3 files"), "{found:?}");
-    assert!(message("scope-marker-src/e/sub").contains("1 file "), "{found:?}");
+    assert!(
+        message("scope-marker-src/e").contains("3 files"),
+        "{found:?}"
+    );
+    assert!(
+        message("scope-marker-src/e/sub").contains("1 file "),
+        "{found:?}"
+    );
 }
