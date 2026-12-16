@@ -2,6 +2,7 @@
 paths:
   - 'tools/site/export-site-src.sh'
   - 'mkdocs/hooks/published_indexes.py'
+  - 'tools/site/build-site.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

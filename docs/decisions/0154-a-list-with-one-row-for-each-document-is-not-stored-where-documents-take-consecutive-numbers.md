@@ -15,6 +15,7 @@ relations:
   governs:
     - tools/site/export-site-src.sh
     - mkdocs/hooks/published_indexes.py
+    - tools/site/build-site.sh
   traces_to:
     - HW-DR-0049
     - HW-PD-0020

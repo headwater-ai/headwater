@@ -40,7 +40,9 @@ site_url: https://headwater.tools/
 # The navigation is generated and not stored (HW-DR-0154, #2328).
 # `tools/site/export-site-src.sh` runs `headwater export --into
 # .headwater/site-src`, which writes it at the path below, and every caller of
-# `mkdocs build` runs that script first. MkDocs's own configuration inheritance
+# `mkdocs build` that ships the site runs that script first.
+# `tools/site/cloudflare-build.sh` does not: it has no engine, and it goes red
+# by design (#1273). MkDocs's own configuration inheritance
 # folds it in, with the generated file as the parent and this file as the child. This
 # file declares no `nav:` of its own, so the generated one survives the merge.
 # The generated file also carries `extra.headwater_noindex`, the directories of
