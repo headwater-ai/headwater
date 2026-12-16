@@ -1043,6 +1043,26 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
         }
     }
 
+    // A scope entry's `reached_by` names the kinds whose edges satisfy it
+    // (#2459). An abstract kind is a legal name, because a listed kind admits
+    // every kind below it, as an endpoint does.
+    for (anchor, body) in view.members("anchors") {
+        let entries = body.get("scope").and_then(|node| node.value.as_seq());
+        for (index, entry) in entries.into_iter().flatten().enumerate() {
+            let Some(entry) = entry.value.as_map() else {
+                continue;
+            };
+            for kind in strings(entry, "reached_by") {
+                reads(
+                    format!("anchors.{anchor}.scope.{index}.reached_by"),
+                    "kind",
+                    &kind,
+                    &kinds,
+                );
+            }
+        }
+    }
+
     for (index, body) in view.items("projections").into_iter().enumerate() {
         let at = |member: &str| format!("projections.{index}.{member}");
         for shelf in strings(body, "for") {

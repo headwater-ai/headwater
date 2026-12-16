@@ -1,7 +1,7 @@
 # The recorded terminal demonstration that README.md embeds.
 #
 # It runs the commands of docs/tutorials/your-first-governed-corpus.md, steps
-# 1 to 7, against a scratch directory. HW-DR-0078 rules that this recording is
+# 1 to 5, against a scratch directory. HW-DR-0078 rules that this recording is
 # frozen: nothing re-runs it or compares it with a later run, and the README
 # holds it with a visible `Recorded on YYYY-MM-DD` marker beside the embed,
 # which tools/repo/readme-fixtures.sh group 9 checks.
@@ -53,11 +53,11 @@ Sleep 4s
 
 Type "clear"
 Enter
-Type "# Steps 5 and 6: pin the version, and give the identifiers a namespace"
+Type "# Step 4: pin the version, and give the identifiers a namespace"
 Enter
 Type "sed -i 's/  version: 0.0.0/  version: 5.11.0/' .headwater/taxonomy.yml"
 Enter
-Type "sed -i 's/^add: {}$/add:\n  identifier_schemes.decision_id.namespace: ACME/' .headwater/overlay.yml"
+Type "sed -i 's/^add: {}$/namespace: ACME\nadd: {}/' .headwater/overlay.yml"
 Enter
 Sleep 1s
 

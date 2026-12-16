@@ -2,15 +2,14 @@
 id: HW-TUT-your-first-governed-corpus
 status: current
 status_since: 2026-09-06
-summary: "An untyped repository reaches a passing strict check in sixteen steps, and the reader leaves holding shelf, kind, facet, overlay and obligation."
+summary: "An untyped repository reaches a passing strict check in fourteen steps, and the reader leaves holding shelf, kind, facet, overlay and obligation."
 last_verified: 2026-12-16
 title: "Your first governed corpus"
 provenance:
-  warrant: accepted
+  warrant: asserted
   agency: agent
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:
@@ -145,26 +144,13 @@ Step 2 named two routes, and this step took the second. `headwater taxonomy vend
 
 `taxonomy/headwater-standard/v<version>` is the taxonomy-only route. It publishes `headwater/standard` alone, with no engine release. A release workflow of this repository cuts a tag of this form whenever the package authors choose to. It needs no new engine version.
 
-A second route pins a fixed version of the engine and of this package. The README's *Obtaining a named version* section names both. This step already pinned the digest, and step 5 pins the version this pulled, `5.11.0`. Step 16 reads back what the second pin buys.
+A second route pins a fixed version of the engine and of this package. The README's *Obtaining a named version* section names both. This step already pinned the digest, and step 4 pins the version this pulled, `5.11.0`. Step 14 reads back what the second pin buys.
 
-### Step 4 — Meet the first refusal
+### Step 4 — Answer what the package cannot know, and resolve
 
-```sh
-headwater taxonomy resolve
-```
+A **lock** is a validated taxonomy or it is nothing, and `headwater taxonomy resolve` writes it. Before it can, you give two answers that no package can know. One is the version of the package that your corpus takes, and one is the namespace of your own documents. A resolve without them refuses, and its message names the answer that is missing.
 
-```
-headwater: the taxonomy did not resolve, so no lock is possible
-  .headwater/taxonomy.yml: this takes headwater/standard 0.0.0, and the package here is 5.11.0
-```
-
-**Check.** `echo $?` prints `1`.
-
-A refusal here is the design and not a fault. A **lock** is a validated taxonomy, so a taxonomy that does not validate produces no lock at all. `headwater init` wrote `version: 0.0.0`, because it had no package in front of it to read a number from.
-
-### Step 5 — Pin the version, and meet the second refusal
-
-Open `.headwater/taxonomy.yml`. Change `  version: 0.0.0` to `  version: 5.11.0`. The `digest` line above it is the one step 3 wrote.
+Open `.headwater/taxonomy.yml`. If the `version` line under `taxonomy:` says `version: 0.0.0`, change it to `version: 5.11.0`. `headwater init` wrote `0.0.0` as a placeholder, because it had no package to read a number from. The `digest` line above it is the one that step 3 wrote.
 
 **Check.** `grep -E 'digest:|version:' .headwater/taxonomy.yml` prints two lines:
 
@@ -173,33 +159,16 @@ Open `.headwater/taxonomy.yml`. Change `  version: 0.0.0` to `  version: 5.11.0`
   version: 5.11.0
 ```
 
-Now resolve again.
-
-```sh
-headwater taxonomy resolve
-```
+An **overlay** is what your repository says on top of the package it takes. Open `.headwater/overlay.yml`, and add the line `namespace: ACME` above its last line, `add: {}`. The file then ends with these two lines:
 
 ```
-headwater: the taxonomy does not validate, so no lock is written. A lock is a validated taxonomy or it is nothing
-  the resolved taxonomy `identifier_schemes.decision_id`: identifier integrity: carries no namespace after resolution. A package leaves the namespace to the corpus that adopts it, so an overlay of this corpus has to declare one. Write `namespace: <PREFIX>` once at the top of the overlay to cover every scheme that states none, or `identifier_schemes.decision_id.namespace: <PREFIX>` under `add` to cover this scheme alone
-```
-
-**Check.** `echo $?` prints `1`.
-
-The message names the second thing a package cannot know. A package that shipped a namespace would give every adopter the same one, so it ships none and refuses until you supply yours. The digest plays no part in this refusal. `headwater taxonomy resolve` reads the version and never the digest, so the pin that step 3 wrote changes nothing about what you see next. It matters starting at step 16.
-
-### Step 6 — Answer the question in the overlay
-
-An **overlay** is what your repository says on top of the package it takes. Open `.headwater/overlay.yml`, and replace the last line, `add: {}`, with these two lines:
-
-```
-add:
-  identifier_schemes.decision_id.namespace: ACME
+namespace: ACME
+add: {}
 ```
 
 **Check.** `tail -2 .headwater/overlay.yml` prints those two lines back.
 
-The overlay answers the question the refusal asked. Resolve again.
+A **namespace** is the prefix of the numbers of your own documents, as `ACME` is in `ACME-DR-0001`, the decision that step 6 writes. A package ships no namespace, because then every corpus that takes it would get the same one. Now resolve.
 
 ```sh
 headwater taxonomy resolve
@@ -214,9 +183,9 @@ wrote .headwater/taxonomy.lock
 
 **Check.** `ls .headwater/taxonomy.lock` prints the path.
 
-The lock is the one file every later command reads. An edit to the package or to the overlay reaches nothing until you resolve again, and that is the trap that catches most newcomers.
+The lock is the one file every later command reads. `headwater taxonomy resolve` reads the version and never the digest, so the digest that step 3 wrote does not change this result. It matters starting at step 14. An edit to the package or to the overlay reaches nothing until you resolve again, and that is the trap that catches most newcomers.
 
-### Step 7 — Check a corpus that nobody has typed
+### Step 5 — Check a corpus that nobody has typed
 
 ```sh
 headwater check
@@ -249,7 +218,7 @@ census
 
 **The most important state in the tutorial.** The run is green, and it is green because it checked nothing: one file seen, none classified, none checked. A green run over an untyped corpus measures your taxonomy rather than your documents. Read the census before the verdict, on every run, forever.
 
-### Step 8 — Type the document
+### Step 6 — Type the document
 
 Delete the note, and let the engine write the document in its place.
 
@@ -315,7 +284,7 @@ A **facet** is a property of one document, declared in the front matter. `status
 
 The `provenance` block states what stands behind the document. The verb writes `warrant: asserted` in it, because nobody has accepted the decision yet. It also writes `drafted_by`, the name you gave `--drafted-by`. Without the option, `headwater new` takes your git `user.name`.
 
-### Step 9 — Check again, and read the difference
+### Step 7 — Check again, and read the difference
 
 ```sh
 headwater check
@@ -338,7 +307,7 @@ census
 
 The corpus did not grow. The count of checks that ran went from 12 to 31, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and nineteen more questions become answerable about it.
 
-### Step 10 — Commit the first governed corpus
+### Step 8 — Commit the first governed corpus
 
 Git refuses a commit from an author it cannot name. `git config user.name` prints yours. If it prints nothing, run `git config --global user.name "Your Name"` and then `git config --global user.email "you@example.com"` with your own values.
 
@@ -362,7 +331,7 @@ git commit -m "A first governed corpus"
 
 `.headwater/capture-cost.jsonl` is the one that takes a decision rather than a rule. It holds one reading per document that `headwater new` wrote, and it names no person and no agent. Headwater's own repository commits it, so that `headwater capture` can trend it. Keep it or ignore it, and know that you chose.
 
-### Step 11 — Declare an edge between two documents
+### Step 9 — Declare an edge between two documents
 
 ```sh
 headwater new decision --title "Deliver at least once" --relates supersedes=ACME-DR-0001 --summary "Retrying a delivery is safe, so the queue may send one attempt twice."
@@ -384,7 +353,7 @@ the edges it proposed
 
 A **relation** is a typed edge between two documents, and it names its target by identifier rather than by path. A path dies at the first rename and an identifier does not. `supersedes` requires both ends. The new decision is a draft, and nothing may rely on a draft yet, so the verb left the target alone. The far half is owed only once the new decision leaves `draft`.
 
-### Step 12 — Promote the new decision, and read the finding
+### Step 10 — Promote the new decision, and read the finding
 
 Open `docs/decisions/0002-deliver-at-least-once.md`. Change `status: draft` to `status: current`. A document states the state it will hold once your change lands, so a decision you propose as settled is `current`.
 
@@ -437,7 +406,7 @@ Trimmed to the head of the register and to the last line of it. The same run pri
 
 The word `mechanical` on the fix line is the second thing to read. A rule is an error when the repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. It is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.
 
-### Step 13 — Let the engine make the repair
+### Step 11 — Let the engine make the repair
 
 ```sh
 headwater check --fix
@@ -459,7 +428,7 @@ relations:
 
 `--fix` writes only the repairs that need no judgment, and it leaves every finding whose remedy is a rewrite. Read the diff before you commit it.
 
-### Step 14 — Ask the engine what it knows about one document
+### Step 12 — Ask the engine what it knows about one document
 
 ```sh
 headwater explain ACME-DR-0002
@@ -494,7 +463,7 @@ docs/decisions/0002-deliver-at-least-once.md
 
 Every word this tutorial taught is on that screen at once. There you read the shelf, the kind, the facets, the sections, the relations and both halves of the edge. The line to ACME-DR-0001 names the relation as this document wrote it, `supersedes`. The line from it names the relation the same way, as it reads from this document, although that document wrote it as `superseded_by`. This is the verb to reach for before you open a file.
 
-### Step 15 — Ask a question in your own words
+### Step 13 — Ask a question in your own words
 
 ```sh
 headwater route "why do we keep attempts in postgres"
@@ -517,7 +486,7 @@ A **purpose** is the reader intent that a kind exists to serve. The base package
 
 The pointer ends in `[asserted: nobody accepted this document]`, because the decision still states the warrant that `headwater new` wrote. When a person accepts the decision, they change `warrant: asserted` to `warrant: accepted` and add their name in `accepted_by`. Then the mark goes away.
 
-### Step 16 — Ask what you have not wired up
+### Step 14 — Ask what you have not wired up
 
 ```sh
 headwater conformance
@@ -573,7 +542,7 @@ Four more words earn their place beside those five.
 
 ## Where to go next
 
-**Point the engine at your own repository.** The steps above used a corpus made for the purpose. A tutorial cannot state what you should now see about a tree it has never read. Your own tree is the one that answers whether this is worth adopting. Run `headwater init` in it, fetch the package as step 3 did, resolve, and then run this:
+**Point the engine at your own repository.** The steps above used a corpus made for the purpose. A tutorial cannot state what you should now see about a tree it has never read. Your own tree is the one that answers whether this is worth adopting. Run `headwater init` in it, fetch the package as step 3 did, answer and resolve as step 4 did, and then run this:
 
 ```sh
 headwater infer
@@ -583,4 +552,4 @@ It reports the files that classify as nothing, and the documents that state no s
 
 **Read `headwater check` next.** [The verb contract](../interfaces/headwater-check.md) states what it reads, what goes to each of its two streams, and the thirteen causes behind its one non-zero exit.
 
-**This corpus reached `L2`.** Step 16 climbed the whole ladder, from an untyped file to every rule this base package states about itself. A level names what a repository wired up, never what its documents say. Step 16 said the same, and it is the last thing this page has for you.
+**This corpus reached `L2`.** Step 14 climbed the whole ladder, from an untyped file to every rule this base package states about itself. A level names what a repository wired up, never what its documents say. Step 14 said the same, and it is the last thing this page has for you.

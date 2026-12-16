@@ -3486,7 +3486,7 @@ fi
 # `fetch-tags: true`.
 #
 # `0.0.0` is exempt by name. It is the version `headwater init` writes before a
-# pin, and step 4 of the tutorial quotes the engine refusing it. No tag carries
+# pin, and step 4 of the tutorial names it as the line to change. No tag carries
 # it, so it can never be the stale half of a comparison.
 standard_pin_files=".claude/tutorial/drive.py
 .github/assets/headwater-demo.tape
@@ -4064,13 +4064,13 @@ headwater_verbs() {
 }
 
 # tutorial_step_verbs TUTORIAL — the distinct `headwater` verbs the tutorial
-# runs in steps 1 to 7, in the order it first runs each. A command is a line
-# of a ```sh block between the `### Step 1` and `### Step 8` headings, so the
+# runs in steps 1 to 5, in the order it first runs each. A command is a line
+# of a ```sh block between the `### Step 1` and `### Step 6` headings, so the
 # output blocks that quote a verb in a sentence are not read.
 tutorial_step_verbs() {
     awk '
         /^### Step 1 / { on = 1 }
-        /^### Step 8 / { on = 0 }
+        /^### Step 6 / { on = 0 }
         /^```/ { insh = (!insh && $0 ~ /^```sh[ \t]*$/); next }
         on && insh { print }
     ' "$1" | headwater_verbs | awk '!seen[$0]++'
@@ -4082,7 +4082,7 @@ tutorial_step_verbs() {
 tape_verbs_judge() {
     tutorial_step_verbs "$1" >"$scratch/tvj-want.txt"
     if ! [ -s "$scratch/tvj-want.txt" ]; then
-        echo "the tutorial runs no \`headwater\` verb between \`### Step 1\` and \`### Step 8\`, so there is nothing to hold the tape to"
+        echo "the tutorial runs no \`headwater\` verb between \`### Step 1\` and \`### Step 6\`, so there is nothing to hold the tape to"
         return 0
     fi
     sed -n 's/^Type[ \t]*//p' "$2" | headwater_verbs >"$scratch/tvj-got.txt"
@@ -4094,19 +4094,19 @@ tape_verbs_judge() {
     if [ -z "$tvj_missing" ]; then
         echo ok
     else
-        echo "the tape does not type, in the tutorial's order, $tvj_missing, which the tutorial runs in steps 1 to 7"
+        echo "the tape does not type, in the tutorial's order, $tvj_missing, which the tutorial runs in steps 1 to 5"
     fi
 }
 
 # 9f. What the recording runs. The tape's header says it "runs the commands of
-#     docs/tutorials/your-first-governed-corpus.md, steps 1 to 7", and the
+#     docs/tutorials/your-first-governed-corpus.md, steps 1 to 5", and the
 #     README tells a newcomer the same. The recording is frozen (HW-DR-0078),
 #     so nothing re-runs it, but its text can still be read: every `headwater`
 #     verb the tutorial runs in those steps is typed by the tape, in the
 #     tutorial's order. The list comes from the tutorial, never from here.
 demo_tape="$root/.github/assets/headwater-demo.tape"
 tutorial_step_verbs "$tutorial_page" >"$scratch/tutorial-verbs.txt"
-more_than "the tutorial runs headwater verbs in steps 1 to 7, at least four of them" 3 \
+more_than "the tutorial runs headwater verbs in steps 1 to 5, at least four of them" 3 \
     "$(grep -c . "$scratch/tutorial-verbs.txt")"
 same "  and the demo tape types each of them, in the tutorial's order" ok \
     "$(tape_verbs_judge "$tutorial_page" "$demo_tape")"
@@ -4117,14 +4117,14 @@ same "  and the demo tape types each of them, in the tutorial's order" ok \
 #     its header says it runs, and this is the case that says so.
 sed -n '1,49p' "$demo_tape" >"$scratch/cut.tape"
 same "  a tape cut after its vendor line fails, and names the verbs it no longer types" \
-    "the tape does not type, in the tutorial's order, \`headwater taxonomy resolve\`, \`headwater check\`, which the tutorial runs in steps 1 to 7" \
+    "the tape does not type, in the tutorial's order, \`headwater taxonomy resolve\`, \`headwater check\`, which the tutorial runs in steps 1 to 5" \
     "$(tape_verbs_judge "$tutorial_page" "$scratch/cut.tape")"
 # The order is part of the claim: a tape that checks before it resolves does
 # not run the tutorial's steps.
 awk '/^Type "headwater taxonomy resolve"/{ held = $0; next } { print } /^Type "headwater check/{ if (held != "") print held }' \
     "$demo_tape" >"$scratch/reordered.tape"
 same "  and a tape that types the verbs out of order fails" \
-    "the tape does not type, in the tutorial's order, \`headwater check\`, which the tutorial runs in steps 1 to 7" \
+    "the tape does not type, in the tutorial's order, \`headwater check\`, which the tutorial runs in steps 1 to 5" \
     "$(tape_verbs_judge "$tutorial_page" "$scratch/reordered.tape")"
 # Only a `Type` line is typed. A tape that names the verb in a comment and
 # never types it records nothing of it, so the comment does not count.
@@ -4134,7 +4134,7 @@ if cmp -s "$demo_tape" "$scratch/commented.tape"; then
         "the planted edit changed nothing, so this case measured nothing"
 else
     same "  and a tape that names a verb in a comment and never types it fails" \
-        "the tape does not type, in the tutorial's order, \`headwater check\`, which the tutorial runs in steps 1 to 7" \
+        "the tape does not type, in the tutorial's order, \`headwater check\`, which the tutorial runs in steps 1 to 5" \
         "$(tape_verbs_judge "$tutorial_page" "$scratch/commented.tape")"
 fi
 

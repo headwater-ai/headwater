@@ -743,6 +743,47 @@ fn validate_refuses_a_governed_scope_pattern_that_matches_no_entry() {
     assert!(!ran.err.contains("package.yml"), "{ran:?}");
 }
 
+/// A scope entry's `reached_by` names declared kinds, and `taxonomy validate`
+/// refuses one that names none under referential integrity, at the entry's
+/// address (#2459). An abstract kind is a legal name, and an entry that names
+/// declared kinds validates.
+#[test]
+fn validate_refuses_a_scope_entry_that_lists_an_undeclared_kind() {
+    for (label, kinds, valid) in [
+        ("reached-by-nowhere", "[nonexistent]", false),
+        ("reached-by-declared", "[governed_document, decision]", true),
+    ] {
+        let root = Root::new(label);
+        let overlay = root.at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        let anchor = "    - site/**\n";
+        assert!(text.contains(anchor), "the overlay still declares site/**");
+        std::fs::write(
+            &overlay,
+            text.replacen(
+                anchor,
+                &format!("    - {{pattern: site/**, reached_by: {kinds}}}\n"),
+                1,
+            ),
+        )
+        .expect("the overlay writes");
+        let ran = root.run(&["taxonomy", "validate"]);
+        if valid {
+            assert_eq!(ran.code, Some(0), "{label}: {ran:?}");
+            continue;
+        }
+        assert_eq!(ran.code, Some(1), "{label}: {ran:?}");
+        assert!(ran.err.contains("referential integrity"), "{ran:?}");
+        assert!(
+            ran.err.contains("anchors.code_path.scope.7.reached_by")
+                && ran
+                    .err
+                    .contains("reads `nonexistent`, and no kind of that name is declared"),
+            "{ran:?}"
+        );
+    }
+}
+
 /// Add `extra` to the `outside_root` list of `ste_house` in a root's overlay.
 fn lists_outside_root(root: &Root, extra: &str) {
     let overlay = root.at.join(".headwater/overlay.yml");

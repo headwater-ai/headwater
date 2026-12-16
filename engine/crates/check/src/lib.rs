@@ -1254,8 +1254,12 @@ pub fn run(
     // leaves with no governance edge. Corpus-scoped for the reason retention
     // is: a source file has no census row to instantiate over. See
     // [`scope_ratchet`].
-    let ungoverned =
-        scope_ratchet::Ungoverned::over(declared.relations, &declared.config.relations_facet);
+    let ungoverned = scope_ratchet::Ungoverned::over(
+        declared.relations,
+        &declared.config.relations_facet,
+        declared.taxonomy,
+        declared.shape,
+    );
 
     let digests = scope::Digests::of(census);
     // The stages of this function for `tools/measure/check-phases.sh`, which

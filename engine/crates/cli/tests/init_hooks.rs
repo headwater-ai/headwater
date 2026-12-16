@@ -934,9 +934,91 @@ fn the_shipped_intent_hook_routes_a_task_and_is_silent_on_a_notification() {
         "{}",
         text(&routed.stdout)
     );
+    assert!(
+        !text(&routed.stdout).starts_with('{'),
+        "Claude Code reads plain text: {}",
+        text(&routed.stdout)
+    );
     let notification = prompt("<task-notification>main is the entry</task-notification>");
     succeeded(&notification, "the intent hook on a notification");
     assert!(notification.stdout.is_empty());
+}
+
+/// The one member of the object the intent hook writes under the Copilot CLI,
+/// read as JSON, and `None` where standard output is not one object whose only
+/// member is `additionalContext` (#2455).
+fn copilot_context(stdout: &[u8]) -> Option<String> {
+    let out = text(stdout);
+    let document = out.trim();
+    let path = |step: &str| vec![step.to_owned()];
+    match headwater_yaml::json::count(document, &[]) {
+        Some(1) => headwater_yaml::json::field(document, &path("additionalContext")),
+        _ => None,
+    }
+}
+
+/// The Copilot CLI parses the whole standard output of a hook as one JSON
+/// object and drops plain text, so under `COPILOT_CLI` the intent hook writes
+/// `{"additionalContext": ...}`, which the CLI adds to the prompt (#2455).
+#[test]
+fn the_shipped_intent_hook_writes_one_json_object_under_the_copilot_cli() {
+    let scratch = an_adopter("intent-copilot");
+    let root = &scratch.0;
+    let prompt = |task: &str| {
+        run_hook_with(
+            root,
+            "intent",
+            &format!(
+                "{{\"session_id\":\"c1\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+                quoted(&root.display().to_string()),
+                quoted(task)
+            ),
+            &[],
+            &[("COPILOT_CLI", "1")],
+        )
+    };
+    let routed = prompt("why is main the entry point of the program");
+    succeeded(&routed, "the intent hook under the Copilot CLI");
+    let context = copilot_context(&routed.stdout)
+        .unwrap_or_else(|| panic!("one additionalContext object: {}", text(&routed.stdout)));
+    assert!(
+        context.contains("docs/answers/main.md") && context.contains("Headwater routed this task"),
+        "{context}"
+    );
+    // An empty `COPILOT_CLI` is not the Copilot CLI: the plain form, as with
+    // no variable at all.
+    let empty = run_hook_with(
+        root,
+        "intent",
+        &format!(
+            "{{\"session_id\":\"c2\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+            quoted(&root.display().to_string()),
+            quoted("why is main the entry point of the program")
+        ),
+        &[],
+        &[("COPILOT_CLI", "")],
+    );
+    succeeded(&empty, "the intent hook under an empty COPILOT_CLI");
+    let plain = text(&empty.stdout);
+    assert!(
+        plain.starts_with("Headwater routed this task") && plain.contains("docs/answers/main.md"),
+        "{plain}"
+    );
+    let notification = prompt("<task-notification>main is the entry</task-notification>");
+    succeeded(
+        &notification,
+        "the intent hook on a notification under the Copilot CLI",
+    );
+    assert!(
+        notification.stdout.is_empty(),
+        "{}",
+        text(&notification.stdout)
+    );
+    // A task the route answers with no pointer, under an engine inside the
+    // range, has nothing to say, and says it with no object at all.
+    let unrouted = prompt("zzqx");
+    succeeded(&unrouted, "the intent hook on a task nothing answers");
+    assert!(unrouted.stdout.is_empty(), "{}", text(&unrouted.stdout));
 }
 
 /// Move the `engine` line of the adopter's consumer to `">=1.9 <2"`, a range
@@ -1010,6 +1092,44 @@ fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
         out.contains("this corpus asks for engine \">=1.9 <2\""),
         "{out}"
     );
+
+    // Under the Copilot CLI the engine's line is inside the one object, and
+    // nothing is written outside it (#2455).
+    for (session, task, routes) in [
+        ("i4", "why is main the entry point of the program", true),
+        ("i5", "zzqx", false),
+    ] {
+        let copilot = run_hook_with(
+            root,
+            "intent",
+            &format!(
+                "{{\"session_id\":\"{session}\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+                quoted(&root.display().to_string()),
+                quoted(task)
+            ),
+            &[],
+            &[("COPILOT_CLI", "1")],
+        );
+        succeeded(
+            &copilot,
+            "the intent hook under the Copilot CLI and a stale engine",
+        );
+        let context = copilot_context(&copilot.stdout)
+            .unwrap_or_else(|| panic!("one additionalContext object: {}", text(&copilot.stdout)));
+        assert!(
+            context
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .contains("this corpus asks for engine \">=1.9 <2\""),
+            "{context}"
+        );
+        assert_eq!(
+            context.contains("docs/answers/main.md"),
+            routes,
+            "{context}"
+        );
+    }
 }
 
 /// An engine outside the range the corpus asks for fails `check --strict`
