@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The shape that exercises a governed scope entry with a folder marker
+# (#2460). One anchor kind declares one scope entry,
+# `scope-marker-src/**`, with `marker: pom.xml`. `governs` is a `governance`
+# relation onto it from the one kind.
+#
+# Under the entry, the unit of a file is the deepest folder above it that
+# holds a `pom.xml` the entry admits. The tree under `scope-marker-src/`
+# holds six such folders:
+#
+# - `a/`, which the spec governs in full;
+# - `b/`, a module that a change adds, and nothing reaches;
+# - `c/`, a module that stood before the change, and nothing reaches;
+# - `d/`, which the spec reaches in part (`D1.java` and not `D2.java`);
+# - `e/` and `e/sub/`, a module with a nested module, and nothing reaches
+#   either.
+#
+# `scope-marker-before/spec.md` is the spec as it stood before a change that
+# dropped its entry onto `c/**`. `tests/scope_ratchet.rs` reads this file, and
+# writes the plain variant of the entry by replacing its one line.
+
+identifier_schemes:
+  fixture_id: {pattern: "SMK-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+anchors:
+  code_path:
+    resolver: source-tree
+    scope:
+      - {pattern: scope-marker-src/**, marker: pom.xml}
+
+kinds:
+  spec_fixture:
+    identifier: {scheme: fixture_id}
+
+relations:
+  governs:
+    family: governance
+    from: [spec_fixture]
+    to:   [code_path]
+    cardinality: many
+
+shelves:
+  specs:
+    path: scope-marker/specs/**
+    homogeneous: true
+    kind: spec_fixture
