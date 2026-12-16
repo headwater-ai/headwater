@@ -238,7 +238,7 @@ census
 ```
 
 ```
-  1 seen, 0 classified, 0 checked, 11 check instances
+  1 seen, 0 classified, 0 checked, 12 check instances
 ```
 
 ```
@@ -284,7 +284,7 @@ id: ACME-DR-0001
 status: draft
 status_since: 2026-09-09
 summary: "The queue keeps every delivery attempt in Postgres."
-last_verified: 2026-09-09
+last_verified: 2026-12-16
 provenance:
   warrant: asserted
   drafted_by: Sam Rivera
@@ -331,12 +331,12 @@ census
 ```
 
 ```
-  1 seen, 1 classified, 1 checked, 30 check instances
+  1 seen, 1 classified, 1 checked, 31 check instances
 ```
 
 **Check.** `headwater check 2>/dev/null | grep 'check instances'` prints the second block above.
 
-The corpus did not grow. The count of checks that ran went from 11 to 30, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and nineteen more questions become answerable about it.
+The corpus did not grow. The count of checks that ran went from 12 to 31, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and nineteen more questions become answerable about it.
 
 ### Step 10 — Commit the first governed corpus
 

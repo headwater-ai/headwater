@@ -466,7 +466,7 @@ taxonomy.yml</pre>
       open it with a `---` block that gives `status`, `status_since`, `summary`
       and `last_verified`. `headwater new decision` writes a new file and never
       overwrites this one</pre>
-          <pre class="out verbatim">  1 seen, 0 classified, 0 checked, 11 check instances</pre>
+          <pre class="out verbatim">  1 seen, 0 classified, 0 checked, 12 check instances</pre>
           <pre class="out verbatim">  0 findings</pre>
           <p class="trimnote">Output trimmed to the lines that matter — the full run prints more.</p>
       </div>
@@ -516,7 +516,7 @@ id: ACME-DR-0001
 status: draft
 status_since: 2026-09-09
 summary: "The queue keeps every delivery attempt in Postgres."
-last_verified: 2026-09-09
+last_verified: 2026-12-16
 provenance:
   warrant: asserted
   drafted_by: Sam Rivera
@@ -550,7 +550,7 @@ TODO write this section.</pre>
     <div class="stepgrid">
       <div>
         <h2><span class="n">09</span>Check again, and read the difference</h2>
-        <p class="prose">The corpus did not grow. The count of checks that ran went from 11 to 30, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and nineteen more questions become answerable about it.</p>
+        <p class="prose">The corpus did not grow. The count of checks that ran went from 12 to 31, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and nineteen more questions become answerable about it.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater check 2&gt;/dev/null | grep 'check instances'</code> prints the second block above.</span></p>
       </div>
       <div>
@@ -560,7 +560,7 @@ TODO write this section.</pre>
   1 files under the corpus root
         1 typed
         1 typed decision</pre>
-          <pre class="out verbatim">  1 seen, 1 classified, 1 checked, 30 check instances</pre>
+          <pre class="out verbatim">  1 seen, 1 classified, 1 checked, 31 check instances</pre>
           <p class="trimnote">Output trimmed to the lines that matter — the full run prints more.</p>
       </div>
     </div>
