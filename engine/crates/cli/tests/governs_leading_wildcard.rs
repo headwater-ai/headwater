@@ -79,14 +79,38 @@ fn run_git(root: &Root, arguments: &[&str]) {
     );
 }
 
-/// Every line of `check` that reports `relation.target.unresolved`.
+/// A scalar of a JSON finding, as text.
+fn text(map: &headwater_yaml::Mapping, key: &str) -> String {
+    let value = &map
+        .get(key)
+        .unwrap_or_else(|| panic!("the finding has `{key}`: {map:?}"))
+        .value;
+    let scalar = value
+        .as_scalar()
+        .unwrap_or_else(|| panic!("`{key}` is a scalar: {value:?}"));
+    headwater_yaml::core_schema::as_str(scalar).to_string()
+}
+
+/// The message of every `relation.target.unresolved` finding of `check`, as
+/// `severity: message`.
 fn unresolved(root: &Root) -> Vec<String> {
-    let ran = root.run(&["check"]);
-    ran.out
-        .lines()
-        .chain(ran.err.lines())
-        .filter(|line| line.contains("relation.target.unresolved"))
-        .map(str::to_string)
+    let ran = root.run(&["check", "--format", "json"]);
+    assert!(
+        matches!(ran.code, Some(0 | 1)),
+        "check reports rather than refuses: {ran:?}"
+    );
+    let report = headwater_yaml::load(&ran.out)
+        .unwrap_or_else(|errors| panic!("stdout is one JSON document: {errors:?}\n{ran:?}"))
+        .value;
+    report
+        .as_map()
+        .and_then(|map| map.get("findings"))
+        .and_then(|findings| findings.value.as_seq())
+        .expect("the report has a list of findings")
+        .iter()
+        .filter_map(|finding| finding.value.as_map())
+        .filter(|finding| text(finding, "rule") == "relation.target.unresolved")
+        .map(|finding| format!("{}: {}", text(finding, "severity"), text(finding, "message")))
         .collect()
 }
 
@@ -139,7 +163,9 @@ fn a_leading_globstar_that_matches_no_tracked_file_is_unresolved() {
     let root = root("globstar-no-match", &["**/*.nomatch"], true);
     let lines = unresolved(&root);
     assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("error: "), "{lines:?}");
     assert!(lines[0].contains("**/*.nomatch"), "{lines:?}");
+    assert!(lines[0].contains("no file git tracks matches"), "{lines:?}");
 }
 
 /// Outside every work tree a `**/` pattern does not bind, and its finding
@@ -150,6 +176,7 @@ fn outside_git_a_leading_globstar_is_unresolved_and_a_literal_prefix_still_binds
     let root = root("globstar-outside-git", &["**/*.scala", "a/**"], false);
     let lines = unresolved(&root);
     assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("error: "), "{lines:?}");
     assert!(lines[0].contains("**/*.scala"), "{lines:?}");
     assert!(lines[0].contains("git"), "{lines:?}");
     assert!(!lines.iter().any(|line| line.contains("a/**")), "{lines:?}");
