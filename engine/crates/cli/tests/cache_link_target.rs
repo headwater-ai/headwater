@@ -44,7 +44,10 @@ fn agree(root: &Root, step: &str) -> String {
         warm.out, cold.out,
         "{step}: a warm `check` served a verdict the tree no longer gives"
     );
-    assert_eq!(warm.code, cold.code, "{step}: the warm and cold runs exit alike");
+    assert_eq!(
+        warm.code, cold.code,
+        "{step}: the warm and cold runs exit alike"
+    );
     warm.out
 }
 
@@ -132,7 +135,10 @@ fn a_warm_check_follows_a_folder_a_file_and_an_untyped_file() {
         1,
         "the folder and the file outside the root resolve:\n{outside}"
     );
-    assert!(left[0].contains("notes.txt"), "the untyped file is still missing:\n{outside}");
+    assert!(
+        left[0].contains("notes.txt"),
+        "the untyped file is still missing:\n{outside}"
+    );
 
     place(&root, "docs/notes.txt", "notes\n");
     let inside = agree(&root, "after the untyped file appears");
