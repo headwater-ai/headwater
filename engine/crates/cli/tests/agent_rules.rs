@@ -508,6 +508,45 @@ fn a_copied_section_past_per_file_withholds_the_rule_and_names_the_section() {
     );
 }
 
+/// The copied sections count against `aggregate` too: an aggregate one byte
+/// short of the two rules with their sections prunes one of them, and the
+/// finding states the total with both sections in it.
+#[test]
+fn copied_sections_count_against_the_aggregate() {
+    let root = Root::scratch("copy-section-aggregate");
+    let consumer = beacon_declaring(&root, COPYING);
+    govern(&consumer.join("docs/standards/logging-baseline.md"));
+    const LOGGING: &str = ".github/instructions/logging-baseline.instructions.md";
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let sizes: Vec<u64> = [RULE, LOGGING]
+        .iter()
+        .map(|path| {
+            let text = read(&consumer.join(path));
+            assert!(text.contains("## Requirements\n"), "{path} copies\n{text}");
+            text.len() as u64
+        })
+        .collect();
+    let total = sizes[0] + sizes[1];
+    rebudget(&consumer, 2048, total - 1);
+
+    let checked = run(&consumer, &["check"]);
+    let found = budget_findings(&checked);
+    assert!(
+        found
+            .iter()
+            .any(|finding| finding.contains(&format!("holds rules of {total} bytes together"))),
+        "the aggregate finding counts both sections\n{checked:?}"
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let written = [RULE, LOGGING]
+        .iter()
+        .filter(|path| consumer.join(path).exists())
+        .count();
+    assert_eq!(written, 1, "the prune withholds one rule\n{generated:?}");
+}
+
 /// A source with no section of the declared name gets the pointer rule byte for
 /// byte, and the run names it and still passes, because the file is written.
 #[test]
