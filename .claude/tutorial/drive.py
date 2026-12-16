@@ -390,6 +390,59 @@ def version_claim_refuses_another_engine(text):
     return not survivors, 'the version claim passed: ' + '; '.join(survivors)
 
 
+def setup_runs_without_a_failure(blocks, history):
+    """#2391: the setup a reader runs before the first `headwater check` has no
+    step that fails on purpose. Every command that the walk ran out of a
+    command block before that `headwater check` must have exited 0.
+
+    The boundary is the first block whose text opens `headwater check`, read
+    from the page and not from a block index, so an edit that puts a failing
+    step back in front of it fails here. `history` is the `(block index,
+    command, exit status)` of every command the walk ran, in order, with
+    `None` for a command that no block of the page holds. The setup must have
+    run at least one command, so a walk that ran none cannot pass in silence.
+    Returns `(ok, detail)`.
+    """
+    boundary = next((i for i, block in enumerate(blocks)
+                     if block.lstrip('\n').startswith('headwater check')), None)
+    if boundary is None:
+        return False, 'the page runs no `headwater check`, so the setup has no end'
+    setup = [(index, command, status) for index, command, status in history
+             if index is not None and index < boundary]
+    if not setup:
+        return False, f'the walk ran no command of a block before block {boundary}'
+    failed = [f'block {index}: `{command.strip()}` exited {status}'
+              for index, command, status in setup if status != 0]
+    if failed:
+        return False, '; '.join(failed)
+    blocks_run = sorted({index for index, _, _ in setup})
+    return True, f'{len(setup)} commands of blocks {blocks_run}, before block {boundary}, exited 0'
+
+
+def setup_claim_refuses_a_failing_step():
+    """The self-test for `setup_runs_without_a_failure`, in three directions:
+    a setup whose commands all exit 0 passes, and a setup with one command that
+    exits 1, a walk that ran no setup command, and a page with no `headwater
+    check` each fail. A failing command after the boundary, or one that no
+    block holds, does not count. Returns `(ok, detail)`.
+    """
+    blocks = ['curl x', 'headwater init', 'out', 'headwater taxonomy resolve',
+              'headwater check', 'headwater check --strict']
+    passing = [(1, 'headwater init', 0), (None, 'ls .headwater', 2),
+               (3, 'headwater taxonomy resolve', 0),
+               (4, 'headwater check', 1), (5, 'headwater check --strict', 1)]
+    if not setup_runs_without_a_failure(blocks, passing)[0]:
+        return False, 'the setup claim refused a setup whose commands all exit 0'
+    survivors = [case for case, (page, history) in {
+        'a setup command that exits 1': (
+            blocks, [(1, 'headwater init', 0), (3, 'headwater taxonomy resolve', 1)]),
+        'a walk that ran no setup command': (blocks, [(4, 'headwater check', 0)]),
+        'a page with no headwater check': (
+            [b.replace('headwater check', 'headwater infer') for b in blocks], passing),
+    }.items() if setup_runs_without_a_failure(page, history)[0]]
+    return not survivors, 'the setup claim passed: ' + '; '.join(survivors)
+
+
 def read_blocks(root):
     """Every fenced code block of the tutorial body, and whether it is marked trimmed.
 
@@ -484,6 +537,9 @@ def main():
     ok, detail = version_claim_refuses_another_engine(body)
     assert_true('before you start: the release-mode version claim refuses another engine', ok, detail)
 
+    ok, detail = setup_claim_refuses_a_failing_step()
+    assert_true('setup: the claim that no setup step fails refuses a failing one', ok, detail)
+
     ok, detail = clock_reads_the_engine_s_day_and_not_the_local_one()
     assert_true("the substitution clock reads the engine's UTC day, not the local one", ok, detail)
 
@@ -508,9 +564,23 @@ def main():
     env['GIT_AUTHOR_EMAIL'] = env['GIT_COMMITTER_EMAIL'] = 'you@example.com'
     cwd = {'at': scratch}
 
+    # Every command this walk ran, with the block it came from and its exit
+    # status, in order, so that `setup_runs_without_a_failure` can hold the
+    # setup to exit 0 (#2391). A command belongs to the last block `used`
+    # returned when that block holds it, whole or as one of its lines. Three
+    # blocks can hold the same text, so the text alone does not name a block.
+    history = []
+    last = {'index': None}
+
     def run(command):
-        return subprocess.run(['bash', '-c', command], cwd=cwd['at'], env=env,
-                              capture_output=True, text=True)
+        result = subprocess.run(['bash', '-c', command], cwd=cwd['at'], env=env,
+                                capture_output=True, text=True)
+        index = last['index']
+        if index is None or command.strip() not in (
+                [blocks[index].strip()] + [line.strip() for line in blocks[index].split('\n')]):
+            index = None
+        history.append((index, command, result.returncode))
+        return result
 
     # Every block index a command actually came from, so this run can hold
     # `COMMAND_BLOCK_INDICES` to what it did rather than to what a comment
@@ -521,6 +591,7 @@ def main():
 
     def used(index):
         executed.add(index)
+        last['index'] = index
         return blocks[index]
 
     try:
@@ -740,6 +811,10 @@ def main():
         # Where to go next.
         assert_true('where to go next: headwater infer exits 0',
                     run(used(45).strip()).returncode == 0)
+
+        # #2391: no step before the first `headwater check` fails on purpose.
+        ok, detail = setup_runs_without_a_failure(blocks, history)
+        assert_true('setup: every command before the first headwater check exits 0', ok, detail)
 
         # #933: `COMMAND_BLOCK_INDICES` is what `adopter_interface.py` trusts
         # to know which blocks of this page are commands. Tying it to what
