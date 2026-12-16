@@ -643,3 +643,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 ## The engine names the last released standard package and its digest, and its setup advice is one order
 
 [HW-DR-0170](../decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md) — The engine names the address and the digest of the last released `headwater/standard`. `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor --expect`, one namespace line, `resolve`. `vendor` writes the installed version over `0.0.0`, and `init` never writes a digest. (asserted, and no human has accepted it)
+
+## A pair of adoption debt follows a moved document by an explicit move, and the report names the move
+
+[HW-DR-0172](../decisions/0172-a-pair-of-adoption-debt-follows-a-moved-document-by-an-explicit-move-and-the-report-names-the-move.md) — A pair of adoption debt names a path, and a moved document leaves it behind. `headwater infer --move <from> <to>` carries the pair to the new path in its first task. The ledger names a closed pair whose path is gone, and the command. An identifier key, the change manifest and the claim store are refused. (asserted, and no human has accepted it)
