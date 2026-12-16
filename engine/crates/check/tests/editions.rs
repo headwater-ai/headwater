@@ -256,6 +256,9 @@ enum Ground {
     /// The document does not give a value that its declaration requires or
     /// admits: a required value is absent, or a value is present that the
     /// declaration does not admit. Somebody has to write the right value.
+    /// HW-DR-0168 reads the subject as what a declaration covers, and not
+    /// only a document: a lock entry, a declared path, and an entry under the
+    /// corpus root that `corpus.root` requires read.
     DeclaredValue,
 }
 
@@ -277,6 +280,10 @@ const GROUNDS: &[(&str, Ground)] = &[
     ("adoption.task.expired", Ground::DeclaredValue),
     // Two schemes that one string fits: the namespace or the pattern changes.
     ("corpus.identifier.clash", Ground::DeclaredValue),
+    // An entry under the corpus root that the census could not read and no
+    // exclusion names: `corpus.root` requires it read, and `corpus.exclude`
+    // admits it unread only where it names it (HW-DR-0168).
+    ("census.entry.unread", Ground::DeclaredValue),
     // The source pin names no readable export or snapshot at its path.
     ("corpus.search.unread", Ground::DeclaredValue),
     ("facet.required.missing", Ground::DeclaredValue),
@@ -516,6 +523,19 @@ fn recorded() -> Vec<Recorded> {
             observations: Observations::empty(),
             full: false,
             inputs: "bound-facet",
+        },
+        // The corpus of `census.entry.unread`: a note whose front matter is
+        // never closed, beside one that loads and one with none (#1737).
+        Recorded {
+            label: "entry-unread",
+            base: "",
+            name: "entry-unread",
+            taxonomy: "entry-unread.taxonomy.yml",
+            lock: Some("sha256:entry-unread-fixture"),
+            clock: "2026-12-15",
+            observations: Observations::empty(),
+            full: false,
+            inputs: "entry-unread",
         },
         Recorded {
             label: "editions/governs-suspect",

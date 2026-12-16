@@ -2,7 +2,7 @@
 
 70 findings, 40 of them errors across 28 of 31 documents, against `headwater/fixture` 1.0.0 at `105e82f4b4435094f6bfd8ba5b3c3f3380341b35aeebc9aca2c3d508726d1601`, over tree `sha256:8e37fd27ee7df79e96d2f0c1809217ca4dfc9726a462dbfba9cafebf404c1d30`, evaluated at 2026-08-12.
 
-**Coverage.** This run saw 31 files and classified 29 of them, and left 1 to `headwater generate --check`, which holds a generated file to the bytes its emitter writes. It created 512 check instances, and 148 of them reached no verdict.
+**Coverage.** This run saw 31 files and classified 29 of them, and left 1 to `headwater generate --check`, which holds a generated file to the bytes its emitter writes. It created 513 check instances, and 148 of them reached no verdict.
 
 - 58 — this document declares no warrant, and an absent warrant is not a value outside the closed set
 - 29 — this document writes no provenance block, and an absent block has no shape to read
@@ -98,4 +98,4 @@
 
 </details>
 
-31 documents in the read set, and 10 barriers that no gate carries across a merge. 29 obligations, 23 verified.
+31 documents in the read set, and 11 barriers that no gate carries across a merge. 29 obligations, 23 verified.
