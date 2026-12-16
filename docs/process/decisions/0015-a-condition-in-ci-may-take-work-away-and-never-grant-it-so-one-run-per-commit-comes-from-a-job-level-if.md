@@ -18,7 +18,7 @@ relations:
     - to: tools/ci/probe-gate.sh
       verified_revision: sha256:a9b81b97a8513f6ebf1b83ccea9fa0387872ee940cf4cdb793bec7ae8c0b8523
     - to: tools/ci/probe-gate-fixtures.sh
-      verified_revision: sha256:edab194a9230f5e8536bc04c9abce78181839d98db10e78e302a5529e1e70405
+      verified_revision: sha256:1a67e939d2fa7f08fa0eef6f54dc7b1c3f3d255dd87e3d18dd28a8bd724494f4
 ---
 
 # A condition in CI may take work away and never grant it, so one run per commit comes from a job-level if

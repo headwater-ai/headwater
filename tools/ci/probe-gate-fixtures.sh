@@ -92,6 +92,14 @@ commit .headwater/probe.yml 'a probe'
 git checkout --quiet -b workflow-only origin/main
 commit .github/workflows/ci.yml 'a step'
 
+# Paths that only look like a probe path. Each pattern is anchored at both
+# ends where the path is one file, and at the start where it is a directory,
+# so none of these runs the suites.
+for path in docs/tools/probe/x.md .headwater/probe.yml.bak x.headwater/probe.yml .github/workflows/other.yml .github/workflows/ci.yml.bak; do
+  git checkout --quiet -b "lookalike-$(echo "$path" | tr '/.' '--')" origin/main
+  commit "$path" 'a look-alike'
+done
+
 # A branch that merged a newer `origin/main` which changed a probe path. The
 # probe change is `main`'s, already graded there, and the branch's own change
 # is the engine alone.
@@ -134,6 +142,11 @@ same 'a change to .headwater/probe.yml runs the suites' true "$got"
 git checkout --quiet workflow-only
 gate "$repo" push refs/heads/workflow-only
 same 'a change to the workflow runs the suites' true "$got"
+for path in docs/tools/probe/x.md .headwater/probe.yml.bak x.headwater/probe.yml .github/workflows/other.yml .github/workflows/ci.yml.bak; do
+  git checkout --quiet "lookalike-$(echo "$path" | tr '/.' '--')"
+  gate "$repo" push refs/heads/lookalike
+  same "a change to $path alone skips the suites" false "$got"
+done
 
 printf '# the events that always run\n'
 git checkout --quiet engine-only
