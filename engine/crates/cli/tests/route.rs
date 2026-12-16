@@ -1086,10 +1086,13 @@ fn summary_root(label: &str, summarized: usize) -> Root {
         ];
         for (place, title) in titles.iter().enumerate() {
             let number = place + 2;
+            // The third decision writes the line with only white space in
+            // it, which carries no summary either.
             let summary = match place < summarized {
                 true => {
                     format!("summary: One decision about the zebrafish tank, number {number}.\n")
                 }
+                false if place == 2 => "summary: \"   \"\n".to_string(),
                 false => String::new(),
             };
             let slug = title.to_lowercase().replace(' ', "-");
@@ -1149,6 +1152,23 @@ fn a_route_over_documents_that_mostly_carry_no_summary_says_so_with_the_count() 
         Some("3"),
         "{}",
         json.out
+    );
+    // The count reads every ranked document, and not only the ones the
+    // budget offers: at a budget of two, the one with a summary is offered
+    // first and the count stands.
+    let cut = root.run(&["route", ZEBRAFISH, "--budget", "2", "--json"]);
+    assert_eq!(cut.code, Some(0), "{cut:?}");
+    assert_eq!(
+        summaries(&cut.out, "ranked").as_deref(),
+        Some("4"),
+        "{}",
+        cut.out
+    );
+    assert_eq!(
+        summaries(&cut.out, "without").as_deref(),
+        Some("3"),
+        "{}",
+        cut.out
     );
     let forwarded = headwater_yaml::json::field(&json.out, &["text".to_string()])
         .expect("the text member is there");
