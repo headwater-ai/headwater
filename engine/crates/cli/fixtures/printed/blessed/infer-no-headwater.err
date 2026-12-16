@@ -4,3 +4,4 @@ headwater: ./.headwater is not there, so nobody has started a corpus in this tre
   3. In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
   4. headwater taxonomy resolve
 Step 2 downloads the package. With no network, get that zip another way, unpack it outside this repository, and give `vendor` the directory in place of the address
+To see broken links first, with no setup, run `headwater survey`
