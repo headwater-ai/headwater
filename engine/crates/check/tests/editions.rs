@@ -1977,7 +1977,10 @@ fn a_stored_ledger_loads_back_and_a_dropped_row_leaves_no_file() {
         .collect();
     store(&dir, &render(&fewer));
     assert_eq!(load(&dir), render(&fewer));
-    assert!(!dir.join("a.rule/editions").exists(), "an empty directory stayed");
+    assert!(
+        !dir.join("a.rule/editions").exists(),
+        "an empty directory stayed"
+    );
     assert!(dir.join("a.rule/k1.row").is_file());
 
     std::fs::write(dir.join("a.rule/notes.txt"), "a note\n").expect("a stray file");
