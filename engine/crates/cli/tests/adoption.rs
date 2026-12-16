@@ -1922,6 +1922,12 @@ fn a_pair_follows_a_moved_document_by_one_command_and_keeps_its_task() {
         "the ledger names the move and the command:\n{}",
         failed.out
     );
+    // The line is computed from the run, so a warm cache and no cache print
+    // the same bytes as the cold run above.
+    let warm = root.run(&["check", "--strict"]);
+    let cold = root.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(warm.out, failed.out, "a warm run prints the same report");
+    assert_eq!(cold.out, failed.out, "a run with no cache prints the same report");
     let proposed = root.run(&["infer"]);
     assert!(
         proposed.out.contains(&hint),
