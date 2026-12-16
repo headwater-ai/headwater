@@ -1388,14 +1388,6 @@ projections:
       - process_how_to
       - subsystems
     output: "{shelf}/README.md"
-  - kind: shelf_sections
-    for:
-      - decisions
-    output: docs/spec/open-questions.md
-    identity:
-      id: HW-REG-open-questions
-      kind: decision_register
-      name: "Open questions, closed and redirected"
   - kind: probe_result
     output: "docs/probe-results/{run}.md"
     identity:

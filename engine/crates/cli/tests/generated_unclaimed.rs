@@ -351,10 +351,13 @@ fn a_generated_tree_raises_nothing() {
     assert!(ran.instanced(), "the rule runs\n{}", ran.out);
     assert!(ran.of_rule().is_empty(), "{}", ran.out);
     // The generated files are there and censused as generated, so the
-    // control reads claimed paths and not an empty set of marked files.
+    // control reads claimed paths and not an empty set of marked files. The
+    // index of the decisions shelf is the one to read: the scratch holds one
+    // decision, and since #2328 no projection writes a document onto the
+    // `spec_series` shelf, so that shelf's index is a reason and not a file.
     assert!(
         ran.census()
-            .contains("docs/spec/README.md generated: `shelf_index`"),
+            .contains("docs/decisions/README.md generated: `shelf_index`"),
         "{}",
         ran.out
     );
