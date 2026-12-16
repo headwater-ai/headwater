@@ -221,8 +221,11 @@ fn a_governs_pattern_that_opens_with_root_binds_under_a_corpus_root_below_docs()
     );
 }
 
-/// `explain` on the decision prints the filled edge, and `explain` and
-/// `route` on the governed file name the decision.
+/// `explain` on the decision prints the filled edge, and `route` over the
+/// governed file names the decision by that edge. `explain` on the governed
+/// file renders it as a corpus entry, because it lies under the corpus root,
+/// and that rendering names no governing document for any `governs` pattern
+/// (`docs/interfaces/headwater-explain.md`), so this case does not read it.
 #[test]
 fn explain_and_route_read_the_filled_path() {
     let root = root(
@@ -238,12 +241,14 @@ fn explain_and_route_read_the_filled_path() {
         decision.out
     );
     let file = "docs/planner/specifications/schema.json";
-    let governed = root.run(&["explain", file]);
-    assert_eq!(governed.code, Some(0), "{governed:?}");
-    assert!(governed.out.contains(ID), "{}", governed.out);
     let routed = root.run(&["route", "edit", file]);
     assert_eq!(routed.code, Some(0), "{routed:?}");
-    assert!(routed.out.contains(ID), "{}", routed.out);
+    assert!(
+        routed.out.contains(&format!("decisions/{FILE}"))
+            && routed.out.contains(&format!("governs {file}\n")),
+        "{}",
+        routed.out
+    );
 }
 
 /// `{root}` anywhere but the whole first segment is refused, with a message
@@ -298,21 +303,22 @@ fn a_repository_relative_pattern_keeps_its_meaning() {
     );
 }
 
-/// Under the root `.`, `{root}/specifications/**` reads as
-/// `specifications/**`.
+/// The filled path is the identity of the edge, so a `{root}` target and the
+/// repository-relative path it fills to are one target written twice, and
+/// the second entry is reported rather than dropped in silence.
 #[test]
-fn under_the_root_dot_the_placeholder_reads_as_the_repository_root() {
-    let root = root("dot", "  root: \".\"\n", &["{root}/specifications/**"]);
-    assert_eq!(unresolved(&root), Vec::<String>::new());
-    let decision = root.run(&["explain", ID]);
-    assert_eq!(decision.code, Some(0), "{decision:?}");
-    let edge = decision
-        .out
-        .lines()
-        .find(|line| line.contains("specifications/**"))
-        .unwrap_or_else(|| panic!("explain names no edge:\n{}", decision.out));
-    assert!(
-        !edge.contains("{root}") && !edge.contains("/specifications/**"),
-        "{edge}"
+fn a_root_target_and_the_path_it_fills_to_are_one_edge() {
+    let root = root(
+        "identity",
+        "  root: docs/planner\n",
+        &["{root}/specifications/**", "docs/planner/specifications/**"],
     );
+    let ran = root.run(&["check", "--format", "json"]);
+    assert!(
+        ran.out.contains("relation.declaration.unusable")
+            && ran.out.contains("docs/planner/specifications/**"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(unresolved(&root), Vec::<String>::new());
 }

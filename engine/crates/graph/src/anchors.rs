@@ -45,6 +45,7 @@
 use crate::comments::Syntax;
 use headwater_census::walk::{Corpus, Entry, EntryKind, Exclusion};
 use headwater_meta::pattern::Pattern;
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -621,11 +622,17 @@ pub struct SourceTree {
     /// same terms as `walked`: one read of a file per resolver, never across
     /// a run. See [`FileDigests`].
     digested: FileDigests,
+    /// The corpus roots, relative to `base`, which a target that opens with
+    /// `{root}` is read from ([`fill_root`]). Empty for a resolver that was
+    /// built over no corpus declaration, where `{root}` is left as written.
+    roots: Vec<String>,
 }
 
 impl SourceTree {
     pub fn over(corpus: &Corpus) -> Self {
-        Self::at(corpus.base.clone(), corpus.exclusions.clone())
+        let mut tree = Self::at(corpus.base.clone(), corpus.exclusions.clone());
+        tree.roots = corpus.roots.clone();
+        tree
     }
 
     /// A resolver over `base` with `exclusions`, that has read nothing yet.
@@ -633,6 +640,7 @@ impl SourceTree {
         Self {
             base,
             exclusions,
+            roots: Vec::new(),
             walked: RefCell::new(HashMap::new()),
             tracked: OnceCell::new(),
             digested: FileDigests::default(),
@@ -762,7 +770,11 @@ impl Resolver for SourceTree {
     }
 
     fn resolve(&self, raw: &str) -> Binding {
-        let normalized = match normalize(raw) {
+        let raw = match fill_root(raw, &self.roots) {
+            Ok(filled) => filled,
+            Err(why) => return Binding::Unresolved(why),
+        };
+        let normalized = match normalize(&raw) {
             Ok(normalized) => normalized,
             Err(why) => return Binding::Unresolved(why),
         };
@@ -1496,6 +1508,72 @@ impl CommentScan {
     }
 }
 
+/// A target with its `{root}` filled from the corpus roots
+/// ([HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md),
+/// on the terms
+/// [HW-DR-0146](../../../../docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md)
+/// states for a shelf path).
+///
+/// - A value that holds no `{root}` comes back as written, so every edge
+///   written before this form keeps its identity.
+/// - `{root}` as the whole first segment, with a segment after it, is replaced
+///   by the one corpus root in its normal form. Root `.` is the empty string,
+///   so `{root}/x/**` reads as `x/**` there.
+/// - `{root}` anywhere else, or with nothing after it, is refused with the
+///   rule named.
+/// - Several roots are refused with each root named, because one target would
+///   stand for several paths. No roots, which only a resolver built over no
+///   corpus declaration has, leave the value as written.
+pub fn fill_root<'a>(raw: &'a str, roots: &[String]) -> Result<Cow<'a, str>, String> {
+    const PLACEHOLDER: &str = "{root}";
+    if !raw.contains(PLACEHOLDER) {
+        return Ok(Cow::Borrowed(raw));
+    }
+    let text = raw.trim().replace('\\', "/");
+    let segments: Vec<&str> = text.split('/').collect();
+    let misplaced = segments.iter().enumerate().any(|(index, segment)| {
+        segment.contains(PLACEHOLDER) && (index > 0 || *segment != PLACEHOLDER)
+    });
+    if misplaced {
+        return Err(format!(
+            "`{text}` writes `{PLACEHOLDER}` where it is not the whole first segment. \
+             `{PLACEHOLDER}` stands for the corpus root, so it opens a target and nothing \
+             comes before it, as in `{PLACEHOLDER}/specifications/**`"
+        ));
+    }
+    let rest = &segments[1..];
+    if rest.iter().all(|segment| segment.is_empty()) {
+        return Err(format!(
+            "`{text}` is the corpus root and nothing under it. Write the segments under the \
+             root after `{PLACEHOLDER}`, as in `{PLACEHOLDER}/specifications/**`"
+        ));
+    }
+    let root = match roots {
+        [] => return Ok(Cow::Borrowed(raw)),
+        [one] => headwater_resolve::roots::normal(one),
+        several => {
+            return Err(format!(
+                "`{text}` is read from the corpus root, and the corpus declares {} roots ({}), \
+                 so one target would stand for {} paths. Write the target as a \
+                 repository-relative pattern, which reads from the repository root",
+                several.len(),
+                several
+                    .iter()
+                    .map(|root| format!("`{root}`"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                several.len()
+            ));
+        }
+    };
+    let mut out: Vec<&str> = Vec::new();
+    if !root.is_empty() {
+        out.push(&root);
+    }
+    out.extend(rest.iter().copied());
+    Ok(Cow::Owned(out.join("/")))
+}
+
 /// Normalize a repository path.
 ///
 /// The rules are written out rather than delegated to a path library, and the
@@ -1543,6 +1621,89 @@ pub fn normalize(raw: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `{root}` reading of a target, on the case table HW-DR-0146 holds
+    /// for a shelf path (`headwater_resolve::shelf_path`): the same misplaced
+    /// spellings are refused, and several roots are refused with each named.
+    #[test]
+    fn a_target_that_opens_with_root_is_read_from_the_one_corpus_root() {
+        let one = |raw: &str, roots: &[&str]| {
+            let roots: Vec<String> = roots.iter().map(|root| root.to_string()).collect();
+            fill_root(raw, &roots).map(Cow::into_owned)
+        };
+        assert_eq!(
+            one("{root}/specifications/**", &["docs/planner"]).unwrap(),
+            "docs/planner/specifications/**"
+        );
+        assert_eq!(
+            one("{root}/specifications/**", &["./docs/planner/"]).unwrap(),
+            "docs/planner/specifications/**"
+        );
+        assert_eq!(one("{root}/x/**", &["."]).unwrap(), "x/**");
+        assert_eq!(one("{root}/**/x.md", &["."]).unwrap(), "**/x.md");
+        assert_eq!(
+            one("{root}/a.rs#name", &["docs"]).unwrap(),
+            "docs/a.rs#name"
+        );
+        // A value with no `{root}` is the value as written, whatever the roots.
+        for raw in ["docs/planner/x/**", " ./a.rs ", "a\\b.rs"] {
+            assert_eq!(one(raw, &["docs", "svc/docs"]).unwrap(), raw);
+        }
+        // No roots: the value as written, so it is unresolved as before.
+        assert_eq!(one("{root}/x/**", &[]).unwrap(), "{root}/x/**");
+        for raw in ["docs/{root}/x/**", "x{root}/y/**", "{root}", "{root}/"] {
+            let error = one(raw, &["docs"]).unwrap_err();
+            assert!(error.contains("`{root}`"), "{raw}: {error}");
+            assert!(one(raw, &[]).is_err(), "{raw}");
+        }
+        assert!(one("docs/{root}/x/**", &["docs"])
+            .unwrap_err()
+            .contains("whole first segment"));
+        let error = one("{root}/x/**", &["docs", "svc/docs"]).unwrap_err();
+        assert!(
+            error.contains("`docs`, `svc/docs`") && error.contains("repository-relative"),
+            "{error}"
+        );
+    }
+
+    /// The resolver fills `{root}` before it normalizes, so the filled path is
+    /// the identity of the edge, and a resolver over no corpus leaves it.
+    #[test]
+    fn a_source_tree_over_one_root_binds_a_root_target_to_the_filled_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "headwater-graph-fill-root-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("docs/planner/specifications")).unwrap();
+        std::fs::write(dir.join("docs/planner/specifications/a.json"), "{}").unwrap();
+        let mut tree = SourceTree::at(dir.clone(), Vec::new());
+        assert!(matches!(
+            tree.resolve("{root}/specifications/**"),
+            Binding::Unresolved(_)
+        ));
+        tree.roots = vec!["docs/planner".to_string()];
+        match tree.resolve("{root}/specifications/**") {
+            Binding::Resolved {
+                normalized,
+                matched,
+                ..
+            } => {
+                assert_eq!(normalized, "docs/planner/specifications/**");
+                assert_eq!(matched, vec!["docs/planner/specifications/a.json"]);
+            }
+            other => panic!("{other:?}"),
+        }
+        // Under the root `.`, the placeholder is the repository root.
+        std::fs::create_dir_all(dir.join("specifications")).unwrap();
+        std::fs::write(dir.join("specifications/b.json"), "{}").unwrap();
+        tree.roots = vec![".".to_string()];
+        match tree.resolve("{root}/specifications/**") {
+            Binding::Resolved { normalized, .. } => assert_eq!(normalized, "specifications/**"),
+            other => panic!("{other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn two_spellings_of_one_target_normalize_to_one_node() {
