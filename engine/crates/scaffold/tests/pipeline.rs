@@ -224,6 +224,7 @@ fn scaffold_into(root: &Path) -> Vec<String> {
             index: &index,
             config: &config,
             claims: &claims,
+            refs: None,
             resolvers: &headwater_graph::anchors::Resolvers::over(&corpus),
             root,
             roots: &["corpus".to_string()],

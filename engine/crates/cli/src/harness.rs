@@ -696,6 +696,45 @@ mod tests {
         }
     }
 
+    /// The Copilot CLI parses front matter as YAML and drops a member it cannot
+    /// parse, so each member's front matter loads under a strict YAML reader
+    /// and is a mapping with a name and a description. The agent names no
+    /// model, because Claude Code and the Copilot CLI spell model IDs apart
+    /// and Copilot's `task` dispatch fails on one it does not have (#2455).
+    #[test]
+    fn every_member_has_front_matter_a_strict_yaml_reader_accepts() {
+        for member in SET {
+            let mut lines = member.text.lines();
+            assert_eq!(
+                lines.next(),
+                Some("---"),
+                "{} opens front matter",
+                member.name
+            );
+            let front: Vec<&str> = lines.take_while(|line| *line != "---").collect();
+            let loaded = headwater_yaml::load(&(front.join("\n") + "\n"))
+                .unwrap_or_else(|errors| panic!("{}: {errors:?}", member.name));
+            let map = loaded
+                .value
+                .as_map()
+                .unwrap_or_else(|| panic!("{} front matter is a mapping", member.name));
+            let scalar = |key: &str| {
+                map.get(key)
+                    .and_then(|value| value.value.as_scalar())
+                    .map(|scalar| scalar.text.clone())
+            };
+            assert_eq!(scalar("name").as_deref(), Some(member.name));
+            assert!(
+                scalar("description").is_some_and(|text| !text.trim().is_empty()),
+                "{} has a description",
+                member.name
+            );
+            if member.form == Form::Agent {
+                assert!(map.get("model").is_none(), "{} names no model", member.name);
+            }
+        }
+    }
+
     #[test]
     fn the_set_is_fifteen_paths_and_no_two_are_one() {
         let paths: Vec<String> = files().into_iter().map(|file| file.path).collect();

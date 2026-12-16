@@ -242,11 +242,36 @@ pub struct AnchorKind {
     /// is the one place it is read, and the meta-schema comment on
     /// `anchor.pattern` states why it lives here rather than in a new root.
     pub pattern: Option<String>,
-    /// The governed scope this anchor kind declares, as the patterns were
-    /// written. [`crate::scope::Scope`] is the one reader, and an anchor kind
-    /// that declares none carries an empty list (#951).
-    pub scope: Vec<String>,
+    /// The governed scope this anchor kind declares, one entry per item as it
+    /// was written. [`crate::scope::Scope`] is the one reader, and an anchor
+    /// kind that declares none carries an empty list (#951).
+    pub scope: Vec<ScopeEntry>,
     pub span: Span,
+}
+
+/// One item of `anchors.<kind>.scope`.
+///
+/// An item is a pattern string, or a mapping that names the pattern and the
+/// kinds whose `governance` edges satisfy it (#2459). The string form is the
+/// mapping with no list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeEntry {
+    /// The pattern as the taxonomy wrote it.
+    pub pattern: String,
+    /// The kinds whose edges reach a file of this entry, as written. Empty
+    /// means an edge from a document of any kind does. A listed kind admits
+    /// every kind that descends from it, as a relation endpoint does.
+    pub reached_by: Vec<String>,
+}
+
+impl ScopeEntry {
+    /// An entry written as a plain pattern, which any kind's edge satisfies.
+    pub fn pattern(pattern: &str) -> ScopeEntry {
+        ScopeEntry {
+            pattern: pattern.to_string(),
+            reached_by: Vec::new(),
+        }
+    }
 }
 
 /// Which way round a document declared an edge.
@@ -524,7 +549,7 @@ fn read_anchor(name: &str, value: &Value, span: Span) -> Result<AnchorKind, Decl
         .and_then(|value| value.value.as_scalar())
         .map(|scalar| scalar.text.clone());
 
-    let scope = sequence(map, "scope").unwrap_or_default();
+    let scope = scope_entries(map);
 
     Ok(AnchorKind {
         name: name.to_string(),
@@ -533,6 +558,36 @@ fn read_anchor(name: &str, value: &Value, span: Span) -> Result<AnchorKind, Decl
         scope,
         span,
     })
+}
+
+/// The items of `scope`, each a pattern string or a mapping with a `pattern`.
+///
+/// A mapping with no `pattern` is no entry: the meta-schema refuses it before
+/// a declaration is read, so nothing here has to name it.
+fn scope_entries(map: &Mapping) -> Vec<ScopeEntry> {
+    let Some(value) = map.get("scope") else {
+        return Vec::new();
+    };
+    if let Some(scalar) = value.value.as_scalar() {
+        return vec![ScopeEntry::pattern(&scalar.text)];
+    }
+    let Some(items) = value.value.as_seq() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            if let Some(scalar) = item.value.as_scalar() {
+                return Some(ScopeEntry::pattern(&scalar.text));
+            }
+            let entry = item.value.as_map()?;
+            let pattern = entry.get("pattern")?.value.as_scalar()?.text.clone();
+            Some(ScopeEntry {
+                pattern,
+                reached_by: sequence(entry, "reached_by").unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 /// A sequence of scalars, or a single scalar read as a sequence of one.

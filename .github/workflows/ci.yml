@@ -778,6 +778,33 @@ jobs:
             exit 0
           fi
           exit "$status"
+      - name: The probe gate skips the probe suites only on a branch push that changes no probe path
+        # `tools/ci/probe-gate.sh` is the next step's script. It takes work
+        # away and never grants it (HW-PD-0015): it says skip only on a `push`
+        # to a branch other than `main`, and only when nothing from the merge
+        # base with `origin/main` to `HEAD` is under `tools/probe/`, is
+        # `.headwater/probe.yml` or is this file. A diff against the previous
+        # push would skip a branch whose earlier commit changed a probe path.
+        # The suite holds that case, each event that must run, and each error,
+        # which says run. It writes only under a temporary directory.
+        run: sh tools/ci/probe-gate-fixtures.sh
+      - name: The probe gate decides whether the three probe suites run
+        # The three probe suites took a median of 2.0, 13.6 and 16.0 minutes
+        # of a hosted push run (n=58, 2026-12-15 to 2026-12-16), and a branch
+        # that changes no probe path gains nothing from them before its merge
+        # group runs them. The risk this accepts: the oracles grade a sealed
+        # copy of the whole checkout with the built engine, so a change to
+        # `engine/` or `docs/` alone can break one. The merge group runs every
+        # suite and catches that, at the cost of one ejection. Measured: no
+        # probe suite failed in 205 runs from 2026-12-15 to 2026-12-16, nor in
+        # 53 older runs of this job. The start step and the three waits below
+        # skip only on the literal output `false`, so a gate that wrote nothing
+        # runs them. The full history the checkout above fetches holds
+        # `origin/main`.
+        id: probe_gate
+        env:
+          EVENT: ${{ github.event_name }}
+        run: sh tools/ci/probe-gate.sh
       - name: Four suites start here and run at the same time
         # These four suites took 387 seconds of this job, one after another
         # (medians of 143, 32, 82 and 130 seconds over 55 self-hosted runs,
@@ -800,11 +827,20 @@ jobs:
         # and count sessions against a clock. A suite that plants a file in
         # the checkout, as the harness-hook suite does under
         # `docs/obligations/`, must never start here.
+        #
+        # The step before this one is the probe gate. When it writes `false`,
+        # the three probe suites do not start here, and their three waits
+        # below skip on the same output, because a wait on a name that nothing
+        # started fails.
+        env:
+          PROBE_RUN: ${{ steps.probe_gate.outputs.run }}
         run: |
           sh tools/ci/beside.sh start color-fixtures sh tools/engine/color-fixtures.sh
-          sh tools/ci/beside.sh start try-fixtures sh tools/probe/try-fixtures.sh
-          sh tools/ci/beside.sh start oracle-fixtures sh tools/probe/oracle-fixtures.sh
-          sh tools/ci/beside.sh start probe-oracle-fixtures sh tools/probe/probe-oracle-fixtures.sh
+          if [ "$PROBE_RUN" != false ]; then
+            sh tools/ci/beside.sh start try-fixtures sh tools/probe/try-fixtures.sh
+            sh tools/ci/beside.sh start oracle-fixtures sh tools/probe/oracle-fixtures.sh
+            sh tools/ci/beside.sh start probe-oracle-fixtures sh tools/probe/probe-oracle-fixtures.sh
+          fi
       - name: A try of the tuning round launches only inside the round's approval and on a base that is not stale
         # `tools/probe/try.sh` starts a try of the additive campaign's tuning
         # round from its plan and reads its canary (#1821). Its fixtures run
@@ -825,6 +861,7 @@ jobs:
         #
         # The step "Four suites start here and run at the same time" started
         # it, and this step reads its verdict.
+        if: steps.probe_gate.outputs.run != 'false'
         run: sh tools/ci/beside.sh wait try-fixtures
       - name: Each probe oracle passes the tree it must pass and fails the tree it must fail
         # `tools/probe/oracles/` holds the generic oracle scripts of the
@@ -838,6 +875,7 @@ jobs:
         #
         # The step "Four suites start here and run at the same time" started
         # it, and this step reads its verdict.
+        if: steps.probe_gate.outputs.run != 'false'
         run: sh tools/ci/beside.sh wait oracle-fixtures
       - name: Each probe's own oracle fails the sealed tree, passes the reference change and fails the wrong one
         # `tools/probe/probe-oracle-fixtures.sh` (#1874) seals a copy of this
@@ -854,6 +892,7 @@ jobs:
         #
         # The step "Four suites start here and run at the same time" started
         # it, and this step reads its verdict.
+        if: steps.probe_gate.outputs.run != 'false'
         run: sh tools/ci/beside.sh wait probe-oracle-fixtures
       - name: A verb that promises to sense a terminal does sense one
         # `docs/interfaces/` states on seventeen pages that the default senses
@@ -1141,8 +1180,9 @@ jobs:
         # `docs/spec/decisions.md` named 37 of the 80 records on
         # `docs/decisions/*.md` on 2026-09-21 and still declared
         # `supersedes: HW-REG-open-questions`, an edge that claims a
-        # completeness it did not have against the generated register, which
-        # `headwater generate` holds whole against the shelf. Two readers
+        # completeness it did not have against the register that
+        # `headwater generate` then wrote whole from the shelf (since #2328
+        # that page is closed and authored, HW-DR-0154). Two readers
         # relied on the hand register's last heading to pick the next
         # decision number on 2026-09-11 and both minted `HW-DR-0044`, a
         # number the shelf already carried.
@@ -2457,7 +2497,7 @@ jobs:
           done
       - name: The tutorial says what a reader will see, and this sees it
         # `docs/tutorials/your-first-governed-corpus.md` states, after every one
-        # of its sixteen steps, what the reader should now see. Each of those is
+        # of its fourteen steps, what the reader should now see. Each of those is
         # a claim about an engine, copied into prose, and prose does not
         # re-derive. This step is the verb that produces them: it reads the
         # commands out of the document, runs them against a scratch repository,
