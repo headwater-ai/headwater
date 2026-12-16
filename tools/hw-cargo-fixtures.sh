@@ -363,6 +363,28 @@ else
     echo "  FAIL  no flock on this host; unrun"
 fi
 
+echo "a reserved target that changed a moment ago stays, even when the volume stays under the threshold"
+# A verifier is free between two of its tools/hw-cargo calls, so its lock
+# alone does not say that it is done. Its target is the only candidate here,
+# and the volume stays at 10G while it exists, so only the age test keeps it.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$worktree_b/engine/target"
+    mkdir -p "$pool/target-verify-78/debug/deps"
+    : >"$pool/target-verify-78/debug/deps/y"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOTS=3 HW_CARGO_SLOT=verify-5 \
+            HW_CARGO_PRUNE_BELOW=60 FAKE_DF_GONE="$pool/target-verify-78" \
+            sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "exit 0, though the volume is still under the threshold" test "$status" -eq 0
+    expect "the recent reserved target stays" test -e "$pool/target-verify-78/debug/deps/y"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
 echo "when removing incremental is enough, the debug products stay"
 if command -v flock >/dev/null 2>&1; then
     rm -rf "$pool" "$worktree_b/engine/target"
