@@ -459,12 +459,39 @@ fn two_sources_with_one_stem_in_two_folders_write_two_files_under_folder() {
     }
     let checked = run(&consumer, &["generate", "--check"]);
     assert_eq!(checked.code, Some(0), "{checked:?}");
-    // The orphan rule of `check` claims the same paths the plan writes.
-    let linted = run(&consumer, &["check"]);
-    assert!(
-        !linted.out.contains("hw-a-technical"),
-        "check names a rule file that generate wrote\n{linted:?}"
+
+    // `generated.marker.unclaimed` in `check` claims the paths the plan
+    // writes, and reads the rule directory once it is a corpus root. A copy
+    // at a path no source fills is the control that the rule reads at all.
+    let declaration = consumer.join(".headwater/taxonomy.yml");
+    write(
+        &declaration,
+        &read(&declaration).replace(
+            "corpus:\n  root: docs\n",
+            "corpus:\n  roots:\n    - docs\n    - .github\n",
+        ),
     );
+    let resolved = run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let unclaimed = |ran: &Ran| -> Vec<String> {
+        ran.out
+            .lines()
+            .filter(|line| line.trim().starts_with("generated.marker.unclaimed"))
+            .map(str::to_string)
+            .collect()
+    };
+    let linted = run(&consumer, &["check"]);
+    assert_eq!(unclaimed(&linted), Vec::<String>::new(), "{linted:?}");
+    std::fs::copy(
+        consumer.join(".github/instructions/hw-a-technical.instructions.md"),
+        consumer.join(".github/instructions/hw-c-technical.instructions.md"),
+    )
+    .expect("the control is copied");
+    let linted = run(&consumer, &["check"]);
+    assert_eq!(unclaimed(&linted).len(), 1, "{linted:?}");
+    assert!(linted.out.contains("hw-c-technical"), "{linted:?}");
+    std::fs::remove_file(consumer.join(".github/instructions/hw-c-technical.instructions.md"))
+        .expect("the control is removed");
 
     // `{name}` alone puts both on one path again, and the gate is red.
     redeclare(&consumer, &format!("add_to:\n  projections:\n{PROJECTION}"));
@@ -511,6 +538,37 @@ fn an_output_that_names_the_identifier_writes_one_file_for_each_source_with_one_
     }
     let checked = run(&consumer, &["generate", "--check"]);
     assert_eq!(checked.code, Some(0), "{checked:?}");
+
+    // A source whose identifier is not one file name cannot fill `{id}`: it
+    // gets no file, the run fails and names it, and every other source is
+    // written. A document with no identifier is no node of the graph, so it
+    // has no `governs` edge and is no source at all.
+    let third = consumer.join("docs/standards/v3/api-design.md");
+    write(
+        &third,
+        &read(&consumer.join("docs/standards/api-design.md"))
+            .replace("id: SCR-STD-api-design\n", "id: SCR-STD-api/v3\n"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    let checked = run(&consumer, &["generate", "--check"]);
+    for ran in [&generated, &checked] {
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        assert!(
+            ran.err.contains("`docs/standards/v3/api-design.md`"),
+            "the closing sentence names the source\n{ran:?}"
+        );
+        assert!(
+            ran.out
+                .contains("`SCR-STD-api/v3`, which is not one file name"),
+            "the unwritten line says why\n{ran:?}"
+        );
+    }
+    assert!(
+        consumer
+            .join(".github/instructions/hw-SCR-STD-api-design-v2.instructions.md")
+            .is_file(),
+        "{generated:?}"
+    );
 }
 
 /// A placeholder the emitter cannot fill is refused before a lock is written,
