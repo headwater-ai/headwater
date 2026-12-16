@@ -568,12 +568,8 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             harness,
             check,
         } => init(root, corpus, package, git, git_config, harness, check),
-        Verb::Infer {
-            owner,
-            until,
-            write,
-            now,
-        } => infer(root, owner, until, write, now),
+        Verb::Infer { moved: Some(paths), .. } => headwater_cli::moving::verb(root, &paths),
+        Verb::Infer { owner, until, write, now, .. } => infer(root, owner, until, write, now),
         Verb::Conformance { level, now, json } => {
             conformance(root, level.as_deref(), now, json)
         }
@@ -6223,6 +6219,7 @@ fn infer(
     // One task per rule, of the findings that fail a strict run, and the count
     // of the advisory findings left live. `adoption::proposal` says why (#1989).
     let (tasks, advisory) = headwater_check::adoption::proposal(&run);
+    run.adoption.moved.iter().for_each(|moved| println!("{}", moved.line()));
 
     let owner =
         match (&owner, write) {
