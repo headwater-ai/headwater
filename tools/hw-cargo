@@ -38,6 +38,7 @@
 #   tools/hw-cargo build --profile dev-release -p headwater-cli --locked
 #   tools/hw-cargo test --workspace
 #   tools/hw-cargo --prune     # remove every pooled target directory
+#   tools/hw-cargo --trim      # run the prune below once, and build nothing
 #   tools/hw-cargo --status    # print the pool, its slots and their sizes
 #
 # Environment:
@@ -58,6 +59,34 @@
 #                   behind three builders, gave up on its engine, and skipped
 #                   `headwater check` and `generate --check`. Two verifiers at
 #                   once queue on each other and never on a builder.
+#   HW_CARGO_PRUNE_BELOW  free G on the pool's volume under which the tool
+#                   prunes before it builds, default 60; 0 turns it off
+#   HW_CARGO_IDLE_MIN  minutes a reserved slot's target must be unchanged
+#                   before the prune removes it whole, default 120
+#
+# The prune. A slot's target grows with every test binary a build links, and
+# no age test finds it: on 2026-12-16 one slot held 1042 executables in 34.6G,
+# none of them a day old, and the pool's volume was pruned by hand five times
+# in two days (#2430). So before each build, once the tool holds its own slot,
+# it reads the pool's volume with `df -P -k`, and when less than
+# HW_CARGO_PRUNE_BELOW G is free it removes, in this order, and stops after
+# the step that brings the volume back over that figure:
+#
+#   1. each `slot.<name>.lock` and `target-<name>.root` with no
+#      `target-<name>`, never `slot.1.lock` to `slot.<HW_CARGO_SLOTS>.lock`
+#      (this step always runs);
+#   2. each reserved slot's whole target, with its `.root` and its lock, when
+#      nothing directly under it changed in HW_CARGO_IDLE_MIN minutes, which
+#      keeps the target of a verifier that is between two of its calls;
+#   3. `incremental` under every profile of each slot;
+#   4. `debug` of each numbered slot, the largest first. `dev-release` is
+#      never removed, because every engine build reuses it.
+#
+# Nothing in a slot is removed without that slot's lock, taken with `flock -n`
+# on descriptor 8 and held until the removal returns, so a busy slot, the
+# caller's own included, is skipped and the prune never waits. It never
+# refuses a build: the floor that gates a verify is `tools/run/verify-setup.sh`'s
+# and hw-iterate's, which run `--trim` before they read it.
 
 set -e
 
@@ -66,9 +95,144 @@ jobs=${HW_CARGO_JOBS:-2}
 nice_by=${HW_CARGO_NICE:-5}
 pool=${HW_CARGO_POOL:-${XDG_CACHE_HOME:-$HOME/.cache}/headwater/cargo-pool}
 
+prune_below=${HW_CARGO_PRUNE_BELOW:-60}
+idle_min=${HW_CARGO_IDLE_MIN:-120}
+
 mkdir -p "$pool"
 
+# The pool volume's free space in whole G, or nothing when df cannot read it.
+pool_free_g() {
+    line=$(df -P -k "$pool" 2>/dev/null | tail -n 1)
+    # shellcheck disable=SC2086 # split the df line into its fields
+    set -- $line
+    [ $# -ge 6 ] || return 0
+    case "$4" in '' | *[!0-9]*) return 0 ;; esac
+    echo $(($4 / 1048576))
+}
+
+# holds FD PATH: the open file on descriptor FD is the file at PATH. A lock
+# file can be unlinked while a caller has it open and waits on it, and that
+# caller then locks a file nobody else can find. Without /proc the check
+# cannot be made, and it passes, as the host without flock does.
+holds() {
+    [ -d "/proc/$$/fd" ] || return 0
+    held=$(stat -L -c %i "/proc/$$/fd/$1" 2>/dev/null) || return 1
+    at=$(stat -c %i "$2" 2>/dev/null) || return 1
+    [ "$held" = "$at" ]
+}
+
+# take NAME: lock slot NAME on descriptor 8 without waiting.
+take() {
+    exec 8>>"$pool/slot.$1.lock"
+    if flock -n 8 && holds 8 "$pool/slot.$1.lock"; then
+        return 0
+    fi
+    exec 8>&-
+    return 1
+}
+
+numbered() {
+    case "$1" in '' | *[!0-9]*) return 1 ;; esac
+    [ "$1" -ge 1 ] && [ "$1" -le "$slots" ]
+}
+
+pruned() { echo "hw-cargo: pruned $1" >&2; }
+
+# The volume is over the threshold again.
+enough() {
+    now=$(pool_free_g)
+    [ -n "$now" ] && [ "$now" -ge "$prune_below" ]
+}
+
+# prune [force]: the four steps in the header. Called in an || list, so
+# `set -e` does not reach inside it and a failed removal never ends a build.
+prune() {
+    if ! command -v flock >/dev/null 2>&1; then
+        [ "${1:-}" = force ] && echo "hw-cargo: no flock on this host, so nothing is pruned" >&2
+        return 0
+    fi
+    before=$(pool_free_g)
+    if [ -z "$before" ]; then
+        echo "hw-cargo: df could not read $pool, so nothing is pruned" >&2
+        return 0
+    fi
+    [ "${1:-}" = force ] || [ "$before" -lt "$prune_below" ] || return 0
+    echo "hw-cargo: the pool's volume has ${before}G free, and the prune threshold is ${prune_below}G" >&2
+
+    for f in "$pool"/slot.*.lock; do
+        [ -e "$f" ] || continue
+        name=${f#"$pool"/slot.}
+        name=${name%.lock}
+        numbered "$name" && continue
+        [ -e "$pool/target-$name" ] && continue
+        take "$name" || continue
+        rm -f "$f" "$pool/target-$name.root" && pruned "$f"
+        exec 8>&-
+    done
+    for f in "$pool"/target-*.root; do
+        [ -e "$f" ] || continue
+        name=${f#"$pool"/target-}
+        name=${name%.root}
+        [ -e "$pool/target-$name" ] && continue
+        take "$name" || continue
+        rm -f "$f" && pruned "$f"
+        numbered "$name" || rm -f "$pool/slot.$name.lock"
+        exec 8>&-
+    done
+
+    step=2
+    while [ "$step" -le 4 ] && ! enough; do
+        case $step in
+        2)
+            for d in "$pool"/target-*; do
+                [ -d "$d" ] || continue
+                name=${d#"$pool"/target-}
+                numbered "$name" && continue
+                [ -z "$(find "$d" -maxdepth 2 -mmin "-$idle_min" -print 2>/dev/null | head -n 1)" ] || continue
+                take "$name" || continue
+                rm -rf "$d" && pruned "$d"
+                rm -f "$d.root" "$pool/slot.$name.lock"
+                exec 8>&-
+                enough && break
+            done
+            ;;
+        3)
+            for d in "$pool"/target-*; do
+                [ -d "$d" ] || continue
+                take "${d#"$pool"/target-}" || continue
+                for inc in "$d"/*/incremental; do
+                    [ -d "$inc" ] || continue
+                    rm -rf "$inc" && pruned "$inc"
+                done
+                exec 8>&-
+                enough && break
+            done
+            ;;
+        4)
+            i=1
+            while [ "$i" -le "$slots" ]; do
+                [ -d "$pool/target-$i/debug" ] && du -sk "$pool/target-$i/debug" 2>/dev/null | sed "s|\t.*|\t$i|"
+                i=$((i + 1))
+            done | sort -rn | cut -f2 >"$pool/.prune-order.$$"
+            while IFS= read -r n; do
+                take "$n" || continue
+                rm -rf "$pool/target-$n/debug" && pruned "$pool/target-$n/debug"
+                exec 8>&-
+                enough && break
+            done <"$pool/.prune-order.$$"
+            rm -f "$pool/.prune-order.$$"
+            ;;
+        esac
+        step=$((step + 1))
+    done
+    echo "hw-cargo: the pool's volume had ${before}G free and has $(pool_free_g)G now" >&2
+}
+
 case "${1:-}" in
+--trim)
+    prune force || true
+    exit 0
+    ;;
 --prune)
     rm -rf "$pool"
     echo "hw-cargo: removed $pool" >&2
@@ -122,8 +286,16 @@ slot=
 if [ -n "${HW_CARGO_SLOT:-}" ]; then
     slot=$HW_CARGO_SLOT
     if command -v flock >/dev/null 2>&1; then
-        exec 9>>"$pool/slot.$slot.lock"
-        flock 9
+        # The prune unlinks a reserved lock file while it holds it, so a
+        # caller that opened the file before and locked it after holds a
+        # file nobody else can find. It opens the path again until the file
+        # it holds is the file there.
+        while :; do
+            exec 9>>"$pool/slot.$slot.lock"
+            flock 9
+            holds 9 "$pool/slot.$slot.lock" && break
+            exec 9>&-
+        done
     fi
 elif command -v flock >/dev/null 2>&1; then
     waited=
@@ -131,7 +303,7 @@ elif command -v flock >/dev/null 2>&1; then
         i=1
         while [ "$i" -le "$slots" ]; do
             exec 9>>"$pool/slot.$i.lock"
-            if flock -n 9; then
+            if flock -n 9 && holds 9 "$pool/slot.$i.lock"; then
                 slot=$i
                 break
             fi
@@ -157,6 +329,9 @@ CARGO_BUILD_JOBS=$jobs
 export CARGO_TARGET_DIR CARGO_BUILD_JOBS
 
 echo "hw-cargo: slot $slot, target $CARGO_TARGET_DIR, $(date -u +%H:%M:%S)Z" >&2
+
+# The prune in the header, with this caller's own slot held, so it skips it.
+prune || true
 
 # A pooled target directory cannot tell two worktrees' copies of one workspace
 # crate apart. Cargo gives a workspace member the same metadata hash in every
