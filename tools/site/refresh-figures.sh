@@ -473,7 +473,7 @@ if filled_pages:
 # blocks from the document, and never to edit the page.
 #
 # The page is not optional. HW-DR-0037 governs it by name, so a page that is
-# gone takes 43 checked blocks with it, and that is an error rather than a
+# gone takes 41 checked blocks with it, and that is an error rather than a
 # skip. The same reasoning as the denominator guard below, one layer up.
 import html as _html
 
@@ -503,7 +503,7 @@ print("%d verbatim tutorial blocks checked against the document, %d adrift"
       % (len(blocks), len(drift)))
 
 # --- the landing page's quotation of the tutorial -------------------------
-# The hero card quotes the finding that step 12 of the tutorial document
+# The hero card quotes the finding that step 10 of the tutorial document
 # prints. A line the document no longer carries is drift of the same kind the
 # tutorial check catches, so it is caught the same way. The card quoted the
 # front matter of HW-DR-0037 until the owner ruled that a newcomer reads a

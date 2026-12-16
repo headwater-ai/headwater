@@ -94,7 +94,7 @@ TUTORIAL = drive.DOC
 # itself, with no subcommand restriction: `git` (init, add, commit,
 # checkout, clone, and a future `config`), `mkdir`/`cd` (scaffolding a fresh
 # repository), `printf` (writing the seed document), `rm` (removing it
-# again in step 8). `cargo` is handled separately, by subcommand.
+# again in step 6). `cargo` is handled separately, by subcommand.
 # The piece `_pieces` yields in place of the rest of a block once a line
 # ends inside a quote, a pair of backticks, a `$(` or a `${`, or closes one with
 # the wrong `)` or `}`. The line number, counted from 1, follows it.

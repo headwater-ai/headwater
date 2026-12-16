@@ -86,6 +86,9 @@ pub struct Member {
     /// [`Scope::contains`] and the walk read this form, so `./tools/**`,
     /// `tools\**` and `tools/**` are one pattern to both of them.
     pub pattern: Result<Pattern, String>,
+    /// The kinds whose `governance` edges satisfy this entry, as written, and
+    /// empty where an edge from any kind does (#2459).
+    pub reached_by: Vec<String>,
 }
 
 /// The resolver whose anchor kinds cite a document from inside a file rather
@@ -143,6 +146,9 @@ pub struct Reach {
     /// The files the pattern matched, sorted and with no duplicate. Empty
     /// where the resolver bound nothing, which `taxonomy validate` refuses.
     pub entries: Vec<String>,
+    /// The kinds whose `governance` edges satisfy this entry, and empty where
+    /// an edge from any kind does. [`governed`] reads it.
+    pub reached_by: Vec<String>,
 }
 
 /// One file of a citation scope that cites one minted identifier.
@@ -164,11 +170,13 @@ impl Scope {
                 .anchors
                 .iter()
                 .flat_map(|anchor| {
-                    anchor.scope.iter().map(|written| Member {
+                    anchor.scope.iter().map(|entry| Member {
                         anchor_kind: anchor.name.clone(),
                         resolver: anchor.resolver.clone(),
-                        written: written.clone(),
-                        pattern: normalize(written).map(|normalized| Pattern::new(&normalized)),
+                        written: entry.pattern.clone(),
+                        pattern: normalize(&entry.pattern)
+                            .map(|normalized| Pattern::new(&normalized)),
+                        reached_by: entry.reached_by.clone(),
                     })
                 })
                 .collect(),
@@ -283,6 +291,7 @@ impl Scope {
                 anchor_kind: member.anchor_kind.clone(),
                 pattern: member.written.clone(),
                 entries: bind(member, resolvers, &self.ignored).unwrap_or_default(),
+                reached_by: member.reached_by.clone(),
             })
             .collect()
     }
@@ -423,8 +432,8 @@ pub fn tree_directories(
     found
 }
 
-/// The entries a `governance` edge onto `anchor_kind` matched, over every edge
-/// of a graph.
+/// The files a `governance` edge that satisfies one scope entry matched, over
+/// every edge of a graph.
 ///
 /// This is the one reach test of the governed scope. `taxonomy audit` counts a
 /// scope entry governed by it, and `relation.scope.ungoverned` refuses an
@@ -432,11 +441,21 @@ pub fn tree_directories(
 /// disagree about one path (#1573). The family is the test rather than a
 /// relation name, because [the taxonomy model](../../../../docs/spec/taxonomy-model.md) closes the family set and a taxonomy names
 /// its relations.
+///
+/// The test is per entry (#2459). An edge satisfies `reach` when it is onto
+/// the entry's anchor kind and, where the entry lists kinds, its source
+/// document's kind is admitted: `admits(kind, listed)` holds for a listed
+/// kind. The caller passes that test, because the kind hierarchy is the check
+/// crate's `Shape` and this crate cannot depend on it. An entry with no list
+/// admits an edge from any kind, which is the reach of every entry before
+/// kind lists.
 pub fn governed<'a>(
     edges: &'a [crate::Edge],
     declarations: &Declarations,
-    anchor_kind: &str,
+    reach: &Reach,
+    admits: impl Fn(&str, &str) -> bool,
 ) -> std::collections::BTreeSet<&'a str> {
+    let anchor_kind = reach.anchor_kind.as_str();
     let governing: std::collections::BTreeSet<&str> = declarations
         .relations
         .iter()
@@ -446,6 +465,7 @@ pub fn governed<'a>(
     edges
         .iter()
         .filter(|edge| governing.contains(edge.declared.as_str()))
+        .filter(|edge| reach.admits(&edge.source.kind, &admits))
         .filter_map(|edge| match &edge.target {
             crate::Target::Anchor {
                 anchor_kind: kind,
@@ -460,6 +480,12 @@ pub fn governed<'a>(
 }
 
 impl Reach {
+    /// Whether an edge from a document of `kind` satisfies this entry: the
+    /// entry lists no kind, or `admits(kind, listed)` holds for one it lists.
+    pub fn admits(&self, kind: &str, admits: impl Fn(&str, &str) -> bool) -> bool {
+        self.reached_by.is_empty() || self.reached_by.iter().any(|listed| admits(kind, listed))
+    }
+
     /// Drop every entry git ignores, for a reach taken with nothing ignored.
     pub fn retain_unignored(&mut self, ignored: &Ignored) {
         self.entries.retain(|path| !ignored.covers(path));
@@ -569,7 +595,10 @@ mod tests {
                 name: "code_path".to_string(),
                 resolver: "source-tree".to_string(),
                 pattern: None,
-                scope: patterns.iter().map(|p| p.to_string()).collect(),
+                scope: patterns
+                    .iter()
+                    .map(|p| crate::declarations::ScopeEntry::pattern(p))
+                    .collect(),
                 span: Default::default(),
             }],
         })

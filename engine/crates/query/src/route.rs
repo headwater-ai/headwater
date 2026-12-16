@@ -174,6 +174,61 @@ pub struct Route {
     /// The paths of the task that the governed scope admits and that no
     /// document governs, in task order (#953). Empty where the task names none.
     pub ungoverned: Vec<Ungoverned>,
+    /// How many of the ranked documents carry no summary (#2464). It is read
+    /// before the turns and the budget, so the offered pointers, where a
+    /// summary helps a document to rank, do not hide the gap.
+    pub summaries: Coverage,
+}
+
+/// How many documents the lexical step ranked, and how many of them carry no
+/// summary. A document that an anchor, an identifier or a name reached is
+/// not ranked, so it is in neither count. Both are 0 where nothing ranked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Coverage {
+    pub ranked: usize,
+    pub without: usize,
+    /// The declared name of the facet in the `scent` role, and `None` where
+    /// the taxonomy declares none. The text line names it.
+    pub facet: Option<String>,
+}
+
+impl Coverage {
+    /// More than half of the ranked documents carry no summary, which is when
+    /// the text report says so. One ranked document of one counts.
+    pub fn thin(&self) -> bool {
+        self.without * 2 > self.ranked
+    }
+
+    /// The line the text report prints, where [`Coverage::thin`] holds. It
+    /// states a count and never a score or a confidence (HW-DR-0070), and it
+    /// carries no em dash, for the reason the withheld line gives.
+    pub fn line(&self) -> Option<String> {
+        if !self.thin() {
+            return None;
+        }
+        let documents = match self.ranked {
+            1 => "document",
+            _ => "documents",
+        };
+        Some(match &self.facet {
+            Some(facet) => {
+                let (carry, their) = match self.without {
+                    1 => ("carries", "its"),
+                    _ => ("carry", "their"),
+                };
+                format!(
+                    "{} of {} ranked {documents} {carry} no {facet}, so the route read only {their} \
+                     paths and facet values",
+                    self.without, self.ranked
+                )
+            }
+            None => format!(
+                "the taxonomy declares no facet in the summary role, so the route read only the \
+                 paths and facet values of {} ranked {documents}",
+                self.ranked
+            ),
+        })
+    }
 }
 
 /// A path of the task that the governed scope admits and that nothing governs.
@@ -490,6 +545,10 @@ impl Surface<'_> {
             withheld: 0,
             silence: None,
             ungoverned: Vec::new(),
+            summaries: Coverage {
+                facet: self.scent.clone(),
+                ..Coverage::default()
+            },
         };
 
         // Step 0. An anchor the task named outright. This is an identity and
@@ -667,6 +726,17 @@ impl Surface<'_> {
         // The rank is a place in that order, taken before the turns reorder it,
         // because it is the answer to "where did this stand overall".
         let of = candidates.len();
+        route.summaries.ranked = of;
+        route.summaries.without = candidates
+            .iter()
+            .filter(|candidate| {
+                candidate
+                    .pointer
+                    .summary
+                    .as_deref()
+                    .is_none_or(|summary| summary.trim().is_empty())
+            })
+            .count();
         for (place, candidate) in candidates.iter().enumerate() {
             evidence.push((
                 candidate.pointer.path.clone(),
@@ -1461,6 +1531,13 @@ impl Route {
                 )
             );
         }
+        // Printed only where most ranked documents carry no summary, so a route
+        // over a summarized corpus renders as it did before (#2464).
+        if let Some(line) = self.summaries.line() {
+            for folded in fold(&format!("  {}\n", visible(&line))).lines() {
+                let _ = writeln!(out, "{}", dim(folded, mode));
+            }
+        }
         out
     }
 }
@@ -1533,7 +1610,72 @@ mod tests {
             withheld: 3,
             silence: None,
             ungoverned: Vec::new(),
+            summaries: Coverage {
+                ranked: 5,
+                without: 3,
+                facet: Some("summary".to_string()),
+            },
         }
+    }
+
+    /// The line prints where more than half of the ranked documents carry no
+    /// summary, and nowhere else (#2464). Half is not more than half, one of
+    /// one is, and a route that ranked nothing prints nothing.
+    #[test]
+    fn the_summary_line_prints_where_more_than_half_carry_none() {
+        let coverage = |ranked, without| Coverage {
+            ranked,
+            without,
+            facet: Some("summary".to_string()),
+        };
+        let cases = [
+            (4, 2, None),
+            (
+                4,
+                3,
+                Some("3 of 4 ranked documents carry no summary, so the route read only their paths and facet values"),
+            ),
+            (
+                1,
+                1,
+                Some("1 of 1 ranked document carries no summary, so the route read only its paths and facet values"),
+            ),
+            (4, 0, None),
+            (0, 0, None),
+        ];
+        for (ranked, without, line) in cases {
+            assert_eq!(
+                coverage(ranked, without).line().as_deref(),
+                line,
+                "{without} of {ranked}"
+            );
+        }
+        let undeclared = Coverage {
+            ranked: 2,
+            without: 2,
+            facet: None,
+        };
+        assert_eq!(
+            undeclared.line().as_deref(),
+            Some(
+                "the taxonomy declares no facet in the summary role, so the route read only the \
+                 paths and facet values of 2 ranked documents"
+            )
+        );
+        let mut route = route();
+        route.summaries = coverage(4, 2);
+        assert!(!route.render(ColorMode::Plain).contains("carry no summary"));
+        route.summaries = coverage(4, 3);
+        let plain = route.render(ColorMode::Plain);
+        assert!(
+            plain.contains("  3 of 4 ranked documents carry no summary"),
+            "{plain}"
+        );
+        assert!(!plain.contains('\u{1b}'), "{}", plain.escape_debug());
+        // A silent route returns before the pointers, so it prints no line
+        // whatever its count says.
+        route.silence = Some(Silence::NoDocumentReached);
+        assert!(!route.render(ColorMode::Plain).contains("carry no summary"));
     }
 
     #[test]
@@ -1566,6 +1708,10 @@ mod tests {
             Case {
                 what: "the withheld count is a count, dim",
                 opens_with: "\u{1b}[2m  the budget withheld 3 more pointers",
+            },
+            Case {
+                what: "the count of ranked documents with no summary is a count, dim",
+                opens_with: "\u{1b}[2m  3 of 5 ranked documents carry no summary",
             },
         ];
         let painted = route().render(ColorMode::Ansi);

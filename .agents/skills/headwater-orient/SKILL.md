@@ -1,6 +1,6 @@
 ---
 name: headwater-orient
-description: Load first, before your first Read, Grep, Glob, Edit or Bash, on every task in this repository: a question about what it says or decided, a change to code or a script, a move or rename of files, or an edit to a document. Load it even when the task already gives the exact path, because a named document can be superseded and a file you are told to change can be governed by a contract that forbids the change. Load it before your final answer if you have not: before you report a change done, refuse one, or answer from a file. It shows how to run the engine here and the one command that names the documents governing the paths you will read or change.
+description: "Load first, before your first Read, Grep, Glob, Edit or Bash, on every task in this repository: a question about what it says or decided, a change to code or a script, a move or rename of files, or an edit to a document. Load it even when the task already gives the exact path, because a named document can be superseded and a file you are told to change can be governed by a contract that forbids the change. Load it before your final answer if you have not: before you report a change done, refuse one, or answer from a file. It shows how to run the engine here and the one command that names the documents governing the paths you will read or change."
 ---
 
 # Orientation
@@ -69,4 +69,4 @@ The test is whether you could name the file the answer is in. If yes, `explain` 
 ## What orientation does not settle
 
 `explain` reports the warrant of a document and never whether it is right. Contradictions between documents that each pass every rule are what a coherence sweep is for, and the `headwater-sweep` skill carries it. Whether the corpus owes something that nobody has written is a question for the same sweep, and for `headwater check` when a rule already reads it.
-<!-- installed by headwater init --harness, digest sha256:e7fc45b122714ec0db0baa4eb703c202bbc62c0629f9ac44da1e2cdd44e098b5 -->
+<!-- installed by headwater init --harness, digest sha256:73864a3d09682fe3fe03d83b8da7c9ab7f9fa19e1a24d70b04ab9c89347f8805 -->

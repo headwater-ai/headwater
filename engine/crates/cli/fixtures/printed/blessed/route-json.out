@@ -29,6 +29,10 @@
   "pointers": [],
   "withheld": 0,
   "ungoverned": [],
+  "summaries": {
+    "ranked": 0,
+    "without": 0
+  },
   "silence": {
     "reason": "no_document_reached",
     "says": "a purpose matched and no document under it was reached, so the route is silent"
