@@ -4008,8 +4008,8 @@ fn scaffold(
         },
     };
 
-    let index = headwater_graph::index::Index::build(&loaded.census, &loaded.config);
-    let sources = headwater_cli::scaffolding::sources(&loaded, &index, root);
+    let held = headwater_cli::scaffolding::Held::read(&loaded, root);
+    let sources = headwater_cli::scaffolding::sources(&loaded, &held, root);
     let request = headwater_scaffold::Request {
         kind,
         title,
