@@ -816,8 +816,9 @@ pub enum Verb {
         #[arg(
             long,
             value_name = "text",
-            help = "what the document is called. Required, because the file name and the facet in \
-                    the `name` role both come from it"
+            help = "what the document is called. Required, because the facet in the `name` role \
+                    comes from it, and so does the file name unless the shelf's layout or \
+                    `--file-name` names the file"
         )]
         title: Option<String>,
         #[arg(
@@ -857,15 +858,8 @@ pub enum Verb {
                     value, and the kind decides the discriminator of a heterogeneous shelf"
         )]
         facet: Vec<(String, String)>,
-        #[arg(
-            long,
-            value_name = "path",
-            help = "the directory to write into, relative to the root, for a kind whose shelf \
-                    fixes the file name under a glob, such as `docs/modules/*/README.md`. The \
-                    document is written as `<path>/` and the file name the shelf fixes, and must match the \
-                    shelf. Refused on any other shelf, whose path already decides the directory"
-        )]
-        directory: Option<String>,
+        #[command(flatten)]
+        placing: scaffolding::Placing,
         #[arg(
             long,
             value_name = "who",

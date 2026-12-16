@@ -51,8 +51,8 @@
 # With no binary, the hook cannot read its own input, so it cannot refuse a
 # new document. It then prints one line that says so, before it reads the
 # input, and lets the edit go on, because a missing engine never denies an
-# edit. It cannot tell `PreToolUse` from
-# `PostToolUse` either, so it prints the same object on both. Claude Code
+# edit. It cannot tell `PreToolUse` from `PostToolUse` either, so it prints
+# the same object on both. Claude Code
 # shows a `hookSpecificOutput` object named `PreToolUse` to the model on the
 # call before the edit, and drops it on the call after (measured for #2456).
 # The Copilot CLI reads a top-level `additionalContext` after the edit and
@@ -202,7 +202,7 @@ PreToolUse)
 
     reason="\`$rel\` is a new document under this corpus, and a raw write invents what the taxonomy already decides.
 
-Run \`headwater new <kind> --title \"<title>\" --drafted-by <your model identifier>\` instead. It reads .headwater/taxonomy.lock and derives the shelf that fixes the path, the front matter the kind requires, an identifier under the kind's scheme, and the sections the contract requires. It refuses rather than guessing, and it never overwrites a document.
+Run \`headwater new <kind> --title \"<title>\" --drafted-by <your model identifier>\` instead. It reads .headwater/taxonomy.lock and derives the shelf that fixes the path, the front matter the kind requires, an identifier under the kind's scheme, and the sections the contract requires. It refuses rather than guessing, and it never overwrites a document. Where the shelf leaves the folder or the file name open, name them with \`--directory <path>\` and \`--file-name <name>\`.
 
 Then edit the file it wrote. This refusal is for creation only, and every later edit passes.
 
@@ -223,4 +223,4 @@ PostToolUse)
     exit 0
     ;;
 esac
-# installed by headwater init --harness, digest sha256:0417da2439e2080b47975a9620d8293a3e7d903d71f2ca18e52982931888d01f
+# installed by headwater init --harness, digest sha256:a6e8cfab3e5656167067164c950fc5e335465059f748a9108b48f82763774e14

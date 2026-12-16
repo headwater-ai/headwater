@@ -186,5 +186,73 @@ else
     printf 'FAIL and HW_RECORDER_SUITE still runs the stub over the argument\n  it printed: %s\n' "$out"; failed=$((failed + 1))
 fi
 
+# Where CI runs the two suites (#2447). They held about 14 minutes of a
+# hosted `headwater` job's critical path, so they run in the `recorder` job
+# alone, and that job is a required check: its `if:` runs it on every
+# `push`, `pull_request` and `merge_group`, because the ruleset reads the
+# check from a pull request's own head (no merge queue since 2026-12-17),
+# and it has no `needs:`, so no other job's failure or skip can leave it
+# pending or skipped. Each
+# case reads the workflow as text, job by job. `HW_CI_YML` names another
+# copy of the workflow, which is how a case is seen to fail.
+ci=${HW_CI_YML:-$root/.github/workflows/ci.yml}
+awk '/^jobs:/ { in_jobs = 1; next }
+     in_jobs && /^[^ #]/ { in_jobs = 0 }
+     in_jobs && /^  [A-Za-z0-9_-]+:[ ]*$/ { job = $1; sub(/:$/, "", job); next }
+     in_jobs && job != "" { print job "\t" $0 }' "$ci" > "$w/jobs.tsv"
+static() {
+    if [ "$2" = ok ]; then
+        printf 'ok   %s\n' "$1"; passed=$((passed + 1))
+    else
+        printf 'FAIL %s\n  %s\n' "$1" "$3"; failed=$((failed + 1))
+    fi
+}
+# Every line that is not a comment and names either suite or the gate,
+# whatever shape the `run:` takes: a one-line value, a line of a `|` block,
+# or a direct call of a suite that skips the gate.
+suite_runs() {
+    grep -E "^[^	]*	 *[^ #].*(ci-confine\.sh|probe-record-fixtures\.sh|campaign-fixtures\.sh)" "$w/jobs.tsv" | cut -f1 | sort | uniq -c | sed 's/^ *//' | tr '\n' ';'
+}
+job_key() {
+    grep -E "^$1	    $2:" "$w/jobs.tsv" | cut -f2- | sed "s/^    $2: *//"
+}
+runs=$(suite_runs)
+if [ "$runs" = "2 recorder;" ]; then static "both suites run in the recorder job and in no other" ok
+else static "both suites run in the recorder job and in no other" no "the jobs that run them: ${runs:-none}"; fi
+r_if=$(job_key recorder if)
+want_if="\${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}"
+if [ "$r_if" = "$want_if" ]; then static "the recorder job's if: runs it on every push, pull_request and merge_group" ok
+else static "the recorder job's if: runs it on every push, pull_request and merge_group" no "if: ${r_if:-none}"; fi
+# A required check that its `if:` skips on a `merge_group` or a `push`
+# would leave the queue on a skip that GitHub's documentation does not
+# settle, so the `if:` names both events and reads nothing that a run can
+# vary: no output of another job and no repository variable. The merge
+# group of #2451 skipped this job on 2026-12-16 for exactly that reason.
+case $r_if in
+    *needs.*|*vars.*|*"&& github.event_name"*) static "the recorder job's if: reads no job output and no variable" no "if: $r_if" ;;
+    *"github.event_name == 'push'"*"github.event_name == 'merge_group'"*) static "the recorder job's if: reads no job output and no variable" ok ;;
+    *) static "the recorder job's if: reads no job output and no variable" no "if: ${r_if:-none} does not name push and merge_group" ;;
+esac
+# Nothing inside the job may turn a red suite green or skip it: no
+# `continue-on-error` at the job or a step, no `if:` on a step (the job's
+# own `if:` is the case above), no `|| true` or other text after the two
+# commands, no `HW_RECORDER_SUITE` stub, and `RUNNER_KIND` read from the
+# runner. Each of these would let the required check pass without the
+# cases having passed.
+loose=$(grep -E "^recorder	" "$w/jobs.tsv" | cut -f2- | grep -vE "^ *#" | grep -nE "^ *(- )?(continue-on-error|if):|HW_RECORDER_SUITE|RUNNER_KIND:" | grep -vE '^[0-9]+:    if: |^[0-9]+:          RUNNER_KIND: [$][{][{] runner[.]environment [}][}]$')
+if [ -z "$loose" ]; then static "nothing in the recorder job lets a suite pass without passing" ok
+else static "nothing in the recorder job lets a suite pass without passing" no "$(printf '%s' "$loose" | tr '\n' ' ')"; fi
+cmds=$(grep -E "^recorder	" "$w/jobs.tsv" | cut -f2- | grep -E "ci-confine\.sh|probe-record-fixtures\.sh|campaign-fixtures\.sh" | grep -vE "^ *#" | tr '\n' '|')
+want="        run: sh tools/probe/ci-confine.sh|        run: sh tools/probe/ci-confine.sh tools/probe/campaign-fixtures.sh|"
+if [ "$cmds" = "$want" ]; then static "the recorder job runs the two suites through the gate and nothing else" ok
+else static "the recorder job runs the two suites through the gate and nothing else" no "lines: $cmds"; fi
+# Any `needs:` key, inline or as a block list on the lines below it.
+if ! grep -qE "^recorder	    needs:" "$w/jobs.tsv"; then static "the recorder job needs no other job" ok
+else static "the recorder job needs no other job" no "$(grep -E -A2 "^recorder	    needs:" "$w/jobs.tsv" | cut -f2- | tr '\n' ' ')"; fi
+if [ "$(job_key recorder name)" = "Recorder confinement (hosted)" ]; then static "the recorder job's name is the literal the ruleset requires" ok
+else static "the recorder job's name is the literal the ruleset requires" no "name: $(job_key recorder name)"; fi
+if [ "$(job_key recorder runs-on)" = "ubuntu-latest" ]; then static "the recorder job is hosted" ok
+else static "the recorder job is hosted" no "runs-on: $(job_key recorder runs-on)"; fi
+
 printf '%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" = 0 ]

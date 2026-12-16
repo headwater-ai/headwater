@@ -831,18 +831,18 @@ pub trait CorpusCheck {
     /// Whether the view carries every prose link the build bound, with what
     /// each one resolved to.
     ///
-    /// It joins no cache key and it has no [`Scope`] flag, and that is the one
-    /// thing about it worth stating. The four inputs above are each injected
-    /// into a view from outside the read set — a report the graph made, a
-    /// version out of a change, a clock the caller fixed, a store beside the
-    /// corpus — so a key that did not name them would omit an input. The links
-    /// are not that. They are a *reading of* the documents this instance
-    /// already reads, derived by the build from those same bytes, so the read
-    /// set names them already and a key component here would hash the same
-    /// bytes twice and cold-start every cache of every adopting corpus for a
-    /// fact no verdict depends on. [`crate::link_path`] carries the one case
-    /// where that reasoning does not reach, which is a link whose target is
-    /// not a document of this corpus.
+    /// It has no [`Scope`] flag, and it joins the key of a corpus-scoped
+    /// instance as one `resolution` line, `links <digest>`, over what each
+    /// link bound to. The links themselves are a *reading of* the documents
+    /// this instance already reads, derived by the build from those same
+    /// bytes, so the read set names them already. Their bindings are not all
+    /// that. A link whose target is a file outside the corpus root, a census
+    /// row that carries no document, or nothing at all is bound by asking the
+    /// tree, and no row of the read set carries the answer. So the build's
+    /// binding of every link is hashed into the key, and creating or deleting
+    /// such a target moves it (#2454). A line for a binding the read set
+    /// already covers moves no key that a document did not move, so the line
+    /// costs a warm run nothing on an unchanged tree.
     const NEEDS_LINKS: bool = false;
 
     /// Whether the view carries the heading anchors of every document of this
@@ -2832,9 +2832,10 @@ pub fn over_corpus<C: CorpusCheck>(
             true => Some(claims),
             false => None,
         },
-        // No input joins the read set with them, and the comment on
-        // `NEEDS_LINKS` is where that is argued: the links are derived from the
-        // documents already listed above rather than injected beside them.
+        // No input joins the read set with them, because the links are
+        // derived from the documents already listed above. What each one bound
+        // to joins the key on a `resolution` line below, and the comment on
+        // `NEEDS_LINKS` is where that is argued.
         links: match C::NEEDS_LINKS {
             true => Some(&graph.links),
             false => None,
@@ -2994,10 +2995,32 @@ pub fn over_corpus<C: CorpusCheck>(
             headwater_hash::digest(listing.concat().as_bytes())
         )
     });
-    let lines: Vec<String> = [orphaned, unclaimed, unshelved, not_read, committed_key]
-        .into_iter()
-        .flatten()
-        .collect();
+    // What each prose link bound to, in the key on the orphan set's terms. See
+    // `NEEDS_LINKS`. A binding to a file outside the corpus root, to a path
+    // where nothing stands, or to a census row with no document is a fact
+    // about the tree that no row of the read set carries, so creating or
+    // deleting that file has to move the key here (#2454). One line for each
+    // link, every binding tagged and none skipped: a line for a binding the
+    // read set already covers moves no key that a document did not move.
+    let bindings = C::NEEDS_LINKS.then(|| {
+        let mut listing: Vec<String> = graph.links.iter().map(binding_line).collect();
+        listing.sort_unstable();
+        format!(
+            "links {}",
+            headwater_hash::digest(listing.concat().as_bytes())
+        )
+    });
+    let lines: Vec<String> = [
+        orphaned,
+        unclaimed,
+        unshelved,
+        not_read,
+        bindings,
+        committed_key,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let resolution = (!lines.is_empty()).then(|| lines.join("\n"));
     let outcome = cache.outcome(
         C::RULE,
@@ -3012,6 +3035,29 @@ pub fn over_corpus<C: CorpusCheck>(
         || check.evaluate(&view),
     );
     vec![Instance::of(C::RULE, Grain::Corpus, reads, outcome)]
+}
+
+/// One line of the `links` resolution line: the citing path, the destination
+/// as written, and what the build bound it to, tab-separated.
+///
+/// The tag is the binding's variant, with the census class for a corpus
+/// binding, because the class decides whether `link.path.unresolved` reports
+/// the link. `External` and `SameDocument` carry no path, and they are tagged
+/// rather than skipped so that the listing states every link the rule reads.
+fn binding_line(link: &headwater_graph::links::Link) -> String {
+    use headwater_graph::links::Binding;
+    let (tag, path) = match &link.binding {
+        Binding::Corpus { path, class, .. } => (format!("corpus:{class}"), path.as_str()),
+        Binding::Repository { path } => ("repository".to_string(), path.as_str()),
+        Binding::Missing { path } => ("missing".to_string(), path.as_str()),
+        Binding::Unnormalizable { .. } => ("unnormalizable".to_string(), ""),
+        Binding::SameDocument => ("same-document".to_string(), ""),
+        Binding::External => ("external".to_string(), ""),
+    };
+    format!(
+        "{}\t{}\t{tag}\t{path}\n",
+        link.source_path, link.destination
+    )
 }
 
 /// Every document one relation away from each document, built once per run.

@@ -2,13 +2,16 @@
 # What holds `tools/run/verify-setup.sh`: it detaches the worktree at the
 # branch's remote tip, names the head and the slot, refuses to build under
 # the disk floor, refuses the main checkout, and `--clean` drops the slot.
+# It trims the pool before it reads the floor, and `--clean` drops the
+# slot's lock file too, but never a slot another process holds (#2430).
 #
 # Run it from anywhere:
 #     sh tools/run/verify-setup-fixtures.sh
 #
 # It needs `git` and nothing else. A bare origin, a main checkout and a
 # worktree of it live under a temporary directory, and a stub disk reader
-# on `HW_DISK_FREE` answers whatever free space a case names.
+# on `HW_DISK_FREE` answers whatever free space a case names. A stub trim on
+# `HW_CARGO_TRIM` logs its call, so no case prunes a real pool.
 
 set -u
 
@@ -30,6 +33,7 @@ same() {
 # free space FAKE_FREE names, and refuses under the floor as the real one does.
 cat > "$scratch/disk-free.sh" <<'EOF'
 #!/bin/sh
+echo disk >> "$CALLS_LOG"
 floor=''
 [ "${1:-}" = --floor ] && floor=$2
 echo "pool       /p  mount=/mnt/build  free=${FAKE_FREE}G"
@@ -40,6 +44,12 @@ if [ -n "$floor" ] && [ "$FAKE_FREE" -lt "$floor" ]; then
 fi
 EOF
 export HW_DISK_FREE="$scratch/disk-free.sh"
+cat > "$scratch/trim.sh" <<'EOF'
+#!/bin/sh
+echo "trim $*" >> "$CALLS_LOG"
+EOF
+export HW_CARGO_TRIM="$scratch/trim.sh"
+export CALLS_LOG="$scratch/calls.log"
 export HW_CARGO_POOL="$scratch/pool"
 
 git init -q --bare "$scratch/origin.git"
@@ -67,6 +77,12 @@ same '  and detached, not on a branch' '' "$(git -C "$wt" symbolic-ref --short -
 same '  and the slot is the issue'"'"'s' 'SLOT: HW_CARGO_SLOT=verify-5' "$(printf '%s\n' "$out" | grep '^SLOT:')"
 same '  and the disk lines follow' 'pool       /p  mount=/mnt/build  free=120G' "$(printf '%s\n' "$out" | grep '^pool')"
 same '  and no disk: line' 0 "$(printf '%s\n' "$out" | grep -c '^disk:')"
+
+printf '\n# the setup trims the pool before it reads the floor\n'
+: > "$CALLS_LOG"
+out=$(cd "$wt" && FAKE_FREE=120 sh "$tool" 5 issue-5 2>&1); status=$?
+same 'exit 0' 0 "$status"
+same '  and the trim ran, then the disk reader' 'trim --trim disk' "$(tr '\n' ' ' < "$CALLS_LOG" | sed 's/ $//')"
 
 printf '\n# under the floor: exit 1, and disk: is the first line\n'
 out=$(cd "$wt" && FAKE_FREE=12 sh "$tool" 5 issue-5 2>&1); status=$?
@@ -101,14 +117,33 @@ same 'outside a git tree is refused' 2 "$status"
 printf '\n# --clean drops the slot from the pool\n'
 mkdir -p "$HW_CARGO_POOL/target-verify-5/dev-release" "$HW_CARGO_POOL/target-verify-7"
 : > "$HW_CARGO_POOL/target-verify-5.root"
+: > "$HW_CARGO_POOL/slot.verify-5.lock"
 out=$(sh "$tool" --clean 5 2>&1); status=$?
-same 'exit 0 and the CLEANED line' "0 CLEANED: $HW_CARGO_POOL/target-verify-5 and its .root" "$status $out"
+same 'exit 0 and the CLEANED line' "0 CLEANED: $HW_CARGO_POOL/target-verify-5, its .root and its lock" "$status $out"
 same '  and the slot and its .root are gone' '0' "$(ls -d "$HW_CARGO_POOL"/target-verify-5* 2>/dev/null | grep -c .)"
 same '  and another slot is untouched' 1 "$(ls -d "$HW_CARGO_POOL/target-verify-7" 2>/dev/null | grep -c .)"
+same '  and its lock file is gone' 0 "$(ls "$HW_CARGO_POOL"/slot.verify-5.lock 2>/dev/null | grep -c .)"
 sh "$tool" --clean 5 >/dev/null 2>&1; status=$?
 same 'a second clean of a slot that is gone is still exit 0' 0 "$status"
 sh "$tool" --clean five >/dev/null 2>&1; status=$?
 same 'a non-numeric issue is refused' 2 "$status"
+
+printf '\n# --clean leaves a slot whose lock another process holds\n'
+if command -v flock >/dev/null 2>&1; then
+    mkdir -p "$HW_CARGO_POOL/target-verify-6/debug"
+    : > "$HW_CARGO_POOL/target-verify-6.root"
+    flock -o "$HW_CARGO_POOL/slot.verify-6.lock" sleep 30 &
+    holder=$!
+    sleep 1
+    sh "$tool" --clean 6 > "$scratch/out" 2>&1; status=$?
+    same 'exit 0' 0 "$status"
+    same '  and says the slot is busy' 1 "$(grep -c 'busy' "$scratch/out")"
+    same '  and the target, its .root and its lock stay' 3 "$(ls -d "$HW_CARGO_POOL/target-verify-6" "$HW_CARGO_POOL/target-verify-6.root" "$HW_CARGO_POOL/slot.verify-6.lock" 2>/dev/null | grep -c .)"
+    kill "$holder" 2>/dev/null
+    wait 2>/dev/null
+else
+    fail 'a held slot survives --clean' 'no flock on this host; unrun'
+fi
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

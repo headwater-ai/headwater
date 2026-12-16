@@ -3,7 +3,7 @@ id: HW-PD-0015
 status: current
 status_since: 2026-09-27
 summary: "The job-level if skips a duplicate pull_request run and grants nothing. No trigger filter replaces it, and each job name stays a literal."
-last_verified: 2026-10-03
+last_verified: 2026-12-16
 title: "A condition in CI may take work away and never grant it, so one run per commit comes from a job-level if"
 provenance:
   warrant: asserted
@@ -14,7 +14,11 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:098c09e854da7d3403360deb522a7bd46e3b4f184b3d51500a89cd74c6108be0
+      verified_revision: sha256:562e358eefc25ad0a522a1788483645a7180578a574a6533fb257f6a0c7ea730
+    - to: tools/ci/probe-gate.sh
+      verified_revision: sha256:45642b1f4ea6e540eaaf37590d5348c6c456237f3e073608082d94867daa3c23
+    - to: tools/ci/probe-gate-fixtures.sh
+      verified_revision: sha256:2528224ae697152cb5b9ce330107d2ae1a997966988731b2ecf3b5693bcc2a47
 ---
 
 # A condition in CI may take work away and never grant it, so one run per commit comes from a job-level if
