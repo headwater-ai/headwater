@@ -7,7 +7,7 @@ last_verified: 2026-08-25
 title: "headwater infer"
 relations:
   governs:
-    - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs, engine/crates/cli/src/propose.rs]
+    - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs, engine/crates/cli/src/propose.rs, engine/crates/cli/src/moving.rs]
     - .headwater/taxonomy.lock
 ---
 
@@ -16,6 +16,7 @@ relations:
 ## Synopsis
 
     headwater infer [--owner <name>] [--until <date>] [--write] [--now <date>] [--root <path>]
+    headwater infer --move <from> <to> [--root <path>]
 
 The command reports the findings that would fail `headwater check --strict` and that no existing adoption task accounts for, grouped into document and rule pairs. It also proposes a shelf and a kind for each directory of documents that no shelf claims. It names each file that the proposal leaves untyped.
 
@@ -27,7 +28,29 @@ It mints identifiers above every declared one, deduplicates pairs by document an
 
 The payload records only the pairs whose findings would fail `check --strict`. These are the errors, and each finding of any severity that a `posture: blocking` control discharges. An advisory finding stays live in the report, because it fails no strict run, and a pair for it would only hide it ([#1989](https://github.com/headwater-ai/headwater/issues/1989)). Where the run leaves advisory findings out, the command prints their count on one line after the count of pairs. No option changes this. An author can still write an advisory pair into the block by hand. The block accepts a pair of any rule that the engine carries.
 
+The `adoption` ledger of [`headwater check`](headwater-check.md) names a closed pair whose path is gone, where its rule fails at a path that no task holds. The command prints the same line before the proposal. A new task for that finding has a new owner and a new end date. The line shows that reset before a `--write` makes it.
+
 The statement of each task names the rule and states no count. The statement is authored text that no run rewrites, so a count in it would not move as the debt is worked down. The `adoption` ledger of [`headwater check`](headwater-check.md) gives the live count for each task.
+
+### Moving a pair after a document moves
+
+A pair holds a rule on a path. After `git mv`, the pair at the old path meets no finding and closes. No task holds the finding at the new path, so `check --strict` fails. `headwater infer --move <from> <to>` carries the pair to the new path in the task that holds it ([HW-DR-0172](../decisions/0172-a-pair-of-adoption-debt-follows-a-moved-document-by-an-explicit-move-and-the-report-names-the-move.md)).
+
+- Every pair whose path is `<from>`, in any task, gets the path `<to>`. The task, its `id`, `statement`, `owner` and `until`, the rule and the order of the pairs do not change.
+- Where `<to>` is a directory, every pair whose path is under `<from>/` gets the same path under `<to>/`. This is the step after a shelf moves. A pair at `<from>` itself gets `<to>/` and its own file name, as after `git mv <file> <directory>/`.
+- The command edits the block as it is written, so a pair in a task that `headwater check` refuses also moves. It runs no check.
+- It writes only the `adoption` block. The resolution and its `digest` do not change, because the digest does not cover the block.
+- It prints one line for each pair that it moved. The line names the old path, the new path, the rule, the task, the owner and the end date.
+
+The command refuses, and writes nothing, when:
+
+- A file stands at `<from>`. The document did not move, or a new document is in its place, and a pair holds one document.
+- Nothing stands at `<to>`, or, for a directory, at the new path of a pair.
+- No pair names `<from>`, or no pair is under it.
+- A pair of the same rule already names the new path, in any task. One cell would then have two owners.
+- A path is absolute, leaves the root, or holds `*`.
+
+`--move` cannot be used with `--write`, `--owner` or `--until`.
 
 ### The overlay fragment
 
@@ -80,6 +103,7 @@ The repository must load through its committed taxonomy lock and corpus. On a tr
 | `--owner <name>` | Names the person or team that owns proposed debt. Required with `--write`. |
 | `--until <date>` | Sets the task expiry date. It defaults to ninety days after the evaluation date. |
 | `--write` | Appends proposed tasks to the lock. |
+| `--move <from> <to>` | Changes the path of each pair under `<from>` to `<to>`, in the task that holds it, and runs nothing else. |
 | `--now <date>` | Sets the evaluation date in `YYYY-MM-DD` form. |
 | `--root <path>` | Selects the repository to load. |
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
@@ -90,6 +114,8 @@ The repository must load through its committed taxonomy lock and corpus. On a tr
 **0** means that the report completed. Findings in the report do not change this status.
 
 **1** means that the repository, date, options or adoption block could not be read or written.
+
+**1** also means that `--move` refused, for one of the causes in *Moving a pair after a document moves*. The lock is then unchanged.
 
 **1** also means that the payload this run built did not load. That is a defect in this engine, because the verb escapes every value it writes.
 
