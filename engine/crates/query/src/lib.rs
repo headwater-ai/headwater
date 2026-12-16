@@ -58,7 +58,7 @@ pub mod mcp;
 pub mod route;
 
 pub use explain::{Explanation, Sibling, SiblingEdge, SiblingEdges};
-pub use route::{Budget, Entry, Evidence, Route, Silence, Suspect};
+pub use route::{Budget, Coverage, Entry, Evidence, Route, Silence, Suspect};
 
 use headwater_census::census::{Census, Row};
 use headwater_census::resolve::Resolution;
