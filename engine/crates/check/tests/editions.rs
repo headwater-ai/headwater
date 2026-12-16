@@ -1770,3 +1770,111 @@ fn the_standing_test_replays_from_the_commit_that_last_wrote_the_ledger() {
     assert!(judgement.failures.is_empty(), "{:?}", judgement.failures);
     assert_eq!(judgement.ledger, render(&moved));
 }
+
+/// TEMPORARY one-file boundary, for the red run of the decisive case.
+fn load(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("ledger")).unwrap_or_default()
+}
+
+/// TEMPORARY one-file boundary, for the red run of the decisive case.
+fn store(dir: &Path, ledger: &str) {
+    std::fs::create_dir_all(dir).expect("the ledger directory");
+    std::fs::write(dir.join("ledger"), ledger).expect("the ledger");
+}
+
+/// A git command in `dir`, with an identity of its own and with no variable
+/// of an enclosing git process, so that a hook that runs this suite does not
+/// point it at the enclosing repository.
+fn git_in(dir: &Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.autocrlf=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .output()
+        .expect("git runs")
+}
+
+/// A hand-made row whose digest names its rule, corpus and version.
+fn hand_row(rule: &str, corpus: &str, version: u32) -> Row {
+    Row {
+        rule: rule.to_string(),
+        corpus: corpus.to_string(),
+        version,
+        inputs: format!("sha256:{corpus}"),
+        digest: format!("sha256:{rule}-{corpus}-{version}"),
+        instances: 1,
+    }
+}
+
+/// The rows of `rules` over two corpora, one of whose labels holds a `/`.
+fn hand_rows(rules: &[(&str, u32)]) -> Vec<Row> {
+    let mut rows: Vec<Row> = rules
+        .iter()
+        .flat_map(|(rule, version)| {
+            ["k1", "editions/k2"]
+                .into_iter()
+                .map(move |corpus| hand_row(rule, corpus, *version))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.key().cmp(&b.key()));
+    rows
+}
+
+/// #2429: two branches cut from one `main`, each adding a rule and raising
+/// another rule's `VERSION`, merge in either order with no conflict on the
+/// ledger, and the merged ledger is the union of their rows. In one file the
+/// two new rules sort next to each other, so git conflicts on rows that no
+/// two changes share.
+#[test]
+fn two_branches_that_each_add_a_rule_merge_in_either_order_with_no_conflict() {
+    let base = hand_rows(&[("a.rule", 1), ("c.rule", 1)]);
+    let one = hand_rows(&[("a.rule", 2), ("b.rule", 1), ("c.rule", 1)]);
+    let two = hand_rows(&[("a.rule", 1), ("b.second", 1), ("c.rule", 2)]);
+    let union = hand_rows(&[("a.rule", 2), ("b.rule", 1), ("b.second", 1), ("c.rule", 2)]);
+
+    for (first, second) in [("one", "two"), ("two", "one")] {
+        let repo = scratch();
+        std::fs::create_dir_all(&*repo).expect("the scratch repository");
+        let ledger = repo.join("editions-ledger");
+        let ok = |args: &[&str]| {
+            let out = git_in(&repo, args);
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        ok(&["init", "-q", "-b", "main"]);
+        store(&ledger, &render(&base));
+        ok(&["add", "-A"]);
+        ok(&["commit", "-q", "-m", "base"]);
+        for (branch, rows) in [("one", &one), ("two", &two)] {
+            ok(&["checkout", "-q", "-b", branch, "main"]);
+            store(&ledger, &render(rows));
+            ok(&["add", "-A"]);
+            ok(&["commit", "-q", "-m", branch]);
+        }
+        ok(&["checkout", "-q", first]);
+        let merged = git_in(&repo, &["merge", "--no-edit", second]);
+        assert!(
+            merged.status.success(),
+            "{second} into {first} conflicts on the ledger:\n{}",
+            String::from_utf8_lossy(&merged.stdout)
+        );
+        assert_eq!(load(&ledger), render(&union), "{second} into {first}");
+    }
+}
