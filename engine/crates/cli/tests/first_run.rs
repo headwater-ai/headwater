@@ -39,13 +39,14 @@ fn repository() -> PathBuf {
 /// A tree that holds one Markdown file and no `.headwater/`, and a directory
 /// beside it for the artifact, so the artifact never joins the tree.
 struct Tree {
+    base: PathBuf,
     at: PathBuf,
     beside: PathBuf,
 }
 
 impl Drop for Tree {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.at);
+        let _ = std::fs::remove_dir_all(&self.base);
         let _ = std::fs::remove_dir_all(&self.beside);
     }
 }
@@ -64,7 +65,7 @@ impl Tree {
         std::fs::write(at.join("docs/a.md"), "# A page\n\nOne page of prose.\n")
             .expect("the page writes");
         std::fs::create_dir_all(&beside).expect("the artifact directory is made");
-        Tree { at, beside }
+        Tree { base, at, beside }
     }
 
     /// One run of the binary in this tree, as a reader types it: no `--root`.
