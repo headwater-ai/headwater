@@ -28,19 +28,19 @@ It mints identifiers above every declared one, deduplicates pairs by document an
 
 The payload records only the pairs whose findings would fail `check --strict`. These are the errors, and each finding of any severity that a `posture: blocking` control discharges. An advisory finding stays live in the report, because it fails no strict run, and a pair for it would only hide it ([#1989](https://github.com/headwater-ai/headwater/issues/1989)). Where the run leaves advisory findings out, the command prints their count on one line after the count of pairs. No option changes this. An author can still write an advisory pair into the block by hand. The block accepts a pair of any rule that the engine carries.
 
-The `adoption` ledger of [`headwater check`](headwater-check.md) names a closed pair whose path is gone, where its rule fails at a path that no task holds. The command prints the same line before the proposal. A new task for that finding has a new owner and a new end date, so the line shows the reset before a `--write` makes it.
+The `adoption` ledger of [`headwater check`](headwater-check.md) names a closed pair whose path is gone, where its rule fails at a path that no task holds. The command prints the same line before the proposal. A new task for that finding has a new owner and a new end date. The line shows that reset before a `--write` makes it.
 
 The statement of each task names the rule and states no count. The statement is authored text that no run rewrites, so a count in it would not move as the debt is worked down. The `adoption` ledger of [`headwater check`](headwater-check.md) gives the live count for each task.
 
 ### Moving a pair after a document moves
 
-A pair holds a rule on a path. After `git mv`, the pair at the old path meets no finding and closes, and the finding at the new path is held by no task, so `check --strict` fails. `headwater infer --move <from> <to>` carries the pair to the new path in the task that holds it ([HW-DR-0172](../decisions/0172-a-pair-of-adoption-debt-follows-a-moved-document-by-an-explicit-move-and-the-report-names-the-move.md)).
+A pair holds a rule on a path. After `git mv`, the pair at the old path meets no finding and closes. No task holds the finding at the new path, so `check --strict` fails. `headwater infer --move <from> <to>` carries the pair to the new path in the task that holds it ([HW-DR-0172](../decisions/0172-a-pair-of-adoption-debt-follows-a-moved-document-by-an-explicit-move-and-the-report-names-the-move.md)).
 
 - Every pair whose path is `<from>`, in any task, gets the path `<to>`. The task, its `id`, `statement`, `owner` and `until`, the rule and the order of the pairs do not change.
 - Where `<to>` is a directory, every pair whose path is under `<from>/` gets the same path under `<to>/`. This is the step after a shelf moves. A pair at `<from>` itself gets `<to>/` and its own file name, as after `git mv <file> <directory>/`.
 - The command edits the block as it is written, so a pair in a task that `headwater check` refuses also moves. It runs no check.
 - It writes only the `adoption` block. The resolution and its `digest` do not change, because the digest does not cover the block.
-- It prints one line for each pair that it moved, with the old path, the new path, the rule, the task, the owner and the end date.
+- It prints one line for each pair that it moved. The line names the old path, the new path, the rule, the task, the owner and the end date.
 
 The command refuses, and writes nothing, when:
 
