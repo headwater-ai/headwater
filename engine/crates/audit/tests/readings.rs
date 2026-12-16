@@ -414,6 +414,83 @@ fn a_scope_pattern_with_an_ungoverned_entry_is_one_finding_that_lists_it() {
     assert!(report.contains("governed scope"), "{report}");
 }
 
+/// A scope entry that lists the kinds whose edges satisfy it counts only
+/// their edges, per pattern and in the total (#2459).
+///
+/// The tree is the check crate's `scope-reached-by` fixture, which the rule
+/// `relation.scope.ungoverned` reads too, so the figure and the rule are held
+/// on one corpus. The entry lists `spec_fixture`. A standard governs both
+/// files and a spec governs `a/A.java` alone, so the reading is 1 of 2. The
+/// same entry written as a plain string counts the standard's edge, 2 of 2.
+#[test]
+fn a_scope_entry_that_lists_kinds_counts_only_their_edges() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../check/fixtures");
+    let corpus = Corpus::new(fixtures.clone(), "scope-reached-by");
+    let source = std::fs::read_to_string(fixtures.join("scope-reached-by.taxonomy.yml"))
+        .expect("the fixture taxonomy");
+    let listed = "{pattern: scope-reached-by-src/**, reached_by: [spec_fixture]}";
+    assert_eq!(
+        source.matches(listed).count(),
+        1,
+        "the fixture lists the kind"
+    );
+    for (label, text, governed) in [
+        (
+            "listed",
+            source.clone(),
+            vec!["scope-reached-by-src/a/A.java"],
+        ),
+        (
+            "two kinds",
+            source.replacen(
+                listed,
+                "{pattern: scope-reached-by-src/**, reached_by: [spec_fixture, standard_fixture]}",
+                1,
+            ),
+            vec![
+                "scope-reached-by-src/a/A.java",
+                "scope-reached-by-src/b/B.java",
+            ],
+        ),
+        (
+            "plain",
+            source.replacen(listed, "scope-reached-by-src/**", 1),
+            vec![
+                "scope-reached-by-src/a/A.java",
+                "scope-reached-by-src/b/B.java",
+            ],
+        ),
+    ] {
+        let root = headwater_yaml::load(&text)
+            .expect("the fixture taxonomy loads")
+            .value
+            .as_map()
+            .expect("a mapping")
+            .clone();
+        let audit = Built::over(&corpus, &root).audit(AT);
+        assert_eq!(audit.scope.len(), 1, "{label}: one entry");
+        let reading = &audit.scope[0];
+        let got: Vec<&str> = reading
+            .entries
+            .iter()
+            .filter(|(_, governed)| *governed)
+            .map(|(path, _)| path.as_str())
+            .collect();
+        assert_eq!(got, governed, "{label}");
+        assert_eq!(
+            (reading.entries.len(), reading.governed),
+            (2, governed.len()),
+            "{label}"
+        );
+        let total = audit.scope_total();
+        assert_eq!(
+            (total.in_scope, total.governed),
+            (2, governed.len()),
+            "{label}: the total"
+        );
+    }
+}
+
 /// The scope total is over the union of the entries, in the text and in the
 /// JSON alike (#1573).
 ///

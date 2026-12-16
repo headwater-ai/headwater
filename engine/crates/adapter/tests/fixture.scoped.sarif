@@ -815,7 +815,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [],
                   "exportable_as": []
                 }

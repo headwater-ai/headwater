@@ -155,12 +155,18 @@ meta_schema: headwater/taxonomy
 # wrote none declares none. The registry of engine roles stays at seven:
 # `carried` claims nothing. HW-DR-0158 records why.
 #
+# 0.21.0 lets an item of `anchor.scope` be a mapping, `{pattern,
+# reached_by}`, beside the pattern string (#2459). `reached_by` names the
+# kinds whose `governance` edges satisfy the entry. It is a minor, because a
+# source that wrote no mapping declares none, and a pattern string reads as
+# it did.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.20.0
+version: 0.21.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -480,7 +486,24 @@ definitions:
       # refuses a pattern that matches no entry, and `taxonomy audit` reports
       # the share of in-scope entries that an edge reaches. A kind that
       # declares no scope reads as a corpus that expects nothing (#951).
-      scope: {seq: {scalar: string}}
+      #
+      # An item is a pattern, or a `scope_entry` that names the pattern and
+      # the kinds whose edges satisfy it (#2459). A pattern string is the
+      # entry with no list, which an edge from a document of any kind
+      # satisfies.
+      scope: {seq: {one_of: [{scalar: string}, {block: scope_entry}]}}
+
+  scope_entry:
+    members:
+      pattern: {scalar: string, required: true}
+      # The kinds whose `governance` edges onto this anchor kind satisfy the
+      # entry. A listed kind admits every kind that descends from it, as a
+      # relation endpoint does, so an abstract kind is a legal name. Every
+      # name is a declared kind, or the taxonomy fails referential integrity.
+      # Where two entries admit one file, the file is governed when any of
+      # them is satisfied, so an entry with no list over the same files still
+      # governs them.
+      reached_by: {seq: {scalar: string}}
 
   # --- shelves --------------------------------------------------------------
 
