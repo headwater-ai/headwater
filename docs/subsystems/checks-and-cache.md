@@ -77,7 +77,7 @@ The Document-origin rules `voice` and `language` read a regime that names catego
 
 A trait can also carry the inputs that a check declares: `NEEDS_BODY`, `NEEDS_PHASE_A`, `NEEDS_CLOCK`, `NEEDS_PRIOR`, `NEEDS_DECLARER_PRIOR`, `NEEDS_CLAIMS` and `NEEDS_OBSERVATIONS`. Each trait carries only the constants that its grain can use. A view gives nothing to a check that did not declare the input. The value of `Scope` that carries a declaration goes to the view and to the cache key from one binding, so the two cannot drift.
 
-`VERSION` is the edition of a rule. Raise the rule version when a rule's behavior changes, by hand, in the file that implements the rule. The doc comment beside each `VERSION` constant carries that sentence, because a session that edits one rule reads that file and no other. `tests/editions.rs` and `fixtures/editions.ledger` catch an author who forgets, on the corpora that the ledger records.
+`VERSION` is the edition of a rule. Raise the rule version when a rule's behavior changes, by hand, in the file that implements the rule. The doc comment beside each `VERSION` constant carries that sentence, because a session that edits one rule reads that file and no other. `tests/editions.rs` and the ledger under `fixtures/editions-ledger/` catch an author who forgets, on the corpora that the ledger records.
 
 #### The four corpus-view constants that are not `Scope` flags
 
