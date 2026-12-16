@@ -109,10 +109,13 @@ pub struct Paths;
 
 impl CorpusCheck for Paths {
     const RULE: &'static str = self::RULE;
-    /// The first edition of this rule.
+    /// The second edition, and this one reads a mail address in angle
+    /// brackets as one that leaves the repository (#2395), so it passes links
+    /// that the first edition reported as missing files. A warm cache holding
+    /// an edition-1 verdict would serve those findings forever.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     const NEEDS_LINKS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {
