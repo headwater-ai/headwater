@@ -1014,6 +1014,11 @@ fn the_shipped_intent_hook_writes_one_json_object_under_the_copilot_cli() {
         "{}",
         text(&notification.stdout)
     );
+    // A task the route answers with no pointer, under an engine inside the
+    // range, has nothing to say, and says it with no object at all.
+    let unrouted = prompt("zzqx");
+    succeeded(&unrouted, "the intent hook on a task nothing answers");
+    assert!(unrouted.stdout.is_empty(), "{}", text(&unrouted.stdout));
 }
 
 /// Move the `engine` line of the adopter's consumer to `">=1.9 <2"`, a range
