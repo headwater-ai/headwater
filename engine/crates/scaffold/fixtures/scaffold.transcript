@@ -1397,6 +1397,16 @@ refused, DirectoryNeeded
 refused, DirectoryOffShelf
   `--directory corpus/specifications/alpha/deeper --file-name technical.md` does not place a document on the shelf `spec_pairs`, which declares `corpus/specifications/*/*.md`: corpus/specifications/alpha/deeper/technical.md is not a path the pattern matches
 
+=== new spec_pair --title "A specification folder that climbs" --directory corpus/specifications/.. --file-name technical.md
+
+refused, DirectoryOffShelf
+  `--directory corpus/specifications/.. --file-name technical.md` does not place a document on the shelf `spec_pairs`, which declares `corpus/specifications/*/*.md`: a `.`, `..` or empty segment names no directory, and a glob would match `..` where the corpus does not mean it
+
+=== new spec_pair --title "A specification in a globbed folder" --directory corpus/specifications/a* --file-name technical.md
+
+refused, DirectoryOffShelf
+  `--directory corpus/specifications/a* --file-name technical.md` does not place a document on the shelf `spec_pairs`, which declares `corpus/specifications/*/*.md`: the segment `a*` holds a glob character, and a directory the caller names is a literal path
+
 === new annexed --title "An annex the deeper shelf claims" --directory corpus/annexes/deep
 
 refused, DirectoryOffShelf

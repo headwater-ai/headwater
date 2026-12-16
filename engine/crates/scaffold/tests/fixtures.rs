@@ -585,6 +585,12 @@ fn cases() -> Vec<Case> {
         case("spec_pair", "A specification too deep")
             .within("corpus/specifications/alpha/deeper")
             .file("technical.md"),
+        case("spec_pair", "A specification folder that climbs")
+            .within("corpus/specifications/..")
+            .file("technical.md"),
+        case("spec_pair", "A specification in a globbed folder")
+            .within("corpus/specifications/a*")
+            .file("technical.md"),
         case("annexed", "An annex the deeper shelf claims").within("corpus/annexes/deep"),
         case("module_readme", "A fixed name renamed")
             .within("corpus/modules/alpha")
