@@ -687,7 +687,10 @@ jobs:
         # calling `sudo` on the self-hosted runner (#1467). Its fixtures run
         # it with stub `bwrap`, `sudo` and suite on a `PATH` without the real
         # two, and hold every branch: install, `sysctl`, skip, fail, and the
-        # suite's own status. It needs only `sh`.
+        # suite's own status. They also read this file and hold where the two
+        # suites run: in the `recorder` job alone, whose `if:` is the `engine`
+        # job's and which needs no other job (#2447). It needs only `sh` and
+        # `awk`.
         run: sh tools/probe/ci-confine-fixtures.sh
       - name: The campaign's driver loop holds one cap over both batches and reads each exit from the files
         # `tools/probe/campaign-drive.sh` runs a staggered campaign detached
