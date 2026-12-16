@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-split
 status: current
 status_since: 2026-12-06
 summary: "How a register table or a file of headed sections becomes one document per entry, with each identifier kept, and why a bad row stops the whole split."
-last_verified: 2026-12-06
+last_verified: 2026-12-16
 title: "headwater split"
 provenance:
   warrant: asserted
@@ -35,7 +35,7 @@ Each document has the kind that `--kind` names. The command places each document
 
 **Headed sections.** `--heading 2` makes one document for each `##` heading. The body of the document is the text of the section, byte for byte, without its heading line. After the body, the command adds a prompt for each required section that the text does not hold. With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. A heading inside a fenced code block is not a heading. Text before the first heading of the level is not an entry.
 
-**Identifiers.** The command keeps an identifier that the scheme of the kind admits. When the scheme does not admit an identifier, the document gets a new identifier, and the old one goes into the facet in the `former_identifier` role. [`headwater explain`](headwater-explain.md) then finds the document by its old identifier. An entry with no identifier is refused, unless you give `--mint`. All new identifiers come from one reconcile, in sequence. The command writes one claim file under `.headwater/ids/` for each identifier where the shelf takes claims (HW-DR-0054).
+**Identifiers.** The command keeps an identifier that the scheme of the kind admits. When the scheme does not admit an identifier, the document gets a new identifier, and the old one goes into the facet in the `former_identifier` role. [`headwater explain`](headwater-explain.md) then finds the document by its old identifier. An entry with no identifier is refused, unless you give `--mint`. All new identifiers come from one reconcile, in sequence. In a git work tree, that reconcile also reads the claim stores of every local branch and remote-tracking ref, as [`headwater new`](headwater-new.md) does. The command writes one claim file under `.headwater/ids/` for each identifier where the shelf takes claims (HW-DR-0054).
 
 **Refusal.** The command refuses each part that it cannot split, by file and line. These parts are a row whose cell count is not the count of the header, an entry with no identifier where one is necessary, a heading with no title, and text under a higher heading that has no heading at the level. It also refuses an identifier that two entries carry and a target file that holds different bytes. A facet holds one value, so the command refuses two `--field` options that name one facet. That refusal names the facet and both options, and it has no line. It shows all the refusals in one run, and then it writes nothing. A refusal names the line, so that an adopter can quote it on [#2027](https://github.com/headwater-ai/headwater/issues/2027), which records whether an entry inside a register must be addressable.
 
@@ -88,6 +88,7 @@ The command reads no environment variable.
 | The register | Read, and never written. |
 | `.headwater/taxonomy.lock` | Read for the kind, its shelf, its facets, its required sections and its identifier scheme. |
 | `.headwater/ids/` | Read for the identifiers that other branches claimed. With `--write`, one new claim file for each identifier, where the shelf takes claims. A claim file that exists is never overwritten. |
+| the claim-store paths of every local branch and every remote-tracking ref | Read, with no network, to raise the bound of the reconcile. Outside a git work tree, or where git cannot read the refs, not read. |
 | The documents of the corpus | Read, to find identifiers that are already spent and entries that are already split. |
 | `.headwater/imports/` | Read where `.headwater/taxonomy.yml` declares an import, for the anchors that an imported snapshot supplies. An `imports` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. |
 | the path each `harvests.<name>.at` names | Read where `.headwater/taxonomy.yml` declares a pinned corpus export, for the anchors that export supplies. A `harvests` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. A pin with no digest binds no anchor. An absent file binds no anchor, and neither does a file that fails the pinned digest or is not an export. |
