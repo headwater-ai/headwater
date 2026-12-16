@@ -852,3 +852,23 @@ fn the_deepest_unit_of_two_marked_entries_wins() {
         );
     }
 }
+
+/// A unit that a change both adds and empties of its last edge is one
+/// finding. The spec's prior version governed the two sources of `b/`, and the
+/// change drops them and adds `b/pom.xml`, so the added half and the removal
+/// half each read the unit `b`. The rule reports it once, as the added half.
+#[test]
+fn a_unit_that_both_halves_read_is_reported_once() {
+    let lines = format!(
+        "{}{}",
+        adds(&["b/pom.xml"]),
+        prior_line(MARKER_SPEC, "scope-marker-before-b")
+    );
+    let run = marker_run(&taxonomy_text(MARKER), &lines);
+    let found = findings(&run);
+    assert_eq!(sorted_paths(&run), ["scope-marker-src/b"], "{found:?}");
+    assert!(
+        found[0].1.contains("1 file"),
+        "the added half reports it: {found:?}"
+    );
+}
