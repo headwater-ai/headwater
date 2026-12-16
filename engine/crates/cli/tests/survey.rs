@@ -113,7 +113,11 @@ impl Repo {
     fn unchanged(&self, args: &[&str]) -> Ran {
         let before = self.state();
         let ran = self.survey(args);
-        assert_eq!(self.state(), before, "the survey wrote to the tree: {ran:?}");
+        assert_eq!(
+            self.state(),
+            before,
+            "the survey wrote to the tree: {ran:?}"
+        );
         ran
     }
 }
@@ -127,7 +131,10 @@ impl Drop for Repo {
 /// The planted repository: one link for each row of the case table.
 const PLANTED: &[(&str, &str)] = &[
     (".gitignore", "dist/\n"),
-    ("app.js", "// a tracked script, so `.js` is an extension the tree has\n"),
+    (
+        "app.js",
+        "// a tracked script, so `.js` is an extension the tree has\n",
+    ),
     (
         "README.md",
         "# Project\n\
@@ -173,10 +180,19 @@ const PLANTED: &[(&str, &str)] = &[
         "docs/adr/0001-first.md",
         "# First\n\nSuperseded by [the second](0002-second.md).\n",
     ),
-    ("docs/adr/0002-second.md", "# Second\n\nIt replaces an older record.\n"),
+    (
+        "docs/adr/0002-second.md",
+        "# Second\n\nIt replaces an older record.\n",
+    ),
     ("docs/adr/0003-third.md", "# Third\n\nSuperseded by 4.\n"),
-    ("docs/adr/0004-fourth.md", "# Fourth\n\nThis replaces 0003.\n"),
-    ("docs/adr/template.md", "# Title\n\n[an example](yyyymmdd-xxx.md)\n"),
+    (
+        "docs/adr/0004-fourth.md",
+        "# Fourth\n\nThis replaces 0003.\n",
+    ),
+    (
+        "docs/adr/template.md",
+        "# Title\n\n[an example](yyyymmdd-xxx.md)\n",
+    ),
 ];
 
 #[test]
@@ -258,7 +274,10 @@ fn a_repository_with_nothing_broken_says_so_and_what_it_read() {
     let repo = Repo::new(
         "clean",
         &[
-            ("README.md", "# Top\n\n## Usage\n\nSee [usage](#usage) and [the guide](docs/guide.md).\n"),
+            (
+                "README.md",
+                "# Top\n\n## Usage\n\nSee [usage](#usage) and [the guide](docs/guide.md).\n",
+            ),
             ("docs/guide.md", "# Guide\n"),
         ],
     );
@@ -302,7 +321,11 @@ Nothing was written to this repository.
 fn a_repository_with_files_and_no_links_has_none_to_check() {
     let repo = Repo::new(
         "no-links",
-        &[("a.md", "# A\n"), ("b.markdown", "# B\n"), ("c.mdx", "# C\n")],
+        &[
+            ("a.md", "# A\n"),
+            ("b.markdown", "# B\n"),
+            ("c.mdx", "# C\n"),
+        ],
     );
     let ran = repo.unchanged(&[]);
     assert_eq!(
@@ -416,13 +439,23 @@ Nothing was written to this repository.
 
 #[test]
 fn ten_findings_print_and_the_rest_are_counted() {
-    let page: String = (1..=11).map(|n| format!("[gone {n}](gone-{n}.md)\n\n")).collect();
+    let page: String = (1..=11)
+        .map(|n| format!("[gone {n}](gone-{n}.md)\n\n"))
+        .collect();
     let repo = Repo::new("cap", &[("README.md", &page)]);
     let ran = repo.unchanged(&[]);
-    assert!(ran.out.starts_with("11 broken links.\n\nREADME.md:1\n"), "{}", ran.out);
+    assert!(
+        ran.out.starts_with("11 broken links.\n\nREADME.md:1\n"),
+        "{}",
+        ran.out
+    );
     assert!(ran.out.contains("README.md:19\n"), "{}", ran.out);
     assert!(!ran.out.contains("README.md:21\n"), "{}", ran.out);
-    assert!(ran.out.contains("\n1 more. See them with --all.\n"), "{}", ran.out);
+    assert!(
+        ran.out.contains("\n1 more. See them with --all.\n"),
+        "{}",
+        ran.out
+    );
     let all = repo.unchanged(&["--all"]);
     assert!(all.out.contains("README.md:21\n"), "{}", all.out);
     assert!(!all.out.contains("more. See them"), "{}", all.out);
@@ -432,7 +465,10 @@ fn ten_findings_print_and_the_rest_are_counted() {
 #[test]
 fn a_symbolic_link_out_of_the_tree_is_never_opened_or_followed() {
     let repo = Repo::bare("symlink");
-    repo.write("README.md", "[linked](linked.md) and [through](outside/x.md)\n");
+    repo.write(
+        "README.md",
+        "[linked](linked.md) and [through](outside/x.md)\n",
+    );
     let elsewhere = Repo::bare("symlink-target");
     elsewhere.write("linked.md", "[gone](gone.md)\n");
     elsewhere.write("x.md", "# X\n");
@@ -457,14 +493,25 @@ fn a_symbolic_link_out_of_the_tree_is_never_opened_or_followed() {
 #[test]
 fn an_escape_in_a_file_name_or_a_destination_is_printed_as_text() {
     // A destination holds a control character only between angle brackets.
-    let repo = Repo::new("escape", &[("bad\u{1b}[31mname.md", "[gone](<gone\u{1b}[0m.md>)\n")]);
+    let repo = Repo::new(
+        "escape",
+        &[("bad\u{1b}[31mname.md", "[gone](<gone\u{1b}[0m.md>)\n")],
+    );
     let ran = repo.unchanged(&[]);
     assert!(!ran.out.contains('\u{1b}'), "{:?}", ran.out);
     assert!(ran.out.contains("bad\\x1b[31mname.md:1\n"), "{:?}", ran.out);
-    assert!(ran.out.contains("links to gone\\x1b[0m.md, and no file"), "{:?}", ran.out);
+    assert!(
+        ran.out.contains("links to gone\\x1b[0m.md, and no file"),
+        "{:?}",
+        ran.out
+    );
     // JSON carries the exact value, in JSON's own escape.
     let json = repo.unchanged(&["--json"]);
-    assert!(json.out.contains("\"path\":\"bad\\u001b[31mname.md\""), "{}", json.out);
+    assert!(
+        json.out.contains("\"path\":\"bad\\u001b[31mname.md\""),
+        "{}",
+        json.out
+    );
 }
 
 /// Survey and `check` read one corpus, and they differ in one direction only:

@@ -11,11 +11,11 @@
 pub mod links;
 pub mod records;
 
-use headwater_doc::address;
+use crate::split::Printed;
 use headwater_census::Pattern;
 use headwater_check::paint::visible;
+use headwater_doc::address;
 use headwater_vcs::tracked::{self, Mode, Unlisted};
-use crate::split::Printed;
 use links::{Anchors, Problem, Reason, Repair, Step, Tree, Verdict};
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -299,7 +299,10 @@ fn judge_heading(
             .find(|path| anchors.contains_key(path)),
         false => Some(target.to_string()),
     };
-    match page.as_deref().and_then(|page| anchors.get(page).map(|a| (page, a))) {
+    match page
+        .as_deref()
+        .and_then(|page| anchors.get(page).map(|a| (page, a)))
+    {
         Some((page, anchors)) => (anchors.judge(fragment), Some(page.to_string())),
         None => (Verdict::Fine(None), None),
     }
@@ -345,9 +348,7 @@ fn record(
 /// under the size limit, and UTF-8.
 fn read(top: &Path, path: &str) -> Result<String, &'static str> {
     let full = top.join(path);
-    let meta = full
-        .symlink_metadata()
-        .map_err(|_| "it is not on disk")?;
+    let meta = full.symlink_metadata().map_err(|_| "it is not on disk")?;
     if !meta.is_file() {
         return Err("it is not a regular file on disk");
     }
@@ -417,7 +418,11 @@ impl Report<'_> {
         }
         if self.counts.inside == 0 {
             out.push_str("No links inside this repository to check.\n\n");
-            let _ = writeln!(out, "Read {}.", counted(self.pages, "Markdown file", "Markdown files"));
+            let _ = writeln!(
+                out,
+                "Read {}.",
+                counted(self.pages, "Markdown file", "Markdown files")
+            );
         } else {
             match headline.is_empty() {
                 true => out.push_str("No broken links.\n\n"),
@@ -430,7 +435,11 @@ impl Report<'_> {
                 finding.text(&mut out);
             }
             if main.len() > limit {
-                let _ = writeln!(out, "{} more. See them with --all.\n", grouped(main.len() - limit));
+                let _ = writeln!(
+                    out,
+                    "{} more. See them with --all.\n",
+                    grouped(main.len() - limit)
+                );
             }
             if all && !aside.is_empty() {
                 out.push_str("In templates and test files:\n\n");
@@ -508,9 +517,9 @@ impl Report<'_> {
             );
             match (replaced, records.unmentioned.len()) {
                 (0, _) => {}
-                (1, 0) => out.push_str(
-                    " 1 says another record replaced it, and that record mentions it.",
-                ),
+                (1, 0) => {
+                    out.push_str(" 1 says another record replaced it, and that record mentions it.")
+                }
                 (1, _) => out.push_str(" 1 says another record replaced it."),
                 (n, 0) => {
                     let _ = write!(
@@ -579,7 +588,9 @@ impl Report<'_> {
         out.push_str(&list(
             self.not_read
                 .iter()
-                .map(|(path, why)| format!("{{\"path\":{},\"reason\":{}}}", string(path), string(why)))
+                .map(|(path, why)| {
+                    format!("{{\"path\":{},\"reason\":{}}}", string(path), string(why))
+                })
                 .collect(),
         ));
         let _ = write!(

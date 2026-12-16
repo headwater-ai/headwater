@@ -298,7 +298,14 @@ pub fn path_step(tree: &Tree, top: &Path, page: &str, path: &str, destination: &
         }
     }
     // Row 8: a page of a built site, written without its file's ending.
-    for suffix in [".md", ".mdx", ".markdown", "/index.md", "/index.mdx", "/README.md"] {
+    for suffix in [
+        ".md",
+        ".mdx",
+        ".markdown",
+        "/index.md",
+        "/index.mdx",
+        "/README.md",
+    ] {
         if readings
             .iter()
             .any(|r| joined(dir, &format!("{r}{suffix}")).is_some_and(|p| tree.stands(&p)))
@@ -323,11 +330,7 @@ pub fn path_step(tree: &Tree, top: &Path, page: &str, path: &str, destination: &
         return not(Generated);
     }
     // Row 11, the half that needs no git: on disk and not tracked.
-    let at = resolved
-        .into_iter()
-        .flatten()
-        .next()
-        .unwrap_or_default();
+    let at = resolved.into_iter().flatten().next().unwrap_or_default();
     if top.join(&at).symlink_metadata().is_ok() {
         return not(Generated);
     }
@@ -412,8 +415,11 @@ impl Anchors {
                 .windows(2)
                 .any(|w| w[0] == b'<' && w[1].is_ascii_uppercase());
         let imports_markdown = source.lines().any(|line| {
-            line.starts_with("import ") && (line.contains(".md'") || line.contains(".md\"")
-                || line.contains(".mdx'") || line.contains(".mdx\""))
+            line.starts_with("import ")
+                && (line.contains(".md'")
+                    || line.contains(".md\"")
+                    || line.contains(".mdx'")
+                    || line.contains(".mdx\""))
         });
         Anchors {
             exact,
@@ -446,14 +452,20 @@ impl Anchors {
         let line = fragment
             .strip_prefix('L')
             .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
-        if fragment.starts_with(":~:") || fragment.starts_with('/') || fragment.contains('=') || line
+        if fragment.starts_with(":~:")
+            || fragment.starts_with('/')
+            || fragment.contains('=')
+            || line
         {
             return Verdict::NotJudged(Reason::HeadingForm);
         }
         if self.open {
             return Verdict::NotJudged(Reason::IncludedPage);
         }
-        if readings.iter().any(|r| self.lower.contains(&r.to_lowercase())) {
+        if readings
+            .iter()
+            .any(|r| self.lower.contains(&r.to_lowercase()))
+        {
             return Verdict::NotJudged(Reason::HeadingCase);
         }
         if readings.iter().any(|r| self.folded.contains(&fold(r))) {
@@ -549,10 +561,16 @@ mod tests {
 
     #[test]
     fn a_path_is_joined_and_never_climbs_past_the_top() {
-        assert_eq!(joined("docs/adr", "../../CONTRIBUTING.md").as_deref(), Some("CONTRIBUTING.md"));
+        assert_eq!(
+            joined("docs/adr", "../../CONTRIBUTING.md").as_deref(),
+            Some("CONTRIBUTING.md")
+        );
         assert_eq!(joined("docs", "/a/b.md").as_deref(), Some("a/b.md"));
         assert_eq!(joined("docs", "../../x.md"), None);
-        assert_eq!(relative("docs/adr", "CONTRIBUTING.md"), "../../CONTRIBUTING.md");
+        assert_eq!(
+            relative("docs/adr", "CONTRIBUTING.md"),
+            "../../CONTRIBUTING.md"
+        );
         assert_eq!(relative("docs", "docs/a/b.md"), "a/b.md");
     }
 
@@ -564,7 +582,8 @@ mod tests {
 
     #[test]
     fn an_attribute_value_is_read_in_three_quotings() {
-        let values = attribute_values("<a id=\"one\"></a> <div id='two'/> <X id={\"three\"}/> grid=\"no\"");
+        let values =
+            attribute_values("<a id=\"one\"></a> <div id='two'/> <X id={\"three\"}/> grid=\"no\"");
         assert_eq!(values, vec!["one", "two", "three"]);
     }
 }

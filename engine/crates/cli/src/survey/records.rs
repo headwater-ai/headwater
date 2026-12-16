@@ -47,7 +47,11 @@ pub fn number(path: &str) -> Option<&str> {
         }
     }
     let digits = leading_digits(stem);
-    let dir = parent(path).rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    let dir = parent(path)
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     ((2..=8).contains(&digits.len()) && DIRECTORIES.contains(&dir.as_str())).then_some(digits)
 }
 
@@ -67,7 +71,10 @@ pub fn read(pages: &[(&str, &str)]) -> Records {
     let mut by_number: HashMap<(&str, u64), Vec<&str>> = HashMap::new();
     for (path, _, number) in &records {
         if let Ok(value) = number.parse::<u64>() {
-            by_number.entry((parent(path), value)).or_default().push(path);
+            by_number
+                .entry((parent(path), value))
+                .or_default()
+                .push(path);
         }
     }
     let source_of: HashMap<&str, &str> = records.iter().map(|(p, s, _)| (*p, *s)).collect();
