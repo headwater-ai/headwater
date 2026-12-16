@@ -1333,6 +1333,31 @@ fn a_value_only_a_ref_claims_is_skipped_and_not_taken() {
         })
     );
 
+    // A ref whose claim the tree's own store already passes raises nothing,
+    // so the plan names no ref.
+    let ahead = headwater_check::claim::Claims::of(vec![headwater_check::claim::Claim {
+        scheme: "decision_id".to_string(),
+        id: "DR-FIX-0010".to_string(),
+        claimant: "corpus/decisions/on-this-tree.md".to_string(),
+        special: false,
+    }]);
+    let sources = Sources {
+        claims: &ahead,
+        refs: Some(&refs),
+        ..loaded.sources()
+    };
+    let plan = propose(&sources, &ask).expect("the tree's store bounds the mint");
+    let minting = plan.minting.as_ref().expect("a minted identifier");
+    assert_eq!(minting.id, "DR-FIX-0011");
+    assert_eq!(
+        minting.coverage,
+        Some(headwater_scaffold::Coverage::Refs {
+            refs: 2,
+            raised_by: None,
+        }),
+        "a ref that raised nothing is not named"
+    );
+
     // Refs that could not be read leave today's bound, and say why.
     let unread = headwater_scaffold::OnRefs {
         read: Err("no git work tree".to_string()),

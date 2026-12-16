@@ -247,3 +247,57 @@ fn a_corpus_root_in_a_subfolder_reads_the_store_below_its_prefix() {
         "the mint skips the value `peer` claimed below `corpus/`\n{made:?}"
     );
 }
+
+/// The read fetches nothing. In a partial clone that holds the commit of a
+/// remote-tracking ref and not its tree, the store on that ref is missing:
+/// the mint does not see its claim, and the tree is still absent after the
+/// run. A read that let git fetch the tree from its promisor remote would
+/// mint `HW-DR-0002` and leave the tree on disk, which is the network read
+/// that HW-REQ-0001 rules out, here over a `file://` remote.
+#[test]
+fn a_tree_a_partial_clone_does_not_hold_is_not_fetched() {
+    let source = Root::new("partial", None, true);
+    source.claim_on_peer();
+    source.git(&["config", "uploadpack.allowFilter", "true"]);
+    let clone = source.top.parent().expect("a parent").join("clone");
+    let url = format!("file://{}", source.top.display());
+    source.git(&[
+        "clone",
+        "--quiet",
+        "--no-local",
+        "--filter=tree:0",
+        &url,
+        &clone.display().to_string(),
+    ]);
+    let root = Root {
+        top: clone.clone(),
+        at: clone,
+        home: source.home.clone(),
+    };
+    root.git(&["config", "user.name", "A Person"]);
+    root.git(&["config", "user.email", "person@example.org"]);
+    let tree = "refs/remotes/origin/peer^{tree}";
+    let held = |root: &Root| {
+        let mut command = Command::new("git");
+        command
+            .arg("-C")
+            .arg(&root.top)
+            .args(["cat-file", "-e", tree])
+            .env("GIT_NO_LAZY_FETCH", "1");
+        root.isolate(&mut command);
+        command.status().expect("git runs").success()
+    };
+    assert!(
+        !held(&root),
+        "the partial clone does not hold the tree of `origin/peer` before the run"
+    );
+    let made = root.mint_second();
+    assert!(
+        made.out.contains("identifier HW-DR-0001 "),
+        "the store on a ref whose tree is not held is missing, and nothing is fetched\n{made:?}"
+    );
+    assert!(
+        !held(&root),
+        "the run fetched the tree of `origin/peer`\n{made:?}"
+    );
+}
