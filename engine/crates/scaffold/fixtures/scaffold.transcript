@@ -1473,6 +1473,11 @@ refused, FileNameNotASegment
 refused, FileNameNotASegment
   `--file-name README` is not a file name the command can write: the census reads a document from a file that ends in `.md`. Name one path segment that ends in `.md`, such as `README.md`
 
+=== new decision_record --title "A file name that is only the suffix" --file-name .md
+
+refused, FileNameNotASegment
+  `--file-name .md` is not a file name the command can write: `.md` alone is the suffix with no name before it. Name one path segment that ends in `.md`, such as `README.md`
+
 === new rootless --title "A shelf that is a lone glob"
 
 refused, ShelfPathNotLiteral

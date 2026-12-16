@@ -611,6 +611,7 @@ fn cases() -> Vec<Case> {
         case("decision_record", "A file name that climbs").file(".."),
         case("decision_record", "A file name with a glob").file("a*.md"),
         case("decision_record", "A file name with no suffix").file("README"),
+        case("decision_record", "A file name that is only the suffix").file(".md"),
         case("rootless", "A shelf that is a lone glob"),
         // What a shelf outside the corpus does. The census reads only what is
         // under a declared root, so a document written there would be

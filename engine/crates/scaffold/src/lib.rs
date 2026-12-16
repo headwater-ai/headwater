@@ -1708,7 +1708,10 @@ fn file_name(given: &str) -> Result<String, Refusal> {
     if given.contains(['*', '?', '[', '{', '}']) {
         return refuse("a glob or brace character would name a pattern, not a file");
     }
-    if !given.ends_with(".md") || given == ".md" {
+    if given == ".md" {
+        return refuse("`.md` alone is the suffix with no name before it");
+    }
+    if !given.ends_with(".md") {
         return refuse("the census reads a document from a file that ends in `.md`");
     }
     Ok(given.to_string())
