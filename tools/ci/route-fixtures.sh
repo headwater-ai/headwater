@@ -11,7 +11,9 @@
 # with `jq -r`, so the label and status filter is tested too. Each case
 # plants a pool, runs the router with one `EVENT` and `SLOTS`, and reads the
 # `overflow=` and `routed_at=` lines it wrote. The `report` cases run the
-# router's second verb, which writes the line on how long a run took.
+# router's second verb, which writes the line on how long a run took. The
+# static cases at the end read `.github/workflows/ci.yml` for the half of the
+# rule that lives in the workflow.
 #
 # The decisive pair: one job and two jobs in progress, nothing queued, three
 # slots. A `push` run routes self-hosted on both, because `Engine tests`
@@ -273,6 +275,54 @@ same "report: no routed_at exits 0" 0 "$status"
 report garbage abc 1060 6460
 contains "report: a routed_at that is not a count says unknown" "unknown" "$log"
 same "report: a routed_at that is not a count exits 0" 0 "$status"
+
+# The workflow text that the router's rule rests on (HW-PD-0029). Each case
+# reads `.github/workflows/ci.yml` as text, job by job. `HW_CI_YML` names
+# another copy of it, which is how a case is seen to fail.
+ci=${HW_CI_YML:-$root/.github/workflows/ci.yml}
+awk '/^jobs:/ { in_jobs = 1; next }
+     in_jobs && /^[^ #]/ { in_jobs = 0 }
+     in_jobs && /^  [A-Za-z0-9_-]+:[ ]*$/ { job = $1; sub(/:$/, "", job); next }
+     in_jobs && job != "" { print job "\t" $0 }' "$ci" > "$scratch/jobs.tsv"
+job_key() {
+    grep -E "^$1	    $2:" "$scratch/jobs.tsv" | cut -f2- | sed "s/^    $2: *//"
+}
+same "ci.yml: Engine tests always runs hosted" "ubuntu-latest" "$(job_key engine runs-on)"
+if grep -qE "^engine	    needs:" "$scratch/jobs.tsv"; then
+    fail "ci.yml: Engine tests needs no other job" "$(grep -E "^engine	    needs:" "$scratch/jobs.tsv" | cut -f2-)"
+else
+    pass "ci.yml: Engine tests needs no other job"
+fi
+if awk '/^on:/ { on = 1; next } on && /^[^ #]/ { on = 0 } on && /^  merge_group:/ { found = 1 } END { exit !found }' "$ci"; then
+    fail "ci.yml: no merge_group trigger" "the on: block names merge_group"
+else
+    pass "ci.yml: no merge_group trigger"
+fi
+same "ci.yml: route outputs routed_at" '${{ steps.measure.outputs.routed_at }}' "$(grep -E "^route	      routed_at:" "$scratch/jobs.tsv" | cut -f2- | sed 's/^ *routed_at: *//')"
+same "ci.yml: route has no if: of its own" "" "$(job_key route if)"
+case $(job_key headwater if) in
+    '${{ !cancelled() && '*) pass "ci.yml: headwater's if: opens with !cancelled()" ;;
+    *) fail "ci.yml: headwater's if: opens with !cancelled()" "if: $(job_key headwater if)" ;;
+esac
+same "ci.yml: headwater needs route" "route" "$(job_key headwater needs)"
+# The report step: last in `headwater`, on every run that was not cancelled,
+# never failing the job, fed by `routed_at` and the job's start time, which
+# a step before it writes.
+hw=$(grep -E "^headwater	" "$scratch/jobs.tsv" | cut -f2- | grep -vE '^ *#')
+start_line=$(printf '%s\n' "$hw" | grep -nF 'echo "HW_JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"' | cut -d: -f1)
+report_line=$(printf '%s\n' "$hw" | grep -nF 'run: sh tools/ci/route.sh report' | cut -d: -f1)
+last_step=$(printf '%s\n' "$hw" | grep -nE '^      - ' | tail -1 | cut -d: -f1)
+report_step=$(printf '%s\n' "$hw" | sed -n "${last_step:-1},\$p")
+if [ -n "$start_line" ] && [ -n "$report_line" ] && [ "$start_line" -lt "$report_line" ]; then
+    pass "ci.yml: headwater writes its start time before the report step"
+else
+    fail "ci.yml: headwater writes its start time before the report step" "start line '${start_line}', report line '${report_line}'"
+fi
+contains "ci.yml: the report step is the last step of headwater" "run: sh tools/ci/route.sh report" "$report_step"
+contains "ci.yml: the report step runs unless the run was cancelled" 'if: ${{ !cancelled() }}' "$report_step"
+contains "ci.yml: the report step never fails the job" "continue-on-error: true" "$report_step"
+contains "ci.yml: the report step reads routed_at" 'ROUTED_AT: ${{ needs.route.outputs.routed_at }}' "$report_step"
+contains "ci.yml: the report step reads the start time" 'STARTED_AT: ${{ env.HW_JOB_STARTED_AT }}' "$report_step"
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

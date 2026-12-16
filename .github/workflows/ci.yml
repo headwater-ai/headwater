@@ -694,8 +694,11 @@ jobs:
         # `push` on one, two and three running jobs, a full pool, a queued
         # job, an unlabeled job, the router's own run, an event it does not
         # know, each error that falls back, `routed_at` on every path, and
-        # the run-time line of its `report` verb. A runner without `jq`
-        # skips with a warning. It writes only under a temporary directory.
+        # the run-time line of its `report` verb. Static cases read this file
+        # for the rule's other half: `engine` hosted with no `needs:`, no
+        # `merge_group` trigger, `routed_at` out of `route`, and the report
+        # step last in `headwater`. A runner without `jq` skips with a
+        # warning. It writes only under a temporary directory.
         run: |
           status=0
           sh tools/ci/route-fixtures.sh || status=$?
