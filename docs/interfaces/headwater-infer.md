@@ -58,7 +58,7 @@ After the fragment, the section names each file that stays untyped with the frag
 
 - `no front matter`: the file opens with no front-matter block.
 - `alone in its directory`: the file is the only document with front matter in its directory, so it is no evidence of a kind.
-- `unreadable`: the engine could not read the file.
+- `unreadable`: the engine could not read the file. `census.entry.unread` reports each such file as an error, so the payload holds it, and the section counts these files apart from the others.
 - `ambiguous shelf`: two shelves of equal specificity claim the path.
 - `discriminator`: a heterogeneous shelf claims the path and its discriminator does not name a kind.
 - `abstract kind`: the shelf or the discriminator names an abstract kind.

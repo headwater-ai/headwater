@@ -220,6 +220,12 @@ pub struct Session {
     /// `None` only where a caller builds a session with no reading, as the
     /// check crate's own tests do. See [`headwater_check::scope_unmatched`].
     pub scope_coverage: Option<headwater_graph::scope::Coverage>,
+    /// Whether no tree stands beside the taxonomy, by the test that
+    /// [`Session::scope_coverage`] takes, and whatever the scope declares.
+    /// A root that holds a taxonomy alone has no corpus root on disk, and
+    /// `census.entry.unread` does not read that as a defect (#2117, #1737).
+    /// `false` where a caller builds a session with no reading.
+    pub tree_absent: bool,
     /// Each pinned corpus export, as the resolver built for it read it: whether
     /// it binds, and why not. Read once per load beside the resolver set and
     /// never cached, for the reason `pin` is. See
@@ -550,10 +556,18 @@ impl Session {
         // This reading, the lock against its sources and the agent budgets
         // below are read by the checks alone, so a front-matter session,
         // which runs none, takes none of them (#2225).
+        let own = headwater_resolve::package::manifest_at(&corpus.base)
+            .map(|manifest| headwater_resolve::package::content_roots(&manifest))
+            .unwrap_or_default();
+        let tree_absent = full
+            && headwater_graph::scope::tree_directories(
+                &corpus.base,
+                &bound.sources,
+                &own,
+                &headwater_graph::scope::Ignored::default(),
+            )
+            .is_empty();
         let scope_coverage = full.then(|| {
-            let own = headwater_resolve::package::manifest_at(&corpus.base)
-                .map(|manifest| headwater_resolve::package::content_roots(&manifest))
-                .unwrap_or_default();
             headwater_graph::scope::Scope::declared(&relations).coverage(
                 &resolvers,
                 &corpus.base,
@@ -599,6 +613,7 @@ impl Session {
             prefix: String::new(),
             agent_budgets: Vec::new(),
             scope_coverage,
+            tree_absent,
             harvests: harvested,
             imported,
             consumer,
@@ -872,6 +887,9 @@ impl Session {
     /// A lock whose projections do not read reaches no other verb, because
     /// `taxonomy resolve` refuses to write one.
     pub fn check_context(&self, ctx: Context, root: &Path) -> Context {
+        // Whether a tree stands beside the taxonomy, for the one rule that
+        // reads a missing corpus root (#1737).
+        let ctx = ctx.with_tree_absent(self.tree_absent);
         // Every corpus of the repository, for the two rules that compare
         // them (HW-DR-0127). This is the one caller of the search on the way
         // to a check, so `route` and `explain` run none.

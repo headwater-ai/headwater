@@ -1,9 +1,9 @@
-41 files under the corpus root
+42 files under the corpus root
       7 typed
       4 generated
      13 untyped
       4 unreadable
-      2 excluded
+      3 excluded
       7 not a document
       4 unwalkable
       2 typed design_spec
@@ -11,7 +11,7 @@
       1 generated decision_register
 
 exclusions
-      2 `walk/excluded/**`
+      3 `walk/excluded/**`
         a declared exclusion, so that the fixture tree has one
 
 walk/.hidden/inside.md
@@ -34,6 +34,8 @@ walk/evaluations/typed-by-placement.md
   typed: evaluation
 walk/evaluations/typed.feature
   not a document: not a Markdown file
+walk/excluded/broken-link.md
+  excluded: walk/excluded/**
 walk/excluded/unterminated.md
   excluded: walk/excluded/**
 walk/excluded/well-formed.md

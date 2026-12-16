@@ -88,10 +88,14 @@
 //! shelf *and* not Markdown. One row carries one outcome, so the order is fixed
 //! and it is this:
 //!
-//! 1. the walk itself failed (a symlink, an unreadable directory, a name that is
-//!    not UTF-8);
-//! 2. a declared exclusion claims the path, and the corpus's own statement about
-//!    a file outranks anything the engine would work out about it;
+//! 1. a declared exclusion claims the path, and the corpus's own statement about
+//!    a file outranks anything the engine would work out about it, including
+//!    what the walk found there: an excluded symlink, named pipe, socket,
+//!    device or unreadable directory is `excluded` (#1737);
+//! 2. the walk itself failed (a symlink, an unreadable directory, a named pipe,
+//!    a socket or a device, a name that is not UTF-8, a corpus root that is not
+//!    a directory). A name that is not UTF-8 matches no pattern, and a missing
+//!    corpus root is never excluded, so step 1 never reaches either;
 //! 3. the file is not Markdown, so it is not a document, unless it is in a
 //!    format a projection writes and it carries the marker, which makes it
 //!    generated, or the one shelf that claims it declares a comment form, which
@@ -121,7 +125,7 @@
 //! opinion about, and telling its author to add front matter would be advice
 //! about a document this corpus has not said it wants.
 //!
-//! Step 5 sits above step 6 for the reason step 2 sits where it does: a
+//! Step 5 sits above step 6 for the reason step 1 sits where it does: a
 //! statement about who wrote a file outranks what the engine would work out from
 //! its content. The two cases are in fact disjoint, because a marker on the
 //! first line is a first line that is not `---`, so such a file has no block to
@@ -334,9 +338,13 @@ pub enum Unreadable {
 #[derive(Clone, Debug)]
 pub enum Unwalkable {
     /// A symlink, which the walk never follows. See [`crate::walk`].
-    Symlink { target: String },
-    /// A directory whose contents are missing from this census.
-    UnreadableDirectory { error: String },
+    /// `inside` is the walk's answer to whether a regular file or a directory
+    /// of this repository is at its end, which is the one link
+    /// `census.entry.unread` spares (#1737).
+    Symlink { target: String, inside: bool },
+    /// A directory whose contents are missing from this census. `root` marks
+    /// a corpus root that is not a directory.
+    UnreadableDirectory { error: String, root: bool },
     /// A name that is not UTF-8, so no pattern can match it.
     UnreadableName,
     /// A named pipe, a socket or a device, which the census never opens
@@ -452,15 +460,28 @@ struct Read {
 }
 
 fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
+    // Step 1, the declared exclusion, before anything the walk says about the
+    // entry: an excluded link, pipe or unreadable directory is the corpus's
+    // own statement that it is not corpus content (#1737). Nothing here opens
+    // the entry, so an excluded pipe is never read.
+    if let Some(exclusion) = &entry.excluded_by {
+        return unread(Outcome::Excluded {
+            pattern: exclusion.pattern.source().to_string(),
+            reason: exclusion.reason.clone(),
+        });
+    }
+
     match &entry.kind {
-        EntryKind::Symlink { target } => {
+        EntryKind::Symlink { target, inside } => {
             return unread(Outcome::Unwalkable(Unwalkable::Symlink {
                 target: target.clone(),
+                inside: *inside,
             }))
         }
-        EntryKind::UnreadableDirectory { error } => {
+        EntryKind::UnreadableDirectory { error, root } => {
             return unread(Outcome::Unwalkable(Unwalkable::UnreadableDirectory {
                 error: error.clone(),
+                root: *root,
             }))
         }
         EntryKind::UnreadableName => {
@@ -470,13 +491,6 @@ fn outcome_of(entry: &walk::Entry, taxonomy: &Taxonomy, depth: Depth) -> Read {
         // pipe with no writer (#1333).
         EntryKind::Special => return unread(Outcome::Unwalkable(Unwalkable::Special)),
         EntryKind::File => {}
-    }
-
-    if let Some(exclusion) = &entry.excluded_by {
-        return unread(Outcome::Excluded {
-            pattern: exclusion.pattern.source().to_string(),
-            reason: exclusion.reason.clone(),
-        });
     }
 
     // The extension test is exact and lower case. A `.MD` file is a row that
@@ -844,10 +858,10 @@ impl Outcome {
             // each reason once, above the rows.
             Outcome::Excluded { pattern, .. } => pattern.clone(),
             Outcome::NotADocument => "not a Markdown file".to_string(),
-            Outcome::Unwalkable(Unwalkable::Symlink { target }) => {
+            Outcome::Unwalkable(Unwalkable::Symlink { target, .. }) => {
                 format!("a symlink to `{target}`, which the walk does not follow")
             }
-            Outcome::Unwalkable(Unwalkable::UnreadableDirectory { error }) => {
+            Outcome::Unwalkable(Unwalkable::UnreadableDirectory { error, .. }) => {
                 format!("a directory this walk could not read: {error}")
             }
             Outcome::Unwalkable(Unwalkable::UnreadableName) => {
