@@ -71,6 +71,7 @@
 
 pub mod corpus_root;
 pub mod harness;
+pub mod moving;
 pub mod paint;
 pub mod propose;
 pub mod refusals;
@@ -904,6 +905,16 @@ pub enum Verb {
                     discharges. Advisory findings stay live in the report"
         )]
         write: bool,
+        #[arg(
+            long = "move",
+            num_args = 2,
+            value_names = ["from", "to"],
+            conflicts_with_all = ["write", "owner", "until"],
+            help = "after a document or a directory moved, carry every pair of debt that names \
+                    `<from>` to `<to>`, in the task that holds it. It runs no check and changes \
+                    nothing else in the lock"
+        )]
+        moved: Option<Vec<String>>,
         #[arg(
             long,
             value_name = "date",

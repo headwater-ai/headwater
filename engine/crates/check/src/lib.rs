@@ -1907,7 +1907,7 @@ pub fn run(
 
     let classes = spare::classify(&findings, graph, ctx.change(), ctx.base());
     let existing = existing::Stood::classify(&findings, &cache.take_existing(), ctx.change());
-    let run = Run {
+    let mut run = Run {
         instances,
         coverage,
         findings,
@@ -1932,6 +1932,18 @@ pub fn run(
         saturation,
         cache: cache.report(),
     };
+    // A closed pair at a path the census does not hold, beside a finding of
+    // its rule that fails a strict run and that no task holds, is named as a
+    // likely move (#2458). After the run is whole, because only the run knows
+    // which findings fail it.
+    let standing: std::collections::BTreeSet<&str> =
+        census.rows.iter().map(|row| row.path.as_str()).collect();
+    run.adoption.moved = adoption::moves(
+        &run.adoption,
+        &run.findings,
+        |finding| run.fails_strict_on(finding),
+        |path| standing.contains(path),
+    );
     phase::mark("run.findings");
     run
 }
