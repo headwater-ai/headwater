@@ -339,7 +339,7 @@ fn record(
                 repair,
                 heading,
                 left_out,
-            })
+            });
         }
     }
 }
@@ -520,7 +520,9 @@ impl Report<'_> {
             match (replaced, records.unmentioned.len()) {
                 (0, _) => {}
                 (1, 0) => {
-                    out.push_str(" 1 says another record replaced it, and that record mentions it.")
+                    out.push_str(
+                        " 1 says another record replaced it, and that record mentions it.",
+                    );
                 }
                 (1, _) => out.push_str(" 1 says another record replaced it."),
                 (n, 0) => {
@@ -715,7 +717,7 @@ fn grouped(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at) % 3 == 0 {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
             out.push(',');
         }
         out.push(digit);

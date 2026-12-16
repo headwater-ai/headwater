@@ -564,13 +564,13 @@ fn survey_never_reports_a_link_that_check_passes() {
         );
         std::fs::write(&path, text).expect("the decision writes");
     });
-    let repo = Repo {
+    // The root removes its own directory, so the repository never drops.
+    let repo = std::mem::ManuallyDrop::new(Repo {
         at: root.at.clone(),
-    };
+    });
     repo.git(&["init", "-q", "-b", "main"]);
     repo.git(&["add", "-A"]);
     let survey = repo.unchanged(&["--json"]);
-    std::mem::forget(repo);
     let check = root.run(&["check", "--json"]);
     let page = "docs/decisions/0001-the-warrant-a-person-set.md";
     // Survey's findings on the page, as (rule, line).
