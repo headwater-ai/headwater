@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:50f49b7f81d7895698a12a0fd2c941d8d7a8f699327595483c17c734cf4f8d9f
+  digest: sha256:f154583b38c89a569a4275c4c8d32bae00002dce8d643e0d8d0f9115a6255315
   rules: 7
   package: headwater/standard
   version: 5.11.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:d6d7b66611641c716e10376efd42e2f202dc10fc84042b07584da44bbcef3c07
+      digest: sha256:49a97c728d7ac94daeefb3e8c657ca80c6206999b06ce10ccdeaf68836dce711
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -1439,11 +1439,6 @@ resolved:
       - relation_family: succession
         lifecycle_sensitive: true
   projections:
-    - kind: shelf_index
-      for:
-        - decisions
-        - specifications
-      output: "{shelf}/README.md"
     - kind: relation_view
       for:
         - verified_requirements
@@ -1460,26 +1455,35 @@ resolved:
     - kind: shelf_index
       for:
         - spec_series
-        - obligations
         - evaluations
-        - verified_requirements
-        - acceptance_criteria
-        - verifications
         - probes
         - probe_results
         - probe_runs
         - reviews
         - tutorials
         - how_to
-        - process_decisions
         - process_specs
         - process_evaluations
-        - process_obligations
         - explanations
         - process_explanations
         - process_how_to
         - subsystems
       output: "{shelf}/README.md"
+    - kind: shelf_index
+      for:
+        - specifications
+      output: "{shelf}/README.md"
+    - kind: shelf_index
+      for:
+        - decisions
+        - obligations
+        - verified_requirements
+        - acceptance_criteria
+        - verifications
+        - process_decisions
+        - process_obligations
+      output: "{shelf}/README.md"
+      committed: false
     - kind: shelf_sections
       for:
         - decisions
@@ -1502,6 +1506,7 @@ resolved:
       output: docs/interfaces/consumer-surface.md
     - kind: site_nav
       output: ".headwater/nav.yml"
+      committed: false
       precedence:
         - spec_series
       sections:

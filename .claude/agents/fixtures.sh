@@ -731,7 +731,7 @@ throughput_owners() {
                 grep -qiF -- "$phrase" "$f" && why="$why; ${f#"$dot"/} states it too: $phrase"
             done
         done
-        for fold in .headwater/corpus.json .headwater/nav.yml 'README.md` index'; do
+        for fold in .headwater/corpus.json 'README.md` index'; do
             grep -F -- '`FOOTPRINT` is what the parent claims' "$dot/agents/hw-adjudicate.md" 2>/dev/null | grep -qF -- "$fold" &&
                 why="$why; hw-adjudicate.md names a corpus fold on FOOTPRINT: $fold"
         done

@@ -780,8 +780,8 @@ if [ -x "$engine" ]; then
     # a sabotage has to own. The engine refuses a corpus root, a shelf path or
     # a projection output that leads out of its root through a link
     # (HW-DR-0141). So `docs`, the corpus root that holds the shelves, is
-    # copied for this run, and so are the two outputs elsewhere,
-    # `.claude/rules` and `.headwater/nav.yml`. Every other member of `.claude`
+    # copied for this run, and so is the one output elsewhere, `.claude/rules`.
+    # The site navigation is not stored (HW-DR-0154). Every other member of `.claude`
     # and `.headwater` is shared by symlink, because `.claude` holds the
     # worktrees of a main checkout.
     open_root=$(mktemp -d "$cases/failopen-XXXXXX")
@@ -794,7 +794,7 @@ if [ -x "$engine" ]; then
         for member in "$root/$directory"/* "$root/$directory"/.[!.]*; do
             [ -e "$member" ] || continue
             case "${member##*/}" in
-                rules | nav.yml) cp -R "$member" "$open_root/$directory/" ;;
+                rules) cp -R "$member" "$open_root/$directory/" ;;
                 *) ln -s "$member" "$open_root/$directory/${member##*/}" ;;
             esac
         done
