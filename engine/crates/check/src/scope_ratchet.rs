@@ -76,6 +76,23 @@
 //! with. The rule calls the same function for both halves, so the figure and
 //! the rule cannot disagree about whether one path is governed.
 //!
+//! The test is per scope entry (#2459). An entry may list the kinds whose
+//! edges satisfy it, as `reached_by`, and then an edge counts toward it only
+//! where its source document's kind descends from a listed kind. A path is
+//! governed when any entry that admits it is satisfied, as the audit total
+//! counts it (#1649), so an entry with no list over the same files still
+//! governs them. A corpus that wants the strict reading does not declare both.
+//!
+//! The removal half applies the same list to a prior entry. A prior entry
+//! counts toward a listed scope entry only where the prior document's kind is
+//! admitted, so narrowing a standard's `governs` over a file that no listed
+//! kind reached is no finding: under the list the file stood ungoverned
+//! before the change too. The prior version is classified with the taxonomy,
+//! from its path and its prior front matter, which is how a deleted document
+//! with no census row is classified too. A prior version the taxonomy cannot
+//! classify counts toward every entry, as every prior entry did before kind
+//! lists.
+//!
 //! # The severity is a warning, and posture decides whether it blocks
 //!
 //! The remedy is a rewrite: write a `governs` edge from the document that
@@ -87,6 +104,8 @@
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{CorpusCheck, CorpusView};
+use crate::Shape;
+use headwater_census::shelves::Taxonomy;
 use headwater_graph::declarations::{Declarations, Direction};
 use headwater_graph::scope::Reach;
 use headwater_meta::pattern::Pattern;
@@ -97,32 +116,51 @@ pub const RULE: &str = "relation.scope.ungoverned";
 /// The check. It carries the relation declarations because the reach test
 /// reads which relations are of the `governance` family, and the name of the
 /// relations block because the removal half reads that block of a prior
-/// version.
+/// version. It carries the taxonomy, to classify a prior version, and the
+/// shape, to test a kind against a scope entry's list (#2459).
 pub struct Ungoverned<'a> {
     declarations: &'a Declarations,
     relations_facet: &'a str,
+    taxonomy: &'a Taxonomy,
+    shape: &'a Shape,
 }
 
 impl<'a> Ungoverned<'a> {
-    pub fn over(declarations: &'a Declarations, relations_facet: &'a str) -> Self {
+    pub fn over(
+        declarations: &'a Declarations,
+        relations_facet: &'a str,
+        taxonomy: &'a Taxonomy,
+        shape: &'a Shape,
+    ) -> Self {
         Ungoverned {
             declarations,
             relations_facet,
+            taxonomy,
+            shape,
         }
     }
 
-    /// The patterns that admit `path`, where no governance edge onto any of
-    /// their anchor kinds reaches it, and `None` where the path is in no
-    /// scope or an edge reaches it. A path that one pattern admits and an
-    /// edge reaches is governed, as the audit counts it.
+    /// Whether a document of `kind` satisfies a scope entry that lists
+    /// `listed`: the kind descends from it, itself included, as a relation
+    /// endpoint resolves.
+    fn admits(&self) -> impl Fn(&str, &str) -> bool + '_ {
+        |kind, listed| self.shape.descends_from(kind, listed)
+    }
+
+    /// The patterns that admit `path`, where no governance edge that
+    /// satisfies one of them reaches it, and `None` where the path is in no
+    /// scope or such an edge reaches it. `reached` holds the reach of each
+    /// entry of `scope`, in the same order. A path that one entry admits and
+    /// a satisfying edge reaches is governed, as the audit counts it.
     fn ungoverned<'s>(
         path: &str,
         scope: &'s [Reach],
-        reached: &BTreeMap<&str, BTreeSet<&str>>,
+        reached: &[BTreeSet<&str>],
     ) -> Option<Vec<&'s Reach>> {
-        let admitting: Vec<&Reach> = scope
+        let admitting: Vec<(&Reach, &BTreeSet<&str>)> = scope
             .iter()
-            .filter(|reach| {
+            .zip(reached)
+            .filter(|(reach, _)| {
                 reach
                     .entries
                     .binary_search_by(|entry| entry.as_str().cmp(path))
@@ -132,12 +170,8 @@ impl<'a> Ungoverned<'a> {
         if admitting.is_empty() {
             return None;
         }
-        let governed = admitting.iter().any(|reach| {
-            reached
-                .get(reach.anchor_kind.as_str())
-                .is_some_and(|set| set.contains(path))
-        });
-        (!governed).then_some(admitting)
+        let governed = admitting.iter().any(|(_, set)| set.contains(path));
+        (!governed).then(|| admitting.into_iter().map(|(reach, _)| reach).collect())
     }
 
     /// Each in-scope entry that a governance target of a prior version
@@ -162,7 +196,13 @@ impl<'a> Ungoverned<'a> {
                     .map(|entry| (entry.path, entry.facets)),
             );
         let mut candidates: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let admits = self.admits();
         for (document, facets) in priors {
+            // The prior version's own kind. A version the taxonomy cannot
+            // classify counts toward every entry, as before kind lists.
+            let kind = headwater_census::resolve::resolve(document, facets, self.taxonomy)
+                .kind()
+                .map(str::to_string);
             let declared = headwater_graph::edges::declared_targets(
                 facets,
                 self.relations_facet,
@@ -179,10 +219,12 @@ impl<'a> Ungoverned<'a> {
                         continue;
                     };
                     let pattern = Pattern::new(&normalized);
-                    for reach in scope
-                        .iter()
-                        .filter(|reach| entry.relation.to.contains(&reach.anchor_kind))
-                    {
+                    for reach in scope.iter().filter(|reach| {
+                        entry.relation.to.contains(&reach.anchor_kind)
+                            && kind
+                                .as_deref()
+                                .is_none_or(|kind| reach.admits(kind, &admits))
+                    }) {
                         for path in reach.entries.iter().filter(|path| pattern.matches(path)) {
                             candidates
                                 .entry(path.as_str())
@@ -212,8 +254,13 @@ impl CorpusCheck for Ungoverned<'_> {
     /// governance edge. A verdict cached by the first edition over a change
     /// that narrowed a document did not read that prior.
     ///
+    /// The third edition reads a scope entry's `reached_by` list (#2459): an
+    /// edge, or a prior entry, counts toward a listed entry only where its
+    /// document's kind is admitted. A verdict cached by the second edition
+    /// counted an edge from any kind.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     /// The paths the change adds, and the prior version of each document it
     /// carries. A run with no change has neither, and the runner skips the
     /// instance with the reason [the check layer](../../../../docs/spec/check-layer.md) fixes.
@@ -225,15 +272,13 @@ impl CorpusCheck for Ungoverned<'_> {
         let (Some(edges), Some(scope)) = (view.edges(), view.scope()) else {
             return Outcome::Passed;
         };
-        // The reach of each anchor kind that declares a pattern, once, rather
-        // than one walk of every edge for each path.
-        let reached: BTreeMap<&str, BTreeSet<&str>> = scope
+        // The reach of each scope entry, once, rather than one walk of every
+        // edge for each path. Per entry and not per anchor kind, because an
+        // entry's list decides which edges satisfy it (#2459).
+        let reached: Vec<BTreeSet<&str>> = scope
             .iter()
             .map(|reach| {
-                (
-                    reach.anchor_kind.as_str(),
-                    headwater_graph::scope::governed(edges, self.declarations, &reach.anchor_kind),
-                )
+                headwater_graph::scope::governed(edges, self.declarations, reach, self.admits())
             })
             .collect();
         let mut findings = Vec::new();
