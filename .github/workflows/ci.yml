@@ -1180,8 +1180,9 @@ jobs:
         # `docs/spec/decisions.md` named 37 of the 80 records on
         # `docs/decisions/*.md` on 2026-09-21 and still declared
         # `supersedes: HW-REG-open-questions`, an edge that claims a
-        # completeness it did not have against the generated register, which
-        # `headwater generate` holds whole against the shelf. Two readers
+        # completeness it did not have against the register that
+        # `headwater generate` then wrote whole from the shelf (since #2328
+        # that page is closed and authored, HW-DR-0154). Two readers
         # relied on the hand register's last heading to pick the next
         # decision number on 2026-09-11 and both minted `HW-DR-0044`, a
         # number the shelf already carried.
