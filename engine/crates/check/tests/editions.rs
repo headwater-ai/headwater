@@ -10,9 +10,19 @@
 //! runs under one binary, so none of them could see it: a cold run and a warm
 //! run of the same compiled rule agree.
 //!
-//! `fixtures/editions.ledger` records one row for each rule over each
+//! `fixtures/editions-ledger/` records one row for each rule over each
 //! recorded corpus it reaches: the rule's `VERSION`, a fingerprint of the
-//! corpus, and a digest of every verdict the rule reaches there. The digest is
+//! corpus, and a digest of every verdict the rule reaches there. Each row is
+//! one file, `<rule>/<corpus label>.row`, which holds one line of four fields
+//! separated by tabs: `VERSION`, fingerprint, digest and instance count. The
+//! path gives the rule and the corpus, and a label that holds `/` is a
+//! subdirectory. So two changes conflict as text only where they touch the
+//! same rule over the same corpus: two new rules, a raised `VERSION` beside
+//! another, and a new corpus beside a raise all merge (#2429). A file of
+//! another shape, or one that does not hold one line, fails as an unreadable
+//! row. The directory is not under `fixtures/editions/`, because the corpus
+//! `editions/governs-suspect` reads that directory and its fingerprint would
+//! move each time the ledger is written. The digest is
 //! over what a cache would store for each instance: the instance's identity
 //! (its grain and the paths it read, without their byte hashes) and
 //! [`headwater_check::cached_form`] of its outcome. A skip is not cached and is
@@ -60,7 +70,10 @@
 //!     HEADWATER_BLESS=1 cargo test -p headwater-check --test editions
 //!
 //! Read the diff before committing it. A re-recorded row is a rule that now
-//! decides something else.
+//! decides something else. Bless writes only a file whose bytes change,
+//! removes the file of a row that pins nothing, and removes a directory left
+//! empty. A branch that merges `main` after another branch added rows runs
+//! the same command after the merge, and commits what it moves.
 
 use headwater_census::census;
 use headwater_census::shelves::Taxonomy;

@@ -132,7 +132,7 @@
 //! raises it by hand.
 //!
 //! `tests/editions.rs` catches an author who forgets, where a recorded corpus
-//! shows it. `fixtures/editions.ledger` holds, for each rule over each
+//! shows it. `fixtures/editions-ledger/` holds, in one file for each rule over each
 //! recorded corpus it reaches, its `VERSION`, a fingerprint of the corpus and
 //! a digest of what the cache would store for every verdict it reaches there.
 //! A digest that moves while `VERSION` and the corpus stay fails, and
