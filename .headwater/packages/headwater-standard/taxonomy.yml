@@ -181,9 +181,13 @@ taxonomy: headwater/standard
 # classification is most likely to miss. It is advisory with promotion
 # criteria, and the rule reports an error whatever the posture, so a corpus
 # on an older package gets the rule from the engine alone. Nothing is
-# removed, so it is a minor. `requires_engine` does not move in this source:
-# the floor can name the engine release that ships the rule only once the
-# workspace carries that version, which is the release commit.
+# removed, so it is a minor. At the engine 0.12.0 release commit,
+# `package.yml` beside this file raises `requires_engine` from `>=0.9.0 <2`
+# to `>=0.12.0 <2`. An engine at 0.11.0 does not run `census.entry.unread`,
+# so it would install the package and skip the rule that `CT-COV-6` names
+# without a word. With the floor, that engine refuses the package at install
+# and names both versions. The version stays 5.11.0, because no tag ever
+# named the earlier floor.
 # Migration: a corpus that held such an entry passed `check --strict` before
 # and fails one now. Name an entry that is not a document under
 # `corpus.exclude`, with a reason, or record the findings as adoption debt
