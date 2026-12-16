@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A `governs` pattern can open with `{root}`, and it is read from the corpus
+//! root (#2463, HW-DR-0074, HW-DR-0146).
+//!
+//! # The defect this target exists for
+//!
+//! An organization shares one taxonomy across several repositories, and each
+//! repository keeps its corpus in a different folder. A shelf path reads
+//! `{root}` from the corpus root since HW-DR-0146, but a `governs` target did
+//! not: on engine 0.12.0 `{root}/specifications/**` was read as a literal
+//! folder named `{root}`, matched nothing, and failed a strict run under
+//! `relation.target.unresolved`. A document shared across those repositories
+//! had to name each repository's own path.
+//!
+//! # How each case is built
+//!
+//! Each case starts from the stub root of `common`, swaps its one corpus root
+//! for the case's own, adds a decision shelf over the `decisions` folder of
+//! the first root, and writes one decision whose `governs` list is the case's
+//! own. The governed file is `specifications/schema.json` under the first
+//! root, a file that is not Markdown, so no document's own path stands in for
+//! the target.
+
+mod common;
+use common::{Ran, Root};
+use std::path::Path;
+
+/// The declaration's one root, as this repository writes it.
+const ONE_ROOT: &str = "  root: docs\n";
+
+/// The decision's identifier.
+const ID: &str = "HW-DR-0002";
+
+/// The decision's file name under `{root}/decisions/`.
+const FILE: &str = "0002-the-decision-that-governs-the-specifications.md";
+
+/// The decision shelf at `path`, under the first corpus root. It is written
+/// repository-relative, so that a case with several roots declares it too.
+fn shelf(path: &str) -> String {
+    format!(
+        "
+  shelves.planner_decisions:
+    path: \"{path}\"
+    homogeneous: true
+    kind: decision
+    layout: \"{{seq:04d}}-{{slug}}.md\"
+    title: Decision records under the corpus root
+"
+    )
+}
+
+/// The projection the case adds beside this repository's `.claude/rules/`: a
+/// second agent rules output, which writes `applyTo` for GitHub Copilot.
+const PROJECTION: &str = "    - kind: agent_rules
+      output: \".github/instructions/{name}.instructions.md\"
+      budget: {per_file: 2048, aggregate: 163840}
+";
+
+/// The decision, with one `governs` edge for each of `targets`.
+fn decision(targets: &[&str]) -> String {
+    let edges: String = targets
+        .iter()
+        .map(|target| format!("    - to: \"{target}\"\n"))
+        .collect();
+    format!(
+        "---\nid: {ID}\ntitle: The decision that governs the specifications\nstatus: current\n\
+         status_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: One decision that \
+         governs the specifications under the corpus root.\nprovenance:\n  warrant: asserted\n  \
+         agency: human\n  evidence_basis: unevidenced\nrelations:\n  governs:\n{edges}---\n\n# \
+         The decision that governs the specifications\n\n## Context\n\nA fixture.\n\n## \
+         Decision\n\nIt governs the specifications.\n\n## Consequences\n\nThe check reads it.\n"
+    )
+}
+
+/// The stub root, with the corpus block `corpus`, the decision over `targets`
+/// at `{first root}/decisions/`, and `specifications/schema.json` under the
+/// first root.
+fn root(label: &str, corpus: &'static str, targets: &'static [&'static str]) -> Root {
+    Root::shaped(label, move |at| {
+        let declaration = at.join(".headwater/taxonomy.yml");
+        let text = std::fs::read_to_string(&declaration).expect("the declaration reads");
+        assert_eq!(
+            text.matches(ONE_ROOT).count(),
+            1,
+            "this repository declares one root"
+        );
+        std::fs::write(&declaration, text.replacen(ONE_ROOT, corpus, 1))
+            .expect("the declaration writes");
+        let first = first_root(corpus);
+        let prefix = if first == "." {
+            String::new()
+        } else {
+            format!("{first}/")
+        };
+        let overlay = at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        assert!(text.contains("\nadd:\n"), "the overlay has an `add` block");
+        assert_eq!(
+            text.matches("\n  projections:\n").count(),
+            1,
+            "the overlay adds projections in one block"
+        );
+        let text = text
+            .replacen(
+                "\nadd:\n",
+                &format!("\nadd:\n{}", shelf(&format!("{prefix}decisions/**"))),
+                1,
+            )
+            .replacen(
+                "\n  projections:\n",
+                &format!("\n  projections:\n{PROJECTION}"),
+                1,
+            );
+        std::fs::write(&overlay, text).expect("the overlay writes");
+
+        let path = format!("{prefix}decisions/{FILE}");
+        write(at, &path, &decision(targets));
+        // The claim file, so that `identifier.claim.missing`, an error, does
+        // not stand in for the finding a case reads.
+        write(
+            at,
+            &format!(".headwater/ids/decision_id/{ID}"),
+            &format!("{path}\n"),
+        );
+        write(
+            at,
+            &format!("{prefix}specifications/schema.json"),
+            "{\"type\": \"object\"}\n",
+        );
+    })
+}
+
+/// The first root a corpus block names, from either form.
+fn first_root(corpus: &str) -> String {
+    corpus
+        .lines()
+        .find_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("root: ")
+                .or_else(|| line.strip_prefix("- "))
+                .map(|root| root.trim_matches('"').to_string())
+        })
+        .expect("the corpus block names a root")
+}
+
+fn write(at: &Path, path: &str, text: &str) {
+    let to = at.join(path);
+    std::fs::create_dir_all(to.parent().expect("it has a parent")).expect("the directory is made");
+    std::fs::write(to, text).expect("the file writes");
+}
+
+/// A scalar of a JSON finding, as text.
+fn text(map: &headwater_yaml::Mapping, key: &str) -> String {
+    let value = &map
+        .get(key)
+        .unwrap_or_else(|| panic!("the finding has `{key}`: {map:?}"))
+        .value;
+    let scalar = value
+        .as_scalar()
+        .unwrap_or_else(|| panic!("`{key}` is a scalar: {value:?}"));
+    headwater_yaml::core_schema::as_str(scalar).to_string()
+}
+
+/// The message of every `relation.target.unresolved` finding of `check`.
+fn unresolved(root: &Root) -> Vec<String> {
+    let ran = root.run(&["check", "--format", "json"]);
+    assert!(
+        matches!(ran.code, Some(0 | 1)),
+        "check reports rather than refuses: {ran:?}"
+    );
+    let report = headwater_yaml::load(&ran.out)
+        .unwrap_or_else(|errors| panic!("stdout is one JSON document: {errors:?}\n{ran:?}"))
+        .value;
+    report
+        .as_map()
+        .and_then(|map| map.get("findings"))
+        .and_then(|findings| findings.value.as_seq())
+        .expect("the report has a list of findings")
+        .iter()
+        .filter_map(|finding| finding.value.as_map())
+        .filter(|finding| text(finding, "rule") == "relation.target.unresolved")
+        .map(|finding| text(finding, "message"))
+        .collect()
+}
+
+fn strict(root: &Root) -> Ran {
+    root.run(&["check", "--strict", "--no-cache"])
+}
+
+/// The decisive case. Under the corpus root `docs/planner`, the edge onto
+/// `{root}/specifications/**` binds to `docs/planner/specifications/**`. A
+/// strict run exits 0, and both agent rules outputs carry the filled path.
+#[test]
+fn a_governs_pattern_that_opens_with_root_binds_under_a_corpus_root_below_docs() {
+    let root = root(
+        "planner",
+        "  root: docs/planner\n",
+        &["{root}/specifications/**"],
+    );
+    assert_eq!(unresolved(&root), Vec::<String>::new());
+    let ran = strict(&root);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let stem = FILE.trim_end_matches(".md");
+    let copilot = std::fs::read_to_string(
+        root.at
+            .join(format!(".github/instructions/{stem}.instructions.md")),
+    )
+    .expect("the Copilot rule file is written");
+    assert!(
+        copilot.contains("applyTo: \"docs/planner/specifications/**\"\n"),
+        "{copilot}"
+    );
+    let claude = std::fs::read_to_string(root.at.join(format!(".claude/rules/{stem}.md")))
+        .expect("the Claude rule file is written");
+    assert!(
+        claude.contains("  - 'docs/planner/specifications/**'\n") && !claude.contains("{root}"),
+        "{claude}"
+    );
+}
+
+/// `explain` on the decision prints the filled edge, and `explain` and
+/// `route` on the governed file name the decision.
+#[test]
+fn explain_and_route_read_the_filled_path() {
+    let root = root(
+        "explain",
+        "  root: docs/planner\n",
+        &["{root}/specifications/**"],
+    );
+    let decision = root.run(&["explain", ID]);
+    assert_eq!(decision.code, Some(0), "{decision:?}");
+    assert!(
+        decision.out.contains("docs/planner/specifications/**"),
+        "{}",
+        decision.out
+    );
+    let file = "docs/planner/specifications/schema.json";
+    let governed = root.run(&["explain", file]);
+    assert_eq!(governed.code, Some(0), "{governed:?}");
+    assert!(governed.out.contains(ID), "{}", governed.out);
+    let routed = root.run(&["route", "edit", file]);
+    assert_eq!(routed.code, Some(0), "{routed:?}");
+    assert!(routed.out.contains(ID), "{}", routed.out);
+}
+
+/// `{root}` anywhere but the whole first segment is refused, with a message
+/// that names the rule rather than "no entry in the source tree matches".
+#[test]
+fn a_misplaced_root_is_refused_with_the_rule_named() {
+    let root = root(
+        "misplaced",
+        "  root: docs/planner\n",
+        &["specifications/{root}/**"],
+    );
+    let found = unresolved(&root);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("`{root}`") && found[0].contains("whole first segment"),
+        "{found:?}"
+    );
+    assert_eq!(strict(&root).code, Some(1));
+}
+
+/// Under several corpus roots, `{root}` would stand for several paths, so it
+/// is refused with each root named.
+#[test]
+fn several_roots_are_refused_with_the_roots_named() {
+    let root = root(
+        "several",
+        "  roots:\n    - docs/planner\n    - svc/docs\n",
+        &["{root}/specifications/**"],
+    );
+    let found = unresolved(&root);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("`docs/planner`") && found[0].contains("`svc/docs`"),
+        "{found:?}"
+    );
+}
+
+/// A repository-relative pattern with no `{root}` keeps its meaning.
+#[test]
+fn a_repository_relative_pattern_keeps_its_meaning() {
+    let root = root(
+        "relative",
+        "  root: docs/planner\n",
+        &["docs/planner/specifications/**"],
+    );
+    assert_eq!(unresolved(&root), Vec::<String>::new());
+    let decision = root.run(&["explain", ID]);
+    assert!(
+        decision.out.contains("docs/planner/specifications/**"),
+        "{}",
+        decision.out
+    );
+}
+
+/// Under the root `.`, `{root}/specifications/**` reads as
+/// `specifications/**`.
+#[test]
+fn under_the_root_dot_the_placeholder_reads_as_the_repository_root() {
+    let root = root("dot", "  root: \".\"\n", &["{root}/specifications/**"]);
+    assert_eq!(unresolved(&root), Vec::<String>::new());
+    let decision = root.run(&["explain", ID]);
+    assert_eq!(decision.code, Some(0), "{decision:?}");
+    let edge = decision
+        .out
+        .lines()
+        .find(|line| line.contains("specifications/**"))
+        .unwrap_or_else(|| panic!("explain names no edge:\n{}", decision.out));
+    assert!(
+        !edge.contains("{root}") && !edge.contains("/specifications/**"),
+        "{edge}"
+    );
+}
