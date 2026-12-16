@@ -90,7 +90,7 @@ The verb writes no file of the corpus itself. It touches no cache and no claim s
 
 [`headwater check`](headwater-check.md) reads the manifest this verb writes, with `--change`.
 
-[The check layer](../spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version) fixes the two anchors `<base-rev>` may be. It also states the boundary this verb sits outside of. The check-evaluation path runs no version control command. The load before it asks git for the top level of the work tree and for the list of the corpora in it. A separate producer verb may, because it sits outside that loop.
+[The check layer](../spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version) fixes the two anchors `<base-rev>` may be. It also states the boundary this verb sits outside of. The check-evaluation path runs no version control command, with one exception. A `code_path` pattern that opens with `**/` asks git one time for the files the index tracks ([HW-DR-0074](../decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md)). The load before it asks git for the top level of the work tree and for the list of the corpora in it. A separate producer verb may, because it sits outside that loop.
 
 [HW-DR-0072](../decisions/0072-the-binary-is-the-only-interface-an-adopter-must-run-and-every-integration-point-outside-it-is-declared.md) rules that git plumbing is one of two integration points that may sit outside the binary. It names this verb as what closes the gap it found.
 

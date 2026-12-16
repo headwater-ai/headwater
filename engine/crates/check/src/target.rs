@@ -109,8 +109,12 @@ impl EdgeCheck for Targets<'_> {
     /// documents hold reports both, where it bound to the first in path order
     /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
     ///
+    /// 6: a `code_path` pattern that opens with `**/` binds over the files git
+    /// tracks, where it was refused as a pattern that opens with a wildcard
+    /// (#2461, HW-DR-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;
