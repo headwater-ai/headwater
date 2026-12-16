@@ -1683,6 +1683,10 @@ fn a_corpus_rebuilt_from_head_reaches_the_rows_head_records() {
     assert_eq!(replayed.len(), over.len());
 
     assert!(
+        ledger_at("refs/heads/no-such-branch-2429").is_none(),
+        "the ledger at a revision git cannot name was read from somewhere else"
+    );
+    assert!(
         replay("HEAD", SUSPECT_CORPUS, "sha256:not-the-recorded-corpus").is_none(),
         "a replay whose fingerprint is not the recorded one was trusted"
     );
@@ -1981,6 +1985,22 @@ fn a_stored_ledger_loads_back_and_a_dropped_row_leaves_no_file() {
     assert_eq!(
         std::fs::read_to_string(dir.join("b.rule/k1.row")).expect("a row file"),
         "3\tsha256:k1\tsha256:b.rule-k1-3\t1\n"
+    );
+
+    // A row whose bytes do not change is not written again.
+    let unchanged = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    std::fs::File::options()
+        .write(true)
+        .open(dir.join("b.rule/k1.row"))
+        .and_then(|file| file.set_modified(unchanged))
+        .expect("a row file takes a time");
+    store(&dir, &render(&rows));
+    assert_eq!(
+        std::fs::metadata(dir.join("b.rule/k1.row"))
+            .and_then(|m| m.modified())
+            .expect("a row file has a time"),
+        unchanged,
+        "store wrote a row whose bytes did not change"
     );
 
     let fewer: Vec<Row> = rows
