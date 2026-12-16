@@ -33,6 +33,8 @@ The owner ruled on 2026-10-03, on #1578. One `headwater hook` verb delivers the 
 
 The owner ruled again on 2026-10-28 and 2026-10-29, in the body of epic [#1868](https://github.com/headwater-ai/headwater/issues/1868). That ruling is later than the one of 2026-10-03, and it replaces it for delivery. `headwater init --harness` ships the hooks layer as `sh` scripts, and the hook verb does not come first. HW-DR-0077 records this in its amendment of 2026-10-29. [#1871](https://github.com/headwater-ai/headwater/issues/1871) built it. The step now writes six scripts under `.claude/hooks/`: intent, read, write, review, lib and touch. It adds their entries to `.claude/settings.json` and the `headwater mcp` server to `.mcp.json`. Each script calls verbs only. `engine/crates/cli/tests/init_hooks.rs` runs them in a scratch adopter.
 
+On 2026-12-16 an adopter measured that the Copilot CLI runs the Claude Code hook entries of `.claude/settings.json`. The GitHub hooks reference says that it reads them. Since [#2455](https://github.com/headwater-ai/headwater/issues/2455), the intent hook writes the form that the Copilot CLI reads, as the review hook already did. The step still writes no `.github/hooks/hooks.json` and no configuration for Codex.
+
 ## Obligation
 
 - The harness step owes a hook configuration for each harness that [harness support](../spec/harness-support.md) names. It writes the Claude Code configuration. It owes the Copilot configuration, `.github/hooks/hooks.json`, and the Codex configuration.
