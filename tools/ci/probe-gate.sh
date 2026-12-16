@@ -45,7 +45,6 @@ if [ "${GITHUB_REF:-}" = refs/heads/main ]; then
   say "a push to main runs every probe suite" true
 fi
 base=$(git merge-base origin/main HEAD 2>/dev/null) || say "no merge base with origin/main, so the suites run" true
-[ -n "$base" ] || say "no merge base with origin/main, so the suites run" true
 changed=$(git diff --name-only "$base" HEAD 2>/dev/null) || say "git diff from $base failed, so the suites run" true
 hit=$(printf '%s\n' "$changed" | grep -m 1 -e '^tools/probe/' -e '^\.headwater/probe\.yml$' -e '^\.github/workflows/ci\.yml$')
 if [ -n "$hit" ]; then

@@ -179,11 +179,44 @@ gate "$scratch/not-a-repo" push refs/heads/feature
 same 'a directory that is no repository runs the suites' true "$got"
 unset GIT_CEILING_DIRECTORIES
 
+# A `git` that finds the merge base and then fails the diff, which no real
+# repository here can be made to do on demand.
+real_git=$(command -v git)
+mkdir "$scratch/bin"
+printf '#!/bin/sh\n[ "$1" = diff ] && exit 1\nexec "%s" "$@"\n' "$real_git" >"$scratch/bin/git"
+chmod +x "$scratch/bin/git"
+cd "$repo" || exit 1
+git checkout --quiet engine-only
+PATH="$scratch/bin:$PATH" gate "$repo" push refs/heads/engine-only
+same 'a diff that fails runs the suites' true "$got"
+
 printf '# no output file\n'
 cd "$repo" || exit 1
 git checkout --quiet engine-only
 log=$(EVENT=push GITHUB_REF=refs/heads/engine-only GITHUB_OUTPUT= GITHUB_STEP_SUMMARY= sh "$tool" 2>&1)
 same 'with no GITHUB_OUTPUT the gate still exits 0' 0 "$?"
+same 'with no GITHUB_OUTPUT the gate prints its one line and no error' 1 "$(printf '%s\n' "$log" | wc -l | tr -d ' ')"
+
+printf '# the workflow reads the gate where it skips\n'
+# A skip the workflow did not honor fails in the other direction: a wait on a
+# name that nothing started fails the job (`tools/ci/beside.sh`), and a start
+# with no gate runs the suites the gate said to skip. A branch that changes the
+# workflow always runs the suites, so CI on that branch never takes the skip
+# path, and these lines read the workflow instead.
+workflow="$root/.github/workflows/ci.yml"
+gate_line=$(grep -n 'run: sh tools/ci/probe-gate.sh$' "$workflow" | cut -d: -f1)
+id_line=$(grep -n '^        id: probe_gate$' "$workflow" | cut -d: -f1)
+guard_line=$(grep -n '^          if \[ "\$PROBE_RUN" != false \]; then$' "$workflow" | cut -d: -f1)
+same 'one step runs the gate, under the id the steps below read' yes "$([ -n "$gate_line" ] && [ -n "$id_line" ] && [ "$id_line" -lt "$gate_line" ] && echo yes)"
+same 'the start step reads the gate output' 1 "$(grep -c 'PROBE_RUN: \${{ steps.probe_gate.outputs.run }}' "$workflow")"
+for name in try-fixtures oracle-fixtures probe-oracle-fixtures; do
+  start_line=$(grep -n "^            sh tools/ci/beside.sh start $name " "$workflow" | cut -d: -f1)
+  same "the start of $name sits inside the gate" yes "$([ -n "$guard_line" ] && [ -n "$start_line" ] && [ "$guard_line" -lt "$start_line" ] && [ "$gate_line" -lt "$guard_line" ] && echo yes)"
+  wait_if=$(grep -B1 "^        run: sh tools/ci/beside.sh wait $name\$" "$workflow" | head -1)
+  same "the wait of $name skips on the same output" "        if: steps.probe_gate.outputs.run != 'false'" "$wait_if"
+done
+start_color=$(grep -n '^ *sh tools/ci/beside.sh start color-fixtures ' "$workflow" | cut -d: -f1)
+same 'color-fixtures starts outside the gate' yes "$([ -n "$start_color" ] && [ "$start_color" -lt "$guard_line" ] && echo yes)"
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
