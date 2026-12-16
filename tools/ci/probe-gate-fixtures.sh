@@ -100,6 +100,19 @@ for path in docs/tools/probe/x.md .headwater/probe.yml.bak x.headwater/probe.yml
   commit "$path" 'a look-alike'
 done
 
+# A rename out of a probe path. Git's rename detection prints only the new
+# path, so a gate that reads it sees `docs/x.sh` and nothing under
+# `tools/probe/`.
+git checkout --quiet -b rename-out origin/main
+git mv tools/probe/x.sh docs/x.sh
+git commit --quiet -m 'move a probe script out'
+
+# A probe path git must quote. With the default `core.quotepath`, the name
+# prints as `"tools/probe/\303\251 b.sh"`, quotes included, so a pattern
+# anchored at `tools/probe/` misses it.
+git checkout --quiet -b quoted-path origin/main
+commit "tools/probe/$(printf '\303\251') b.sh" 'a probe script with a non-ASCII name'
+
 # A branch that merged a newer `origin/main` which changed a probe path. The
 # probe change is `main`'s, already graded there, and the branch's own change
 # is the engine alone.
@@ -147,6 +160,12 @@ for path in docs/tools/probe/x.md .headwater/probe.yml.bak x.headwater/probe.yml
   gate "$repo" push refs/heads/lookalike
   same "a change to $path alone skips the suites" false "$got"
 done
+git checkout --quiet rename-out
+gate "$repo" push refs/heads/rename-out
+same 'a rename out of tools/probe/ runs the suites' true "$got"
+git checkout --quiet quoted-path
+gate "$repo" push refs/heads/quoted-path
+same 'a probe path with a non-ASCII name runs the suites' true "$got"
 
 printf '# the events that always run\n'
 git checkout --quiet engine-only
