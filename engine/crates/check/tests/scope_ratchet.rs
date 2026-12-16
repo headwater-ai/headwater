@@ -872,3 +872,35 @@ fn a_unit_that_both_halves_read_is_reported_once() {
         "the added half reports it: {found:?}"
     );
 }
+
+/// A file's unit comes from an entry that admits the file. The second entry
+/// admits `e/sub/pom.xml` alone, so it makes `e/sub` a unit of one file, and
+/// `S.java`, which only the first entry admits, stays in the first entry's
+/// unit `e`. A reader that asked every marked entry for a unit, admitted or
+/// not, would move `S.java` into `e/sub`.
+#[test]
+fn a_unit_comes_from_an_entry_that_admits_the_file() {
+    let lines = adds(&["e/pom.xml", "e/E.java", "e/sub/pom.xml", "e/sub/S.java"]);
+    let run = marker_run(
+        &marker_entries(&[
+            "{pattern: scope-marker-src/e/**, marker: E.java}",
+            "{pattern: scope-marker-src/e/sub/pom.xml, marker: pom.xml}",
+        ]),
+        &lines,
+    );
+    let found = findings(&run);
+    assert_eq!(
+        sorted_paths(&run),
+        ["scope-marker-src/e", "scope-marker-src/e/sub"],
+        "{found:?}"
+    );
+    let message = |path: &str| {
+        found
+            .iter()
+            .find(|(at, _)| *at == path)
+            .map(|(_, message)| *message)
+            .expect("a finding at the unit")
+    };
+    assert!(message("scope-marker-src/e").contains("3 files"), "{found:?}");
+    assert!(message("scope-marker-src/e/sub").contains("1 file "), "{found:?}");
+}
