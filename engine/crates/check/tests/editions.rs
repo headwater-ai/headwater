@@ -1952,3 +1952,38 @@ fn two_branches_that_each_add_a_rule_merge_in_either_order_with_no_conflict() {
         assert_eq!(load(&ledger), render(&union), "{second} into {first}");
     }
 }
+
+/// `store` then `load` gives the ledger back. A `store` that drops a row
+/// removes its file and the directory it leaves empty, and leaves the bytes
+/// of every other file alone. A file that is not `<rule>/<corpus>.row`, or
+/// that does not hold one line, is a line [`parse`] refuses.
+#[test]
+fn a_stored_ledger_loads_back_and_a_dropped_row_leaves_no_file() {
+    let root = scratch();
+    let dir = root.join("editions-ledger");
+    let rows = hand_rows(&[("a.rule", 1), ("b.rule", 3)]);
+    store(&dir, &render(&rows));
+    assert_eq!(load(&dir), render(&rows));
+    assert!(dir.join("a.rule/editions/k2.row").is_file());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("b.rule/k1.row")).expect("a row file"),
+        "3\tsha256:k1\tsha256:b.rule-k1-3\t1\n"
+    );
+
+    let fewer: Vec<Row> = rows
+        .iter()
+        .filter(|row| !(row.rule == "a.rule" && row.corpus == "editions/k2"))
+        .cloned()
+        .collect();
+    store(&dir, &render(&fewer));
+    assert_eq!(load(&dir), render(&fewer));
+    assert!(!dir.join("a.rule/editions").exists(), "an empty directory stayed");
+    assert!(dir.join("a.rule/k1.row").is_file());
+
+    std::fs::write(dir.join("a.rule/notes.txt"), "a note\n").expect("a stray file");
+    std::fs::write(dir.join("b.rule/k3.row"), "1\tsha256:k3\n2\tsha256:k3\n").expect("two lines");
+    let (_, failures) = parse(&load(&dir));
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    assert!(failures[0].contains("a.rule/notes.txt"), "{failures:?}");
+    assert!(failures[1].contains("b.rule/k3.row"), "{failures:?}");
+}
