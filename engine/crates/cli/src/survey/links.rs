@@ -331,10 +331,31 @@ pub fn path_step(tree: &Tree, top: &Path, page: &str, path: &str, destination: &
     }
     // Row 11, the half that needs no git: on disk and not tracked.
     let at = resolved.into_iter().flatten().next().unwrap_or_default();
-    if top.join(&at).symlink_metadata().is_ok() {
+    if on_disk(top, &at) {
         return not(Generated);
     }
     Step::AskIgnore(at)
+}
+
+/// Whether `at` is on disk under `top` with exactly this spelling. A
+/// filesystem that ignores case, such as NTFS or APFS, finds `GUIDE.md` when
+/// only `guide.md` is there, so each name is compared with the entries of the
+/// directory that holds it.
+fn on_disk(top: &Path, at: &str) -> bool {
+    if top.join(at).symlink_metadata().is_err() {
+        return false;
+    }
+    let mut dir = top.to_path_buf();
+    for name in at.split('/').filter(|name| !name.is_empty()) {
+        let spelled = std::fs::read_dir(&dir).is_ok_and(|mut entries| {
+            entries.any(|entry| entry.is_ok_and(|entry| entry.file_name() == name))
+        });
+        if !spelled {
+            return false;
+        }
+        dir.push(name);
+    }
+    true
 }
 
 /// Rows 11 to 13, once git has said whether it ignores `at`.

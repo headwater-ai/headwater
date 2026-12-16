@@ -261,7 +261,8 @@ fn the_json_report_carries_every_finding_and_every_link_not_judged() {
     repo.write("notes.js", "");
     let ran = repo.unchanged(&["--json"]);
     assert_eq!(ran.code, Some(0), "{ran:?}");
-    let root = repo.at.display().to_string();
+    // The root as JSON writes it: a backslash of a Windows path is escaped.
+    let root = repo.at.display().to_string().replace('\\', "\\\\");
     let expected = format!(
         "{{\"survey\":1,\"root\":\"{root}\",\"files\":{{\"read\":14,\"not_read\":[]}},\"links\":{{\"inside\":42,\"images\":1,\"web\":2,\"not_judged\":20}},\"findings\":[{{\"rule\":\"link.fragment.unresolved\",\"path\":\"README.md\",\"line\":5,\"column\":17,\"destination\":\"docs/guide.md#nowhere\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":7,\"column\":8,\"destination\":\"(https://example.com/x)\",\"problem\":\"bad_address\",\"repair\":\"https://example.com/x\",\"left_out\":false}},\
