@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:81c453c191067b88957d823a1b344c1f4b376e86676d6876077904781c643533
+      verified_revision: sha256:fe387a6fa610ec6a02362fac798765fe8cc052ca3a1d7b683c6a5302c26d9603
 ---
 
 # Two triggers, one verdict: how this repository's CI decides where a job runs and what it trusts

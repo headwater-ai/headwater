@@ -332,9 +332,8 @@ jobs:
         # own, because GitHub's image refuses the uid map a user namespace
         # needs regardless — `bwrap: setting up uid map: Permission denied` —
         # so this step stays for the hosted runner, and the step below
-        # carries the route that holds there. Hosted-only: the self-hosted
-        # runner's container has no `sudo`, and a step below gives it
-        # `HEADWATER_MOUNT_POINT` a different way.
+        # carries the route that holds there. Hosted-only, and this job runs
+        # only on a hosted runner (HW-PD-0029), so the condition never skips.
         #
         # `apt-get update` exits nonzero when any one of its sources fails,
         # even a source this step never reads. Seen twice on 2026-09-09, both
@@ -462,10 +461,12 @@ jobs:
   headwater:
     # The `engine` job carries why this name is a literal and must stay one.
     name: headwater check (advisory)
-    # Both expressions are the `engine` job's, and so are both reasons: that
-    # job carries why a same-repo pull request skips here, and the
-    # top-of-file comment carries why `push` and `merge_group` are the only
-    # triggers this file trusts with the self-hosted label.
+    # The `if:` is the `engine` job's, and that job carries why a same-repo
+    # pull request skips here. The `runs-on` is this job's own: the
+    # top-of-file comment carries which events may reach the self-hosted
+    # label, and `needs: route` gives it the router's `overflow` and
+    # `routed_at`. `!cancelled()` runs this job when `route` fails (header
+    # rule 6).
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name != github.repository) }}
     needs: route
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'merge_group') && needs.route.outputs.overflow != 'true' && fromJSON(vars.CI_RUNNER || '["ubuntu-latest"]') || fromJSON('["ubuntu-latest"]') }}

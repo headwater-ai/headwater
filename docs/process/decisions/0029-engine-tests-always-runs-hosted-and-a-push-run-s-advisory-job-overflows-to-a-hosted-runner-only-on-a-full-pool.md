@@ -16,7 +16,7 @@ relations:
     - HW-PD-0018
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:81c453c191067b88957d823a1b344c1f4b376e86676d6876077904781c643533
+      verified_revision: sha256:fe387a6fa610ec6a02362fac798765fe8cc052ca3a1d7b683c6a5302c26d9603
     - to: tools/ci/route.sh
       verified_revision: sha256:24f1206dfbf67e9e976f7de36ec75663c807fd0c562804a4e2232f45f980129a
     - to: tools/ci/route-fixtures.sh
@@ -40,7 +40,7 @@ So a slot is worth 34 minutes to the advisory job and 3 minutes to `Engine tests
 
 HW-PD-0018 stated its own reopen condition: a merge group that overflows to a hosted runner, and that the queue ejects. On 2026-12-16 the merge group of #2421 ran 104.9 minutes on a hosted runner, and the 90-minute timeout of the queue ejected it.
 
-On 2026-12-17 the owner removed the merge queue: "I'm happy to risk occasional breaks. Do it now, the current throughout is abysmal". The product owner then ruled on #2447 that the router drops `merge_group` and knows a `push` and a fork `pull_request` only.
+On 2026-12-17 at about 05:55 UTC+10, which is 2026-12-16 in UTC, the owner removed the merge queue: "I'm happy to risk occasional breaks. Do it now, the current throughout is abysmal". The product owner then ruled on #2447 that the router drops `merge_group` and knows a `push` and a fork `pull_request` only.
 
 ## Decision
 
