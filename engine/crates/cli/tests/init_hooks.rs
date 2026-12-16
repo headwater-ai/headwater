@@ -982,13 +982,19 @@ fn the_shipped_intent_hook_writes_one_json_object_under_the_copilot_cli() {
     let context = copilot_context(&routed.stdout)
         .unwrap_or_else(|| panic!("one additionalContext object: {}", text(&routed.stdout)));
     assert!(
-        context.contains("docs/answers/main.md")
-            && context.contains("Headwater routed this task"),
+        context.contains("docs/answers/main.md") && context.contains("Headwater routed this task"),
         "{context}"
     );
     let notification = prompt("<task-notification>main is the entry</task-notification>");
-    succeeded(&notification, "the intent hook on a notification under the Copilot CLI");
-    assert!(notification.stdout.is_empty(), "{}", text(&notification.stdout));
+    succeeded(
+        &notification,
+        "the intent hook on a notification under the Copilot CLI",
+    );
+    assert!(
+        notification.stdout.is_empty(),
+        "{}",
+        text(&notification.stdout)
+    );
 }
 
 /// Move the `engine` line of the adopter's consumer to `">=1.9 <2"`, a range
@@ -1080,14 +1086,25 @@ fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
             &[],
             &[("COPILOT_CLI", "1")],
         );
-        succeeded(&copilot, "the intent hook under the Copilot CLI and a stale engine");
+        succeeded(
+            &copilot,
+            "the intent hook under the Copilot CLI and a stale engine",
+        );
         let context = copilot_context(&copilot.stdout)
             .unwrap_or_else(|| panic!("one additionalContext object: {}", text(&copilot.stdout)));
         assert!(
-            context.lines().next().unwrap_or_default().contains("this corpus asks for engine \">=1.9 <2\""),
+            context
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .contains("this corpus asks for engine \">=1.9 <2\""),
             "{context}"
         );
-        assert_eq!(context.contains("docs/answers/main.md"), routes, "{context}");
+        assert_eq!(
+            context.contains("docs/answers/main.md"),
+            routes,
+            "{context}"
+        );
     }
 }
 

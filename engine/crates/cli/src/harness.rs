@@ -705,7 +705,12 @@ mod tests {
     fn every_member_has_front_matter_a_strict_yaml_reader_accepts() {
         for member in SET {
             let mut lines = member.text.lines();
-            assert_eq!(lines.next(), Some("---"), "{} opens front matter", member.name);
+            assert_eq!(
+                lines.next(),
+                Some("---"),
+                "{} opens front matter",
+                member.name
+            );
             let front: Vec<&str> = lines.take_while(|line| *line != "---").collect();
             let loaded = headwater_yaml::load(&(front.join("\n") + "\n"))
                 .unwrap_or_else(|errors| panic!("{}: {errors:?}", member.name));

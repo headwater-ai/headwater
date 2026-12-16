@@ -998,5 +998,8 @@ fn every_front_matter_of_this_repository_loads_under_a_strict_yaml_reader() {
         }
     }
     assert!(read > 10, "the walk read {read} files with front matter");
-    assert!(refused.is_empty(), "a strict YAML reader refuses {refused:?}");
+    assert!(
+        refused.is_empty(),
+        "a strict YAML reader refuses {refused:?}"
+    );
 }
