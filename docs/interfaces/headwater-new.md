@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-new
 status: current
 status_since: 2026-09-06
 summary: "How to scaffold one typed document from the resolved taxonomy without overwriting existing files."
-last_verified: 2026-11-26
+last_verified: 2026-12-16
 title: "headwater new"
 relations:
   governs:
@@ -50,7 +50,7 @@ The command sets no state on the target of a relation that declares `on_target.s
 
 Where the kind binds a language regime that holds prose to something, the report states the regime. It also states whether `headwater check` has a mechanical rule for its controlled-language and profile pair. It states the count of retired terms that regime names, and any construction a voice regime forbids for the kind. It never names a skill or a file outside the corpus. The engine reads no harness layout.
 
-It never overwrites a document, and it never overwrites a claim. A kind whose scheme allocates `reconcile-first` gets one file of the identifier claim store, written before the document and holding the path of the document. That file records what the run minted, so an allocator on another branch reads a value this tree does not yet hold. The command writes the document and appends one capture-cost reading. If the document lands but the reading does not, the command reports the line to append and exits non-zero.
+It never overwrites a document, and it never overwrites a claim. A kind whose scheme allocates `reconcile-first` gets one file of the identifier claim store, written before the document and holding the path of the document. That file records what the run minted, so an allocator on another branch reads a value this tree does not yet hold. In a git work tree, the allocator also reads the claim stores of every local branch and every remote-tracking ref, with no network. So it skips a value that a sibling branch committed before that branch merges ([HW-DR-0054](../decisions/0054-the-upper-bound-of-a-reconcile-first-allocator-is-the-corpus-and-a-claim-store.md)). The report names the count of refs it read. It also names the ref that carried the highest claim, when that claim is above every value on the tree. Where it read no ref, the report says that the bound covered this tree only, and why. The command writes the document and appends one capture-cost reading. If the document lands but the reading does not, the command reports the line to append and exits non-zero.
 
 A relation can name a kind that has no identifier scheme. For such a kind, the command refuses and prints two lines to add under `add:` in `.headwater/overlay.yml`. The first line declares a `minted-once` scheme with the pattern `{namespace}-<KIND>-{slug}`. The second line is `kinds.<kind>.identifier`. The scheme takes the namespace of the first scheme in the lock that has one. When no scheme has one, the lines show `ACME`, and the message tells you to replace it. The command changes the name and the pattern until they do not clash with a scheme in the lock. When every candidate clashes, the command prints no lines and tells you to declare a scheme yourself. It never writes the overlay.
 
@@ -113,6 +113,7 @@ The command reads the system date when `--now` is absent. When `--drafted-by` is
 | The selected document path | Written when it does not already exist. |
 | The target document of a scaffold-created relation | Written with the far half of a required relation when the new document does not open at an initial state. Not written while the far half is owed, not written for a symmetric relation, and never written with a state. |
 | `.headwater/ids/<scheme>/<identifier>` | Written before the document, for a scheme that allocates `reconcile-first`. It holds the path of the document, it is never written twice, and it is never modified. |
+| the claim-store paths of every local branch and every remote-tracking ref | Read, with no network, to raise the bound of a `reconcile-first` allocator. Outside a git work tree, or where git cannot read the refs, not read, and the report says so. |
 | `.headwater/capture-cost.jsonl` | Appended with one reading after the document write. |
 | `.headwater/overlay.yml` | Never read or written. A refusal for a kind with no identifier scheme names it as the file to edit. |
 

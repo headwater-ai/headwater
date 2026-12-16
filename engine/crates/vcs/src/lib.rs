@@ -331,6 +331,152 @@ pub fn show_prefix(root: &Path) -> Option<String> {
     )
 }
 
+/// The claim files that the local branches and the remote-tracking refs of a
+/// repository carry under one store path, and how many refs were read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefStores {
+    /// The count of refs under `refs/heads` and `refs/remotes`, each of which
+    /// was read, whether or not it carries a store.
+    pub refs: usize,
+    /// Each `(scheme, identifier, ref)` once, with the first ref in ref-name
+    /// order that carries it.
+    pub claims: Vec<(String, String, String)>,
+}
+
+/// Every claim file under `store` on every ref in `refs/heads` and
+/// `refs/remotes` of the repository `root` is in, with no network (#2433).
+///
+/// `store` is a path from the corpus root, such as `.headwater/ids`; a corpus
+/// root in a subfolder of its repository reads it below its own prefix. A
+/// claim file is `<store>/<scheme>/<identifier>`, the shape
+/// `headwater_check::claim::Claims::at` reads on the tree.
+///
+/// It runs local plumbing only: `for-each-ref`, one `cat-file --batch-check`
+/// for the store tree of every ref, and one `ls-tree` for each distinct tree.
+/// Every command runs with `GIT_NO_LAZY_FETCH=1`, so a partial clone reports
+/// a tree it does not hold as missing rather than fetching it, and the read
+/// stays inside the no-network boundary of HW-REQ-0001 by construction. A ref
+/// whose commit carries no store is read and holds nothing. The bound is as
+/// fresh as the last `git fetch`, and a claim another worktree has not
+/// committed is on no ref.
+///
+/// It is `Err` with the reason when `root` is in no git work tree, when git
+/// does not run, and when any of the commands fails.
+pub fn claims_on_refs(root: &Path, store: &str) -> Result<RefStores, String> {
+    let Some(prefix) = show_prefix(root) else {
+        return Err("this is no git work tree".to_string());
+    };
+    let unreadable = |what: &str| format!("git could not read {what}");
+    let plumbing = |args: &[&str]| {
+        let mut command = Command::new("git");
+        command
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .env("GIT_NO_LAZY_FETCH", "1");
+        command
+    };
+    let listed = plumbing(&[
+        "for-each-ref",
+        "--format=%(objectname) %(refname)",
+        "refs/heads",
+        "refs/remotes",
+    ])
+    .output()
+    .map_err(|_| unreadable("the refs"))?;
+    if !listed.status.success() {
+        return Err(unreadable("the refs"));
+    }
+    let refs: Vec<(String, String)> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(oid, name)| (oid.to_string(), name.to_string()))
+        .collect();
+    if refs.is_empty() {
+        return Ok(RefStores {
+            refs: 0,
+            claims: Vec::new(),
+        });
+    }
+
+    // One batch for the store tree of every ref. A ref whose commit has no
+    // store answers `missing`, and is read and holds nothing.
+    let path = format!("{prefix}{}", store.trim_end_matches('/'));
+    let asked: String = refs
+        .iter()
+        .map(|(oid, _)| format!("{oid}:{path}\n"))
+        .collect();
+    let mut batch = plumbing(&["cat-file", "--batch-check=%(objectname) %(objecttype)"]);
+    let mut child = batch
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|_| unreadable("the claim stores"))?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| unreadable("the claim stores"))?;
+    // The writer runs beside the reader, so a pipe that fills cannot stop
+    // either side.
+    let writer = std::thread::spawn(move || {
+        use std::io::Write;
+        stdin.write_all(asked.as_bytes())
+    });
+    let answered = child
+        .wait_with_output()
+        .map_err(|_| unreadable("the claim stores"))?;
+    let written = writer.join().map_err(|_| unreadable("the claim stores"))?;
+    if written.is_err() || !answered.status.success() {
+        return Err(unreadable("the claim stores"));
+    }
+    let answers: Vec<String> = String::from_utf8_lossy(&answered.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect();
+    if answers.len() != refs.len() {
+        return Err(unreadable("the claim stores"));
+    }
+
+    // The trees in the order of their first ref, each listed once.
+    let mut trees: Vec<(String, &str)> = Vec::new();
+    for ((_, name), answer) in refs.iter().zip(&answers) {
+        let mut words = answer.split(' ');
+        if let (Some(tree), Some("tree")) = (words.next(), words.next()) {
+            if !trees.iter().any(|(seen, _)| seen == tree) {
+                trees.push((tree.to_string(), name));
+            }
+        }
+    }
+    let mut claims: Vec<(String, String, String)> = Vec::new();
+    for (tree, name) in trees {
+        // `--full-tree`, because from a subfolder `ls-tree` lists only the
+        // entries below that subfolder of the tree it is given.
+        let output = plumbing(&["ls-tree", "--full-tree", "-r", "-z", "--name-only", &tree])
+            .output()
+            .map_err(|_| unreadable("a claim store"))?;
+        if !output.status.success() {
+            return Err(unreadable("a claim store"));
+        }
+        for entry in split_nul(&output.stdout) {
+            let Some((scheme, id)) = entry.split_once('/') else {
+                continue;
+            };
+            if id.contains('/') {
+                continue;
+            }
+            claims.push((scheme.to_string(), id.to_string(), name.to_string()));
+        }
+    }
+    // The first ref in ref-name order wins for a claim more than one carries.
+    claims.sort_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
+    claims.dedup_by(|later, earlier| later.0 == earlier.0 && later.1 == earlier.1);
+    Ok(RefStores {
+        refs: refs.len(),
+        claims,
+    })
+}
+
 /// The `user.name` that git reports for the work tree at `root`, trimmed.
 ///
 /// It is `None` when `root` is in no work tree, when no name is set, when the
