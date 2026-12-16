@@ -27,6 +27,8 @@ const CLAIM: &str = ".headwater/ids/decision_id/HW-DR-0001";
 struct Ran {
     code: Option<i32>,
     out: String,
+    /// Read only through `Debug`, in the message of a failed assertion.
+    #[allow(dead_code, reason = "read through Debug in assertion messages")]
     err: String,
 }
 
