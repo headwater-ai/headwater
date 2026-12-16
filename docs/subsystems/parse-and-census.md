@@ -45,7 +45,7 @@ Other documents state what the stage does, and this spec does not repeat them:
 - [The engine architecture](../spec/engine-architecture.md#pipeline) states the promise of the parse stage and of the census.
 - [The taxonomy model](../spec/taxonomy-model.md#kind-resolution) states the four steps of kind resolution.
 - [The assurance model](../spec/assurance-model.md#no-silent-passes-every-document-is-accounted-for) states OB-COV-1, which the census discharges.
-- [The check layer](../spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version) states why the check path runs no version control command.
+- [The check layer](../spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version) states the version control boundary of the check path and its two exceptions.
 - The [`headwater change`](../interfaces/headwater-change.md) contract states the manifest, and the [merge driver](../interfaces/headwater-merge-driver.md) contract states what the driver does with a merge attribute.
 - The [`headwater derived`](../interfaces/headwater-derived.md) contract states the population of derived files.
 
