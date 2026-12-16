@@ -1958,6 +1958,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // has no kind either, so the corpus is the grain (#2341,
             // HW-DR-0148).
             Grain::Corpus,
+            // An entry the census could not read. It has no document, so the
+            // corpus is the grain (#1737).
+            Grain::Corpus,
             // A marked file at a path no projection declaration can write. A
             // generated file has no kind template either, so the corpus is
             // the grain that reaches it (#1491, HW-OBL-0038).

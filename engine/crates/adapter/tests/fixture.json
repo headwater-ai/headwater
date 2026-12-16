@@ -13,7 +13,7 @@
     "classified": 29,
     "checked": 28,
     "generated": 1,
-    "instances": 512,
+    "instances": 513,
     "skipped": 148,
     "skips": [
       {
@@ -1146,6 +1146,12 @@
     },
     {
       "rule": "census.document.untyped",
+      "scope": "corpus",
+      "version": 1,
+      "obligations": []
+    },
+    {
+      "rule": "census.entry.unread",
       "scope": "corpus",
       "version": 1,
       "obligations": []

@@ -928,6 +928,16 @@ pub trait CorpusCheck {
     /// the rows that carry a document. See [`crate::document_untyped`].
     const NEEDS_UNSHELVED: bool = false;
 
+    /// Whether the view carries every census row whose entry the census could
+    /// not read, with the class, the position and the reason, in census order.
+    ///
+    /// It joins the cache key on [`CorpusCheck::NEEDS_UNSHELVED`]'s terms, as
+    /// a `resolution` line over the path, class, position and reason of each
+    /// row. An `unreadable` row and an `unwalkable` row carry no document, so
+    /// neither is in a read set, and a warm run would serve the verdict from
+    /// before an entry broke or was repaired. See [`crate::entry_unread`].
+    const NEEDS_UNREAD: bool = false;
+
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome;
 }
 
@@ -1708,6 +1718,7 @@ pub struct CorpusView<'a> {
     unclaimed: Option<&'a std::collections::BTreeMap<String, Option<String>>>,
     unresolved: Option<Vec<Unresolved<'a>>>,
     unshelved: Option<Vec<&'a str>>,
+    not_read: Option<Vec<crate::entry_unread::NotRead<'a>>>,
     reads: Vec<Input>,
 }
 
@@ -1806,6 +1817,7 @@ impl<'a> CorpusView<'a> {
             unclaimed,
             unresolved: None,
             unshelved: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -1830,6 +1842,22 @@ impl<'a> CorpusView<'a> {
     pub(crate) fn only_unshelved(unshelved: Option<Vec<&'a str>>) -> Self {
         CorpusView {
             unshelved,
+            ..CorpusView::only_unresolved(None)
+        }
+    }
+
+    /// Every census row whose entry the census could not read, in census
+    /// order, and only for a check that declared `NEEDS_UNREAD`.
+    pub fn not_read(&self) -> Option<&[crate::entry_unread::NotRead<'a>]> {
+        self.not_read.as_deref()
+    }
+
+    /// A view carrying nothing but the unread rows, for the tests of the rule
+    /// that reads them. `cfg(test)` on [`CorpusView::only_links`]'s terms.
+    #[cfg(test)]
+    pub(crate) fn only_not_read(not_read: Option<Vec<crate::entry_unread::NotRead<'a>>>) -> Self {
+        CorpusView {
+            not_read,
             ..CorpusView::only_unresolved(None)
         }
     }
@@ -1976,6 +2004,7 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -2001,6 +2030,7 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -2027,6 +2057,7 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved,
             unshelved: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -2055,6 +2086,7 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -2883,6 +2915,9 @@ pub fn over_corpus<C: CorpusCheck>(
         // row with no front matter is in no read set, so the set joins the
         // key below. See `NEEDS_UNSHELVED`.
         unshelved: C::NEEDS_UNSHELVED.then(|| unshelved(census)),
+        // Every row the census could not read. None carries a document, so
+        // the set joins the key below. See `NEEDS_UNREAD`.
+        not_read: C::NEEDS_UNREAD.then(|| crate::entry_unread::rows(census, ctx.tree_absent())),
         reads: reads.clone(),
     };
     // The orphan set, in the key and not in the read set. See
@@ -2945,7 +2980,21 @@ pub fn over_corpus<C: CorpusCheck>(
         let listing: String = paths.iter().map(|path| format!("{path}\n")).collect();
         format!("unshelved {}", headwater_hash::digest(listing.as_bytes()))
     });
-    let lines: Vec<String> = [orphaned, unclaimed, unshelved, committed_key]
+    // The rows the census could not read, in the key on the orphan set's
+    // terms, one line for each with every field the finding prints. See
+    // `NEEDS_UNREAD`.
+    let not_read = C::NEEDS_UNREAD.then(|| {
+        let mut listing: Vec<String> = crate::entry_unread::rows(census, ctx.tree_absent())
+            .iter()
+            .map(crate::entry_unread::NotRead::key_line)
+            .collect();
+        listing.sort_unstable();
+        format!(
+            "unread {}",
+            headwater_hash::digest(listing.concat().as_bytes())
+        )
+    });
+    let lines: Vec<String> = [orphaned, unclaimed, unshelved, not_read, committed_key]
         .into_iter()
         .flatten()
         .collect();

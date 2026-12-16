@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the entry-unread tree is checked against. One shelf of notes,
+# which require nothing, so the only finding the tree can raise is the one
+# `census.entry.unread` raises over a note whose front matter does not load.
+# A note with no front matter is beside it, because that is an ordinary corpus
+# state and the rule reads none (#1737).
+
+facets:
+  summary:
+    role: scent
+
+kinds:
+  note: {}
+
+shelves:
+  notes:
+    path: entry-unread/notes/**
+    homogeneous: true
+    kind: note

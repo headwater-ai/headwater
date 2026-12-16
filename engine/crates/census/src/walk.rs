@@ -429,11 +429,17 @@ pub enum EntryKind {
     /// that has no writer blocks the process forever, so a census that read a
     /// pipe at a document path never ended (#1333).
     Special,
-    /// A symlink, and where it pointed, as written.
-    Symlink { target: String },
+    /// A symlink, and where it pointed, as written. `inside` says whether a
+    /// regular file or a directory of this repository is at its end, read
+    /// once here with [`real_within`] so that no rule reads the disk again: a
+    /// dangling link, a loop, a link that leads out of the repository and a
+    /// link to a named pipe are not (#1737).
+    Symlink { target: String, inside: bool },
     /// A directory the walk could not read, so the files under it are missing
-    /// from the count and this entry is the only record of that.
-    UnreadableDirectory { error: String },
+    /// from the count and this entry is the only record of that. `root` marks
+    /// a corpus root that is not a directory at all, which no exclusion can
+    /// name and whose remedy is the declaration (#1737).
+    UnreadableDirectory { error: String, root: bool },
     /// A name that is not UTF-8. It cannot be matched against a pattern that is
     /// UTF-8, so it can be neither shelved nor excluded, and the path below is
     /// the lossy form for a person to read.
@@ -457,7 +463,11 @@ pub fn walk(corpus: &Corpus) -> Vec<Entry> {
                 on_disk: root,
                 kind: EntryKind::UnreadableDirectory {
                     error: "the corpus root is not a directory".to_string(),
+                    root: true,
                 },
+                // Never excluded: the declaration that names the root is the
+                // one to correct, and an exclusion would hide the root it
+                // names.
                 excluded_by: None,
             });
             continue;
@@ -473,13 +483,17 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) => {
+            // `docs/locked/**` names `docs/locked` too, because `**` matches
+            // zero segments, so an exclusion of what is under a directory
+            // covers the directory that could not be read (#1737).
             found.push(Entry {
                 path: prefix.to_string(),
                 on_disk: directory.to_path_buf(),
                 kind: EntryKind::UnreadableDirectory {
                     error: error.to_string(),
+                    root: false,
                 },
-                excluded_by: None,
+                excluded_by: corpus.exclusion_for(prefix).cloned(),
             });
             return;
         }
@@ -516,6 +530,7 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
                     on_disk,
                     kind: EntryKind::UnreadableDirectory {
                         error: error.to_string(),
+                        root: false,
                     },
                     excluded_by,
                 });
@@ -527,10 +542,11 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
             let target = std::fs::read_link(&on_disk)
                 .map(|target| target.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_else(|error| error.to_string());
+            let inside = links_inside(&corpus.base, &path);
             found.push(Entry {
                 path,
                 on_disk,
-                kind: EntryKind::Symlink { target },
+                kind: EntryKind::Symlink { target, inside },
                 excluded_by,
             });
         } else if metadata.is_dir() {
@@ -547,6 +563,18 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
             });
         }
     }
+}
+
+/// Whether the link at `path` leads to a regular file or a directory of the
+/// repository at `base`. [`real_within`] already answers `None` for a dangling
+/// link, a loop and a link out of the repository, and a named pipe, a socket
+/// or a device at the end is not a file the census could read either.
+fn links_inside(base: &Path, path: &str) -> bool {
+    real_within(base, path).is_some_and(|real| {
+        std::fs::metadata(base.join(real))
+            .map(|end| end.is_file() || end.is_dir())
+            .unwrap_or(false)
+    })
 }
 
 #[cfg(test)]
@@ -755,6 +783,70 @@ mod tests {
         );
     }
 
+    /// The walk says of each link whether a regular file or a directory of
+    /// the repository is at its end, which is the one link
+    /// `census.entry.unread` spares (#1737). The base of the fixture corpus
+    /// is `fixtures/`, so the link to the repository's README leads out.
+    #[test]
+    fn a_symlink_says_whether_it_leads_to_a_file_or_directory_inside() {
+        let entries = walk(&fixture_corpus());
+        let inside = |path: &str| match entries.iter().find(|e| e.path == path) {
+            Some(Entry {
+                kind: EntryKind::Symlink { inside, .. },
+                ..
+            }) => *inside,
+            other => panic!("{path} is not a link: {other:?}"),
+        };
+        assert!(inside("walk/link-to-file.md"));
+        assert!(inside("walk/link-to-directory"));
+        assert!(!inside("walk/broken-link.md"));
+        assert!(!inside("walk/link-outside.md"));
+    }
+
+    /// A directory the walk could not read carries the exclusion that names
+    /// what is under it, because `**` matches zero segments (#1737). The case
+    /// cannot run as root, which reads every directory.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_directory_carries_the_exclusion_of_what_is_under_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = Scratch(std::env::temp_dir().join(format!(
+            "hw-walk-locked-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a clock later than the epoch")
+                .subsec_nanos()
+        )));
+        let locked = base.join("docs/locked");
+        std::fs::create_dir_all(&locked).expect("the directory is made");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))
+            .expect("the directory is locked");
+        let readable = std::fs::read_dir(&locked).is_ok();
+        let entries =
+            walk(
+                &Corpus::new(base.to_path_buf(), "docs").excluding(vec![Exclusion::new(
+                    "docs/locked/**",
+                    "nothing under it is corpus content",
+                )]),
+            );
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))
+            .expect("the directory is unlocked");
+        if readable {
+            eprintln!("skipped: this process reads a directory with no read permission");
+            return;
+        }
+        let entry = entries
+            .iter()
+            .find(|e| e.path == "docs/locked")
+            .expect("the directory is an entry");
+        assert!(matches!(
+            entry.kind,
+            EntryKind::UnreadableDirectory { root: false, .. }
+        ));
+        assert!(entry.excluded_by.is_some(), "{entry:?}");
+    }
+
     /// A named pipe and a socket are each an entry of their own kind and not
     /// a file, so no reader of the walk opens one by mistake (#1333). Opening
     /// a named pipe that has no writer blocks forever. A socket path must fit
@@ -805,8 +897,18 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert!(matches!(
             entries[0].kind,
-            EntryKind::UnreadableDirectory { .. }
+            EntryKind::UnreadableDirectory { root: true, .. }
         ));
+        // An exclusion never names a missing root: the declaration that
+        // names the root is the one to correct (#1737).
+        let excluded = walk(
+            &Corpus::new(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+                "no-such-directory",
+            )
+            .excluding(vec![Exclusion::new("no-such-directory/**", "a test")]),
+        );
+        assert!(excluded[0].excluded_by.is_none());
     }
 
     #[test]

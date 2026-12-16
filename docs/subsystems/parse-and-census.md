@@ -93,7 +93,7 @@ The `census` crate holds kind resolution and the census. [The check layer](../sp
 
 ### The walk
 
-`walk.rs` enumerates each corpus root and merges the entries in path order, and its rules are stated in its module comment. The declaration refuses two roots where one is under the other, and the walk keeps a path that two roots give only once, so no file gives two entries. Every file gives exactly one entry. A symbolic link is never followed, and it gives an entry of its own with its target. A declared exclusion does not stop the walk, so an excluded file gives an entry with the rule that excluded it. A directory that the walk cannot read gives an entry, because that entry is the only record of the files under it. A missing root gives one entry, so a misconfigured root is a visible row and not an empty census. The walk still reads the other roots.
+`walk.rs` enumerates each corpus root and merges the entries in path order, and its rules are stated in its module comment. The declaration refuses two roots where one is under the other, and the walk keeps a path that two roots give only once, so no file gives two entries. Every file gives exactly one entry. A symbolic link is never followed, and it gives an entry of its own with its target. The entry also says whether the link leads to a regular file or a directory inside the repository, so no rule reads the disk again. A declared exclusion does not stop the walk, so an excluded file gives an entry with the rule that excluded it. A directory that the walk cannot read gives an entry, because that entry is the only record of the files under it. That entry carries the exclusion that names the files under it, because `**` matches zero segments. A missing root gives one entry, so a misconfigured root is a visible row and not an empty census. The walk still reads the other roots.
 
 Order is the path, in bytes. Thus two runs over one tree give the same census, and a recorded census is a fixture. A named pipe, a socket or a device is `Special`, and nothing opens one. A read of a pipe with no writer does not end (#1333). `Classification` puts a path that nobody has written yet into exactly one of four places, by its name alone (#319).
 
@@ -116,6 +116,8 @@ Step 4 is absent. Its input has no declared form in any schema, and an engine th
 ### The census rows
 
 `census::take` walks the root, and it gives each entry one `Row` with one `Outcome`. The outcomes are a closed set, and each match over them is exhaustive: `Typed`, `Generated`, `Untyped`, `Unreadable`, `Excluded`, `NotADocument` and `Unwalkable`. The census reports outcomes and never a severity. Whether an untyped document stops a run is the decision of a control.
+
+A declared exclusion is tested first, before the outcome that the walk found. So an excluded link, pipe or unreadable directory is `Excluded`, and a missing corpus root is never excluded ([HW-DR-0168](../decisions/0168-an-entry-the-census-could-not-read-is-an-error-on-the-second-ground-and-an-exclusion-wins-over-what-the-walk-found.md)). `census.entry.unread` reports each `Unreadable` row and each `Unwalkable` row that is not a live link, and the census itself still reports no severity.
 
 `Untyped` and `Unreadable` are two outcomes on purpose. A file with no front matter is an ordinary corpus state, and a file whose block does not load is a defect. If the two were one outcome, a malformed file could hide inside the untyped count that OB-COV-1 reads. The parser draws that line already: `Reason::NoFrontMatter` is untyped, and each other reason is unreadable.
 
