@@ -240,10 +240,7 @@ fn rewrite(block: &Mapping, target: &dyn Fn(&str) -> Option<String>) -> Mapping 
     })
 }
 
-fn moved_pairs(
-    pairs: &Spanned<Value>,
-    target: &dyn Fn(&str) -> Option<String>,
-) -> Spanned<Value> {
+fn moved_pairs(pairs: &Spanned<Value>, target: &dyn Fn(&str) -> Option<String>) -> Spanned<Value> {
     let Value::Seq(items) = &pairs.value else {
         return pairs.clone();
     };
@@ -251,17 +248,19 @@ fn moved_pairs(
         .iter()
         .map(|pair| match &pair.value {
             Value::Map(map) => Spanned::new(
-                Value::Map(edit(map, "path", &|path| {
-                    match path.value.as_scalar().and_then(|s| target(&s.text)) {
-                        Some(new) => Spanned::new(
-                            Value::Scalar(Scalar {
-                                text: new,
-                                style: Style::DoubleQuoted,
-                            }),
-                            path.span,
-                        ),
-                        None => path.clone(),
-                    }
+                Value::Map(edit(map, "path", &|path| match path
+                    .value
+                    .as_scalar()
+                    .and_then(|s| target(&s.text))
+                {
+                    Some(new) => Spanned::new(
+                        Value::Scalar(Scalar {
+                            text: new,
+                            style: Style::DoubleQuoted,
+                        }),
+                        path.span,
+                    ),
+                    None => path.clone(),
                 })),
                 pair.span,
             ),
@@ -272,11 +271,7 @@ fn moved_pairs(
 }
 
 /// `map` with the value at `key` replaced by `change` of it.
-fn edit(
-    map: &Mapping,
-    key: &str,
-    change: &dyn Fn(&Spanned<Value>) -> Spanned<Value>,
-) -> Mapping {
+fn edit(map: &Mapping, key: &str, change: &dyn Fn(&Spanned<Value>) -> Spanned<Value>) -> Mapping {
     Mapping::new(
         map.entries()
             .iter()

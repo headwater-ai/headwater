@@ -1890,14 +1890,24 @@ fn a_pair_follows_a_moved_document_by_one_command_and_keeps_its_task() {
     assert_eq!(ran.code, Some(0), "the write runs\n{}{}", ran.out, ran.err);
     let before = root.text();
     let first = task_lines(&before);
-    assert_eq!(first.len(), 3, "one task, with its id, owner and end date:\n{before}");
+    assert_eq!(
+        first.len(),
+        3,
+        "one task, with its id, owner and end date:\n{before}"
+    );
 
     // The adopter's case: a new file name in the same folder.
     let to = from.replace(".md", "-moved.md");
     std::fs::rename(root.at.join(&from), root.at.join(&to)).expect("the document moves");
 
     let failed = root.run(&["check", "--strict"]);
-    assert_eq!(failed.code, Some(1), "the move fails a strict run\n{}{}", failed.out, failed.err);
+    assert_eq!(
+        failed.code,
+        Some(1),
+        "the move fails a strict run\n{}{}",
+        failed.out,
+        failed.err
+    );
     // The report fills the ledger once, so the line is read with its fill undone.
     let joined = adoption_block(&failed.out)
         .iter()
@@ -1920,28 +1930,72 @@ fn a_pair_follows_a_moved_document_by_one_command_and_keeps_its_task() {
     );
 
     let moved = root.run(&["infer", "--move", &from, &to]);
-    assert_eq!(moved.code, Some(0), "the move runs\n{}{}", moved.out, moved.err);
+    assert_eq!(
+        moved.code,
+        Some(0),
+        "the move runs\n{}{}",
+        moved.out,
+        moved.err
+    );
     assert!(
         moved.out.contains(&from) && moved.out.contains(&to) && moved.out.contains("AD-1"),
         "the move names the pair it moved:\n{}",
         moved.out
     );
     let after = root.text();
-    assert_eq!(task_lines(&after), first, "the task keeps its id, owner and end date:\n{after}");
-    assert_eq!(digest_line(&after), digest_line(&before), "the digest does not cover the block");
-    let resolved = |lock: &str| lock.split_once("\nresolved:\n").map(|(_, rest)| rest.to_string());
-    assert_eq!(resolved(&after), resolved(&before), "the resolution is byte for byte the same");
-    assert!(after.contains(&format!("path: {to}\n")) && !after.contains(&format!("path: {from}\n")), "the pair names the new path:\n{after}");
+    assert_eq!(
+        task_lines(&after),
+        first,
+        "the task keeps its id, owner and end date:\n{after}"
+    );
+    assert_eq!(
+        digest_line(&after),
+        digest_line(&before),
+        "the digest does not cover the block"
+    );
+    let resolved = |lock: &str| {
+        lock.split_once("\nresolved:\n")
+            .map(|(_, rest)| rest.to_string())
+    };
+    assert_eq!(
+        resolved(&after),
+        resolved(&before),
+        "the resolution is byte for byte the same"
+    );
+    assert!(
+        after.contains(&format!("path: {to}\n")) && !after.contains(&format!("path: {from}\n")),
+        "the pair names the new path:\n{after}"
+    );
 
     let passed = root.run(&["check", "--strict"]);
-    assert_eq!(passed.code, Some(0), "the moved pair holds the finding\n{}{}", passed.out, passed.err);
-    assert!(!passed.out.contains("closed because nothing stands there"), "no hint after the move:\n{}", passed.out);
+    assert_eq!(
+        passed.code,
+        Some(0),
+        "the moved pair holds the finding\n{}{}",
+        passed.out,
+        passed.err
+    );
+    assert!(
+        !passed.out.contains("closed because nothing stands there"),
+        "no hint after the move:\n{}",
+        passed.out
+    );
 
     // A new document at the old path does not inherit the debt.
     std::fs::copy(root.at.join(&to), root.at.join(&from)).expect("a new document at the old path");
     let reused = root.run(&["check", "--strict"]);
-    assert_eq!(reused.code, Some(1), "the new document's finding is live\n{}{}", reused.out, reused.err);
-    assert!(reused.out.contains(&format!("{from}:")), "the finding is reported at the old path:\n{}", reused.out);
+    assert_eq!(
+        reused.code,
+        Some(1),
+        "the new document's finding is live\n{}{}",
+        reused.out,
+        reused.err
+    );
+    assert!(
+        reused.out.contains(&format!("{from}:")),
+        "the finding is reported at the old path:\n{}",
+        reused.out
+    );
 }
 
 /// Each refusal of `infer --move` exits 1 and leaves the lock byte for byte.
@@ -1958,14 +2012,23 @@ fn a_refused_move_writes_nothing() {
     // The document did not move: a file still stands at the old path.
     std::fs::copy(root.at.join(&from), root.at.join(&to)).expect("a copy stands at the new path");
     let stands = root.run(&["infer", "--move", &from, &to]);
-    assert_eq!(stands.code, Some(1), "a file at the old path refuses\n{}{}", stands.out, stands.err);
+    assert_eq!(
+        stands.code,
+        Some(1),
+        "a file at the old path refuses\n{}{}",
+        stands.out,
+        stands.err
+    );
     assert!(stands.err.contains("still stands"), "{}", stands.err);
     assert_eq!(root.text(), lock);
 
     std::fs::remove_file(root.at.join(&to)).expect("the copy goes");
     std::fs::rename(root.at.join(&from), root.at.join(&to)).expect("the document moves");
     let cases: [(&[&str], &str); 5] = [
-        (&["infer", "--move", &from, "docs/spec/nothing.md"], "nothing stands at"),
+        (
+            &["infer", "--move", &from, "docs/spec/nothing.md"],
+            "nothing stands at",
+        ),
         (&["infer", "--move", "docs/spec/none.md", &to], "no pair"),
         (&["infer", "--move", "/abs.md", &to], "relative"),
         (&["infer", "--move", &from, "../out.md"], "relative"),
@@ -1973,21 +2036,52 @@ fn a_refused_move_writes_nothing() {
     ];
     for (arguments, says) in cases {
         let refused = root.run(arguments);
-        assert_eq!(refused.code, Some(1), "{arguments:?} refuses\n{}{}", refused.out, refused.err);
-        assert!(refused.err.contains(says), "{arguments:?} says {says}:\n{}", refused.err);
+        assert_eq!(
+            refused.code,
+            Some(1),
+            "{arguments:?} refuses\n{}{}",
+            refused.out,
+            refused.err
+        );
+        assert!(
+            refused.err.contains(says),
+            "{arguments:?} says {says}:\n{}",
+            refused.err
+        );
         assert_eq!(root.text(), lock, "{arguments:?} writes nothing");
     }
     let together = root.run(&["infer", "--move", &from, &to, "--write"]);
-    assert_eq!(together.code, Some(1), "--move with --write is refused\n{}", together.err);
-    assert!(together.err.contains("cannot be used with"), "{}", together.err);
+    assert_eq!(
+        together.code,
+        Some(1),
+        "--move with --write is refused\n{}",
+        together.err
+    );
+    assert!(
+        together.err.contains("cannot be used with"),
+        "{}",
+        together.err
+    );
     assert_eq!(root.text(), lock);
 
     // A pair of the same rule already names the new path: one cell, two owners.
-    let collided = lock.replacen("      pairs:\n", &format!("      pairs:\n        - path: {to}\n          rule: language.controlled.not_met\n"), 1);
+    let collided = lock.replacen(
+        "      pairs:\n",
+        &format!(
+            "      pairs:\n        - path: {to}\n          rule: language.controlled.not_met\n"
+        ),
+        1,
+    );
     assert_ne!(collided, lock, "the fixture adds the colliding pair");
     root.write(&collided);
     let twice = root.run(&["infer", "--move", &from, &to]);
-    assert_eq!(twice.code, Some(1), "a cell with two owners refuses\n{}{}", twice.out, twice.err);
+    assert_eq!(
+        twice.code,
+        Some(1),
+        "a cell with two owners refuses\n{}{}",
+        twice.out,
+        twice.err
+    );
     assert!(twice.err.contains("already names"), "{}", twice.err);
     assert_eq!(root.text(), collided);
 }
@@ -2004,28 +2098,62 @@ fn a_directory_move_carries_every_pair_under_it_in_its_own_task() {
     let first = format!("docs/spec/old/{name}");
     std::fs::rename(root.at.join(&erring), root.at.join(&first)).expect("the first moves in");
     let ran = root.run(&["infer", "--owner", "team-a", "--until", FAR, "--write"]);
-    assert_eq!(ran.code, Some(0), "the first write runs\n{}{}", ran.out, ran.err);
+    assert_eq!(
+        ran.code,
+        Some(0),
+        "the first write runs\n{}{}",
+        ran.out,
+        ran.err
+    );
     let second = "docs/spec/old/another.md".to_string();
     let text = std::fs::read_to_string(root.at.join(&first)).expect("the document reads");
-    let id_line = text.lines().find(|line| line.starts_with("id:")).map(str::to_string);
+    let id_line = text
+        .lines()
+        .find(|line| line.starts_with("id:"))
+        .map(str::to_string);
     let text = match id_line {
         Some(line) => text.replacen(&line, "id: HW-SPEC-9999", 1),
         None => text,
     };
     std::fs::write(root.at.join(&second), text).expect("the second writes");
     let ran = root.run(&["infer", "--owner", "team-b", "--until", FAR, "--write"]);
-    assert_eq!(ran.code, Some(0), "the second write runs\n{}{}", ran.out, ran.err);
+    assert_eq!(
+        ran.code,
+        Some(0),
+        "the second write runs\n{}{}",
+        ran.out,
+        ran.err
+    );
     let before = root.text();
     assert!(ids(&before).len() >= 2, "two tasks or more:\n{before}");
 
-    std::fs::rename(root.at.join("docs/spec/old"), root.at.join("docs/spec/new")).expect("the directory moves");
+    std::fs::rename(root.at.join("docs/spec/old"), root.at.join("docs/spec/new"))
+        .expect("the directory moves");
     let moved = root.run(&["infer", "--move", "docs/spec/old", "docs/spec/new"]);
-    assert_eq!(moved.code, Some(0), "the move runs\n{}{}", moved.out, moved.err);
+    assert_eq!(
+        moved.code,
+        Some(0),
+        "the move runs\n{}{}",
+        moved.out,
+        moved.err
+    );
     let after = root.text();
-    assert!(!after.contains("docs/spec/old/"), "no pair names the old directory:\n{after}");
-    assert_eq!(after.matches("docs/spec/new/").count(), before.matches("docs/spec/old/").count());
+    assert!(
+        !after.contains("docs/spec/old/"),
+        "no pair names the old directory:\n{after}"
+    );
+    assert_eq!(
+        after.matches("docs/spec/new/").count(),
+        before.matches("docs/spec/old/").count()
+    );
     assert_eq!(ids(&after), ids(&before));
     assert_eq!(task_lines(&after), task_lines(&before));
     let passed = root.run(&["check", "--strict"]);
-    assert_eq!(passed.code, Some(0), "both pairs hold\n{}{}", passed.out, passed.err);
+    assert_eq!(
+        passed.code,
+        Some(0),
+        "both pairs hold\n{}{}",
+        passed.out,
+        passed.err
+    );
 }

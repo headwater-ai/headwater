@@ -96,9 +96,9 @@
 //! verb writes either one today. An adopter who writes one by hand used to get
 //! a green run and a false belief, which is the state this naming ends.
 
-use crate::paint::visible;
 use crate::context::Date;
 use crate::finding::{Finding, Severity};
+use crate::paint::visible;
 use crate::scope::Scope;
 use headwater_yaml::{Mapping, Value};
 
@@ -1630,7 +1630,11 @@ tasks:
         );
         let named = moves(&ledger, &kept, |f| f.path == "docs/b.md", gone);
         assert_eq!(named.len(), 1);
-        assert_eq!(named[0].to, vec!["docs/b.md".to_string()], "the other rule is not a candidate");
+        assert_eq!(
+            named[0].to,
+            vec!["docs/b.md".to_string()],
+            "the other rule is not a candidate"
+        );
     }
 
     /// Two candidates give the count form, which names no path as the move.
