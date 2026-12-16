@@ -231,6 +231,19 @@ case $r_if in
     *"github.event_name == 'push'"*"github.event_name == 'merge_group'"*) static "the recorder job's if: reads no job output and no variable" ok ;;
     *) static "the recorder job's if: reads no job output and no variable" no "if: ${r_if:-none} does not name push and merge_group" ;;
 esac
+# Nothing inside the job may turn a red suite green or skip it: no
+# `continue-on-error` at the job or a step, no `if:` on a step (the job's
+# own `if:` is the case above), no `|| true` or other text after the two
+# commands, no `HW_RECORDER_SUITE` stub, and `RUNNER_KIND` read from the
+# runner. Each of these would let the required check pass without the
+# cases having passed.
+loose=$(grep -E "^recorder	" "$w/jobs.tsv" | cut -f2- | grep -vE "^ *#" | grep -nE "^ *(- )?(continue-on-error|if):|HW_RECORDER_SUITE|RUNNER_KIND:" | grep -vE '^[0-9]+:    if: |^[0-9]+:          RUNNER_KIND: [$][{][{] runner[.]environment [}][}]$')
+if [ -z "$loose" ]; then static "nothing in the recorder job lets a suite pass without passing" ok
+else static "nothing in the recorder job lets a suite pass without passing" no "$(printf '%s' "$loose" | tr '\n' ' ')"; fi
+cmds=$(grep -E "^recorder	" "$w/jobs.tsv" | cut -f2- | grep -E "ci-confine\.sh|probe-record-fixtures\.sh|campaign-fixtures\.sh" | grep -vE "^ *#" | tr '\n' '|')
+want="        run: sh tools/probe/ci-confine.sh|        run: sh tools/probe/ci-confine.sh tools/probe/campaign-fixtures.sh|"
+if [ "$cmds" = "$want" ]; then static "the recorder job runs the two suites through the gate and nothing else" ok
+else static "the recorder job runs the two suites through the gate and nothing else" no "lines: $cmds"; fi
 # Any `needs:` key, inline or as a block list on the lines below it.
 if ! grep -qE "^recorder	    needs:" "$w/jobs.tsv"; then static "the recorder job needs no other job" ok
 else static "the recorder job needs no other job" no "$(grep -E -A2 "^recorder	    needs:" "$w/jobs.tsv" | cut -f2- | tr '\n' ' ')"; fi
