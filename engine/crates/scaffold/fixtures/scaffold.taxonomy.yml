@@ -263,6 +263,19 @@ kinds:
     facets: {require: [status, status_since, summary]}
     lifecycle: standard
 
+  # Its shelf globs a folder and then a file name, so the caller names the
+  # folder, and may name the file (#2457).
+  spec_pair:
+    is_a: governed_document
+    identifier: {scheme: spec_id}
+    lifecycle: standard
+
+  # Its shelf is a lone glob, so the pattern names no folder at all.
+  rootless:
+    is_a: governed_document
+    identifier: {scheme: spec_id}
+    lifecycle: standard
+
 shelves:
 
   spec_series:
@@ -313,7 +326,8 @@ shelves:
     homogeneous: true
     kind: unmintable
 
-  # A glob before the last segment. No directory follows from it.
+  # A glob before the last segment. No directory follows from it, so the
+  # caller names one with `--directory` (#2457).
   misplacements:
     path: corpus/*/misplaced/**
     homogeneous: true
@@ -395,6 +409,18 @@ shelves:
     path: corpus-b/**
     homogeneous: true
     kind: seconded
+
+  # A folder per specification, with a file name the shelf leaves open.
+  spec_pairs:
+    path: corpus/specifications/*/*.md
+    homogeneous: true
+    kind: spec_pair
+
+  # A lone glob, which names no folder to write into.
+  rootlesses:
+    path: lone-*.md
+    homogeneous: true
+    kind: rootless
 
 # Two anchor kinds, so the verb binds a target that is not a document through
 # the resolver `headwater check` uses (HW-DR-0074). `test_site` names

@@ -38,7 +38,7 @@ use headwater_graph::declarations::Declarations;
 use headwater_graph::index::Index;
 use headwater_graph::Config;
 use headwater_meta::identifier::Template;
-use headwater_scaffold::{propose, write, Plan, Refusal, Request, Sources};
+use headwater_scaffold::{propose, write, Place, Plan, Refusal, Request, Sources};
 use headwater_yaml::Mapping;
 use std::path::{Path, PathBuf};
 
@@ -283,6 +283,9 @@ struct Case {
     /// What the caller stated with `--directory`, absent when the case does
     /// not pass the flag.
     directory: Option<&'static str>,
+    /// What the caller stated with `--file-name`, absent when the case does
+    /// not pass the flag.
+    file_name: Option<&'static str>,
 }
 
 fn case(kind: &'static str, title: &'static str) -> Case {
@@ -293,6 +296,7 @@ fn case(kind: &'static str, title: &'static str) -> Case {
         relates: Vec::new(),
         given: Vec::new(),
         directory: None,
+        file_name: None,
     }
 }
 
@@ -320,6 +324,12 @@ impl Case {
         self.directory = Some(directory);
         self
     }
+
+    /// A `--file-name <name>` the caller states on the command line.
+    fn file(mut self, name: &'static str) -> Self {
+        self.file_name = Some(name);
+        self
+    }
 }
 
 /// The command line a case stands for, which is the header of its transcript
@@ -339,6 +349,9 @@ fn invocation(case: &Case) -> String {
     if let Some(directory) = case.directory {
         line.push_str(&format!(" --directory {directory}"));
     }
+    if let Some(name) = case.file_name {
+        line.push_str(&format!(" --file-name {name}"));
+    }
     line
 }
 
@@ -350,7 +363,10 @@ fn request<'a>(case: &'a Case) -> Request<'a> {
         now: pinned(),
         relates: &case.relates,
         given: &case.given,
-        directory: case.directory,
+        place: Place {
+            directory: case.directory,
+            file_name: case.file_name,
+        },
         drafted_by: None,
     }
 }
@@ -548,6 +564,55 @@ fn cases() -> Vec<Case> {
         case("index_page", "A shelf that is one file"),
         case("index_page", "A single file with a directory").within("corpus"),
         case("decision_record", "A directory shelf with a directory").within("corpus/decisions"),
+        // What a shelf that leaves a folder or a file name open takes (#2457).
+        // A shelf whose last segment is a glob takes a folder under its own,
+        // and refuses one outside it, compared by segments. A glob before the
+        // last segment needs the folder. `--file-name` names the file where
+        // the shelf's pattern and layout do not.
+        case("decision_record", "A record in a domain folder").within("corpus/decisions/billing"),
+        case("decision_record", "A record outside its shelf").within("corpus/elsewhere"),
+        case("decision_record", "A record beside its shelf").within("corpus/decisionsx/billing"),
+        case("decision_record", "A record that climbs out").within("corpus/decisions/../standards"),
+        case("decision_record", "A record in a globbed folder").within("corpus/decisions/a*"),
+        case("decision_record", "A proposal folder")
+            .within("corpus/decisions/0007-a-proposal")
+            .file("README.md"),
+        case("decision_record", "A named file in the shelf folder").file("named.md"),
+        case("spec_pair", "The technical half")
+            .within("corpus/specifications/alpha")
+            .file("technical.md"),
+        case("spec_pair", "A specification with its slug").within("corpus/specifications/alpha"),
+        case("spec_pair", "A specification with no folder").file("technical.md"),
+        case("spec_pair", "A specification too deep")
+            .within("corpus/specifications/alpha/deeper")
+            .file("technical.md"),
+        case("spec_pair", "A specification folder that climbs")
+            .within("corpus/specifications/..")
+            .file("technical.md"),
+        case("spec_pair", "A specification in a globbed folder")
+            .within("corpus/specifications/a*")
+            .file("technical.md"),
+        // A bound segment takes its value before the folder is read, so a
+        // directory under another value's folder is off the shelf.
+        case("contexted", "A bound folder with a folder under it")
+            .stating("area", "billing")
+            .within("corpus/contexts/billing/contracts/v2")
+            .file("README.md"),
+        case("contexted", "A bound folder with another value's folder")
+            .stating("area", "billing")
+            .within("corpus/contexts/shipping/contracts"),
+        case("annexed", "An annex the deeper shelf claims").within("corpus/annexes/deep"),
+        case("module_readme", "A fixed name renamed")
+            .within("corpus/modules/alpha")
+            .file("OTHER.md"),
+        case("index_page", "A single file renamed").file("OTHER.md"),
+        case("numbered", "A numbered record renamed").file("renamed.md"),
+        case("decision_record", "A file name with a folder").file("x/y.md"),
+        case("decision_record", "A file name that climbs").file(".."),
+        case("decision_record", "A file name with a glob").file("a*.md"),
+        case("decision_record", "A file name with no suffix").file("README"),
+        case("decision_record", "A file name that is only the suffix").file(".md"),
+        case("rootless", "A shelf that is a lone glob"),
         // What a shelf outside the corpus does. The census reads only what is
         // under a declared root, so a document written there would be
         // governed by nothing and named by no finding (#2253). The second
@@ -887,6 +952,8 @@ branches![
     DirectoryNeeded,
     DirectoryOffShelf,
     DirectoryNotAsked,
+    FileNameNotAsked,
+    FileNameNotASegment,
     LayoutUnresolved,
     TitleEmpty,
     FacetUndeterminable,
@@ -1222,7 +1289,7 @@ fn a_value_the_store_holds_is_taken_and_the_allocator_mints_past_it() {
             now: pinned(),
             relates: &[],
             given: &[],
-            directory: None,
+            place: Default::default(),
             drafted_by: None,
         }
     }
@@ -1294,7 +1361,7 @@ fn a_value_only_a_ref_claims_is_skipped_and_not_taken() {
         now: pinned(),
         relates: &[],
         given: &[],
-        directory: None,
+        place: Default::default(),
         drafted_by: None,
     };
     let empty = headwater_check::claim::Claims::empty();

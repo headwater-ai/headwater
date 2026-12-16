@@ -405,3 +405,40 @@ pub fn reconciled(minting: &headwater_scaffold::Minting) -> Option<String> {
         None => format!("reconciled against no value, because {over} carry none. {after}"),
     })
 }
+
+/// Where `headwater new` writes, where the shelf leaves it open: the two flags
+/// [`headwater_scaffold::Place`] reads (#2457). They are held here, flattened
+/// into the verb, so that the shell passes one value and does not grow.
+#[derive(clap::Args, Debug, Default, Clone)]
+pub struct Placing {
+    #[arg(
+        long,
+        value_name = "path",
+        help = "the directory to write into, relative to the root, where the shelf leaves it \
+                open. Required on a shelf with a glob before its last segment, such as \
+                `docs/modules/*/README.md` or `docs/specifications/*/*.md`. Optional on a shelf \
+                whose last segment is a glob, such as `docs/standards/**`, where it must be the \
+                shelf's folder or a directory under it. The path that results must match the \
+                shelf. Refused on a shelf that is one file"
+    )]
+    directory: Option<String>,
+    #[arg(
+        long,
+        value_name = "name",
+        help = "the file name to write, in place of the slug of the title, on a shelf whose last \
+                segment is a glob and that declares no layout, such as `README.md` in a folder \
+                per proposal. One path segment that ends in `.md`. Refused on a shelf whose path \
+                or layout decides the file name. The command never writes over a file"
+    )]
+    file_name: Option<String>,
+}
+
+impl Placing {
+    /// The two flags as the scaffolder reads them.
+    pub fn place(&self) -> headwater_scaffold::Place<'_> {
+        headwater_scaffold::Place {
+            directory: self.directory.as_deref(),
+            file_name: self.file_name.as_deref(),
+        }
+    }
+}
