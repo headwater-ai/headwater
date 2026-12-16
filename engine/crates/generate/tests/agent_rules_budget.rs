@@ -160,3 +160,35 @@ fn two_agent_rules_with_one_output_are_refused_by_both_indices_and_two_outputs_r
     let read = read(&format!("{one}{apart}")).expect("two outputs read");
     assert_eq!(read.declared.len(), 2);
 }
+
+/// An `agent_rules` output takes `{name}`, `{id}` and `{folder}`, and the
+/// reader refuses every other placeholder rather than let the emitter write
+/// it into a file name as text (#2462, HW-DR-0171).
+#[test]
+fn an_agent_rules_output_placeholder_other_than_name_id_and_folder_is_refused_and_the_three_read() {
+    let budget = "    budget: {per_file: 600, aggregate: 8192}\n";
+    for (template, placeholder) in [
+        ("{component}-{name}", "{component}"),
+        ("hw-{folder}-{shelf}", "{shelf}"),
+        ("{Name}", "{Name}"),
+    ] {
+        refused(
+            &rules(budget).replace("{name}.instructions", &format!("{template}.instructions")),
+            &format!(
+                "`projections.0.output` holds the placeholder `{placeholder}`, and an \
+                 `agent_rules` output fills only `{{name}}`, `{{id}}` and `{{folder}}`"
+            ),
+        );
+    }
+    for template in ["hw-{folder}-{name}", "hw-{id}", "{folder}-{id}", "{name}"] {
+        let source =
+            rules(budget).replace("{name}.instructions", &format!("{template}.instructions"));
+        read(&source).unwrap_or_else(|errors| panic!("{template} is refused: {errors:?}"));
+    }
+    // The per-directory form keeps `{dir}`, which HW-DR-0140 polices whole.
+    let codex = rules(budget).replace(
+        ".github/instructions/{name}.instructions.md",
+        "{dir}/AGENTS.md",
+    );
+    read(&codex).unwrap_or_else(|errors| panic!("{{dir}}/AGENTS.md is refused: {errors:?}"));
+}
