@@ -650,7 +650,11 @@ impl Session {
                             outside.dedup_by(|a, b| a.path == b.path);
                         }
                         let projections = projections.under(session.prefix.clone());
-                        headwater_generate::agent_rules::readings(&session.surface(), &projections)
+                        headwater_generate::agent_rules::readings(
+                            &session.surface(),
+                            &session.census,
+                            &projections,
+                        )
                     }
                     Err(_) => Vec::new(),
                 };

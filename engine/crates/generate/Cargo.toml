@@ -23,6 +23,12 @@ headwater-mark = { workspace = true }
 # the shelf name is already in the row that classified it.
 headwater-census = { workspace = true }
 
+# An `agent_rules` projection may copy one section of a source (HW-DR-0174). It
+# finds the section among the headings the census already parsed, slices the
+# bytes that parse read, and tells a relative link from an external one by the
+# same test the link checks use.
+headwater-doc = { workspace = true }
+
 # The reading order of a generated index is the derivation `route` and `explain`
 # already apply, and the query surface owns it.
 headwater-query = { workspace = true }

@@ -374,7 +374,10 @@ fn with_section(pointer: &str, section: &str) -> String {
 fn declare_section(consumer: &Path, name: &str) {
     let overlay = read(&consumer.join(".headwater/overlay.yml"));
     assert!(!overlay.contains("copy_section"), "{overlay}");
-    let declared = format!("{}\n      copy_section: {name}\n", overlay.trim_end_matches('\n'));
+    let declared = format!(
+        "{}\n      copy_section: {name}\n",
+        overlay.trim_end_matches('\n')
+    );
     write(&consumer.join(".headwater/overlay.yml"), &declared);
     let resolved = run(consumer, &["taxonomy", "resolve"]);
     assert_eq!(resolved.code, Some(0), "{resolved:?}");
@@ -389,7 +392,10 @@ fn declare_section(consumer: &Path, name: &str) {
 #[test]
 fn a_declared_section_is_copied_byte_for_byte_and_an_edit_inside_it_makes_the_rule_stale() {
     let root = Root::scratch("copy-section");
-    let consumer = beacon_declaring(&root, &PROJECTION.replace("per_file: 600", "per_file: 2048"));
+    let consumer = beacon_declaring(
+        &root,
+        &PROJECTION.replace("per_file: 600", "per_file: 2048"),
+    );
 
     // Before the member: the pointer, and none of the standard's text.
     let generated = run(&consumer, &["generate"]);
@@ -399,7 +405,11 @@ fn a_declared_section_is_copied_byte_for_byte_and_an_edit_inside_it_makes_the_ru
 
     declare_section(&consumer, "Requirements");
     let stale = run(&consumer, &["generate", "--check"]);
-    assert_eq!(stale.code, Some(1), "declaring the member moves the rule\n{stale:?}");
+    assert_eq!(
+        stale.code,
+        Some(1),
+        "declaring the member moves the rule\n{stale:?}"
+    );
     let generated = run(&consumer, &["generate"]);
     assert_eq!(generated.code, Some(0), "{generated:?}");
     let text = read(&consumer.join(RULE));
@@ -491,7 +501,10 @@ fn a_copied_section_past_per_file_withholds_the_rule_and_names_the_section() {
 #[test]
 fn a_source_with_no_such_section_gets_the_pointer_alone_and_the_run_names_it() {
     let root = Root::scratch("copy-section-lacking");
-    let consumer = beacon_declaring(&root, &PROJECTION.replace("per_file: 600", "per_file: 2048"));
+    let consumer = beacon_declaring(
+        &root,
+        &PROJECTION.replace("per_file: 600", "per_file: 2048"),
+    );
     govern(&consumer.join("docs/standards/logging-baseline.md"));
     const LOGGING: &str = ".github/instructions/logging-baseline.instructions.md";
 
@@ -521,7 +534,10 @@ fn a_source_with_no_such_section_gets_the_pointer_alone_and_the_run_names_it() {
         .any(|line| line.contains("logging-baseline.md"))
         && format!("{}{}", generated.out, generated.err)
             .contains("no section headed `Conformance`");
-    assert!(named, "the run names the source and the section\n{generated:?}");
+    assert!(
+        named,
+        "the run names the source and the section\n{generated:?}"
+    );
     let checked = run(&consumer, &["generate", "--check"]);
     assert_eq!(checked.code, Some(0), "{checked:?}");
 }

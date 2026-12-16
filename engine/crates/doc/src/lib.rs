@@ -100,6 +100,19 @@ impl Document {
     pub fn lazy_body_digest(&self) -> &BodyDigest {
         &self.body_digest
     }
+
+    /// The body as the parse read it, and the byte offset in the file at
+    /// which it opens, so a span of [`Document::body`] covers
+    /// `span.start.offset - opens .. span.end.offset - opens` of it.
+    ///
+    /// The bytes are the ones this parse read and the digest is over, never a
+    /// second read of the file, which could differ from what was parsed. An
+    /// `agent_rules` projection copies a section of a source from here
+    /// (HW-DR-0174). `None` only where the digest was stated and not parsed,
+    /// which no parse does.
+    pub fn body_source(&self) -> Option<(&str, usize)> {
+        self.body_digest.text()
+    }
 }
 
 /// The digest of a body, computed when a reader first asks for it.
@@ -115,16 +128,27 @@ pub struct BodyDigest {
     /// The text the digest is over, and nothing where the digest was known
     /// when this value was made.
     text: Option<(Shared, Range<usize>)>,
+    /// The byte offset in the file of the first byte of `text`.
+    opens: usize,
     value: OnceLock<String>,
 }
 
 impl BodyDigest {
     /// A digest over `range` of `source`, not yet computed.
-    fn over(source: Shared, range: Range<usize>) -> BodyDigest {
+    fn over(source: Shared, range: Range<usize>, opens: usize) -> BodyDigest {
         BodyDigest {
             text: Some((source, range)),
+            opens,
             value: OnceLock::new(),
         }
+    }
+
+    /// The text the digest is over and its offset in the file, `None` for a
+    /// digest that was known.
+    fn text(&self) -> Option<(&str, usize)> {
+        self.text
+            .as_ref()
+            .map(|(source, range)| (&source[range.clone()], self.opens))
     }
 
     /// A digest already known, for a reader that holds one and no document,
@@ -132,6 +156,7 @@ impl BodyDigest {
     pub fn known(digest: impl Into<String>) -> BodyDigest {
         BodyDigest {
             text: None,
+            opens: 0,
             value: OnceLock::from(digest.into()),
         }
     }
@@ -183,12 +208,12 @@ fn text_of(source: &str, shared: Option<&Shared>, body_offset: usize) -> BodyDig
                 std::ptr::eq(whole.as_str(), source),
                 "the shared source is the parsed one"
             );
-            BodyDigest::over(Arc::clone(whole), body_offset..source.len())
+            BodyDigest::over(Arc::clone(whole), body_offset..source.len(), body_offset)
         }
         None => {
             let body = source[body_offset..].to_string();
             let len = body.len();
-            BodyDigest::over(Arc::new(body), 0..len)
+            BodyDigest::over(Arc::new(body), 0..len, body_offset)
         }
     }
 }

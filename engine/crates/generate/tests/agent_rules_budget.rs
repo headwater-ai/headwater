@@ -216,11 +216,7 @@ fn copy_section_reads_on_a_copilot_and_a_claude_code_output() {
             "{output}"
         );
     }
-    let read = read(&copying(
-        ".claude/rules/{name}.md",
-        "\"Rules for agents\"",
-    ))
-    .expect("it reads");
+    let read = read(&copying(".claude/rules/{name}.md", "\"Rules for agents\"")).expect("it reads");
     assert_eq!(
         read.declared[0].copy_section.as_deref(),
         Some("Rules for agents")
@@ -264,7 +260,10 @@ fn an_empty_or_non_scalar_copy_section_is_refused() {
     for (value, says) in [
         ("\"\"", "`projections.0.copy_section` is empty"),
         ("\"   \"", "`projections.0.copy_section` is empty"),
-        ("[Requirements]", "`projections.0.copy_section` is a sequence"),
+        (
+            "[Requirements]",
+            "`projections.0.copy_section` is a sequence",
+        ),
         ("{a: b}", "`projections.0.copy_section` is a mapping"),
     ] {
         refused(
