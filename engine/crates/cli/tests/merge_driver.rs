@@ -943,9 +943,9 @@ fn indexes_and_navigation(uncommitted: bool) -> String {
     )
 }
 
-/// Branch `a` adds decision 0002. Branch `b` adds decision 0002 too and
-/// renumbers it to 0003 with its claim file, as an author does who saw `a`
-/// open first. Each branch runs `generate`, and `b` merges `a` in a clone with
+/// Branch `a` adds decision 0002. Branch `b` adds the next decision, and
+/// `headwater new` mints 0003, because it reads the claim store on branch `a`
+/// (#2433). Each branch runs `generate`, and `b` merges `a` in a clone with
 /// no driver config, which is the merge a forge runs. The claim files differ
 /// in name, so what the two can still meet on is a list with one row for each
 /// decision, at two adjacent rows.
@@ -958,17 +958,14 @@ fn add_adjacent_decisions(tree: &Tree) -> Output {
     tree.git(&["checkout", "-q", "main"]);
     tree.git(&["checkout", "-q", "-b", "b"]);
     tree.headwater_ok(&["new", "decision", "--title", "Beta"]);
-    // Nothing of the mint is committed yet, so the renumber is a rename on
-    // disk and the claim of the number it gave up is removed with it.
-    let minted = tree.read("docs/decisions/0002-beta.md");
-    std::fs::remove_file(tree.at.join("docs/decisions/0002-beta.md")).expect("the mint moves");
-    tree.write(
-        "docs/decisions/0003-beta.md",
-        &minted.replace("id: ACME-DR-0002\n", "id: ACME-DR-0003\n"),
+    assert!(
+        tree.at.join("docs/decisions/0003-beta.md").is_file()
+            && tree
+                .at
+                .join(".headwater/ids/decision_id/ACME-DR-0003")
+                .is_file(),
+        "`new` on `b` did not skip the number that branch `a` claims"
     );
-    std::fs::remove_file(tree.at.join(".headwater/ids/decision_id/ACME-DR-0002"))
-        .expect("the claim of the number it gave up is removed");
-    tree.headwater_ok(&["check", "--fix"]);
     tree.headwater_ok(&["generate"]);
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-q", "-m", "the next decision"]);
