@@ -672,6 +672,7 @@ nav:
           - "We pivot rather than carry debt forward": "process/decisions/0026-we-pivot-rather-than-carry-debt-forward.md"
           - "CI installs the exact Rust version that tools/ci/rust-version pins, because rustup update fails with EXDEV on the self-hosted runner": "process/decisions/0027-ci-installs-the-exact-rust-version-that-tools-ci-rust-version-pins-because-rustup-update-fails-with-exdev-on-the-self-hosted-runner.md"
           - "The n8n fixture figures are held against a real run and written by HEADWATER_BLESS, never typed": "process/decisions/0028-the-n8n-fixture-figures-are-held-against-a-real-run-and-written-by-headwater-bless-never-typed.md"
+          - "Engine tests always runs hosted, and a push run's advisory job overflows to a hosted runner only on a full pool": "process/decisions/0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md"
       - "Process evaluations":
           - "Process evaluations": "process/evaluations/README.md"
           - "One clone, many agents: how this repository isolates the sessions that build it": "process/evaluations/one-clone-many-agents-how-this-repository-isolates-the-sessions-that-build-it.md"

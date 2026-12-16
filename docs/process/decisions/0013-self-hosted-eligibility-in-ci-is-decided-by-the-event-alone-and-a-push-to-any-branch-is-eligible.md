@@ -3,7 +3,7 @@ id: HW-PD-0013
 status: current
 status_since: 2026-09-27
 summary: "Only github.event_name decides whether a CI job may run on the self-hosted pool. A push is eligible on every branch, and a pull request never is."
-last_verified: 2026-10-03
+last_verified: 2026-12-16
 title: "Self-hosted eligibility in CI is decided by the event alone, and a push to any branch is eligible"
 provenance:
   warrant: asserted
@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:098c09e854da7d3403360deb522a7bd46e3b4f184b3d51500a89cd74c6108be0
+      verified_revision: sha256:7d72fc2378be7589c382baef99dcb243564c16592ee4c7f842dbc69784909a27
 ---
 
 # Self-hosted eligibility in CI is decided by the event alone, and a push to any branch is eligible
@@ -40,3 +40,5 @@ A pull request always runs on a hosted runner. A push runs on the self-hosted po
 A `runs-on` that reads a field of a pull request is a defect, even when it looks safer. A fork removes that condition in its own copy, so the condition protects nothing and hides where the boundary is ([HW-PD-0014](0014-the-boundary-against-a-fork-is-the-approval-of-outside-runs-and-a-person-reads-a-github-diff-before-approving-one.md)).
 
 This record reopens if GitHub starts to run the base repository's copy of a workflow for a pull request from a fork.
+
+**Amended 2026-12-16: `Engine tests` always runs on a hosted runner (#2447).** [HW-PD-0029](0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md) supersedes the router of [HW-PD-0018](0018-a-router-sends-a-push-or-merge-group-run-to-a-hosted-runner-when-the-self-hosted-pool-is-full-and-it-can-only-take-work-away.md). The `runs-on` of `engine` is now the literal `ubuntu-latest`, so only the `runs-on` of `headwater` reads `github.event_name`. The rule of this record holds for that expression without change. The router of HW-PD-0029 can still only send an eligible job to a hosted runner.

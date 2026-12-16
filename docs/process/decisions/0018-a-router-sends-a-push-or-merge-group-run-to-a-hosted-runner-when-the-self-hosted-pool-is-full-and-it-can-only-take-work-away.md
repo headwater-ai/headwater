@@ -1,7 +1,7 @@
 ---
 id: HW-PD-0018
-status: current
-status_since: 2026-09-27
+status: superseded
+status_since: 2026-12-16
 summary: "The route job counts the jobs on the self-hosted label and outputs overflow, and a push keeps one slot free for merge groups. A failure in it gives an empty output and changes no routing."
 last_verified: 2026-12-07
 title: "A router sends a push or merge group run to a hosted runner when the self-hosted pool is full, and it can only take work away"
@@ -19,6 +19,8 @@ relations:
       verified_revision: sha256:b596d2e3dbf3cb75a53ede4d5624352bd95ad586826b06f6951967e91125e4dd
     - to: tools/ci/route-fixtures.sh
       verified_revision: sha256:ff1ba9c16be21ccfff50c8324794955a37426c860b35a46ff45c43744bafd22f
+  superseded_by:
+    - HW-PD-0029
 ---
 
 # A router sends a push or merge group run to a hosted runner when the self-hosted pool is full, and it can only take work away
