@@ -2,7 +2,7 @@
 id: HW-DR-0174
 status: current
 status_since: 2026-12-17
-summary: "An agent_rules projection that states `copy_section` copies the section of each source under that heading into the rule file, verbatim, after the pointer. The copy counts against the budget. Relative links resolve from the rule file. A source with no such section gets the pointer and a report line. The {dir}/AGENTS.md form refuses the member"
+summary: "An agent_rules projection that states `copy_section` copies the section of each source under that heading into the rule file, verbatim, after the pointer. The copy counts against the budget. Relative links resolve from the rule file. A source with no such section gets the pointer and a report line. The {dir}/AGENTS.md form refuses the member."
 last_verified: 2026-12-17
 title: "An agent_rules projection may copy one named section of its source into the rule file"
 provenance:
