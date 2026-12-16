@@ -3538,3 +3538,24 @@ fn an_uncommitted_graph_export_is_published_once() {
         "the publish plan holds the graph export once"
     );
 }
+
+/// An export that `export_plan` could not write stays in the publish plan, so
+/// `export --into` reports it rather than dropping it (#2328).
+#[test]
+fn an_export_not_written_is_reported_under_publish() {
+    let exports = Plan {
+        unwritten: vec![headwater_generate::Unwritten {
+            at: "dist/corpus.jsonld".to_string(),
+            kind: Kind::GraphExport,
+            reason: "names the profile `jsonld`, and no entry assembled one".to_string(),
+        }],
+        ..Plan::default()
+    };
+    let built = headwater_generate::published(&Plan::default(), &exports);
+    let site = empty_tree("published-unwritten-site");
+    let said = publish(&site, &built).render(ColorMode::Plain);
+    assert!(
+        said.contains("dist/corpus.jsonld") && said.contains("no entry assembled one"),
+        "the publish report drops the export it could not write:\n{said}"
+    );
+}

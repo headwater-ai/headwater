@@ -2043,7 +2043,9 @@ pub fn export_plan(
 /// them as they do without `--into`. A committed output of either plan is left
 /// out, because the tree holds it and `generate` writes it there. Nothing is
 /// orphaned in a plan that covers a subset, for the reason [`Plan::orphaned`]
-/// gives.
+/// gives. The plan keeps what `exports` could not write, so the report names
+/// an export that was refused or not built. It takes no [`Plan::above`],
+/// because no `agent_rules` file states `committed: false`.
 pub fn published(full: &Plan, exports: &Plan) -> Plan {
     let outputs = full
         .outputs
@@ -2055,7 +2057,6 @@ pub fn published(full: &Plan, exports: &Plan) -> Plan {
     Plan {
         outputs,
         unwritten: exports.unwritten.clone(),
-        above: full.above.clone(),
         ..Plan::default()
     }
 }
