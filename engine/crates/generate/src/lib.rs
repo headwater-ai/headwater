@@ -1870,19 +1870,18 @@ pub fn plan(
     // and a nav declared below one write the same file.
     //
     // A shelf index declared `committed: false` is two outputs at one path, a
-    // pointer page and the full list (HW-DR-0154), so each path is read once.
+    // pointer page and the full list (HW-DR-0154). The navigation links the
+    // path once all the same: it takes the first of a shelf's index paths in
+    // order, and a shelf index carries no page label.
     for declaration in navs {
-        let once = |output: &&Output| output.committed || output.kind != Kind::ShelfIndex;
         let written: Vec<String> = plan
             .outputs
             .iter()
-            .filter(once)
             .map(|output| output.path.clone())
             .collect();
         let pages: Vec<(String, &str)> = plan
             .outputs
             .iter()
-            .filter(once)
             .filter(|output| output.path.ends_with(".md"))
             .filter_map(|output| {
                 output

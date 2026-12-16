@@ -788,8 +788,10 @@ fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest
         .position(|path| path.starts_with(".claude/rules/"))
         .expect("this repository declares an `agent_rules` projection (#2198)");
     assert_eq!(
-        first_rule, 2,
-        "the agent rules are planned after the decisions index and the traceability matrix"
+        first_rule, 1,
+        "the agent rules are planned after the traceability matrix, because the overlay \
+         takes the decisions index out of the base and declares it again below them \
+         (HW-DR-0154)"
     );
     assert!(
         all[first_rule..first_rule + rules.len()]
@@ -813,43 +815,66 @@ fn this_repository_generates_its_twenty_five_artifacts_and_accounts_for_the_rest
         planned, committed,
         "the plan writes exactly the agent rules committed under `.claude/rules/`"
     );
-    let paths: Vec<&str> = all
-        .iter()
-        .copied()
-        .filter(|path| !path.starts_with(".claude/rules/"))
-        .collect();
+    // The committed outputs, and then the uncommitted ones. A shelf index
+    // declared `committed: false` is two outputs at one path: the pointer page
+    // the tree holds, and the full list `headwater export --into` writes
+    // (HW-DR-0154).
+    let outside_rules = |committed: bool| -> Vec<&str> {
+        plan.outputs
+            .iter()
+            .filter(|output| output.committed == committed)
+            .map(|output| output.path.as_str())
+            .filter(|path| !path.starts_with(".claude/rules/"))
+            .collect()
+    };
     assert_eq!(
-        paths,
+        outside_rules(true),
         vec![
-            "docs/decisions/README.md",
             "docs/requirements/traceability.md",
             "docs/spec/README.md",
-            "docs/obligations/README.md",
             "docs/evaluations/README.md",
-            "docs/requirements/README.md",
-            "docs/acceptance-criteria/README.md",
-            "docs/verifications/README.md",
             "docs/probes/README.md",
             "docs/reviews/README.md",
             "docs/tutorials/README.md",
             "docs/how-to/README.md",
-            "docs/process/decisions/README.md",
             "docs/process/specs/README.md",
             "docs/process/evaluations/README.md",
-            "docs/process/obligations/README.md",
             "docs/explanations/README.md",
             "docs/process/explanations/README.md",
             "docs/process/how-to/README.md",
             "docs/subsystems/README.md",
+            "docs/decisions/README.md",
+            "docs/obligations/README.md",
+            "docs/requirements/README.md",
+            "docs/acceptance-criteria/README.md",
+            "docs/verifications/README.md",
+            "docs/process/decisions/README.md",
+            "docs/process/obligations/README.md",
             "docs/spec/open-questions.md",
             "docs/interfaces/README.md",
             "docs/interfaces/consumer-surface.md",
-            ".headwater/nav.yml",
             descriptor::PATH
         ],
-        "this repository writes the decisions index, the traceability matrix, an index for \
-         each of its other eighteen shelves that hold a document, then the redirect map, the verb index, the consumer surface page, the \
-         site navigation and the descriptor, in that order"
+        "this repository commits the traceability matrix, an index for each of the nineteen \
+         shelves that hold a document and that a shelf index covers, the seven numbered ones \
+         as pointer pages, then \
+         the redirect map, the verb index, the consumer surface page and the descriptor, in \
+         that order"
+    );
+    assert_eq!(
+        outside_rules(false),
+        vec![
+            "docs/decisions/README.md",
+            "docs/obligations/README.md",
+            "docs/requirements/README.md",
+            "docs/acceptance-criteria/README.md",
+            "docs/verifications/README.md",
+            "docs/process/decisions/README.md",
+            "docs/process/obligations/README.md",
+            ".headwater/nav.yml",
+        ],
+        "this repository builds the full index of each numbered shelf and the site navigation \
+         at publish time, and stores neither (HW-DR-0154)"
     );
     // One declared shelf holds no document: `specifications`. `subsystems`
     // (HW-DR-0098) held none until #1288 wrote its first spec, which moved
@@ -2213,10 +2238,17 @@ projections:
     // The publish step writes the full lists under another directory, and
     // nothing in the tree.
     let site = empty_tree("shelf-index-uncommitted-site");
-    let published = publish(
-        &site,
-        &headwater_generate::published(&second, &Plan::default()),
+    let built = headwater_generate::published(&second, &Plan::default());
+    assert!(
+        !built.outputs.is_empty() && built.outputs.iter().all(|output| !output.committed),
+        "the publish plan holds a committed output, which the tree already holds: {:?}",
+        built
+            .outputs
+            .iter()
+            .map(|output| (&output.path, output.committed))
+            .collect::<Vec<_>>()
     );
+    let published = publish(&site, &built);
     assert!(
         !published.has_errors(),
         "{}",
@@ -2233,8 +2265,10 @@ projections:
     );
     let nav = std::fs::read_to_string(site.join(NAV)).expect("the navigation is built");
     assert!(
-        nav.contains("decisions/README.md") && headwater_mark::built_at_publish(NAV, &nav),
-        "the navigation links the index and says it is built at publish time:\n{nav}"
+        nav.matches("decisions/README.md").count() == 1
+            && headwater_mark::built_at_publish(NAV, &nav),
+        "the navigation links the index once, though the plan holds two outputs at its path, \
+         and says it is built at publish time:\n{nav}"
     );
     assert_eq!(
         std::fs::read_to_string(tree.join(INDEX)).expect("the pointer is there"),

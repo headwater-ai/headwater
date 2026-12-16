@@ -402,10 +402,12 @@ fn export_into_writes_the_uncommitted_export_under_the_directory_and_nothing_in_
         !root.join("exports/control.json").exists(),
         "`export --into` wrote the uncommitted export in the tree\n{said}"
     );
-    assert!(
-        !site.join("exports/filtered.json").exists(),
-        "`export --into` wrote a committed export, which the tree already holds\n{said}"
-    );
+    for committed in ["exports/filtered.json", ".headwater/corpus.json"] {
+        assert!(
+            !site.join(committed).exists(),
+            "`export --into` wrote {committed}, which is committed and the tree already holds\n{said}"
+        );
+    }
     let (code, said) = status(&run(&root, &["export", "--into", &into, "--check"]));
     assert_eq!(code, Some(1), "`--into` takes no `--check`\n{said}");
 }
