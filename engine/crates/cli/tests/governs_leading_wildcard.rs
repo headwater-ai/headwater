@@ -183,7 +183,7 @@ fn outside_git_a_leading_globstar_is_unresolved_and_a_literal_prefix_still_binds
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("error: "), "{lines:?}");
     assert!(lines[0].contains("**/*.scala"), "{lines:?}");
-    assert!(lines[0].contains("git"), "{lines:?}");
+    assert!(lines[0].contains("no git work tree"), "{lines:?}");
     assert!(!lines.iter().any(|line| line.contains("a/**")), "{lines:?}");
 }
 
