@@ -435,11 +435,9 @@ impl Report<'_> {
                 finding.text(&mut out);
             }
             if main.len() > limit {
-                let _ = writeln!(
-                    out,
-                    "{} more. See them with --all.\n",
-                    grouped(main.len() - limit)
-                );
+                let more = main.len() - limit;
+                let them = if more == 1 { "it" } else { "them" };
+                let _ = writeln!(out, "{} more. See {them} with --all.\n", grouped(more));
             }
             if all && !aside.is_empty() {
                 out.push_str("In templates and test files:\n\n");
@@ -499,7 +497,11 @@ impl Report<'_> {
                 )),
             };
             if let Some(left) = left {
-                let _ = writeln!(out, "Left out {left}. See them with --all.");
+                let them = match aside.len() + self.unjudged.len() {
+                    1 => "it",
+                    _ => "them",
+                };
+                let _ = writeln!(out, "Left out {left}. See {them} with --all.");
             }
         }
         self.not_read_lines(&mut out);

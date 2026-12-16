@@ -177,6 +177,15 @@ const PLANTED: &[(&str, &str)] = &[
          [case only](#ALSO), [a line](#L10), [text](#:~:text=x), [dead](#gone).\n",
     ),
     (
+        "docs/sub/more.md",
+        "# More\n\n## Custom {#custom .wide}\n\n## Kramdown {: #kram }\n\n<h2>Raw Title</h2>\n\n\
+         Fine: [c](#custom), [k](#kram), [r](#raw-title), [u](#user-content-custom), [t](#top), \
+         [readme](../../README.md#readme). Not judged: [f](#Cust_om), [i](../inc.md#anything), \
+         [script page](../app.js). Broken, with a repair: [contributing](CONTRIBUTING.md).\n",
+    ),
+    ("docs/app.js.md", "# App\n"),
+    ("docs/inc.md", "# Inc\n\n{% include part.md %}\n"),
+    (
         "docs/adr/0001-first.md",
         "# First\n\nSuperseded by [the second](0002-second.md).\n",
     ),
@@ -206,7 +215,7 @@ fn the_planted_repository_gives_one_verdict_per_row() {
     assert_eq!(
         ran.out,
         "\
-3 broken links, 2 dead heading links.
+4 broken links, 2 dead heading links.
 
 README.md:5
   links to #nowhere in docs/guide.md, which has no such heading.
@@ -222,11 +231,15 @@ README.md:13
 README.md:13
   links to docs/missing.md, and no file is there.
 
+docs/sub/more.md:9
+  links to CONTRIBUTING.md, and no file is there.
+  A file of that name is at the top of the repository: ../../CONTRIBUTING.md
+
 docs/sub/page.md:7
   links to #gone in docs/sub/page.md, which has no such heading.
 
-Read 10 Markdown files and 29 links inside this repository.
-Left out 1 broken link in templates and test files, and 14 links this command cannot judge. See them with --all.
+Read 13 Markdown files and 39 links inside this repository.
+Left out 1 broken link in templates and test files, and 17 links this command cannot judge. See them with --all.
 
 4 files look like decision records. 2 say another record replaced them.
   docs/adr/0001-first.md says it was replaced by 0002-second.md, which does not mention it.
@@ -246,11 +259,12 @@ fn the_json_report_carries_every_finding_and_every_link_not_judged() {
     assert_eq!(ran.code, Some(0), "{ran:?}");
     let root = repo.at.display().to_string();
     let expected = format!(
-        "{{\"survey\":1,\"root\":\"{root}\",\"files\":{{\"read\":10,\"not_read\":[]}},\"links\":{{\"inside\":29,\"images\":1,\"web\":2,\"not_judged\":14}},\"findings\":[{{\"rule\":\"link.fragment.unresolved\",\"path\":\"README.md\",\"line\":5,\"column\":17,\"destination\":\"docs/guide.md#nowhere\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
+        "{{\"survey\":1,\"root\":\"{root}\",\"files\":{{\"read\":13,\"not_read\":[]}},\"links\":{{\"inside\":39,\"images\":1,\"web\":2,\"not_judged\":17}},\"findings\":[{{\"rule\":\"link.fragment.unresolved\",\"path\":\"README.md\",\"line\":5,\"column\":17,\"destination\":\"docs/guide.md#nowhere\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":7,\"column\":8,\"destination\":\"(https://example.com/x)\",\"problem\":\"bad_address\",\"repair\":\"https://example.com/x\",\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":13,\"column\":9,\"destination\":\"docs/GUIDE.md\",\"problem\":\"wrong_case\",\"repair\":\"docs/guide.md\",\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"README.md\",\"line\":13,\"column\":40,\"destination\":\"docs/missing.md\",\"problem\":\"missing_file\",\"repair\":null,\"left_out\":false}},\
          {{\"rule\":\"link.path.unresolved\",\"path\":\"docs/adr/template.md\",\"line\":3,\"column\":1,\"destination\":\"yyyymmdd-xxx.md\",\"problem\":\"missing_file\",\"repair\":null,\"left_out\":true}},\
+         {{\"rule\":\"link.path.unresolved\",\"path\":\"docs/sub/more.md\",\"line\":9,\"column\":223,\"destination\":\"CONTRIBUTING.md\",\"problem\":\"missing_file\",\"repair\":\"../../CONTRIBUTING.md\",\"left_out\":false}},\
          {{\"rule\":\"link.fragment.unresolved\",\"path\":\"docs/sub/page.md\",\"line\":7,\"column\":125,\"destination\":\"#gone\",\"problem\":\"dead_heading\",\"repair\":null,\"left_out\":false}}],\"not_judged\":[{{\"path\":\"README.md\",\"line\":9,\"destination\":\"docs/{{name}}.md\",\"reason\":\"placeholder\"}},\
          {{\"path\":\"README.md\",\"line\":9,\"destination\":\"@site/docs/x.md\",\"reason\":\"alias\"}},\
          {{\"path\":\"README.md\",\"line\":9,\"destination\":\"/blog/post\",\"reason\":\"site_address\"}},\
@@ -261,6 +275,9 @@ fn the_json_report_carries_every_finding_and_every_link_not_judged() {
          {{\"path\":\"README.md\",\"line\":11,\"destination\":\"build/out.pdf\",\"reason\":\"generated\"}},\
          {{\"path\":\"README.md\",\"line\":11,\"destination\":\"notes.js\",\"reason\":\"generated\"}},\
          {{\"path\":\"README.md\",\"line\":11,\"destination\":\"dist/bundle.js\",\"reason\":\"generated\"}},\
+         {{\"path\":\"docs/sub/more.md\",\"line\":9,\"destination\":\"#Cust_om\",\"reason\":\"other_slug\"}},\
+         {{\"path\":\"docs/sub/more.md\",\"line\":9,\"destination\":\"../inc.md#anything\",\"reason\":\"included_page\"}},\
+         {{\"path\":\"docs/sub/more.md\",\"line\":9,\"destination\":\"../app.js\",\"reason\":\"site_page\"}},\
          {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"guide.md\",\"reason\":\"site_address\"}},\
          {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#ALSO\",\"reason\":\"heading_case\"}},\
          {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#L10\",\"reason\":\"heading_form\"}},\
@@ -416,7 +433,10 @@ fn an_excluded_page_is_not_read_and_still_stands_as_a_target() {
     let repo = Repo::new(
         "exclude",
         &[
-            ("README.md", "[kept](generated/api.md)\n"),
+            (
+                "README.md",
+                "[kept](generated/api.md) and [a site page](/blog/post)\n",
+            ),
             ("generated/api.md", "[gone](nowhere.md)\n"),
         ],
     );
@@ -426,8 +446,9 @@ fn an_excluded_page_is_not_read_and_still_stands_as_a_target() {
         "\
 No broken links.
 
-Read 1 Markdown file and 1 link inside this repository. Each link to a file finds it, and each link to a heading finds the heading.
+Read 1 Markdown file and 2 links inside this repository.
 Excluded 1 file by --exclude.
+Left out 1 link this command cannot judge. See it with --all.
 
 Headwater can also check how your documents refer to each other, each time you commit. Each document needs a short header first.
 To start: headwater init
@@ -452,13 +473,13 @@ fn ten_findings_print_and_the_rest_are_counted() {
     assert!(ran.out.contains("README.md:19\n"), "{}", ran.out);
     assert!(!ran.out.contains("README.md:21\n"), "{}", ran.out);
     assert!(
-        ran.out.contains("\n1 more. See them with --all.\n"),
+        ran.out.contains("\n1 more. See it with --all.\n"),
         "{}",
         ran.out
     );
     let all = repo.unchanged(&["--all"]);
     assert!(all.out.contains("README.md:21\n"), "{}", all.out);
-    assert!(!all.out.contains("more. See them"), "{}", all.out);
+    assert!(!all.out.contains("more. See"), "{}", all.out);
 }
 
 #[cfg(unix)]
@@ -476,8 +497,22 @@ fn a_symbolic_link_out_of_the_tree_is_never_opened_or_followed() {
     std::os::unix::fs::symlink(&elsewhere.at, repo.at.join("outside")).unwrap();
     repo.git(&["init", "-q", "-b", "main"]);
     repo.git(&["add", "-A"]);
+    // A tracked page under a directory that the work tree has since made a
+    // symbolic link out of the repository is not opened.
+    repo.write("moved/page.md", "[gone](gone.md)\n");
+    repo.git(&["add", "-A"]);
+    std::fs::remove_dir_all(repo.at.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere.at, repo.at.join("moved")).unwrap();
+    elsewhere.write("page.md", "[gone](gone.md)\n");
     let ran = repo.unchanged(&["--json"]);
-    assert!(ran.out.contains("\"read\":1,"), "{}", ran.out);
+    assert!(
+        ran.out.contains(
+            "\"files\":{\"read\":1,\"not_read\":[{\"path\":\"moved/page.md\",\"reason\":\
+             \"a symbolic link leads to it from outside the repository\"}]}"
+        ),
+        "{}",
+        ran.out
+    );
     assert!(ran.out.contains("\"findings\":[]"), "{}", ran.out);
     assert!(
         ran.out.contains(
@@ -612,4 +647,35 @@ fn survey_never_reports_a_link_that_check_passes() {
     ] {
         assert!(survey.out.contains(not_judged), "{}", survey.out);
     }
+}
+
+#[test]
+fn a_file_too_large_or_not_text_is_named_and_not_read() {
+    let repo = Repo::bare("unread");
+    repo.write("README.md", "# Top\n");
+    std::fs::write(repo.at.join("latin.md"), b"caf\xe9 [gone](gone.md)\n").unwrap();
+    let mut large = "[gone](gone.md)\n".to_string();
+    large.push_str(&"x".repeat(8 * 1024 * 1024));
+    repo.write("large.md", &large);
+    repo.git(&["init", "-q", "-b", "main"]);
+    repo.git(&["add", "-A"]);
+    // Tracked, and then deleted from the work tree.
+    repo.write("gone-from-disk.md", "# Gone\n");
+    repo.git(&["add", "-A"]);
+    std::fs::remove_file(repo.at.join("gone-from-disk.md")).unwrap();
+    let ran = repo.unchanged(&[]);
+    assert!(
+        ran.out.contains(
+            "Not read: 3 files.\n  gone-from-disk.md: it is not on disk\n  \
+             large.md: it is larger than 8 MB\n  latin.md: it is not UTF-8 text\n"
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .starts_with("No links inside this repository to check.\n"),
+        "{}",
+        ran.out
+    );
 }
