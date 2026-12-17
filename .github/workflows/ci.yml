@@ -924,15 +924,14 @@ jobs:
           fi
           exit "$status"
       - name: The tools a build-order stage calls behave as their agent definitions say
-        # Twelve scripts that every stage of a run calls in place of a command
-        # it once retyped: the CI-finished condition, the queue-finished
-        # condition, the board move, the
+        # Eleven scripts that every stage of a run calls in place of a command
+        # it once retyped: the CI-finished condition, the board move, the
         # single-issue reads and writes, the capped wait, the free space on
         # the volume of the cargo pool, the fetched-added-
         # built worktree, the cargo slot wrapper, the verifier's setup, the
         # settled-pull-request condition, the builder's pre-pull-request
         # sequence and the integrator's steps around its merge call. Each of
-        # the first seven suites was written with its script and none was run
+        # the first six suites was written with its script and none was run
         # by anything until run 20260923-0733 read two of them wrong in
         # production. Every suite fakes `gh`, `cargo` or `df` on PATH, or a
         # reader script by an environment variable, so this step needs no
@@ -942,13 +941,12 @@ jobs:
         # tree, and that suite calls `cargo metadata --locked` (#1995).
         # It needs `jq`, which ubuntu-latest and the self-hosted runner both
         # carry, as the run directory step above shows: the fake `gh` of the
-        # CI-finished and queue-finished suites runs each script's own
-        # `--jq` filter over a raw API body. Each of the two exits 1 without
-        # `jq` and does not skip, because an untested filter is the gap
-        # #1484 closed.
+        # CI-finished suite runs the script's own `--jq` filter over a raw
+        # API body. It exits 1 without `jq` and does not skip, because an
+        # untested filter is the gap #1484 closed. The queue-finished suite
+        # left with the merge queue (HW-PD-0030).
         run: |
           sh tools/run/ci-done-fixtures.sh
-          sh tools/run/queue-done-fixtures.sh
           sh tools/run/board-move-fixtures.sh
           sh tools/run/gh-issue-fixtures.sh
           sh tools/run/wait-for-fixtures.sh
