@@ -345,6 +345,29 @@ if want merge; then
     fi
     brought=$(git rev-list --count "$before..origin/main" 2>/dev/null || echo '?')
     merged="origin/main at $(git rev-parse --short origin/main), $brought commits brought in"
+    # A release branch merges only origin/main, never the head of an open pull
+    # request (#2431): the v0.12.0 branch merged #2421's head, and the release
+    # met it again as an add/add conflict (#2427). "A commit of an open pull
+    # request that main does not hold" is read here as "a merged parent that
+    # origin/main does not hold", which needs no network and is the stricter
+    # rule the release guide states. A branch with another name is not read.
+    case $branch in
+        release-*)
+            foreign=
+            for commit in $(git rev-list --merges origin/main..HEAD 2>/dev/null); do
+                for parent in $(git rev-list --parents -n 1 "$commit" | cut -d' ' -f3-); do
+                    if ! git merge-base --is-ancestor "$parent" origin/main 2>/dev/null; then
+                        foreign=$commit
+                        break 2
+                    fi
+                done
+            done
+            if [ -n "$foreign" ]; then
+                merged="release branch merged $(git rev-parse --short "$foreign"), whose parent origin/main does not hold; a release branch merges only origin/main (docs/process/how-to/cut-a-release.md)"
+                step_failed merge
+            fi
+            ;;
+    esac
     passed_names="$passed_names merge"
 fi
 

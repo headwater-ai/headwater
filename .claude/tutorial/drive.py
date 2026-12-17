@@ -330,6 +330,61 @@ def stale_prose_counts_are_refused(text, blocks):
     return not survivors, 'the prose claim passed a stale paragraph: ' + '; '.join(survivors)
 
 
+# A calendar date anywhere in a line, with no digit on either side, so the
+# date inside a timestamp such as `2026-09-09T10:00` is read too.
+ISO_DATE = re.compile(r'(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)')
+
+
+def block_dates_are_the_stated_date(blocks):
+    """Every calendar date inside a fenced block of the tutorial is STATED_DATE.
+
+    `normalize` replaces the date of the walk with STATED_DATE in the run's
+    output and in the stated block alike. So a block that holds the date of the
+    walk in place of STATED_DATE passes on the day of the walk and fails on
+    every later day (#2431): #2428 moved `last_verified` inside the step 6
+    sample to the release date, and #2486 had to put it back. The rule is
+    static and reads no clock, so it fails on the day the date is written.
+    The front matter of the tutorial is not a block, and its own
+    `last_verified` is free to move. Returns `(ok, detail)`; a page whose
+    blocks hold no date at all fails, because the rule then measured nothing.
+    """
+    stated, other = 0, []
+    for index, block in enumerate(blocks):
+        for date in ISO_DATE.findall(block):
+            if date == STATED_DATE:
+                stated += 1
+            else:
+                other.append(f'block {index + 1} states {date}')
+    if other:
+        return False, (f'every date inside a block is {STATED_DATE}, the date the walk '
+                       'normalizes its run to: ' + '; '.join(other))
+    if not stated:
+        return False, f'no block states {STATED_DATE}, so the date rule read nothing'
+    return True, f'{stated} dates, all {STATED_DATE}'
+
+
+def stale_block_dates_are_refused(blocks):
+    """The date rule refuses the shapes #2428 wrote: the date of a release in
+    the step 6 sample, in each block that holds a date, and inside a timestamp.
+    Returns `(ok, detail)`."""
+    dated = [i for i, b in enumerate(blocks) if STATED_DATE in b]
+    if not dated:
+        return False, f'no block states {STATED_DATE} to provoke the date rule with'
+    survivors = []
+    for index in dated:
+        for case, stale in {
+                'the date of a release': '2026-12-16',
+                'a timestamp on another day': '2026-12-16T10:00:00Z',
+        }.items():
+            edited = list(blocks)
+            edited[index] = edited[index].replace(STATED_DATE, stale, 1)
+            if block_dates_are_the_stated_date(edited)[0]:
+                survivors.append(f'block {index + 1}: {case}')
+    if block_dates_are_the_stated_date([b.replace(STATED_DATE, 'DATE') for b in blocks])[0]:
+        survivors.append('blocks that hold no date')
+    return not survivors, 'the date rule passed: ' + '; '.join(survivors)
+
+
 INSTALLS_VERSION = re.compile(r'This installs version (\d+\.\d+\.\d+)\b')
 
 
@@ -536,6 +591,11 @@ def main():
     assert_true('step 7: the jump paragraph claim refuses a stale paragraph', ok, detail)
     ok, detail = version_claim_refuses_another_engine(body)
     assert_true('before you start: the release-mode version claim refuses another engine', ok, detail)
+    # #2431: a date inside a block is the stated date, never the date of a walk.
+    ok, detail = block_dates_are_the_stated_date(blocks)
+    assert_true(f'every date inside a block is {STATED_DATE}', ok, detail)
+    ok, detail = stale_block_dates_are_refused(blocks)
+    assert_true('the block date rule refuses the date of a release', ok, detail)
 
     ok, detail = setup_claim_refuses_a_failing_step()
     assert_true('setup: the claim that no setup step fails refuses a failing one', ok, detail)
