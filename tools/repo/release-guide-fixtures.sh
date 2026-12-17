@@ -2027,6 +2027,50 @@ same "a guide that keeps the rule and drops the ruling link is red for the link 
     "the guide does not link the ruling on #2270" \
     "$(tag_rule_misses "$scratch/tr/guide.md" | tr '\n' '|' | sed 's/|$//')"
 
+# ---------------------------------------------------------------------------
+# The two pull requests of a release, and the one branch a release branch
+# merges (#2431). A release that pins its own tag cannot merge, because groups
+# 4b, 6 and 13b of `tools/repo/readme-fixtures.sh` read the tag a page names
+# and the advisory check is required with no merge queue (HW-PD-0030): the
+# first form of #2482 (v0.13.0) did that. The v0.12.0 release branch merged
+# the head of #2421 and met it again as an add/add conflict in #2427. Nothing
+# else reads these sentences, so a guide that loses one passes every other
+# group.
+#
+# two_pr_misses FILE — prints one line for each part FILE lacks: the
+# two-pull-request rule, its reason, and the rule that a release branch merges
+# only `main`, with its reason.
+two_pr_misses() {
+    grep -q '^### A release is two pull requests$' "$1" \
+        || echo "the guide does not state that a release is two pull requests"
+    grep -q 'So a release pull request that names its own tag can never merge' "$1" \
+        || echo "the guide does not give the reason for the two pull requests"
+    grep -q 'A release branch merges only `main`, never the head of an open pull request' "$1" \
+        || echo "the guide does not say that a release branch merges only main"
+    grep -q 'merged the head of #2421, and #2427 then met the same files again as an add/add conflict' "$1" \
+        || echo "the guide does not give the reason a release branch merges only main"
+}
+
+echo
+echo "the guide says a release is two pull requests, and a release branch merges only main"
+
+same "the guide states the two pull requests, the merge rule and the reason for each" "" \
+    "$(two_pr_misses "$root/$guide_rel" | tr '\n' '|' | sed 's/|$//')"
+
+mkdir -p "$scratch/tp"
+grep -v '^### A release is two pull requests$' "$root/$guide_rel" > "$scratch/tp/guide.md"
+same "a guide without the two-pull-request heading is red for that alone" \
+    "the guide does not state that a release is two pull requests" \
+    "$(two_pr_misses "$scratch/tp/guide.md" | tr '\n' '|' | sed 's/|$//')"
+sed 's/So a release pull request that names its own tag can never merge\.//' "$root/$guide_rel" > "$scratch/tp/guide.md"
+same "a guide that drops the reason for the two pull requests is red for the reason alone" \
+    "the guide does not give the reason for the two pull requests" \
+    "$(two_pr_misses "$scratch/tp/guide.md" | tr '\n' '|' | sed 's/|$//')"
+grep -v 'A release branch merges only `main`' "$root/$guide_rel" > "$scratch/tp/guide.md"
+same "a guide without the merge rule is red for the rule and its reason" \
+    "the guide does not say that a release branch merges only main|the guide does not give the reason a release branch merges only main" \
+    "$(two_pr_misses "$scratch/tp/guide.md" | tr '\n' '|' | sed 's/|$//')"
+
 echo
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]
