@@ -3374,7 +3374,7 @@ fn deliver(
             return Err(errors);
         }
     };
-    match std::fs::rename(&assembled, out) {
+    match rename_into_place(&assembled, out) {
         Ok(()) => {
             let _ = clear_staging(&staging);
             Ok((record, Delivery::Renamed))
@@ -3660,6 +3660,12 @@ fn killed_direct_write(out: &Path) -> bool {
         return false;
     };
     staging.join(MARKER).is_file() && staging.join(DIRECT).is_file() && direct_names(&staging, out)
+}
+
+/// Move a directory into place by a rename. (#2432: the retry is not built
+/// yet; this commit holds the Windows fixture red against a plain rename.)
+fn rename_into_place(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
 }
 
 /// Whether a failed rename means the output path is a mount rather than a path
@@ -5390,5 +5396,60 @@ contents:
         );
         let bare = headwater_yaml::load("package: acme/x\n").expect("the fixture loads");
         assert!(super::content_roots(bare.value.as_map().expect("a mapping")).is_empty());
+    }
+
+    /// A scratch directory of its own for one case, under the system temp
+    /// directory, keyed on the case and the process.
+    #[cfg(windows)]
+    fn held_scratch(case: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "headwater-resolve-held-{case}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("from").join("sub")).expect("the fixture is built");
+        std::fs::write(dir.join("from").join("sub").join("file.yml"), "a: 1\n")
+            .expect("the fixture is built");
+        dir
+    }
+
+    /// Hold a directory handle on `held` on a second thread for `hold`, and
+    /// return once the handle is open. The handle is what `read_dir` opens,
+    /// the same handle a census walk holds while it lists a directory.
+    #[cfg(windows)]
+    fn hold_below(
+        held: std::path::PathBuf,
+        hold: std::time::Duration,
+    ) -> std::thread::JoinHandle<()> {
+        let open = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let signal = std::sync::Arc::clone(&open);
+        let holder = std::thread::spawn(move || {
+            let listing = std::fs::read_dir(&held).expect("the held directory lists");
+            signal.wait();
+            std::thread::sleep(hold);
+            drop(listing);
+        });
+        open.wait();
+        holder
+    }
+
+    /// #2432: on Windows, a directory handle held below the directory a
+    /// publish renames into place refuses the rename with `ERROR_ACCESS_DENIED`
+    /// (os error 5). Run `49905506667` met it in `json.rs`, where a census walk
+    /// of the same test binary listed the staging directory. A holder that
+    /// lets go inside the retry budget does not refuse the rename.
+    #[cfg(windows)]
+    #[test]
+    fn a_rename_waits_out_a_handle_held_below_the_directory() {
+        let dir = held_scratch("brief");
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        let holder = hold_below(from.join("sub"), std::time::Duration::from_millis(300));
+        let moved = super::rename_into_place(&from, &to);
+        holder.join().expect("the holder thread ends");
+        if let Err(error) = moved {
+            panic!("the rename refused while a handle was held below it: {error}");
+        }
+        assert!(to.join("sub").join("file.yml").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
