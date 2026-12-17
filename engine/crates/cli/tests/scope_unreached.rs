@@ -224,9 +224,15 @@ fn a_standing_module_that_nothing_reaches_is_one_finding_and_one_debt_pair() {
     assert_eq!(expired.code, Some(1), "an expired task fails: {expired:?}");
     assert_eq!(expired.paths(), ["scope-marker-src/c"], "{expired:?}");
 
+    // With no control the rule gives no finding, and the register does not
+    // name it as a rule that reaches no obligation (HW-DR-0148).
     let off = Root::new("no-control", MARKED);
     let ran = off.run(&["check"]);
     assert_eq!(ran.paths(), Vec::<String>::new(), "{ran:?}");
+    assert!(
+        !ran.out.contains(RULE),
+        "the report never names the rule: {ran:?}"
+    );
 }
 
 /// Under an entry with no marker the rule reads per file: each ungoverned
