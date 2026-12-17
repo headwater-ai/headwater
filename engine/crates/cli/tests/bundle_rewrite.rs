@@ -205,7 +205,10 @@ fn a_consumer_of_a_bundle_that_overrides_or_removes_does_not_resolve_and_the_loc
             "the refusal names `{needle}`: {ran:?}"
         );
     }
-    assert!(!ran.err.contains("warning:"), "a refusal, not a warning: {ran:?}");
+    assert!(
+        !ran.err.contains("warning:"),
+        "a refusal, not a warning: {ran:?}"
+    );
     // In application order, which is the order the bundle writes them.
     let first = ran.err.find(OVERRIDE).expect("the override is named");
     let second = ran.err.find(REMOVE).expect("the remove is named");
@@ -224,7 +227,11 @@ fn a_consumer_of_a_bundle_that_overrides_or_removes_does_not_resolve_and_the_loc
     assert!(ran.err.contains(OVERRIDE), "{ran:?}");
 
     let validated = root.run(&["taxonomy", "validate"]);
-    assert_eq!(validated.code, Some(1), "validate refuses it: {validated:?}");
+    assert_eq!(
+        validated.code,
+        Some(1),
+        "validate refuses it: {validated:?}"
+    );
     for needle in [BUNDLE, OVERRIDE, REMOVE, REFUSAL, "hub layer"] {
         assert!(
             validated.err.contains(needle),

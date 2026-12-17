@@ -1041,7 +1041,10 @@ fn no_such_second_word(verb: &str, words: &[String]) -> ExitCode {
 /// eight of the rules on [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s list decide only part of what that list says.
 fn validate(root: &Path) -> ExitCode {
     let mode = headwater_cli::paint::stdout_color();
-    let repository = match headwater_resolve::repository(root) {
+    // A selected bundle's `override` or `remove` refuses here, as in `resolve` (#2386).
+    let repository = match headwater_resolve::repository(root)
+        .and_then(|repository| repository.resolution.unrewritten().map(|()| repository))
+    {
         Ok(repository) => repository,
         Err(errors) => {
             eprintln!("headwater: {}", err("the taxonomy did not resolve"));
@@ -1073,11 +1076,6 @@ fn validate(root: &Path) -> ExitCode {
     // nobody ran. Nothing here refuses, and `founded.rs` carries why.
     println!();
     print!("{}", repository.resolution.foundings());
-    // Only when a bundle holds an `override` or a `remove` (#2342), so that no
-    // recorded `validate` output moves for a corpus that holds none.
-    if !repository.resolution.rewrites.is_empty() {
-        print!("\n{}", repository.resolution.rewrites());
-    }
 
     // Beside the founding block and for the same reason: a reading of the
     // resolved taxonomy that refuses nothing, printed where a reader of the
@@ -1303,7 +1301,10 @@ fn advise_recipe(root: &Path, package: Option<&str>, from: Option<&Path>, assemb
 /// `headwater taxonomy resolve`, and `--check` over a committed lock.
 fn resolve(root: &Path, check_only: bool) -> ExitCode {
     let mode = headwater_cli::paint::stdout_color();
-    let repository = match headwater_resolve::repository(root) {
+    // A selected bundle's `override` or `remove` refuses before any lock work (#2386).
+    let repository = match headwater_resolve::repository(root)
+        .and_then(|repository| repository.resolution.unrewritten().map(|()| repository))
+    {
         Ok(repository) => repository,
         Err(errors) => {
             eprintln!(
@@ -1324,9 +1325,6 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
     if !repository.resolution.founded.is_empty() {
         eprint!("{}", repository.resolution.foundings());
     }
-    // A bundle's `override` or `remove` warns and still resolves for one engine
-    // minor release (#2342). `rewrites()` is empty when there is none.
-    eprint!("{}", repository.resolution.rewrites());
     report_engine(headwater_api::engine_unmet(&repository.consumer));
     let sources = match headwater_resolve::package::sources(root, &repository.consumer) {
         Ok(sources) => sources,
