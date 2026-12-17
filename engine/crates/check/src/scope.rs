@@ -1647,6 +1647,7 @@ pub struct NeighbourhoodView<'a> {
     path: &'a str,
     kind: &'a str,
     facets: &'a Mapping,
+    resolved: &'a Mapping,
     neighbours: Vec<Neighbour<'a>>,
     clock: Option<Date>,
     reads: Vec<Input>,
@@ -1664,6 +1665,14 @@ impl<'a> NeighbourhoodView<'a> {
     /// The front matter of the document at the centre, as its author wrote it.
     pub fn facets(&self) -> &'a Mapping {
         self.facets
+    }
+
+    /// The facets of the document at the centre as every other reader reads
+    /// them: the front matter, with each value a bound shelf's folder supplies
+    /// where the front matter states none (HW-DR-0139). See
+    /// [`DocumentView::resolved`].
+    pub fn resolved(&self) -> &'a Mapping {
+        self.resolved
     }
 
     /// Every document one relation away, without repeats, in the graph's edge
@@ -2658,6 +2667,7 @@ pub fn over_neighbourhoods<C: NeighbourhoodCheck>(
             path: &row.path,
             kind,
             facets: &document.facets,
+            resolved: row.facets().unwrap_or(&document.facets),
             neighbours,
             clock,
             reads: reads.clone(),
