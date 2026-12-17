@@ -15,8 +15,8 @@
 # *Merge each once it is ready*). Everything before it and after it never
 # varies, and each half was three to six commands an integrator typed for
 # each pull request, in the shapes worktree isolation refuses when joined.
-# There is no merge queue: the integrator merges each pull request itself,
-# under HW-PD-0030.
+# HW-PD-0030 retired the merge queue, so the integrator merges each pull
+# request itself.
 #
 # `main` reads `tools/run/ci-done.sh` on the tip of `origin/main`, or on the
 # sha given, with no wait. It prints `MAIN: <sha> green`, `MAIN: <sha> red:
