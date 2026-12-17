@@ -2074,6 +2074,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // `relation.scope.unmatched`, on the same terms: the governed
             // scope read against the tree beside the taxonomy (#2099).
             Grain::Taxonomy,
+            // `relation.scope.unreached`, on the same terms: the governed
+            // scope reach against the edges, with no change (#2460).
+            Grain::Taxonomy,
             // `relation.citation.undeclared`, on the same terms: the
             // citations the graph build read in a citation scope, against
             // the edges (#2023).
