@@ -538,8 +538,10 @@ fn the_spec_span_reader_cuts_at_the_backtick_skips_a_fence_and_scopes_the_list_t
 
 /// The most lines `src/main.rs` may hold (#1959).
 ///
-/// The shell moves into libraries one step at a time, and each step lowers
-/// this number to the count it leaves. No step raises it. A new verb body goes
+/// The shell moves into libraries one step at a time. No step raises this
+/// number. A step can lower it, but it does not have to lower it to the count
+/// it leaves, because the lines it frees are the space the next verb needs
+/// (#2434). A new verb body goes
 /// into a library and not into `main.rs`, and a change that adds lines here
 /// without moving as many out fails the case below. 9,227 lines before the
 /// corpus load moved into `headwater-api`.

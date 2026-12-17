@@ -59,6 +59,11 @@ use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::paint::visible;
 use headwater_check::{Cache, Context, Date, Shape};
+use headwater_cli::adoption::{carried, claimed, merged, migrated, mint, standing};
+use headwater_cli::attributes::{
+    self, append_override, git_path, APPEND_ONLY_STORES, COMMITTED_ATTRIBUTE, DRIVER_ATTRIBUTE,
+    DRIVER_LINE, DRIVER_NAME, UNION_ATTRIBUTE,
+};
 use headwater_cli::refusals::{self, projection_refusals, projections_read, register_refusals};
 use headwater_cli::{export as exported, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb};
 use headwater_graph::declarations::Declarations;
@@ -1563,22 +1568,6 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
     }
     println!("  {note}");
     ExitCode::SUCCESS
-}
-
-/// What a run says it carried, counted in tasks rather than in pairs.
-///
-/// A task is the unit a person owns and dates, so the count that says the
-/// authored block survived is the count of those.
-fn carried(payload: &headwater_yaml::Mapping) -> String {
-    let tasks = payload
-        .get("tasks")
-        .and_then(|node| node.value.as_seq())
-        .map(|items| items.len())
-        .unwrap_or_default();
-    format!(
-        "carried the adoption block through, {tasks} task{}",
-        if tasks == 1 { "" } else { "s" }
-    )
 }
 
 /// `headwater taxonomy graph`.
@@ -6606,157 +6595,6 @@ fn infer(
     ExitCode::SUCCESS
 }
 
-/// The task identifiers an authored block declares, as written.
-///
-/// Read off the block rather than through [`headwater_check::adoption::read`],
-/// which refuses a task it cannot parse. A refused task still occupies its
-/// identifier, and a run that minted over it would write a lock naming one task
-/// twice — which is the defect this function exists to stop, one layer down.
-fn claimed(block: Option<&headwater_yaml::Mapping>) -> Vec<String> {
-    block
-        .and_then(|block| block.get("tasks"))
-        .and_then(|node| node.value.as_seq())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.value.as_map())
-                .filter_map(|task| task.get("id"))
-                .filter_map(|node| node.value.as_scalar())
-                .map(|scalar| scalar.text.clone())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// How many tasks an authored block declares, whatever state each one is in.
-///
-/// The count a write reports as carried, and the count [`carried`] renders. A
-/// task that fails to parse is one of these and is not one of [`claimed`].
-fn standing(block: Option<&headwater_yaml::Mapping>) -> usize {
-    block
-        .and_then(|block| block.get("tasks"))
-        .and_then(|node| node.value.as_seq())
-        .map(|items| items.len())
-        .unwrap_or_default()
-}
-
-/// The next `AD-` identifier no name in `taken` holds, added to `taken`.
-///
-/// One function, called by the run that prints a proposal and by the run that
-/// writes one, which is what makes #249's fourth clause true by construction
-/// rather than by two implementations agreeing.
-fn mint(taken: &mut Vec<String>) -> String {
-    let mut counter = 1;
-    loop {
-        let id = format!("AD-{counter}");
-        if !taken.iter().any(|held| held == &id) {
-            taken.push(id.clone());
-            return id;
-        }
-        counter += 1;
-    }
-}
-
-/// The declared block with this run's tasks added to it.
-///
-/// The declared items are carried as they were loaded rather than re-rendered
-/// from a reading of them, so a key this engine does not know about survives a
-/// merge. Where there is no block, the fresh payload is the whole of it.
-///
-/// The error is the state where a merge is not possible: a block that declares
-/// no `tasks` sequence. It is returned rather than resolved by replacing the
-/// block, because replacing it is the defect.
-fn merged(
-    declared: Option<&headwater_yaml::Mapping>,
-    fresh: &headwater_yaml::Mapping,
-) -> Result<headwater_yaml::Mapping, String> {
-    let Some(declared) = declared else {
-        return Ok(fresh.clone());
-    };
-    let Some(entry) = declared.entry("tasks") else {
-        return Err("it declares no `tasks` key".to_string());
-    };
-    let Some(standing) = entry.value.value.as_seq() else {
-        return Err(format!(
-            "its `tasks` is {} rather than a sequence",
-            entry.value.value.kind_name()
-        ));
-    };
-    let added = fresh
-        .get("tasks")
-        .and_then(|node| node.value.as_seq())
-        .ok_or_else(|| "the payload this run built declares no `tasks` sequence".to_string())?;
-
-    let mut items = standing.to_vec();
-    items.extend(added.iter().cloned());
-    let entries = declared
-        .entries()
-        .iter()
-        .map(|entry| match entry.key.value == "tasks" {
-            true => headwater_yaml::Entry {
-                key: entry.key.clone(),
-                value: headwater_yaml::Spanned::new(
-                    headwater_yaml::Value::Seq(items.clone()),
-                    entry.value.span,
-                ),
-            },
-            false => entry.clone(),
-        })
-        .collect();
-    Ok(headwater_yaml::Mapping::new(entries))
-}
-
-/// The declared block with `from` and `to` set to this run's measured values.
-///
-/// Unlike [`merged`], this never fails: `from` and `to` are set or replaced
-/// unconditionally, this run states what is true now, and it does not need a
-/// declared shape to add to. Every other entry — `tasks` above all — is
-/// carried exactly as it was loaded, so a key this engine does not know about
-/// survives. `from` and `to` are placed first, which is the order
-/// [distribution and federation](../../../../docs/spec/distribution-and-federation.md#between-majors-the-corpus-is-legitimately-between-valid-states)
-/// states them in.
-///
-/// # The one entry this adds rather than carries
-///
-/// A block that declares no `tasks` key at all gets an empty one. Carrying
-/// through what is not there wrote a block naming `from` and `to` and nothing
-/// else, and [`merged`] refuses exactly that block, so `headwater infer
-/// --write` refused this verb's own output on every migration of a corpus with
-/// no prior adoption block. That refusal protects an authored task list from
-/// being replaced, and an absent key holds no owner, no expiry and no pair, so
-/// adding an empty sequence discards nothing and leaves the guard standing. A
-/// declared list, malformed or not, is carried and never rewritten.
-fn migrated(
-    declared: Option<&headwater_yaml::Mapping>,
-    fresh: &headwater_yaml::Mapping,
-) -> headwater_yaml::Mapping {
-    let mut entries: Vec<headwater_yaml::Entry> = Vec::new();
-    for key in ["from", "to"] {
-        if let Some(entry) = fresh.entry(key) {
-            entries.push(entry.clone());
-        }
-    }
-    if let Some(declared) = declared {
-        for entry in declared.entries() {
-            if entry.key.value != "from" && entry.key.value != "to" {
-                entries.push(entry.clone());
-            }
-        }
-    }
-    // The empty `tasks` sequence, taken from the fresh state only where the
-    // declared block carried none. A block with a standing list keeps it
-    // exactly as it was loaded, which is the line above; a block with no such
-    // key — the one this verb wrote before, and the one an adopter has on a
-    // first migration — gets an empty one. That is additive: no entry is
-    // dropped, and the block [`merged`] refuses becomes one it can add to.
-    if !entries.iter().any(|entry| entry.key.value == "tasks") {
-        if let Some(entry) = fresh.entry("tasks") {
-            entries.push(entry.clone());
-        }
-    }
-    headwater_yaml::Mapping::new(entries)
-}
-
 /// `headwater init`: the consumer declaration and the overlay, scaffolded.
 ///
 /// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) makes `init` and [`infer`] one command with two evidence sources: the
@@ -6961,26 +6799,6 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
     }
     ExitCode::SUCCESS
 }
-
-/// The name git prints for the driver, and the line it runs.
-///
-/// `headwater` and not an absolute path, so that the printed line is the same
-/// on every clone and names no file of any tree. It needs the binary on the
-/// `PATH` git runs with, which is the one dependency the driver has beyond it.
-const DRIVER_NAME: &str = "regenerate a derived artifact";
-const DRIVER_LINE: &str = "headwater merge-driver %O %A %B %P";
-const DRIVER_ATTRIBUTE: &str = "merge=headwater-regenerate";
-/// What the committed `.gitattributes` says for a fold, which needs no driver.
-const COMMITTED_ATTRIBUTE: &str = "-merge";
-/// What the committed `.gitattributes` says for an append-only store.
-const UNION_ATTRIBUTE: &str = "merge=union";
-/// The append-only stores the engine writes. `headwater new` appends to the
-/// first and `headwater taxonomy audit` to the second, and each line of either
-/// depends on no other line (`docs/interfaces/headwater-derived.md`).
-const APPEND_ONLY_STORES: [&str; 2] = [
-    headwater_scaffold::reading::STORE,
-    headwater_audit::reading::STORE,
-];
 
 /// `headwater init --git`: the attribute lines, and the configuration git needs.
 ///
@@ -7363,85 +7181,11 @@ fn init_git(root: &Path, configure: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Append one driver line for each of `paths` to the clone's own attributes file.
-fn append_override(at: &Path, existing: &str, paths: &[&String]) -> Result<(), String> {
-    let mut text = existing.to_string();
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    for path in paths {
-        text.push_str(&format!("{path} {DRIVER_ATTRIBUTE}\n"));
-    }
-    if let Some(parent) = at.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot make {}: {error}", parent.display()))?;
-    }
-    std::fs::write(at, &text).map_err(|error| format!("cannot write {}: {error}", at.display()))
-}
-
-/// The path git gives `relative` inside this clone's git directory.
-///
-/// Asked of `git rev-parse --git-path` rather than joined onto `.git`, because
-/// a linked worktree's `.git` is a file and `info/` lives in the common
-/// directory. `None` outside a repository.
-fn git_path(root: &Path, relative: &str) -> Option<PathBuf> {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["rev-parse", "--git-path", relative])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(output.stdout).ok()?;
-    let path = PathBuf::from(text.trim_end());
-    Some(match path.is_absolute() {
-        true => path,
-        false => root.join(path),
-    })
-}
-
 /// `headwater merge-driver %O %A %B %P`: keep the current side, and refuse.
 ///
-/// **It does not regenerate, given the name of the driver.** A driver runs
-/// during the merge, one path at a time, over a working tree in which the other
-/// paths are not all merged yet. A fold regenerated at that moment describes a
-/// tree that never existed. So it leaves `%A` as it is, which git reads as the
-/// result, and exits non-zero so that git records a conflict. Git writes no
-/// marker for a custom driver, so the file stays readable, and the resolution
-/// is to run the producer and stage the result.
-///
-/// **It reaches two branches that moved a fold to different values, and never
-/// two that moved it to the same value.** Git resolves one blob at the tree
-/// level and calls no driver. `engine/crates/census/tests/merge_driver.rs`
-/// measures that, and the contract states it as the gap this verb leaves.
-///
-/// The message goes to standard error, because standard output during a merge
-/// is git's.
+/// [`headwater_cli::attributes::refusal`] says why, and writes the message.
 fn merge_driver(current: &Path, path: &str) -> ExitCode {
-    let producer = match path == headwater_census::derived::LOCK {
-        true => "headwater taxonomy resolve",
-        false => "headwater generate",
-    };
-    let checked = match path == headwater_census::derived::LOCK {
-        true => "headwater taxonomy resolve --check",
-        false => "headwater generate --check",
-    };
-    let state = match current.exists() {
-        true => "The current side is left in place",
-        false => "The current side deleted it",
-    };
-    eprintln!(
-        "\n  {path} is a derived artifact, and this merge did not reconcile it.\n\n  \
-         It holds a fold over the whole corpus, and both sides moved it. A merge of the two\n  \
-         would state a value true of neither tree. {state}, and the path is\n  \
-         marked conflicted.\n\n  \
-         Finish the merge, then rebuild it and stage it. Where the lock is conflicted too,\n  \
-         resolve it first, because every generated file records the lock:\n\n      \
-         {producer}\n      git add {path}\n\n  \
-         `{checked}` holds the result.\n"
-    );
+    eprintln!("{}", attributes::refusal(path, current.exists()));
     ExitCode::FAILURE
 }
 
