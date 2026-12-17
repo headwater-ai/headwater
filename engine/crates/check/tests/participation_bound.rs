@@ -109,7 +109,10 @@ fn a_when_that_names_a_folder_facet_reads_the_value_the_folder_supplies() {
     let run = run();
     assert_eq!(
         reported(&run),
-        vec!["forward/late.md".to_string(), "forward/stated.md".to_string()],
+        vec![
+            "forward/late.md".to_string(),
+            "forward/stated.md".to_string()
+        ],
         "the expectation applies to every proposal under `forward/`, whether the \
          folder or the front matter supplies `fill`, and to none under `backfill/`"
     );
