@@ -103,6 +103,15 @@ impl Root {
             overlay.contains("\nadd:\n"),
             "the overlay has an `add` block"
         );
+        // This repository builds its navigation at publish time (HW-DR-0154).
+        // These cases read the navigation `generate` writes over two roots, so
+        // the copy states it committed, and the roots are the one difference.
+        let uncommitted = "      output: .headwater/nav.yml\n      committed: false\n";
+        assert!(
+            overlay.contains(uncommitted),
+            "the overlay builds the navigation at publish time"
+        );
+        let overlay = overlay.replacen(uncommitted, "      output: .headwater/nav.yml\n", 1);
         std::fs::write(
             declarations.join("overlay.yml"),
             overlay.replacen("\nadd:\n", &format!("\nadd:\n{OVERLAY}"), 1),

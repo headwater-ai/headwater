@@ -295,10 +295,18 @@ pub(crate) fn emit(
         entry.paths(&mut plan.navigation);
     }
     plan.outputs.push(Output {
-        bytes: render(&declaration.output, &entries, &noindex, site_root),
+        bytes: render(
+            &declaration.output,
+            &entries,
+            &noindex,
+            site_root,
+            !declaration.committed,
+        ),
         path: declaration.output.clone(),
         kind: Kind::SiteNav,
-        committed: true,
+        // A navigation declared `committed: false` is written by `headwater
+        // export --into` alone, and the site build reads it there (HW-DR-0154).
+        committed: declaration.committed,
         declared: Some(declaration.output.clone()),
     });
 }
@@ -429,10 +437,19 @@ fn quoted(scalar: &str) -> String {
     out
 }
 
-fn render(output: &str, entries: &[Entry], noindex: &[String], site_root: &str) -> String {
+fn render(
+    output: &str,
+    entries: &[Entry],
+    noindex: &[String],
+    site_root: &str,
+    published: bool,
+) -> String {
     let mut out = String::new();
-    let mark = headwater_mark::marker(Kind::SiteNav.name(), output)
-        .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
+    let mark = match published {
+        true => headwater_mark::published_marker(Kind::SiteNav.name(), output),
+        false => headwater_mark::marker(Kind::SiteNav.name(), output),
+    }
+    .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
     out.push_str(&mark);
     out.push_str("\n\n");
     out.push_str("nav:\n");

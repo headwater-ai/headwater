@@ -1303,6 +1303,7 @@ jobs:
         run: |
           python3 -m pip install --user --break-system-packages \
             mkdocs==1.6.1 pymdown-extensions==10.11.2 PyYAML
+          sh tools/site/export-site-src.sh
           python3 -m mkdocs build --strict
       - name: The build wrote nothing into the deployed site
         # `site/` is the hand-built half HW-DR-0037 governs, `wrangler.jsonc`

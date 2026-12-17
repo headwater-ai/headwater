@@ -42,4 +42,12 @@
 # nearly every pull request and conflicted on every pair of them (#1251).
 .headwater/export.json
 
+# What `headwater export --into .headwater/site-src` writes for the site build:
+# the full list of each shelf index declared `committed: false`, and the site
+# navigation. Each holds one row for each document, so two pull requests that
+# each add the next document conflicted on it, and only the site build reads it
+# (HW-DR-0154, #2328). `tools/site/export-site-src.sh` writes it.
+.headwater/site-src/
+.headwater/nav.yml
+
 __pycache__/

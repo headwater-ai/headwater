@@ -1528,7 +1528,7 @@ PATH="$scratch/grep-only" "$shell" "$driver" --probe "HW-PROBE-$tombstone" --ses
 same "the driver refuses a workspace whose docs/evaluations/ states the probe's answer" "9" "$?"
 present "and it names the evaluation" "docs/evaluations/the-tombstone-readings.md" "$scratch/driver-evaluated.err"
 mkdir -p "$scratch/folded/.headwater"
-printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/folded/.headwater/nav.yml"
+printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/folded/.headwater/capture-cost.jsonl"
 printf '# HW-PROBE-%s\n' "$tombstone" > "$scratch/folded/.headwater/overlay.yml"
 PATH="$scratch/grep-only" "$shell" "$driver" --probe "HW-PROBE-$tombstone" --session x \
     --task-file "$scratch/task.md" --workspace "$scratch/folded" \
@@ -1544,7 +1544,7 @@ printf 'see docs/probes/%s.md\n' "$tombstone" > "$scratch/sealed/docs/obligation
 mkdir -p "$scratch/sealed/docs/evaluations"
 printf 'Both sessions closed on `absent`, see docs/probes/%s.md\n' "$tombstone" \
     > "$scratch/sealed/docs/evaluations/the-tombstone-readings.md"
-printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/sealed/.headwater/nav.yml"
+printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/sealed/.headwater/capture-cost.jsonl"
 printf '# HW-PROBE-%s\n' "$tombstone" > "$scratch/sealed/.headwater/overlay.yml"
 printf '{}\n' > "$scratch/sealed/.headwater/export.json"
 printf 'a spec that names no probe\n' > "$scratch/sealed/docs/spec/01.md"
@@ -1555,7 +1555,7 @@ if [ -e "$scratch/sealed/docs/probes" ] || [ -e "$scratch/sealed/docs/probe-runs
 else
     pass "and it removes the instrument and each record under docs/ that names the probe"
 fi
-if [ -f "$scratch/sealed/docs/spec/01.md" ] && [ -f "$scratch/sealed/.headwater/nav.yml" ] && [ -f "$scratch/sealed/.headwater/overlay.yml" ]; then
+if [ -f "$scratch/sealed/docs/spec/01.md" ] && [ -f "$scratch/sealed/.headwater/capture-cost.jsonl" ] && [ -f "$scratch/sealed/.headwater/overlay.yml" ]; then
     pass "and it keeps a document that names no probe, the derived fold and the hand-written overlay"
 else
     fail "and it keeps a document that names no probe, the derived fold and the hand-written overlay" "$(ls -aR "$scratch/sealed")"
@@ -1645,7 +1645,7 @@ printf '%s\n' '- [HW-OBL-0013](../obligations/0013-x.md) — the tombstone gap' 
 printf '%s\n' '| [0013-x](0013-x.md) | the tombstone gap |' '| [0014-y](0014-y.md) | another entry |' \
     > "$scratch/linked/docs/obligations/README.md"
 printf 'docs/obligations/0013-x.md\n' > "$scratch/linked/.headwater/ids/obligation_record_id/HW-OBL-0013"
-printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/linked/.headwater/nav.yml"
+printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/linked/.headwater/capture-cost.jsonl"
 printf '# HW-PROBE-%s\n' "$tombstone" > "$scratch/linked/.headwater/overlay.yml"
 sh "$root/tools/probe/seal.sh" "$scratch/linked" "HW-PROBE-$tombstone" >"$scratch/linked.out" 2>&1
 same "seal.sh seals a workspace whose index and register link a named document" "0" "$?"
@@ -1658,7 +1658,7 @@ same "and it removes the register line that names the document and keeps the lin
     "- [HW-OBL-0014](../obligations/0014-y.md) — another entry" "$(cat "$scratch/linked/docs/spec/13.md")"
 same "and it removes the shelf-index line that links the document and keeps the line that does not" \
     "| [0014-y](0014-y.md) | another entry |" "$(cat "$scratch/linked/docs/obligations/README.md")"
-if [ -f "$scratch/linked/.headwater/nav.yml" ] && [ -f "$scratch/linked/.headwater/overlay.yml" ]; then
+if [ -f "$scratch/linked/.headwater/capture-cost.jsonl" ] && [ -f "$scratch/linked/.headwater/overlay.yml" ]; then
     pass "and the derived fold and the hand-written overlay survive as files"
 else
     fail "and the derived fold and the hand-written overlay survive as files" "$(ls -aR "$scratch/linked")"
@@ -2111,7 +2111,7 @@ same "and so does one that holds it after a letter" "3" "$?"
 # name a probe by path or title and state no answer.
 mkdir -p "$scratch/outside/.claude/skills" "$scratch/outside/.headwater" "$scratch/outside/docs/spec"
 printf '# docs/probes/%s.md answers `absent`\n' "$tombstone" > "$scratch/outside/.claude/skills/x.sh"
-printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/outside/.headwater/nav.yml"
+printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/outside/.headwater/capture-cost.jsonl"
 printf 'a spec that names no probe\n' > "$scratch/outside/docs/spec/01.md"
 PATH="$scratch/no-harness" "$shell" "$driver" --probe "HW-PROBE-$tombstone" --session x \
     --task-file "$scratch/task.md" --workspace "$scratch/outside" \
@@ -2125,7 +2125,7 @@ if [ -e "$scratch/outside/.claude/skills/x.sh" ]; then
 else
     pass "and it removes that file"
 fi
-if [ -f "$scratch/outside/.headwater/nav.yml" ] && [ -f "$scratch/outside/docs/spec/01.md" ]; then
+if [ -f "$scratch/outside/.headwater/capture-cost.jsonl" ] && [ -f "$scratch/outside/docs/spec/01.md" ]; then
     pass "and it keeps a declared fold that names the probe, and a file that names none"
 else
     fail "and it keeps a declared fold that names the probe, and a file that names none" "$(ls -aR "$scratch/outside")"
@@ -2137,12 +2137,12 @@ same "and the driver passes the guard over the sealed tree" "3" "$?"
 # A fold is declared by its path, and the same bytes at an undeclared path
 # are refused: the list names files, not a kind of file.
 mkdir -p "$scratch/outside/engine"
-cp "$scratch/outside/.headwater/nav.yml" "$scratch/outside/engine/nav.yml"
+cp "$scratch/outside/.headwater/capture-cost.jsonl" "$scratch/outside/engine/capture-cost.jsonl"
 PATH="$scratch/no-harness" "$shell" "$driver" --probe "HW-PROBE-$tombstone" --session x \
     --task-file "$scratch/task.md" --workspace "$scratch/outside" \
     >/dev/null 2>"$scratch/outside3.err"
 same "the driver refuses a copy of a declared fold at a path the list does not name" "9" "$?"
-present "and it names the copy" "engine/nav.yml" "$scratch/outside3.err"
+present "and it names the copy" "engine/capture-cost.jsonl" "$scratch/outside3.err"
 
 # An undeclared file under `.headwater/`, the directory most folds live in,
 # is not a fold by where it is (verify round 1: a filter that passed every
@@ -2161,9 +2161,9 @@ else
 fi
 
 # A fold is its whole path from the workspace root, not a suffix of one: a
-# nested `.headwater/nav.yml` is not the fold (verify round 2).
+# nested `.headwater/capture-cost.jsonl` is not the fold (verify round 2).
 mkdir -p "$scratch/nested/engine/.headwater"
-printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/nested/engine/.headwater/nav.yml"
+printf -- '- docs/probes/%s.md\n' "$tombstone" > "$scratch/nested/engine/.headwater/capture-cost.jsonl"
 PATH="$scratch/no-harness" "$shell" "$driver" --probe "HW-PROBE-$tombstone" --session x \
     --task-file "$scratch/task.md" --workspace "$scratch/nested" \
     >/dev/null 2>"$scratch/nested.err"
@@ -3379,7 +3379,7 @@ printf 'new\n' > docs/written-by-bash.md
 printf 'new\n' > .claude/worktrees/w/docs/in-a-worktree.md
 mkdir -p .headwater/cache && printf 'x\n' > .headwater/cache/entry
 printf '{"cites":"HW-DR-0049"}\n' >> .headwater/capture-cost.jsonl
-mkdir -p .claude/worktrees/w/.headwater && printf 'nav: HW-DR-0049\n' > .claude/worktrees/w/.headwater/nav.yml
+mkdir -p .claude/worktrees/w/.headwater && printf 'nav: HW-DR-0049\n' > .claude/worktrees/w/.headwater/capture-cost.jsonl
 printf '<!-- headwater:generated shelf_index -->\n\nHW-DR-0049\n' > docs/index.md
 printf -- '---\n"headwater:generated": "shelf_sections."\nid: HW-REG-x\n---\n\nHW-DR-0049\n' > docs/register.md
 printf '{\n  "headwater:generated": "corpus_descriptor.",\n  "a": "HW-DR-0049"\n}\n' > docs/data.json
@@ -3419,7 +3419,7 @@ STUB
     absent "the capture-cost store a verb appends to is not produced" \
         ".headwater/capture-cost.jsonl" "$scratch/bash-write.md"
     absent "a fold under a worktree's .headwater/ is not produced" \
-        ".claude/worktrees/w/.headwater/nav.yml" "$scratch/bash-write.md"
+        ".claude/worktrees/w/.headwater/capture-cost.jsonl" "$scratch/bash-write.md"
     absent "a file that carries the generated marker is not produced" \
         'path: "docs/index.md"' "$scratch/bash-write.md"
     absent "a YAML fold that carries the marker in its first-line comment is not produced" \

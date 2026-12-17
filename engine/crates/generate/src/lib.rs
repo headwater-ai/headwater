@@ -905,13 +905,21 @@ impl Projections {
 
 /// The `committed` member of one projection, `true` where it is absent.
 ///
-/// `false` is refused on every kind but `graph_export`. Every other kind is
-/// read in the tree: a `site_nav` links a shelf index by its path, a shelf
-/// index is a page, and a projection with an `identity` is a document of the
-/// corpus. An absent file there breaks a reader, and the reader that
-/// `committed: false` serves is the build step that runs `headwater export`.
-/// The meta-schema refuses a value that is not a boolean over the sources, and
-/// this refuses it over a lock for the reason [`Projections::read`] gives.
+/// `false` is taken by three kinds, each read by a build step that runs
+/// `headwater export`. A `graph_export` is the first (#1261). A `shelf_index`
+/// and a `site_nav` are the other two (HW-DR-0154): each holds one row for each
+/// document, so two pull requests that each add the next document of a
+/// numbered shelf change one place of it and conflict. A `shelf_index` keeps a
+/// pointer page at its path, so a link to it still resolves in the tree, and a
+/// `site_nav` writes nothing there. `false` is refused on every other kind,
+/// because each is read in the tree: a verb index and a consumer surface are
+/// pages a reader opens, and a projection with an `identity` is a document of
+/// the corpus. The meta-schema refuses a value that is not a boolean over the
+/// sources, and this refuses it over a lock for the reason
+/// [`Projections::read`] gives.
+/// The kinds that take `committed: false`. See [`committed`].
+pub const UNCOMMITTABLE: &[Kind] = &[Kind::GraphExport, Kind::ShelfIndex, Kind::SiteNav];
+
 fn committed(body: &Mapping, kind: Kind, index: usize) -> Result<bool, String> {
     let Some(node) = body.get("committed") else {
         return Ok(true);
@@ -925,13 +933,17 @@ fn committed(body: &Mapping, kind: Kind, index: usize) -> Result<bool, String> {
             ))
         }
     };
-    match committed || kind == Kind::GraphExport {
+    match committed || UNCOMMITTABLE.contains(&kind) {
         true => Ok(committed),
         false => Err(format!(
-            "`projections.{index}` is a `{}` and states `committed: false`, and only a \
-             `graph_export` takes that member. Every other kind is read in the tree, so its \
-             file is committed",
-            kind.name()
+            "`projections.{index}` is a `{}` and states `committed: false`, and only a {} \
+             takes that member. Every other kind is read in the tree, so its file is committed",
+            kind.name(),
+            UNCOMMITTABLE
+                .iter()
+                .map(|kind| format!("`{}`", kind.name()))
+                .collect::<Vec<_>>()
+                .join(", a ")
         )),
     }
 }
@@ -1949,6 +1961,11 @@ pub fn plan(
     // declaration order is what makes the result independent of the order the
     // overlay lists its projections in: a nav declared above a shelf index
     // and a nav declared below one write the same file.
+    //
+    // A shelf index declared `committed: false` is two outputs at one path, a
+    // pointer page and the full list (HW-DR-0154). The navigation links the
+    // path once all the same: it takes the first of a shelf's index paths in
+    // order, and a shelf index carries no page label.
     for declaration in navs {
         let written: Vec<String> = plan
             .outputs
@@ -2107,6 +2124,34 @@ pub fn export_plan(
         );
     }
     Ok(plan)
+}
+
+/// The plan for `headwater export --into`: every output declared `committed:
+/// false` (HW-DR-0154).
+///
+/// `full` is the plan `generate` builds, and its uncommitted outputs other
+/// than a graph export are taken from it: the full list of a shelf index and a
+/// site navigation. `exports` is what [`export_plan`] builds, and its
+/// uncommitted outputs are the graph exports, so `--profile` and `--at` reach
+/// them as they do without `--into`. A committed output of either plan is left
+/// out, because the tree holds it and `generate` writes it there. Nothing is
+/// orphaned in a plan that covers a subset, for the reason [`Plan::orphaned`]
+/// gives. The plan keeps what `exports` could not write, so the report names
+/// an export that was refused or not built. It takes no [`Plan::above`],
+/// because no `agent_rules` file states `committed: false`.
+pub fn published(full: &Plan, exports: &Plan) -> Plan {
+    let outputs = full
+        .outputs
+        .iter()
+        .filter(|output| !output.committed && output.kind != Kind::GraphExport)
+        .chain(exports.outputs.iter().filter(|output| !output.committed))
+        .cloned()
+        .collect();
+    Plan {
+        outputs,
+        unwritten: exports.unwritten.clone(),
+        ..Plan::default()
+    }
 }
 
 /// One declared `graph_export`, written through the emitter its profile names.
