@@ -65,7 +65,8 @@ declarations
       pattern scalar:string
       scope seq of one of [scalar:string | members
             pattern (required) scalar:string
-            reached_by seq of scalar:string]
+            reached_by seq of scalar:string
+            marker scalar:string]
   shelves map of members
       path (required) scalar:string
       homogeneous (required) scalar:boolean
