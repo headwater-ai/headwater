@@ -1324,13 +1324,15 @@ fn an_assembly_whose_selected_bundle_declares_a_refused_projection_does_not_publ
 /// output extension of #1344, and it reports every refusal rather than the
 /// first (#1743, the first verify of PR #1749).
 ///
-/// The first arm declares one projection with a `.md` output, which the
+/// The first arm declares one verb index with a `.md` output, which the
 /// extension rule passes, and `committed: false`, which the reader refuses for
 /// a reason of its own. The second arm adds a `.txt` projection in front of
 /// it, so the refusal must name both `projections.0` and `projections.1`.
 #[test]
 fn publish_refuses_every_projection_the_generator_refuses_and_names_each_one() {
-    let committed = "  - {kind: shelf_index, for: [specifications], output: \"{shelf}/README.md\", committed: false}\n";
+    // A `verb_index`, because a `shelf_index` takes `committed: false` since
+    // HW-DR-0154 and a verb index is still read in the tree.
+    let committed = "  - {kind: verb_index, output: \"docs/verbs.md\", committed: false}\n";
     let extension =
         "  - {kind: shelf_index, for: [specifications], output: \"{shelf}/README.txt\"}\n";
     for (label, declared, named) in [

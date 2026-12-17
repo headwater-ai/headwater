@@ -1,7 +1,6 @@
 ---
 paths:
   - '/mkdocs.yml'
-  - '.headwater/nav.yml'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

@@ -927,6 +927,214 @@ fn this_repository_declares_no_graph_export() {
     );
 }
 
+/// The decisions index and the site navigation of an adopted tree, each
+/// declared `committed: false` when `uncommitted` holds and committed
+/// otherwise. The standard package declares the index together with the
+/// specifications index, so the overlay takes that entry out and declares the
+/// two again, the one that stays committed and the one that may not
+/// (HW-DR-0154).
+fn indexes_and_navigation(uncommitted: bool) -> String {
+    let member = match uncommitted {
+        true => ", committed: false",
+        false => "",
+    };
+    format!(
+        "remove_from:\n  projections:\n    - {{kind: shelf_index, for: [decisions, specifications], output: \"{{shelf}}/README.md\"}}\nadd_to:\n  projections:\n    - {{kind: shelf_index, for: [specifications], output: \"{{shelf}}/README.md\"}}\n    - {{kind: shelf_index, for: [decisions], output: \"{{shelf}}/README.md\"{member}}}\n    - {{kind: site_nav, output: .headwater/nav.yml{member}}}\n"
+    )
+}
+
+/// Branch `a` adds decision 0002. Branch `b` adds the next decision, and
+/// `headwater new` mints 0003, because it reads the claim store on branch `a`
+/// (#2433). Each branch runs `generate`, and `b` merges `a` in a clone with
+/// no driver config, which is the merge a forge runs. The claim files differ
+/// in name, so what the two can still meet on is a list with one row for each
+/// decision, at two adjacent rows.
+fn add_adjacent_decisions(tree: &Tree) -> Output {
+    tree.git(&["checkout", "-q", "-b", "a"]);
+    tree.headwater_ok(&["new", "decision", "--title", "Alpha"]);
+    tree.headwater_ok(&["generate"]);
+    tree.git(&["add", "-A"]);
+    tree.git(&["commit", "-q", "-m", "a decision"]);
+    tree.git(&["checkout", "-q", "main"]);
+    tree.git(&["checkout", "-q", "-b", "b"]);
+    tree.headwater_ok(&["new", "decision", "--title", "Beta"]);
+    assert!(
+        tree.at.join("docs/decisions/0003-beta.md").is_file()
+            && tree
+                .at
+                .join(".headwater/ids/decision_id/ACME-DR-0003")
+                .is_file(),
+        "`new` on `b` did not skip the number that branch `a` claims"
+    );
+    tree.headwater_ok(&["generate"]);
+    tree.git(&["add", "-A"]);
+    tree.git(&["commit", "-q", "-m", "the next decision"]);
+    tree.git_output(&["merge", "--no-edit", "a"])
+}
+
+/// The decisive case of #2328: two pull requests that each add the next
+/// decision merge with no merge attribute on the index or the navigation and
+/// no driver, because neither list is stored (HW-DR-0154).
+///
+/// The tree declares the decisions index and the site navigation `committed:
+/// false`. `generate` writes a pointer page at the index's path, whose bytes do
+/// not depend on the documents, and writes no navigation at all. The control
+/// arm below is the same tree with the two members absent.
+#[test]
+fn two_decisions_with_consecutive_numbers_merge_with_no_attribute_and_no_driver() {
+    let tree = governed_tree("adjacent-uncommitted", &indexes_and_navigation(true), true);
+    let attributes = tree.read(".gitattributes");
+    assert!(
+        !attributes.contains("README.md") && !attributes.contains("nav.yml"),
+        "no merge attribute names the index or the navigation:\n{attributes}"
+    );
+    assert!(
+        !tree.at.join(".headwater/nav.yml").exists(),
+        "`generate` writes no navigation declared `committed: false`"
+    );
+    let merge = add_adjacent_decisions(&tree);
+    assert!(
+        merge.status.success(),
+        "the two branches merge with no conflict, and the conflicted paths are {:?}:\n{}",
+        tree.unmerged(),
+        String::from_utf8_lossy(&merge.stdout)
+    );
+    assert!(tree.unmerged().is_empty(), "no path is left unmerged");
+    tree.headwater_ok(&["generate", "--check"]);
+    tree.headwater_ok(&["check", "--strict"]);
+    assert_every_claim_names_a_document(&tree);
+
+    // The site build reads the two lists in full from `export --into`, and
+    // both decisions are in them. The directory sits beside the tree.
+    let mut site = tree.at.as_os_str().to_owned();
+    site.push("-site");
+    let site = PathBuf::from(site);
+    remove_all(&site);
+    let pointer = tree.read("docs/decisions/README.md");
+    tree.headwater_ok(&["export", "--into", &site.to_string_lossy()]);
+    let index = std::fs::read_to_string(site.join("docs/decisions/README.md"))
+        .expect("`export --into` builds the full index");
+    let nav = std::fs::read_to_string(site.join(".headwater/nav.yml"))
+        .expect("`export --into` builds the navigation");
+    remove_all(&site);
+    for listed in ["0002-alpha.md", "0003-beta.md"] {
+        assert!(
+            index.contains(listed) && nav.contains(listed),
+            "the built index and navigation list {listed}:\n{index}\n{nav}"
+        );
+    }
+    assert_eq!(
+        tree.read("docs/decisions/README.md"),
+        pointer,
+        "`export --into` left the pointer page in the tree as it was"
+    );
+}
+
+/// The control arm of the case above: the same tree and the same two branches,
+/// with the index and the navigation committed. The merge stops on exactly
+/// those two lists, which is what the case above measures the absence of.
+#[test]
+fn the_same_two_decisions_conflict_on_the_index_and_the_navigation_where_both_are_committed() {
+    let tree = governed_tree("adjacent-committed", &indexes_and_navigation(false), true);
+    let merge = add_adjacent_decisions(&tree);
+    assert!(!merge.status.success(), "the merge stops on the two lists");
+    assert_eq!(
+        tree.unmerged(),
+        vec![
+            ".headwater/nav.yml".to_string(),
+            "docs/decisions/README.md".to_string()
+        ],
+        "the navigation and the decisions index are the conflicted paths"
+    );
+}
+
+/// This repository stores no list with one row for each document of a shelf
+/// whose documents take consecutive numbers, and no site navigation
+/// (HW-DR-0154). The lock is read as YAML, as the graph-export guard above
+/// reads it: a shelf whose `layout` numbers its files is a shelf where two
+/// pull requests that each add the next document write two adjacent rows, and
+/// every `shelf_index` that covers one has to state `committed: false`. A
+/// `shelf_index` with no `for` covers every shelf. Without this case a later
+/// overlay edit brings the ejection of #2328 back.
+#[test]
+fn this_repository_stores_no_index_of_a_numbered_shelf_and_no_navigation() {
+    let source = std::fs::read_to_string(repository().join(LOCK)).expect("the lock reads");
+    let lock = headwater_yaml::load(&source).expect("the lock is YAML");
+    let resolved = lock
+        .value
+        .as_map()
+        .and_then(|top| top.get("resolved"))
+        .and_then(|resolved| resolved.value.as_map())
+        .expect("the lock has a `resolved` block");
+    let scalar =
+        |node: &headwater_yaml::Spanned<headwater_yaml::Value>, key: &str| -> Option<String> {
+            node.value
+                .as_map()
+                .and_then(|fields| fields.get(key))
+                .and_then(|field| field.value.as_scalar())
+                .map(|value| value.text.clone())
+        };
+    let numbered: Vec<String> = resolved
+        .get("shelves")
+        .and_then(|shelves| shelves.value.as_map())
+        .expect("the lock declares shelves")
+        .iter()
+        .filter(|entry| {
+            scalar(&entry.value, "layout").is_some_and(|layout| layout.contains("{seq"))
+        })
+        .map(|entry| entry.key.value.clone())
+        .collect();
+    assert!(
+        numbered.contains(&"decisions".to_string()),
+        "the reader finds the numbered shelves, and the decisions shelf is one: {numbered:?}"
+    );
+    let projections = resolved
+        .get("projections")
+        .and_then(|projections| projections.value.as_seq())
+        .map(<[_]>::to_vec)
+        .unwrap_or_default();
+    let mut stored = Vec::new();
+    for projection in &projections {
+        let kind = scalar(projection, "kind").unwrap_or_default();
+        if scalar(projection, "committed").as_deref() == Some("false") {
+            continue;
+        }
+        let output = scalar(projection, "output").unwrap_or_default();
+        match kind.as_str() {
+            "site_nav" => stored.push(format!("the site navigation at {output}")),
+            "shelf_index" => {
+                let covered: Vec<String> = projection
+                    .value
+                    .as_map()
+                    .and_then(|fields| fields.get("for"))
+                    .and_then(|named| named.value.as_seq())
+                    .map(|named| {
+                        named
+                            .iter()
+                            .filter_map(|shelf| shelf.value.as_scalar())
+                            .map(|shelf| shelf.text.clone())
+                            .collect()
+                    })
+                    .unwrap_or_else(|| numbered.clone());
+                stored.extend(
+                    covered
+                        .iter()
+                        .filter(|shelf| numbered.contains(shelf))
+                        .map(|shelf| format!("the index of `{shelf}` at {output}")),
+                );
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        stored.is_empty(),
+        "this repository's lock commits a list with one row for each document of a numbered \
+         shelf, which two pull requests that each add the next document both change at one \
+         place; declare it `committed: false` (HW-DR-0154, #2328):\n{}",
+        stored.join("\n")
+    );
+}
+
 /// How the second branch meets the first: `git merge` from the second branch,
 /// or `git rebase` of the second branch onto the first. The two swap what
 /// `--ours` and `--theirs` name, which is why the remedy names neither.

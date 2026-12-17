@@ -176,6 +176,7 @@ The fixture suites, which are shell and Python rather than cargo, and which you 
     sh .claude/agents/fixtures.sh
     sh .claude/tutorial/fixtures.sh
     sh tools/taxonomy/n8n-fixtures.sh
+    sh tools/site/export-site-src.sh
     sh tools/site/assemble-site.sh --check
     sh tools/cite/check-citations-fixtures.sh
     sh tools/engine/build-declaration-fixtures.sh

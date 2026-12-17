@@ -11,7 +11,9 @@
 #
 # WHAT IT DOES, IN ORDER
 #
-#   1. `mkdocs build --strict`, the generated half.
+#   1. `tools/site/export-site-src.sh`, the navigation and the full shelf
+#      indexes the tree does not store (HW-DR-0154), then `mkdocs build
+#      --strict`, the generated half.
 #   2. `tools/site/assemble-site.sh`, the two halves into `.headwater/site-deploy`.
 #   3. `tools/site/refresh-figures.sh --into .headwater/site-deploy`, which
 #      measures this tree and fills every `data-figure` element of the copies.
@@ -40,6 +42,9 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 out=.headwater/site-deploy
+
+echo "build-site.sh: writing the lists the tree does not store"
+sh tools/site/export-site-src.sh
 
 echo "build-site.sh: rendering the generated half"
 python3 -m mkdocs build --strict
