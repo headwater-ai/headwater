@@ -52,7 +52,8 @@ mkdir -p "$scratch/bin"
 # body reads clause-check makes. A pull request body that accounts for every
 # clause of a one-clause issue is canned, so clause-check passes unless a
 # case asks for a body that accounts for none. For `ready` it answers the
-# ruleset's required contexts from `REQUIRED`, the check runs on the commit
+# ruleset's required contexts from `REQUIRED` (`unreadable` fails the read,
+# `none` answers an empty list), the check runs on the commit
 # from `RUNS` (rows `name|status|conclusion`, separated by `;`) and the
 # mergeable read from `MERGEABLE`. For `settle` it answers the merge state
 # from `MERGED` and `STATE`.
@@ -63,7 +64,7 @@ case "$*" in
     *"/pulls/"*"--jq .head.sha") printf '%s\n' "${HEAD:-0123456789abcdef0123456789abcdef01234567}" ;;
     *"/pulls/"*"--jq .mergeable") printf '%s\n' "${MERGEABLE:-true}" ;;
     *"/pulls/"*".merged"*) printf '%s\t%s\t%s\n' "${MERGED:-true}" "${STATE:-closed}" 1234567890abcdef1234567890abcdef12345678 ;;
-    *"rules/branches/main"*) [ "${REQUIRED-x}" = unreadable ] && exit 1; printf '%s' "${REQUIRED:-Engine tests;headwater check (advisory);Recorder confinement (hosted)}" | tr ';' '\n'; echo ;;
+    *"rules/branches/main"*) [ "${REQUIRED-x}" = unreadable ] && exit 1; [ "${REQUIRED-x}" = none ] && exit 0; printf '%s' "${REQUIRED:-Engine tests;headwater check (advisory);Recorder confinement (hosted)}" | tr ';' '\n'; echo ;;
     *"/check-runs"*) printf '%s' "${RUNS:-}" | tr ';|' '\n\t'; echo ;;
     *"api graphql"*) printf '%s\n' "${CLOSES:-[]}" ;;
     *"-X PATCH"*"-f state=closed"*) : ;;
@@ -159,6 +160,8 @@ out=$(REQUIRED='Engine tests' RUNS='Engine tests|completed|success' run ready-on
 same 'the contexts are what the ruleset names, not a list in the script' "0 READY: $sha" "$status $out"
 out=$(REQUIRED=unreadable run ready-once 77 "$sha" 2>&1); status=$?
 same 'a ruleset that cannot be read is not ready' "1 ready: the required checks of main could not be read from the ruleset." "$status $out"
+out=$(REQUIRED=none run ready-once 77 "$sha" 2>&1); status=$?
+same 'a ruleset read that names no required check is not ready either' "1 ready: the ruleset of main names no required check, so nothing proves a head ready." "$status $out"
 out=$(HW_CI=red run ready 77 "$sha" 2>&1); status=$?
 same 'red CI: exit 0 and the checks named' "0 RED: $sha: fixtures clippy" "$status $out"
 out=$(HW_CI=pending run ready-once 77 "$sha" 2>&1); status=$?
