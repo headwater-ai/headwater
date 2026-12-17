@@ -785,105 +785,64 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
     let mut defs = Vec::new();
     let mut forbids = false;
     for kind in &shape.kinds {
-        let required = shape.required_facets(&kind.name);
-        let mut properties = Vec::new();
-        for name in &required {
-            properties.push((name.clone(), constraint(shape, &kind.name, name)));
-        }
-        for facet in &shape.facets {
-            if !required.contains(&facet.name) && !facet.values.is_empty() {
-                properties.push((
-                    facet.name.clone(),
-                    constraint(shape, &kind.name, &facet.name),
-                ));
-            }
-        }
-        let mut members = vec![
-            ("type".to_string(), Json::string("object")),
-            ("properties".to_string(), Json::Object(properties)),
-        ];
-        // A facet owed under `facets.require_when` leaves the unconditional
-        // `required` array and is owed under `if`/`then` instead, so the
-        // validator reports it where `facet.required.missing` does and nowhere
-        // else (#2161). The `if` requires each condition facet to be present,
-        // because an absent facet does not hold, as the native rule reads it.
-        let (conditional, outright): (Vec<&String>, Vec<&String>) = required
-            .iter()
-            .partition(|name| shape.requirement_condition(&kind.name, name).is_some());
-        if !outright.is_empty() {
-            members.push((
-                "required".to_string(),
-                Json::Array(
-                    outright
-                        .iter()
-                        .map(|name| Json::string(name.as_str()))
-                        .collect(),
-                ),
-            ));
-        }
-        let branches: Vec<Json> = conditional
-            .iter()
-            .filter_map(|name| {
-                let condition = shape.requirement_condition(&kind.name, name)?;
-                let holds = Json::object([
-                    (
-                        "required",
-                        Json::Array(
-                            condition
-                                .iter()
-                                .map(|(facet, _)| Json::string(facet.as_str()))
-                                .collect(),
-                        ),
-                    ),
-                    (
-                        "properties",
-                        Json::Object(
-                            condition
-                                .iter()
-                                .map(|(facet, value)| {
-                                    (
-                                        facet.clone(),
-                                        Json::object([(
-                                            "enum",
-                                            Json::Array(vec![Json::string(value.as_str())]),
-                                        )]),
-                                    )
-                                })
-                                .collect(),
-                        ),
-                    ),
-                ]);
-                Some(Json::object([
-                    ("if", holds),
-                    (
-                        "then",
-                        Json::object([(
-                            "required",
-                            Json::Array(vec![Json::string(name.as_str())]),
-                        )]),
-                    ),
-                ]))
-            })
-            .collect();
-        if !branches.is_empty() {
-            members.push(("allOf".to_string(), Json::Array(branches)));
-        }
         // A prohibition is not emitted. See `forbidden_facets` for the reason,
         // and for the loss that records the drop.
         if !forbidden_facets(shape, &kind.name).is_empty() {
             forbids = true;
         }
-        defs.push((kind.name.clone(), Json::Object(members)));
+        defs.push((kind.name.clone(), definition(shape, &kind.name, &[])));
     }
+
+    // A shelf whose path binds a facet supplies its value from the folder
+    // (HW-DR-0139), so the kind takes a definition of its own there, and the
+    // definition that every other shelf of the kind points at does not move.
+    // `folder_losses` collects what such a definition cannot see, once for
+    // each pair it names.
+    let mut folder_losses: Vec<Loss> = Vec::new();
+    let mut note = |loss: Loss| {
+        if !folder_losses.iter().any(|kept| kept.name == loss.name) {
+            folder_losses.push(loss);
+        }
+    };
 
     let mut conditionals = Vec::new();
     let mut bindings = Vec::new();
     for shelf in &taxonomy.shelves {
+        let bound: Vec<&str> = shelf
+            .pattern
+            .bound()
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        let path = glob(shelf.pattern.source(), &bound);
+        let kinds: Vec<&String> = match &shelf.body {
+            headwater_census::shelves::ShelfBody::Homogeneous { kind } => vec![kind],
+            headwater_census::shelves::ShelfBody::Heterogeneous { kinds, .. } => {
+                kinds.iter().collect()
+            }
+        };
+        // The definition this shelf points a kind at: the kind's own where the
+        // path binds nothing, and one written for this shelf where it does.
+        let mut target = |kind: &str| -> String {
+            if bound.is_empty() {
+                return format!("#/$defs/{}", pointer_token(kind));
+            }
+            let name = format!("{kind}@{}", shelf.name);
+            if !defs.iter().any(|(kept, _)| kept == &name) {
+                defs.push((name.clone(), definition(shape, kind, &bound)));
+            }
+            format!("#/$defs/{}", pointer_token(&name))
+        };
+        for kind in &kinds {
+            for facet in &bound {
+                folder_reads(shape, kind, facet, &mut note);
+            }
+        }
         match &shelf.body {
             headwater_census::shelves::ShelfBody::Homogeneous { kind } => {
                 bindings.push(Json::object([
-                    ("path", Json::string(shelf.pattern.source())),
-                    ("schema", Json::string(format!("#/$defs/{kind}"))),
+                    ("path", Json::string(path)),
+                    ("schema", Json::string(target(kind))),
                 ]));
             }
             headwater_census::shelves::ShelfBody::Heterogeneous {
@@ -891,12 +850,9 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
                 kinds,
                 ..
             } => {
-                bindings.push(Json::object([
-                    ("path", Json::string(shelf.pattern.source())),
-                    ("schema", Json::string("#")),
-                ]));
+                let mut selections = Vec::new();
                 for kind in kinds {
-                    conditionals.push(Json::object([
+                    selections.push(Json::object([
                         (
                             "if",
                             Json::object([
@@ -913,9 +869,46 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
                                 ),
                             ]),
                         ),
+                        ("then", Json::object([("$ref", Json::string(target(kind)))])),
+                    ]));
+                }
+                if bound.contains(&discriminator.as_str()) {
+                    note(Loss {
+                        class: Class::Attribute,
+                        name: format!("shelves.{}.discriminator", shelf.name),
+                        reason: format!(
+                            "the shelf takes its discriminator `{discriminator}` from the \
+                             folder, and a schema reads front matter alone. It selects a kind \
+                             only where the front matter states the discriminator, so a \
+                             document that relies on the folder is checked against no kind"
+                        ),
+                    });
+                }
+                if bound.is_empty() {
+                    // The root's own conditionals, as before any shelf bound a
+                    // facet, so a taxonomy with no bound shelf emits the same
+                    // bytes it always did.
+                    bindings.push(Json::object([
+                        ("path", Json::string(path)),
+                        ("schema", Json::string("#")),
+                    ]));
+                    conditionals.extend(selections);
+                } else {
+                    // A root of the shelf's own, whose conditionals point at
+                    // the definitions written for this shelf.
+                    let name = format!("@{}", shelf.name);
+                    defs.push((
+                        name.clone(),
+                        Json::object([
+                            ("type", Json::string("object")),
+                            ("allOf", Json::Array(selections)),
+                        ]),
+                    ));
+                    bindings.push(Json::object([
+                        ("path", Json::string(path)),
                         (
-                            "then",
-                            Json::object([("$ref", Json::string(format!("#/$defs/{kind}")))]),
+                            "schema",
+                            Json::string(format!("#/$defs/{}", pointer_token(&name))),
                         ),
                     ]));
                 }
@@ -988,6 +981,7 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
                 .to_string(),
         });
     }
+    losses.extend(folder_losses);
     losses.push(Loss {
         class: Class::Attribute,
         name: "the binding".to_string(),
@@ -1017,6 +1011,177 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
         carried_edges: Vec::new(),
         losses,
     }
+}
+
+/// The definition of one kind, on a shelf whose path binds the facets named.
+///
+/// `bound` is empty for the kind's own definition, which every shelf that binds
+/// nothing points at. Where the folder supplies a facet (HW-DR-0139), the
+/// facet leaves `required`, because the native check reads the folder's value
+/// and reports no document there for omitting it. A `require_when` branch that
+/// owes a bound facet is dropped for the same reason. A branch whose condition
+/// reads a bound facet stays as it is: it fires correctly where the value is
+/// stated, and [`folder_reads`] records the loss where it is not.
+fn definition(shape: &headwater_check::Shape, kind: &str, bound: &[&str]) -> Json {
+    let required: Vec<String> = shape
+        .required_facets(kind)
+        .into_iter()
+        .filter(|name| !bound.contains(&name.as_str()))
+        .collect();
+    let mut properties = Vec::new();
+    for name in &required {
+        properties.push((name.clone(), constraint(shape, kind, name)));
+    }
+    for facet in &shape.facets {
+        if !required.contains(&facet.name) && !facet.values.is_empty() {
+            properties.push((facet.name.clone(), constraint(shape, kind, &facet.name)));
+        }
+    }
+    let mut members = vec![
+        ("type".to_string(), Json::string("object")),
+        ("properties".to_string(), Json::Object(properties)),
+    ];
+    // A facet owed under `facets.require_when` leaves the unconditional
+    // `required` array and is owed under `if`/`then` instead, so the
+    // validator reports it where `facet.required.missing` does and nowhere
+    // else (#2161). The `if` requires each condition facet to be present,
+    // because an absent facet does not hold, as the native rule reads it.
+    let (conditional, outright): (Vec<&String>, Vec<&String>) = required
+        .iter()
+        .partition(|name| shape.requirement_condition(kind, name).is_some());
+    if !outright.is_empty() {
+        members.push((
+            "required".to_string(),
+            Json::Array(
+                outright
+                    .iter()
+                    .map(|name| Json::string(name.as_str()))
+                    .collect(),
+            ),
+        ));
+    }
+    let branches: Vec<Json> = conditional
+        .iter()
+        .filter_map(|name| {
+            let condition = shape.requirement_condition(kind, name)?;
+            let holds = Json::object([
+                (
+                    "required",
+                    Json::Array(
+                        condition
+                            .iter()
+                            .map(|(facet, _)| Json::string(facet.as_str()))
+                            .collect(),
+                    ),
+                ),
+                (
+                    "properties",
+                    Json::Object(
+                        condition
+                            .iter()
+                            .map(|(facet, value)| {
+                                (
+                                    facet.clone(),
+                                    Json::object([(
+                                        "enum",
+                                        Json::Array(vec![Json::string(value.as_str())]),
+                                    )]),
+                                )
+                            })
+                            .collect(),
+                    ),
+                ),
+            ]);
+            Some(Json::object([
+                ("if", holds),
+                (
+                    "then",
+                    Json::object([("required", Json::Array(vec![Json::string(name.as_str())]))]),
+                ),
+            ]))
+        })
+        .collect();
+    if !branches.is_empty() {
+        members.push(("allOf".to_string(), Json::Array(branches)));
+    }
+    Json::Object(members)
+}
+
+/// What a schema cannot see about one facet that a shelf of one kind binds
+/// from its folder, as one loss for each case that occurs.
+///
+/// - A `require_when` condition of the kind reads the facet. The native check
+///   reads the folder's value, and a schema reads front matter alone, so the
+///   schema owes the facet only where the condition's value is stated.
+/// - The facet declares a value set. `check` reports a folder name outside it
+///   as `facet.value.not_permitted` at line 1 (HW-DR-0139), and the binding's
+///   `*` admits any folder name.
+fn folder_reads(
+    shape: &headwater_check::Shape,
+    kind: &str,
+    facet: &str,
+    note: &mut impl FnMut(Loss),
+) {
+    let reads = shape.required_facets(kind).iter().any(|owed| {
+        shape
+            .requirement_condition(kind, owed)
+            .is_some_and(|condition| condition.iter().any(|(read, _)| read == facet))
+    });
+    if reads {
+        note(Loss {
+            class: Class::Attribute,
+            name: format!("facets.require_when.{kind}.{facet}"),
+            reason: format!(
+                "`{kind}` owes a facet on a condition that reads `{facet}`, and a shelf of \
+                 the kind supplies `{facet}` from its folder. A schema reads front matter \
+                 alone, so it owes the facet only where `{facet}` is stated, and the native \
+                 check owes it wherever the folder supplies the value"
+            ),
+        });
+    }
+    let enumerated = shape
+        .facets
+        .iter()
+        .any(|declared| declared.name == facet && !declared.values.is_empty());
+    if enumerated {
+        note(Loss {
+            class: Class::Attribute,
+            name: format!("facets.bound.{kind}.{facet}"),
+            reason: format!(
+                "a shelf of `{kind}` supplies `{facet}` from its folder, and the native check \
+                 reports a folder name outside the facet's value set at line 1. A schema \
+                 reads front matter alone and the binding's glob admits any folder, so it \
+                 checks `{facet}` only where the front matter states it"
+            ),
+        });
+    }
+}
+
+/// A shelf path as a glob an editor reads: each segment that binds a facet
+/// becomes `*`, because `{name}` is not a glob, and a reader would match it as
+/// a one-member alternation, the literal folder `name`.
+fn glob(source: &str, bound: &[&str]) -> String {
+    if bound.is_empty() {
+        return source.to_string();
+    }
+    source
+        .split('/')
+        .map(|segment| {
+            let name = segment
+                .strip_prefix('{')
+                .and_then(|rest| rest.strip_suffix('}'));
+            match name {
+                Some(name) if bound.contains(&name) => "*",
+                _ => segment,
+            }
+        })
+        .collect::<Vec<&str>>()
+        .join("/")
+}
+
+/// A name as one reference token of a JSON Pointer (RFC 6901).
+fn pointer_token(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
 }
 
 /// The constraint one facet contributes, and the guard that keeps it equivalent.

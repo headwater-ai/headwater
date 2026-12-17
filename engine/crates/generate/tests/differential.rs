@@ -676,6 +676,130 @@ fn the_corpus_is_not_vacuous() {
     );
 }
 
+/// The names of the attribute losses the emitted schema records.
+fn attribute_losses(root: &Value) -> BTreeSet<String> {
+    root.as_map()
+        .and_then(|map| map.get("loss_set"))
+        .map(|value| seq(&value.value))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|loss| {
+            let map = loss.as_map()?;
+            let name = text(&map.get("name")?.value);
+            (text(&map.get("class")?.value) == "attribute").then_some(name)
+        })
+        .collect()
+}
+
+/// A shelf that binds a facet names, in the loss set, what the schema cannot
+/// see about the folder, and a taxonomy whose shelves bind nothing names none
+/// of it (#2398).
+///
+/// `fill` declares a value set, so a folder name outside it is a finding the
+/// native check reports at line 1 and the binding's `*` admits. `proposal`
+/// sits on two bound shelves and gets one loss for the pair, not one per shelf,
+/// and `decision` gets one for `mixed`.
+#[test]
+fn a_folder_that_supplies_a_facet_is_named_in_the_loss_set() {
+    let (_, root) = schema(&built());
+    let names = attribute_losses(&root);
+    let folder: Vec<&String> = names
+        .iter()
+        .filter(|name| {
+            name.starts_with("facets.bound.") || name.starts_with("facets.require_when.")
+        })
+        .collect();
+    assert_eq!(
+        folder,
+        vec!["facets.bound.decision.fill", "facets.bound.proposal.fill"],
+        "the main corpus binds `fill` for `proposal` on two shelves and for \
+         `decision` on `mixed`, and no condition reads it"
+    );
+}
+
+/// The one divergence a schema cannot close, held apart from the exact
+/// differential rather than loosening it (#2398).
+///
+/// `proposal` owes `owner` where `fill` is `forward`, and the shelf supplies
+/// `fill` from the folder. The schema reads front matter alone, so it misses
+/// exactly the document whose folder supplies `forward`, and it invents
+/// nothing. The loss set names the facet and the kind.
+#[test]
+fn a_condition_that_reads_a_folder_facet_is_a_named_loss_and_never_an_invention() {
+    let built = built_from(&FOLDER_CONDITION);
+    let (_, root) = schema(&built);
+    let divergence = differential(&built, &root);
+    assert!(
+        divergence.invented.is_empty(),
+        "the schema rejects a document the engine accepts: {:#?}",
+        divergence.invented
+    );
+    assert_eq!(
+        divergence.missed,
+        vec![(
+            "differential-folder-condition/forward/0001-folder-no-owner.md".to_string(),
+            facet_required::RULE.to_string(),
+            "owner".to_string(),
+        )],
+        "the schema misses exactly the owner that the folder makes owed"
+    );
+    // Not vacuous: where `fill` is stated, the schema owes `owner` too.
+    let engine = engine_records(&engine_run(&built));
+    assert!(engine.contains(&(
+        "differential-folder-condition/forward/0002-stated-no-owner.md".to_string(),
+        facet_required::RULE.to_string(),
+        "owner".to_string(),
+    )));
+    assert!(
+        attribute_losses(&root).contains("facets.require_when.proposal.fill"),
+        "the loss set names the condition facet and the kind"
+    );
+}
+
+/// A binding path is a glob an editor reads, and the shelf's own definition is
+/// the one it points at (#2398). `{fill}` is not a glob: an editor reads it as
+/// the literal folder `fill`, and the binding would select nothing.
+#[test]
+fn a_bound_shelf_binds_a_glob_to_a_definition_of_its_own() {
+    let (_, root) = schema(&built());
+    let bindings: Vec<(String, String)> = root
+        .as_map()
+        .and_then(|map| map.get("headwater:bindings"))
+        .map(|value| seq(&value.value))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|binding| {
+            let map = binding.as_map()?;
+            Some((
+                text(&map.get("path")?.value),
+                text(&map.get("schema")?.value),
+            ))
+        })
+        .collect();
+    for wanted in [
+        ("differential/bound/*/**", "#/$defs/proposal@bound"),
+        ("differential/mixed/*/**", "#/$defs/@mixed"),
+        ("differential/decisions/**", "#/$defs/decision"),
+        ("differential/archive/**", "#"),
+    ] {
+        assert!(
+            bindings.contains(&(wanted.0.to_string(), wanted.1.to_string())),
+            "no binding {wanted:?} among {bindings:#?}"
+        );
+    }
+    let proposal = resolve(&root, "#/$defs/proposal").expect("the kind's own definition");
+    let required: Vec<String> = proposal
+        .as_map()
+        .and_then(|map| map.get("required"))
+        .map(|value| seq(&value.value).iter().map(|item| text(item)).collect())
+        .unwrap_or_default();
+    assert!(
+        required.contains(&"fill".to_string()),
+        "the kind's own definition still requires `fill`, for a shelf that binds \
+         nothing: {required:?}"
+    );
+}
+
 /// Every keyword the emitted schema writes is one [`evaluate`] reads.
 ///
 /// This is what makes an ignored keyword safe. A validator ignores what it does
