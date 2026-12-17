@@ -362,6 +362,56 @@ fn status(output: &std::process::Output) -> (Option<i32>, String) {
     )
 }
 
+/// `headwater export --into <dir>` writes each projection declared
+/// `committed: false` under `dir`, at its declared path, and nothing in the tree
+/// and nothing that is committed (HW-DR-0154). A site build runs it so that no
+/// build step edits a tracked file.
+#[test]
+fn export_into_writes_the_uncommitted_export_under_the_directory_and_nothing_in_the_tree() {
+    let root = scratch();
+    copy_tree(&fixtures(), &root);
+    std::fs::rename(root.join("packages"), root.join(".headwater/packages"))
+        .expect("the package moves");
+    let package = root.join(".headwater/packages/acme-answered-export/taxonomy.yml");
+    let source = std::fs::read_to_string(&package).expect("the package reads");
+    let declared = "    output: exports/control.json\n";
+    assert!(source.contains(declared), "the fixture moved: {source}");
+    std::fs::write(
+        &package,
+        source.replace(declared, &format!("{declared}    committed: false\n")),
+    )
+    .expect("the package writes");
+    let (code, said) = status(&run(&root, &["taxonomy", "resolve"]));
+    assert_eq!(code, Some(0), "the taxonomy does not resolve\n{said}");
+    let (code, said) = status(&run(&root, &["generate"]));
+    assert_eq!(code, Some(0), "`generate` failed\n{said}");
+
+    let site = root.join("site-src");
+    let into = site.to_string_lossy().to_string();
+    let (code, said) = status(&run(&root, &["export", "--into", &into]));
+    assert_eq!(code, Some(0), "`export --into` failed\n{said}");
+    let bytes =
+        std::fs::read_to_string(site.join("exports/control.json")).unwrap_or_else(|error| {
+            panic!("the uncommitted export is not under --into: {error}\n{said}")
+        });
+    assert!(
+        headwater_mark::built_at_publish("exports/control.json", &bytes),
+        "the export says it is built at publish time:\n{bytes}"
+    );
+    assert!(
+        !root.join("exports/control.json").exists(),
+        "`export --into` wrote the uncommitted export in the tree\n{said}"
+    );
+    for committed in ["exports/filtered.json", ".headwater/corpus.json"] {
+        assert!(
+            !site.join(committed).exists(),
+            "`export --into` wrote {committed}, which is committed and the tree already holds\n{said}"
+        );
+    }
+    let (code, said) = status(&run(&root, &["export", "--into", &into, "--check"]));
+    assert_eq!(code, Some(1), "`--into` takes no `--check`\n{said}");
+}
+
 /// A `graph_export` declared `committed: false` is written by `headwater
 /// export` and by nothing else, and neither gate requires or compares it
 /// ([#1261](https://github.com/headwater-ai/headwater/issues/1261)).

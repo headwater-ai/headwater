@@ -75,7 +75,10 @@
 #   connected, every build it runs goes red and publishes nothing, which is the
 #   intended outcome: a red build in the Cloudflare dashboard rather than a
 #   live page with holes where the figures belong. Disconnect the repository
-#   in the Worker's Builds settings, and this file has no caller.
+#   in the Worker's Builds settings, and this file has no caller. Since
+#   HW-DR-0154 it fails earlier still, at `mkdocs build`: the navigation is
+#   written by `headwater export --into`, and a Workers Build has no engine to
+#   run it.
 #
 set -eu
 

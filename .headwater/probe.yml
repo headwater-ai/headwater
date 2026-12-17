@@ -76,7 +76,6 @@ instrument:
 folds:
   - .headwater/capture-cost.jsonl
   - .headwater/corpus.json
-  - .headwater/nav.yml
   - .headwater/overlay.yml
   - .headwater/probe.yml
   - integrations/jetbrains/test/ClientTest.java

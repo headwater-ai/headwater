@@ -1133,13 +1133,15 @@ fn a_candidate_refused_for_no_overlay_address_does_not_measure_addressability() 
 /// A candidate that resolves and loads, but whose `projections` declaration
 /// the generator refuses, leaves `projection` unmeasured (#1561).
 ///
-/// The new base writes its one projection to `{shelf}/README.txt`. Publish and
-/// resolve accept the value, and `Projections::read` refuses it, because the
-/// census reads the generated-file marker in no `.txt` file (#1344). The other
-/// five dimensions are measured, so this is the one case where `projection`
-/// alone says it did not run. A report that called it preserved would say the
-/// new release generates what the old one did, out of a plan that was never
-/// built.
+/// The new base adds a second projection, which writes to `{shelf}/README.txt`.
+/// It adds one and keeps the first, because this repository's overlay takes the
+/// first out by its exact form (HW-DR-0154), and a base that moved it would not
+/// resolve under the overlay at all. Publish and resolve accept the value, and
+/// `Projections::read` refuses it, because the census reads the generated-file
+/// marker in no `.txt` file (#1344). The other five dimensions are measured, so
+/// this is the one case where `projection` alone says it did not run. A report
+/// that called it preserved would say the new release generates what the old
+/// one did, out of a plan that was never built.
 ///
 /// **`taxonomy publish` refuses this candidate since #1743**, and
 /// `a_package_whose_projection_the_generator_refuses_does_not_publish` holds
@@ -1160,7 +1162,8 @@ fn a_projection_declaration_the_generator_refuses_does_not_measure_projection() 
             "  - {kind: shelf_index, for: [decisions, specifications], output: \
              \"{shelf}/README.md\"}",
             "  - {kind: shelf_index, for: [decisions, specifications], output: \
-             \"{shelf}/README.txt\"}",
+             \"{shelf}/README.md\"}\n  - {kind: shelf_index, for: [specifications], \
+             output: \"{shelf}/README.txt\"}",
         )],
     );
     let candidate = root.at.join("released").join("2.0.0");

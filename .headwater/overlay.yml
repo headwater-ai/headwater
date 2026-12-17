@@ -1475,7 +1475,8 @@ add:
 # The base declares an index for the two shelves that it declares, `decisions`
 # and `specifications`. This corpus holds the first and not the second, so the
 # base writes `docs/decisions/README.md` and reports the other as an index of
-# an empty shelf. Every other shelf of this corpus is named below.
+# an empty shelf. Every other shelf of this corpus is named below. The base's
+# entry for the two is taken out at the foot of this file (HW-DR-0154).
 
 add_to:
 
@@ -1544,8 +1545,25 @@ add_to:
     # account (#1231) with no edit to this list. `subsystems` is named for the same reason:
     # its shelf holds nothing yet (HW-DR-0098, #1288).
     - kind: shelf_index
-      for: [spec_series, obligations, evaluations, verified_requirements, acceptance_criteria, verifications, probes, probe_results, probe_runs, reviews, tutorials, how_to, process_decisions, process_specs, process_evaluations, process_obligations, explanations, process_explanations, process_how_to, subsystems]
+      for: [spec_series, evaluations, probes, probe_results, probe_runs, reviews, tutorials, how_to, process_specs, process_evaluations, explanations, process_explanations, process_how_to, subsystems]
       output: "{shelf}/README.md"
+
+    # **The shelves whose files take consecutive numbers keep no stored index
+    # (HW-DR-0154).** Two pull requests that each add the next document of one
+    # of these shelves write two adjacent rows of its index, and the merge
+    # queue ejects the second (#2328). Each index is a pointer page in the tree,
+    # and `headwater export --into` writes the full list where the site build
+    # reads it. A shelf that names its files by slug keeps the stored index
+    # above, because two slugs are rarely neighbors.
+    # `engine/crates/cli/tests/merge_driver.rs` reads the lock and fails when a
+    # numbered shelf has a committed index.
+    - kind: shelf_index
+      for: [specifications]
+      output: "{shelf}/README.md"
+    - kind: shelf_index
+      for: [decisions, obligations, verified_requirements, acceptance_criteria, verifications, process_decisions, process_obligations]
+      output: "{shelf}/README.md"
+      committed: false
 
     # The standing test of the grader, which the check layer (docs/spec/check-layer.md) asks a correctness root for
     # and which nothing could run while a result was something a verb printed.
@@ -1631,8 +1649,16 @@ add_to:
     # records why. A shelf that no section names stays at the top level of
     # the nav, and the site template shows it in an "Other" tab, so a new
     # shelf cannot vanish from the site.
+    #
+    # **The navigation is not committed (HW-DR-0154).** It lists every document,
+    # so two pull requests that each add the next decision write two adjacent
+    # entries of it and conflict. Only the site build reads it, and that is the
+    # case the amendment of HW-DR-0049 of 2026-09-27 rules is not committed.
+    # `tools/site/export-site-src.sh` writes it under `.headwater/site-src/`,
+    # and `mkdocs.yml` inherits it from there.
     - kind: site_nav
       output: .headwater/nav.yml
+      committed: false
       # The specification series carries no number in a file name, so path
       # order is alphabetical there and tells a reader nothing. The sidebar
       # lists it in the reading order its `builds_on` edges derive, as its
@@ -1662,6 +1688,21 @@ add_to:
   # satisfies it. The adopter's overlay applies after every bundle, so it may
   # append to a list a bundle declares (#2022).
   relations.verified_by.to: [probe]
+
+# **The base's entry is taken out and declared again as two (HW-DR-0154).** The
+# decisions shelf numbers its files, so two pull requests that each add the
+# next decision write two adjacent rows of its index, and the merge queue
+# ejects the second (#2328). Its index is declared `committed: false` above:
+# the tree holds a pointer page at `docs/decisions/README.md`, and the site
+# build writes the full list with `headwater export --into`. The
+# specifications index keeps the base's form. No package version moves for
+# this, because the overlay alone changes. The block stands after `add_to`,
+# because a test inserts its own projection at the first `projections:` key of
+# this file.
+
+remove_from:
+  projections:
+    - {kind: shelf_index, for: [decisions, specifications], output: "{shelf}/README.md"}
 
 # Two overrides. The first: `relation.scope.ungoverned` reports a file a change adds
 # inside the governed scope that no governance edge reaches, and a file in the

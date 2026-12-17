@@ -60,7 +60,7 @@ use headwater_census::walk::Corpus;
 use headwater_check::paint::visible;
 use headwater_check::{Cache, Context, Date, Shape};
 use headwater_cli::refusals::{self, projection_refusals, projections_read, register_refusals};
-use headwater_cli::{JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb};
+use headwater_cli::{export as exported, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb};
 use headwater_graph::declarations::Declarations;
 use headwater_query::explain::{classification_text, identifier_text, Answer};
 use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
@@ -558,8 +558,9 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             format,
             at,
             check,
+            into,
             json,
-        } => export(root, profile, chosen(json, format), typed(json), at, check),
+        } => export(root, profile, chosen(json, format), typed(json), at, check, into.as_deref()),
         Verb::Init {
             corpus,
             package,
@@ -5219,6 +5220,7 @@ fn export(
     typed: &str,
     generated_at: Option<String>,
     check_only: bool,
+    into: Option<&Path>,
 ) -> ExitCode {
     let loaded = match opened(root) {
         Ok(loaded) => loaded,
@@ -5244,9 +5246,13 @@ fn export(
             Ok(plan) => plan,
             Err(message) => return fail(&message),
         };
+        let (at, plan) = match exported::target(root, into, &loaded, &projections, plan) {
+            Ok(target) => target,
+            Err(message) => return refuse(&message),
+        };
         let report = match check_only {
             true => headwater_generate::check(root, &plan),
-            false => headwater_generate::publish(root, &plan),
+            false => headwater_generate::publish(at, &plan),
         };
         print!("{}", report.render(headwater_cli::paint::stdout_color()));
         // A declared export was written by an emitter set too, so the same
@@ -5274,14 +5280,7 @@ fn export(
     };
 
     let Some(emitter) = headwater_generate::Emitter::parse(&target) else {
-        return fail(&format!(
-            "`{target}` is not an emitter target. The engine architecture names {}",
-            headwater_generate::Emitter::ALL
-                .iter()
-                .map(|one| format!("`{}`", one.name()))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
+        return fail(&exported::not_an_emitter(&target));
     };
     if check_only {
         return fail(&format!(
