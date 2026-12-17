@@ -665,3 +665,248 @@ fn a_deleted_document_is_classified_by_the_taxonomy_and_counts_where_it_cannot_b
         findings(&run)
     );
 }
+
+// A scope entry with a folder marker (#2460).
+//
+// The corpus is `fixtures/scope-marker/`, and its taxonomy and tree are
+// described in `fixtures/scope-marker.taxonomy.yml`. The entry declares
+// `marker: pom.xml`, so the unit of a file is the deepest folder above it that
+// holds a `pom.xml`. Each case that rewrites the entry replaces its one line,
+// so the corpus, the tree and the change stay the same and only the entry
+// differs.
+
+const MARKER: &str = "scope-marker";
+
+/// The one document of the corpus.
+const MARKER_HELD: [&str; 1] = ["scope-marker/specs/spec.md"];
+
+const MARKER_SPEC: &str = "scope-marker/specs/spec.md";
+const MARKER_BEFORE: &str = "scope-marker-before";
+
+/// The one line of the fixture taxonomy that declares the scope entry.
+const MARKED: &str = "      - {pattern: scope-marker-src/**, marker: pom.xml}\n";
+
+/// The fixture taxonomy with the scope entry written as `entries`, one or
+/// more lines of the `scope` sequence.
+fn marker_entries(entries: &[&str]) -> String {
+    let text = taxonomy_text(MARKER);
+    assert_eq!(
+        text.matches(MARKED).count(),
+        1,
+        "the fixture declares the entry once"
+    );
+    let lines: String = entries
+        .iter()
+        .map(|entry| format!("      - {entry}\n"))
+        .collect();
+    text.replacen(MARKED, &lines, 1)
+}
+
+/// The fixture taxonomy with the entry written as a plain pattern string.
+fn unmarked() -> String {
+    marker_entries(&["scope-marker-src/**"])
+}
+
+fn marker_run(source: &str, lines: &str) -> Run {
+    let change = unbound(lines).bind(|path| MARKER_HELD.contains(&path));
+    run_over(MARKER, source, &context(change), &mut Cache::disabled())
+}
+
+/// An `added` line for each file, under `scope-marker-src/`.
+fn adds(files: &[&str]) -> String {
+    files
+        .iter()
+        .map(|file| format!("added\tscope-marker-src/{file}\n"))
+        .collect()
+}
+
+/// The change that adds the module `b/`: its marker and its two sources.
+fn module_b() -> String {
+    adds(&["b/pom.xml", "b/B1.java", "b/B2.java"])
+}
+
+/// The decisive case (#2460). A change that adds a module that nothing
+/// reaches gives one finding for the module, at its folder, and not one for
+/// each file. The same taxonomy with the entry written as a plain string
+/// gives three, so the marker decides the count and not the fixture.
+#[test]
+fn a_new_module_that_nothing_reaches_is_one_finding_under_a_marker() {
+    let marked = marker_run(&taxonomy_text(MARKER), &module_b());
+    let found = findings(&marked);
+    assert_eq!(sorted_paths(&marked), ["scope-marker-src/b"], "{found:?}");
+    assert!(
+        found[0].1.contains("`pom.xml`") && found[0].1.contains("3 files"),
+        "the finding names the marker and counts the files: {found:?}"
+    );
+    let plain = marker_run(&unmarked(), &module_b());
+    assert_eq!(
+        sorted_paths(&plain),
+        [
+            "scope-marker-src/b/B1.java",
+            "scope-marker-src/b/B2.java",
+            "scope-marker-src/b/pom.xml"
+        ],
+        "a plain entry reads per file: {:?}",
+        findings(&plain)
+    );
+}
+
+/// A file added to a module that stood before the change, with nothing
+/// reaching it, is old debt at module grain: no finding under the marker. The
+/// plain entry reads it as new debt at file grain.
+#[test]
+fn a_file_added_to_a_standing_module_that_nothing_reaches_is_old_debt() {
+    let lines = adds(&["c/C2.java"]);
+    let marked = marker_run(&taxonomy_text(MARKER), &lines);
+    assert_eq!(
+        sorted_paths(&marked),
+        Vec::<&str>::new(),
+        "{:?}",
+        findings(&marked)
+    );
+    let plain = marker_run(&unmarked(), &lines);
+    assert_eq!(
+        sorted_paths(&plain),
+        ["scope-marker-src/c/C2.java"],
+        "{:?}",
+        findings(&plain)
+    );
+}
+
+/// A file added to a module that an edge reaches in part is read per file, as
+/// it is with no marker.
+#[test]
+fn a_file_added_to_a_partly_reached_module_is_read_per_file() {
+    let run = marker_run(&taxonomy_text(MARKER), &adds(&["d/D2.java"]));
+    assert_eq!(
+        sorted_paths(&run),
+        ["scope-marker-src/d/D2.java"],
+        "{:?}",
+        findings(&run)
+    );
+}
+
+/// The removal half at module grain. The spec's prior version governed
+/// `c/**`, and the change drops it, so the three files of `c/` lose their
+/// last edge: one finding at the module, naming the spec. The plain entry
+/// gives one finding for each file.
+#[test]
+fn a_module_that_loses_its_last_edge_is_one_finding_under_a_marker() {
+    let lines = prior_line(MARKER_SPEC, MARKER_BEFORE);
+    let marked = marker_run(&taxonomy_text(MARKER), &lines);
+    let found = findings(&marked);
+    assert_eq!(sorted_paths(&marked), ["scope-marker-src/c"], "{found:?}");
+    assert!(
+        found[0].1.contains(MARKER_SPEC),
+        "names the spec: {found:?}"
+    );
+    let plain = marker_run(&unmarked(), &lines);
+    assert_eq!(
+        sorted_paths(&plain),
+        [
+            "scope-marker-src/c/C1.java",
+            "scope-marker-src/c/C2.java",
+            "scope-marker-src/c/pom.xml"
+        ],
+        "{:?}",
+        findings(&plain)
+    );
+}
+
+/// A nested module is its own unit. A change that adds `e/` and `e/sub/`,
+/// each with its marker, gives one finding for each.
+#[test]
+fn a_nested_module_is_its_own_unit() {
+    let lines = adds(&["e/pom.xml", "e/E.java", "e/sub/pom.xml", "e/sub/S.java"]);
+    let run = marker_run(&taxonomy_text(MARKER), &lines);
+    assert_eq!(
+        sorted_paths(&run),
+        ["scope-marker-src/e", "scope-marker-src/e/sub"],
+        "{:?}",
+        findings(&run)
+    );
+}
+
+/// Where two admitting entries declare markers, the deepest unit wins. The
+/// first entry makes `e/` a unit by `E.java`, and the second makes `e/sub/` a
+/// unit by `pom.xml`, so `S.java` belongs to `e/sub` whatever the order.
+#[test]
+fn the_deepest_unit_of_two_marked_entries_wins() {
+    let lines = adds(&["e/pom.xml", "e/E.java", "e/sub/pom.xml", "e/sub/S.java"]);
+    for entries in [
+        [
+            "{pattern: scope-marker-src/e/**, marker: E.java}",
+            "{pattern: scope-marker-src/**, marker: pom.xml}",
+        ],
+        [
+            "{pattern: scope-marker-src/**, marker: pom.xml}",
+            "{pattern: scope-marker-src/e/**, marker: E.java}",
+        ],
+    ] {
+        let run = marker_run(&marker_entries(&entries), &lines);
+        assert_eq!(
+            sorted_paths(&run),
+            ["scope-marker-src/e", "scope-marker-src/e/sub"],
+            "{entries:?}: {:?}",
+            findings(&run)
+        );
+    }
+}
+
+/// A unit that a change both adds and empties of its last edge is one
+/// finding. The spec's prior version governed the two sources of `b/`, and the
+/// change drops them and adds `b/pom.xml`, so the added half and the removal
+/// half each read the unit `b`. The rule reports it once, as the added half.
+#[test]
+fn a_unit_that_both_halves_read_is_reported_once() {
+    let lines = format!(
+        "{}{}",
+        adds(&["b/pom.xml"]),
+        prior_line(MARKER_SPEC, "scope-marker-before-b")
+    );
+    let run = marker_run(&taxonomy_text(MARKER), &lines);
+    let found = findings(&run);
+    assert_eq!(sorted_paths(&run), ["scope-marker-src/b"], "{found:?}");
+    assert!(
+        found[0].1.contains("1 file"),
+        "the added half reports it: {found:?}"
+    );
+}
+
+/// A file's unit comes from an entry that admits the file. The second entry
+/// admits `e/sub/pom.xml` alone, so it makes `e/sub` a unit of one file, and
+/// `S.java`, which only the first entry admits, stays in the first entry's
+/// unit `e`. A reader that asked every marked entry for a unit, admitted or
+/// not, would move `S.java` into `e/sub`.
+#[test]
+fn a_unit_comes_from_an_entry_that_admits_the_file() {
+    let lines = adds(&["e/pom.xml", "e/E.java", "e/sub/pom.xml", "e/sub/S.java"]);
+    let run = marker_run(
+        &marker_entries(&[
+            "{pattern: scope-marker-src/e/**, marker: E.java}",
+            "{pattern: scope-marker-src/e/sub/pom.xml, marker: pom.xml}",
+        ]),
+        &lines,
+    );
+    let found = findings(&run);
+    assert_eq!(
+        sorted_paths(&run),
+        ["scope-marker-src/e", "scope-marker-src/e/sub"],
+        "{found:?}"
+    );
+    let message = |path: &str| {
+        found
+            .iter()
+            .find(|(at, _)| *at == path)
+            .map(|(_, message)| *message)
+            .expect("a finding at the unit")
+    };
+    assert!(
+        message("scope-marker-src/e").contains("3 files"),
+        "{found:?}"
+    );
+    assert!(
+        message("scope-marker-src/e/sub").contains("1 file "),
+        "{found:?}"
+    );
+}

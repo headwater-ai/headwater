@@ -4,9 +4,19 @@
 # input, and the reads of `headwater route`, `explain` and `derived` that more
 # than one hook makes.
 #
-# Every function here fails open. A hook that cannot find the binary, or
-# cannot read its input, prints nothing and lets the harness go on. The commit
-# and the pull request still hold whatever the hook did not see.
+# Every function here fails open. No hook denies an edit or blocks a turn
+# because it cannot find the binary or cannot read its input: the harness goes
+# on, and the commit and the pull request still hold whatever the hook did not
+# see. "Cannot find the binary" means that `hw_engine` fails, so a `hw_engine`
+# that `lib.local.sh` defines counts too.
+#
+# Two hooks say in one line that the binary is missing (#2456). Without it,
+# the write hook does not refuse a new document and the review hook does not
+# check the turn, and nobody would otherwise know that these did not happen.
+# The write hook tells the model, and the review hook tells the person, for
+# the reason its header gives. The intent, read and touch hooks stay silent,
+# because they run on every prompt or every read, and the write hook has
+# already told the model.
 #
 # No interpreter is needed. The hooks call `sh`, `git`, `awk`, `sed`, `cat`
 # and the `headwater` binary, and the binary is what reads JSON.
@@ -47,6 +57,15 @@ hw_engine() {
         return 1
     }
     printf '%s' "$engine"
+}
+
+# The line that the write hook and the review hook print when `hw_engine`
+# fails. `$1` says what did not happen. With no binary there is no `hw_quote`,
+# so each hook pastes this line into a JSON string as it is: the line, and the
+# text that each caller passes, must hold no `"`, no `\` and no control
+# character. `printf` is built into `sh`, so this needs no `PATH`.
+hw_no_engine_line() {
+    printf 'Headwater: no headwater engine was found, so %s. Install headwater on the PATH (https://github.com/headwater-ai/headwater#readme), or define hw_engine in lib.local.sh beside these hooks.' "$1"
 }
 
 # One top-level or one nested field of the JSON object on standard input, as a

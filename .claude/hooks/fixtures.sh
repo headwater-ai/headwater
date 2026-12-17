@@ -823,7 +823,7 @@ if [ -x "$engine" ]; then
     fails_open() {
         expect "the control for: $1" write.sh 0 '(headwater check)' "$open_payload"
         eval "$2"
-        expect "$1" write.sh 0 '' "$open_payload"
+        expect "$1" write.sh 0 'no headwater engine was found' "$open_payload"
         eval "$3"
         # The read position meets the same three sabotages, over the same root,
         # and a read has to proceed through each of them the way an edit does.
@@ -835,11 +835,11 @@ if [ -x "$engine" ]; then
 
     cp "$engine" "$open_root/engine/target/release/headwater"
 
-    fails_open 'no built engine at all, and the edit proceeds in silence' \
+    fails_open 'no built engine at all, and the edit proceeds with one line that says so' \
         'rm -f "$open_root/engine/target/release/headwater"' \
         'cp "$engine" "$open_root/engine/target/release/headwater"'
 
-    fails_open 'a built engine nobody may execute, and the edit proceeds in silence' \
+    fails_open 'a built engine nobody may execute, and the edit proceeds with one line that says so' \
         'chmod a-x "$open_root/engine/target/release/headwater"' \
         'chmod u+x "$open_root/engine/target/release/headwater"'
 
@@ -850,8 +850,20 @@ if [ -x "$engine" ]; then
     expect 'the control for: a PreToolUse that cannot read its input' \
         write.sh 0 '"permissionDecision":"deny"' "$deny_payload"
     rm -f "$open_root/engine/target/release/headwater"
-    expect 'a PreToolUse that cannot read its input denies nothing' \
-        write.sh 0 '' "$deny_payload"
+    expect 'a PreToolUse that cannot read its input denies nothing, and says why' \
+        write.sh 0 'no headwater engine was found' "$deny_payload"
+    # `expect` holds one substring, so the absence of a deny is held here.
+    no_deny=$(printf '%s' "$deny_payload" | sh "$hooks/write.sh" 2>&1)
+    case $no_deny in
+        *permissionDecision*)
+            printf 'FAIL %s\n  got:\n%s\n' 'a PreToolUse that cannot read its input prints no permissionDecision' "$no_deny"
+            failed=$((failed + 1))
+            ;;
+        *)
+            printf 'ok   %s\n' 'a PreToolUse that cannot read its input prints no permissionDecision'
+            passed=$((passed + 1))
+            ;;
+    esac
     cp "$engine" "$open_root/engine/target/release/headwater"
 
     # #1008: the reverse advisory on the same terms, with its control first.
@@ -859,8 +871,8 @@ if [ -x "$engine" ]; then
     expect 'the control for: the reverse advisory with no engine' \
         write.sh 0 'tools/run/run-census.sh' "$reverse_payload"
     rm -f "$open_root/engine/target/release/headwater"
-    expect 'the reverse advisory with no engine is silent, and the edit proceeds' \
-        write.sh 0 '' "$reverse_payload"
+    expect 'the reverse advisory with no engine is replaced by the no-engine line, and the edit proceeds' \
+        write.sh 0 'no headwater engine was found' "$reverse_payload"
     cp "$engine" "$open_root/engine/target/release/headwater"
 
     # #1053: the derived-artifact advisory on the same terms. The scratch root
@@ -870,8 +882,8 @@ if [ -x "$engine" ]; then
     expect 'the control for: the derived-artifact advisory with no engine' \
         write.sh 0 'headwater taxonomy resolve' "$lock_edit"
     rm -f "$open_root/engine/target/release/headwater"
-    expect 'the derived-artifact advisory with no engine is silent, and the edit proceeds' \
-        write.sh 0 '' "$lock_edit"
+    expect 'the derived-artifact advisory with no engine is replaced by the no-engine line, and the edit proceeds' \
+        write.sh 0 'no headwater engine was found' "$lock_edit"
     cp "$engine" "$open_root/engine/target/release/headwater"
 
     # No position runs an interpreter, which is HW-DR-0055 and the discharge of
@@ -1827,7 +1839,8 @@ if [ -x "$engine" ]; then
 
     # No engine, and therefore no read of the guard. The position ends the turn
     # rather than running a gate it could not stop twice, over the same tree the
-    # two cases above refuse. The engine moves rather than the tree, so the
+    # two cases above refuse, and tells the person in one line that the review
+    # did not run (#2456). It prints no block, so the turn still ends. The engine moves rather than the tree, so the
     # control for this case is every case above it.
     #
     # Both profiles move, because `hw_engine` accepts either one. A version of
@@ -1840,8 +1853,8 @@ if [ -x "$engine" ]; then
     trap 'rm -f "$planted"; [ -e "$moved" ] && mv "$moved" "$engine"; [ -e "$dev_moved" ] && mv "$dev_moved" "$dev_engine"; rm -rf "$cases"' EXIT
     mv "$engine" "$moved"
     [ -e "$dev_engine" ] && mv "$dev_engine" "$dev_moved"
-    expect 'a stop with no engine of either profile to read the guard ends the turn' \
-        review.sh 0 '' \
+    expect 'a stop with no engine of either profile to read the guard ends the turn, with one line for the person' \
+        review.sh 0 '{"systemMessage":"Headwater: no headwater engine was found' \
         '{"hook_event_name":"Stop","stop_hook_active":false}'
     mv "$moved" "$engine"
     [ -e "$dev_moved" ] && mv "$dev_moved" "$dev_engine"
