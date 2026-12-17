@@ -25,7 +25,8 @@ use std::path::PathBuf;
 const RULE: &str = "relation.scope.unreached";
 
 /// The scope entry with a marker, as an overlay `add` line.
-const MARKED: &str = "  anchors.code_path.scope:\n    - {pattern: scope-marker-src/**, marker: pom.xml}\n";
+const MARKED: &str =
+    "  anchors.code_path.scope:\n    - {pattern: scope-marker-src/**, marker: pom.xml}\n";
 
 /// The same entry as a plain pattern.
 const PLAIN: &str = "  anchors.code_path.scope:\n    - scope-marker-src/**\n";
