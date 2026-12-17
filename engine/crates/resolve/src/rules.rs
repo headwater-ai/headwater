@@ -1181,6 +1181,10 @@ fn anchor_integrity(view: &View, out: &mut Vec<ResolveError>) {
                     Some(format!("reads `{name}`, which is a pattern"))
                 }
                 Some("." | "..") => Some("names a folder and not a file".to_string()),
+                Some(name) if name.trim() != name => Some(format!(
+                    "reads `{name}`, which opens or ends with white space that no file name the \
+                     walk returns carries"
+                )),
                 Some(_) => None,
             };
             if let Some(why) = refused {

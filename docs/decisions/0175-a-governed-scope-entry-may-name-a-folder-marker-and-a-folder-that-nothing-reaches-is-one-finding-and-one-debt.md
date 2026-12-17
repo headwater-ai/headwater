@@ -37,7 +37,7 @@ Three facts of the engine before this record decide the shape of the fix:
 
 ## Decision
 
-**The member.** A scope entry written as a mapping may carry `marker: <file name>`, such as `pom.xml`. The value is one file name. `taxonomy validate` and `resolve` refuse an empty value and the value `.` or `..`. They also refuse a value that holds a `/`, a `\`, `*`, `?`, `[` or `{`. The refusal is under anchor integrity, at `anchors.<kind>.scope.<index>.marker`. A pattern string has no marker, and an entry with no marker reads per file. The meta-schema version is 0.22.0.
+**The member.** A scope entry written as a mapping may carry `marker: <file name>`, such as `pom.xml`. The value is one file name. `taxonomy validate` and `resolve` refuse an empty value, the value `.` or `..`, and a value that opens or ends with white space. They also refuse a value that holds a `/`, a `\`, `*`, `?`, `[` or `{`. The refusal is under anchor integrity, at `anchors.<kind>.scope.<index>.marker`. A pattern string has no marker, and an entry with no marker reads per file. The meta-schema version is 0.22.0.
 
 **The unit.** Under an entry with a marker, the unit of a file is the deepest folder that holds the file and a marker file. The entry must admit that marker file. A nested module is its own unit. A file with no such folder above it has no unit and reads per file. The unit is named by its folder path relative to the root, with no trailing slash, and `.` names the root. Where two entries that admit a file declare markers, the deeper unit wins. `Reach::unit_of` and `Reach::units` in `engine/crates/graph/src/scope.rs` are the one reader of a unit, so every rule that reads a unit agrees on it.
 

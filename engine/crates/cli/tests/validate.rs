@@ -793,6 +793,7 @@ fn validate_refuses_a_scope_marker_that_is_not_one_file_name() {
         ("marker-path", "a/pom.xml", Some("which is a path")),
         ("marker-glob", "\"*.xml\"", Some("which is a pattern")),
         ("marker-empty", "\"\"", Some("is empty")),
+        ("marker-space", "\" pom.xml\"", Some("white space")),
         ("marker-name", "pom.xml", None),
     ] {
         let root = Root::new(label);
