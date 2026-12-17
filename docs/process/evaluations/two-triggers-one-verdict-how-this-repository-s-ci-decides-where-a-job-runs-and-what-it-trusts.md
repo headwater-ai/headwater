@@ -3,7 +3,7 @@ id: HW-EVAL-two-triggers-one-verdict-how-this-repository-s-ci-decides-where-a-jo
 status: current
 status_since: 2026-09-21
 summary: "The event that started a run decides which of two machines it takes, and every other condition in the workflow can only take work away."
-last_verified: 2026-10-03
+last_verified: 2026-12-16
 title: "Two triggers, one verdict: how this repository's CI decides where a job runs and what it trusts"
 provenance:
   warrant: asserted
@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:098c09e854da7d3403360deb522a7bd46e3b4f184b3d51500a89cd74c6108be0
+      verified_revision: sha256:fe387a6fa610ec6a02362fac798765fe8cc052ca3a1d7b683c6a5302c26d9603
 ---
 
 # Two triggers, one verdict: how this repository's CI decides where a job runs and what it trusts
@@ -88,6 +88,8 @@ The `route` job applies that comparison before the two jobs start. It runs on a 
 The router obeys the rule of the section on conditions above, and the proof is in the expression and not in the script. The router gives one word, `overflow`. Each job compares it with the literal `'true'` inside the same `runs-on` expression that first tests for a `push` or a `merge_group`. A `pull_request` run gets a hosted runner whatever the router says. A `push` or `merge_group` run gets `CI_RUNNER` or a hosted runner, and no value of the word gives it a third label. So the router can move work from the self-hosted pool to a hosted runner, and it cannot move work in the other direction.
 
 A router that fails must not skip the jobs, and the reason is the rule about skipped jobs above. By default, a job whose `needs:` fails or skips is skipped too, and a skipped job reports success to a required check. A router that failed on a fork pull request would therefore pass it without a test. Two mechanisms stop this. The router has no condition of its own, and its one step continues on an error and has a two-minute limit. An error, a missing permission or an answer it cannot read gives an empty word or `false`. The router can also fail as a whole job, when GitHub loses its runner or cannot set it up. For that case, the condition of each job opens with `!cancelled()`, so the job runs after a failed router. In both cases the word is empty or `false`, and the jobs run where they ran before the router existed. The branch that added the router showed each route and the fallback on its own `push` runs.
+
+**Re-measured on 2026-12-16, and superseded in part.** The 2.5 minutes above no longer hold. On the push runs of 2026-12-15 and 2026-12-16, `headwater check (advisory)` took a median of 42.7 minutes self-hosted (n=18) and 77.0 minutes hosted (n=53). `Engine tests` took 13.8 minutes (n=20) and 16.7 minutes (n=71). So a slot is worth 34 minutes to the advisory job and about 3 minutes to `Engine tests`. [HW-PD-0029](../decisions/0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md) records the change that follows. `Engine tests` always runs on a hosted runner, and a push run asks the pool for one slot. The router also writes the time of the route, so that the advisory job can report how long a run took.
 
 ## What transfers, and what belongs to this repository
 

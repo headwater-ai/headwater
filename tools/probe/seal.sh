@@ -31,7 +31,7 @@
 # - every file outside `docs/` and the instrument that names a probe by its
 #   identifier or slug, unless `folds:` in `.headwater/probe.yml` declares it
 #   (#1384), as `headwater probe plan --folds` prints it. A fold names a probe by path or title and states no answer: the
-#   derived `.headwater/nav.yml`, `.headwater/corpus.json` and
+#   derived `.headwater/corpus.json` and
 #   `.headwater/capture-cost.jsonl`, the hand-written overlay and probe declaration, and the route
 #   fixtures of the IDE clients. The present arm is meant to test
 #   `.headwater/`, so each fold stays as a file, less the lines that name a

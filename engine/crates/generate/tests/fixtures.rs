@@ -787,8 +787,10 @@ fn this_repository_generates_its_twenty_four_artifacts_and_accounts_for_the_rest
         .position(|path| path.starts_with(".claude/rules/"))
         .expect("this repository declares an `agent_rules` projection (#2198)");
     assert_eq!(
-        first_rule, 2,
-        "the agent rules are planned after the decisions index and the traceability matrix"
+        first_rule, 1,
+        "the agent rules are planned after the traceability matrix, because the overlay \
+         takes the decisions index out of the base and declares it again below them \
+         (HW-DR-0154)"
     );
     assert!(
         all[first_rule..first_rule + rules.len()]
@@ -812,43 +814,66 @@ fn this_repository_generates_its_twenty_four_artifacts_and_accounts_for_the_rest
         planned, committed,
         "the plan writes exactly the agent rules committed under `.claude/rules/`"
     );
-    let paths: Vec<&str> = all
-        .iter()
-        .copied()
-        .filter(|path| !path.starts_with(".claude/rules/"))
-        .collect();
+    // The committed outputs, and then the uncommitted ones. A shelf index
+    // declared `committed: false` is two outputs at one path: the pointer page
+    // the tree holds, and the full list `headwater export --into` writes
+    // (HW-DR-0154).
+    let outside_rules = |committed: bool| -> Vec<&str> {
+        plan.outputs
+            .iter()
+            .filter(|output| output.committed == committed)
+            .map(|output| output.path.as_str())
+            .filter(|path| !path.starts_with(".claude/rules/"))
+            .collect()
+    };
     assert_eq!(
-        paths,
+        outside_rules(true),
         vec![
-            "docs/decisions/README.md",
             "docs/requirements/traceability.md",
             "docs/spec/README.md",
-            "docs/obligations/README.md",
             "docs/evaluations/README.md",
-            "docs/requirements/README.md",
-            "docs/acceptance-criteria/README.md",
-            "docs/verifications/README.md",
             "docs/probes/README.md",
             "docs/reviews/README.md",
             "docs/tutorials/README.md",
             "docs/how-to/README.md",
-            "docs/process/decisions/README.md",
             "docs/process/specs/README.md",
             "docs/process/evaluations/README.md",
-            "docs/process/obligations/README.md",
             "docs/explanations/README.md",
             "docs/process/explanations/README.md",
             "docs/process/how-to/README.md",
             "docs/subsystems/README.md",
+            "docs/decisions/README.md",
+            "docs/obligations/README.md",
+            "docs/requirements/README.md",
+            "docs/acceptance-criteria/README.md",
+            "docs/verifications/README.md",
+            "docs/process/decisions/README.md",
+            "docs/process/obligations/README.md",
             "docs/interfaces/README.md",
             "docs/interfaces/consumer-surface.md",
-            ".headwater/nav.yml",
             descriptor::PATH
         ],
-        "this repository writes the decisions index, the traceability matrix, an index for \
-         each of its other eighteen shelves that hold a document, then the verb index, the consumer surface page, the \
-         site navigation and the descriptor, in that order. The redirect map at \
-         `docs/spec/open-questions.md` is authored since HW-DR-0154 and no projection writes it"
+        "this repository commits the traceability matrix, an index for each of the nineteen \
+         shelves that hold a document and that a shelf index covers, the seven numbered ones \
+         as pointer pages, then \
+         the verb index, the consumer surface page and the descriptor, in \
+         that order. The redirect map at `docs/spec/open-questions.md` is authored since \
+         HW-DR-0154 and no projection writes it"
+    );
+    assert_eq!(
+        outside_rules(false),
+        vec![
+            "docs/decisions/README.md",
+            "docs/obligations/README.md",
+            "docs/requirements/README.md",
+            "docs/acceptance-criteria/README.md",
+            "docs/verifications/README.md",
+            "docs/process/decisions/README.md",
+            "docs/process/obligations/README.md",
+            ".headwater/nav.yml",
+        ],
+        "this repository builds the full index of each numbered shelf and the site navigation \
+         at publish time, and stores neither (HW-DR-0154)"
     );
     // One declared shelf holds no document: `specifications`. `subsystems`
     // (HW-DR-0098) held none until #1288 wrote its first spec, which moved
@@ -2076,30 +2101,221 @@ projections:
     }
 }
 
-/// `committed: false` is read on a `graph_export` alone. Every other kind is
-/// read in the tree, so an absent file there breaks a reader.
+/// `committed: false` is read on three kinds: a `graph_export`, a
+/// `shelf_index` and a `site_nav` (HW-DR-0154). Every other kind is read in the
+/// tree, so an absent file there breaks a reader, and a `verb_index` is one.
 #[test]
-fn committed_false_on_a_shelf_index_is_refused() {
+fn committed_false_is_taken_by_a_shelf_index_and_a_navigation_and_refused_on_a_verb_index() {
+    let read = |source: &str| {
+        let root = headwater_yaml::load(source)
+            .expect("it loads")
+            .value
+            .as_map()
+            .expect("a mapping")
+            .clone();
+        Projections::read(&root)
+    };
+    for (kind, extra) in [("shelf_index", "    for: [decisions]\n"), ("site_nav", "")] {
+        let source = format!(
+            "projections:\n  - kind: {kind}\n{extra}    output: generate/out.{}\n    committed: false\n",
+            match kind {
+                "site_nav" => "yml",
+                _ => "md",
+            }
+        );
+        let projections = read(&source)
+            .unwrap_or_else(|errors| panic!("a {kind} takes `committed: false`: {errors:?}"));
+        assert!(
+            projections
+                .declared
+                .iter()
+                .all(|declaration| !declaration.committed),
+            "the {kind} declaration reads as uncommitted"
+        );
+    }
+    let errors = read(
+        "projections:\n  - kind: verb_index\n    output: generate/verbs.md\n    committed: false\n",
+    )
+    .expect_err("an uncommitted verb index is refused");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.message.contains("verb_index")
+                && error.message.contains("graph_export")
+                && error.message.contains("shelf_index")
+                && error.message.contains("site_nav")),
+        "the refusal does not name the kind and the three kinds that take the member: {errors:?}"
+    );
+}
+
+/// A shelf index and a site navigation declared `committed: false`
+/// (HW-DR-0154, #2328).
+///
+/// The tree holds a pointer page at the index's path, whose bytes name no
+/// document, so adding a document to the shelf leaves `generate --check` green
+/// with nothing regenerated: that is what lets two pull requests that each add
+/// the next document merge. The tree holds no navigation. `headwater export
+/// --into` builds both in full under another directory, with the marker that
+/// says no gate compares them, and the navigation there links the index.
+#[test]
+fn an_uncommitted_shelf_index_keeps_a_pointer_page_and_the_lists_are_built_at_publish() {
+    const INDEX: &str = "generate/decisions/README.md";
+    const NAV: &str = "generate/nav.yml";
     let source = "\
 projections:
   - kind: shelf_index
     for: [decisions]
     output: generate/decisions/README.md
     committed: false
+  - kind: site_nav
+    output: generate/nav.yml
+    committed: false
 ";
-    let root = headwater_yaml::load(source)
+    let declared = headwater_yaml::load(source)
         .expect("it loads")
         .value
         .as_map()
         .expect("a mapping")
         .clone();
-    let errors = Projections::read(&root).expect_err("an uncommitted shelf index is refused");
+    let projections = Projections::read(&declared).expect("the projections read");
+    let tree = empty_tree("shelf-index-uncommitted");
+    copy_tree(&fixtures_dir().join("generate"), &tree.join("generate"));
+    let root = load_map(&fixtures_dir().join("generate.taxonomy.yml"));
+    let planned = |built: &Built| {
+        plan(
+            &built.surface(),
+            &built.census,
+            &projections,
+            &fixture_identity(),
+            &Runs::default(),
+            headwater_verbs::VERBS,
+        )
+    };
+    let before = Built::over(&Corpus::new(&tree, "generate"), &root);
+    let first = planned(&before);
+    let written = write(&tree, &first);
     assert!(
-        errors
+        !written.has_errors(),
+        "{}",
+        written.render(ColorMode::Plain)
+    );
+    let pointer = std::fs::read_to_string(tree.join(INDEX)).expect("`generate` writes a page");
+    assert!(
+        pointer.starts_with("<!-- headwater:generated shelf_index.")
+            && !pointer.contains("0001-store-the-graph")
+            && pointer.contains("headwater export --into"),
+        "the page in the tree is a pointer that names no document and says how to build \
+         the list:\n{pointer}"
+    );
+    assert!(
+        !tree.join(NAV).exists(),
+        "`generate` wrote a navigation declared `committed: false`"
+    );
+
+    // A third decision, and nothing regenerated: the gate still passes.
+    std::fs::write(
+        tree.join("generate/decisions/0003-a-third.md"),
+        std::fs::read_to_string(tree.join("generate/decisions/0002-rebuild-the-graph.md"))
+            .expect("a decision reads")
+            .replace("0002", "0003"),
+    )
+    .expect("a third decision writes");
+    let after = Built::over(&Corpus::new(&tree, "generate"), &root);
+    let second = planned(&after);
+    let held = check(&tree, &second);
+    assert!(
+        !held.has_errors(),
+        "a new document moved the pointer page, so two branches would conflict on it: {}",
+        held.render(ColorMode::Plain)
+    );
+
+    // The publish step writes the full lists under another directory, and
+    // nothing in the tree.
+    let site = empty_tree("shelf-index-uncommitted-site");
+    let built = headwater_generate::published(&second, &Plan::default());
+    assert!(
+        !built.outputs.is_empty() && built.outputs.iter().all(|output| !output.committed),
+        "the publish plan holds a committed output, which the tree already holds: {:?}",
+        built
+            .outputs
             .iter()
-            .any(|error| error.message.contains("shelf_index")
-                && error.message.contains("graph_export")),
-        "the refusal does not name the kind and the one kind that takes the member: {errors:?}"
+            .map(|output| (&output.path, output.committed))
+            .collect::<Vec<_>>()
+    );
+    let published = publish(&site, &built);
+    assert!(
+        !published.has_errors(),
+        "{}",
+        published.render(ColorMode::Plain)
+    );
+    let full = std::fs::read_to_string(site.join(INDEX)).expect("the full index is built");
+    assert!(
+        full.contains("(0001-store-the-graph.md)") && full.contains("(0003-a-third.md)"),
+        "the full index lists every decision:\n{full}"
+    );
+    assert!(
+        headwater_mark::built_at_publish(INDEX, &full),
+        "the full index says it is built at publish time:\n{full}"
+    );
+    let nav = std::fs::read_to_string(site.join(NAV)).expect("the navigation is built");
+    assert!(
+        nav.matches("decisions/README.md").count() == 1
+            && headwater_mark::built_at_publish(NAV, &nav),
+        "the navigation links the index once, though the plan holds two outputs at its path, \
+         and says it is built at publish time:\n{nav}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(tree.join(INDEX)).expect("the pointer is there"),
+        pointer,
+        "the publish step wrote over the pointer page in the tree"
+    );
+}
+
+/// An identity makes a shelf index a document of the corpus, which is read in
+/// the tree, so it does not combine with `committed: false`, and the plan says
+/// so rather than writing a pointer page with no front matter.
+#[test]
+fn an_uncommitted_shelf_index_with_an_identity_is_not_written() {
+    let source = "\
+projections:
+  - kind: shelf_index
+    for: [decisions]
+    output: generate/decisions/README.md
+    committed: false
+    identity: {id: GD-FIX-index, kind: guide}
+";
+    let declared = headwater_yaml::load(source)
+        .expect("it loads")
+        .value
+        .as_map()
+        .expect("a mapping")
+        .clone();
+    let projections = Projections::read(&declared).expect("the projections read");
+    let tree = empty_tree("shelf-index-uncommitted-identity");
+    copy_tree(&fixtures_dir().join("generate"), &tree.join("generate"));
+    let root = load_map(&fixtures_dir().join("generate.taxonomy.yml"));
+    let built = Built::over(&Corpus::new(&tree, "generate"), &root);
+    let planned = plan(
+        &built.surface(),
+        &built.census,
+        &projections,
+        &fixture_identity(),
+        &Runs::default(),
+        headwater_verbs::VERBS,
+    );
+    assert!(
+        planned
+            .outputs
+            .iter()
+            .all(|output| output.kind != Kind::ShelfIndex),
+        "an uncommitted index with an identity was planned"
+    );
+    assert!(
+        planned.unwritten.iter().any(|unwritten| unwritten
+            .reason
+            .contains("`committed: false` and an `identity`")),
+        "the plan does not say why: {:?}",
+        planned.unwritten
     );
 }
 
@@ -3281,4 +3497,59 @@ fn is_identifier_shaped(label: &str) -> bool {
         return false;
     };
     !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_uppercase())
+}
+
+/// `plan` and `export_plan` both carry a `graph_export` that states
+/// `committed: false`, so `published` takes it from the export plan alone.
+/// A publish plan that held it twice would write one path twice, and the
+/// second write would decide the bytes (#2328).
+#[test]
+fn an_uncommitted_graph_export_is_published_once() {
+    let export = headwater_generate::Output {
+        path: "dist/corpus.jsonld".to_string(),
+        kind: Kind::GraphExport,
+        bytes: "{}\n".to_string(),
+        committed: false,
+        declared: Some("dist/corpus.jsonld".to_string()),
+    };
+    let full = Plan {
+        outputs: vec![export.clone()],
+        ..Plan::default()
+    };
+    let exports = Plan {
+        outputs: vec![export],
+        ..Plan::default()
+    };
+    let built = headwater_generate::published(&full, &exports);
+    let paths: Vec<&str> = built
+        .outputs
+        .iter()
+        .map(|output| output.path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        vec!["dist/corpus.jsonld"],
+        "the publish plan holds the graph export once"
+    );
+}
+
+/// An export that `export_plan` could not write stays in the publish plan, so
+/// `export --into` reports it rather than dropping it (#2328).
+#[test]
+fn an_export_not_written_is_reported_under_publish() {
+    let exports = Plan {
+        unwritten: vec![headwater_generate::Unwritten {
+            at: "dist/corpus.jsonld".to_string(),
+            kind: Kind::GraphExport,
+            reason: "names the profile `jsonld`, and no entry assembled one".to_string(),
+        }],
+        ..Plan::default()
+    };
+    let built = headwater_generate::published(&Plan::default(), &exports);
+    let site = empty_tree("published-unwritten-site");
+    let said = publish(&site, &built).render(ColorMode::Plain);
+    assert!(
+        said.contains("dist/corpus.jsonld") && said.contains("no entry assembled one"),
+        "the publish report drops the export it could not write:\n{said}"
+    );
 }

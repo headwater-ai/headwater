@@ -359,7 +359,7 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__export)
-            opts="-V -h --profile --format --at --check --json --root --version --wide --no-color --no-banner --help"
+            opts="-V -h --profile --format --at --check --into --json --root --version --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -374,6 +374,10 @@ _headwater() {
                     return 0
                     ;;
                 --at)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --into)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
