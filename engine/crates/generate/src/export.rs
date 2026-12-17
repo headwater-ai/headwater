@@ -750,7 +750,11 @@ fn of_value(value: &Value) -> Json {
 ///
 /// - A required facet becomes `required`. The native check reports a document
 ///   of a kind that states no value for a facet the kind requires, and so does
-///   the keyword.
+///   the keyword. The exception is a facet that a shelf supplies from its
+///   folder (HW-DR-0139): on that shelf the kind takes a [`definition`] of its
+///   own that does not require the facet, because the native check reads the
+///   folder's value. [`folder_reads`] records what such a definition cannot
+///   see.
 /// - A facet with a declared value set becomes `enum` under a guard that lets a
 ///   mapping or a list through, because the check declines one too. Same set,
 ///   same verdict.
