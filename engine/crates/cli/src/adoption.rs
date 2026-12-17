@@ -217,5 +217,6 @@ mod tests {
         assert_eq!(mint(&mut taken), "AD-2");
         assert_eq!(mint(&mut taken), "AD-4");
         assert_eq!(taken, ["AD-1", "AD-3", "AD-2", "AD-4"]);
+        assert_eq!(mint(&mut Vec::new()), "AD-1");
     }
 }
