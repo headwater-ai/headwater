@@ -240,6 +240,51 @@ fn a_consumer_of_a_bundle_that_overrides_or_removes_does_not_resolve_and_the_loc
     }
 }
 
+/// The common case: a bundle that holds one operation, not two. Each kind of
+/// operation on its own refuses, so a refusal that counted past one would fail
+/// here and not in the case above.
+#[test]
+fn a_bundle_that_holds_one_override_or_one_remove_alone_does_not_resolve() {
+    let root = Root::new("bundle-rewrite-one");
+    let bundle_path = root.at.join(BUNDLE);
+    let bundle = std::fs::read_to_string(&bundle_path).expect("the bundle reads");
+    let ran = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(ran.code, Some(0), "the control resolves: {ran:?}");
+    let lock_path = root.at.join(".headwater/taxonomy.lock");
+    let lock = std::fs::read(&lock_path).expect("the lock is written");
+
+    for (block, named, absent) in [
+        (
+            "\nremove:\n  - purposes.behavior.answers\n",
+            REMOVE,
+            OVERRIDE,
+        ),
+        (
+            "\noverride:\n  purposes.rationale.intent: explain why a choice was made\n",
+            OVERRIDE,
+            REMOVE,
+        ),
+    ] {
+        std::fs::write(&bundle_path, format!("{bundle}{block}")).expect("the bundle writes");
+        for verb in [&["taxonomy", "resolve"][..], &["taxonomy", "validate"][..]] {
+            let ran = root.run(verb);
+            assert_eq!(ran.code, Some(1), "one `{named}` alone refuses: {ran:?}");
+            for needle in [BUNDLE, named, REFUSAL, "hub layer", "holds 1 "] {
+                assert!(
+                    ran.err.contains(needle),
+                    "the refusal names `{needle}`: {ran:?}"
+                );
+            }
+            assert!(!ran.err.contains(absent), "{ran:?}");
+        }
+        assert_eq!(
+            std::fs::read(&lock_path).expect("the lock reads"),
+            lock,
+            "a refused resolve leaves the lock as it was"
+        );
+    }
+}
+
 #[test]
 fn the_same_operations_in_the_adopters_overlay_are_not_read_as_a_bundle() {
     let root = Root::new("bundle-rewrite-overlay");
