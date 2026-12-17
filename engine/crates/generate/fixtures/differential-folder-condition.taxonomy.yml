@@ -35,6 +35,9 @@ facets:
     values: [forward, backfill]
   owner:
     values: [docs, engine]
+  # The discriminator of `sorted`, which takes it from the folder.
+  doc_type:
+    values: [proposal]
 
 kinds:
   proposal:
@@ -46,6 +49,14 @@ kinds:
 
 shelves:
   proposals: {path: "differential-folder-condition/{fill}/**", homogeneous: true, kind: proposal}
+  # A heterogeneous shelf whose folder supplies its discriminator. It holds no
+  # document. A schema cannot select a kind from a folder, and the loss set has
+  # to say so.
+  sorted:
+    path: "differential-folder-condition-sorted/{doc_type}/**"
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [proposal]
 
 projections:
   - kind: graph_export

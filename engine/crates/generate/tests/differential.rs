@@ -711,9 +711,13 @@ fn a_folder_that_supplies_a_facet_is_named_in_the_loss_set() {
         .collect();
     assert_eq!(
         folder,
-        vec!["facets.bound.decision.fill", "facets.bound.proposal.fill"],
-        "the main corpus binds `fill` for `proposal` on two shelves and for \
-         `decision` on `mixed`, and no condition reads it"
+        vec![
+            "facets.bound.decision.fill",
+            "facets.bound.memo.fill",
+            "facets.bound.proposal.fill"
+        ],
+        "the main corpus binds `fill` for `proposal` on two shelves, for `memo` \
+         on `memos` and for `decision` on `mixed`, and no condition reads it"
     );
 }
 
@@ -750,9 +754,16 @@ fn a_condition_that_reads_a_folder_facet_is_a_named_loss_and_never_an_invention(
         facet_required::RULE.to_string(),
         "owner".to_string(),
     )));
+    let losses = attribute_losses(&root);
     assert!(
-        attribute_losses(&root).contains("facets.require_when.proposal.fill"),
+        losses.contains("facets.require_when.proposal.fill"),
         "the loss set names the condition facet and the kind"
+    );
+    assert!(
+        losses.contains("shelves.sorted.discriminator"),
+        "a heterogeneous shelf whose folder supplies its discriminator selects \
+         no kind for a document that relies on the folder, and the loss set \
+         says so: {losses:?}"
     );
 }
 

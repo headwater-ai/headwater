@@ -1662,3 +1662,27 @@ pub fn render(census: &Census) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{glob, pointer_token};
+
+    /// A segment that binds a facet becomes `*`, and every other segment,
+    /// including a `{name}` that binds nothing, stays as it was written.
+    #[test]
+    fn a_bound_segment_becomes_a_star_and_nothing_else_moves() {
+        assert_eq!(glob("docs/{fill}/**", &["fill"]), "docs/*/**");
+        assert_eq!(glob("docs/{a}/x/{b}/**", &["a", "b"]), "docs/*/x/*/**");
+        assert_eq!(glob("docs/{a}/{b}/**", &["a"]), "docs/*/{b}/**");
+        assert_eq!(glob("docs/{a}/**", &[]), "docs/{a}/**");
+    }
+
+    /// RFC 6901 escapes `~` before `/`, so `~1` in a name is not read back as
+    /// `/`.
+    #[test]
+    fn a_pointer_token_escapes_tilde_first() {
+        assert_eq!(pointer_token("kind@shelf"), "kind@shelf");
+        assert_eq!(pointer_token("a/b"), "a~1b");
+        assert_eq!(pointer_token("a~1b"), "a~01b");
+    }
+}

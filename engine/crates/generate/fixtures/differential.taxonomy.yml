@@ -25,6 +25,9 @@
 #   accepts, and the schema has to accept it too (#2398). `bound` is
 #   homogeneous and `mixed` is heterogeneous, so both ways the emitter selects
 #   a definition run over a shelf that binds a facet.
+# - `memo` owes `fill` only while `status` is `current`, and `memos` supplies
+#   it from the folder. So the conditional branch that owes a bound facet has
+#   to go, or the schema rejects a current memo that the engine accepts.
 
 purposes:
   rationale:
@@ -59,7 +62,8 @@ facets:
   # Owed by `obligation` only while `status` is `current`.
   waiting_on:
     values: [build, ruling]
-  # Required by `proposal`, and supplied by the folder on `bound` and `mixed`.
+  # Required by `proposal`, owed by a current `memo`, and supplied by the
+  # folder on `bound`, `memos` and `mixed`.
   fill:
     values: [forward, backfill]
 
@@ -90,6 +94,12 @@ kinds:
     is_a: governed_document
     purpose: rationale
     facets: {require: [fill]}
+  memo:
+    is_a: governed_document
+    purpose: procedure
+    facets:
+      require_when:
+        fill: {status: current}
 
 shelves:
   decisions: {path: "differential/decisions/**", homogeneous: true, kind: decision}
@@ -101,6 +111,7 @@ shelves:
     discriminator: doc_type
     kinds: [decision, guide]
   bound: {path: "differential/bound/{fill}/**", homogeneous: true, kind: proposal}
+  memos: {path: "differential/memos/{fill}/**", homogeneous: true, kind: memo}
   mixed:
     path: "differential/mixed/{fill}/**"
     homogeneous: false
