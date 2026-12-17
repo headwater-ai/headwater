@@ -16,7 +16,9 @@
 # holds the default fixture list to the suites CI runs: a tree with a crate
 # that has no row in `engine/README.md` fails pre-pr, and every fixture
 # script a workflow runs is in the default list or named in pre-pr.sh as
-# not run there, with a reason (#1995).
+# not run there, with a reason (#1995). It holds that a branch named
+# `release-*` whose merges bring in a parent `origin/main` does not hold fails
+# at the merge, and that a branch with another name is not read (#2431).
 #
 # Run it from anywhere:
 #     sh tools/run/pre-pr-fixtures.sh
@@ -337,6 +339,48 @@ same '  and the MERGED line names the file' 'MERGED: conflict on shared.txt' "$(
 same '  and the merge was aborted: HEAD is where it was' "$before" "$(git -C "$wt" rev-parse HEAD)"
 same '  and no MERGE_HEAD is left' 0 "$(ls "$main/.git/worktrees/wt" | grep -c '^MERGE_HEAD$')"
 same '  and nothing was built' 0 "$(grep -c . "$LOG")"
+git -C "$wt" reset -q --hard origin/main
+
+printf '\n# a release branch merges only origin/main, never the head of an open pull request (#2431)\n'
+# An open pull request is a branch on origin that main does not hold. The
+# v0.12.0 release branch merged one (#2421) and met it again as an add/add
+# conflict when it merged (#2427).
+git -C "$scratch/other" switch -q -c pr-head
+printf 'pr\n' > "$scratch/other/pr.txt"
+git -C "$scratch/other" add -A
+git -C "$scratch/other" -c user.name=t -c user.email=t@t commit -q -m 'an open pull request'
+git -C "$scratch/other" push -q origin pr-head 2>/dev/null
+git -C "$scratch/other" switch -q main
+git -C "$wt" fetch -q origin
+git -C "$wt" switch -q -c release-v9.9.9
+printf 'version\n' > "$wt/version.txt"
+git -C "$wt" add -A
+git -C "$wt" -c user.name=t -c user.email=t@t commit -q -m 'the release'
+git -C "$wt" -c user.name=t -c user.email=t@t merge -q --no-edit origin/pr-head
+foreign=$(git -C "$wt" rev-parse --short HEAD)
+out=$(run 7 2>&1); status=$?
+same 'a release branch that merged the head of an open pull request: exit 1' 1 "$status"
+same '  and the first line names the merge' 'PRE-PR: failed at merge' "$(printf '%s\n' "$out" | head -n 1)"
+same '  and the MERGED line names the merge commit and the rule' \
+    "MERGED: release branch merged $foreign, whose parent origin/main does not hold; a release branch merges only origin/main (docs/process/how-to/cut-a-release.md)" \
+    "$(printf '%s\n' "$out" | grep '^MERGED:')"
+same '  and nothing was built' 0 "$(grep -c . "$LOG")"
+# The same history on a branch with another name is not read.
+git -C "$wt" switch -q -c issue-7-pr
+out=$(run 7 2>&1); status=$?
+same '  the same history on a branch not named release-* passes the merge' 'PRE-PR: ok' "$(printf '%s\n' "$out" | head -n 1)"
+git -C "$wt" checkout -q -- docs/derived.md
+# A release branch whose only merges are of origin/main passes, and the merge
+# pre-pr.sh itself makes is one of them.
+git -C "$wt" switch -q -c release-v9.9.8 "$(git -C "$wt" rev-parse origin/main~1)"
+printf 'version\n' > "$wt/version.txt"
+git -C "$wt" add -A
+git -C "$wt" -c user.name=t -c user.email=t@t commit -q -m 'the release'
+out=$(run 7 2>&1); status=$?
+same '  a release branch that merges only origin/main passes' 'PRE-PR: ok' "$(printf '%s\n' "$out" | head -n 1)"
+same '  and pre-pr.sh made a merge commit there' 1 "$(git -C "$wt" rev-list --merges --count origin/main..HEAD)"
+git -C "$wt" checkout -q -- docs/derived.md
+git -C "$wt" switch -q issue-7
 git -C "$wt" reset -q --hard origin/main
 
 printf '\n# refusals, each with exit 2 and nothing run\n'

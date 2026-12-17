@@ -57,7 +57,7 @@ A line after the steps is for a reader with no network. It says to get the zip a
 
 **`init` never writes a digest.** Where a package is already installed, `init` says that nothing is pinned. It prints the `digest:` line from the release record of the package. The reader compares that value with the digest that the publisher printed.
 
-**A release of the taxonomy moves the constants.** The file is in `standard_pin_files` in `tools/repo/readme-fixtures.sh`, beside the tutorial, so CI is red until the version moves. A unit test holds the address and the digest equal to the `vendor` line of the tutorial. A released engine keeps the package of its day. That asset stays published, and its engine range admits that engine.
+**A release of the taxonomy moves the constants.** The file is in `standard_pin_files` in `tools/repo/readme-fixtures.sh`, beside the tutorial. So CI is red when the version is two releases behind the newest taxonomy tag. One release behind is the window between the tag and the pull request that moves the pins (#2431). A unit test holds the address and the digest equal to the `vendor` line of the tutorial. A released engine keeps the package of its day. That asset stays published, and its engine range admits that engine.
 
 **Refused alternatives.**
 
