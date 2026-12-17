@@ -32,9 +32,9 @@
 #
 # It is not a job of `ci.yml` and not a required check. It depends on
 # `deb.debian.org`, `archive.ubuntu.com` and `headwater.tools`, and an outage
-# of any of them would stop the merge queue. HW-PD-0015 rules out a path
-# filter as the way around that, because a skipped required check stays
-# pending. Called by hand or from a release, a failure here turns this job red
+# of any of them would hold every merge if it were a required check.
+# HW-PD-0015 rules out a path filter as the way around that, because a
+# skipped required check stays pending. Called by hand or from a release, a failure here turns this job red
 # and nothing else.
 name: README APT block
 

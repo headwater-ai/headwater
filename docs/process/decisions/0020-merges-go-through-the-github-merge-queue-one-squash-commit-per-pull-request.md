@@ -1,7 +1,7 @@
 ---
 id: HW-PD-0020
-status: current
-status_since: 2026-09-27
+status: superseded
+status_since: 2026-12-17
 summary: "The integrator hands each ruled pull request to the GitHub merge queue. The queue tests up to five at once on the group tip, and lands one squash commit per pull request."
 last_verified: 2026-12-16
 title: "Merges go through the GitHub merge queue, one squash commit per pull request"
@@ -13,13 +13,8 @@ provenance:
   accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
-  governs:
-    - to: .github/workflows/ci.yml
-      verified_revision: sha256:fb526b3c6bc74460fcdc299342ede49f4a55a7cc4192e2f4f3eae3e6f25b0643
-    - to: tools/run/queue-done.sh
-      verified_revision: sha256:8f78819c2ec10471c380efa02b1804325f7b91f1ae43c486f7117a6277183858
-    - to: tools/run/queue-done-fixtures.sh
-      verified_revision: sha256:9459b2ec8d08c14798a30e70b1a9a1bf85a32eaf3d2ee2a11dcc3c692cd56ada
+  superseded_by:
+    - HW-PD-0030
 ---
 
 # Merges go through the GitHub merge queue, one squash commit per pull request

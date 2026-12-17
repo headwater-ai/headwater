@@ -30,6 +30,8 @@ Coordination moves to a claim file under the run directory. That directory lives
 
 A second claimant on an artifact does not fail. It records the claim it waits on. The integrator merges in footprint order: the widest footprint first, and no branch before every branch it waits on. Since [HW-PD-0020](0020-merges-go-through-the-github-merge-queue-one-squash-commit-per-pull-request.md), it keeps that order by the order it enqueues branches, and the queue tests each branch on top of the ones before it. The integrator never adds rebase work to a branch that is still running. That is because a finished branch waiting costs nothing, and a running branch redoing its derives costs a full pass.
 
+**Amended 2026-12-17: the integrator keeps footprint order by the order it merges ([HW-PD-0030](0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)).** There is no merge queue. The integrator merges each ruled pull request itself, one at a time, the widest footprint first. Nothing tests a branch on top of the ones before it before it lands. The push run on `main` tests each merge after it lands, and a red `main` is fixed forward. The rest of this record does not change.
+
 Authority stays on the tree. The veto, and the instruction to re-verify a delta, remain messages from the parent to a named agent. No file replaces them, because what they carry is a decision only the parent may make. The committed identifier claim store is unchanged.
 
 ## Consequences

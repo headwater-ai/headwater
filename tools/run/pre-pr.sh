@@ -128,7 +128,6 @@
 #   not run here: tools/run/integrate-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/pre-pr-fixtures.sh  tests this script itself; a build that edits it runs it
 #   not run here: tools/run/pr-settled-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
-#   not run here: tools/run/queue-done-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/relevance-grade-fixtures.sh  tests a run tool on planted histories and logs; reads no corpus content a build edits
 #   not run here: tools/run/rerank-experiment-fixtures.sh  tests a run tool on planted grades; reads no corpus content a build edits
 #   not run here: tools/run/run-census-fixtures.sh  tests a run tool on planted transcripts; reads no corpus content a build edits

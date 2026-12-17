@@ -45,4 +45,4 @@ Then give the `pooled:` line of `result.md` with its interval, for a reader who 
 - **You never start a second try** or open another layer in the same session.
 - **You never spend money** that the owner did not approve in `.headwater/probe.yml`.
 - **You never apply the keep rule by hand**, and never edit a figure that `result` wrote.
-- **You never merge.** The owner or the merge queue merges your pull request.
+- **You never merge.** The owner or the integrator merges your pull request.

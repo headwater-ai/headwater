@@ -10,8 +10,9 @@
 # `ci.yml` alone, and its reason does not reach a check that nothing requires:
 # a pull request that touches no engine path gets no run of this job and loses
 # nothing. So the filter stays, and the job stays out of the `Protect main`
-# ruleset. For the same reason there is no `merge_group` trigger, so the merge
-# queue never waits on it, and no `push` trigger.
+# ruleset. For the same reason it has no `push` trigger. It has no
+# `merge_group` trigger either, and since HW-PD-0030 retired the merge queue
+# no workflow of this repository has one.
 #
 # HW-PD-0013 routes jobs between the self-hosted runner and hosted runners. It
 # does not reach this job, which always runs on a hosted Windows image, written

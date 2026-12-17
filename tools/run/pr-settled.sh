@@ -12,7 +12,7 @@
 # Bash timeouts and two `RE-ISSUE` loops in a stage whose whole job after the
 # attacks is to wait, and the first condition was retyped by every verifier
 # with its own quoting. One condition, one wait, in the shape `ci-done.sh`
-# and `queue-done.sh` already have.
+# already has.
 #
 # Exit 1 while either half is not ready, with one line on stderr saying
 # which. Exit 0 once both are, printing:

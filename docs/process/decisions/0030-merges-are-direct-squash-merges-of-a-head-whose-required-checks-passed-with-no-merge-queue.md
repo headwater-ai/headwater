@@ -1,0 +1,73 @@
+---
+id: HW-PD-0030
+status: current
+status_since: 2026-12-17
+summary: "There is no merge queue. The integrator squash-merges a ruled head once each required check of the ruleset has a success on that commit. A skip or a pending run is not a success. A red main is fixed forward."
+last_verified: 2026-12-17
+title: "Merges are direct squash merges of a head whose required checks passed, with no merge queue"
+provenance:
+  warrant: asserted
+  agency: agent
+  drafted_by: claude-opus-5-5
+  activity: draft
+  evidence_basis: evidenced
+relations:
+  supersedes:
+    - HW-PD-0020
+  governs:
+    - tools/run/integrate.sh
+    - tools/run/integrate-fixtures.sh
+    - .github/workflows/ci.yml
+---
+
+# Merges are direct squash merges of a head whose required checks passed, with no merge queue
+
+## Context
+
+[HW-PD-0020](0020-merges-go-through-the-github-merge-queue-one-squash-commit-per-pull-request.md) sent every merge through the GitHub merge queue. The queue tested a group of up to five pull requests on a temporary branch, and it landed one squash commit for each pull request.
+
+On the night of 2026-12-16 to 2026-12-17, the queue ejected six times. It caught no real interaction between two pull requests. These were the causes:
+
+- two 90-minute check timeouts, from contention for the runners.
+- one `sccache` startup failure.
+- two 5-second test timeouts in the VS Code client.
+- one conflict on a derived file.
+
+Nothing merged from 03:08 to 05:48 UTC+10. On 2026-12-17 the owner wrote, in reply to the question whether the merge queue is still necessary: "I'm happy to risk occasional breaks. Do it now, the current throughout is abysmal". The parent removed the `merge_queue` rule from the ruleset at about 05:55 UTC+10 on that day, and it then squash-merged six pull requests directly. [#2478](https://github.com/headwater-ai/headwater/issues/2478) records the ruling and the evidence. [HW-PD-0029](0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md) removed the `merge_group` trigger from CI and the merge group from the router.
+
+A direct merge has a gap that the queue did not have. A required job whose `if:` skips it reports a success to GitHub. For a branch of this repository, the `pull_request` run skips `Engine tests` and `headwater check (advisory)`, because the `push` run of the same commit gives the verdict. `tools/run/ci-done.sh` counts a skipped check as a pass. So a reading of `ci-done.sh` alone can be green before the `push` run has tested the head.
+
+## Decision
+
+**There is no merge queue.** The `Protect main` ruleset (id 20627391) has these rules on 2026-12-17:
+
+| rule | parameters |
+|---|---|
+| `deletion` | none |
+| `non_fast_forward` | none |
+| `pull_request` | squash is the only merge method, and no review is required |
+| `required_status_checks` | the contexts `Engine tests`, `headwater check (advisory)` and `Recorder confinement (hosted)`, with `strict_required_status_checks_policy` set to `false` |
+| `required_linear_history` | none |
+
+**The integrator merges each ruled pull request itself, once its head is ready.** It runs `sh tools/run/integrate.sh ready <PR> <sha>` on the head that the parent ruled. A head is ready when `ci-done.sh` reads it green. Each context that the ruleset requires must also have a completed check run concluded `success` on that commit. The script reads the contexts from the ruleset each time, and no list of them is written in the script. A required context that is pending, that has only skipped runs, or that has no run yet is not ready. Then the integrator runs `gh pr merge <PR> --squash --match-head-commit <sha>`. After that, `sh tools/run/integrate.sh settle` waits until GitHub reads the pull request merged. The integrator merges in the order of the footprints.
+
+**A conflicting or red head goes back.** When GitHub reads the pull request as not mergeable, `ready` prints `CONFLICTING`, and the pull request goes back to its builder. The builder merges `origin/main` into the branch and pushes. When CI on the head is red, `ready` prints `RED`. In both cases the parent rules again. No integrator merges `origin/main` into a branch.
+
+**A red `main` is fixed forward by a pull request.** The integrator reports a red `main` on its `MAIN:` line. The parent then dispatches the next iteration with the fix first. The builder of that iteration opens a separate fix-forward pull request from `origin/main`, apart from the branch of its issue. The parent rules that pull request ahead of all other merges. The parent can also open the fix itself. Nothing tests two pull requests together before they merge, so a break of this kind is the risk that the owner accepted.
+
+**To turn the queue on again, the owner rules each of these steps:**
+
+1. Add a `merge_queue` rule to the `Protect main` ruleset with these parameters: `merge_method` `SQUASH`, `grouping_strategy` `ALLGREEN`, `max_entries_to_build` 5, `min_entries_to_merge` 1, `min_entries_to_merge_wait_minutes` 5, `max_entries_to_merge` 5, `check_response_timeout_minutes` 90.
+2. In `.github/workflows/ci.yml`, add `merge_group: types: [checks_requested]` to the `on:` block again, and add `'!gh-readonly-queue/**'` to the branches of the `push` trigger again. The `if:` and `runs-on:` expressions of the jobs still name `merge_group`, so they need no change.
+3. Restore `tools/run/queue-done.sh` and `tools/run/queue-done-fixtures.sh` from the parent of the commit that merged this record. Put the queue wait back into `integrate.sh settle`, and put the fixtures back into the suite lists that named them.
+4. Write a process decision that supersedes this one, and restore the router's merge-group case that [HW-PD-0029](0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md) removed.
+
+## Consequences
+
+`tools/run/queue-done.sh` and its fixtures are deleted. `integrate.sh` has a `ready` verb, and `settle` waits on the merge. `tools/run/integrate-fixtures.sh` holds the case that this record exists for. A head whose required jobs have only skipped runs is not ready, although `ci-done.sh` reads it green.
+
+The `if:` and `runs-on:` expressions in `ci.yml` keep the term `merge_group`. With no trigger they have no effect, and they keep the path back short. A fixture of the recorder job holds one of those expressions as an exact string.
+
+Nothing now tests the composition of two pull requests before a merge. The `push` run on `main` is the first test of the merged tree. A derived file that two branches change can merge wrong without a conflict, and the `headwater` job on `main` then fails its projection step. A red `main` is the signal, and the fix-forward rule above is the remedy.
+
+This record opens again when two merged pull requests interact and turn `main` red more than once in a week. It also opens again when the owner rules that the queue comes back.

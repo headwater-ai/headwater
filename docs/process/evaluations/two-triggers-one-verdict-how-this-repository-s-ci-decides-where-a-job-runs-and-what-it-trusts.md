@@ -67,6 +67,8 @@ Closing the gap exactly costs one ruleset field. Turning on `strict_required_sta
 
 The merge queue closes the gap without that cost ([HW-PD-0020](../decisions/0020-merges-go-through-the-github-merge-queue-one-squash-commit-per-pull-request.md)). It builds a group from `main` and up to five queued pull requests. It runs both required jobs on the tip of the group under the `merge_group` event. Then it lands one squash commit for each pull request. So the composition is tested before it lands, and the strict field goes off again. Each queue entry has its own ref, so the concurrency group, which is keyed on the ref, never cancels one entry's run with another's. The queue's own branches are excluded from the `push` trigger, so a queued commit is built once.
 
+**Amended 2026-12-17: the merge queue is gone, and the gap is open again by choice ([HW-PD-0030](../decisions/0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)).** The owner turned the queue off, because it ejected pull requests for reasons outside them, and accepted that `main` can break. No `merge_group` run exists, and the `push` trigger has no exclusion. The run on `main` is again the only composition check, as it was before the queue. The strict field stays off. The two paragraphs above and the `merge_group` paragraph of the section on triggers state what was true while the queue ran.
+
 ## The two runners cache different things, because they are different shapes
 
 A GitHub-hosted runner starts empty. It restores a cargo cache and a pip cache through `actions/cache`, because without them every dependency rebuilds on every run.

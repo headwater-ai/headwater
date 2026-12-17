@@ -42,7 +42,7 @@ The workspace, from `engine/`. CI runs it with no filter, so the workspace is th
 
 [DEVELOPING.md](../../../DEVELOPING.md) carries the three invocations, the environment variable that re-records, and which files move.
 
-**Rebase onto `main` before you bless, and treat that as part of blessing rather than as a courtesy.** An artifact that keeps a count over the whole corpus merges without a conflict and states a number true of neither branch, so a branch blessed against a stale `main` can be green on its own tip and fail on the merge-queue group tip, which ejects it. [HW-DR-0049](../../../docs/decisions/0049-a-corpus-wide-fold-is-derived-and-never-stored.md) rules why, and `.gitattributes` names the artifacts that still carry a fold. The queue enforces currency at landing, and nothing enforces the rebase before a push, so this paragraph is what saves the ejection.
+**Rebase onto `main` before you bless, and treat that as part of blessing rather than as a courtesy.** An artifact that keeps a count over the whole corpus merges without a conflict and states a number true of neither branch, so a branch blessed against a stale `main` can be green on its own tip and turn `main` red once it merges. [HW-DR-0049](../../../docs/decisions/0049-a-corpus-wide-fold-is-derived-and-never-stored.md) rules why, and `.gitattributes` names the artifacts that still carry a fold. No merge queue tests the merged tree before it lands ([HW-PD-0030](../../../docs/process/decisions/0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)), and nothing enforces the rebase before a push, so this paragraph is what keeps `main` green.
 
 ## The five mistakes
 
