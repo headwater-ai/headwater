@@ -854,7 +854,7 @@ read set
   version shelf.placement_is_primary 4
   version shelf.bound_facet.disagrees 2
   version relation.key.outside_block 1
-  version relation.target.unresolved 6
+  version relation.target.unresolved 7
   version relation.target.is_source 3
   version relation.target.suspect 14
   version relation.source.body_changed 1
