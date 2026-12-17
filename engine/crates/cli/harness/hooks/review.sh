@@ -24,17 +24,37 @@
 # `COPILOT_CLI` tells the two apart. When the harness ignores the hook, the
 # turn ends, and the commit and the pull request still hold the tree.
 #
+# With no binary there is no check, and the hook prints one line that says
+# so, to the person and not to the model, and ends the turn (#2456). At a
+# stop, every output that the model reads continues the turn: a block, and
+# also Claude Code's `additionalContext`. The guard against a second stop is
+# `stop_hook_active`, and only the binary reads it, so a line for the model
+# would come back on every stop of the turn it continued. A missing
+# interpreter caused that loop once, before these hooks read JSON through the
+# binary. Claude Code shows a `systemMessage` to the person, and the Copilot
+# CLI shows a `progress` object. The model has already read the line from the write hook,
+# on the first edit of any turn that wrote a file, which is the only kind of
+# turn this hook checks.
+#
 # A repository that defines `hw_local_review` in `lib.local.sh` replaces the
 # check below with its own.
 
 . "${0%/*}/lib.sh"
 
+if ! hw_engine >/dev/null; then
+    line=$(hw_no_engine_line 'the review at the end of this turn did not run')
+    if [ -n "${COPILOT_CLI:-}" ]; then
+        printf '{"type":"progress","message":"%s"}\n' "$line"
+    else
+        printf '{"systemMessage":"%s"}\n' "$line"
+    fi
+    exit 0
+fi
+
 input=$(cat)
 
 # The harness sets this once it has blocked a stop, and a second block of the
-# same turn is a loop rather than a gate. The binary reads it, so with no
-# binary the hook cannot decide and ends the turn.
-hw_engine >/dev/null || exit 0
+# same turn is a loop rather than a gate.
 active=$(hw_field "$input" stop_hook_active)
 [ "$active" = "true" ] && exit 0
 

@@ -117,6 +117,14 @@ docs/spec/decisions.md:81:70 ✗ error
 
 No fix here is mechanical, so `headwater check --fix` writes none of these. A rule that named the right substitution for one link cannot know whether every author meant the old path or a different target. So it leaves the repair to you.
 
+Where the `adoption` block of `.headwater/taxonomy.lock` holds debt on a document under the old directory, that pair now names a path where nothing stands. The `adoption` ledger of the report names each such pair and the command that moves it. Move every pair under the directory in one step, in the task that holds it:
+
+```sh
+headwater infer --move docs/decisions docs/adr
+```
+
+The command prints one line for each pair that it moved. Each pair keeps its owner and its end date ([HW-DR-0172](../decisions/0172-a-pair-of-adoption-debt-follows-a-moved-document-by-an-explicit-move-and-the-report-names-the-move.md)).
+
 ### Repair the broken links
 
 Find every file that links into the old path.
