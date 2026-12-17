@@ -98,7 +98,9 @@ fn root(label: &str, corpus: &'static str, targets: &'static [&'static str]) -> 
         // The insertion below goes at the first `projections:` key, so that key
         // must be the one under `add:`. A later `remove_from:` block may carry
         // its own `projections:` key (#2452).
-        let added = text.find("\nadd:\n").expect("the overlay has an `add` block");
+        let added = text
+            .find("\nadd:\n")
+            .expect("the overlay has an `add` block");
         let first = text
             .find("\n  projections:\n")
             .expect("the overlay adds projections");
