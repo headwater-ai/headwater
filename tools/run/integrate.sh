@@ -161,6 +161,38 @@ ready_once() {
         *' red: '*) printf 'RED: %s: %s\n' "$sha" "${last##* red: }"; return 0 ;;
         *) printf 'ready: %s\n' "$last" >&2; exit 1 ;;
     esac
+    # Green above counts a skipped check as passing. A required context is
+    # met only by a completed run concluded success on this commit.
+    required=$(gh api "repos/$repo/rules/branches/main" \
+        --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null) || {
+        echo 'ready: the required checks of main could not be read from the ruleset.' >&2
+        exit 1
+    }
+    runs=$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
+        --jq '.check_runs[] | [.name, .status, (.conclusion // "-")] | @tsv' 2>/dev/null) || {
+        printf 'ready: the check runs on %s could not be read.\n' "$short" >&2
+        exit 1
+    }
+    waiting=$(printf '%s\n' "$required" | awk -F'\t' -v runs="$runs" '
+        BEGIN {
+            n = split(runs, row, "\n")
+            for (i = 1; i <= n; i++) {
+                split(row[i], f, "\t")
+                if (f[1] == "") continue
+                if (f[2] != "completed") pending[f[1]] = f[2]
+                else if (f[3] == "success") ok[f[1]] = 1
+                else concl[f[1]] = f[3]
+            }
+        }
+        NF == 0 { next }
+        ok[$0] { next }
+        $0 in pending { print $0 " (" pending[$0] ")"; next }
+        $0 in concl { print $0 " (" concl[$0] " only)"; next }
+        { print $0 " (no run)" }' | paste -sd, - | sed 's/,/, /g')
+    if [ -n "$waiting" ]; then
+        printf 'ready: %s waiting on: %s\n' "$short" "$waiting" >&2
+        exit 1
+    fi
     printf 'READY: %s\n' "$sha"
 }
 
