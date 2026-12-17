@@ -660,8 +660,8 @@ def main():
         # and because a drift between the page and the file is what #276 was.
         declaration = open(os.path.join(cwd['at'], '.headwater/taxonomy.yml')).read()
         for claim, token in [
-                ('the copy route', 'directory copied into `.headwater/packages/` by hand'),
-                ('the vendor route', '`headwater taxonomy vendor <dir-or-location> --expect <digest>`'),
+                ('the copy route', 'Copy a package directory into `.headwater/packages/`'),
+                ('the vendor route', '`headwater taxonomy vendor <dir-or-location>`'),
                 ('where the version comes from',
                  'the version that package declares'),
                 ('the field the vendor route needs first, which step 3 filled', '  digest: sha256:')]:
