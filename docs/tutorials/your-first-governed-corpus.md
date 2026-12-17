@@ -259,7 +259,7 @@ id: ACME-DR-0001
 status: draft
 status_since: 2026-09-09
 summary: "The queue keeps every delivery attempt in Postgres."
-last_verified: 2026-12-16
+last_verified: 2026-09-09
 provenance:
   warrant: asserted
   drafted_by: Sam Rivera
