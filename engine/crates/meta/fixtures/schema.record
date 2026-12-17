@@ -1,4 +1,4 @@
-headwater/taxonomy 0.22.0
+headwater/taxonomy 0.23.0
 
 declarations
   taxonomy (required) scalar:string
@@ -155,6 +155,7 @@ declarations
       budget members
         per_file (required) scalar:integer
         aggregate (required) scalar:integer
+      copy_section scalar:string
   obligations map of members
       statement (required) scalar:string
       rationale (required) scalar:string

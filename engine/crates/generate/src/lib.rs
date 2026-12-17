@@ -524,6 +524,13 @@ pub struct Declaration {
     /// rules past it, and `projection.budget.exceeded` reports them: see
     /// [`agent_rules::measure`].
     pub budget: Option<Budget>,
+    /// The heading text of the one section of each source that an
+    /// `agent_rules` copies into its rule file
+    /// ([HW-DR-0174](../../../../docs/decisions/0174-an-agent-rules-projection-may-copy-one-named-section-of-its-source-into-the-rule-file.md)).
+    /// `None` for every other kind, which [`copy_section`] refuses the member
+    /// on, and for an `agent_rules` that names none, which writes the pointer
+    /// alone, byte for byte as before the member existed.
+    pub copy_section: Option<String>,
 }
 
 /// The two figures of a `budget`, in bytes (HW-DR-0115).
@@ -739,6 +746,16 @@ impl Projections {
                     continue;
                 }
             };
+            let copy_section = match copy_section(body, kind, index, &output.text) {
+                Ok(copy_section) => copy_section,
+                Err(message) => {
+                    errors.push(DeclarationError {
+                        message,
+                        span: item.span,
+                    });
+                    continue;
+                }
+            };
             if let Err(message) = filter_on(body, kind, index) {
                 errors.push(DeclarationError {
                     message,
@@ -843,6 +860,7 @@ impl Projections {
                 precedence,
                 view,
                 budget,
+                copy_section,
             });
         }
         // Two `agent_rules` on one template would put two budgets on every
@@ -992,6 +1010,56 @@ fn budget(body: &Mapping, kind: Kind, index: usize) -> Result<Option<Budget>, St
         per_file,
         aggregate,
     }))
+}
+
+/// The `copy_section` member of one projection, `None` where it is absent
+/// ([HW-DR-0174](../../../../docs/decisions/0174-an-agent-rules-projection-may-copy-one-named-section-of-its-source-into-the-rule-file.md)).
+///
+/// Only an `agent_rules` takes it, for the reason only one takes `budget`: no
+/// other kind writes for an agent. The per-directory output refuses it too,
+/// because a file there holds one list entry for each source in a directory
+/// (HW-DR-0140), and a section in each entry would put the text of several
+/// documents into one file. An empty name matches no heading anybody meant.
+fn copy_section(
+    body: &Mapping,
+    kind: Kind,
+    index: usize,
+    output: &str,
+) -> Result<Option<String>, String> {
+    let Some(node) = body.get("copy_section") else {
+        return Ok(None);
+    };
+    if kind != Kind::AgentRules {
+        return Err(format!(
+            "`projections.{index}` is a `{}` and states `copy_section`, and only an \
+             `agent_rules` takes `copy_section`. It copies a section of a source into the \
+             rule file an agent loads, and no other kind writes for an agent",
+            kind.name()
+        ));
+    }
+    let Some(name) = node.value.as_scalar() else {
+        return Err(format!(
+            "`projections.{index}.copy_section` is {}, and it names one heading as its text",
+            node.value.kind_name()
+        ));
+    };
+    let name = name.text.trim();
+    if name.is_empty() {
+        return Err(format!(
+            "`projections.{index}.copy_section` is empty, and it names one heading as its \
+             text, such as `Requirements`"
+        ));
+    }
+    if agent_rules::per_directory(output) {
+        return Err(format!(
+            "`projections.{index}` states `copy_section`, and the output \
+             `{{dir}}/AGENTS.md` writes one list entry for each source (HW-DR-0140), so a \
+             copied section would put the text of several documents into one file. \
+             HW-DR-0174 refuses it there. Declare a `.github/instructions/` or a \
+             `.claude/rules/` output, or drop `copy_section`"
+        ));
+    }
+    Ok(Some(name.to_string()))
 }
 
 /// The kinds whose emitter applies a `filter`, in the order the meta-schema
@@ -1844,7 +1912,7 @@ pub fn plan(
     let mut navs: Vec<&Declaration> = Vec::new();
     // Every `agent_rules` is measured before any emits, because a path two of
     // them name is withheld from both, and neither can know that alone (#2111).
-    let mut rules = agent_rules::Measurements::of(surface, projections);
+    let mut rules = agent_rules::Measurements::of(surface, census, projections);
     for (index, declaration) in projections.declared.iter().enumerate() {
         match declaration.kind {
             Kind::ShelfIndex => shelf_index::emit(surface, census, declaration, &mut plan),

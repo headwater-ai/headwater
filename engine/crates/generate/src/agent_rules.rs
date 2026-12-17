@@ -42,8 +42,22 @@
 //! [`headwater_mark::carries_marker`] reads one on a `.md` path.
 //!
 //! The body is a pointer: the document's label, its summary and a link to it.
-//! Nothing of its body is copied, so the rule file never states a rule the
-//! governing document does not, and an edit of the rule moves nothing here.
+//! Nothing of its body is copied unless the declaration names one section in
+//! `copy_section`, so the rule file never states a rule the governing document
+//! does not.
+//!
+//! # A copied section
+//!
+//! [HW-DR-0174](../../../../docs/decisions/0174-an-agent-rules-projection-may-copy-one-named-section-of-its-source-into-the-rule-file.md)
+//! amends the pointer body. Where a declaration names a section, [`section`]
+//! finds the first heading of the source, outside a block quote, whose text is
+//! that name, and copies the source's own bytes from that heading to the next
+//! heading at its level or above, or to the end of the body. The copy stands
+//! between the pointer sentence and the last line. [`relinked`] rewrites each
+//! relative link of the copy so it resolves from the rule file. The bytes are
+//! the ones the census parsed, so the copy and the check of it read one file,
+//! and an edit inside the section makes the rule stale under `--check`. A
+//! source with no such section gets the pointer alone, and the plan names it.
 //!
 //! # The budget
 //!
@@ -101,6 +115,7 @@
 use crate::{
     label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Plan, Projections, Unwritten,
 };
+use headwater_census::census::Census;
 use headwater_census::harness::{DIRECTORY_FILE, RULE_DIRECTORIES};
 use headwater_graph::declarations::Direction;
 use headwater_graph::Target;
@@ -312,6 +327,9 @@ pub struct Candidate {
     /// The rendered file, marker included.
     pub bytes: String,
     pub fate: Fate,
+    /// The name of the section copied into the file, which is a layer a
+    /// finding names to trim (HW-DR-0174). `None` where none was copied.
+    pub section: Option<String>,
 }
 
 impl Candidate {
@@ -338,6 +356,10 @@ pub struct Measured {
     /// each at the source's own path, because the output names none for it
     /// (HW-DR-0171). Not measured, because none is a rule.
     pub unfilled: Vec<Unwritten>,
+    /// The sources that hold no section of the name the declaration copies,
+    /// each at the source's own path. Each one's rule is written with the
+    /// pointer alone and is measured, so the run passes (HW-DR-0174).
+    pub lacking: Vec<Unwritten>,
     /// The path of every source of [`Measured::collisions`] and
     /// [`Measured::unfilled`]: the sources the output gives no path of their
     /// own, which [`Plan::unserved`] fails the run for (HW-DR-0171).
@@ -376,6 +398,7 @@ pub struct Measured {
 /// measurement at all.
 pub fn measure(
     surface: &Surface<'_>,
+    census: &Census,
     declaration: &Declaration,
     prefix: &str,
 ) -> Result<Measured, Unwritten> {
@@ -454,7 +477,18 @@ pub fn measure(
             .push((document, patterns, placed));
     }
 
+    // The parsed source of each row, read only where a section is copied.
+    let parsed: BTreeMap<&str, &headwater_doc::Document> = match declaration.copy_section {
+        Some(_) => census
+            .rows
+            .iter()
+            .filter_map(|row| Some((row.path.as_str(), row.document.as_deref()?)))
+            .collect(),
+        None => BTreeMap::new(),
+    };
     let form = Form::of(&declaration.output);
+    let mut lacking = Vec::new();
+    let mut copied: BTreeMap<String, String> = BTreeMap::new();
     let mut collisions = Vec::new();
     let mut untranslatable = Vec::new();
     let mut pointers = Vec::new();
@@ -476,9 +510,41 @@ pub fn measure(
                 continue;
             }
             let pointer = surface.pointer(document);
+            let text = match declaration.copy_section.as_deref() {
+                None => None,
+                Some(name) => {
+                    let found = parsed
+                        .get(document.path)
+                        .and_then(|parsed| section(parsed, name))
+                        .map(|found| {
+                            relinked(
+                                &found,
+                                &format!("{}{}", placed.prefix, document.path),
+                                placed,
+                            )
+                        });
+                    if found.is_none() {
+                        lacking.push(Unwritten {
+                            at: document.path.to_string(),
+                            kind: Kind::AgentRules,
+                            reason: format!(
+                                "this source has no section headed `{name}`, so its rule file \
+                                 holds the pointer alone. HW-DR-0174 writes it and names it \
+                                 here. Add the section, or leave the rule a pointer"
+                            ),
+                        });
+                    } else {
+                        copied.insert(pointer.path.clone(), name.to_string());
+                    }
+                    found
+                }
+            };
             rendered.insert(
                 pointer.path.clone(),
-                (path.clone(), render(form, placed, &pointer, patterns)),
+                (
+                    path.clone(),
+                    render(form, placed, &pointer, patterns, text.as_deref()),
+                ),
             );
             pointers.push(pointer);
             continue;
@@ -524,6 +590,7 @@ pub fn measure(
             let (path, bytes) = rendered.remove(&pointer.path)?;
             Some(Candidate {
                 path,
+                section: copied.remove(&pointer.path),
                 source: pointer.path,
                 bytes,
                 fate: Fate::Written,
@@ -560,6 +627,7 @@ pub fn measure(
         candidates,
         collisions,
         unfilled,
+        lacking,
         unserved,
         untranslatable,
         withheld: Vec::new(),
@@ -701,6 +769,7 @@ fn directories<'a>(
                 source: pointer.path.clone(),
                 bytes: directory_entry(&directory, pointer, &patterns),
                 fate: Fate::Written,
+                section: None,
             });
         }
     }
@@ -760,6 +829,7 @@ fn directories<'a>(
         candidates,
         collisions: Vec::new(),
         unfilled: Vec::new(),
+        lacking: Vec::new(),
         unserved: Vec::new(),
         untranslatable: Vec::new(),
         withheld,
@@ -777,6 +847,7 @@ fn directories<'a>(
 /// plan already refuses it.
 pub fn readings(
     surface: &Surface<'_>,
+    census: &Census,
     projections: &Projections,
 ) -> Vec<headwater_check::agent_budget::Reading> {
     projections
@@ -786,7 +857,7 @@ pub fn readings(
         .filter(|(_, declaration)| declaration.kind == Kind::AgentRules)
         .filter_map(|(index, declaration)| {
             let budget = declaration.budget?;
-            let measured = measure(surface, declaration, &projections.prefix).ok()?;
+            let measured = measure(surface, census, declaration, &projections.prefix).ok()?;
             let mut over: Vec<headwater_check::agent_budget::Over> = match measured.per_directory {
                 true => over_directories(&measured),
                 false => measured
@@ -797,6 +868,7 @@ pub fn readings(
                         path: candidate.path.clone(),
                         source: candidate.source.clone(),
                         bytes: candidate.size(),
+                        section: candidate.section.clone(),
                     })
                     .collect(),
             };
@@ -840,6 +912,7 @@ fn over_directories(measured: &Measured) -> Vec<headwater_check::agent_budget::O
             path: candidate.path.clone(),
             source: candidate.source.clone(),
             bytes: *size + candidate.size(),
+            section: None,
         });
     }
     over
@@ -857,13 +930,18 @@ pub(crate) struct Measurements {
 }
 
 impl Measurements {
-    pub(crate) fn of(surface: &Surface<'_>, projections: &Projections) -> Self {
+    pub(crate) fn of(surface: &Surface<'_>, census: &Census, projections: &Projections) -> Self {
         let measured: BTreeMap<usize, Result<Measured, Unwritten>> = projections
             .declared
             .iter()
             .enumerate()
             .filter(|(_, declaration)| declaration.kind == Kind::AgentRules)
-            .map(|(index, declaration)| (index, measure(surface, declaration, &projections.prefix)))
+            .map(|(index, declaration)| {
+                (
+                    index,
+                    measure(surface, census, declaration, &projections.prefix),
+                )
+            })
             .collect();
         let mut by_path: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (index, result) in &measured {
@@ -965,14 +1043,26 @@ pub(crate) fn emit(
                  of `{}`, or raise `budget.per_file`",
                 candidate.source, budget.per_file, candidate.source
             ),
-            Fate::OverFile => format!(
-                "the rule for `{}` is {} bytes, and `budget.per_file` is {}, so it is not \
-                 written. Trim the `summary` of `{}`, or raise `budget.per_file`",
-                candidate.source,
-                candidate.size(),
-                budget.per_file,
-                candidate.source
-            ),
+            Fate::OverFile => match &candidate.section {
+                None => format!(
+                    "the rule for `{}` is {} bytes, and `budget.per_file` is {}, so it is not \
+                     written. Trim the `summary` of `{}`, or raise `budget.per_file`",
+                    candidate.source,
+                    candidate.size(),
+                    budget.per_file,
+                    candidate.source
+                ),
+                Some(section) => format!(
+                    "the rule for `{}` is {} bytes with its `{section}` section, and \
+                     `budget.per_file` is {}, so it is not written. Shorten the `{section}` \
+                     section or the `summary` of `{}`, drop `copy_section`, or raise \
+                     `budget.per_file`",
+                    candidate.source,
+                    candidate.size(),
+                    budget.per_file,
+                    candidate.source
+                ),
+            },
             Fate::Pruned => format!(
                 "the rules of `{}` total {} bytes, and `budget.aggregate` is {}, so the rule \
                  for `{}` is pruned. HW-DR-0115 prunes from the satellite end of the reading \
@@ -1017,6 +1107,7 @@ pub(crate) fn emit(
     plan.unwritten.extend(withheld);
     plan.unwritten.extend(measured.collisions);
     plan.unwritten.extend(measured.unfilled);
+    plan.unwritten.extend(measured.lacking);
     plan.unserved.extend(measured.unserved);
     plan.unwritten.extend(measured.withheld);
     for refused in measured.untranslatable {
@@ -1107,11 +1198,15 @@ fn paths(patterns: &[String]) -> String {
 /// link is counted from the file's directory at the top level to the source
 /// under the same prefix, and the body names the source by that path, so both
 /// read from where the harness reads (HW-DR-0128).
+///
+/// A `section` stands between the pointer sentence and the last line, with one
+/// blank line on each side (HW-DR-0174). `None` writes the pointer alone.
 fn render(
     form: Form,
     placed: &Placed,
     pointer: &headwater_query::Pointer,
     patterns: &[String],
+    section: Option<&str>,
 ) -> String {
     let mut out = String::from("---\n");
     out.push_str(&match form {
@@ -1132,15 +1227,345 @@ fn render(
     if pointer.unwarranted {
         out.push_str(" No person has accepted that document.");
     }
+    if let Some(section) = section {
+        out.push_str("\n\n");
+        out.push_str(section);
+    }
     out.push_str("\n\nRead that document before you edit these files.\n");
     out
+}
+
+/// The section of `document` headed `name`, as the source's own bytes: from
+/// the first heading outside a block quote whose text is `name`, to the next
+/// heading outside a block quote at the same level or above, or to the end of
+/// the body, with the white space at its end removed (HW-DR-0174). The text
+/// of a heading is what a reader sees, without an explicit `{#id}`. The
+/// parse finds a heading, so a `#` line inside a fence is none.
+///
+/// `None` where no heading has that text.
+fn section(document: &headwater_doc::Document, name: &str) -> Option<Section> {
+    let (body, opens) = document.body_source()?;
+    let headings: Vec<_> = document
+        .body
+        .headings()
+        .filter(|heading| heading.quote_depth == 0)
+        .collect();
+    let at = headings.iter().position(|heading| {
+        let text = match heading.explicit_id() {
+            Some(explicit) => explicit.text,
+            None => heading.text(),
+        };
+        text.trim() == name
+    })?;
+    let level = headings[at].level()?;
+    let start = headings[at].span.start.offset.checked_sub(opens)?;
+    let end = headings[at + 1..]
+        .iter()
+        .find(|heading| heading.level().is_some_and(|next| next <= level))
+        .map_or(Some(body.len()), |next| {
+            next.span.start.offset.checked_sub(opens)
+        })?;
+    let text = body.get(start..end)?.trim_end();
+    let links = document
+        .body
+        .links
+        .iter()
+        .filter_map(|link| {
+            let from = link.span.start.offset.checked_sub(opens)?;
+            let to = link.span.end.offset.checked_sub(opens)?;
+            (from >= start && to <= start + text.len()).then(|| SectionLink {
+                range: from - start..to - start,
+                destination: link.destination.clone(),
+                form: link.form,
+                image: link.image,
+            })
+        })
+        .collect();
+    Some(Section {
+        text: text.to_string(),
+        links,
+    })
+}
+
+/// A section [`section`] found: its bytes, and each link inside it with its
+/// range in those bytes.
+struct Section {
+    text: String,
+    links: Vec<SectionLink>,
+}
+
+struct SectionLink {
+    range: std::ops::Range<usize>,
+    destination: String,
+    form: headwater_doc::body::LinkForm,
+    image: bool,
+}
+
+/// The text of `section` with each relative link rewritten so it resolves
+/// from the rule file at `placed`, for a source at `source` (HW-DR-0174). A
+/// path is counted from the source's directory and then written relative to
+/// the rule file's directory, with [`shelf_index::relative`] as the pointer
+/// link is. A fragment alone names a heading of the source, so it becomes the
+/// source plus the fragment. A reference link becomes an inline one, because
+/// its definition may stand outside the section. An external destination, an
+/// absolute path, an autolink, and a path that climbs above the top level are
+/// left as written.
+fn relinked(section: &Section, source: &str, placed: &Placed) -> String {
+    let from = shelf_index::parent_of(&placed.top);
+    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    for link in &section.links {
+        let Some(destination) = resolved(&link.destination, source, &from) else {
+            continue;
+        };
+        // The parse ends a collapsed link before its `[]`.
+        let mut range = link.range.clone();
+        if link.form == headwater_doc::body::LinkForm::Collapsed
+            && section.text[range.end..].starts_with("[]")
+        {
+            range.end += 2;
+        }
+        let raw = &section.text[range.clone()];
+        if let Some((within, replacement)) = rewrite(raw, link, &destination) {
+            edits.push((
+                range.start + within.start..range.start + within.end,
+                replacement,
+            ));
+        }
+    }
+    // An inline link changes its destination alone, so an image inside a link
+    // and the link around it are two edits that do not meet. A reference link
+    // is written whole, and an edit inside it is left as written.
+    edits.sort_by_key(|(range, _)| (range.start, std::cmp::Reverse(range.end)));
+    let mut out = String::new();
+    let mut at = 0;
+    for (range, replacement) in edits {
+        if range.start < at {
+            continue;
+        }
+        out.push_str(&section.text[at..range.start]);
+        out.push_str(&replacement);
+        at = range.end;
+    }
+    out.push_str(&section.text[at..]);
+    out
+}
+
+/// The destination `written` in the source at `source`, written relative to
+/// the directory `from`. `None` where it is to be left as written.
+fn resolved(written: &str, source: &str, from: &str) -> Option<String> {
+    if written.is_empty()
+        || written.starts_with('/')
+        || headwater_doc::address::is_external(written)
+    {
+        return None;
+    }
+    let split = written.find(['#', '?']).unwrap_or(written.len());
+    let (path, rest) = written.split_at(split);
+    let target = match path.is_empty() {
+        true => source.to_string(),
+        false => {
+            let mut parts: Vec<&str> = source.split('/').collect();
+            parts.pop();
+            for part in path.split('/') {
+                match part {
+                    ".." => {
+                        parts.pop()?;
+                    }
+                    "." | "" => {}
+                    other => parts.push(other),
+                }
+            }
+            parts.join("/")
+        }
+    };
+    if target.is_empty() {
+        return None;
+    }
+    Some(format!("{}{rest}", shelf_index::relative(from, &target)))
+}
+
+/// Where in `raw`, the whole text of one link, the rewrite goes, and what it
+/// writes. An inline link keeps its text and title and changes its
+/// destination. A reference link is written inline. `None` where `raw` does
+/// not hold the destination as the parse read it, such as one written with an
+/// escape, which is left as written.
+fn rewrite(
+    raw: &str,
+    link: &SectionLink,
+    destination: &str,
+) -> Option<(std::ops::Range<usize>, String)> {
+    use headwater_doc::body::LinkForm;
+    let wrapped = match destination.contains([' ', '(', ')']) {
+        true => format!("<{destination}>"),
+        false => destination.to_string(),
+    };
+    match link.form {
+        LinkForm::Inline => {
+            let opens = raw.rfind("](")? + 2;
+            let after = &raw[opens..];
+            let skip = after.len() - after.trim_start().len();
+            let after = &after[skip..];
+            let (skip, after) = match after.strip_prefix('<') {
+                Some(inner) => (skip + 1, inner),
+                None => (skip, after),
+            };
+            after.starts_with(link.destination.as_str()).then(|| {
+                let start = opens + skip;
+                let replacement = match raw[opens..start].ends_with('<') {
+                    true => destination.to_string(),
+                    false => wrapped.clone(),
+                };
+                (start..start + link.destination.len(), replacement)
+            })
+        }
+        LinkForm::Reference | LinkForm::Collapsed | LinkForm::Shortcut => {
+            let bang = usize::from(raw.starts_with('!'));
+            let inner = &raw[bang..];
+            let text = match link.form {
+                LinkForm::Reference => inner.get(1..inner.rfind("][")?)?,
+                LinkForm::Collapsed => inner
+                    .strip_suffix("[]")
+                    .unwrap_or(inner)
+                    .strip_prefix('[')?
+                    .strip_suffix(']')?,
+                _ => inner.strip_prefix('[')?.strip_suffix(']')?,
+            };
+            let image = match link.image {
+                true => "!",
+                false => "",
+            };
+            Some((0..raw.len(), format!("{image}[{text}]({wrapped})")))
+        }
+        LinkForm::Autolink | LinkForm::Email => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_to, directory_of, filled, paths, per_directory, placeholders, untranslated, Form,
+        apply_to, directory_of, filled, paths, per_directory, placed, placeholders, relinked,
+        resolved, section, untranslated, Form,
     };
+
+    /// The section of `source` headed `name`, links rewritten for a rule file
+    /// at `.github/instructions/x.md` over a source at `docs/a/b.md`.
+    fn copied(source: &str, name: &str) -> Option<String> {
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = section(&document, name)?;
+        Some(relinked(
+            &found,
+            "docs/a/b.md",
+            &placed(".github/instructions/x.md", ""),
+        ))
+    }
+
+    /// A section ends at the next heading at its level or above, and runs
+    /// through every deeper heading under it. The last section runs to the end
+    /// of the body (HW-DR-0174).
+    #[test]
+    fn a_section_runs_to_the_next_heading_at_its_level_or_above() {
+        let source = "---\nid: X\n---\n\n# Title\n\n## One\n\nFirst.\n\n### Deeper\n\nStill one.\n\n## Two\n\nSecond.\n\n# Next\n\nAfter.\n";
+        assert_eq!(
+            copied(source, "One").as_deref(),
+            Some("## One\n\nFirst.\n\n### Deeper\n\nStill one.")
+        );
+        assert_eq!(copied(source, "Two").as_deref(), Some("## Two\n\nSecond."));
+        assert_eq!(
+            copied(source, "Deeper").as_deref(),
+            Some("### Deeper\n\nStill one.")
+        );
+        assert_eq!(copied(source, "Next").as_deref(), Some("# Next\n\nAfter."));
+        assert_eq!(copied(source, "Three"), None, "no heading has that text");
+        assert_eq!(copied(source, "one"), None, "the match is exact");
+    }
+
+    /// A `#` line inside a fence is code, not a heading, and a heading inside
+    /// a block quote belongs to another author. Neither opens a section, and
+    /// neither ends one.
+    #[test]
+    fn a_fenced_or_quoted_heading_neither_opens_nor_ends_a_section() {
+        let source = "---\nid: X\n---\n\n## Rules\n\n```sh\n## Other\n```\n\n> ## Other\n\nEnd.\n\n## Other\n\nReal.\n";
+        assert_eq!(
+            copied(source, "Rules").as_deref(),
+            Some("## Rules\n\n```sh\n## Other\n```\n\n> ## Other\n\nEnd.")
+        );
+        assert_eq!(
+            copied(source, "Other").as_deref(),
+            Some("## Other\n\nReal.")
+        );
+    }
+
+    /// A setext heading is a heading, closing `#` marks are not part of the
+    /// text, and a source with CRLF line ends is copied with its own line
+    /// ends, because the copy is the source's bytes.
+    #[test]
+    fn a_setext_heading_closing_marks_and_crlf_line_ends_are_read_as_written() {
+        let source = "---\nid: X\n---\n\nRules\n-----\n\nDo this.\n\n## Next ##\n\nThen.\n";
+        assert_eq!(
+            copied(source, "Rules").as_deref(),
+            Some("Rules\n-----\n\nDo this.")
+        );
+        assert_eq!(
+            copied(source, "Next").as_deref(),
+            Some("## Next ##\n\nThen.")
+        );
+        let crlf = "---\r\nid: X\r\n---\r\n\r\n## Rules\r\n\r\nDo this.\r\n\r\n## Next\r\n";
+        assert_eq!(
+            copied(crlf, "Rules").as_deref(),
+            Some("## Rules\r\n\r\nDo this.")
+        );
+    }
+
+    /// The name is the text a reader sees: an explicit `{#id}` is not part
+    /// of it, and inline markup is not either.
+    #[test]
+    fn a_heading_matches_on_its_text_without_an_explicit_id_or_markup() {
+        let source = "---\nid: X\n---\n\n## Rules for *agents* {#agents}\n\nDo this.\n";
+        assert_eq!(
+            copied(source, "Rules for agents").as_deref(),
+            Some("## Rules for *agents* {#agents}\n\nDo this.")
+        );
+    }
+
+    /// A relative destination is counted from the source and written from the
+    /// rule file. A fragment alone names the source. An external one, an
+    /// absolute path, and a path above the top level are left as written.
+    #[test]
+    fn a_destination_is_rewritten_from_the_rule_file_or_left_as_written() {
+        let from = ".github/instructions";
+        for (written, expected) in [
+            ("c.md", Some("../../docs/a/c.md")),
+            ("./c.md#x", Some("../../docs/a/c.md#x")),
+            ("../d/e.md?q=1#y", Some("../../docs/d/e.md?q=1#y")),
+            ("#here", Some("../../docs/a/b.md#here")),
+            ("https://example.com/x.md", None),
+            ("mailto:a@example.com", None),
+            ("/docs/a/c.md", None),
+            ("../../../c.md", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                resolved(written, "docs/a/b.md", from).as_deref(),
+                expected,
+                "{written}"
+            );
+        }
+    }
+
+    /// Each link form keeps what it held besides its destination: a title, an
+    /// angle-bracketed destination, an image inside a link. A reference link
+    /// becomes an inline one, because its definition may be outside the
+    /// section.
+    #[test]
+    fn each_link_form_is_rewritten_in_place() {
+        let source = "---\nid: X\n---\n\n## Rules\n\n[a](c.md \"Title\") [b](<c d.md>) [![i](p.png)](c.md) [r][ref] [ref][] [ref] <https://x.example> [e](https://x.example/c.md)\n\n## After\n\n[ref]: c.md\n";
+        assert_eq!(
+            copied(source, "Rules").as_deref(),
+            Some(
+                "## Rules\n\n[a](../../docs/a/c.md \"Title\") [b](<../../docs/a/c d.md>) [![i](../../docs/a/p.png)](../../docs/a/c.md) [r](../../docs/a/c.md) [ref](../../docs/a/c.md) [ref](../../docs/a/c.md) <https://x.example> [e](https://x.example/c.md)"
+            )
+        );
+    }
 
     /// A placeholder is a brace around one or more name characters, and any
     /// other brace is text: a glob's `{a,b}` and a lone `{` are not one.

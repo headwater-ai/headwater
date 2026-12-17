@@ -167,12 +167,17 @@ meta_schema: headwater/taxonomy
 # not once per file. It is a minor, because a source that wrote no marker
 # declares none, and an entry with no marker reads per file as it did.
 #
+# 0.23.0 adds `copy_section` to a projection, the heading text of the one
+# section of each source an `agent_rules` copies into its rule file (#2465).
+# It is a minor, because a source that wrote none declares none, and its rule
+# files are the pointer they were. HW-DR-0174 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.22.0
+version: 0.23.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -778,6 +783,12 @@ definitions:
       # the meta-schema cannot say "on one kind". Reading the budget is this
       # member; enforcing it is #2088 and #2090.
       budget: {block: projection_budget}
+      # The heading text of the one section of each source that an
+      # `agent_rules` copies into its rule file, between the pointer and its
+      # last line (HW-DR-0174). The copied bytes count against `budget`. The
+      # engine takes it on an `agent_rules` alone, and refuses it on the
+      # per-directory output `{dir}/AGENTS.md`.
+      copy_section: {scalar: string}
 
   # The two figures of a `budget`, both in bytes and both required. A budget
   # that stated one figure would leave the other to an engine default, and the

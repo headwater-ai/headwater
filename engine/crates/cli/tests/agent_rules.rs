@@ -332,6 +332,369 @@ fn a_standard_that_governs_src_api_writes_one_rule_file_whose_apply_to_admits_a_
     assert!(tampered.out.contains(RULE), "{tampered:?}");
 }
 
+/// [`PROJECTION`] at a `per_file` a copied section fits, and with
+/// `copy_section: Requirements` (#2465, HW-DR-0174).
+const COPYING: &str = "    - kind: agent_rules\n      for: [standards]\n      output: \".github/instructions/{name}.instructions.md\"\n      budget: {per_file: 2048, aggregate: 8192}\n      copy_section: Requirements\n";
+
+/// The bytes of the section of `source` that opens at the heading line
+/// `heading` and runs to the line `next`, or to the end, with the white space
+/// at its end removed. Taken from the file as written, so that a copy which
+/// rewrote one byte fails the comparison.
+fn section_of<'a>(source: &'a str, heading: &str, next: Option<&str>) -> &'a str {
+    let start = source
+        .find(&format!("\n{heading}\n"))
+        .unwrap_or_else(|| panic!("the source holds `{heading}`\n{source}"))
+        + 1;
+    let end = match next {
+        Some(next) => {
+            start
+                + source[start..]
+                    .find(&format!("\n{next}\n"))
+                    .unwrap_or_else(|| panic!("the source holds `{next}`\n{source}"))
+                + 1
+        }
+        None => source.len(),
+    };
+    source[start..end].trim_end()
+}
+
+/// The pointer rule with `section` between its pointer sentence and its last
+/// line, which is where HW-DR-0174 puts a copied section.
+fn with_section(pointer: &str, section: &str) -> String {
+    let last = "\n\nRead that document before you edit these files.\n";
+    assert!(pointer.ends_with(last), "{pointer}");
+    format!(
+        "{}\n\n{section}{last}",
+        &pointer[..pointer.len() - last.len()]
+    )
+}
+
+/// Adds `copy_section: <name>` to the one projection of the overlay, and
+/// resolves.
+fn declare_section(consumer: &Path, name: &str) {
+    let overlay = read(&consumer.join(".headwater/overlay.yml"));
+    assert!(!overlay.contains("copy_section"), "{overlay}");
+    let declared = format!(
+        "{}\n      copy_section: {name}\n",
+        overlay.trim_end_matches('\n')
+    );
+    write(&consumer.join(".headwater/overlay.yml"), &declared);
+    let resolved = run(consumer, &["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+}
+
+/// HW-DR-0174 lets a projection copy one named section of each source into its
+/// rule file. The defect HW-DR-0115 was written against is a copy that drifts
+/// from its source, so the case holds the copy to the source's own bytes, and
+/// holds an edit inside the section to `generate --check`. An edit outside the
+/// section moves nothing, and a declaration that names no section writes the
+/// pointer it wrote before the member existed.
+#[test]
+fn a_declared_section_is_copied_byte_for_byte_and_an_edit_inside_it_makes_the_rule_stale() {
+    let root = Root::scratch("copy-section");
+    let consumer = beacon_declaring(
+        &root,
+        &PROJECTION.replace("per_file: 600", "per_file: 2048"),
+    );
+
+    // Before the member: the pointer, and none of the standard's text.
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let pointer = read(&consumer.join(RULE));
+    assert!(!pointer.contains("## Requirements"), "{pointer}");
+
+    declare_section(&consumer, "Requirements");
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(
+        stale.code,
+        Some(1),
+        "declaring the member moves the rule\n{stale:?}"
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let text = read(&consumer.join(RULE));
+    let source = read(&consumer.join("docs/standards/api-design.md"));
+    let section = section_of(&source, "## Requirements", Some("## Conformance"));
+    assert!(
+        section.ends_with("a lost write and a duplicate one."),
+        "the section runs through its third requirement\n{section}"
+    );
+    assert_eq!(
+        text,
+        with_section(&pointer, section),
+        "the rule is the pointer with the section copied byte for byte"
+    );
+    for heading in ["## Scope", "## Conformance", "# API design"] {
+        assert!(
+            !text.contains(&format!("{heading}\n")),
+            "the copy stops at its section, and it holds `{heading}`\n{text}"
+        );
+    }
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+
+    // An edit outside the section moves no byte of the rule.
+    let standard = consumer.join("docs/standards/api-design.md");
+    std::fs::write(
+        &standard,
+        read(&standard).replace(
+            "The internal queue protocol",
+            "The internal message protocol",
+        ),
+    )
+    .expect("the scope is edited");
+    let unmoved = run(&consumer, &["generate", "--check"]);
+    assert_eq!(unmoved.code, Some(0), "{unmoved:?}");
+
+    // An edit of one word inside the section makes the rule stale.
+    std::fs::write(
+        &standard,
+        read(&standard).replace(
+            "A caller reads a code and never a message.",
+            "A caller reads a code and never the message.",
+        ),
+    )
+    .expect("the section is edited");
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert!(stale.out.contains(RULE), "{stale:?}");
+    let regenerated = run(&consumer, &["generate"]);
+    assert_eq!(regenerated.code, Some(0), "{regenerated:?}");
+    assert!(
+        read(&consumer.join(RULE)).contains("A caller reads a code and never the message."),
+        "the regenerated rule carries the edit"
+    );
+    let current = run(&consumer, &["generate", "--check"]);
+    assert_eq!(current.code, Some(0), "{current:?}");
+
+    // A hand edit of the copy in the rule file is stale too, so the copy
+    // cannot be changed anywhere but in its source.
+    let rule = consumer.join(RULE);
+    std::fs::write(
+        &rule,
+        read(&rule).replace("is paginated", "is usually paginated"),
+    )
+    .expect("the copy is edited by hand");
+    let tampered = run(&consumer, &["generate", "--check"]);
+    assert_eq!(tampered.code, Some(1), "{tampered:?}");
+    assert!(tampered.out.contains(RULE), "{tampered:?}");
+}
+
+/// The copied section counts against `per_file` as every other byte of the
+/// rule does, so a section that takes the rule past it withholds the rule, and
+/// the finding and the report name the section as a layer to trim.
+#[test]
+fn a_copied_section_past_per_file_withholds_the_rule_and_names_the_section() {
+    let root = Root::scratch("copy-section-over");
+    let consumer = beacon_declaring(&root, &COPYING.replace("per_file: 2048", "per_file: 600"));
+
+    let checked = run(&consumer, &["check"]);
+    let found = budget_findings(&checked);
+    assert_eq!(found.len(), 1, "one per-file finding\n{checked:?}");
+    for named in [RULE, "`Requirements` section"] {
+        assert!(
+            found[0].contains(named),
+            "the per-file finding names `{named}`\n{checked:?}"
+        );
+    }
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(!consumer.join(RULE).exists(), "{generated:?}");
+    let reported = verdict_of(&generated.out, RULE).join("\n");
+    assert!(
+        reported.contains("`Requirements` section"),
+        "the report names the section\n{generated:?}"
+    );
+}
+
+/// The copied sections count against `aggregate` too: an aggregate one byte
+/// short of the two rules with their sections prunes one of them, and the
+/// finding states the total with both sections in it.
+#[test]
+fn copied_sections_count_against_the_aggregate() {
+    let root = Root::scratch("copy-section-aggregate");
+    let consumer = beacon_declaring(&root, COPYING);
+    govern(&consumer.join("docs/standards/logging-baseline.md"));
+    const LOGGING: &str = ".github/instructions/logging-baseline.instructions.md";
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let sizes: Vec<u64> = [RULE, LOGGING]
+        .iter()
+        .map(|path| {
+            let text = read(&consumer.join(path));
+            assert!(text.contains("## Requirements\n"), "{path} copies\n{text}");
+            text.len() as u64
+        })
+        .collect();
+    let total = sizes[0] + sizes[1];
+    rebudget(&consumer, 2048, total - 1);
+
+    let checked = run(&consumer, &["check"]);
+    let found = budget_findings(&checked);
+    assert!(
+        found
+            .iter()
+            .any(|finding| finding.contains(&format!("holds rules of {total} bytes together"))),
+        "the aggregate finding counts both sections\n{checked:?}"
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let written = [RULE, LOGGING]
+        .iter()
+        .filter(|path| consumer.join(path).exists())
+        .count();
+    assert_eq!(written, 1, "the prune withholds one rule\n{generated:?}");
+}
+
+/// A source with no section of the declared name gets the pointer rule byte for
+/// byte, and the run names it and still passes, because the file is written.
+#[test]
+fn a_source_with_no_such_section_gets_the_pointer_alone_and_the_run_names_it() {
+    let root = Root::scratch("copy-section-lacking");
+    let consumer = beacon_declaring(
+        &root,
+        &PROJECTION.replace("per_file: 600", "per_file: 2048"),
+    );
+    govern(&consumer.join("docs/standards/logging-baseline.md"));
+    const LOGGING: &str = ".github/instructions/logging-baseline.instructions.md";
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let pointer = read(&consumer.join(LOGGING));
+    let api_pointer = read(&consumer.join(RULE));
+
+    declare_section(&consumer, "Conformance");
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert_eq!(
+        read(&consumer.join(LOGGING)),
+        pointer,
+        "the logging baseline has no Conformance section, so its rule is the pointer"
+    );
+    let source = read(&consumer.join("docs/standards/api-design.md"));
+    assert_eq!(
+        read(&consumer.join(RULE)),
+        with_section(&api_pointer, section_of(&source, "## Conformance", None)),
+        "the API design rule holds its Conformance section, to the end of the body"
+    );
+    let named = generated
+        .out
+        .lines()
+        .chain(generated.err.lines())
+        .any(|line| line.contains("logging-baseline.md"))
+        && format!("{}{}", generated.out, generated.err)
+            .contains("no section headed `Conformance`");
+    assert!(
+        named,
+        "the run names the source and the section\n{generated:?}"
+    );
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+}
+
+/// The Claude Code form renders its body the way the Copilot form does, so the
+/// member copies the section there too.
+#[test]
+fn a_claude_code_rule_copies_the_declared_section_too() {
+    let root = Root::scratch("copy-section-claude");
+    let consumer = beacon_declaring(
+        &root,
+        &CLAUDE_PROJECTION.replace("per_file: 600", "per_file: 2048"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let pointer = read(&consumer.join(CLAUDE_RULE));
+    declare_section(&consumer, "Requirements");
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let source = read(&consumer.join("docs/standards/api-design.md"));
+    assert_eq!(
+        read(&consumer.join(CLAUDE_RULE)),
+        with_section(
+            &pointer,
+            section_of(&source, "## Requirements", Some("## Conformance"))
+        )
+    );
+}
+
+/// Resolves `destination`, written in a file at `from`, to a path relative to
+/// `root`, the way a renderer does: its fragment dropped, and each `..`
+/// removing one directory.
+fn resolved_from(from: &str, destination: &str) -> String {
+    let path = destination.split('#').next().expect("a destination");
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    for part in path.split('/') {
+        match part {
+            ".." => {
+                parts.pop().expect("the destination stays inside the root");
+            }
+            "." | "" => {}
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+/// A relative link in a copied section is written from the source's directory,
+/// and the rule file is in another one. HW-DR-0174 rewrites each relative
+/// destination so it resolves from the rule file, writes a fragment alone as
+/// the source plus the fragment, writes a reference link whose definition may
+/// be outside the section as an inline one, and leaves an external one as it
+/// is.
+#[test]
+fn a_relative_link_in_a_copied_section_resolves_from_the_rule_file() {
+    let root = Root::scratch("copy-section-links");
+    let consumer = beacon_declaring(&root, COPYING);
+    let standard = consumer.join("docs/standards/api-design.md");
+    let text = read(&standard)
+        .replace(
+            "breaks when somebody improves the wording.",
+            "breaks when somebody improves the wording. See [the logging baseline](logging-baseline.md#scope), [the scope](#scope), [the baseline][baseline] and [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110).",
+        )
+        .replace(
+            "because no relation in this taxonomy carries a deviation.",
+            "because no relation in this taxonomy carries a deviation.\n\n[baseline]: ./logging-baseline.md",
+        );
+    std::fs::write(&standard, text).expect("the links are written");
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let rule = read(&consumer.join(RULE));
+    for (link, destination) in [
+        (
+            "[the logging baseline](../../docs/standards/logging-baseline.md#scope)",
+            "../../docs/standards/logging-baseline.md#scope",
+        ),
+        (
+            "[the scope](../../docs/standards/api-design.md#scope)",
+            "../../docs/standards/api-design.md#scope",
+        ),
+        (
+            "[the baseline](../../docs/standards/logging-baseline.md)",
+            "../../docs/standards/logging-baseline.md",
+        ),
+    ] {
+        assert!(rule.contains(link), "the rule holds `{link}`\n{rule}");
+        let target = resolved_from(RULE, destination);
+        assert!(
+            consumer.join(&target).is_file(),
+            "`{destination}` resolves from the rule file to `{target}`, which exists"
+        );
+    }
+    assert!(
+        rule.contains("[RFC 9110](https://www.rfc-editor.org/rfc/rfc9110)"),
+        "an external link is left as written\n{rule}"
+    );
+    assert!(
+        !rule.contains("](logging-baseline.md"),
+        "no destination is left relative to the source\n{rule}"
+    );
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+}
+
 #[test]
 fn a_standard_with_no_governs_edge_gets_no_rule_file() {
     let root = Root::scratch("ungoverned");
