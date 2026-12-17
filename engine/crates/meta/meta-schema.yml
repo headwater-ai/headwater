@@ -161,12 +161,18 @@ meta_schema: headwater/taxonomy
 # source that wrote no mapping declares none, and a pattern string reads as
 # it did.
 #
+# 0.22.0 adds `marker` to `scope_entry` (#2460). It names one file, such as
+# `pom.xml`, that marks a folder of the entry as one unit, so a rule that
+# reads the governed scope can report a folder that nothing reaches once and
+# not once per file. It is a minor, because a source that wrote no marker
+# declares none, and an entry with no marker reads per file as it did.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.21.0
+version: 0.22.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -504,6 +510,14 @@ definitions:
       # them is satisfied, so an entry with no list over the same files still
       # governs them.
       reached_by: {seq: {scalar: string}}
+      # One file name, such as `pom.xml`, that marks a folder of the entry as
+      # one unit (#2460). The unit of a file is the deepest folder above it
+      # that holds a file of that name which the entry admits, so a nested
+      # module is its own unit. A file with no such folder above it reads per
+      # file. The value is a file name and not a path or a pattern: no `/`,
+      # no `*`, `?`, `[` or `{`, and not empty, or the taxonomy fails anchor
+      # integrity.
+      marker: {scalar: string}
 
   # --- shelves --------------------------------------------------------------
 
