@@ -20,7 +20,7 @@ relations:
     - to: HW-PD-0017
     - to: HW-PD-0029
     - to: HW-PD-0019
-    - to: HW-PD-0020
+    - to: HW-PD-0030
 ---
 
 # Where a CI job runs
@@ -33,7 +33,7 @@ The runner containers are out of scope. They are provisioned outside this reposi
 
 ## How it works
 
-A run has three jobs: `route`, `engine` and `headwater`. The workflow starts on a push to any branch and on a pull request. The merge queue and its `merge_group` trigger were removed on 2026-12-17 ([HW-PD-0029](../decisions/0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md)).
+A run has three jobs: `route`, `engine` and `headwater`. The workflow starts on a push to any branch and on a pull request. The merge queue and its `merge_group` trigger were removed on 2026-12-17 ([HW-PD-0029](../decisions/0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md), [HW-PD-0030](../decisions/0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)).
 
 1. **`route` measures the pool.** It always runs on `ubuntu-latest`. For any event other than a push, it outputs `overflow=true`. For a push, it counts the queued and running jobs that ask for the `headwater` label. When no job waits, and the running jobs plus the one `headwater` job of this run fit in `CI_SELF_HOSTED_SLOTS`, it outputs `overflow=false`. Otherwise it outputs `overflow=true`. It keeps no slot free. The default pool size is 3, so a push starts self-hosted while two jobs run. It also outputs `routed_at`, the time of the route, and the last step of `headwater` reports the time since then. Two errors are possible. When the script sees an error, it outputs `overflow=false`. A failed API call and a `CI_SELF_HOSTED_SLOTS` that is not a count are errors of this type. When the step fails in a way that the script cannot see, or passes its limit of two minutes, the output is empty. In both cases the run routes by `CI_RUNNER` alone. The router never fails the run ([HW-PD-0029](../decisions/0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md)).
 2. **The job-level `if:` removes a duplicate run.** `engine` and `headwater` skip the `pull_request` run for a branch of this repository, because the `push` run on the same commit already gives the result. A pull request from a fork keeps its run ([HW-PD-0015](../decisions/0015-a-condition-in-ci-may-take-work-away-and-never-grant-it-so-one-run-per-commit-comes-from-a-job-level-if.md)).
@@ -65,6 +65,6 @@ Each record below holds the reasons for one part of the design. This page does n
 - Runs on `main` never cancel, because each merge needs its own result ([HW-PD-0017](../decisions/0017-ci-concurrency-is-per-ref-and-every-ref-but-main-cancels-a-superseded-run.md)).
 - `Engine tests` always runs hosted, and the router can send the advisory job away from a full pool and never fails a run ([HW-PD-0029](../decisions/0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md)).
 - Only actions from the `actions` organization run, and no job carries build state to the next ([HW-PD-0019](../decisions/0019-ci-runs-actions-from-the-actions-organization-only-and-carries-no-build-state-between-self-hosted-jobs.md)).
-- Every merge goes through the merge queue, so a `merge_group` run is the check on each group of pull requests before it lands ([HW-PD-0020](../decisions/0020-merges-go-through-the-github-merge-queue-one-squash-commit-per-pull-request.md)).
+- There is no merge queue. A pull request merges once each required check has a success on its head. The run on `main` is the first test of the merged tree ([HW-PD-0030](../decisions/0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)).
 
 When one of these records is superseded or withdrawn, `headwater check` reports this page through its `draws_on` edge, and this page must change with it.

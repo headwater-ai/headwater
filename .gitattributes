@@ -96,10 +96,12 @@
 # a fallback and never the rule". Whenever a merge is in progress it runs
 # `.githooks/merged-fold-check`, which runs the two producers
 # `headwater generate --check` and `headwater taxonomy resolve --check` over the
-# tree the merge produced. CI runs the same two on the merge-queue group tip.
+# tree the merge produced. No CI run tests the merged tree before a merge
+# lands, because HW-PD-0030 retired the merge queue: the push run on `main`
+# runs the same two after the merge, and a red `main` is fixed forward.
 # The hook runs no figure check, because no committed page under `site/`
 # carries a measured figure since HW-DR-0097. CI still runs
-# `sh tools/site/refresh-figures.sh --check` on every tree, the group tip
+# `sh tools/site/refresh-figures.sh --check` on every tree, `main`
 # included, to check that the figure markers are blank. The hook needs no
 # `git config` beyond the `core.hooksPath` every hook here needs, and the hook
 # file says why that position and not `pre-merge-commit`.

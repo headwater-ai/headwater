@@ -40,3 +40,5 @@ A pool of three self-hosted slots serves this repository, two until 2026-09-23. 
 A branch that gets several pushes quickly holds at most one run's share of the pool. On `main`, a second run waits in its group for the first to finish.
 
 This record reopens if the pool is large enough that a superseded run delays no other branch.
+
+**Amended 2026-12-17: the run on `main` is again the only composition check ([#2478](https://github.com/headwater-ai/headwater/issues/2478)).** [HW-PD-0030](0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md) retired the merge queue. So the sentence of *`main` keeps its runs* that names a merge queue run on the group tip is false now. Nothing tests two pull requests together before they land, and a red `main` is fixed forward by a pull request. The rule of this record does not change.

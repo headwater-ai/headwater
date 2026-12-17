@@ -100,7 +100,7 @@ flowchart LR
     integrate -->|"releases the claims"| claims
     integrate -->|"one line per iteration"| ledger
 
-    integrate ==>|"merge queue, rebuild<br/>headwater generate"| checkout[("the shared checkout<br/>and origin/main")]
+    integrate ==>|"direct squash merge<br/>of a ready head"| checkout[("the shared checkout<br/>and origin/main")]
 ```
 
 **A run is a tree and never a mesh.** Authority flows down from the parent, and a report flows back up. No stage instructs another stage. [HW-PD-0004](../decisions/0004-coordination-is-a-create-only-claim-and-authority-stays-on-the-tree.md) settles this on a live case. One session declined to edit a governed file on a peer session's reasoning, and that refusal was correct. A peer's message carries no owner authority. In a mesh, every agent adjudicates provenance on every message. On a tree, provenance is never in question. `hw-iterate` is a node of the tree, so its message to its builder flows down.
@@ -182,6 +182,8 @@ flowchart LR
 **A fresh integrator runs each dispatch and exits with it.** A long-lived integrator accumulates every merge it ran and then compacts, which is the parent's own failure one level down.
 
 **The queue tests the composition, so a branch that is only behind `main` is not brought current by hand.** The queue runs CI on the tip of a group built from `main` and the queued heads. It lands one squash commit for each pull request. The integrator merges `main` into a branch on two conditions only. The queue ejects the branch for a conflict, or GitHub reports a conflict before the integrator enqueues it. It reports an ejected pull request with the failing check, and the parent rules on it again.
+
+**Amended 2026-12-17: the integrator merges directly, and there is no queue ([HW-PD-0030](../decisions/0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)).** The integrator waits until each required check has a success on the ruled head, and then squash-merges it with `--match-head-commit`. A pull request that GitHub reports `CONFLICTING` goes back to its builder, who merges `origin/main` into the branch. Nothing tests the composition before a merge, so a red `main` is fixed forward by a pull request. The integrator does not move the shared checkout, rebuild or regenerate. The paragraph that opens this section and the one above state the stage while the queue ran.
 
 **It fuses six mechanical acts that all touch the one checkout.** The merge, the rebuild, the regenerate, the write-back, the claim release and the ledger line are one dispatch rather than six parent turns. It rebuilds the engine before it regenerates, once after the last merge of the dispatch. A binary built before the merges writes what the previous engine produced, and then passes its own output.
 
