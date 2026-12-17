@@ -108,3 +108,39 @@ pub fn refusal(path: &str, current_exists: bool) -> String {
          `{checked}` holds the result.\n"
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The whole message for the lock with the current side present, byte for
+    /// byte, because before #2434 no test read the sentence about the current
+    /// side.
+    #[test]
+    fn the_refusal_for_the_lock_names_the_resolve_and_keeps_the_current_side() {
+        let lock = headwater_census::derived::LOCK;
+        assert_eq!(
+            refusal(lock, true),
+            format!(
+                "\n  {lock} is a derived artifact, and this merge did not reconcile it.\n\n  \
+                 It holds a fold over the whole corpus, and both sides moved it. A merge of the \
+                 two\n  would state a value true of neither tree. The current side is left in \
+                 place, and the path is\n  marked conflicted.\n\n  Finish the merge, then \
+                 rebuild it and stage it. Where the lock is conflicted too,\n  resolve it \
+                 first, because every generated file records the lock:\n\n      headwater \
+                 taxonomy resolve\n      git add {lock}\n\n  `headwater taxonomy resolve \
+                 --check` holds the result.\n"
+            )
+        );
+    }
+
+    /// Any other path names `generate`, and a deleted current side says so.
+    #[test]
+    fn the_refusal_for_a_generated_file_names_generate_and_a_deleted_side() {
+        let text = refusal("docs/README.md", false);
+        assert!(text.contains("The current side deleted it, and the path is"));
+        assert!(text.contains("\n      headwater generate\n      git add docs/README.md\n"));
+        assert!(text.contains("`headwater generate --check` holds the result."));
+        assert!(!text.contains("taxonomy resolve"));
+    }
+}

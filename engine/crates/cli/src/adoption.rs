@@ -172,3 +172,50 @@ pub fn migrated(
     }
     headwater_yaml::Mapping::new(entries)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(text: &str) -> headwater_yaml::Mapping {
+        headwater_yaml::load(text)
+            .expect("the block loads")
+            .value
+            .as_map()
+            .expect("the block is a mapping")
+            .clone()
+    }
+
+    /// One task is singular and every other count is plural. Before #2434 no
+    /// test read the plural, because every fixture carried one task.
+    #[test]
+    fn carried_counts_tasks_and_says_task_for_one() {
+        let one = block("tasks:\n  - id: AD-1\n");
+        let two = block("tasks:\n  - id: AD-1\n  - id: AD-2\n");
+        assert_eq!(carried(&one), "carried the adoption block through, 1 task");
+        assert_eq!(carried(&two), "carried the adoption block through, 2 tasks");
+        assert_eq!(
+            carried(&block("from: 1\n")),
+            "carried the adoption block through, 0 tasks"
+        );
+    }
+
+    /// A task with no `id` stands and is not claimed.
+    #[test]
+    fn standing_counts_a_task_that_claimed_does_not_name() {
+        let declared = block("tasks:\n  - id: AD-1\n  - owner: nobody\n  - id: AD-3\n");
+        assert_eq!(standing(Some(&declared)), 3);
+        assert_eq!(claimed(Some(&declared)), ["AD-1", "AD-3"]);
+        assert_eq!(standing(None), 0);
+        assert!(claimed(None).is_empty());
+    }
+
+    /// The first free identifier, and the one after it once that one is taken.
+    #[test]
+    fn mint_takes_the_lowest_free_identifier() {
+        let mut taken = vec!["AD-1".to_string(), "AD-3".to_string()];
+        assert_eq!(mint(&mut taken), "AD-2");
+        assert_eq!(mint(&mut taken), "AD-4");
+        assert_eq!(taken, ["AD-1", "AD-3", "AD-2", "AD-4"]);
+    }
+}
