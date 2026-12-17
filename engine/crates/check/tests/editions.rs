@@ -82,8 +82,9 @@ use headwater_check::{
     adoption, agent_budget, attribute_diverged, basis, body_changed, citation, command, corpora,
     coverage, dependency, document_untyped, endpoint, freshness, generated_unclaimed, harvest,
     harvest_live, import_pin, initial_dependency, lock_stale, outside_root, pin, reciprocity,
-    register, scope_unmatched, surface, suspect, target, verification, Cache, Context, Date,
-    Declared, Observation, Observations, Outcome, Register, Run, Severity, Shape, RULES,
+    register, scope_unmatched, scope_unreached, surface, suspect, target, verification, Cache,
+    Context, Date, Declared, Observation, Observations, Outcome, Register, Run, Severity, Shape,
+    RULES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
@@ -178,6 +179,13 @@ const UNCOVERED: &[(&str, &str)] = &[
         "the runner reaches it from the governed scope reading the caller took against the \
          tree, outside any instance, so no cache entry holds its verdict; its cases are unit \
          tests in src/scope_unmatched.rs and the CLI cases in cli/tests/scope_unmatched.rs",
+    ),
+    (
+        scope_unreached::RULE,
+        "it runs only where a control of the lock names it (HW-DR-0148), and no recorded \
+         corpus names one; the runner reaches it from the governed scope outside any instance, \
+         so no cache entry holds its verdict; its cases are in tests/scope_unreached.rs and \
+         the CLI cases in cli/tests/scope_unreached.rs",
     ),
     (
         citation::RULE,

@@ -210,6 +210,7 @@ pub mod saturation;
 pub mod scope;
 pub mod scope_ratchet;
 pub mod scope_unmatched;
+pub mod scope_unreached;
 pub mod sections;
 pub mod self_target;
 pub mod shape;
@@ -264,7 +265,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 75] = [
+pub const RULES: [&str; 76] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -333,6 +334,7 @@ pub const RULES: [&str; 75] = [
     verification::RULE,
     agent_budget::RULE,
     scope_unmatched::RULE,
+    scope_unreached::RULE,
     citation::RULE,
     harvest_live::UNREAD,
     harvest_live::CYCLE,
@@ -351,7 +353,12 @@ pub const RULES: [&str; 75] = [
 /// nothing of it. Wherever it runs, a control names it, so it reaches an
 /// obligation like any other rule
 /// ([HW-DR-0148](../../../../docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md)).
-pub const OPT_IN: [&str; 3] = [document_untyped::RULE, freshness::WINDOW, freshness::FUTURE];
+pub const OPT_IN: [&str; 4] = [
+    document_untyped::RULE,
+    freshness::WINDOW,
+    freshness::FUTURE,
+    scope_unreached::RULE,
+];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
 ///
@@ -965,6 +972,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope_unmatched::SCOPE,
             scope_unmatched::VERSION,
             scope_unmatched::EXPORTABLE_AS,
+        ),
+        (
+            scope_unreached::RULE,
+            scope_unreached::SCOPE,
+            scope_unreached::VERSION,
+            scope_unreached::EXPORTABLE_AS,
         ),
         (
             citation::RULE,
@@ -1692,6 +1705,17 @@ pub fn run(
         declared.relations,
         declared.shape,
     ));
+    // A part of a governed scope that no governance edge reaches, as it
+    // stands, as a warning, and only where a control names the rule, for the
+    // same reason: it reads files outside the corpus (#2460, HW-DR-0175). See
+    // [`OPT_IN`].
+    if declared.register.names(scope_unreached::RULE) {
+        findings.extend(scope_unreached::findings(
+            graph,
+            declared.relations,
+            declared.shape,
+        ));
+    }
     // A pinned corpus export that did not read, as an error that names the
     // pin, for the same reason: distribution and federation (docs/spec/distribution-and-federation.md) owes the finding whether or not an
     // anchor reaches the export.

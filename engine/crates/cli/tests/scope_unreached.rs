@@ -161,12 +161,12 @@ struct Ran {
 
 impl Ran {
     /// The path line above each finding of the rule, as the text report
-    /// writes it: `<path>:<line>:<column> <severity>`.
+    /// writes it, with no line, column or severity.
     fn paths(&self) -> Vec<String> {
         let lines: Vec<&str> = self.out.lines().map(str::trim).collect();
         let mut found: Vec<String> = (1..lines.len())
             .filter(|at| lines[*at].starts_with(&format!("{RULE} (")))
-            .filter_map(|at| lines[at - 1].split(':').next().map(str::to_string))
+            .filter_map(|at| lines[at - 1].split([':', ' ']).next().map(str::to_string))
             .collect();
         found.sort();
         found
@@ -191,7 +191,8 @@ fn copy(from: &std::path::Path, to: &std::path::Path) {
 /// reports the one module that nothing reaches, at its folder, and neither the
 /// module the decision governs nor the one it reaches in part. `infer
 /// --write` proposes the folder pair, and a strict run then passes with the
-/// finding pending. With no control the rule reports nothing.
+/// finding pending, until the task expires. With no control the rule reports
+/// nothing.
 #[test]
 fn a_standing_module_that_nothing_reaches_is_one_finding_and_one_debt_pair() {
     let root = Root::new("decisive", &format!("{MARKED}{}", control("blocking")));
@@ -214,9 +215,14 @@ fn a_standing_module_that_nothing_reaches_is_one_finding_and_one_debt_pair() {
     let held = root.run(&["check", "--strict"]);
     assert_eq!(held.code, Some(0), "the pair holds the finding: {held:?}");
     assert!(
-        held.out.contains("migration-pending") || held.out.contains("held as debt"),
-        "the finding is reported as pending: {held:?}"
+        held.out.contains("1 held as debt: 0 errors, 1 warning"),
+        "the one finding is held as pending debt: {held:?}"
     );
+    // Past the task's `until`, the pair holds nothing and the finding is back.
+    assert!(lock.contains("until: "), "the task is dated:\n{lock}");
+    let expired = root.run(&["check", "--strict", "--now", "2099-01-01"]);
+    assert_eq!(expired.code, Some(1), "an expired task fails: {expired:?}");
+    assert_eq!(expired.paths(), ["scope-marker-src/c"], "{expired:?}");
 
     let off = Root::new("no-control", MARKED);
     let ran = off.run(&["check"]);
