@@ -49,8 +49,9 @@
 # list in this file, and wants a completed check run concluded `success` on
 # <sha> for each one. A required context that is pending, that has only
 # skipped runs, or that has no run yet is not ready, and `ready-once` exits 1
-# and names it on standard error. A ruleset it cannot read is not ready
-# either. `ready-once` prints the same lines, and is the condition `ready`
+# and names it on standard error. A ruleset it cannot read, or one that
+# names no required check, is not ready either: a reading of nothing proves
+# nothing, and the parent rules on that line. `ready-once` prints the same lines, and is the condition `ready`
 # hands to the wait.
 #
 # `settle` runs once after the merge call, and waits through `wait-for.sh`
@@ -168,6 +169,10 @@ ready_once() {
         echo 'ready: the required checks of main could not be read from the ruleset.' >&2
         exit 1
     }
+    if [ -z "$(printf '%s' "$required" | tr -d '[:space:]')" ]; then
+        echo 'ready: the ruleset of main names no required check, so nothing proves a head ready.' >&2
+        exit 1
+    fi
     runs=$(gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
         --jq '.check_runs[] | [.name, .status, (.conclusion // "-")] | @tsv' 2>/dev/null) || {
         printf 'ready: the check runs on %s could not be read.\n' "$short" >&2
