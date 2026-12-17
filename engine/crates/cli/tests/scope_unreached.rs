@@ -137,7 +137,6 @@ impl Root {
         Ran {
             code: output.status.code(),
             out: String::from_utf8_lossy(&output.stdout).into_owned(),
-            err: String::from_utf8_lossy(&output.stderr).into_owned(),
         }
     }
 
@@ -156,7 +155,6 @@ impl Drop for Root {
 struct Ran {
     code: Option<i32>,
     out: String,
-    err: String,
 }
 
 impl Ran {
