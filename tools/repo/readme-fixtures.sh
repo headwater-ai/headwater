@@ -3500,17 +3500,47 @@ site/tutorial/index.html"
 # names-no-version floor in `standard_pin_judge` skips it by this name.
 standard_pin_unversioned=.claude/tutorial/drive.py
 
-# newest_standard_version ROOT — the version of the newest release tag
+# standard_release_versions ROOT — the version of each release tag
 # `taxonomy/headwater-standard/v<major>.<minor>.<patch>` in the clone at ROOT,
-# or nothing. A pre-release such as `v4.13.0-rc.1` is not a release, and it
-# sorts above the release it precedes, so the filter comes before the pick.
-newest_standard_version() {
+# newest first by version, one per line. A pre-release such as `v4.13.0-rc.1`
+# is not a release, and it sorts above the release it precedes, so the filter
+# comes before the pick.
+standard_release_versions() {
     git -C "$1" tag -l 'taxonomy/headwater-standard/v*' --sort=-v:refname \
         >"$scratch/standard-tags.txt" 2>/dev/null
-    sed -n '/^taxonomy\/headwater-standard\/v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$/{
-        s|^taxonomy/headwater-standard/v||p
-        q
-    }' "$scratch/standard-tags.txt"
+    sed -n '/^taxonomy\/headwater-standard\/v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$/s|^taxonomy/headwater-standard/v||p' \
+        "$scratch/standard-tags.txt"
+}
+
+# newest_standard_version ROOT — the version of the newest release tag in the
+# clone at ROOT, or nothing.
+newest_standard_version() {
+    standard_release_versions "$1" | sed -n 1p
+}
+
+# standard_pinned_version FILE — the first `headwater/standard` version FILE
+# names, in any of the three shapes `standard_pin_judge` reads, or nothing.
+# The `0.0.0` that `headwater init` writes is a placeholder and is skipped.
+standard_pinned_version() {
+    grep -oE 'headwater-standard/v[0-9]+(\.[0-9]+)*|headwater-standard-[0-9]+(\.[0-9]+)*\.zip|headwater/standard v?[0-9]+(\.[0-9]+)*' "$1" 2>/dev/null |
+        sed -E 's#^headwater-standard/v##; s#^headwater-standard-##; s#\.zip$##; s#^headwater/standard v?##' |
+        grep -v '^0\.0\.0$' | sed -n 1p
+}
+
+# standard_window_judge PIN ROOT — `ok` when PIN is the newest release tag of
+# the package in the clone at ROOT, or one line saying how far behind it is.
+standard_window_judge() {
+    swj_newest=$(standard_release_versions "$2" | sed -n 1p)
+    swj_before=$(standard_release_versions "$2" | sed -n 2p)
+    if [ -z "$swj_newest" ]; then
+        echo "no \`taxonomy/headwater-standard/v*\` tag in this clone, so nothing says which version is newest. Fetch the tags, or set \`fetch-tags: true\` on the checkout"
+    elif [ -z "$1" ]; then
+        echo "the pages pin no headwater/standard version"
+    elif [ "$1" = "$swj_newest" ]; then
+        echo ok
+    else
+        echo "the pages pin headwater/standard v$1, and the newest release is v$swj_newest with v${swj_before:-nothing} before it; taxonomy step 5 of docs/process/how-to/cut-a-release.md was skipped"
+    fi
 }
 
 # standard_pin_judge NEWEST FILE... — `ok`, or one line per mention of a
@@ -3869,10 +3899,11 @@ standard_record_judge() {
     fi
 }
 
-# tag_record_of NEWEST — the release record as the tag of release NEWEST
-# committed it, read from git, or nothing.
+# tag_record_of VERSION [ROOT] — the release record as the tag of release
+# VERSION committed it in the clone at ROOT (this one by default), read from
+# git, or nothing.
 tag_record_of() {
-    git -C "$root" show "taxonomy/headwater-standard/v$1:.headwater/packages/headwater-standard/release.yml" 2>/dev/null
+    git -C "${2:-$root}" show "taxonomy/headwater-standard/v$1:.headwater/packages/headwater-standard/release.yml" 2>/dev/null
 }
 
 standard_record="$root/.headwater/packages/headwater-standard/release.yml"
@@ -3985,6 +4016,68 @@ case $got in
     *)
         fail "  a file the digest judge cannot open fails, and is not read as ok" "got \`$got\`" ;;
 esac
+
+# 8s. THE WINDOW (#2431). A clone with three package tags, v4.11.0, v4.12.0
+#     and v4.13.0, each over a release record with its own digest. Pages that
+#     pin v4.12.0, one release behind the newest, with v4.12.0's digest from
+#     that tag's own record, pass all three judges. That is `main` between
+#     taxonomy step 3, which pushes the tag, and step 5, which moves the pins:
+#     before #2431 it was red on every branch, and 7 of 485 cases failed at
+#     6b956f829 after v5.11.0 was tagged. Pages that pin v4.11.0, two behind,
+#     fail and name taxonomy step 5, although v4.11.0 is a real tag: a judge
+#     that accepted any tag goes red here.
+window="$scratch/standard/window"
+git init -q "$window" >/dev/null 2>&1
+mkdir -p "$window/.headwater/packages/headwater-standard"
+for v in 4.11.0 4.12.0 4.13.0; do
+    printf 'release:\n  version: %s\n  digest: sha256:%064d\n' "$v" "$(printf '%s' "$v" | tr -d .)" \
+        >"$window/.headwater/packages/headwater-standard/release.yml"
+    git -C "$window" add -A >/dev/null 2>&1
+    git -C "$window" -c user.name=fixture -c user.email=fixture@example.invalid \
+        -c commit.gpgsign=false commit -q -m "release $v" >/dev/null 2>&1
+    git -C "$window" tag "taxonomy/headwater-standard/v$v" >/dev/null 2>&1
+done
+
+# window_verdict PAGE — the three judges over PAGE against the clone above:
+# the pin, the window, and the digest of the pinned tag's own record.
+window_verdict() {
+    wv_pin=$(standard_pinned_version "$1")
+    wv_digest=$(tag_record_of "$wv_pin" "$window" | release_digest_of /dev/stdin)
+    printf '%s|%s|%s' \
+        "$(standard_pin_judge "$wv_pin" "$1" | tr '\n' ' ' | sed 's/ $//')" \
+        "$(standard_window_judge "$wv_pin" "$window")" \
+        "$(standard_digest_judge "$wv_digest" "$1" | tr '\n' ' ' | sed 's/ $//')"
+}
+for v in 4.11.0 4.12.0 4.13.0; do
+    wv_d=$(tag_record_of "$v" "$window" | release_digest_of /dev/stdin)
+    printf '%s\n' "fetch https://example.invalid/releases/download/taxonomy/headwater-standard/v$v/headwater-standard-$v.zip" \
+        "headwater taxonomy vendor --expect $wv_d" \
+        "L1 reached, against headwater/standard $v" >"$scratch/standard/window-$v.md"
+done
+same "  pages one release behind the newest tag, with that tag's own digest, pass" "ok|ok|ok" \
+    "$(window_verdict "$scratch/standard/window-4.12.0.md")"
+same "  pages on the newest tag, with its own digest, pass" "ok|ok|ok" \
+    "$(window_verdict "$scratch/standard/window-4.13.0.md")"
+same "  pages two releases behind fail, and name taxonomy step 5" \
+    "ok|the pages pin headwater/standard v4.11.0, and the newest release is v4.13.0 with v4.12.0 before it; taxonomy step 5 of docs/process/how-to/cut-a-release.md was skipped|ok" \
+    "$(window_verdict "$scratch/standard/window-4.11.0.md")"
+# The digest is the PINNED tag's. Pages one behind that carry the newest tag's
+# digest fail on it, so a digest read from the newest tag goes red here.
+sed "s/$(tag_record_of 4.12.0 "$window" | release_digest_of /dev/stdin)/$(tag_record_of 4.13.0 "$window" | release_digest_of /dev/stdin)/" \
+    "$scratch/standard/window-4.12.0.md" >"$scratch/standard/window-mixed.md"
+case $(window_verdict "$scratch/standard/window-mixed.md") in
+    "ok|ok|$scratch/standard/window-mixed.md:2: sha256:"*)
+        pass "  pages one behind that carry the newest tag's digest fail on the digest" ;;
+    *)
+        fail "  pages one behind that carry the newest tag's digest fail on the digest" \
+            "got \`$(window_verdict "$scratch/standard/window-mixed.md")\`" ;;
+esac
+# A pre-release above the newest is not the newest, so it moves neither end of
+# the window: v4.12.0 stays one behind, and v4.11.0 stays two behind.
+git -C "$window" tag "taxonomy/headwater-standard/v4.14.0-rc.1" >/dev/null 2>&1
+same "  a pre-release tag does not move the window" "ok|fail" \
+    "$(printf '%s|%s' "$(standard_window_judge 4.12.0 "$window")" \
+        "$([ "$(standard_window_judge 4.11.0 "$window")" = ok ] && echo ok || echo fail)")"
 
 echo
 echo "the recorded terminal demonstration, and its frozen-snapshot marker"
