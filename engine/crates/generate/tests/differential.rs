@@ -677,7 +677,10 @@ fn the_corpus_is_not_vacuous() {
 }
 
 /// The names of the attribute losses the emitted schema records.
-fn attribute_losses(root: &Value) -> BTreeSet<String> {
+///
+/// A list, in the order the schema writes them, and not a set: a set would
+/// hide a name the schema writes twice.
+fn attribute_losses(root: &Value) -> Vec<String> {
     root.as_map()
         .and_then(|map| map.get("loss_set"))
         .map(|value| seq(&value.value))
@@ -703,12 +706,14 @@ fn attribute_losses(root: &Value) -> BTreeSet<String> {
 fn a_folder_that_supplies_a_facet_is_named_in_the_loss_set() {
     let (_, root) = schema(&built());
     let names = attribute_losses(&root);
-    let folder: Vec<&String> = names
+    let mut folder: Vec<&String> = names
         .iter()
         .filter(|name| {
             name.starts_with("facets.bound.") || name.starts_with("facets.require_when.")
         })
         .collect();
+    // Sorted and not deduplicated, so a name written twice shows up twice.
+    folder.sort_unstable();
     assert_eq!(
         folder,
         vec![
@@ -756,11 +761,15 @@ fn a_condition_that_reads_a_folder_facet_is_a_named_loss_and_never_an_invention(
     )));
     let losses = attribute_losses(&root);
     assert!(
-        losses.contains("facets.require_when.proposal.fill"),
+        losses
+            .iter()
+            .any(|name| name == "facets.require_when.proposal.fill"),
         "the loss set names the condition facet and the kind"
     );
     assert!(
-        losses.contains("shelves.sorted.discriminator"),
+        losses
+            .iter()
+            .any(|name| name == "shelves.sorted.discriminator"),
         "a heterogeneous shelf whose folder supplies its discriminator selects \
          no kind for a document that relies on the folder, and the loss set \
          says so: {losses:?}"
