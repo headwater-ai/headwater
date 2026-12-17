@@ -131,7 +131,7 @@ fn every_proposal_is_an_instance_of_the_rule() {
         .filter_map(|instance| instance.reads.first())
         .map(|input| input.path.as_str())
         .collect();
-    instances.sort();
+    instances.sort_unstable();
     assert_eq!(
         instances,
         vec![
