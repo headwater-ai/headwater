@@ -547,12 +547,14 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
         Verb::Split(ask) => match opened(root) {
             Ok(loaded) => {
                 let done = headwater_cli::split::run(root, &ask, &loaded);
-                print!("{}", done.out);
-                eprint!("{}", done.err);
-                ExitCode::from(u8::from(!done.ok))
+                printed(&done.out, &done.err, done.ok)
             }
             Err(code) => code,
         },
+        Verb::Survey(ask) => {
+            let done = headwater_cli::survey::run(root, &ask);
+            printed(&done.out, &done.err, done.ok)
+        }
         Verb::Export {
             profile,
             format,
@@ -690,6 +692,13 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             headwater_verbs::listed()
         )),
     }
+}
+
+/// Print what a verb body returned, and exit 1 where it refused.
+fn printed(out: &str, err: &str, ok: bool) -> ExitCode {
+    print!("{out}");
+    eprint!("{err}");
+    ExitCode::from(u8::from(!ok))
 }
 
 /// `--json`, resolved against `--format`.
@@ -3945,14 +3954,7 @@ fn new(
         EntryPoint::Terminal,
     ) {
         Err(why) => refuse(&why),
-        Ok(written) => {
-            print!("{}", written.artifact);
-            eprint!("{}", written.account);
-            match written.ok {
-                true => ExitCode::SUCCESS,
-                false => ExitCode::FAILURE,
-            }
-        }
+        Ok(written) => printed(&written.artifact, &written.account, written.ok),
     }
 }
 
@@ -5471,9 +5473,7 @@ fn observe(root: &Path, ids: &[String], commit: &str) -> ExitCode {
             for line in &observed.refused {
                 eprintln!("headwater: {}", err(line));
             }
-            eprint!("{}", observed.note);
-            print!("{}", observed.out);
-            ExitCode::from(u8::from(!observed.refused.is_empty()))
+            printed(&observed.out, &observed.note, observed.refused.is_empty())
         }
     }
 }

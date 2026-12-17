@@ -22,6 +22,7 @@
 //! [manifest]: https://github.com/headwater-ai/headwater/blob/main/docs/spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version
 
 pub mod attributes;
+pub mod tracked;
 
 use std::ffi::{OsStr, OsString};
 use std::fs;

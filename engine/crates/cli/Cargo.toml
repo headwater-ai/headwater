@@ -87,6 +87,10 @@ headwater-compat = { workspace = true }
 # a repository without starting a process.
 headwater-conformance = { workspace = true }
 
+# `headwater survey` reads Markdown with no corpus, so it parses each page and
+# reads each link destination with the same reader `check` uses (#2395).
+headwater-doc = { workspace = true }
+
 # The embedding path `neighbors` runs. HW-DR-0064 keeps it out of every read
 # an agent sees, so only this verb names it.
 headwater-embed = { workspace = true }

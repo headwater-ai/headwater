@@ -13,6 +13,7 @@ The headings and the second column are the groups and the summaries that `headwa
 | Verb | What it does | What a caller types | Contract |
 |---|---|---|---|
 | `check` | run the pipeline over the corpus, against the committed lock | `headwater check` | [headwater check](headwater-check.md) |
+| `survey` | report broken links in any git repository, with no setup | `headwater survey` | [headwater survey](headwater-survey.md) |
 | `change` | write the manifest that `check --change` reads | `headwater change` | [headwater change](headwater-change.md) |
 | `observe` | record that verifications passed at a commit | `headwater observe` | [headwater observe](headwater-observe.md) |
 | `gate` | hold an earlier run's read set against the tree in front of it | `headwater gate` | [headwater gate](headwater-gate.md) |

@@ -40,6 +40,10 @@ Two facts decide most of the work.
 
 ## Steps
 
+### See what is broken first
+
+Run `headwater survey` at the top of the repository. It needs no setup and writes nothing. It reads each Markdown file that git tracks, and it reports each link to a file or a heading that is not there. It leaves out the findings in templates and test files, and `--all` shows them. [The contract](../interfaces/headwater-survey.md) gives the links that it does not judge.
+
 ### Start the corpus in the right order
 
 Do these five things, in this order:

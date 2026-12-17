@@ -80,6 +80,7 @@ pub mod route;
 pub mod scaffolding;
 pub mod setup;
 pub mod split;
+pub mod survey;
 pub mod taxonomy_graph;
 
 /// What every output-target help says about a run that refuses.
@@ -541,6 +542,7 @@ pub enum Verb {
         )]
         path: Vec<String>,
     },
+    Survey(survey::SurveyArgs),
     Change {
         // Optional here and required by the verb, on the terms `gate` already
         // states for `--read-set`: the refusal names what a base revision is

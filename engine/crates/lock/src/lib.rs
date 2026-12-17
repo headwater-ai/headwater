@@ -339,7 +339,7 @@ impl std::fmt::Display for LockError {
                 write!(
                     f,
                     "{} is not there, so nobody has started a corpus in this tree. {} start \
-                     one:\n{}",
+                     one:\n{}\nTo see broken links first, with no setup, run `headwater survey`",
                     headwater_resolve::spelling::slash(path),
                     headwater_resolve::first_run::count(&steps),
                     headwater_resolve::first_run::numbered(&steps).trim_end()

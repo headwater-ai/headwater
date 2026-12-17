@@ -577,6 +577,7 @@ dependencies = [
  "headwater-check",
  "headwater-compat",
  "headwater-conformance",
+ "headwater-doc",
  "headwater-embed",
  "headwater-fetch",
  "headwater-generate",

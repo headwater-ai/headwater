@@ -98,6 +98,7 @@ const ROWS: &[Row] = &[
         args: &["mcp"],
         input: Some("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n"),
     },
+    row("survey", At::Repository, &["survey"]),
     row("new", At::Scratch, &["new"]),
     row("infer", At::Scratch, &["infer"]),
     row("generate", At::Scratch, &["generate", "--check"]),

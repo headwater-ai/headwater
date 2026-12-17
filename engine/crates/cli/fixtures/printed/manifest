@@ -114,6 +114,26 @@ tree = base
 setup = write .headwater/taxonomy.yml "taxonomy:\n  package: acme/printed\n  version: 1.0.0\n\ncorpus:\n  root: docs\n\nimports:\n  upstream:\n    at: .headwater/imports/upstream\n    digest: sha256:422187182abb3e25f9e4ec59b93080b4e436e471dd3fab017cc89e90aac10fcd\n    channel: the release page of the publisher\n    resolver: upstream-snapshot\n\nharvests:\n  other:\n    at: .headwater/imports/upstream\n    resolver: upstream-snapshot\n"
 run = check --root . --now 2026-01-15
 
+# ---------------------------------------------------------------- survey
+
+# A git repository with no setup: one broken link, one dead heading link, and
+# the decision records of `base`. The line holds the whole text survey prints.
+[survey-broken]
+row = headwater survey
+outcome = pass
+tree = base
+setup = write notes/page.md "# Page\n\n[gone](missing.md) and [dead](#nowhere).\n"
+setup = git init -q
+setup = git add -A
+run = survey --root .
+
+# No repository holds the root, so survey reads nothing and refuses in one
+# sentence.
+[survey-no-repository]
+row = headwater survey
+outcome = refuse
+run = survey --root .
+
 # ---------------------------------------------------------------- change
 
 [change-one-document]
