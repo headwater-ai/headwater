@@ -90,6 +90,9 @@ pub struct Member {
     /// The kinds whose `governance` edges satisfy this entry, as written, and
     /// empty where an edge from any kind does (#2459).
     pub reached_by: Vec<String>,
+    /// The file name that marks a folder of this entry as one unit, and
+    /// `None` where the entry reads per file (#2460).
+    pub marker: Option<String>,
 }
 
 /// The resolver whose anchor kinds cite a document from inside a file rather
@@ -150,6 +153,10 @@ pub struct Reach {
     /// The kinds whose `governance` edges satisfy this entry, and empty where
     /// an edge from any kind does. [`governed`] reads it.
     pub reached_by: Vec<String>,
+    /// The file name that marks a folder of this entry as one unit, and
+    /// `None` where the entry reads per file (#2460). [`Reach::unit_of`]
+    /// reads it.
+    pub marker: Option<String>,
 }
 
 /// One file of a citation scope that cites one minted identifier.
@@ -178,6 +185,7 @@ impl Scope {
                         pattern: normalize(&entry.pattern)
                             .map(|normalized| Pattern::new(&normalized)),
                         reached_by: entry.reached_by.clone(),
+                        marker: entry.marker.clone(),
                     })
                 })
                 .collect(),
@@ -293,6 +301,7 @@ impl Scope {
                 pattern: member.written.clone(),
                 entries: bind(member, resolvers, &self.ignored).unwrap_or_default(),
                 reached_by: member.reached_by.clone(),
+                marker: member.marker.clone(),
             })
             .collect()
     }
@@ -490,6 +499,105 @@ impl Reach {
     /// Drop every entry git ignores, for a reach taken with nothing ignored.
     pub fn retain_unignored(&mut self, ignored: &Ignored) {
         self.entries.retain(|path| !ignored.covers(path));
+    }
+
+    /// The unit of `path` under this entry's marker: the deepest folder that
+    /// holds `path` and a file named the marker which this entry admits.
+    /// `None` where the entry declares no marker, or no such folder stands
+    /// above the path, which is then read per file (#2460).
+    ///
+    /// The folder is named relative to the root the entries are relative to,
+    /// with no trailing slash, and `.` names the root itself. A nested folder
+    /// that holds the marker is its own unit, so a file belongs to one unit of
+    /// one entry.
+    pub fn unit_of(&self, path: &str) -> Option<String> {
+        let marker = self.marker.as_deref()?;
+        let mut folder = path;
+        loop {
+            let parent = folder.rfind('/').map(|at| &folder[..at]);
+            let unit = parent.unwrap_or(".");
+            let holds = |candidate: &str| {
+                self.entries
+                    .binary_search_by(|entry| entry.as_str().cmp(candidate))
+                    .is_ok()
+            };
+            if holds(&marker_file(unit, marker)) {
+                return Some(unit.to_string());
+            }
+            folder = parent?;
+        }
+    }
+
+    /// The units of this entry, each with its files and whether any of them
+    /// is governed, sorted by folder. Empty where the entry declares no
+    /// marker. A file with no unit is in none of them.
+    ///
+    /// `governed` answers whether one file of the entry is governed. The
+    /// caller passes the reach test it counts with, built on [`governed`], so
+    /// `relation.scope.ungoverned` and every other reader of a unit agree on
+    /// which units nothing reaches (#2460).
+    pub fn units(&self, governed: impl Fn(&str) -> bool) -> Vec<Unit<'_>> {
+        let Some(marker) = self.marker.as_deref() else {
+            return Vec::new();
+        };
+        let mut by_folder: std::collections::BTreeMap<String, Vec<&str>> =
+            std::collections::BTreeMap::new();
+        for entry in &self.entries {
+            if let Some(unit) = self.unit_of(entry) {
+                by_folder.entry(unit).or_default().push(entry.as_str());
+            }
+        }
+        by_folder
+            .into_iter()
+            .map(|(path, files)| Unit {
+                reached: files.iter().any(|file| governed(file)),
+                path,
+                marker,
+                files,
+            })
+            .collect()
+    }
+}
+
+/// One unit of a scope entry that declares a marker: a folder that holds the
+/// marker file, with the files of the entry whose deepest such folder it is
+/// (#2460).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unit<'a> {
+    /// The folder, relative to the root, with no trailing slash, and `.` for
+    /// the root.
+    pub path: String,
+    /// The marker's file name, as the entry wrote it.
+    pub marker: &'a str,
+    /// The files of the entry in the unit, the marker file among them, sorted.
+    pub files: Vec<&'a str>,
+    /// Whether a governance edge reaches at least one file of the unit. A unit
+    /// that is not reached is one that nothing reaches. A reached unit can
+    /// still hold ungoverned files, and it is partly reached then.
+    pub reached: bool,
+}
+
+impl Unit<'_> {
+    /// The path of the unit's marker file.
+    pub fn marker_file(&self) -> String {
+        marker_file(&self.path, self.marker)
+    }
+
+    /// How many folders deep the unit is, `0` for the root, so that of two
+    /// units above one file the deeper one wins.
+    pub fn depth(&self) -> usize {
+        match self.path.as_str() {
+            "." => 0,
+            path => path.split('/').count(),
+        }
+    }
+}
+
+/// The path of the file named `marker` in the folder `unit`.
+fn marker_file(unit: &str, marker: &str) -> String {
+    match unit {
+        "." => marker.to_string(),
+        folder => format!("{folder}/{marker}"),
     }
 }
 
@@ -787,5 +895,75 @@ mod tests {
         // One directory that is not the taxonomy's makes a tree.
         assert_eq!(tree_directories(&bare, &sources, &own, &none), ["build"]);
         let _ = std::fs::remove_dir_all(&bare);
+    }
+
+    fn marked(marker: Option<&str>, entries: &[&str]) -> Reach {
+        let mut entries: Vec<String> = entries.iter().map(|e| e.to_string()).collect();
+        entries.sort();
+        Reach {
+            anchor_kind: "code_path".to_string(),
+            pattern: "**".to_string(),
+            entries,
+            reached_by: Vec::new(),
+            marker: marker.map(str::to_string),
+        }
+    }
+
+    /// The unit of a file is the deepest folder above it that holds the
+    /// marker, a nested module is its own unit, the root is `.`, and a file
+    /// with no marker above it has no unit (#2460).
+    #[test]
+    fn a_unit_is_the_deepest_folder_that_holds_the_marker() {
+        let reach = marked(
+            Some("pom.xml"),
+            &[
+                "pom.xml",
+                "Root.java",
+                "a/pom.xml",
+                "a/src/A.java",
+                "a/sub/pom.xml",
+                "a/sub/S.java",
+                "b/B.java",
+            ],
+        );
+        assert_eq!(reach.unit_of("a/src/A.java").as_deref(), Some("a"));
+        assert_eq!(reach.unit_of("a/pom.xml").as_deref(), Some("a"));
+        assert_eq!(reach.unit_of("a/sub/S.java").as_deref(), Some("a/sub"));
+        assert_eq!(reach.unit_of("b/B.java").as_deref(), Some("."));
+        assert_eq!(reach.unit_of("Root.java").as_deref(), Some("."));
+        let units = reach.units(|file| file == "a/src/A.java");
+        let read: Vec<(&str, Vec<&str>, bool, usize)> = units
+            .iter()
+            .map(|unit| {
+                (
+                    unit.path.as_str(),
+                    unit.files.clone(),
+                    unit.reached,
+                    unit.depth(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (".", vec!["Root.java", "b/B.java", "pom.xml"], false, 0),
+                ("a", vec!["a/pom.xml", "a/src/A.java"], true, 1),
+                ("a/sub", vec!["a/sub/S.java", "a/sub/pom.xml"], false, 2),
+            ]
+        );
+        assert_eq!(units[2].marker_file(), "a/sub/pom.xml");
+        assert_eq!(units[0].marker_file(), "pom.xml");
+    }
+
+    /// A marker the entry does not admit marks nothing, and an entry with no
+    /// marker has no unit at all.
+    #[test]
+    fn a_file_with_no_admitted_marker_above_it_has_no_unit() {
+        let reach = marked(Some("pom.xml"), &["a/A.java", "b/pom.xml", "b/B.java"]);
+        assert_eq!(reach.unit_of("a/A.java"), None);
+        assert_eq!(reach.unit_of("b/B.java").as_deref(), Some("b"));
+        let plain = marked(None, &["b/pom.xml", "b/B.java"]);
+        assert_eq!(plain.unit_of("b/B.java"), None);
+        assert!(plain.units(|_| false).is_empty());
     }
 }
