@@ -1105,7 +1105,7 @@
     {
       "rule": "relation.participation.overdue",
       "scope": "neighbourhood",
-      "version": 1,
+      "version": 2,
       "obligations": [
         "OB-FIX-6"
       ]

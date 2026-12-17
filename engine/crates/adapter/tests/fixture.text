@@ -869,7 +869,7 @@ read set
   version lifecycle.state.set_after_initial 1
   version relation.pair.invalid 3
   version warrant.evidence.unsupported 4
-  version relation.participation.overdue 1
+  version relation.participation.overdue 2
   version lifecycle.state.set_twice 2
   version relation.declaration.unusable 1
   version identifier.unusable 1
