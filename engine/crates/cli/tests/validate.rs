@@ -1404,10 +1404,15 @@ fn resolve_refuses_an_overlay_projection_the_generator_refuses() {
 
         let overlay = root.at.join(".headwater/overlay.yml");
         let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
-        assert_eq!(
-            text.matches(anchor).count(),
-            1,
-            "the overlay declares the README projection once"
+        let first = text
+            .find(anchor)
+            .expect("the overlay declares a README projection");
+        assert!(
+            text[..first]
+                .trim_end_matches(' ')
+                .ends_with("subsystems]\n"),
+            "the first README projection of the overlay is the committed index of the \
+             shelves that name their files by slug (HW-DR-0154)"
         );
         std::fs::write(
             &overlay,
@@ -1560,10 +1565,11 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
 
         let overlay = root.at.join(".headwater/overlay.yml");
         let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
-        assert_eq!(
-            text.matches(anchor).count(),
-            1,
-            "the overlay declares the README projection once"
+        let first = text.find(anchor).expect("the overlay declares a README projection");
+        assert!(
+            text[..first].trim_end_matches(' ').ends_with("subsystems]\n"),
+            "the first README projection of the overlay is the committed index of the \
+             shelves that name their files by slug (HW-DR-0154)"
         );
         std::fs::write(
             &overlay,
@@ -1653,6 +1659,17 @@ fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
         ),
     )
     .expect("the base writes");
+    // The overlay takes the base's entry out by its exact form (HW-DR-0154), so
+    // a base entry that moved is one the removal no longer holds, and resolve
+    // refuses the removal before it reaches the projection. The removal goes.
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    let removal = format!("remove_from:\n  projections:\n    - {{kind: shelf_index, {anchor}}}\n");
+    assert!(
+        text.contains(&removal),
+        "the overlay takes the base's entry out"
+    );
+    std::fs::write(&overlay, text.replacen(&removal, "", 1)).expect("the overlay writes");
 
     let resolved = root.run(&["taxonomy", "resolve"]);
     assert_eq!(resolved.code, Some(1), "{resolved:?}");

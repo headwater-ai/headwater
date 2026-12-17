@@ -101,8 +101,9 @@ $(printf '%s\n' "$out" | sed 's/^/    /')
     return 1
 }
 
-# `headwater generate` writes `.headwater/corpus.json`,
-# `.headwater/nav.yml` and the eleven shelf indexes.
+# `headwater generate` writes `.headwater/corpus.json` and the shelf indexes.
+# The site navigation and the full index of each numbered shelf are built by
+# `headwater export --into` and not stored (HW-DR-0154).
 run_producer "headwater generate --check" "$engine" generate --check --root "$root"
 
 # `headwater taxonomy resolve` writes `.headwater/taxonomy.lock`.

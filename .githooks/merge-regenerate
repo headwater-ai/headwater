@@ -73,7 +73,7 @@ theirs="$3"
 path="$4"
 
 case "$path" in
-  .headwater/corpus.json|.headwater/nav.yml|docs/*)
+  .headwater/corpus.json|docs/*)
     remedy="headwater generate    (CI holds it with: headwater generate --check)"
     ;;
   .headwater/taxonomy.lock)
