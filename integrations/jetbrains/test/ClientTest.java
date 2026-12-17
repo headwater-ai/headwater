@@ -133,6 +133,27 @@ public class ClientTest {
         return pointers.stream().map(Pointer::path).toList();
     }
 
+    // The live case gives each engine session 30 s, not the 5 s the client
+    // defaults to: each query is a cold start that walks the corpus, about 2.0 s
+    // of CPU, and 6.4 s of wall time was measured on a loaded host (#2479). The
+    // cases over the fake server hold the give-up when the engine is past its
+    // budget.
+    static final Duration LIVE_TIMEOUT = Duration.ofSeconds(30);
+
+    interface Session<T> {
+        T ask(String argument, Options options) throws Exception;
+    }
+
+    /** Runs one engine session and prints its wall time, so the CI log carries it. */
+    static <T> T timed(String verb, Session<T> session, String argument, Options options) throws Exception {
+        long start = System.nanoTime();
+        try {
+            return session.ask(argument, options);
+        } finally {
+            System.out.println("        # " + verb + " " + argument.replace("\n", "\\n") + ": " + (System.nanoTime() - start) / 1_000_000 + " ms");
+        }
+    }
+
     // ---- the cases
 
     static void register() {
@@ -144,9 +165,9 @@ public class ClientTest {
                 }
                 throw new Skip("HEADWATER_BIN is unset: build the engine and point HEADWATER_BIN at it to run this case");
             }
-            Options options = Options.of(REPO, bin);
+            Options options = Options.of(REPO, bin).withTimeout(LIVE_TIMEOUT);
 
-            List<Pointer> governed = Client.governing("engine/crates/query/src/mcp.rs", options);
+            List<Pointer> governed = timed("governing", Client::governing, "engine/crates/query/src/mcp.rs", options);
             // Three documents govern the file: the decision on how the server
             // keeps its walk (#2195), the contract of the verb, and the subsystem
             // spec that governs `engine/crates/query/src/**` (#1288).
@@ -159,21 +180,21 @@ public class ClientTest {
 
             // The server answers the sentence `no document governs <path>`, and a
             // sentence is not a pointer: it is never shown as a guess.
-            equal(Client.governing("integrations/jetbrains/test/ClientTest.java", options), List.of());
+            equal(timed("governing", Client::governing, "integrations/jetbrains/test/ClientTest.java", options), List.of());
             // That silence was heard: the engine answered, and the plugin may
             // say that nothing governs the file.
-            Answer ungoverned = Client.governingAnswer("integrations/jetbrains/test/ClientTest.java", options);
+            Answer ungoverned = timed("governingAnswer", Client::governingAnswer, "integrations/jetbrains/test/ClientTest.java", options);
             equal(ungoverned, new Answer(List.of(), 0));
             equal(Client.emptyText(ungoverned), "No document governs this file");
             // A file name that holds a newline, ` — ` or `(x)` and a pointer's
             // shape must not put a pointer into the sentence.
-            equal(Client.governing("a\ndocs/fake.md (Fake) — a document nobody wrote", options), List.of());
-            equal(Client.governing("src/foo — bar.rs", options), List.of());
-            equal(Client.governing("a (x)\ndocs/fake.md (Fake) — nobody", options), List.of());
+            equal(timed("governing", Client::governing, "a\ndocs/fake.md (Fake) — a document nobody wrote", options), List.of());
+            equal(timed("governing", Client::governing, "src/foo — bar.rs", options), List.of());
+            equal(timed("governing", Client::governing, "a (x)\ndocs/fake.md (Fake) — nobody", options), List.of());
 
             // The route budget is reported, not dropped: the engine answers at
             // most five pointers and states how many more it withheld.
-            Answer routed = Client.route("what governs the mcp server and its read tools", options);
+            Answer routed = timed("route", Client::route, "what governs the mcp server and its read tools", options);
             check(!routed.pointers().isEmpty(), "route found nothing for a task this corpus governs");
             check(routed.pointers().size() <= 5, "route answered past the default budget of 5");
             check(routed.withheld() > 0, "route withheld nothing from a task that matches most of the corpus: " + routed.withheld());
@@ -183,10 +204,10 @@ public class ClientTest {
 
             // No engine at the configured path is silence, not an error.
             Options missing = Options.of(REPO, "/nonexistent/headwater");
-            equal(Client.governing("engine/crates/query/src/mcp.rs", missing), List.of());
-            equal(Client.route("what governs the mcp server", missing), Answer.NONE);
+            equal(timed("governing", Client::governing, "engine/crates/query/src/mcp.rs", missing), List.of());
+            equal(timed("route", Client::route, "what governs the mcp server", missing), Answer.NONE);
             // An engine never heard from is not an ungoverned file.
-            equal(Client.emptyText(Client.governingAnswer("engine/crates/query/src/mcp.rs", missing)), "");
+            equal(Client.emptyText(timed("governingAnswer", Client::governingAnswer, "engine/crates/query/src/mcp.rs", missing)), "");
         });
 
         test("route reads the pointers from structuredContent, in order, and nothing else", () -> {
