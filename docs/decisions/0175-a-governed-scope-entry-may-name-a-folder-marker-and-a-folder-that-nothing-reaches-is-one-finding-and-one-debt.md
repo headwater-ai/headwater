@@ -3,7 +3,7 @@ id: HW-DR-0175
 status: current
 status_since: 2026-12-16
 summary: "A governed scope entry may name one marker file, such as `pom.xml`. The deepest folder above a file that holds it is the file's unit. The ratchet reports a new unit that nothing reaches once, and a unit that stood unreached is old debt. The opt-in rule `relation.scope.unreached` reports each unreached unit, and a pair at the unit's path holds it"
-last_verified: 2026-12-16
+last_verified: 2026-12-17
 title: "A governed scope entry may name a folder marker, and a folder that nothing reaches is one finding and one debt"
 provenance:
   warrant: asserted
@@ -14,10 +14,12 @@ relations:
   governs:
     - engine/crates/graph/src/scope.rs
     - engine/crates/check/src/scope_ratchet.rs
+    - engine/crates/check/src/scope_unreached.rs
   traces_to:
     - HW-OBL-0119
     - HW-OBL-0272
     - HW-DR-0161
+    - HW-DR-0148
     - HW-DR-0122
 ---
 
@@ -50,7 +52,7 @@ Three facts of the engine before this record decide the shape of the fix:
 - A file that a change adds to a partly reached unit gives the per-file finding.
 - The removal half groups in the same way. A file can lose its last edge in a unit that nothing reaches now. That gives one finding for the unit, and it names every prior document that reached a file of it. In a partly reached unit, it gives the per-file finding.
 
-**The present gaps (slice B).** A new rule, `relation.scope.unreached`, reads the scope and the edges of the graph and needs no change. It runs only where a control names it, as the other opt-in rules do ([HW-DR-0161](0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md)). The standard package ships no control for it. Under an entry with a marker, it reports each unit that nothing reaches, one finding for each unit. A partly reached unit gives no finding of this rule, because it is reached at module grain. Under an entry with no marker, it reports each ungoverned file. The severity is a warning with no patch. The verdict reads the scope walk, which no read set holds. So the rule is never cached, on the terms of `relation.citation.undeclared` ([HW-DR-0122](0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md)).
+**The present gaps (slice B).** A new rule, `relation.scope.unreached`, reads the scope and the edges of the graph and needs no change. It runs only where a control names it, as the other opt-in rules do ([HW-DR-0148](0148-an-engine-rule-can-run-only-where-a-control-names-it.md), [HW-DR-0161](0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md)). The standard package ships no control for it. Under an entry with a marker, it reports each unit that nothing reaches, one finding for each unit. A partly reached unit gives no finding of this rule, because it is reached at module grain. Under an entry with no marker, it reports each ungoverned file. A file that no marked folder stands above has no unit, and it reads per file too. A path that two entries admit is one finding. The rule calls the per-file test and the unit reader of the ratchet. So the two rules agree on what an edge reaches. The severity is a warning with no patch. The verdict reads the scope walk, which no read set holds. So the rule is never cached, on the terms of `relation.citation.undeclared` ([HW-DR-0122](0122-comment-scan-reads-a-citation-in-the-comment-syntax-of-its-file-and-a-test-site-scope-says-where-to-look.md)).
 
 **Folder debt (slice B).** A pair `{path: <unit>, rule: relation.scope.unreached}` holds the finding of a unit until its `until`. `adoption.rs` does not change for it. `headwater infer` proposes the pair where the corpus sets the control to `posture: blocking`. A unit pair is not a glob. It holds one cell, and when a change reaches the unit, the finding and the debt close.
 
@@ -63,3 +65,7 @@ Every scope with no marker reads as it did. This repository writes no marker in 
 The check side counts the scope with nothing ignored, and `taxonomy audit` drops what git ignores. So on a local tree, an ignored file inside a scope can give a finding of the slice B rule. CI and the audit do not give it. Under an entry with a marker, such a file is in the unit of its module and adds no unit. [HW-OBL-0272](../obligations/0272-a-governed-scope-pattern-whose-only-matches-git-ignores-passes-check-and-fails-taxonomy-validate.md) records the same difference.
 
 A run with `--change` that names both rules in controls reports a new unreached unit under both. Each rule has its own pair.
+
+A partly reached unit gives no finding of the slice B rule. So a full run does not report a file of that unit that no edge reaches. The ratchet still reports each such file that a change adds. A team that wants every file of a module reached writes the entry with no marker, and the rule then reads each file.
+
+The decisive fixture is `engine/crates/cli/tests/scope_unreached.rs`, over the marker fixture of slice A. With a blocking control, `check` with no change gives one finding, at `scope-marker-src/c`. `infer --write` proposes the one pair for it, and `check --strict` then exits 0 with the finding held as debt. A run dated after the `until` of the task gives the finding back. With no control, there is no finding.
