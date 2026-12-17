@@ -121,9 +121,12 @@ impl<'a> Participation<'a> {
 
     /// Whether the document carries the facet values the expectation applies
     /// to. An expectation with no `when` applies to every document of the kind.
+    ///
+    /// It reads the resolved facets, so a value the folder of a bound shelf
+    /// supplies selects the document as a stated one does (HW-DR-0139, #2398).
     fn applies(&self, expectation: &Expectation, view: &NeighbourhoodView<'_>) -> bool {
         expectation.when.iter().all(|(facet, value)| {
-            view.facets()
+            view.resolved()
                 .get(facet)
                 .and_then(|node| node.value.as_scalar())
                 .is_some_and(|scalar| &scalar.text == value)
@@ -155,7 +158,7 @@ impl NeighbourhoodCheck for Participation<'_> {
     /// See [`crate::scope::NeighbourhoodCheck::VERSION`].
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     /// The declaration that admits `ctx.now` to the view, and the same one that
     /// puts the date in the cache key. See [`crate::scope`] and [`crate::cache`]
     /// for why those cannot be two decisions.
@@ -208,6 +211,9 @@ impl NeighbourhoodCheck for Participation<'_> {
                 continue;
             }
 
+            // The origin is read from the front matter as written, because the
+            // finding needs the span of a stated date. A date facet that a
+            // folder binds is out of scope (#2398).
             let entry = view.facets().entry(since);
             let origin = entry
                 .and_then(|entry| entry.value.value.as_scalar())
