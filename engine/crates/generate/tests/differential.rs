@@ -92,9 +92,26 @@ fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
 }
 
-fn taxonomy_path() -> PathBuf {
-    fixtures_dir().join("differential.taxonomy.yml")
+/// One taxonomy and the corpus written against it.
+struct Fixture {
+    /// The taxonomy, relative to the fixtures directory.
+    taxonomy: &'static str,
+    /// The corpus root, relative to the fixtures directory.
+    corpus: &'static str,
 }
+
+/// The corpus held to exact agreement.
+const MAIN: Fixture = Fixture {
+    taxonomy: "differential.taxonomy.yml",
+    corpus: "differential",
+};
+
+/// The corpus held to agreement less one named loss: a `require_when`
+/// condition that reads a facet the folder supplies (#2398).
+const FOLDER_CONDITION: Fixture = Fixture {
+    taxonomy: "differential-folder-condition.taxonomy.yml",
+    corpus: "differential-folder-condition",
+};
 
 fn load_map(path: &Path) -> Mapping {
     let source =
@@ -115,6 +132,7 @@ fn parse(text: &str) -> Value {
 
 /// Everything a surface borrows, owned, so that a test may build one.
 struct Built {
+    fixture: &'static Fixture,
     census: Census,
     graph: Graph,
     shape: Shape,
@@ -124,7 +142,7 @@ struct Built {
 }
 
 impl Built {
-    fn over(corpus: &Corpus, root: &Mapping) -> Self {
+    fn over(fixture: &'static Fixture, corpus: &Corpus, root: &Mapping) -> Self {
         let taxonomy = Taxonomy::read(root).expect("the taxonomy reads");
         let relations = Declarations::read(root).expect("the declarations read");
         let shape = Shape::read(root).expect("the shape reads");
@@ -137,6 +155,7 @@ impl Built {
             &Config::default(),
         );
         Built {
+            fixture,
             census,
             graph,
             shape,
@@ -159,9 +178,14 @@ impl Built {
 }
 
 fn built() -> Built {
+    built_from(&MAIN)
+}
+
+fn built_from(fixture: &'static Fixture) -> Built {
     Built::over(
-        &Corpus::new(fixtures_dir(), "differential"),
-        &load_map(&taxonomy_path()),
+        fixture,
+        &Corpus::new(fixtures_dir(), fixture.corpus),
+        &load_map(&fixtures_dir().join(fixture.taxonomy)),
     )
 }
 
@@ -192,7 +216,8 @@ fn schema(built: &Built) -> (String, Value) {
 // ---------------------------------------------------------------------------
 
 fn engine_run(built: &Built) -> Run {
-    let register = Register::read(&load_map(&taxonomy_path())).expect("the register reads");
+    let register = Register::read(&load_map(&fixtures_dir().join(built.fixture.taxonomy)))
+        .expect("the register reads");
     let config = Config::default();
     headwater_check::run(
         &built.census,
@@ -212,7 +237,7 @@ fn engine_run(built: &Built) -> Run {
             harvests: &[],
             imports: &[],
             adoption: None,
-            source: "engine/crates/generate/fixtures/differential.taxonomy.yml",
+            source: built.fixture.taxonomy,
         },
         &headwater_check::claim::Claims::empty(),
         &Context::at(Date::parse("2026-08-12").expect("the pinned date")),
@@ -464,14 +489,16 @@ fn resolve<'a>(root: &'a Value, pointer: &str) -> Option<&'a Value> {
     }
     let mut cursor = root;
     for step in pointer.trim_start_matches("#/").split('/') {
-        cursor = &cursor.as_map()?.get(step)?.value;
+        // RFC 6901: `~1` is `/` and `~0` is `~`, decoded in that order.
+        let step = step.replace("~1", "/").replace("~0", "~");
+        cursor = &cursor.as_map()?.get(&step)?.value;
     }
     Some(cursor)
 }
 
 /// Run a schema over every document of the fixture corpus, the way its own
 /// bindings say to.
-fn schema_records(root: &Value) -> BTreeSet<Record> {
+fn schema_records(root: &Value, corpus: &str) -> BTreeSet<Record> {
     let bindings: Vec<(String, String)> = root
         .as_map()
         .and_then(|map| map.get("headwater:bindings"))
@@ -488,7 +515,7 @@ fn schema_records(root: &Value) -> BTreeSet<Record> {
         .collect();
 
     let mut out = BTreeSet::new();
-    for (path, front) in documents() {
+    for (path, front) in documents_in(corpus) {
         let Some(pointer) = bindings
             .iter()
             .find(|(glob, _)| selects(glob, &path))
@@ -506,18 +533,39 @@ fn schema_records(root: &Value) -> BTreeSet<Record> {
     out
 }
 
-/// Whether a shelf pattern selects a path. Every shelf here ends in `**`.
+/// Whether a binding's glob selects a path, segment by segment.
+///
+/// A `*` segment matches one whole segment, which is what the emitter writes
+/// for a segment that binds a facet from its folder (#2398). A `**` segment
+/// matches one segment or more, which is what every shelf here ends in and
+/// what the stock validator's `fnmatch` reads it as. Any other segment matches
+/// itself.
 fn selects(glob: &str, path: &str) -> bool {
-    match glob.strip_suffix("**") {
-        Some(prefix) => path.starts_with(prefix),
-        None => glob == path,
+    fn walk(glob: &[&str], path: &[&str]) -> bool {
+        match (glob.split_first(), path.split_first()) {
+            (None, None) => true,
+            (Some((&"**", rest)), Some(_)) => {
+                (1..=path.len()).any(|taken| walk(rest, &path[taken..]))
+            }
+            (Some((&"*", rest)), Some((_, after))) => walk(rest, after),
+            (Some((segment, rest)), Some((step, after))) => segment == step && walk(rest, after),
+            _ => false,
+        }
     }
+    let glob: Vec<&str> = glob.split('/').collect();
+    let path: Vec<&str> = path.split('/').collect();
+    walk(&glob, &path)
 }
 
-/// Every document of the fixture corpus, with its front matter parsed.
+/// Every document of the main fixture corpus, with its front matter parsed.
 fn documents() -> Vec<(String, Value)> {
+    documents_in(MAIN.corpus)
+}
+
+/// Every document of one fixture corpus, with its front matter parsed.
+fn documents_in(corpus: &str) -> Vec<(String, Value)> {
     let mut out = Vec::new();
-    let mut stack = vec![fixtures_dir().join("differential")];
+    let mut stack = vec![fixtures_dir().join(corpus)];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).expect("the fixture tree reads") {
             let path = entry.expect("a directory entry").path();
@@ -580,7 +628,10 @@ impl Divergence {
 
 /// The engine and one schema, over the same corpus.
 fn differential(built: &Built, root: &Value) -> Divergence {
-    Divergence::between(&engine_records(&engine_run(built)), &schema_records(root))
+    Divergence::between(
+        &engine_records(&engine_run(built)),
+        &schema_records(root, built.fixture.corpus),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -931,11 +982,23 @@ fn the_facet_a_finding_names_is_read_out_of_its_message() {
 /// failed to see, which is a different and a much better claim.
 #[test]
 fn the_stock_validator_agrees_with_the_evaluator_in_this_file() {
+    stock_agrees(&MAIN);
+}
+
+/// The same pin over the corpus whose shelf takes a condition's facet from its
+/// folder, so the bound glob and the shelf's own definition are read by a
+/// validator nobody here wrote (#2398).
+#[test]
+fn the_stock_validator_agrees_with_the_evaluator_over_a_folder_condition() {
+    stock_agrees(&FOLDER_CONDITION);
+}
+
+fn stock_agrees(fixture: &'static Fixture) {
     let required = std::env::var_os("HEADWATER_STOCK_VALIDATOR").is_some();
-    let built = built();
+    let built = built_from(fixture);
     let (bytes, root) = schema(&built);
 
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("differential");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(fixture.corpus);
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     let written = dir.join("front-matter.schema.json");
     std::fs::write(&written, &bytes).expect("the schema writes");
@@ -985,7 +1048,7 @@ fn the_stock_validator_agrees_with_the_evaluator_in_this_file() {
         .collect();
 
     assert_eq!(
-        schema_records(&root),
+        schema_records(&root, fixture.corpus),
         stock,
         "the evaluator in this file and the stock validator disagree about the \
          emitted schema, so this differential rests on a reading that nobody \
