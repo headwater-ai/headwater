@@ -140,10 +140,10 @@ pub struct Resolution {
 /// not rewrites: whether a bundle may write into a list is open under
 /// HW-OBL-0031.
 ///
-/// `taxonomy publish` refuses a package whose bundles hold one. `taxonomy
-/// resolve` and `taxonomy validate` warn and do not refuse, for one engine
-/// minor release, so that a consumer of an artifact an older engine published
-/// still resolves.
+/// `taxonomy publish` refuses a package whose bundles hold one, and `taxonomy
+/// resolve` and `taxonomy validate` refuse a repository whose selected bundle
+/// holds one, through [`Resolution::unrewritten`] (#2386). From v0.10.0 to
+/// v0.14.0 the two warned and still resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rewrite {
     /// Index into [`Resolution::sources`]: the bundle that holds it.
@@ -431,28 +431,32 @@ impl Resolution {
         out
     }
 
-    /// The warning `taxonomy resolve` and `taxonomy validate` print for each
-    /// [`Rewrite`], or the empty string where there is none: one line per
-    /// operation, the bundle and then the operation, under one lead.
-    pub fn rewrites(&self) -> String {
-        if self.rewrites.is_empty() {
-            return String::new();
-        }
-        let mut out = format!(
-            "warning: a selected bundle holds an `override` or a `remove`: {}\n",
-            self.rewrites.len()
-        );
-        for rewrite in &self.rewrites {
-            out.push_str(&format!(
-                "  {}  {}\n",
-                self.sources[rewrite.source], rewrite.at
-            ));
-        }
-        out.push_str(&format!(
-            "  {REWRITE_REMEDY}. `taxonomy publish` refuses such a bundle. `taxonomy resolve` \
-             still applies it in this engine minor release, and refuses it from the next.\n"
-        ));
-        out
+    /// Refuse a repository whose selected bundles hold an `override` or a
+    /// `remove`: one lead that states the rule and the remedy, then one error
+    /// for each [`Rewrite`], at its span in the bundle, in application order.
+    /// `taxonomy resolve` and `taxonomy validate` call it before any lock work.
+    pub fn unrewritten(&self) -> Result<(), Vec<ResolveError>> {
+        let Some(first) = self.rewrites.first() else {
+            return Ok(());
+        };
+        let mut out = vec![package::refusal_at(
+            &self.sources[first.source],
+            &format!(
+                "a selected bundle holds {} `override` or `remove` operation(s). {REWRITE_REMEDY}.",
+                self.rewrites.len()
+            ),
+        )];
+        out.extend(self.rewrites.iter().map(|rewrite| {
+            ResolveError::new(
+                ResolveErrorKind::SourceRefused(
+                    "a bundle holds no `override` and no `remove`".to_string(),
+                ),
+                &self.sources[rewrite.source],
+                &rewrite.at,
+                rewrite.span,
+            )
+        }));
+        Err(out)
     }
 }
 

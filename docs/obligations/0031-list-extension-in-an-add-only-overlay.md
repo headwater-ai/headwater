@@ -26,7 +26,7 @@ A bundle holds no `override` and no `remove`, and [the taxonomy model](../spec/t
 
 The confluence argument covers disjoint addresses only, and two `add_to` operations at one address are not disjoint. The wordings disagree as well. [The taxonomy model](../spec/taxonomy-model.md), [distribution and federation](../spec/distribution-and-federation.md#bundles-are-publisher-overlays-in-the-other-direction) and the [glossary](../spec/glossary.md) permit whatever is not `override` or `remove`, and [Q3](../spec/decisions.md#q3--how-much-of-the-default-taxonomy-ships-in-the-box) says that a bundle only adds.
 
-Since [#2342](https://github.com/headwater-ai/headwater/issues/2342), `taxonomy publish` refuses a bundle that holds an `override` or a `remove`, and `taxonomy resolve` warns about one. That change reads `override` and `remove` only. It does not read `add_to` or `remove_from` in a bundle, so this question stays open.
+Since [#2342](https://github.com/headwater-ai/headwater/issues/2342), `taxonomy publish` refuses a bundle that holds an `override` or a `remove`. Since [#2386](https://github.com/headwater-ai/headwater/issues/2386), `taxonomy resolve` and `taxonomy validate` refuse a selected bundle that holds one. Both changes read `override` and `remove` only. Neither reads `add_to` or `remove_from` in a bundle, so this question stays open.
 
 ## Obligation
 

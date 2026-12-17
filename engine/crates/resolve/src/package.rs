@@ -5105,7 +5105,7 @@ fn text(map: &Mapping, key: &str) -> Option<String> {
 ///
 /// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#publishing)
 /// states the rule. [`crate::Rewrite`] says which source is a bundle, and
-/// `taxonomy resolve` warns on the same reading rather than refusing it.
+/// `taxonomy resolve` refuses on the same reading (`Resolution::unrewritten`).
 fn unrewritten(declared: &str, resolution: &crate::Resolution) -> Result<(), Vec<ResolveError>> {
     if resolution.rewrites.is_empty() {
         return Ok(());

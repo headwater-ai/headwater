@@ -11,10 +11,11 @@
 //! engine had no other place to put them.
 //!
 //! So `taxonomy publish` now refuses such a package, names each operation and
-//! the remedy, and writes nothing. `taxonomy resolve` warns and still resolves
-//! for one engine minor release, so that a consumer of an artifact an older
-//! engine published is not stopped by an upgrade. The role is the source's
-//! `selected_as`, so the adopter's overlay is never read as a bundle.
+//! the remedy, and writes nothing. `taxonomy resolve` and `taxonomy validate`
+//! refuse a consumer whose selected bundle holds one, name the same things,
+//! and leave the lock as it was. From v0.10.0 to v0.14.0 they only warned. The
+//! role is the source's `selected_as`, so neither the adopter's overlay nor an
+//! assembly overlay is ever read as a bundle.
 //!
 //! # The root each case runs over
 //!
@@ -39,8 +40,8 @@ const REMOVE: &str = "remove.purposes.behavior.answers";
 const REWRITES: &str = "\noverride:\n  purposes.rationale.intent: explain why a choice was made\n\
                         \nremove:\n  - purposes.behavior.answers\n";
 
-/// The warning lead `taxonomy resolve` prints once per run.
-const WARNING: &str = "warning: a selected bundle holds an `override` or a `remove`";
+/// The rule each refused operation names, in every verb that refuses one.
+const REFUSAL: &str = "a bundle holds no `override` and no `remove`";
 
 fn append(path: &Path, block: &str) {
     let text = std::fs::read_to_string(path).expect("the source reads");
@@ -152,7 +153,7 @@ fn a_bundle_that_overrides_or_removes_does_not_publish_and_names_the_hub_layer()
         "the same operations publish from the hub layer: {ran:?}"
     );
     assert!(
-        !ran.err.contains(WARNING),
+        !ran.err.contains(REFUSAL),
         "the hub layer is not a bundle: {ran:?}"
     );
     let taxonomy = std::fs::read_to_string(flattened.join("taxonomy.yml"))
@@ -165,17 +166,17 @@ fn a_bundle_that_overrides_or_removes_does_not_publish_and_names_the_hub_layer()
 }
 
 #[test]
-fn a_consumer_of_a_bundle_that_overrides_resolves_with_one_warning_and_passes_check_strict() {
+fn a_consumer_of_a_bundle_that_overrides_or_removes_does_not_resolve_and_the_lock_is_unchanged() {
     let root = Root::new("bundle-rewrite-resolve");
     claim_the_one_decision(&root);
 
     // The control: the eight shipped bundles hold no rewrite, so the root as
-    // copied resolves with no warning.
+    // copied resolves with no refusal.
     let ran = root.run(&["taxonomy", "resolve"]);
     assert_eq!(ran.code, Some(0), "{ran:?}");
     assert!(
-        !ran.err.contains(WARNING),
-        "the shipped bundles warn about nothing: {ran:?}"
+        !ran.err.contains(REFUSAL),
+        "the shipped bundles hold no rewrite: {ran:?}"
     );
 
     let checked = root.run(&["check", "--strict"]);
@@ -185,25 +186,29 @@ fn a_consumer_of_a_bundle_that_overrides_resolves_with_one_warning_and_passes_ch
         "the control passes check --strict: {checked:?}"
     );
 
+    let lock_path = root.at.join(".headwater/taxonomy.lock");
+    let lock = std::fs::read(&lock_path).expect("the lock is written");
     append(&root.at.join(BUNDLE), REWRITES);
     let ran = root.run(&["taxonomy", "resolve"]);
-    assert_eq!(ran.code, Some(0), "the consumer still resolves: {ran:?}");
-    assert_eq!(
-        ran.err.matches(WARNING).count(),
-        1,
-        "exactly one warning: {ran:?}"
-    );
+    assert_eq!(ran.code, Some(1), "the consumer does not resolve: {ran:?}");
     for needle in [
-        format!("  {BUNDLE}  {OVERRIDE}\n"),
-        format!("  {BUNDLE}  {REMOVE}\n"),
-        "hub layer".to_string(),
-        "refuses it from the next".to_string(),
+        BUNDLE,
+        OVERRIDE,
+        REMOVE,
+        REFUSAL,
+        "hub layer",
+        "assembly overlay",
+        "HW-DR-0145",
     ] {
         assert!(
-            ran.err.contains(&needle),
-            "the warning names `{needle}`: {ran:?}"
+            ran.err.contains(needle),
+            "the refusal names `{needle}`: {ran:?}"
         );
     }
+    assert!(
+        !ran.err.contains("warning:"),
+        "a refusal, not a warning: {ran:?}"
+    );
     // In application order, which is the order the bundle writes them.
     let first = ran.err.find(OVERRIDE).expect("the override is named");
     let second = ran.err.find(REMOVE).expect("the remove is named");
@@ -211,20 +216,73 @@ fn a_consumer_of_a_bundle_that_overrides_resolves_with_one_warning_and_passes_ch
         first < second,
         "the operations are named in application order: {ran:?}"
     );
-
-    let lock = std::fs::read_to_string(root.at.join(".headwater/taxonomy.lock"))
-        .expect("the lock is written");
-    assert!(
-        lock.contains("intent: \"explain why a choice was made\"\n"),
-        "the override is still applied in the window"
+    assert_eq!(
+        std::fs::read(&lock_path).expect("the lock reads"),
+        lock,
+        "a refused resolve leaves the lock byte for byte as it was"
     );
 
-    let validated = root.run(&["taxonomy", "validate"]);
-    assert_eq!(validated.code, Some(0), "{validated:?}");
-    assert_eq!(validated.out.matches(WARNING).count(), 1, "{validated:?}");
+    let ran = root.run(&["taxonomy", "resolve", "--check"]);
+    assert_eq!(ran.code, Some(1), "--check refuses it too: {ran:?}");
+    assert!(ran.err.contains(OVERRIDE), "{ran:?}");
 
-    let checked = root.run(&["check", "--strict"]);
-    assert_eq!(checked.code, Some(0), "check --strict passes: {checked:?}");
+    let validated = root.run(&["taxonomy", "validate"]);
+    assert_eq!(
+        validated.code,
+        Some(1),
+        "validate refuses it: {validated:?}"
+    );
+    for needle in [BUNDLE, OVERRIDE, REMOVE, REFUSAL, "hub layer"] {
+        assert!(
+            validated.err.contains(needle),
+            "validate names `{needle}`: {validated:?}"
+        );
+    }
+}
+
+/// The common case: a bundle that holds one operation, not two. Each kind of
+/// operation on its own refuses, so a refusal that counted past one would fail
+/// here and not in the case above.
+#[test]
+fn a_bundle_that_holds_one_override_or_one_remove_alone_does_not_resolve() {
+    let root = Root::new("bundle-rewrite-one");
+    let bundle_path = root.at.join(BUNDLE);
+    let bundle = std::fs::read_to_string(&bundle_path).expect("the bundle reads");
+    let ran = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(ran.code, Some(0), "the control resolves: {ran:?}");
+    let lock_path = root.at.join(".headwater/taxonomy.lock");
+    let lock = std::fs::read(&lock_path).expect("the lock is written");
+
+    for (block, named, absent) in [
+        (
+            "\nremove:\n  - purposes.behavior.answers\n",
+            REMOVE,
+            OVERRIDE,
+        ),
+        (
+            "\noverride:\n  purposes.rationale.intent: explain why a choice was made\n",
+            OVERRIDE,
+            REMOVE,
+        ),
+    ] {
+        std::fs::write(&bundle_path, format!("{bundle}{block}")).expect("the bundle writes");
+        for verb in [&["taxonomy", "resolve"][..], &["taxonomy", "validate"][..]] {
+            let ran = root.run(verb);
+            assert_eq!(ran.code, Some(1), "one `{named}` alone refuses: {ran:?}");
+            for needle in [BUNDLE, named, REFUSAL, "hub layer", "holds 1 "] {
+                assert!(
+                    ran.err.contains(needle),
+                    "the refusal names `{needle}`: {ran:?}"
+                );
+            }
+            assert!(!ran.err.contains(absent), "{ran:?}");
+        }
+        assert_eq!(
+            std::fs::read(&lock_path).expect("the lock reads"),
+            lock,
+            "a refused resolve leaves the lock as it was"
+        );
+    }
 }
 
 #[test]
@@ -253,13 +311,13 @@ fn the_same_operations_in_the_adopters_overlay_are_not_read_as_a_bundle() {
     let ran = root.run(&["taxonomy", "resolve"]);
     assert_eq!(ran.code, Some(0), "{ran:?}");
     assert!(
-        !ran.err.contains(WARNING),
+        !ran.err.contains(REFUSAL),
         "the adopter's overlay is not a bundle: {ran:?}"
     );
 
     let validated = root.run(&["taxonomy", "validate"]);
     assert_eq!(validated.code, Some(0), "{validated:?}");
-    assert!(!validated.out.contains(WARNING), "{validated:?}");
+    assert!(!validated.err.contains(REFUSAL), "{validated:?}");
 
     // `publish` reads the package and its bundles, never the consumer overlay.
     let out = root.at.join("released").join("overlay");
