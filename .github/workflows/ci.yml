@@ -29,9 +29,10 @@
 # before changing a rule.
 #
 # 1. `runs-on` decides self-hosted eligibility on `github.event_name` and on
-#    nothing else. `push` and `merge_group` are eligible, and `pull_request`
-#    is not. Never key it on any field a pull request's author can
-#    influence (HW-PD-0013, HW-PD-0020).
+#    nothing else. `push` is eligible, and `pull_request` is not. The
+#    expressions still name `merge_group`, which no trigger starts since
+#    HW-PD-0030 retired the merge queue. Never key it on any field a pull
+#    request's author can influence (HW-PD-0013, HW-PD-0030).
 #
 # 2. Never approve an outside run whose diff touches `.github/` without
 #    reading that diff first. The approval setting is the boundary, and no
@@ -49,8 +50,8 @@
 #    slot. Keep the `!cancelled()` prefix on the `if:` of `headwater`, and
 #    give `route` no `if:` of its own (HW-PD-0029).
 #
-# 7. `CI_RUNNER` is an opt-in that only a `push` or a `merge_group` reads,
-#    and unset means `ubuntu-latest` (HW-PD-0016). Concurrency is per ref,
+# 7. `CI_RUNNER` is an opt-in that only a `push` reads, and unset means
+#    `ubuntu-latest` (HW-PD-0016). Concurrency is per ref,
 #    and every ref but `main` cancels a superseded run (HW-PD-0017).
 #
 # `runner.environment` reads `self-hosted` on the container and tells the two
@@ -58,7 +59,7 @@
 # on each `pip install --user` below is what the self-hosted image's PEP 668
 # Python needs, and pip accepts it where PEP 668 does not apply (HW-PD-0019).
 #
-#   gh variable set CI_RUNNER --body '["self-hosted", "headwater"]'  # opt in, push and merge_group only
+#   gh variable set CI_RUNNER --body '["self-hosted", "headwater"]'  # opt in, push only
 #   gh variable delete CI_RUNNER                                    # back to ubuntu-latest
 #   gh variable list                                                # which one is live
 #   gh variable set CI_SELF_HOSTED_SLOTS --body 3                  # the pool size the router assumes
@@ -67,23 +68,21 @@
 name: CI
 
 # `branches` starts from `'**'` rather than `[main]`: a push is eligible for
-# self-hosted whichever branch it lands on (HW-PD-0013). The merge queue was
-# removed on 2026-12-17, and its `merge_group` trigger with it (HW-PD-0029),
-# so a pull request merges on the verdict of the `push` run on its head. The
-# `gh-readonly-queue/` exclusion is the queue's, and #2478 retires it with
-# the rest of the queue's text in this file.
+# self-hosted whichever branch it lands on (HW-PD-0013). There is no merge
+# queue and no `merge_group` trigger (HW-PD-0030), so a pull request merges
+# on the verdict of the `push` run on its head. HW-PD-0030 states the steps
+# that turn a queue on again, and the trigger and the branch exclusion that
+# go back with it.
 on:
   push:
-    branches: ['**', '!gh-readonly-queue/**']
+    branches: ['**']
   pull_request:
 
 # Per ref, so two pull requests never cancel each other. Every ref but
 # `main` cancels a superseded run, and `main` keeps every run because it
-# is the last check that reads the composition of merges, after the merge
-# queue's run on the group tip (HW-PD-0020). Key it on the ref and never on
-# the event (HW-PD-0017). Each merge queue entry has its own ref,
-# `refs/heads/gh-readonly-queue/main/pr-N-<sha>`, so one entry's run never
-# cancels another's (HW-PD-0020).
+# is the only check that reads the composition of merges: no merge queue
+# tests two pull requests together before they land (HW-PD-0030). Key it on
+# the ref and never on the event (HW-PD-0017).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -662,8 +661,8 @@ jobs:
         # it with stub `bwrap`, `sudo` and suite on a `PATH` without the real
         # two, and hold every branch: install, `sysctl`, skip, fail, and the
         # suite's own status. They also read this file and hold where the two
-        # suites run: in the `recorder` job alone, which runs on every `push`,
-        # `pull_request` and `merge_group`, needs no other job, and has
+        # suites run: in the `recorder` job alone, which runs on every `push`
+        # and every `pull_request`, needs no other job, and has
         # nothing that lets a suite pass without passing (#2447). It needs
         # only `sh` and `awk`.
         run: sh tools/probe/ci-confine-fixtures.sh
@@ -721,11 +720,12 @@ jobs:
       - name: The probe gate decides whether the three probe suites run
         # The three probe suites took a median of 2.0, 13.6 and 16.0 minutes
         # of a hosted push run (n=58, 2026-12-15 to 2026-12-16), and a branch
-        # that changes no probe path gains nothing from them before its merge
-        # group runs them. The risk this accepts: the oracles grade a sealed
-        # copy of the whole checkout with the built engine, so a change to
-        # `engine/` or `docs/` alone can break one. The merge group runs every
-        # suite and catches that, at the cost of one ejection. Measured: no
+        # that changes no probe path gains little from them. The risk this
+        # accepts: the oracles grade a sealed copy of the whole checkout with
+        # the built engine, so a change to `engine/` or `docs/` alone can
+        # break one. The push run on `main` runs every suite and catches that
+        # after the merge, and the fix goes forward by a pull request
+        # (HW-PD-0030). Measured: no
         # probe suite failed in 205 runs from 2026-12-15 to 2026-12-16, nor in
         # 53 older runs of this job. The start step and the three waits below
         # skip only on the literal output `false`, so a gate that wrote nothing
@@ -1648,7 +1648,7 @@ jobs:
         # the same fill `tools/site/deploy-site.sh` runs before `wrangler`, on
         # every event this job runs for, so a key nothing measures, a figure
         # on no page or a marker the pattern cannot read fails a pull request
-        # and a merge group rather than the deploy after the merge. The second
+        # rather than the deploy after the merge. The second
         # line is the deploy's last look: no figure in the served directory is
         # left blank.
         run: |
@@ -2567,16 +2567,16 @@ jobs:
     # beside it.
     #
     # A context the `Protect main` ruleset requires (owner, 2026-12-16), so
-    # it stays a literal (header rule 4). Since the owner took the merge
-    # queue off `Protect main` (2026-12-17), the ruleset reads its required
-    # checks from the pull request's head, so this job runs, and reports
+    # it stays a literal (header rule 4). With no merge queue (HW-PD-0030),
+    # the ruleset reads its required checks from the pull request's head, so this job runs, and reports
     # success or failure, on every `pull_request` run of any origin, and on
     # every `push`. It does not skip a same-repo `pull_request` as the
     # `engine` job does, because a skipped check is not a run of the cases.
     # That costs one more hosted run of about 17.5 minutes per pull request
     # (push median, n=24), beside the `headwater` job and never inside it.
-    # `merge_group` stays in the `if:` so that a queue, if one comes back,
-    # gets the check too. The `if:` reads no job output and no repository
+    # `merge_group` stays in the `if:`, where no trigger starts it, so that
+    # a queue gets the check too if the owner turns one on again under the
+    # steps HW-PD-0030 states. The `if:` reads no job output and no repository
     # variable, so nothing a run varies can skip it.
     #
     # It reads no output of `route`, so it has no `needs:`. It starts when
@@ -2665,10 +2665,10 @@ jobs:
     # lives in `deploy-site.yml`, which this job and a job of `release.yml`
     # call, so both callers run one job definition in one concurrency group.
     # This call is not a required check (the `Protect main` ruleset requires
-    # `Engine tests` and `headwater check (advisory)`), it runs on a push to
-    # `main` and on no other event of this workflow, and it waits for both
-    # gating jobs of that push. So a pull request and a merge group never run
-    # it, and a failure here turns this job red and nothing else.
+    # `Engine tests`, `headwater check (advisory)` and `Recorder confinement
+    # (hosted)`), it runs on a push to `main` and on no other event of this
+    # workflow, and it waits for both gating jobs of that push. So a pull
+    # request never runs it, and a failure here turns this job red and nothing else.
     #
     # Cloudflare Workers Builds deployed the site before; it cannot wait for
     # CI and has no engine to measure with, which the decision that

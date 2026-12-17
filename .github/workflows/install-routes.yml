@@ -33,9 +33,10 @@
 #
 # It is not a job of `ci.yml` and not a required check. It depends on
 # `github.com`, `crates.io`, `deb.debian.org`, `archive.ubuntu.com` and
-# `headwater.tools`, and an outage of any of them would stop the merge queue.
-# Every job runs on a GitHub-hosted runner, because a scheduled job on the
-# self-hosted runner competes with the merge queue.
+# `headwater.tools`, and an outage of any of them would hold every merge if
+# it were a required check. Every job runs on a GitHub-hosted runner, because
+# a scheduled job on the self-hosted runner competes with the push runs that
+# every merge waits on (HW-PD-0030).
 name: README install routes
 
 on:
