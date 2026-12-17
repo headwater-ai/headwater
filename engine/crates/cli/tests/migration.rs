@@ -1540,7 +1540,7 @@ fn apply_with_no_pinned_digest_writes_no_migration_state() {
 ///
 /// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) makes `taxonomy migrate` the first verb of an upgrade and `infer` the
 /// verb that records what the upgrade broke as debt. Between them stands
-/// [`merged`](../src/main.rs), which refuses an adoption block that declares no
+/// [`merged`](../src/adoption.rs), which refuses an adoption block that declares no
 /// `tasks` key, because a payload written over an authored block would discard
 /// an owner, an expiry and every pair. The block `--apply` writes is generated
 /// rather than authored, and it declared `from` and `to` and nothing else, so

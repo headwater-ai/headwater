@@ -69,6 +69,8 @@
 //! this workspace and the feature that would let it reads the terminal. So the
 //! strings here are written as one long line each and reach a caller folded.
 
+pub mod adoption;
+pub mod attributes;
 pub mod corpus_root;
 pub mod export;
 pub mod harness;
