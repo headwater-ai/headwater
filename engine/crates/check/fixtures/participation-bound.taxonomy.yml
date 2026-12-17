@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the participation-bound tree is checked against (#2398). One
+# shelf binds the facet `fill` from its folder (HW-DR-0139), and the kind on it
+# declares one participation expectation whose `when` names that facet.
+#
+# HW-DR-0139 rules that every reader reads the value a folder supplies, so the
+# expectation applies to a document under `forward/` that states no `fill:`,
+# and not to one under `backfill/`. `stated.md` states the value as well, and it
+# is the control: it is reported whichever reading the rule takes.
+#
+# Every document entered its state on 2026-08-01, eleven days before the pinned
+# date and so past the one-day window, and none of them declares an edge.
+
+facets:
+  status:
+    role: state
+    required: true
+    values:
+      - {value: draft,   role: initial}
+      - {value: current, role: live}
+      - {value: retired, role: terminal-retained}
+  status_since:
+    role: state_entered
+    required: true
+  summary:
+    role: scent
+    required: true
+  fill:
+    values: [forward, backfill]
+
+regimes:
+  lifecycle:
+    standard:
+      initial: draft
+      transitions: {draft: [current], current: [retired]}
+
+identifier_schemes:
+  fixture_id: {pattern: "PB-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+kinds:
+  proposal:
+    identifier: {scheme: fixture_id}
+    lifecycle: standard
+    facets: {require: [status, status_since, summary, fill]}
+    relations:
+      expect:
+        - id: forward-traced
+          relation: traces_to
+          when: {fill: forward}
+          within: 1d
+          since: state_entered
+          severity: warn
+          rationale: a forward proposal traces to the change it was written with
+  change:
+    identifier: {scheme: fixture_id}
+    lifecycle: standard
+    facets: {require: [status, status_since, summary]}
+
+relations:
+  traces_to:
+    family: evidence
+    from: [proposal]
+    to:   [change]
+    cardinality: many
+    created_by: author
+
+shelves:
+  proposals:
+    path: "participation-bound/{fill}/**"
+    homogeneous: true
+    kind: proposal
+  changes:
+    path: participation-bound/changes/**
+    homogeneous: true
+    kind: change
