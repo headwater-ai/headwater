@@ -95,10 +95,19 @@ fn root(label: &str, corpus: &'static str, targets: &'static [&'static str]) -> 
         let overlay = at.join(".headwater/overlay.yml");
         let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
         assert!(text.contains("\nadd:\n"), "the overlay has an `add` block");
+        // The overlay may name `projections:` again under `remove_from`
+        // (HW-DR-0154), so the case reads only the first key, and that key
+        // must be the one under `add_to`.
+        let add_to = "\nadd_to:\n\n  projections:\n";
         assert_eq!(
-            text.matches("\n  projections:\n").count(),
+            text.matches(add_to).count(),
             1,
             "the overlay adds projections in one block"
+        );
+        assert_eq!(
+            text.find("\n  projections:\n"),
+            text.find(add_to).map(|at| at + "\nadd_to:\n".len()),
+            "the first `projections:` key of the overlay is the one under `add_to`"
         );
         let text = text
             .replacen(
