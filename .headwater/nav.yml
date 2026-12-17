@@ -277,6 +277,7 @@ nav:
               - "An agent_rules output names each source by its stem, folder or identifier, and a source with no path of its own fails generate": "decisions/0171-an-agent-rules-output-names-each-source-by-its-stem-folder-or-identifier-and-a-source-with-no-path-of-its-own-fails-generate.md"
               - "A pair of adoption debt follows a moved document by an explicit move, and the report names the move": "decisions/0172-a-pair-of-adoption-debt-follows-a-moved-document-by-an-explicit-move-and-the-report-names-the-move.md"
               - "A repository with no setup gets its broken links from one verb that writes nothing": "decisions/0173-a-repository-with-no-setup-gets-its-broken-links-from-one-verb-that-writes-nothing.md"
+              - "A governed scope entry may name a folder marker, and a folder that nothing reaches is one finding and one debt": "decisions/0175-a-governed-scope-entry-may-name-a-folder-marker-and-a-folder-that-nothing-reaches-is-one-finding-and-one-debt.md"
           - "Evaluations":
               - "Evaluations": "evaluations/README.md"
               - "A probe task section is the prompt, so commentary under that heading is prompt": "evaluations/a-probe-task-section-is-the-prompt-so-commentary-under-that-heading-is-prompt.md"

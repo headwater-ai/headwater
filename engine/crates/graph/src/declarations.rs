@@ -262,14 +262,20 @@ pub struct ScopeEntry {
     /// means an edge from a document of any kind does. A listed kind admits
     /// every kind that descends from it, as a relation endpoint does.
     pub reached_by: Vec<String>,
+    /// The file name that marks a folder of this entry as one unit, such as
+    /// `pom.xml`, and `None` where the entry reads per file (#2460).
+    /// [`crate::scope::Reach::unit_of`] reads it.
+    pub marker: Option<String>,
 }
 
 impl ScopeEntry {
-    /// An entry written as a plain pattern, which any kind's edge satisfies.
+    /// An entry written as a plain pattern, which any kind's edge satisfies
+    /// and which reads per file.
     pub fn pattern(pattern: &str) -> ScopeEntry {
         ScopeEntry {
             pattern: pattern.to_string(),
             reached_by: Vec::new(),
+            marker: None,
         }
     }
 }
@@ -560,7 +566,8 @@ fn read_anchor(name: &str, value: &Value, span: Span) -> Result<AnchorKind, Decl
     })
 }
 
-/// The items of `scope`, each a pattern string or a mapping with a `pattern`.
+/// The items of `scope`, each a pattern string or a mapping with a `pattern`,
+/// and with a `reached_by` list and a `marker` where it names them.
 ///
 /// A mapping with no `pattern` is no entry: the meta-schema refuses it before
 /// a declaration is read, so nothing here has to name it.
@@ -585,6 +592,10 @@ fn scope_entries(map: &Mapping) -> Vec<ScopeEntry> {
             Some(ScopeEntry {
                 pattern,
                 reached_by: sequence(entry, "reached_by").unwrap_or_default(),
+                marker: entry
+                    .get("marker")
+                    .and_then(|node| node.value.as_scalar())
+                    .map(|scalar| scalar.text.clone()),
             })
         })
         .collect()

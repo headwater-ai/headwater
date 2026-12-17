@@ -1160,11 +1160,45 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
     out
 }
 
-/// One resolver per anchor kind, and one anchor kind per resolver namespace.
+/// One resolver per anchor kind, one anchor kind per resolver namespace, and
+/// a scope entry's `marker` that is one file name (#2460).
 fn anchor_integrity(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "anchor integrity";
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
     for (anchor, body) in view.members("anchors") {
+        let entries = body.get("scope").and_then(|node| node.value.as_seq());
+        for (index, entry) in entries.into_iter().flatten().enumerate() {
+            let Some(marker) = entry.value.as_map().and_then(|entry| entry.get("marker")) else {
+                continue;
+            };
+            let refused = match marker.value.as_scalar().map(|scalar| scalar.text.as_str()) {
+                None => Some("is not a file name".to_string()),
+                Some("") => Some("is empty".to_string()),
+                Some(name) if name.contains('/') || name.contains('\\') => {
+                    Some(format!("reads `{name}`, which is a path"))
+                }
+                Some(name) if name.contains(['*', '?', '[', '{']) => {
+                    Some(format!("reads `{name}`, which is a pattern"))
+                }
+                Some("." | "..") => Some("names a folder and not a file".to_string()),
+                Some(name) if name.trim() != name => Some(format!(
+                    "reads `{name}`, which opens or ends with white space that no file name the \
+                     walk returns carries"
+                )),
+                Some(_) => None,
+            };
+            if let Some(why) = refused {
+                out.push(refusal(
+                    RULE,
+                    &format!("anchors.{anchor}.scope.{index}.marker"),
+                    format!(
+                        "{why}. A marker is one file name, such as `pom.xml`, and a folder of \
+                         the entry that holds a file of that name is one unit, so a path or a \
+                         pattern would mark no folder the reader can name"
+                    ),
+                ));
+            }
+        }
         let Some(resolver) = text(body, "resolver") else {
             out.push(refusal(
                 RULE,
