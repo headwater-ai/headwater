@@ -3539,6 +3539,12 @@ standard_pinned_version() {
         grep -v '^0\.0\.0$' | sed -n 1p
 }
 
+# standard_pinned_of ROOT — the version the tutorial of the corpus at ROOT
+# pins. The tutorial is the page the other five follow.
+standard_pinned_of() {
+    standard_pinned_version "$1/docs/tutorials/your-first-governed-corpus.md"
+}
+
 # standard_window_judge PIN ROOT — `ok` when PIN is the newest release tag of
 # the package in the clone at ROOT or the one before it, or one line saying how
 # far behind it is. It is `engine_pin_judge` of group 13b for the taxonomy tag.
@@ -3612,7 +3618,7 @@ standard_pin_judge() {
 }
 
 standard_newest=$(newest_standard_version "$root")
-standard_pinned=$(standard_pinned_version "$root/docs/tutorials/your-first-governed-corpus.md")
+standard_pinned=$(standard_pinned_of "$root")
 standard_paths=
 standard_present=0
 for f in $standard_pin_files; do
@@ -3924,6 +3930,13 @@ tag_record_of() {
     git -C "${2:-$root}" show "taxonomy/headwater-standard/v$1:.headwater/packages/headwater-standard/release.yml" 2>/dev/null
 }
 
+# standard_page_digest ROOT — the digest the pages of the corpus at ROOT must
+# carry: the one in the record that the PINNED tag committed, not the newest
+# tag's (#2431). 8q reads it for this clone and 8s for a scratch one.
+standard_page_digest() {
+    tag_record_of "$(standard_pinned_of "$1")" "$1" | release_digest_of /dev/stdin
+}
+
 standard_record="$root/.headwater/packages/headwater-standard/release.yml"
 standard_digest_paths=
 standard_digest_present=0
@@ -3961,7 +3974,7 @@ same "  and a record of 4.10.0 under a newest tag of 4.9.1 passes" ok \
 # read from the record that tag committed: in the window of 8k the pages name
 # the release before the newest, and the digest beside that version is its own
 # (#2431). Where the vendored record is that release's, the two are one value.
-page_digest=$(tag_record_of "$standard_pinned" | release_digest_of /dev/stdin)
+page_digest=$(standard_page_digest "$root")
 if [ -n "$page_digest" ]; then
     pass "  the pinned tag's own release record reads, and states a digest"
 else
@@ -4057,11 +4070,14 @@ for v in 4.11.0 4.12.0 4.13.0; do
     git -C "$window" tag "taxonomy/headwater-standard/v$v" >/dev/null 2>&1
 done
 
-# window_verdict PAGE — the three judges over PAGE against the clone above:
-# the pin, the window, and the digest of the pinned tag's own record.
+# window_verdict PAGE — the three judges over PAGE against the clone above,
+# with PAGE put in place as the clone's tutorial: the pin, the window, and the
+# digest of the pinned tag's own record, read by the functions 8k and 8q use.
+mkdir -p "$window/docs/tutorials"
 window_verdict() {
-    wv_pin=$(standard_pinned_version "$1")
-    wv_digest=$(tag_record_of "$wv_pin" "$window" | release_digest_of /dev/stdin)
+    cp "$1" "$window/docs/tutorials/your-first-governed-corpus.md"
+    wv_pin=$(standard_pinned_of "$window")
+    wv_digest=$(standard_page_digest "$window")
     printf '%s|%s|%s' \
         "$(standard_pin_judge "$wv_pin" "$1" | tr '\n' ' ' | sed 's/ $//')" \
         "$(standard_window_judge "$wv_pin" "$window")" \
