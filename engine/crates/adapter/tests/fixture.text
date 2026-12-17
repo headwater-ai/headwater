@@ -304,6 +304,8 @@ checks
       taxonomy scope, the resolved taxonomy, and no document
     relation.scope.unmatched
       taxonomy scope, the resolved taxonomy, and no document
+    relation.scope.unreached
+      taxonomy scope, the resolved taxonomy, and no document
     relation.citation.undeclared
       taxonomy scope, the resolved taxonomy, and no document
     harvest.live.unread
@@ -912,6 +914,7 @@ read set
   version relation.target.verification.suspect 2
   version projection.budget.exceeded 1
   version relation.scope.unmatched 1
+  version relation.scope.unreached 1
   version relation.citation.undeclared 1
   version harvest.live.unread 1
   version harvest.live.cycle 1

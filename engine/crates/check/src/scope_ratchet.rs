@@ -152,7 +152,7 @@ impl<'a> Ungoverned<'a> {
     /// scope or such an edge reaches it. `reached` holds the reach of each
     /// entry of `scope`, in the same order. A path that one entry admits and
     /// a satisfying edge reaches is governed, as the audit counts it.
-    fn ungoverned<'s>(
+    pub(crate) fn ungoverned<'s>(
         path: &str,
         scope: &'s [Reach],
         reached: &[BTreeSet<&str>],
@@ -179,7 +179,7 @@ impl<'a> Ungoverned<'a> {
     /// above it (#2460). Where two such entries name two units, the deeper
     /// unit wins, and of two entries that name one unit the first does.
     /// `units` holds the units of each entry of `scope`, in the same order.
-    fn unit_of<'s, 'u>(
+    pub(crate) fn unit_of<'s, 'u>(
         path: &str,
         scope: &'s [Reach],
         units: &'u [BTreeMap<String, Unit<'s>>],
@@ -279,14 +279,14 @@ fn listed(documents: &BTreeSet<&str>) -> String {
 }
 
 /// The pattern that matches every file under a unit's folder.
-fn folder_glob(folder: &str) -> String {
+pub(crate) fn folder_glob(folder: &str) -> String {
     match folder {
         "." => "**".to_string(),
         folder => format!("{folder}/**"),
     }
 }
 
-fn patterns_of(admitting: &[&Reach]) -> String {
+pub(crate) fn patterns_of(admitting: &[&Reach]) -> String {
     admitting
         .iter()
         .map(|reach| format!("`{}`", reach.pattern))

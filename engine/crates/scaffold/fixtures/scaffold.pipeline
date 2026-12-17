@@ -189,6 +189,8 @@ rules, and for each the scope that binds it
     taxonomy scope, the resolved taxonomy, and no document
   relation.scope.unmatched
     taxonomy scope, the resolved taxonomy, and no document
+  relation.scope.unreached
+    taxonomy scope, the resolved taxonomy, and no document
   relation.citation.undeclared
     taxonomy scope, the resolved taxonomy, and no document
   harvest.live.unread

@@ -2,6 +2,7 @@
 paths:
   - 'engine/crates/graph/src/scope.rs'
   - 'engine/crates/check/src/scope_ratchet.rs'
+  - 'engine/crates/check/src/scope_unreached.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

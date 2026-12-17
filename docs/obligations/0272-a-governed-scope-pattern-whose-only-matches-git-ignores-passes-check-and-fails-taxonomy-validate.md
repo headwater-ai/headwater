@@ -12,6 +12,7 @@ relations:
   traces_to:
     - engine/crates/graph/src/scope.rs
     - engine/crates/check/src/scope_unmatched.rs
+    - engine/crates/check/src/scope_unreached.rs
 ---
 
 # A governed scope pattern whose only matches git ignores passes check and fails taxonomy validate
@@ -30,7 +31,7 @@ Two answers differ, and no finding names the difference.
 - A pattern whose only matches are files that git ignores passes `check --strict` and fails `taxonomy validate`.
 - A top directory that git ignores counts as a tree in the check and not in `validate`. So at a root whose only top directory is ignored, the check counts the scope and `validate` skips it with the no-tree notice.
 
-The adopter case of #2099 is not affected. A pattern that opens with a wildcard is refused before any walk and before any ignore rule. The exception is a pattern that opens with `**/` (#2461). Both verbs read it over the files git tracks, and git tracks no ignored file, so it shows no difference. The difference remains for a pattern with a literal prefix. The `headwater check` contract states this limit.
+The adopter case of #2099 is not affected. A pattern that opens with a wildcard is refused before any walk and before any ignore rule. The exception is a pattern that opens with `**/` (#2461). Both verbs read it over the files git tracks, and git tracks no ignored file, so it shows no difference. The difference remains for a pattern with a literal prefix. The `headwater check` contract states this limit. The gap rule `relation.scope.unreached` (#2460) reads the same walk. So it counts an ignored file under such a pattern as a file of the scope, and `taxonomy audit` drops that file.
 
 ## Discharge
 
