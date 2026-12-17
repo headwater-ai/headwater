@@ -12,6 +12,7 @@ relations:
   traces_to:
     - engine/crates/graph/src/scope.rs
     - engine/crates/check/src/scope_unmatched.rs
+    - engine/crates/check/src/scope_unreached.rs
 ---
 
 # A governed scope pattern whose only matches git ignores passes check and fails taxonomy validate
