@@ -2,7 +2,7 @@
 id: HW-SPEC-taxonomy-model
 status: current
 status_since: 2026-08-01
-last_verified: 2026-11-26
+last_verified: 2026-12-17
 summary: The central design, which declares kinds, facets, relations, regimes, the immutable core, and customization by overlay.
 doc_type: design_spec
 title: "The taxonomy model"
