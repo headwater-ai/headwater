@@ -3303,7 +3303,7 @@ fn out_staging(out: &Path) -> Option<PathBuf> {
 /// [`vendor`] already argued this and its doc comment named this verb as the
 /// weaker case. The two now stage the same way.
 ///
-/// # The three ways a rename can refuse, all three measured
+/// # The four ways a rename can refuse, all four measured
 ///
 /// Onto an **empty** directory it succeeds, and [`found::observe`] has already
 /// established that `--out` is empty or absent, so the ordinary path is the one
@@ -3317,6 +3317,17 @@ fn out_staging(out: &Path) -> Option<PathBuf> {
 /// fallback is the one configuration where a killed publish can still leave
 /// files at `--out`, and it is why [`found::held`] names a mount point rather
 /// than claiming the guarantee without one.
+///
+/// On **Windows**, a handle that anything holds on a file or directory below
+/// the assembly refuses the rename with `ERROR_ACCESS_DENIED` (os error 5).
+/// Run `49905506667` of `engine-windows.yml` met it in `tests/json.rs`, where
+/// a census walk of the same test binary was listing the staging directory,
+/// and an indexer, a virus scan or an editor's file watcher holds the same
+/// kind of handle on an adopter's machine. Such a holder lets go, so
+/// [`rename_into_place`] tries again for a bounded number of tries (#2432)
+/// and refuses as the non-empty case does when the holder stays. The case
+/// `a_rename_waits_out_a_handle_held_below_the_directory` holds it on the
+/// Windows job.
 ///
 /// # What removes the staging directory
 ///
@@ -3374,12 +3385,12 @@ fn deliver(
             return Err(errors);
         }
     };
-    match std::fs::rename(&assembled, out) {
+    match rename_into_place(&assembled, out) {
         Ok(()) => {
             let _ = clear_staging(&staging);
             Ok((record, Delivery::Renamed))
         }
-        Err(error) if carries_a_mount(&error) => {
+        Err(unmoved) if carries_a_mount(&unmoved.error) => {
             // The staging directory and its marker outlive the write below,
             // because that write is the one that is not atomic and a kill
             // inside it is the one state nothing else on disk explains. See
@@ -3394,22 +3405,25 @@ fn deliver(
             Ok((
                 record,
                 Delivery::Direct(Direct::Mount {
-                    error: error.to_string(),
+                    error: unmoved.error.to_string(),
                 }),
             ))
         }
-        Err(error) => {
+        Err(unmoved) => {
             let _ = clear_staging(&staging);
-            Err(refusal(
-                &named,
-                &format!(
-                    "the artifact was assembled beside it and cannot be moved into place: \
-                     {error}. Nothing was written into the output directory. Publish into a \
-                     directory that does not exist yet"
-                ),
-            ))
+            Err(refusal(&named, &unmoved_into_place(&unmoved)))
         }
     }
+}
+
+/// What [`deliver`] says when the assembled artifact cannot be renamed onto
+/// `--out` for a reason other than a mount.
+fn unmoved_into_place(unmoved: &Unmoved) -> String {
+    format!(
+        "the artifact was assembled beside it and cannot be moved into place: {unmoved}. \
+         Nothing was written into the output directory. Publish into a directory that does \
+         not exist yet"
+    )
 }
 
 /// How the artifact reached `--out`, decided by [`deliver`] and reported by
@@ -3660,6 +3674,102 @@ fn killed_direct_write(out: &Path) -> bool {
         return false;
     };
     staging.join(MARKER).is_file() && staging.join(DIRECT).is_file() && direct_names(&staging, out)
+}
+
+/// How many times [`rename_into_place`] tries a rename that a held handle
+/// refuses, the first try included.
+///
+/// The waits between tries double from [`RENAME_FIRST_WAIT`], so nine tries
+/// wait 10 + 20 + ... + 1,280 ms, about 2.6 s in all, before the last refusal
+/// stands. The bound is a count of tries, so a holder that never lets go
+/// costs that much and no more.
+const RENAME_ATTEMPTS: u32 = 9;
+
+/// The wait after the first refused try. Each later wait is twice the one
+/// before it.
+const RENAME_FIRST_WAIT: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// A rename that [`rename_into_place`] gave up on: the last error, and how
+/// many tries it made.
+///
+/// It prints as the error alone when one try was made, which is every
+/// refusal on Unix, so a message that names it reads as it did before the
+/// retry. After more than one try it says so, which tells a log that a
+/// holder stayed for the whole budget.
+#[derive(Debug)]
+struct Unmoved {
+    error: std::io::Error,
+    attempts: u32,
+}
+
+impl std::fmt::Display for Unmoved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.attempts {
+            1 => write!(f, "{}", self.error),
+            n => write!(
+                f,
+                "{} (tried {n} times, and something held a handle below it the whole time)",
+                self.error
+            ),
+        }
+    }
+}
+
+/// Move a directory into place by a rename, and wait out a handle that
+/// another process or thread holds below it, on Windows alone.
+///
+/// Windows refuses to rename a directory while any handle is open on a file
+/// or directory below it, with `ERROR_ACCESS_DENIED` (os error 5) or
+/// `ERROR_SHARING_VIOLATION` (os error 32). An indexer, a virus scan, an
+/// editor's file watcher or a walk of the same tree holds such a handle for
+/// a moment and then lets go, so those two errors are tried again, up to
+/// [`RENAME_ATTEMPTS`] tries in all (#2432). Every other error returns at
+/// once, as it did before: [`carries_a_mount`] reads `EBUSY` and `EXDEV`
+/// from the first try. On Unix this is one `std::fs::rename`.
+fn rename_into_place(from: &Path, to: &Path) -> Result<(), Unmoved> {
+    rename_retrying(
+        RENAME_ATTEMPTS,
+        RENAME_FIRST_WAIT,
+        || std::fs::rename(from, to),
+        |error| held_below(error, cfg!(windows)),
+    )
+}
+
+/// The loop of [`rename_into_place`], with the rename, the bound and the test
+/// for a held handle passed in, so that a test on any platform holds the
+/// bound and the count.
+fn rename_retrying(
+    attempts: u32,
+    first_wait: std::time::Duration,
+    mut rename: impl FnMut() -> std::io::Result<()>,
+    held: impl Fn(&std::io::Error) -> bool,
+) -> Result<(), Unmoved> {
+    let mut wait = first_wait;
+    let mut made = 0;
+    loop {
+        made += 1;
+        match rename() {
+            Ok(()) => return Ok(()),
+            Err(error) if made < attempts && held(&error) => {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            Err(error) => {
+                return Err(Unmoved {
+                    error,
+                    attempts: made,
+                })
+            }
+        }
+    }
+}
+
+/// Whether a refused rename is the refusal Windows gives while a handle is
+/// held below the directory: os error 5 or 32, and only on Windows, where
+/// those numbers mean that. On Unix, 5 is `EIO` and 32 is `EPIPE`, and
+/// neither is tried again.
+fn held_below(error: &std::io::Error, windows: bool) -> bool {
+    windows && matches!(error.raw_os_error(), Some(5 | 32))
 }
 
 /// Whether a failed rename means the output path is a mount rather than a path
@@ -4473,7 +4583,7 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
     })?;
 
     if installed {
-        std::fs::rename(&target, &aside).map_err(|error| {
+        rename_into_place(&target, &aside).map_err(|error| {
             let _ = std::fs::remove_dir_all(&staged);
             tidy(&staging_root);
             refusal(
@@ -4486,8 +4596,8 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
         })?;
     }
 
-    if let Err(error) = std::fs::rename(&staged, &target) {
-        let put_back = !installed || std::fs::rename(&aside, &target).is_ok();
+    if let Err(error) = rename_into_place(&staged, &target) {
+        let put_back = !installed || rename_into_place(&aside, &target).is_ok();
         let _ = std::fs::remove_dir_all(&staged);
         tidy(&staging_root);
         let state = match put_back {
@@ -5390,5 +5500,172 @@ contents:
         );
         let bare = headwater_yaml::load("package: acme/x\n").expect("the fixture loads");
         assert!(super::content_roots(bare.value.as_map().expect("a mapping")).is_empty());
+    }
+
+    /// A scratch directory of its own for one case, under the system temp
+    /// directory, keyed on the case and the process.
+    #[cfg(windows)]
+    fn held_scratch(case: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "headwater-resolve-held-{case}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("from").join("sub")).expect("the fixture is built");
+        std::fs::write(dir.join("from").join("sub").join("file.yml"), "a: 1\n")
+            .expect("the fixture is built");
+        dir
+    }
+
+    /// Hold a directory handle on `held` on a second thread for `hold`, and
+    /// return once the handle is open. The handle is what `read_dir` opens,
+    /// the same handle a census walk holds while it lists a directory.
+    #[cfg(windows)]
+    fn hold_below(
+        held: std::path::PathBuf,
+        hold: std::time::Duration,
+    ) -> std::thread::JoinHandle<()> {
+        let open = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let signal = std::sync::Arc::clone(&open);
+        let holder = std::thread::spawn(move || {
+            let listing = std::fs::read_dir(&held).expect("the held directory lists");
+            signal.wait();
+            std::thread::sleep(hold);
+            drop(listing);
+        });
+        open.wait();
+        holder
+    }
+
+    /// #2432: on Windows, a directory handle held below the directory a
+    /// publish renames into place refuses the rename with `ERROR_ACCESS_DENIED`
+    /// (os error 5). Run `49905506667` met it in `json.rs`, where a census walk
+    /// of the same test binary listed the staging directory. A holder that
+    /// lets go inside the retry budget does not refuse the rename.
+    #[cfg(windows)]
+    #[test]
+    fn a_rename_waits_out_a_handle_held_below_the_directory() {
+        let dir = held_scratch("brief");
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        let holder = hold_below(from.join("sub"), std::time::Duration::from_millis(300));
+        let moved = super::rename_into_place(&from, &to);
+        holder.join().expect("the holder thread ends");
+        if let Err(error) = moved {
+            panic!("the rename refused while a handle was held below it: {error}");
+        }
+        assert!(to.join("sub").join("file.yml").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The retry of `rename_into_place` tries a held refusal again, and stops
+    /// at the first success. Any platform: the rename is a stand-in that
+    /// refuses with os error 5 twice and then moves.
+    #[test]
+    fn a_held_refusal_is_tried_again_until_the_rename_moves() {
+        let mut tries = 0;
+        let moved = super::rename_retrying(
+            9,
+            std::time::Duration::ZERO,
+            || {
+                tries += 1;
+                match tries {
+                    1 | 2 => Err(std::io::Error::from_raw_os_error(5)),
+                    _ => Ok(()),
+                }
+            },
+            |error| super::held_below(error, true),
+        );
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(tries, 3);
+    }
+
+    /// The retry is bounded by a count of tries: a holder that never lets go
+    /// is refused after the last try, the refusal names the count, and a
+    /// refusal made on the first try reads as the bare error.
+    #[test]
+    fn a_held_refusal_that_outlasts_the_budget_stands_and_names_the_count() {
+        let mut tries = 0;
+        let refused = super::rename_retrying(
+            4,
+            std::time::Duration::ZERO,
+            || {
+                tries += 1;
+                Err(std::io::Error::from_raw_os_error(32))
+            },
+            |error| super::held_below(error, true),
+        )
+        .expect_err("a holder that stays is refused");
+        assert_eq!((tries, refused.attempts), (4, 4));
+        let said = super::unmoved_into_place(&refused);
+        assert!(said.contains("tried 4 times"), "{said}");
+        assert!(
+            said.contains("Nothing was written into the output directory"),
+            "{said}"
+        );
+
+        let once = super::Unmoved {
+            error: std::io::Error::from_raw_os_error(5),
+            attempts: 1,
+        };
+        assert_eq!(once.to_string(), once.error.to_string());
+    }
+
+    /// Only a held refusal is tried again. Any other error, and a mount's
+    /// `EBUSY` above all, returns on the first try, because `deliver` falls
+    /// back on it at once. On Unix, the numbers 5 and 32 mean `EIO` and
+    /// `EPIPE`, so nothing is held there.
+    #[test]
+    fn only_a_held_refusal_on_windows_is_tried_again() {
+        for raw in [5, 32] {
+            let error = std::io::Error::from_raw_os_error(raw);
+            assert!(super::held_below(&error, true), "{raw} on Windows");
+            assert!(!super::held_below(&error, false), "{raw} on Unix");
+        }
+        let busy = std::io::Error::from(std::io::ErrorKind::ResourceBusy);
+        assert!(!super::held_below(&busy, true));
+        assert!(!super::held_below(
+            &std::io::Error::from_raw_os_error(2),
+            true
+        ));
+
+        let mut tries = 0;
+        let refused = super::rename_retrying(
+            9,
+            std::time::Duration::ZERO,
+            || {
+                tries += 1;
+                Err(std::io::Error::from_raw_os_error(2))
+            },
+            |error| super::held_below(error, true),
+        )
+        .expect_err("an absent source is refused");
+        assert_eq!((tries, refused.attempts), (1, 1));
+    }
+
+    /// #2432, the bound on Windows: a handle held below the directory for
+    /// longer than the whole retry budget still refuses the rename, the
+    /// refusal names the tries, and the target is not written. A budget of
+    /// three tries from 10 ms keeps the case short.
+    #[cfg(windows)]
+    #[test]
+    fn a_handle_held_past_the_budget_still_refuses_the_rename() {
+        let dir = held_scratch("stays");
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        let holder = hold_below(from.join("sub"), std::time::Duration::from_millis(1_500));
+        let refused = super::rename_retrying(
+            3,
+            std::time::Duration::from_millis(10),
+            || std::fs::rename(&from, &to),
+            |error| super::held_below(error, true),
+        );
+        holder.join().expect("the holder thread ends");
+        let refused = refused.expect_err("a holder past the budget refuses the rename");
+        assert_eq!(refused.attempts, 3);
+        assert_eq!(refused.error.raw_os_error(), Some(5));
+        let said = super::unmoved_into_place(&refused);
+        assert!(said.contains("tried 3 times"), "{said}");
+        assert!(!to.exists(), "the target is untouched");
+        assert!(from.join("sub").join("file.yml").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
