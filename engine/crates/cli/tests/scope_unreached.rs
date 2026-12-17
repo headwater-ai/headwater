@@ -237,6 +237,7 @@ fn a_standing_module_that_nothing_reaches_is_one_finding_and_one_debt_pair() {
 
 /// Under an entry with no marker the rule reads per file: each ungoverned
 /// file is one finding, so the partly reached module's `D2.java` is one too.
+/// At `posture: advisory` a strict run reports them and passes.
 #[test]
 fn a_plain_entry_reports_each_ungoverned_file() {
     let root = Root::new("plain", &format!("{PLAIN}{}", control("advisory")));
@@ -252,4 +253,12 @@ fn a_plain_entry_reports_each_ungoverned_file() {
         ],
         "{ran:?}"
     );
+    // An advisory control reports and fails no strict run.
+    let strict = root.run(&["check", "--strict"]);
+    assert_eq!(
+        strict.code,
+        Some(0),
+        "an advisory control passes: {strict:?}"
+    );
+    assert_eq!(strict.paths().len(), 5, "{strict:?}");
 }
