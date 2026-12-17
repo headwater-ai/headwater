@@ -148,6 +148,6 @@ pub fn findings(graph: &Graph, declarations: &Declarations, shape: &Shape) -> Ve
             patch: None,
         });
     }
-    findings.sort_by(|a, b| a.path.cmp(&b.path));
+    // The runner orders every finding by path (`finding::sorted`).
     findings
 }

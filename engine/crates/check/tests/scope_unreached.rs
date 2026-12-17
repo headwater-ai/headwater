@@ -4,8 +4,8 @@
 //!
 //! The corpus is the slice A marker fixture: `fixtures/scope-marker/` holds
 //! one spec that governs the module `a/` in full and `d/D1.java` alone. Under
-//! `scope-marker-src/` the modules `b/`, `c/`, `e/` and `e/sub/` stand with
-//! nothing reaching them. The taxonomy is `scope-marker.taxonomy.yml` with an
+//! `scope-marker-src/` the modules `b/`, `c/`, `e/`, `e/sub/` and `f/` (one
+//! file) stand with nothing reaching them. The taxonomy is `scope-marker.taxonomy.yml` with an
 //! obligation and a control appended, because the rule runs only where a
 //! control names it.
 
@@ -129,6 +129,7 @@ fn each_unreached_module_is_one_finding_and_a_partly_reached_one_is_none() {
             "scope-marker-src/c",
             "scope-marker-src/e",
             "scope-marker-src/e/sub",
+            "scope-marker-src/f",
         ]
     );
     let c = ran
@@ -145,6 +146,17 @@ fn each_unreached_module_is_one_finding_and_a_partly_reached_one_is_none() {
         c.message.contains("holds `pom.xml` and 3 files"),
         "{}",
         c.message
+    );
+    // A module of one file is one finding too, and the count is singular.
+    let f = ran
+        .findings
+        .iter()
+        .find(|finding| finding.rule == RULE && finding.path == "scope-marker-src/f")
+        .expect("the finding at f/, a module of one file");
+    assert!(
+        f.message.contains("holds `pom.xml` and 1 file that"),
+        "{}",
+        f.message
     );
 }
 

@@ -7,7 +7,7 @@
 #
 # Under the entry, the unit of a file is the deepest folder above it that
 # holds a `pom.xml` the entry admits. The tree under `scope-marker-src/`
-# holds six such folders:
+# holds seven such folders:
 #
 # - `a/`, which the spec governs in full;
 # - `b/`, a module that a change adds, and nothing reaches;
@@ -15,6 +15,7 @@
 # - `d/`, which the spec reaches in part (`D1.java` and not `D2.java`);
 # - `e/` and `e/sub/`, a module with a nested module, and nothing reaches
 #   either.
+# - `f/`, a module of one file, its `pom.xml`, and nothing reaches it.
 #
 # `scope-marker-before/spec.md` is the spec as it stood before a change that
 # dropped its entry onto `c/**`. `tests/scope_ratchet.rs` reads this file, and
