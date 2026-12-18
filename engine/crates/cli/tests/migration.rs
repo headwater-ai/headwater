@@ -2423,6 +2423,43 @@ fn a_payload_range_that_passes_over_a_pre_release_says_so() {
     assert!(member.contains(WHY), "{member}");
 }
 
+/// A payload range is read whole at publish, so a comparator this engine cannot
+/// read is refused wherever it stands (#2396). In `from`, `>=1` does not hold at
+/// 0.0.0 and `<2` does not hold at 2.0.0, so before the range was read whole
+/// neither reader reached `~banana` and the release published.
+#[test]
+fn a_payload_range_with_an_unreadable_comparator_is_refused_at_publish() {
+    for (case, from, to) in [
+        ("from", ">=1 <2 ~banana", ">=2 <3"),
+        ("to", ">=1 <2", ">=2 <3 ~banana"),
+    ] {
+        let root = Root::new(&format!("unreadable-payload-{case}"));
+        root.candidate(Some(&payload()));
+        let refused = publish_revision(&root, "2.0.0", from, to);
+        assert_eq!(refused.code, Some(1), "{case}: {refused:?}");
+        assert!(refused.err.contains("~banana"), "{case}: {refused:?}");
+        assert!(refused.err.contains("1-to-2.yml"), "{case}: {refused:?}");
+    }
+}
+
+/// A version the engine cannot order is refused for the version, and not for a
+/// payload range that it could not be compared with (#2396). Before, the
+/// refusal came from the payload reader and blamed the payload's range.
+#[test]
+fn an_unorderable_version_with_a_payload_is_refused_for_the_version() {
+    let root = Root::new("unorderable-with-payload");
+    root.candidate(Some(&payload()));
+    let refused = publish_revision(&root, "banana", ">=1 <2", ">=2 <3");
+    assert_eq!(refused.code, Some(1), "{refused:?}");
+    assert!(refused.err.contains("`version: banana`"), "{refused:?}");
+    assert!(refused.err.contains("package.yml"), "{refused:?}");
+    assert!(
+        refused.err.contains("no range can select it"),
+        "{refused:?}"
+    );
+    assert!(!refused.err.contains("1-to-2.yml"), "{refused:?}");
+}
+
 /// Two builds of one version have no order, so no migration runs between them
 /// and the refusal does not say the lock already takes the second.
 #[test]
