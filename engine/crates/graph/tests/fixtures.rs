@@ -531,6 +531,86 @@ fn a_query_string_leaves_the_path_and_a_leading_separator_reads_from_the_root() 
     );
 }
 
+/// The same shapes under a declared site (HW-DR-0179). The site that holds
+/// the citing document reads a leading `/` from its own root, which replaces
+/// the repository root, and a declared page extension gives each reading a
+/// page form tried before the path as written. Each shape is a pair again: the
+/// form the builder serves binds, and the repository-rooted form that the
+/// table above binds is broken under the site, as it is on the site.
+#[test]
+fn a_declared_site_reads_a_leading_separator_and_a_page_from_its_own_root() {
+    let page = |id: &str| format!("---\nid: SPEC-FIX-{id}\ndoc_type: design_spec\n---\n\n# {id}\n");
+    let citing = "---\nid: SPEC-FIX-citer\ndoc_type: design_spec\n---\n\n# Citer\n\n\
+        [a](/spec/second) [b](/spec/second.html) [c](/spec/second.md) [d](/spec/) [e](/) \
+        [f](./second) [g](/spec/guide#x) [h](/spec/Second%20Page) [i](/graph/spec/second.md) \
+        [j](/spec/no-such) [k](./no-such) [l](/spec/guide/)\n";
+    let site = |extension: Option<&str>| headwater_resolve::sites::Site {
+        written: "graph".to_string(),
+        root: "graph".to_string(),
+        page_extension: extension.map(str::to_string),
+        anchors: headwater_doc::address::AnchorRule::Both,
+    };
+    let files = [
+        ("graph/spec/citer.md", citing.to_string()),
+        ("graph/spec/second.md", page("second")),
+        ("graph/spec/index.md", page("index")),
+        ("graph/index.md", page("home")),
+        ("graph/spec/guide.md", page("guide")),
+        ("graph/spec/guide/inner.md", page("inner")),
+        ("graph/spec/Second Page.md", page("spaced")),
+    ];
+    let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (*path, text.as_str())).collect();
+    let (_dir, graph) = scratch_corpus_sited("sited", &files, vec![site(Some(".md"))]);
+    let bound = |destination: &str| {
+        graph
+            .links
+            .iter()
+            .find(|link| link.source_path == "graph/spec/citer.md" && link.destination == destination)
+            .unwrap_or_else(|| panic!("`{destination}` reached the binding"))
+            .binding
+            .to_string()
+    };
+    for (destination, path) in [
+        ("/spec/second", "graph/spec/second.md (typed)"),
+        ("/spec/second.html", "graph/spec/second.md (typed)"),
+        ("/spec/second.md", "graph/spec/second.md (typed)"),
+        ("/spec/", "graph/spec/index.md (typed)"),
+        ("/", "graph/index.md (untyped)"),
+        ("./second", "graph/spec/second.md (typed)"),
+        // The page beside a directory of its name, which the page form takes
+        // first, so the fragment is read on the page.
+        ("/spec/guide#x", "graph/spec/guide.md (typed)"),
+        // The percent-decoded reading has its page form too.
+        ("/spec/Second%20Page", "graph/spec/Second Page.md (typed)"),
+        // A directory with no index page binds as the directory, as written.
+        ("/spec/guide/", "graph/spec/guide, outside the corpus root"),
+    ] {
+        assert_eq!(bound(destination), path, "`{destination}`");
+    }
+    for (destination, missing) in [
+        ("/graph/spec/second.md", "no `/graph/spec/second.md` in the repository"),
+        ("/spec/no-such", "no `/spec/no-such` in the repository"),
+        ("./no-such", "no `graph/spec/no-such` in the repository"),
+    ] {
+        assert_eq!(bound(destination), missing, "`{destination}`");
+    }
+
+    // With no page extension the site still reads `/` from its root, and a
+    // page link is read as written.
+    let (_dir, bare) = scratch_corpus_sited("sited-bare", &files, vec![site(None)]);
+    let bare_bound = |destination: &str| {
+        bare.links
+            .iter()
+            .find(|link| link.destination == destination)
+            .expect("the link")
+            .binding
+            .to_string()
+    };
+    assert_eq!(bare_bound("/spec/second.md"), "graph/spec/second.md (typed)");
+    assert_eq!(bare_bound("/spec/second"), "no `/spec/second` in the repository");
+    assert_eq!(bare_bound("/graph/spec/second.md"), "no `/graph/spec/second.md` in the repository");
+}
+
 /// A generated document that declares an identity is a node at both ends.
 ///
 /// [The engine architecture](../../../../docs/spec/engine-architecture.md#projections) says
@@ -682,12 +762,31 @@ fn scratch_corpus(name: &str, files: &[(&str, &str)]) -> (Scratch, Graph) {
     scratch_corpus_claiming(name, files, None)
 }
 
+/// [`scratch_corpus`], read under the sites `corpus.sites` would declare
+/// (HW-DR-0179).
+fn scratch_corpus_sited(
+    name: &str,
+    files: &[(&str, &str)],
+    sites: Vec<headwater_resolve::sites::Site>,
+) -> (Scratch, Graph) {
+    scratch_corpus_with(name, files, None, sites)
+}
+
 /// [`scratch_corpus`], with the declarations that say which `id` values count
 /// (HW-DR-0166).
 fn scratch_corpus_claiming(
     name: &str,
     files: &[(&str, &str)],
     claims: Option<headwater_graph::Claims>,
+) -> (Scratch, Graph) {
+    scratch_corpus_with(name, files, claims, Vec::new())
+}
+
+fn scratch_corpus_with(
+    name: &str,
+    files: &[(&str, &str)],
+    claims: Option<headwater_graph::Claims>,
+    sites: Vec<headwater_resolve::sites::Site>,
 ) -> (Scratch, Graph) {
     let dir = Scratch(
         std::env::temp_dir().join(format!("headwater-graph-{name}-{}", std::process::id())),
@@ -698,7 +797,7 @@ fn scratch_corpus_claiming(
         std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
         std::fs::write(&at, text).expect("write");
     }
-    let corpus = Corpus::new(dir.0.clone(), "graph");
+    let corpus = Corpus::new(dir.0.clone(), "graph").sited(sites);
     let root = load_map(&fixtures_dir().join("graph.taxonomy.yml"));
     let taxonomy = Taxonomy::read(&root).expect("the fixture taxonomy reads");
     let declarations = Declarations::read(&root).expect("the fixture declarations read");

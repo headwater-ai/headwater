@@ -129,6 +129,7 @@ use headwater_census::shelves::{Shelf, Taxonomy};
 use headwater_doc::LinkForm;
 use headwater_graph::index::Index;
 use headwater_graph::links::{binding, readings, redirected, Binding, Link};
+use headwater_resolve::sites::Site;
 use std::path::Path;
 
 pub const RULE: &str = "link.path.unresolved";
@@ -152,10 +153,19 @@ pub struct Paths<'a> {
     /// Each kind that declares an identifier scheme, and that scheme.
     schemes: Vec<(String, String)>,
     shelves: Vec<Shelf>,
+    /// The sites the graph bound the links under, so that a patch reads a
+    /// destination as the bind read it (HW-DR-0179).
+    sites: &'a [Site],
 }
 
 impl<'a> Paths<'a> {
-    pub fn over(shape: &Shape, taxonomy: &Taxonomy, index: &'a Index, base: &'a Path) -> Self {
+    pub fn over(
+        shape: &Shape,
+        taxonomy: &Taxonomy,
+        index: &'a Index,
+        base: &'a Path,
+        sites: &'a [Site],
+    ) -> Self {
         let mut schemes: Vec<(String, String)> = shape
             .kinds
             .iter()
@@ -170,6 +180,7 @@ impl<'a> Paths<'a> {
             base,
             schemes,
             shelves: taxonomy.shelves.clone(),
+            sites,
         }
     }
 
@@ -211,7 +222,7 @@ impl<'a> Paths<'a> {
             None => targets.push((target.to_string(), claims)),
         };
         // The target moved.
-        for reading in readings(source, &link.destination, link.form) {
+        for reading in readings(source, &link.destination, link.form, self.sites) {
             if let Some(moved) = moves.moved(&reading) {
                 take(&moved.to, vec![moved.claim.clone()]);
             }
@@ -220,7 +231,15 @@ impl<'a> Paths<'a> {
         // it stood.
         if let Some(before) = moves.moved_from(source) {
             let own = moves.moved(before).map(|moved| moved.claim.clone());
-            for reading in readings(before, &link.destination, link.form) {
+            // Under a site with a page extension a reading has a page form and
+            // the path as written, and both can stand: `guide.md` beside a
+            // directory `guide/`. The bind took the first that stood, so the
+            // patch takes the first reading that stands or moved, and the two
+            // are not an ambiguity (HW-DR-0179). With no such site the
+            // readings are read as they always were.
+            let first = headwater_resolve::sites::of(self.sites, before)
+                .is_some_and(|site| site.page_extension.is_some());
+            for reading in readings(before, &link.destination, link.form, self.sites) {
                 let stands =
                     self.index.by_path(&reading).is_some() || self.base.join(&reading).exists();
                 if stands {
@@ -229,14 +248,19 @@ impl<'a> Paths<'a> {
                     let mut claims: Vec<String> = own.iter().cloned().collect();
                     claims.push(moved.claim.clone());
                     take(&moved.to, claims);
+                } else {
+                    continue;
+                }
+                if first {
+                    break;
                 }
             }
         }
         let [(target, mut claims)] = <[_; 1]>::try_from(targets).ok()?;
-        let to = redirected(source, &link.destination, &target)?;
+        let to = redirected(source, &link.destination, &target, self.sites)?;
         // The self-check: the new destination binds to the target, read as
         // the bind reads every link.
-        match binding(source, &to, link.form, self.index, self.base) {
+        match binding(source, &to, link.form, self.index, self.base, self.sites) {
             Binding::Corpus { path, .. } | Binding::Repository { path } if path == target => {}
             _ => return None,
         }
@@ -360,6 +384,7 @@ mod tests {
             base: Path::new("/nonexistent-headwater-base"),
             schemes: Vec::new(),
             shelves: Vec::new(),
+            sites: &[],
         }
     }
 
@@ -545,6 +570,7 @@ mod tests {
             base,
             schemes: vec![("decision".to_string(), "decision_id".to_string())],
             shelves: Vec::new(),
+            sites: &[],
         };
         let moves = Moves::over(store, index, &paths.schemes, &paths.shelves);
         let mut dead = link(

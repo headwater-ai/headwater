@@ -49,6 +49,11 @@ pub struct Corpus {
     /// census it yields.
     pub roots: Vec<String>,
     pub exclusions: Vec<Exclusion>,
+    /// How a site builder reads the links and the anchors of each declared
+    /// directory, from `corpus.sites` (HW-DR-0179). The walk reads none of it.
+    /// It travels here so that every verb that builds a graph from this
+    /// corpus binds a link one way, and it is empty where nothing is declared.
+    pub sites: Vec<headwater_resolve::sites::Site>,
 }
 
 /// A path that the corpus declares is not corpus content, and why.
@@ -86,11 +91,19 @@ impl Corpus {
                 .map(|root| root.as_ref().trim_end_matches('/').to_string())
                 .collect(),
             exclusions: Vec::new(),
+            sites: Vec::new(),
         }
     }
 
     pub fn excluding(mut self, exclusions: Vec<Exclusion>) -> Self {
         self.exclusions = exclusions;
+        self
+    }
+
+    /// This corpus with the sites a consumer declaration names
+    /// (HW-DR-0179).
+    pub fn sited(mut self, sites: Vec<headwater_resolve::sites::Site>) -> Self {
+        self.sites = sites;
         self
     }
 

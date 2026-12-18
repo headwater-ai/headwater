@@ -312,15 +312,15 @@ fn a_vitepress_tree_passes_under_its_declared_site_with_no_link_rewritten() {
     assert!(
         broken
             .out
-            .contains("`/docs/guide/features.md` names no file of this"),
+            .contains("nothing stands at `/docs/guide/features.md`"),
         "a miss names the destination as written\n{broken:?}"
     );
 
     let json = root.run(&["check", "--no-cache", "--format", "json"]);
-    // index.md 7, guide/index.md 1, build-options.md 3, broken.md 3.
+    // index.md 6, guide/index.md 1, build-options.md 3, broken.md 3.
     assert_eq!(
         json.compared("link.fragment.unresolved"),
-        Some(14),
+        Some(13),
         "every fragment read under the site is counted\n{}",
         json.out
     );
