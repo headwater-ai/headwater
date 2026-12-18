@@ -199,7 +199,7 @@ impl Ran {
         self.out.lines().any(|candidate| candidate.trim() == line)
     }
 
-    /// The `N findings hidden by M directives` line, if one is written.
+    /// The `N findings hidden by M directives` line of the suppressions block.
     fn hidden(&self) -> Option<String> {
         self.out
             .lines()
@@ -259,8 +259,8 @@ fn twins_that_differ_only_in_foreign_front_matter_get_the_same_link_and_directiv
          warning\n{ran:?}"
     );
     assert_eq!(
-        ran.hidden(),
-        None,
+        ran.hidden().as_deref(),
+        Some("0 findings hidden by 0 directives"),
         "no directive of an unclassified file is read, so nothing is hidden\n{ran:?}"
     );
 }
@@ -305,8 +305,9 @@ fn a_classified_document_has_its_links_read_and_reaches_unclassified_targets() {
     );
 }
 
-/// The warm cache. A twin that gains a resolving `doc_type` between two cached
-/// runs becomes a classified document, and the warm run reads its links.
+/// The warm cache. A twin that gains a resolving `doc_type` after a warm run
+/// becomes a classified document, and the next cached run reads its links and
+/// writes the bytes a run with no cache writes.
 #[test]
 fn a_twin_that_gains_a_doc_type_has_its_links_read_on_a_warm_run() {
     let root = Root::new("warm");
@@ -315,6 +316,11 @@ fn a_twin_that_gains_a_doc_type_has_its_links_read_on_a_warm_run() {
         cold.reported("link."),
         Vec::<String>::new(),
         "the cold run reads no link\n{cold:?}"
+    );
+    let again = root.run(&["check"]);
+    assert!(
+        !again.err.starts_with("0 served from cache"),
+        "the second run served verdicts from the cache\n{again:?}"
     );
     root.write(
         "docs/spec/foreign.md",
@@ -326,8 +332,9 @@ fn a_twin_that_gains_a_doc_type_has_its_links_read_on_a_warm_run() {
         links.len() == 2 && links.iter().all(|at| at.starts_with("docs/spec/foreign.md:")),
         "the warm run reads the links of the twin that is now typed, and only those\n{warm:?}"
     );
-    assert!(
-        warm.err.contains("served from cache"),
-        "the second run used the cache\n{warm:?}"
+    let uncached = root.run(&["check", "--no-cache"]);
+    assert_eq!(
+        warm.out, uncached.out,
+        "the cache moves no byte of the report"
     );
 }
