@@ -2854,9 +2854,10 @@ pub fn over_corpus<C: CorpusCheck>(
         },
         // The roots the edges were bound under, so a prior target fills its
         // `{root}` as the resolvers filled a current one (#2497). No input
-        // joins the read set with them: a root is in the lock, and the lock
-        // digest is in every key; a moved root also moves every census path
-        // listed above.
+        // joins the read set with them, on the terms of `edges` below, which
+        // were filled from the same roots: a root names the folder the census
+        // walks, so a root that moves a document moves its path in the read
+        // set above, and the prior digests are on their own lines.
         roots: match C::NEEDS_GRAPH {
             true => Some(&graph.roots),
             false => None,
