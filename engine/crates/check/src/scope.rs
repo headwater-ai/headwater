@@ -2899,7 +2899,7 @@ pub fn over_corpus<C: CorpusCheck>(
     // rows already in `reads` above, which is why no input joins the read set
     // with it. See `NEEDS_ANCHORS`.
     let anchors = match C::NEEDS_ANCHORS {
-        true => Some(crate::fragment::Anchors::of(census)),
+        true => Some(crate::fragment::Anchors::of(census, &graph.sites)),
         false => None,
     };
     let view = CorpusView {
@@ -3127,6 +3127,15 @@ pub fn over_corpus<C: CorpusCheck>(
             headwater_hash::digest(listing.concat().as_bytes())
         )
     });
+    // How a declared site reads a link and an anchor (HW-DR-0179). A change
+    // of `root` or `page_extension` moves a binding, and the `links` line
+    // follows it, but a change of `anchors` moves no binding, so a rule that
+    // reads links or anchors keys the sites themselves. With no site the line
+    // is absent, and every key is the key of an engine that had no sites.
+    let declared_sites = (C::NEEDS_LINKS || C::NEEDS_ANCHORS)
+        .then(|| headwater_resolve::sites::digest(&graph.sites))
+        .flatten()
+        .map(|digest| format!("sites {digest}"));
     let lines: Vec<String> = [
         orphaned,
         unclaimed,
@@ -3134,6 +3143,7 @@ pub fn over_corpus<C: CorpusCheck>(
         untyped_on_shelf,
         not_read,
         bindings,
+        declared_sites,
         committed_key,
     ]
     .into_iter()

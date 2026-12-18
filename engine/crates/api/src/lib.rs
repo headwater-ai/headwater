@@ -448,7 +448,8 @@ impl Session {
             why,
             engine_unmet: unmet.clone(),
         };
-        let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions);
+        let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions)
+            .sited(consumer.sites.clone());
         let resolved = &bound.taxonomy;
         let taxonomy =
             Taxonomy::read(resolved).map_err(|errors| declaration("the taxonomy", errors))?;

@@ -76,7 +76,7 @@ Run `headwater taxonomy resolve`. Then `headwater new billing_decision --title "
 
 ### Link from one root to the other
 
-A relative link from a document under one root to a document under the other root is an ordinary link. `headwater check` resolves it and reports a missing path or a missing heading, as it does for every link. Both kinds above take their identifiers from `decision_id`, and one claim store under `.headwater/ids/` holds each identifier. So no two documents of the repository get the same identifier.
+A relative link from a document under one root to a document under the other root is an ordinary link. `headwater check` resolves it and reports a missing path or a missing heading, as it does for every link. Where each root is its own site, declare one entry under `corpus.sites` for each root. Each document then reads its links as its own site does ([HW-DR-0179](../decisions/0179-a-team-declares-how-its-site-reads-links-and-anchors-one-directory-at-a-time.md)). Both kinds above take their identifiers from `decision_id`, and one claim store under `.headwater/ids/` holds each identifier. So no two documents of the repository get the same identifier.
 
 ### Report one team's root in CI
 

@@ -1288,8 +1288,13 @@ pub fn run(
     // the file that wrote it. See [`link_path`].
     // The store joins it for the patch alone: a link that a folder move killed
     // is rewritten where the claim store proves the move.
-    let link_paths =
-        link_path::Paths::over(declared.shape, declared.taxonomy, &graph.index, &graph.base);
+    let link_paths = link_path::Paths::over(
+        declared.shape,
+        declared.taxonomy,
+        &graph.index,
+        &graph.base,
+        &graph.sites,
+    );
     // A link whose text is an identifier and whose path reaches a document
     // that carries another. It compares two facts the bind already recorded,
     // and it is corpus-scoped for `link_path`'s reason: a renumbering of the
@@ -1843,7 +1848,7 @@ pub fn run(
     // together. See [`register`] for why that place is not the check.
     // The heading lists `link.fragment.unresolved` compares against, built once
     // more here because a cached run never reaches the rule's own copy.
-    let anchors = fragment::Anchors::of(census);
+    let anchors = fragment::Anchors::of(census, &graph.sites);
     let served: Vec<Serves> = registry()
         .into_iter()
         .map(|(rule, scope, version, exportable_as)| Serves {

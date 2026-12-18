@@ -183,6 +183,11 @@ pub struct Graph {
     /// ([`anchors::fill_root`]), so it reads the target as the build read the
     /// current one (#2497).
     pub roots: Vec<String>,
+    /// The sites `corpus.sites` declares, which [`links::bind`] read the
+    /// paths under. The anchors of `link.fragment.unresolved`, the patch of
+    /// `link.path.unresolved` and the cache key read these same values, so no
+    /// reader of a link reads it a second way (HW-DR-0179).
+    pub sites: Vec<headwater_resolve::sites::Site>,
 }
 
 /// What phase A could not make of one document.
@@ -239,7 +244,7 @@ impl Graph {
     ) -> Self {
         let index = Index::build(census, config);
         let (edges, problems) = edges::build(census, &index, declarations, resolvers, config);
-        let (links, skipped) = links::bind(census, &index, &corpus.base);
+        let (links, skipped) = links::bind(census, &index, &corpus.base, &corpus.sites);
         let mentions = mentions::bind(census, &index);
         let (cited, governed) = scope::Scope::declared(declarations).split_citations();
         let scope = governed.reach(resolvers);
@@ -255,6 +260,7 @@ impl Graph {
             citations,
             base: corpus.base.clone(),
             roots: corpus.roots.clone(),
+            sites: corpus.sites.clone(),
         }
     }
 
