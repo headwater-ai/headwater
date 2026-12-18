@@ -481,7 +481,11 @@ fn a_root_prior_equal_to_the_current_version_reports_nothing() {
 /// `lost.rs`.
 #[test]
 fn a_root_prior_behind_a_leading_dot_segment_matches_nothing() {
-    let run = rooted_run(&[ROOTED], "scope-ratchet-root-dotted", &mut Cache::disabled());
+    let run = rooted_run(
+        &[ROOTED],
+        "scope-ratchet-root-dotted",
+        &mut Cache::disabled(),
+    );
     assert!(paths(&run).is_empty(), "{:?}", findings(&run));
 }
 
