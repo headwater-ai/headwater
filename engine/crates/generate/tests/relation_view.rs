@@ -417,8 +417,8 @@ fn a_filter_value_the_facet_does_not_declare_is_refused() {
 fn a_shelf_projection_takes_the_filter_of_its_named_profile_at_read() {
     let export = "  - kind: graph_export\n    profile: partner\n    output: export/p.json\n    filter: {exclude: {status: [superseded]}}\n";
     let shelf = "  - kind: shelf_index\n    profile: partner\n    for: [verifications]\n    output: docs/p.md\n";
-    let read = read(&format!("{export}{shelf}"))
-        .unwrap_or_else(|errors| panic!("refused: {errors:?}"));
+    let read =
+        read(&format!("{export}{shelf}")).unwrap_or_else(|errors| panic!("refused: {errors:?}"));
     assert_eq!(
         read.declared[1].membership.filter, read.declared[0].membership.filter,
         "the index in `partner` takes the profile's filter"
