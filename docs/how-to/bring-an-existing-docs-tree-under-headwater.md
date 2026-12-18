@@ -164,6 +164,24 @@ Also exclude each entry that is not a document and that the engine cannot read. 
 
 The census still counts each excluded file, and it prints each pattern once with its reason and its count. `headwater check --verbose` also prints a row for each excluded file, with its pattern. An exclusion changes what a row says, and never whether there is a row.
 
+### Declare how your site reads links
+
+A site builder can read a link in a different way from GitHub. VitePress is one example. It reads a link that opens with `/` from its source directory, and it adds the page extension itself. Its heading anchors also differ, so `## build.lib` answers to `#build-lib`. Without a declaration, `headwater check` reports each such link, although it works on the site. Do not rewrite the links. Declare the site in `.headwater/taxonomy.yml` instead ([HW-DR-0179](../decisions/0179-a-team-declares-how-its-site-reads-links-and-anchors-one-directory-at-a-time.md)):
+
+```yaml
+engine: ">=0.16.0"
+corpus:
+  root: docs
+  sites:
+    - root: docs
+      page_extension: .md
+      anchors: vitepress
+```
+
+`root` is the directory that a link with a leading `/` starts from. `page_extension` is the extension of a source page. Write it when your links leave it out or write `.html`. `anchors` is `github` or `vitepress`. Leave it out to read the GitHub anchor and each explicit id. An engine before 0.16.0 ignores the `sites` key, so raise the `engine` key as the example does.
+
+Then run `headwater check` again. A link that the site serves passes, and a link that is broken on the site is still reported. [The contract of `headwater check`](../interfaces/headwater-check.md) lists what the key refuses. No key reads VitePress `rewrites`, `base` or a `public/` directory. If a script copies pages into the site before the build, run that step before `headwater check`.
+
 ### Record the rest as adoption debt
 
 A tree that has run for years has more findings than one change can fix. `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
