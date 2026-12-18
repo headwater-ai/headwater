@@ -489,7 +489,7 @@ fn a_byte_order_mark_does_not_hide_the_first_block_of_a_listed_file() {
     let findings = findings_at(&run, README);
     let lines: Vec<(&str, usize)> = findings
         .iter()
-        .map(|finding| (finding.rule.as_ref(), finding.line))
+        .map(|finding| (finding.rule, finding.line))
         .collect();
     assert_eq!(
         lines,
