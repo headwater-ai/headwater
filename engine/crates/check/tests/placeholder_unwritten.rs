@@ -210,13 +210,26 @@ fn an_emptied_required_section_is_named_once_at_its_heading() {
         .iter()
         .find(|finding| finding.rule == RULE && finding.path == "placeholder/decisions/emptied.md")
         .expect("the finding");
-    assert!(finding.message.contains("`Decision`"), "{}", finding.message);
-    assert!(finding.message.contains("`decision`"), "{}", finding.message);
+    assert!(
+        finding.message.contains("`Decision`"),
+        "{}",
+        finding.message
+    );
+    assert!(
+        finding.message.contains("`decision`"),
+        "{}",
+        finding.message
+    );
     assert_eq!(finding.column, 1);
     assert_eq!(finding.severity, headwater_check::Severity::Warn);
-    assert!(finding.patch.is_none(), "only a person can write the section");
     assert!(
-        finding.remediation.contains("placeholder/decisions/emptied.md"),
+        finding.patch.is_none(),
+        "only a person can write the section"
+    );
+    assert!(
+        finding
+            .remediation
+            .contains("placeholder/decisions/emptied.md"),
         "{}",
         finding.remediation
     );

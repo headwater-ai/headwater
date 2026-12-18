@@ -1445,7 +1445,7 @@
     {
       "rule": "scaffold.placeholder.unwritten",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": []
     },
     {
