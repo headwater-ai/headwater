@@ -31,7 +31,7 @@ The command reads one register and plans one document for each entry in it. The 
 
 ## Description
 
-Each document has the kind that `--kind` names. The command places each document where [`headwater new`](headwater-new.md) places a document of that kind and title. It also writes the facets that `headwater new` writes and a prompt under each section that the kind requires and the entry does not fill. Where the shelf leaves the directory open, `--directory` names it, with the meaning that it has for `headwater new`, and every document of the run goes into that one directory.
+Each document has the kind that `--kind` names. The command places each document where [`headwater new`](headwater-new.md) places a document of that kind and title. It also writes the facets that `headwater new` writes and a prompt under each section that the kind requires and the entry does not fill. Where the shelf leaves the directory open, `--directory` names it, as for `headwater new`. Every document of the run goes into that one directory.
 
 **A table.** `--title` names the column that holds the title of each entry. `--id` names the identifier column. `--field` writes the cell of a column as the value of a front matter facet. `--section` writes the cell of a column as body text under a heading with the name of the column. Every column must have a mapping. The command refuses a column that has no mapping, so that no cell is lost.
 
