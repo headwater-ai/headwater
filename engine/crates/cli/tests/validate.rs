@@ -1790,6 +1790,15 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
             index("designs, notes", "docs/design/README.md"),
             vec![],
         ),
+        // An index that states `committed: false` and an `identity` is
+        // withheld whole by its emitter (HW-DR-0154), so it plans no path.
+        (
+            "withheld-committed-identity",
+            index("designs", "{shelf}/README.md")
+                + "    - {kind: shelf_index, for: [notes], output: docs/design/README.md, \
+                   committed: false, identity: {id: HW-DR-9999, kind: decision}}\n",
+            vec![],
+        ),
         (
             "one-shelf-in-two-entries",
             index("designs", "{shelf}/README.md") + &index("designs", "{shelf}/README.md"),
