@@ -564,6 +564,36 @@ fn a_cached_pass_does_not_survive_a_prior_that_governed_more() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The cache over the `{root}` case. A warm run of the control is served
+/// from the cache, and a prior that governed `{root}/src/**` moves the key
+/// through its digest, so the rule runs again and fills the root.
+#[test]
+fn a_cached_pass_does_not_survive_a_root_prior_that_governed_more() {
+    let root = scratch("root-cache");
+    let mut cold = Cache::at(&root, LOCK, "rules");
+    let first = rooted_run(&[ROOTED], ROOTED, &mut cold);
+    assert!(paths(&first).is_empty(), "the control is clean");
+    cold.write(&root).expect("the cache writes");
+
+    let mut warm = Cache::at(&root, LOCK, "rules");
+    let again = rooted_run(&[ROOTED], ROOTED, &mut warm);
+    assert!(paths(&again).is_empty());
+    assert!(
+        warm.report().hits > 0,
+        "the second run of one change is served from the cache: {:?}",
+        warm.report()
+    );
+
+    let mut warm = Cache::at(&root, LOCK, "rules");
+    let second = rooted_run(&[ROOTED], "scope-ratchet-root-before", &mut warm);
+    assert_eq!(
+        sorted_paths(&second),
+        [ROOTED_LOST],
+        "the prior moved the key, so the rule ran again and filled the root"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 // A scope entry that names the kinds whose edges satisfy it (#2459).
 //
 // The corpus is `fixtures/scope-reached-by/`, and its taxonomy and tree are
