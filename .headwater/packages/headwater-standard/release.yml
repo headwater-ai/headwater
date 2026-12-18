@@ -26,7 +26,7 @@ release:
   package: headwater/standard
   version: 5.12.0
   requires_engine: ">=0.12.0 <2"
-  digest: sha256:b518e4bf239dd3264a0d2eaa08606c428b255141728f36f4971da8994c6509b3
+  digest: sha256:a86384f31f69e6f13b49132e2636e64ec6ef814473d8e68f259c47e04c25d50e
   members:
     - path: assemblies/starter/assembly.yml
       digest: sha256:e650759dd572a09e351ed1527a0e702c82e3c729143f4a06915c9761f2c8c828
@@ -51,7 +51,7 @@ release:
     - path: bundles/design-spec/bundle.yml
       digest: sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0
     - path: bundles/design-spec/doctrine.md
-      digest: sha256:1d5eae6148624d8a5cb36f268ddb4528820cca12dfb365a8c19abf8241e0d3c0
+      digest: sha256:f035e2c5ef7c7a904f15126b7ab75f42bf158f458e5fbbb1f65a041cf7ed6dae
     - path: bundles/design-spec/templates/decision_register.md
       digest: sha256:0f56406ff6c732a796c0de24b6366c733df553ce7ca1cfc96d06831134aebe91
     - path: bundles/design-spec/templates/design_spec.md

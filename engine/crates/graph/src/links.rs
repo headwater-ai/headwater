@@ -3,9 +3,10 @@
 //!
 //! [Q4](../../../../docs/spec/decisions.md#q4--relation-storage) cut the
 //! annotated prose link, and [the conceptual model](../../../../docs/spec/conceptual-model.md#prose-links-are-not-relations)
-//! states what is left: "The engine extracts every prose link and checks that
-//! it resolves. No syntax promotes one into a relation." So this module
-//! resolves, and it produces no edge whatever a link points at.
+//! states what is left: "The engine extracts every prose link of each
+//! classified document and checks that it resolves. No syntax promotes one
+//! into a relation." So this module resolves, and it produces no edge whatever
+//! a link points at.
 //!
 //! # A quoted link belongs to another author
 //!
@@ -193,11 +194,24 @@ pub struct Skipped {
     pub images: usize,
 }
 
-/// Bind every prose link of every document the census read.
+/// Bind every prose link of every classified document.
 ///
-/// Every document, and not only the typed ones. A link in an untyped file still
-/// points somewhere, and the file is in the corpus: leaving it out would make
-/// the link report quietly smaller than the census.
+/// A classified document is a `typed` census row, which is the set the
+/// coverage line counts as classified ([HW-DR-0177](../../../../docs/decisions/0177-a-rule-reads-the-links-and-the-directives-of-a-classified-document-only.md)).
+/// No link of an untyped file is bound, with or without front matter, and no
+/// link of a generated file. Before #1983 every row with a parsed body was a
+/// source, so an untyped file had its links read when it had front matter and
+/// not when it had none, and the coverage line said `0 checked` for both. The
+/// owner ruled on 2026-12-14 that only a classified document is read, and
+/// accepted the cost: a broken link in an unclassified file goes unreported.
+/// `headwater survey` reads those, and the census controls make the file
+/// itself a finding.
+///
+/// The filter is on the sources alone. `index` holds every row, so a link to
+/// an untyped file, to a file that is not Markdown or to a file outside the
+/// root binds as before. One filter here moves the three link rules, their
+/// `compared` counts, the links line of the cache key and the graph section
+/// together.
 pub fn bind(
     census: &headwater_census::census::Census,
     index: &Index,
@@ -216,6 +230,9 @@ pub fn bind(
         .collect();
 
     for row in &census.rows {
+        if !matches!(row.outcome, headwater_census::census::Outcome::Typed { .. }) {
+            continue;
+        }
         let Some(document) = &row.document else {
             continue;
         };

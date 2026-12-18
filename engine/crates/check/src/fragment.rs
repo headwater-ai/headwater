@@ -128,7 +128,12 @@ pub struct Fragments;
 
 impl CorpusCheck for Fragments {
     const RULE: &'static str = self::RULE;
-    /// The seventh edition, and this one slugs a heading without its inline
+    /// The eighth edition reads the links of a classified document only
+    /// (#1983, HW-DR-0177). It no longer reports a dead fragment in an untyped
+    /// file with front matter, so an edition-7 verdict in a warm cache would
+    /// serve that finding forever.
+    ///
+    /// The seventh edition slugs a heading without its inline
     /// HTML and keeps the spaces the HTML leaves, as GitHub does (#2443). So
     /// `## Links <!-- optional -->` answers to `links-` and no longer to
     /// `links----optional---`. It reports links that the sixth edition passed
@@ -155,7 +160,7 @@ impl CorpusCheck for Fragments {
     /// what a renderer does.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 7;
+    const VERSION: u32 = 8;
     const NEEDS_LINKS: bool = true;
     const NEEDS_ANCHORS: bool = true;
 

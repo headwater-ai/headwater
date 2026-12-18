@@ -77,8 +77,13 @@ impl CorpusCheck for Identifiers {
     /// so link text that equals another tool's `id` is not a mismatch
     /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). The first read every `id`.
     ///
+    /// The third edition reads the links of a classified document only
+    /// (#1983, HW-DR-0177). It no longer reports a mismatch in an untyped file
+    /// with front matter, so an edition-2 verdict in a warm cache would serve
+    /// that finding forever.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     const NEEDS_LINKS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {

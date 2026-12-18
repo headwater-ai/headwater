@@ -101,12 +101,19 @@ fn tree() -> Vec<(&'static str, String)> {
         // Does not count: two untyped pages that a site generator named.
         ("docs/site/a/index.md", untyped("index", "The first page.")),
         ("docs/site/b/index.md", untyped("index", "The second page.")),
+        // A typed page whose link text is the `id` another tool wrote, and one
+        // whose text is a decision identifier. Only a classified document has
+        // its links read (HW-DR-0177), so the linker is on a shelf, and it
+        // declares the relation its link text names so that only the
+        // mismatch is reported.
         (
-            "docs/site/linker.md",
-            untyped(
-                "linker",
-                "See [index](b/index.md), [index](five.md), and [HW-DR-0001](a/index.md).",
-            ),
+            "docs/pages/linker.md",
+                "---\nid: linker\ntitle: Linker\nstatus: current\nstatus_since: 2026-12-15\n\
+                 last_verified: 2026-12-15\nsummary: A fixture page whose links name ids.\nrelations:\n  traces_to:\n    - \
+                 HW-DR-0001\n---\n\n\
+                 # Linker\n\nSee [index](../site/b/index.md), [index](../site/five.md), and \
+                 [HW-DR-0001](../site/a/index.md).\n"
+                .to_string(),
         ),
         // Does not count: a kind with no scheme, and two pages of it that
         // share one `id`.
@@ -302,7 +309,7 @@ fn an_id_another_tool_owns_is_not_compared_and_one_a_scheme_covers_is() {
         ("identifier.pattern.not_met", "docs/decisions/0006-oops.md"),
         ("identifier.pattern.not_met", "docs/decisions/0007-oops.md"),
         // Counts: link text that is a decision identifier, reaching `index`.
-        ("link.identifier.mismatch", "docs/site/linker.md"),
+        ("link.identifier.mismatch", "docs/pages/linker.md"),
         // The ambiguous name, at the line that wrote the relation.
         ("relation.target.unresolved", "docs/decisions/0001-one.md"),
     ];

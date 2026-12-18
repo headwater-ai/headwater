@@ -388,9 +388,29 @@ fn a_quoted_link_is_counted_and_never_bound() {
     assert_eq!(bound, 1, "the quoted link reached the binding");
 }
 
+/// The typed document that writes the destinations of the next two cases. It
+/// is typed because only a classified document has its links read
+/// (HW-DR-0177): before #1983 these destinations were written in
+/// `notes/loose.md`, which no shelf claims.
+const SOURCE: &str = "graph/spec/10-destinations.md";
+
+/// An untyped file has no link bound, whatever its links point at (#1983).
+/// `notes/loose.md` has front matter, so the census parsed its body, and its
+/// one link names nothing. Before #1983 that link was bound and reported.
+#[test]
+fn no_link_of_an_untyped_file_is_bound() {
+    let graph = fixture_graph();
+    let from_loose: Vec<_> = graph
+        .links
+        .iter()
+        .filter(|link| link.source_path == "graph/notes/loose.md")
+        .collect();
+    assert!(from_loose.is_empty(), "{from_loose:#?}");
+}
+
 /// One destination is read twice, and a file may wear either spelling.
 ///
-/// `notes/loose.md` writes two escaped destinations. `a%20spaced.md` means the
+/// `spec/10-destinations.md` writes two escaped destinations. `a%20spaced.md` means the
 /// file `a spaced.md`, which is how CommonMark spells a space in a path.
 /// `a%20literal.md` means the file of that exact name, which no disk decodes.
 /// A binder that read only the bytes the author typed would lose the first,
@@ -404,15 +424,13 @@ fn a_quoted_link_is_counted_and_never_bound() {
 fn a_destination_binds_under_either_reading_of_its_escapes() {
     let graph = fixture_graph();
     for (destination, path) in [
-        ("a%20spaced.md", "graph/notes/a spaced.md"),
-        ("a%20literal.md", "graph/notes/a%20literal.md"),
+        ("../notes/a%20spaced.md", "graph/notes/a spaced.md"),
+        ("../notes/a%20literal.md", "graph/notes/a%20literal.md"),
     ] {
         let link = graph
             .links
             .iter()
-            .find(|link| {
-                link.source_path == "graph/notes/loose.md" && link.destination == destination
-            })
+            .find(|link| link.source_path == SOURCE && link.destination == destination)
             .unwrap_or_else(|| panic!("`{destination}` reached the binding"));
         assert!(
             !link.binding.is_broken(),
@@ -434,10 +452,8 @@ fn a_destination_binds_under_either_reading_of_its_escapes() {
     let missing = graph
         .links
         .iter()
-        .find(|link| {
-            link.source_path == "graph/notes/loose.md" && link.destination == "a%20missing.md"
-        })
-        .expect("`a%20missing.md` reached the binding");
+        .find(|link| link.source_path == SOURCE && link.destination == "../notes/a%20missing.md")
+        .expect("`../notes/a%20missing.md` reached the binding");
     assert!(missing.binding.is_broken(), "{:#?}", missing.binding);
     assert!(
         format!("{}", missing.binding).contains("graph/notes/a%20missing.md"),
@@ -468,14 +484,12 @@ fn a_query_string_leaves_the_path_and_a_leading_separator_reads_from_the_root() 
         graph
             .links
             .iter()
-            .find(|link| {
-                link.source_path == "graph/notes/loose.md" && link.destination == destination
-            })
+            .find(|link| link.source_path == SOURCE && link.destination == destination)
             .unwrap_or_else(|| panic!("`{destination}` reached the binding"))
     };
 
     for (destination, path) in [
-        ("../spec/00-first.md?v=2", "graph/spec/00-first.md"),
+        ("00-first.md?v=2", "graph/spec/00-first.md"),
         ("/graph/spec/01-second.md", "graph/spec/01-second.md"),
     ] {
         let link = bound(destination);
@@ -492,7 +506,7 @@ fn a_query_string_leaves_the_path_and_a_leading_separator_reads_from_the_root() 
     }
 
     // The negative half, and it is what makes each pair above a measurement.
-    let query = bound("no-such-note.md?v=2");
+    let query = bound("../notes/no-such-note.md?v=2");
     assert!(query.binding.is_broken(), "{:#?}", query.binding);
     let rendered = format!("{}", query.binding);
     assert!(
@@ -512,7 +526,7 @@ fn a_query_string_leaves_the_path_and_a_leading_separator_reads_from_the_root() 
         "the report names the destination the author wrote: {rendered}"
     );
     assert!(
-        !rendered.contains("graph/notes/graph/notes/"),
+        !rendered.contains("graph/spec/graph/notes/"),
         "and the citing directory is never joined in front of it: {rendered}"
     );
 }

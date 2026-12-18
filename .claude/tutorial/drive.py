@@ -792,6 +792,34 @@ def main():
         compare('step 5: strict exit',
                 run('headwater check --strict > /dev/null 2>&1; echo $?').stdout, '0', today)
 
+        # #1983: the page says nothing read the note's links, because nobody
+        # has typed it. A broken link appended to the note gets no finding on
+        # the released engine and on this one, so the claim holds on both.
+        path = os.path.join(cwd['at'], 'docs/decisions/postgres-note.md')
+        note = open(path).read()
+        open(path, 'w').write(note + '\nSee [the old note](./gone.md).\n')
+        printed = run('headwater check').stdout
+        assert_true('step 5: a broken link in the untyped note gets no finding',
+                    re.search(r'^\s*0 findings$', printed, re.M) is not None, printed)
+        assert_true('step 5: and the coverage line still reads nothing',
+                    re.search(r'^\s*1 seen, 0 classified, 0 checked,', printed, re.M) is not None,
+                    printed)
+        open(path, 'w').write(note)
+
+        # #1983 (HW-DR-0177): an untyped file with foreign front matter has no
+        # link read either. The released engine still reads it and reports the
+        # link, so this half runs only on the engine of this tree. The guard
+        # goes when the page installs a release that carries #1983.
+        if os.environ.get('HEADWATER_TUTORIAL_RELEASE') != '1':
+            path = os.path.join(cwd['at'], 'docs/loose/foreign.md')
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, 'w').write('---\nlayout: home\n---\n\n# Foreign\n\nSee [the old note](./gone.md).\n')
+            printed = run('headwater check').stdout
+            assert_true('step 5: an untyped file with foreign front matter has no link read',
+                        re.search(r'^\s*link\.', printed, re.M) is None, printed)
+            os.remove(path)
+            os.rmdir(os.path.dirname(path))
+
         # Step 6.
         result = run(used(16).strip())
         cut('step 6: what the taxonomy decided', result.stdout, 17)

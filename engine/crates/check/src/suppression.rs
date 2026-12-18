@@ -272,6 +272,14 @@ const MARKER: &str = "headwater";
 
 /// Every directive the corpus declares, in census order.
 ///
+/// A directive is read in the set of files the link rules read: each
+/// classified document, which is each `typed` census row, and each path a
+/// language regime lists outside the corpus root ([HW-DR-0177](../../../../docs/decisions/0177-a-rule-reads-the-links-and-the-directives-of-a-classified-document-only.md)).
+/// A directive in an untyped or generated file under the root is not read, so
+/// it suppresses nothing and is not refused. Before #1983 one untyped file had
+/// its directives honored when it had front matter, and its twin with none did
+/// not.
+///
 /// It reads the documents the census already parsed, for the reason every
 /// phase after the walk does: a second read of one corpus can disagree with the
 /// first, and here the disagreement would be a directive that one pass honored
@@ -283,15 +291,13 @@ pub fn declared(census: &Census, rules: &[&'static str]) -> (Vec<Suppression>, V
         let Some(document) = &row.document else {
             continue;
         };
-        let shelf = match &row.outcome {
-            Classification::Typed { derivation, .. } => {
-                derivation.steps.iter().find_map(|step| match step {
-                    Step::ShelfMatched { shelf, .. } => Some(shelf.clone()),
-                    _ => None,
-                })
-            }
-            _ => None,
+        let Classification::Typed { derivation, .. } = &row.outcome else {
+            continue;
         };
+        let shelf = derivation.steps.iter().find_map(|step| match step {
+            Step::ShelfMatched { shelf, .. } => Some(shelf.clone()),
+            _ => None,
+        });
         scan(document, &row.path, shelf, rules, &mut found, &mut refused);
     }
     // A path a language regime lists outside the corpus root carries its
