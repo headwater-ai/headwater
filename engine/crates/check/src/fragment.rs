@@ -1274,6 +1274,52 @@ mod tests {
         );
     }
 
+    /// GitHub drops inline HTML from the text it slugs: a comment with its
+    /// text, and a tag without the text between the tags. It keeps the spaces
+    /// around them, so a heading that ends in a comment ends its anchor in a
+    /// hyphen (#2443). GitHub's `/markdown` endpoint answered each case here
+    /// on 2026-12-18. A code span and an escaped `<` are not HTML and keep
+    /// their text, and a heading with no HTML keeps the anchor it had.
+    #[test]
+    fn an_html_comment_and_a_tag_leave_the_anchor_as_github_gives_it() {
+        // The decisive case: a fix that drops the comment and then trims gives
+        // `links` and `links-1`.
+        assert_eq!(
+            anchors_of("## Links <!-- optional -->\n\n## Links\n"),
+            ["links-", "links"]
+        );
+        assert_eq!(
+            anchors_of("## Links <!-- a -->\n\n## Links <!-- b -->\n\n## Links\n"),
+            ["links-", "links--1", "links"]
+        );
+        assert_eq!(
+            anchors_of("## Third <!-- #third-id more -->\n"),
+            ["third-", "third-id"]
+        );
+        assert_eq!(anchors_of("## <!-- lead --> Lead\n"), ["-lead"]);
+        assert_eq!(anchors_of("## Mid <!-- c --> heading\n"), ["mid--heading"]);
+        assert_eq!(anchors_of("## Two <!-- a --><!-- b -->\n"), ["two-"]);
+        assert_eq!(
+            anchors_of("## Tag <span>inner</span> end\n"),
+            ["tag-inner-end"]
+        );
+        assert_eq!(anchors_of("## A <br> B\n"), ["a--b"]);
+        assert_eq!(
+            anchors_of("## Mixed <!-- a --> `code` <b>bold</b>\n"),
+            ["mixed--code-bold"]
+        );
+        // Not HTML, so nothing moves.
+        assert_eq!(anchors_of("## Use `<!-- #x -->`\n"), ["use----x---"]);
+        assert_eq!(
+            anchors_of("## Esc \\<!-- not html -->\n"),
+            ["esc----not-html---"]
+        );
+        assert_eq!(anchors_of("## Trail   \n"), ["trail"]);
+        assert_eq!(anchors_of("## Closed ##\n"), ["closed"]);
+        assert_eq!(anchors_of("   ## Indented\n"), ["indented"]);
+        assert_eq!(anchors_of("Setext trail  \n---\n"), ["setext-trail"]);
+    }
+
     #[test]
     fn a_repeated_heading_takes_a_numeric_suffix() {
         let body = scan("# One\n\n# One\n\n# One\n", "# One\n\n# One\n\n# One\n", 0);
