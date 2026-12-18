@@ -1733,7 +1733,8 @@ fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
 /// arrive on the second shelf.
 #[test]
 fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
-    const SHELVES: &str = "\n  facets.domain: {type: string, required: false, volatility: stable}\n  \
+    const SHELVES: &str =
+        "\n  facets.domain: {type: string, required: false, volatility: stable}\n  \
         shelves.designs:\n    path: docs/design/{domain}/**\n    homogeneous: true\n    \
         kind: decision\n    title: Designs\n  \
         shelves.notes:\n    path: docs/design/{domain}/notes/**\n    homogeneous: true\n    \
@@ -1772,9 +1773,21 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
             vec!["`designs`", "`notes`", "`docs/design/README.md`", "both write"],
         ),
         (
+            "every-shelf",
+            "    - {kind: shelf_index, output: \"{shelf}/README.md\"}\n".to_string(),
+            vec!["`designs`", "`notes`", "`docs/design/README.md`"],
+        ),
+        (
             "taken",
             index("designs", "{shelf}/README.md")
                 + &index("notes", "docs/design/notes/README.md"),
+            vec![],
+        ),
+        // The emitter withholds a literal output over several shelves and
+        // names that reason itself, so this refusal does not repeat it.
+        (
+            "literal-over-two-shelves",
+            index("designs, notes", "docs/design/README.md"),
             vec![],
         ),
         (
@@ -1786,7 +1799,11 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
     for (label, entries, expected) in cases {
         let root = Root::new(&format!("shelf-clash-{label}"));
         let first = root.run(&["taxonomy", "resolve"]);
-        assert_eq!(first.code, Some(0), "{label}: the fixture resolves: {first:?}");
+        assert_eq!(
+            first.code,
+            Some(0),
+            "{label}: the fixture resolves: {first:?}"
+        );
         let lock = root.at.join(".headwater/taxonomy.lock");
         let written = std::fs::read(&lock).expect("the fixture resolved once");
 
@@ -1800,11 +1817,7 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
                 .find("\n  projections:\n")
                 .expect("the overlay appends projections")
             + "\n  projections:\n".len();
-        let text = format!(
-            "{}{entries}{}",
-            &text[..projections],
-            &text[projections..]
-        );
+        let text = format!("{}{entries}{}", &text[..projections], &text[projections..]);
         std::fs::write(&overlay, text).expect("the overlay writes");
 
         let resolved = root.run(&["taxonomy", "resolve"]);
@@ -1852,9 +1865,15 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
             "{label}: no lock is written"
         );
         assert_eq!(checked.code, Some(1), "{label}: {checked:?}");
-        assert!(checked.err.contains("write over the first"), "{label}: {checked:?}");
+        assert!(
+            checked.err.contains("write over the first"),
+            "{label}: {checked:?}"
+        );
         assert_eq!(validated.code, Some(1), "{label}: {validated:?}");
-        assert!(validated.err.contains("write over the first"), "{label}: {validated:?}");
+        assert!(
+            validated.err.contains("write over the first"),
+            "{label}: {validated:?}"
+        );
     }
 }
 
