@@ -110,6 +110,24 @@ pub fn patches(findings: &[crate::Finding], patterns: &[String]) -> Vec<crate::P
         .collect()
 }
 
+/// The patches [`patches`] leaves out: each finding's patch where no pattern
+/// admits the finding's own path, and nothing where `patterns` is empty.
+///
+/// `check --fix` reads these for one purpose: a claim does not move while a
+/// link that rests on its move is held back, because after the claim moves
+/// nothing says where the document went (#2383).
+pub fn held_back(findings: &[crate::Finding], patterns: &[String]) -> Vec<crate::Patch> {
+    let parsed = parse(patterns);
+    if parsed.is_empty() {
+        return Vec::new();
+    }
+    findings
+        .iter()
+        .filter(|finding| !admits(&parsed, &finding.path))
+        .filter_map(|finding| finding.patch.clone())
+        .collect()
+}
+
 /// Whether any of `patterns` admits `path`.
 pub fn admits(patterns: &[Pattern], path: &str) -> bool {
     patterns.iter().any(|pattern| pattern.matches(path))

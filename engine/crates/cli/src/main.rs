@@ -5656,7 +5656,9 @@ fn fix(
     // the text to stand. The runner filters, and a fix reads what a reader
     // reads, and a `--path` filter narrows it as it narrows the report (#2101).
     let patches = headwater_check::filter::patches(&run.findings, filter);
-    let composed = headwater_scaffold::fix::compose(root, &patches);
+    // A claim waits for the links that rest on its move (#2383).
+    let held = headwater_check::filter::held_back(&run.findings, filter);
+    let composed = headwater_scaffold::fix::compose_holding(root, &patches, &held);
     if let Err(refusal) = headwater_scaffold::fix::apply(root, &composed.files) {
         say(&format!("headwater: {}\n", err(&format!("{refusal}"))))?;
         return Err(ExitCode::FAILURE);
@@ -5673,6 +5675,7 @@ fn fix(
         Some((path, error)) => unwritten_cache(&path, &error),
         None => String::new(),
     };
+    account.extend(composed.waiting.iter().map(|line| format!("{line}\n")));
     for file in &composed.files {
         use std::fmt::Write;
         let _ = writeln!(

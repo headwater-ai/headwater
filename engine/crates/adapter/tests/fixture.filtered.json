@@ -1397,7 +1397,7 @@
     {
       "rule": "identifier.claim.stale",
       "scope": "corpus",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {
@@ -1470,7 +1470,7 @@
     {
       "rule": "link.path.unresolved",
       "scope": "corpus",
-      "version": 2,
+      "version": 3,
       "obligations": []
     },
     {

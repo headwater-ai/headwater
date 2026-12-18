@@ -2,8 +2,8 @@
 id: HW-HOW-relocate-a-shelf
 status: current
 status_since: 2026-10-22
-summary: "An overlay relocates a shelf with one override key, and the move breaks every relative link into the old path until you repair them."
-last_verified: 2026-09-16
+summary: "An overlay relocates a shelf with one override key, and check --fix re-points each claim and rewrites each link that the claim store proves moved."
+last_verified: 2026-12-18
 title: "Relocate a shelf"
 provenance:
   warrant: accepted
@@ -31,7 +31,7 @@ You need three things.
 
 **Two things move in a shelf relocation, and they move in different steps.** The taxonomy moves first, at the `override`. The directory moves second, by hand. Between the two, every document on the shelf reads as untyped. After the second, every relative link that named the old path reads as broken. Both states are expected, and this guide shows you both.
 
-This guide moves this repository's own `decisions` shelf, from `docs/decisions/**` to `docs/adr/**`. [The taxonomy model](../spec/taxonomy-model.md#the-immutable-core) names that exact move as its worked example of what an overlay may do without breaking the core. Every command below ran, for real, against a scratch copy of this repository, on 2026-09-16. Replace `decisions` and `docs/adr/**` with your own shelf's name and the path you want.
+This guide moves this repository's own `decisions` shelf, from `docs/decisions/**` to `docs/adr/**`. [The taxonomy model](../spec/taxonomy-model.md#the-immutable-core) names that exact move as its worked example of what an overlay may do without breaking the core. Every command below ran, for real, against a scratch copy of this repository, on 2026-09-16. The move and the repair ran again on 2026-12-18, and their output below is from that run. Replace `decisions` and `docs/adr/**` with your own shelf's name and the path you want.
 
 ## Steps
 
@@ -97,12 +97,12 @@ headwater check --strict
 ```
 
 ```
-446 findings
-      207 ✗ error
-      239 ▲ warn
+3010 findings
+      699 ✗ error
+      873 ▲ warn
 ```
 
-Every document types correctly again. The exit code is `1`, and every one of the 207 errors is the same rule, `link.path.unresolved (OB-LINK-2)`. A document's own placement moved with the directory. A link written in another document's prose did not.
+Every document types correctly again. The exit code is `1`, and 698 of the 699 errors are the same rule, `link.path.unresolved (OB-LINK-2)`. The other error is a pair of adoption debt that names the old path, and the next paragraph but one moves it. Each of the 162 claims under `.headwater/ids/decision_id/` also reads as stale. A document's own placement moved with the directory. A link written in another document's prose did not.
 
 ```
 docs/spec/decisions.md:81:70 ✗ error
@@ -115,7 +115,7 @@ docs/spec/decisions.md:81:70 ✗ error
     keeps its identifier, so `headwater explain` finds where it went
 ```
 
-No fix here is mechanical, so `headwater check --fix` writes none of these. A rule that named the right substitution for one link cannot know whether every author meant the old path or a different target. So it leaves the repair to you.
+After a move, the claim store proves where each record went. Each record that mints an identifier has a claim under `.headwater/ids/`, and the claim still names the old path. So `headwater check --fix` can repair a link to a moved record and a link from one. It also re-points each claim to the new path. The next section shows the run.
 
 Where the `adoption` block of `.headwater/taxonomy.lock` holds debt on a document under the old directory, that pair now names a path where nothing stands. The `adoption` ledger of the report names each such pair and the command that moves it. Move every pair under the directory in one step, in the task that holds it:
 
@@ -127,45 +127,31 @@ The command prints one line for each pair that it moved. Each pair keeps its own
 
 ### Repair the broken links
 
-Find every file that links into the old path.
-
 ```sh
-grep -rl -E ']\((\.\./)+decisions/|]\(docs/decisions/' --include="*.md" docs | wc -l
+headwater check --fix
 ```
 
 ```
-66
+headwater: fixed .headwater/ids/decision_id/HW-DR-0001 (1 patch)
+headwater: fixed .headwater/ids/decision_id/HW-DR-0002 (1 patch)
+headwater: fixed docs/spec/decisions.md (14 patches)
 ```
 
-Sixty-six files carried the 207 broken links between them. Rewrite the relative prefix in each one.
+Trimmed to three of 370 lines. On 2026-12-18, this step ran against a scratch copy of this repository. It re-pointed 162 of the 162 claims under `.headwater/ids/decision_id/` and rewrote links in 208 files. Before the step, 698 links were unresolved and 162 claims were stale. After it, 4 links were unresolved and no claim was stale.
 
-```sh
-grep -rlZ -E ']\((\.\./)+decisions/|]\(docs/decisions/' --include="*.md" docs \
-  | xargs -0 sed -i \
-      -e 's#](\(\.\./\)\+decisions/#](\1adr/#g' \
-      -e 's#](docs/decisions/#](docs/adr/#g'
-```
+**The fix writes a link only where the move is proven.** A claim proves a move when its old path holds nothing and one record with its identifier stands in another directory. That record has the same file name, and no other record has it. Each new destination keeps the form that its author wrote: the `./` prefix, the angle brackets, the fragment and the title stay. A link in a generated file is not written, because `headwater generate` writes that file.
 
-```sh
-headwater check --strict
-```
+**The fix leaves four links to you.** Each one names `docs/decisions/README.md`, the shelf index. The index mints no identifier and has no claim, so nothing proves where it went. `headwater check --strict` names each one. Point each at `docs/adr/README.md`, at the depth that the linking file needs.
 
-```
-  239 findings
-        2 ✗ error
-```
-
-Two errors remain, and neither is a link this repair missed. Both are a link the repair got wrong. A relative prefix depends on how deep the *linking* file sits, and one substitution assumed one depth for every file. `docs/process/decisions/0004-coordination-is-a-create-only-claim-and-authority-stays-on-the-tree.md` links `../decisions/0054-….md`. From `docs/process/decisions/`, `../` reaches `docs/process/`, not `docs/`, so the rewrite needs `../../adr/`, not `../adr/`. `headwater check` named both files. Fix the two paths it names, at the depth each one needs.
+**A claim waits for its links.** Where `--path` holds back a link that rests on a move, or the writer refuses the link, the claim keeps its old path. Standard error names the claim. Run `headwater check --fix` again with no `--path`.
 
 ```sh
 headwater check --strict
 ```
 
-```
-239 findings
-```
+**The fix does not see a file that the check does not read.** A path that the overlay excludes keeps every link into the old directory. In this repository, 10 links in 7 files under `docs/probe-runs/**` and `docs/taxonomies/*/fixtures/**` named `decisions/`, and no check reported them. A link checker outside Headwater found them. `headwater explain <path>` names the pattern that excludes a file. Search each excluded path for the old directory, and read each hit. A link from another shelf can name a different directory of the same name, such as `docs/process/decisions/`.
 
-Zero errors. The count matches this repository's own advisory baseline before the move, so the relocation added no finding of its own.
+Repair each one by hand. When you repair them and the four links, the count of errors is the count before the move.
 
 ### Regenerate the shelf index
 

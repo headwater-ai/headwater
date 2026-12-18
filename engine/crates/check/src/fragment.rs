@@ -1366,6 +1366,7 @@ mod arms {
             source_id: None,
             form: LinkForm::Inline,
             span: span(),
+            definition: None,
             binding,
         }
     }
