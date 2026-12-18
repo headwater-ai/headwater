@@ -806,6 +806,29 @@ judge 'the stale-engine line names the build command' 0 0 \
 refute 'a stale engine never runs, so no finding of it reaches the output' \
     'lifecycle.transition.not_permitted' "$out"
 
+# The other two directions over the same tree. An engine above the workspace
+# version runs, and refuses the movement: the test reads the order of the
+# fields and not only whether they differ. A workspace version that is not
+# `MAJOR.MINOR.PATCH` cannot be compared, so the engine runs as before, even
+# though a reading of its leading fields would call the engine older.
+reset
+seed_draft
+move "$draft" draft discharged
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "0.0.1"/' "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'an engine above the workspace version runs, and refuses the movement' 1 "$status" \
+    'lifecycle.transition.not_permitted (OB-LIFE-1): HW-OBL-0126 moved from `draft` to `discharged`' "$out"
+refute 'an engine above the workspace version prints no stale-engine line' \
+    'is older than the sources' "$out"
+
+reset
+seed_draft
+move "$draft" draft discharged
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "999.0.0-dev"/' "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'a workspace version that is not MAJOR.MINOR.PATCH leaves the engine to run' 1 "$status" \
+    'lifecycle.transition.not_permitted (OB-LIFE-1): HW-OBL-0126 moved from `draft` to `discharged`' "$out"
+
 # --- the push gate, and the board claim it warns about -----------------------
 #
 # `.githooks/pre-push` warns about an issue the push works on that nobody has

@@ -306,6 +306,22 @@ sed -i 's/^version = "0.2.0"$/version = "0.1.0"/' "$engine_root/engine/Cargo.tom
 engine_case 'an engine at the workspace version is the engine' \
     "$engine_root/engine/target/release/headwater"
 
+# The third direction. The minor field is lower and the patch field is higher,
+# so a test that read each field alone would call this engine older.
+sed -i 's/^version = "0.1.0"$/version = "0.0.9"/' "$engine_root/engine/Cargo.toml"
+engine_case 'an engine above the workspace version is the engine' \
+    "$engine_root/engine/target/release/headwater"
+
+# A version that cannot be read is no reason to refuse the engine. A stub that
+# prints nothing, against a workspace version it would be lower than if the
+# empty text read as zero, is still the engine.
+sed -i 's/^version = "0.0.9"$/version = "0.2.0"/' "$engine_root/engine/Cargo.toml"
+printf '#!/bin/sh\n' > "$engine_root/engine/target/release/headwater"
+engine_case 'an engine that prints no version is the engine' \
+    "$engine_root/engine/target/release/headwater"
+printf '#!/bin/sh\necho headwater 0.1.0\n' > "$engine_root/engine/target/release/headwater"
+sed -i 's/^version = "0.2.0"$/version = "0.1.0"/' "$engine_root/engine/Cargo.toml"
+
 # And with no stale engine found, the line is the shipped text, word for word.
 fresh_line=$(
     HEADWATER_HOOK_ROOT="$engine_root"
