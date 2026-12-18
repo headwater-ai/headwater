@@ -6,10 +6,11 @@ summary: "An overlay relocates a shelf with one override key, and check --fix re
 last_verified: 2026-12-18
 title: "Relocate a shelf"
 provenance:
-  warrant: asserted
+  warrant: accepted
   agency: agent
   drafted_by: claude-sonnet-5
   activity: measure+draft
+  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:
