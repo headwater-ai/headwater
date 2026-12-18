@@ -513,15 +513,33 @@ fn a_non_markdown_file_that_no_document_governs_keeps_its_derivation() {
     );
 }
 
-/// `show` prints a row, and never the code-file answer, so a governed row
-/// that is not a document keeps the answer `show` gave it before #2498.
+/// `show` prints a row's bytes, and never the code-file answer, so a governed
+/// row that is not a document keeps the answer `show` gave it before #2498.
 #[test]
 fn show_does_not_answer_a_governed_non_markdown_row_with_its_governing_documents() {
     let root = Root::new("not-markdown-show", "docs/assets/diagram.json");
     diagram(&root);
     let shown = root.run(&["show", "docs/assets/diagram.json"]);
+    assert_eq!(shown.code, Some(0), "show prints the row: {shown:?}");
+    assert_eq!(shown.out, "{}\n", "show prints the file's bytes: {shown:?}");
+}
+
+/// An untyped Markdown row keeps its derivation even where a governing edge
+/// reaches it, because the derivation carries the remedy: the front matter it
+/// lacks (#2498).
+#[test]
+fn an_untyped_markdown_file_that_a_document_governs_keeps_its_derivation() {
+    let root = Root::new("untyped-markdown", "docs/assets/note.md");
+    std::fs::create_dir_all(root.at.join("docs/assets")).expect("the directory is made");
+    std::fs::write(root.at.join("docs/assets/note.md"), "# A note\n").expect("the file writes");
+    let explained = root.run(&["explain", "docs/assets/note.md"]);
+    assert_eq!(explained.code, Some(0), "an untyped row: {explained:?}");
     assert!(
-        !shown.out.contains("governed by"),
-        "show names no governing document: {shown:?}"
+        explained.out.contains("no kind"),
+        "the derivation stays: {explained:?}"
+    );
+    assert!(
+        !explained.out.contains("governed by"),
+        "no governing document: {explained:?}"
     );
 }
