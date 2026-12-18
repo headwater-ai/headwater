@@ -3277,10 +3277,7 @@ impl<'a> Adjacency<'a> {
     }
 
     fn withheld_of_path(&self, path: &str) -> Vec<WithheldEdge<'a>> {
-        self.withheld_by_path
-            .get(path)
-            .cloned()
-            .unwrap_or_default()
+        self.withheld_by_path.get(path).cloned().unwrap_or_default()
     }
 
     /// Every bound anchor's own binding this document's neighbours reach, and
