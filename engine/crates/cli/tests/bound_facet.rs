@@ -985,6 +985,23 @@ fn a_shelf_index_shows_what_its_show_member_names() {
         "filtered: {body}"
     );
 
+    // A heading value is a folder name, so `_` and `*` there are text.
+    let mut documents = register();
+    documents.push((
+        "docs/design/cross_cut/a*b/a-x.md",
+        design("x", "title: Cross\nstatus: current\n"),
+    ));
+    let (body, _) = shown(
+        "heading-escaped",
+        &format!("{DESIGNS}\n      show: [bound_facets]"),
+        "",
+        &documents,
+    );
+    assert!(
+        body.contains("\n## cross\\_cut\n\n### a\\*b\n\n- [Cross](cross_cut/a*b/a-x.md)"),
+        "heading-escaped: {body}"
+    );
+
     // A document with no identifier is labeled by its name alone.
     let mut documents = register();
     documents.push((
