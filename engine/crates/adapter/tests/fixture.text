@@ -225,6 +225,8 @@ checks
       corpus scope, every row of the census, and it is a barrier
     census.document.untyped
       corpus scope, every row of the census, and it is a barrier
+    census.front_matter.missing
+      corpus scope, every row of the census, and it is a barrier
     census.entry.unread
       corpus scope, every row of the census, and it is a barrier
     generated.marker.unclaimed
@@ -889,6 +891,7 @@ read set
   version identifier.claimed_twice 3
   version shelf.discriminator.unresolved 1
   version census.document.untyped 1
+  version census.front_matter.missing 1
   version census.entry.unread 1
   version generated.marker.unclaimed 1
   version identifier.claim.missing 4
