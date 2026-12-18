@@ -1495,11 +1495,11 @@ mod tests {
         );
     }
 
-    /// A setext heading is a heading, closing `#` marks are not part of the
-    /// text, and a source with CRLF line ends is copied with its own line
-    /// ends, because the copy is the source's bytes.
+    /// A setext heading is a heading, and closing `#` marks are not part of
+    /// the text. A source with CRLF line ends is copied with LF, the line end
+    /// of the rest of the rule file (HW-DR-0174).
     #[test]
-    fn a_setext_heading_closing_marks_and_crlf_line_ends_are_read_as_written() {
+    fn a_setext_heading_and_closing_marks_are_read_and_crlf_is_written_as_lf() {
         let source = "---\nid: X\n---\n\nRules\n-----\n\nDo this.\n\n## Next ##\n\nThen.\n";
         assert_eq!(
             copied(source, "Rules").as_deref(),
@@ -1512,7 +1512,7 @@ mod tests {
         let crlf = "---\r\nid: X\r\n---\r\n\r\n## Rules\r\n\r\nDo this.\r\n\r\n## Next\r\n";
         assert_eq!(
             copied(crlf, "Rules").as_deref(),
-            Some("## Rules\r\n\r\nDo this.")
+            Some("## Rules\n\nDo this.")
         );
     }
 
@@ -1563,6 +1563,27 @@ mod tests {
             copied(source, "Rules").as_deref(),
             Some(
                 "## Rules\n\n[a](../../docs/a/c.md \"Title\") [b](<../../docs/a/c d.md>) [![i](../../docs/a/p.png)](../../docs/a/c.md) [r](../../docs/a/c.md) [ref](../../docs/a/c.md) [ref](../../docs/a/c.md) <https://x.example> [e](https://x.example/c.md)"
+            )
+        );
+        // A destination written with an escape or an entity is matched as
+        // written and rewritten from what the parse read. A character that a
+        // destination must escape is escaped again.
+        let escaped = "---\nid: X\n---\n\n## Rules\n\n[x](c\\_d.md) [y](c&amp;d.md \"T\") [z](<c\\>d.md>) [w](c\\\\d.md) [r][e]\n\n[e]: c\\_d.md\n";
+        assert_eq!(
+            copied(escaped, "Rules").as_deref(),
+            Some(
+                "## Rules\n\n[x](../../docs/a/c_d.md) [y](../../docs/a/c&d.md \"T\") [z](<../../docs/a/c\\>d.md>) [w](../../docs/a/c\\\\d.md) [r](../../docs/a/c_d.md)\n\n[e]: c\\_d.md"
+            )
+        );
+        // An `href` in an `<a>` tag is rewritten the way a destination is,
+        // inline in a paragraph and in an HTML block, in each quote style. An
+        // external `href`, one in a code span, one in a fence and one in a
+        // comment are left as written.
+        let html = "---\nid: X\n---\n\n## Rules\n\nSee <a href=\"c.md\">h</a> and <A class=x HREF=#s>s</A>, not `<a href=\"c.md\">`.\n\n<p><a title=\"t\" href='c.md'>b</a>\n<a\n  href=\"../d/e.md#f\">e</a></p>\n\n<a href=\"https://x.example/c.md\">x</a> <!-- <a href=\"c.md\"> -->\n\n```html\n<a href=\"c.md\">f</a>\n```\n";
+        assert_eq!(
+            copied(html, "Rules").as_deref(),
+            Some(
+                "## Rules\n\nSee <a href=\"../../docs/a/c.md\">h</a> and <A class=x HREF=../../docs/a/b.md#s>s</A>, not `<a href=\"c.md\">`.\n\n<p><a title=\"t\" href='../../docs/a/c.md'>b</a>\n<a\n  href=\"../../docs/d/e.md#f\">e</a></p>\n\n<a href=\"https://x.example/c.md\">x</a> <!-- <a href=\"c.md\"> -->\n\n```html\n<a href=\"c.md\">f</a>\n```"
             )
         );
     }
