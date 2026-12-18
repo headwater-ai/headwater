@@ -463,6 +463,26 @@ const BOUND_IN_5_4: [(&str, &str, &str, &str); 1] = [(
 const BOUND_IN_5_11: [(&str, &str, &str, &str); 1] =
     [("census.entry.unread", "OB-COV-1", "advisory", "criteria")];
 
+/// The two rules that 5.12.0 bound (#2376). `warrant.evidence.absent` is
+/// permanently advisory, as `warrant.evidence.unsupported` is: the author
+/// picks among three repairs. `provenance.member.missing` is advisory with
+/// promotion criteria, as `provenance.shape.invalid` is: its severity is
+/// already an error.
+const BOUND_IN_5_12: [(&str, &str, &str, &str); 2] = [
+    (
+        "warrant.evidence.absent",
+        "OB-WARRANT-7",
+        "advisory",
+        "permanently_advisory",
+    ),
+    (
+        "provenance.member.missing",
+        "OB-WARRANT-8",
+        "advisory",
+        "criteria",
+    ),
+];
+
 /// The declaration of the one control of the maintained package whose
 /// mechanism is `check:<rule>`. Controls sit one to a block, a blank line
 /// separates two blocks, and each block opens with its identifier.
@@ -504,6 +524,7 @@ fn each_lifecycle_control_declares_its_obligation_posture_and_promotion() {
         .chain(BOUND_IN_5_2)
         .chain(BOUND_IN_5_4)
         .chain(BOUND_IN_5_11)
+        .chain(BOUND_IN_5_12)
     {
         let control = control_of(&taxonomy, rule);
         for line in [
