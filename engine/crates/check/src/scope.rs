@@ -1717,6 +1717,7 @@ pub struct CorpusView<'a> {
     committed: &'a [Committed<'a>],
     added: &'a [&'a str],
     scope: Option<&'a [headwater_graph::scope::Reach]>,
+    roots: Option<&'a [String]>,
     claims: Option<&'a crate::claim::Claims>,
     links: Option<&'a [headwater_graph::links::Link]>,
     mentions: Option<&'a [headwater_graph::mentions::Mention]>,
@@ -1816,6 +1817,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims: None,
             links: None,
             mentions: None,
@@ -1939,6 +1941,14 @@ impl<'a> CorpusView<'a> {
         self.scope
     }
 
+    /// The corpus roots the graph build bound the edges under, and only for a
+    /// check that declared `NEEDS_GRAPH`. A target the resolvers did not read
+    /// fills its `{root}` from these
+    /// ([`headwater_graph::anchors::fill_root`], #2497).
+    pub fn roots(&self) -> Option<&'a [String]> {
+        self.roots
+    }
+
     /// The identifier claim store, and only for a check that declared
     /// `NEEDS_CLAIMS`.
     ///
@@ -2003,6 +2013,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims: None,
             links,
             mentions: None,
@@ -2029,6 +2040,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims,
             links: None,
             mentions: None,
@@ -2056,6 +2068,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims: None,
             links: None,
             mentions: None,
@@ -2085,6 +2098,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims: None,
             links,
             mentions: None,
@@ -2836,6 +2850,15 @@ pub fn over_corpus<C: CorpusCheck>(
         // below: the patterns are in the lock, and the lock is in every key.
         scope: match C::NEEDS_GRAPH {
             true => Some(&graph.scope),
+            false => None,
+        },
+        // The roots the edges were bound under, so a prior target fills its
+        // `{root}` as the resolvers filled a current one (#2497). No input
+        // joins the read set with them: a root is in the lock, and the lock
+        // digest is in every key; a moved root also moves every census path
+        // listed above.
+        roots: match C::NEEDS_GRAPH {
+            true => Some(&graph.roots),
             false => None,
         },
         claims: match C::NEEDS_CLAIMS {

@@ -94,7 +94,13 @@ fn taxonomy_text(name: &str) -> String {
 /// A run over the fixture corpus `fixtures/<name>/` with the taxonomy `source`,
 /// which a case may have rewritten from the one beside the corpus.
 fn run_over(name: &str, source: &str, ctx: &Context, cache: &mut Cache) -> Run {
-    let corpus = Corpus::new(fixtures_dir(), name);
+    run_rooted(&[name], name, source, ctx, cache)
+}
+
+/// A run over the fixture corpus under each of `roots`, with the taxonomy
+/// `source`. The source path the run names is `fixtures/<name>.taxonomy.yml`.
+fn run_rooted(roots: &[&str], name: &str, source: &str, ctx: &Context, cache: &mut Cache) -> Run {
+    let corpus = Corpus::rooted(fixtures_dir(), roots);
     let root = headwater_yaml::load(source)
         .expect("the fixture taxonomy loads")
         .value
@@ -414,6 +420,73 @@ fn a_change_that_removes_the_last_governance_edge_onto_a_scoped_file_is_reported
         assert_eq!(finding.severity, headwater_check::Severity::Warn);
         assert!(finding.patch.is_none(), "the remedy is a rewrite");
     }
+}
+
+// The corpus is `fixtures/scope-ratchet-root/`, and its taxonomy and tree
+// are described in `fixtures/scope-ratchet-root.taxonomy.yml` (#2497).
+
+const ROOTED: &str = "scope-ratchet-root";
+const ROOTED_GOVERNING: &str = "scope-ratchet-root/governing.md";
+const ROOTED_LOST: &str = "scope-ratchet-root/src/lost.rs";
+
+/// A run over the root corpus, with `governing.md`'s prior read from `dir`,
+/// under each of `roots`.
+fn rooted_run(roots: &[&str], dir: &str, cache: &mut Cache) -> Run {
+    let change = unbound(&prior_line(ROOTED_GOVERNING, dir)).bind(|path| path == ROOTED_GOVERNING);
+    run_rooted(
+        roots,
+        ROOTED,
+        &taxonomy_text(ROOTED),
+        &context(change),
+        cache,
+    )
+}
+
+/// The decisive case of #2497. The prior version governed `{root}/src/**`,
+/// and the current one governs `{root}/src/kept.rs`. The removal half fills
+/// the prior `{root}` from the corpus root, as the resolver filled the
+/// current one (HW-DR-0074), so `lost.rs` is one finding that names the
+/// document. Read as a literal folder, the prior pattern matched nothing.
+#[test]
+fn a_removed_governs_edge_that_opens_with_root_is_read_from_the_corpus_root() {
+    let run = rooted_run(
+        &[ROOTED],
+        "scope-ratchet-root-before",
+        &mut Cache::disabled(),
+    );
+    let found = findings(&run);
+    assert_eq!(
+        sorted_paths(&run),
+        [ROOTED_LOST],
+        "the one file the change leaves ungoverned: {found:?}"
+    );
+    assert!(
+        found[0].1.contains(ROOTED_GOVERNING),
+        "the finding names the document whose prior entry reached the file: {found:?}"
+    );
+}
+
+/// The control. A prior that is the current version, `{root}` and all, gives
+/// no finding, so the decisive case reads the prior and not the tree.
+#[test]
+fn a_root_prior_equal_to_the_current_version_reports_nothing() {
+    let run = rooted_run(&[ROOTED], ROOTED, &mut Cache::disabled());
+    assert!(paths(&run).is_empty(), "{:?}", findings(&run));
+}
+
+/// The same prior under two roots. `{root}` stands for no one path there, so
+/// the prior target fills to nothing and matches nothing (HW-DR-0074), and
+/// the rule neither reports `lost.rs` nor panics. The current target is
+/// refused the same way, so a fill that took the first root would report both
+/// files.
+#[test]
+fn a_root_prior_under_several_roots_matches_nothing() {
+    let run = rooted_run(
+        &[ROOTED, "scope-ratchet-root-before"],
+        "scope-ratchet-root-before",
+        &mut Cache::disabled(),
+    );
+    assert!(paths(&run).is_empty(), "{:?}", findings(&run));
 }
 
 /// The control. The same tree, and a manifest whose prior for `narrowing.md`
