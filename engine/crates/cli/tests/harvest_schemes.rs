@@ -579,12 +579,12 @@ fn a_gate_names_the_pinned_export_when_one_with_a_clashing_scheme_replaces_it() 
 
 /// The overlay additions of a publishing corpus: the package's scheme under
 /// the namespace `PUB`, one more scheme, and two export profiles: `full`, and
-/// `partner`, which filters out every draft and counts what it withholds.
+/// `partner`, which filters out every `proposed` decision and counts what it withholds.
 fn publisher(committed: bool) -> (String, String) {
     (
         "  identifier_schemes.adr_id.namespace: PUB\n  identifier_schemes.decision_id:\n    pattern: \"{namespace}-DR-{seq:04d}\"\n    namespace: BETA\n    allocation: reconcile-first\n".to_string(),
         format!(
-            "add_to:\n  projections:\n    - kind: graph_export\n      profile: full\n      format: json\n      output: exports/full.json\n      committed: {committed}\n    - kind: graph_export\n      profile: partner\n      format: json\n      output: exports/partner.json\n      committed: false\n      filter: {{exclude: {{status: [draft]}}}}\n      tombstone: counted\n"
+            "add_to:\n  projections:\n    - kind: graph_export\n      profile: full\n      format: json\n      output: exports/full.json\n      committed: {committed}\n    - kind: graph_export\n      profile: partner\n      format: json\n      output: exports/partner.json\n      committed: false\n      filter: {{exclude: {{status: [proposed]}}}}\n      tombstone: counted\n"
         ),
     )
 }
