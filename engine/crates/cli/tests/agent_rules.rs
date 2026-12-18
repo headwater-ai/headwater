@@ -695,6 +695,92 @@ fn a_relative_link_in_a_copied_section_resolves_from_the_rule_file() {
     assert_eq!(clean.code, Some(0), "{clean:?}");
 }
 
+/// An escaped destination and an `<a href>` in a copied section resolve from
+/// the rule file as a plain Markdown link does, and a CRLF source is copied
+/// with the LF line ends of the rest of the rule file (HW-DR-0174, #2496).
+#[test]
+fn a_copied_section_rewrites_an_escaped_and_an_html_link_and_writes_lf_from_a_crlf_source() {
+    let root = Root::scratch("copy-section-escaped-html-crlf");
+    let consumer = beacon_declaring(&root, COPYING);
+    let standard = consumer.join("docs/standards/api-design.md");
+    let text = read(&standard)
+        .replace(
+            "breaks when somebody improves the wording.",
+            "breaks when somebody improves the wording. See [the baseline](logging\\-baseline.md#scope) and <a href=\"logging-baseline.md\">the baseline</a>.",
+        )
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n");
+    std::fs::write(&standard, text).expect("the links are written with CRLF");
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let rule = read(&consumer.join(RULE));
+    assert!(
+        !rule.contains('\r'),
+        "the rule file is written with LF alone\n{rule:?}"
+    );
+    for (written, destination) in [
+        (
+            "[the baseline](../../docs/standards/logging-baseline.md#scope)",
+            "../../docs/standards/logging-baseline.md#scope",
+        ),
+        (
+            "<a href=\"../../docs/standards/logging-baseline.md\">the baseline</a>",
+            "../../docs/standards/logging-baseline.md",
+        ),
+    ] {
+        assert!(rule.contains(written), "the rule holds `{written}`\n{rule}");
+        let target = resolved_from(RULE, destination);
+        assert!(
+            consumer.join(&target).is_file(),
+            "`{destination}` resolves from the rule file to `{target}`, which exists"
+        );
+    }
+    assert!(
+        !rule.contains("](logging\\-baseline.md") && !rule.contains("href=\"logging-baseline.md"),
+        "no destination is left relative to the source\n{rule}"
+    );
+    assert!(
+        !format!("{}{}", generated.out, generated.err).contains("leaves it as written"),
+        "no link is named as left, because each one is rewritten\n{generated:?}"
+    );
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+}
+
+/// A relative destination that the emitter cannot rewrite is named, one line
+/// for each, with the source and the link, and the run still passes because
+/// the rule file is written (HW-DR-0174, #2496).
+#[test]
+fn a_relative_link_the_copy_cannot_rewrite_is_named_with_its_source() {
+    let root = Root::scratch("copy-section-left-link");
+    let consumer = beacon_declaring(&root, COPYING);
+    let standard = consumer.join("docs/standards/api-design.md");
+    let text = read(&standard).replace(
+        "breaks when somebody improves the wording.",
+        "breaks when somebody improves the wording. See <a href=\"logging-baseline.md?a=1&amp;b=2\">the baseline</a>.",
+    );
+    std::fs::write(&standard, text).expect("the link is written");
+
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let both = format!("{}{}", generated.out, generated.err);
+    // The report names what it did not write on one line and why on the
+    // next, so the link's line follows the line that names its source.
+    let lines: Vec<&str> = both.lines().collect();
+    let named: Vec<usize> = (1..lines.len())
+        .filter(|&at| lines[at].contains("leaves it as written"))
+        .collect();
+    assert_eq!(named.len(), 1, "one line names the link\n{generated:?}");
+    assert!(
+        lines[named[0] - 1].contains("agent_rules docs/standards/api-design.md")
+            && lines[named[0]].contains("`href=\"logging-baseline.md?a=1&amp;b=2\"`"),
+        "the report names the source and the link\n{generated:?}"
+    );
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+}
+
 #[test]
 fn a_standard_with_no_governs_edge_gets_no_rule_file() {
     let root = Root::scratch("ungoverned");

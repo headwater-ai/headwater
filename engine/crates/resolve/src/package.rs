@@ -350,7 +350,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         },
     };
     if let Some(range) = &engine {
-        if let Err(why) = release::satisfies(range, release::ENGINE) {
+        if let Err(why) = release::readable(range) {
             return Err(refusal(
                 name,
                 &format!("`engine: \"{range}\"` is not a range this engine reads: {why}"),
@@ -1832,6 +1832,8 @@ fn publish_assembly_at(
         Recipe::Named(name) => crate::assembly::read(root, directory, manifest, name)?,
         Recipe::Held(recipe) => recipe,
     };
+    // The recipe's version is the one the flattened artifact ships.
+    orderable(&display(root, &recipe.at), &recipe.version)?;
     // The bundles the recipe selects, on the plain publish's terms (#2342):
     // flattening a bundle's `override` into the artifact would ship what a
     // plain publish refuses. The assembly overlay is not a bundle, so what it
@@ -1926,6 +1928,11 @@ fn publish_at(
 
     let source = taxonomy_source(root, directory, &contents)?;
     agrees(&declared, manifest, &source)?;
+    // Before any reader compares the version with a range, so that a payload
+    // range is never blamed for a version that no range can read (#2396).
+    if let Some(version) = text(manifest, "version") {
+        orderable(&declared, &version)?;
+    }
 
     // The base with every bundle the package ships, resolved once for the whole
     // publish. [#387](https://github.com/headwater-ai/headwater/issues/387) is
@@ -5240,6 +5247,28 @@ fn unrewritten(declared: &str, resolution: &crate::Resolution) -> Result<(), Vec
         )
     }));
     Err(out)
+}
+
+/// A version that a release can carry: one this engine can order (#2396).
+///
+/// The owner ruled on 2026-12-14 that `taxonomy publish` refuses any other
+/// version rather than warn about it. Every reader downstream selects a release
+/// by a range, and a range reads only a version in one of the forms HW-DR-0157
+/// states, so a release of `banana` could be published and never resolved,
+/// migrated to or required. Publish alone calls this: `resolve` and `vendor`
+/// read releases that already exist.
+fn orderable(declares: &str, version: &str) -> Result<(), Vec<ResolveError>> {
+    release::Version::read(version).map(|_| ()).map_err(|why| {
+        refusal(
+            declares,
+            &format!(
+                "this declares `version: {version}`, which is not a version this engine can \
+                 order: {why}. A consumer selects a release by a range, and no range can select \
+                 it. Write one to three numbers, such as `1.0` or `1.0.0`, or a SemVer 2.0.0 \
+                 version in full, such as `2.0.0-acme.1` or `2.0.0+acme.2`"
+            ),
+        )
+    })
 }
 
 fn refusal(source: &str, message: &str) -> Vec<ResolveError> {

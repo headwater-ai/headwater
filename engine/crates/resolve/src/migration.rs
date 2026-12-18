@@ -651,7 +651,7 @@ pub fn read(text: &str, at: &str) -> Result<Payload, Vec<PayloadError>> {
     let to = text_of(header, "to")
         .ok_or_else(|| malformed("`migration.to` names the versions this migrates to"))?;
     for range in [&from, &to] {
-        if let Err(why) = release::satisfies(range, "0.0.0") {
+        if let Err(why) = release::readable(range) {
             return Err(vec![PayloadError::Range {
                 at: at.to_string(),
                 range: range.clone(),
