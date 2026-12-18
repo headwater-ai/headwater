@@ -1,11 +1,10 @@
 ---
 id: HW-OBL-0179
-status: current
-status_since: 2026-09-08
+status: discharged
+status_since: 2026-12-18
 summary: "The prose clause of the commit gate runs a binary it never compares against the engine sources. The figures clause that did ask left the gate in #1273."
 last_verified: 2026-09-08
 title: "The commit gate checks prose with a binary it never compares against the engine sources"
-waiting_on: ruling
 provenance:
   warrant: asserted
   agency: agent
@@ -42,6 +41,10 @@ Two facts price the ruling. `CLAUDE.md` states that the gate fails open with one
 Twenty-three test targets under `engine/crates/` read that variable. Every documented caller of it runs `cargo test`, which compiles the current sources first. A bless run therefore records with an engine built from the tree in front of it. The hazard named there is not live. The `headwater generate` writing path is a separate question, and [#704](https://github.com/headwater-ai/headwater/pull/704) answered it for `--check` alone.
 
 ## Discharge
+
+**Discharged by [#2499](https://github.com/headwater-ai/headwater/issues/2499).** The ruling is the Done-when of that issue: warn, and fail open. `.githooks/pre-commit` compares the engine's `--version` with `version` under `[workspace.package]` in `engine/Cargo.toml`. When the engine is lower, the gate prints one line that names both versions and the build command, and it exits 0. The test compares versions and not file times, so it replaces the provocation that the text below proposes. A rebase or a checkout writes `engine/` sources with a new file time, and a test by file time would fail open on most commits after a pull. An engine that has the current version and is behind the sources passes the test, and CI holds that case. The case in `.githooks/fixtures.sh` raises the workspace version over the refusable tree of the two cases above it, and asserts that the gate exits 0, names both versions and runs no rule. `.claude/hooks/lib.local.sh` makes the same test for the hooks, and `.claude/hooks/fixtures.sh` holds it.
+
+The text below is the bar as this record stated it before the ruling.
 
 A ruling states what the prose clause of the gate does when its binary is behind `engine/`. The three answers are refuse, warn and say nothing. Where it warns or refuses, `.githooks/pre-commit` carries the test. `.githooks/fixtures.sh` provokes it the way the figures clause is provoked. Touch a tracked engine source in the scratch tree, so the staged binary reads as behind. Then assert the sentence that the clause prints, and read no second build.
 

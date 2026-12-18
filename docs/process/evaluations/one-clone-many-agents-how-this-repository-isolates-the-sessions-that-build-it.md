@@ -72,6 +72,8 @@ Two corrections sit inside that function and both came from a live failure. A se
 
 The commit gate, all four harness hooks and several scripts under `tools/` resolve the binary from `engine/target/<profile>/headwater`, relative to the checkout they run in. Each takes the newer of `release` and `dev-release`, rather than the shipped profile by name. A stale `release` binary beside a fresh `dev-release` one would check a change through an engine older than the change.
 
+An engine older than the sources counts as no engine (#2499). The commit gate and `.claude/hooks/lib.local.sh` compare the binary's `--version` with `version` under `[workspace.package]` in `engine/Cargo.toml`. When the binary is lower, each prints one line that names both versions and the build command, and the commit or the turn goes on unchecked. Before this test, an engine at 0.9.0 over sources at 0.15.0 reported 55 errors that the change did not cause, and the gate refused the commit. The test compares versions and not file times, because a rebase writes every source with a new file time. An engine that has the current version and is behind the sources passes the test, and CI holds that case.
+
 That single path is what makes a pooled build safe. `tools/hw-cargo` points cargo at a target directory outside every checkout, and the last thing it does is copy the binary back to the path above. It resolves the destination from `--manifest-path` and not from the current directory. The current directory named the wrong worktree whenever a session's own location had drifted, and the binary built for one tree was written into another.
 
 ### A tree is retired on merged content and on emptiness

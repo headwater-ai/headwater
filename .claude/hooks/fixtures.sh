@@ -2372,8 +2372,17 @@ if [ -x "$engine" ]; then
         '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".headwater/taxonomy.lock"}}'
     help=$("$engine" --help 2>/dev/null)
     unlisted=
+    # `hw_engine` in `lib.local.sh` asks every binary for `--version` before it
+    # trusts it (#2499). That is an option, not a verb, and it passes only when
+    # the help lists it among the options.
     while IFS= read -r verb; do
         case $verb in headwater | '') unlisted="$unlisted $verb" ; continue ;; esac
+        case $verb in
+            -*)
+                printf '%s\n' "$help" | grep -Eq -- "^  (-[A-Za-z], )?$verb( |\$)" || unlisted="$unlisted $verb"
+                continue
+                ;;
+        esac
         printf '%s\n' "$help" | grep -Eq "^  $verb( |\$)" || unlisted="$unlisted $verb"
     done < "$merge_root/verbs-called"
     if [ ! -s "$merge_root/verbs-called" ]; then
