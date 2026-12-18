@@ -726,7 +726,11 @@ fn a_bound_shelf_s_index_serves_as_the_register() {
         std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
     let shelf = "\n  shelves.designs:\n    path: docs/design/{context}/{team}/**\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n";
     let anchor = "\nadd_to:\n\n  projections:\n";
-    assert_eq!(overlay.matches(anchor).count(), 1, "the overlay appends to its projections");
+    assert_eq!(
+        overlay.matches(anchor).count(),
+        1,
+        "the overlay appends to its projections"
+    );
     let overlay = overlay.replacen("\nadd:\n", &format!("\nadd:{shelf}"), 1);
     root.write(
         ".headwater/overlay.yml",
@@ -803,7 +807,11 @@ fn a_bound_shelf_s_index_serves_as_the_register() {
     );
 
     let held = root.run(&["generate", "--check"]);
-    assert_eq!(held.code, Some(0), "generate --check holds the index: {held:?}");
+    assert_eq!(
+        held.code,
+        Some(0),
+        "generate --check holds the index: {held:?}"
+    );
 
     // A document that moves to the other folder moves its row to the other
     // heading, and the stored index no longer holds.
@@ -813,7 +821,11 @@ fn a_bound_shelf_s_index_serves_as_the_register() {
         .expect("the record is removed");
     root.write("docs/design/shipping/edge/a-edge.md", &moved);
     let stale = root.run(&["generate", "--check"]);
-    assert_eq!(stale.code, Some(1), "generate --check reads the move: {stale:?}");
+    assert_eq!(
+        stale.code,
+        Some(1),
+        "generate --check reads the move: {stale:?}"
+    );
 }
 
 /// The index that one `shelf_index` entry writes over the documents given,
@@ -961,12 +973,17 @@ fn a_shelf_index_shows_what_its_show_member_names() {
     // withholds gets no heading.
     let (body, _) = shown(
         "filtered",
-        &format!("{DESIGNS}\n      filter: {{exclude: {{status: [draft]}}}}\n      show: [bound_facets]"),
+        &format!(
+            "{DESIGNS}\n      filter: {{exclude: {{status: [draft]}}}}\n      show: [bound_facets]"
+        ),
         "",
         &register(),
     );
     assert!(!body.contains("shipping"), "filtered: {body}");
-    assert!(body.contains("## billing\n\n### core\n"), "filtered: {body}");
+    assert!(
+        body.contains("## billing\n\n### core\n"),
+        "filtered: {body}"
+    );
 
     // A document with no identifier is labeled by its name alone.
     let mut documents = register();
@@ -1020,7 +1037,10 @@ fn a_shelf_index_shows_what_its_show_member_names() {
         open,
         "",
         &[
-            ("docs/open/billing/a.md", record("oa", "context: shipping\n")),
+            (
+                "docs/open/billing/a.md",
+                record("oa", "context: shipping\n"),
+            ),
             ("docs/open/billing/b.md", record("ob", "")),
         ],
     );
@@ -1044,7 +1064,9 @@ fn a_shelf_index_shows_what_its_show_member_names() {
     );
     assert_eq!(
         body,
-        format!("# special\n\n{FLAT}- [A contract s](s.md) — One contract of the billing context.\n"),
+        format!(
+            "# special\n\n{FLAT}- [A contract s](s.md) — One contract of the billing context.\n"
+        ),
         "unbound"
     );
 
@@ -1060,9 +1082,15 @@ fn a_shelf_index_shows_what_its_show_member_names() {
         (body, root)
     };
     let (plain, _) = pointer("pointer-plain", "");
-    let (asked, root) = pointer("pointer-show", "\n      show: [bound_facets, identifier, state]");
+    let (asked, root) = pointer(
+        "pointer-show",
+        "\n      show: [bound_facets, identifier, state]",
+    );
     assert_eq!(asked, plain, "the pointer page ignores `show`");
-    assert!(!asked.contains("billing"), "a pointer page names no document: {asked}");
+    assert!(
+        !asked.contains("billing"),
+        "a pointer page names no document: {asked}"
+    );
     let into = root.at.join("exported");
     let exported = root.run(&["export", "--into", into.to_str().expect("a UTF-8 path")]);
     assert_eq!(exported.code, Some(0), "{exported:?}");
