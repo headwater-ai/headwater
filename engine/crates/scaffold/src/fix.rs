@@ -409,7 +409,7 @@ fn repoint(root: &Path, path: &str, from: &str, to: &str) -> Result<Fixed, Refus
     };
     let at = root.join(path);
     let meta = std::fs::symlink_metadata(&at).map_err(|error| refuse(error.to_string()))?;
-    if !meta.file_type().is_file() {
+    if !meta.is_file() {
         return Err(refuse(
             "it is not a regular file, and a symbolic link is not one".to_string(),
         ));
