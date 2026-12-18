@@ -836,6 +836,12 @@ pub fn pinned(dir: Option<&Path>, pinned: &str) -> Pinned {
 /// a claim the publisher made and the consumer dropped.
 pub fn engine_range(package: &str, range: Option<&str>) -> Result<(), ReleaseError> {
     let Some(range) = range else { return Ok(()) };
+    // Read whole first: `satisfies` stops at the first comparator that does not
+    // hold, so `>=99 ~banana` would be reported as an unmet engine (#2396).
+    readable(range).map_err(|why| ReleaseError::Range {
+        range: range.to_string(),
+        why,
+    })?;
     match satisfies(range, ENGINE) {
         Err(why) => Err(ReleaseError::Range {
             range: range.to_string(),
@@ -862,7 +868,9 @@ pub fn engine_range(package: &str, range: Option<&str>) -> Result<(), ReleaseErr
 /// numbers (HW-DR-0157). Cargo and npm read a range the same way. Precedence
 /// alone would let `<6` admit `6.0.0-acme.1`, which has the content of 6.0.0.
 /// The condition is over the whole range and it is read last, so the first
-/// comparator that does not hold still ends the reading.
+/// comparator that does not hold still ends the reading. A comparator after it
+/// is not read, so a caller that takes a range as input calls [`readable`]
+/// first, and a range with an unreadable comparator anywhere is refused.
 pub fn satisfies(range: &str, version: &str) -> Result<bool, String> {
     let target = Version::read(version)?;
     let mut read = Vec::new();
@@ -922,6 +930,8 @@ pub fn unnamed_pre_release(range: &str, version: &str) -> Option<String> {
 /// artifact than the one it names.
 pub fn expected(range: &str, version: &str) -> Result<(), String> {
     let declares = format!("and the artifact declares {version}.");
+    readable(range)
+        .map_err(|why| format!("states no version comparison this engine reads: {why}"))?;
     let held = satisfies(range, version)
         .map_err(|why| format!("states no version comparison this engine reads: {why}"))?;
     if !held {
@@ -1035,6 +1045,18 @@ impl Comparator {
             _ => order.is_eq(),
         }
     }
+}
+
+/// Whether every comparator of a range can be read, wherever it stands.
+///
+/// [`satisfies`] stops at the first comparator that does not hold, so it is not
+/// a test that a range can be read: `>=99 ~banana` is `false` for this engine
+/// and its second comparator is never read. Every place that takes a range as
+/// input calls this first (#2396). The shared case table holds `satisfies` to
+/// stopping early, as the readers outside the engine do, so this is a second
+/// function and not a change to that one.
+pub fn readable(range: &str) -> Result<(), String> {
+    comparators(range).map(|_| ())
 }
 
 /// Every comparator of a range, so a range with one that cannot be read is
@@ -1654,6 +1676,26 @@ mod tests {
             engine_range("acme/taxonomy", Some("^1")),
             Err(ReleaseError::Range { .. })
         ));
+    }
+
+    /// A range is read whole where it is input, so an unreadable comparator
+    /// after one that does not hold is still refused (#2396). `satisfies` itself
+    /// still stops early, because the shared case table holds it to that.
+    #[test]
+    fn a_range_is_read_whole_wherever_it_is_input() {
+        assert!(readable(">=99 ~banana").is_err());
+        assert!(readable(">=1 <2").is_ok());
+        assert!(readable("").is_err());
+        assert!(matches!(
+            engine_range("acme/taxonomy", Some(">=99 ~banana")),
+            Err(ReleaseError::Range { .. })
+        ));
+        assert_eq!(satisfies(">=99 ~banana", "1.0.0"), Ok(false));
+        let refused = expected(">=99 ~banana", "1.0.0").expect_err("the range is unreadable");
+        assert!(
+            refused.contains("states no version comparison"),
+            "{refused}"
+        );
     }
 
     /// The engine range refuses this engine when the package is outside it, and
