@@ -319,6 +319,7 @@ pub fn sources(
         overlay: None,
         corpus_roots: Vec::new(),
         exclusions: Vec::new(),
+        sites: Vec::new(),
         engine: None,
     };
     package::sources_at(root, directory, manifest, &consumer)

@@ -53,10 +53,16 @@
 //!
 //! A Markdown heading has no anchor in the source. The anchor is what a
 //! renderer derives from the heading text, so a check that resolves a fragment
-//! has to derive it the same way, and two renderers do not agree. The rule
-//! below is the one GitHub applies, because that is where this corpus is read,
-//! and it is stated in one function so that an adopter reading a wrong verdict
-//! finds one place to look.
+//! has to derive it the same way, and two renderers do not agree. With no site
+//! declared, the rule below is the one GitHub applies, because that is where
+//! this corpus is read, and it is stated in one function so that an adopter
+//! reading a wrong verdict finds one place to look.
+//!
+//! A site that `corpus.sites` declares can name its renderer's rule with
+//! `anchors:` (HW-DR-0179). The site that holds the *target* document decides
+//! its anchors, because the anchor is an `id` on the target's page.
+//! [`headwater_doc::address::anchors_under`] states the three rules in one
+//! function, and [`Anchors::of`] picks one by the target's path.
 //!
 //! A heading that ends in an explicit id, in a form that Docusaurus documents,
 //! answers to that id as well (HW-DR-0167). Docusaurus serves the id and GitHub
@@ -104,9 +110,9 @@
 use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{CorpusCheck, CorpusView};
-use headwater_doc::address::anchors;
+use headwater_doc::address::anchors_under;
 #[cfg(test)]
-use headwater_doc::address::slug;
+use headwater_doc::address::{anchors, slug};
 use headwater_graph::links::{Binding, Link};
 
 pub const RULE: &str = "link.fragment.unresolved";
@@ -282,7 +288,14 @@ impl Anchors {
     /// front matter is a comment header and its body is code (HW-DR-0149), so
     /// it has no headings, and an empty list here would report every fragment
     /// into it, such as a line on a code host, as dead.
-    pub fn of(census: &headwater_census::census::Census) -> Anchors {
+    ///
+    /// Each document's anchors are read by the rule of the site that holds
+    /// it, and by the default rule where none does (HW-DR-0179). `sites` is
+    /// the graph's, so the verdict and the count read one value.
+    pub fn of(
+        census: &headwater_census::census::Census,
+        sites: &[headwater_resolve::sites::Site],
+    ) -> Anchors {
         Anchors {
             by_path: census
                 .rows
@@ -290,7 +303,10 @@ impl Anchors {
                 .filter(|row| row.path.ends_with(".md"))
                 .filter_map(|row| {
                     let document = row.document.as_ref()?;
-                    Some((row.path.clone(), anchors(&document.body)))
+                    let rule = headwater_resolve::sites::of(sites, &row.path)
+                        .map(|site| site.anchors)
+                        .unwrap_or_default();
+                    Some((row.path.clone(), anchors_under(&document.body, rule)))
                 })
                 .collect(),
         }

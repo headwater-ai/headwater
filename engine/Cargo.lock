@@ -631,6 +631,7 @@ dependencies = [
  "headwater-hash",
  "headwater-yaml",
  "pulldown-cmark",
+ "unicode-normalization",
 ]
 
 [[package]]

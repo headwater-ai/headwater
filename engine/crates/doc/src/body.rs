@@ -185,6 +185,7 @@ impl Block {
             return Some(ExplicitId {
                 id,
                 text: joined(&self.runs[..last]).trim_end().to_string(),
+                brace: false,
             });
         }
         let first = self
@@ -194,11 +195,12 @@ impl Block {
             .map_or(0, |at| at + 1);
         let suffix = joined(&self.runs[first..]);
         let suffix = suffix.trim_end();
-        let (open, id) = if let Some(inner) = suffix.strip_suffix("*/}") {
+        let (open, id, brace) = if let Some(inner) = suffix.strip_suffix("*/}") {
             let open = inner.rfind("{/*")?;
             (
                 open,
                 first_word(inner[open + 3..].trim_start().strip_prefix('#')?)?,
+                false,
             )
         } else {
             let inner = suffix.strip_suffix('}')?;
@@ -211,13 +213,14 @@ impl Block {
             {
                 return None;
             }
-            (open, id.to_string())
+            (open, id.to_string(), true)
         };
         let mut text = joined(&self.runs[..first]);
         text.push_str(&suffix[..open]);
         Some(ExplicitId {
             id,
             text: text.trim_end().to_string(),
+            brace,
         })
     }
 }
@@ -229,6 +232,9 @@ pub struct ExplicitId {
     pub id: String,
     /// The heading text without the marker and the space before it.
     pub text: String,
+    /// Whether the marker is the `{#id}` form, the one form VitePress reads
+    /// through markdown-it-attrs (HW-DR-0179).
+    pub brace: bool,
 }
 
 /// The first word of a comment form's id, which starts at once after the `#`.

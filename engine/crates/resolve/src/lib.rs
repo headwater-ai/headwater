@@ -89,6 +89,7 @@ pub mod roots;
 pub mod rules;
 pub mod selection;
 pub mod shelf_path;
+pub mod sites;
 pub mod source;
 pub mod spelling;
 pub mod template;
