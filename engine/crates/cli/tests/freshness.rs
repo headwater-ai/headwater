@@ -437,6 +437,11 @@ fn a_taxonomy_with_no_freshness_window_is_refused_with_the_sentence_that_require
             "the core requires facet_role: freshness",
             "sets a long `stale_after_days` on it, such as 3650",
         ),
+        (
+            "remove:\n  - facets.last_verified\n",
+            "the core requires facet_role: freshness",
+            "sets a long `stale_after_days` on it, such as 3650",
+        ),
     ];
     for (overlay, refusal, remedy) in cases {
         root.write(
