@@ -411,7 +411,7 @@ fn a_site_the_engine_cannot_read_is_refused_and_named() {
         (
             "twice",
             "  sites:\n    - root: docs\n    - root: ./docs/\n",
-            "`./docs/`",
+            "one directory twice",
         ),
         (
             "nested",
@@ -555,5 +555,68 @@ fn check_fix_after_a_folder_move_rewrites_a_link_in_the_form_the_site_reads() {
         after.findings(),
         Vec::<String>::new(),
         "a rerun is clean\n{after:?}"
+    );
+}
+
+/// The citing page moves and its targets stay. The fix reads each destination
+/// from where the page stood, through the site: `./features` is the page
+/// `features.md`, and `./build` is the page `build.md` and not the directory
+/// `build/` beside it, because the bind took the page first (HW-DR-0179).
+#[test]
+fn check_fix_after_the_citing_page_moves_reads_its_links_from_where_it_stood() {
+    let root = Root::new("citer", &format!("  root: docs\n{VITEPRESS}"), "docs/**");
+    root.page("docs/guide/features.md", "features", "# Features\n");
+    root.page("docs/guide/build.md", "build", "# Build\n");
+    root.page("docs/guide/build/more.md", "more", "# More\n");
+    root.page(
+        "docs/guide/reader.md",
+        "reader",
+        "# Reader\n\n[a](./features) [b](./build#build)\n",
+    );
+    let before = root.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(before.findings(), Vec::<String>::new(), "{before:?}");
+
+    std::fs::create_dir_all(root.at.join("docs/handbook")).expect("the directory is made");
+    std::fs::rename(
+        root.at.join("docs/guide/reader.md"),
+        root.at.join("docs/handbook/reader.md"),
+    )
+    .expect("the page moves");
+
+    let fixed = root.run(&["check", "--fix", "--no-cache"]);
+    assert_eq!(
+        root.read("docs/handbook/reader.md"),
+        page(
+            "reader",
+            "# Reader\n\n[a](../guide/features) [b](../guide/build#build)\n"
+        ),
+        "each link is read from where the page stood, page form first\n{fixed:?}"
+    );
+    let after = root.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(
+        after.findings(),
+        Vec::<String>::new(),
+        "a rerun is clean\n{after:?}"
+    );
+}
+
+/// A site root that leads out of the repository through a symbolic link is
+/// refused at load, as a corpus root is (HW-DR-0141).
+#[cfg(unix)]
+#[test]
+fn a_site_root_that_leads_out_through_a_link_is_refused() {
+    let root = Root::new("refused-link", "  root: docs\n", "docs/**");
+    root.page("docs/index.md", "home", "# Home\n");
+    let outside =
+        std::env::temp_dir().join(format!("hw-link-sites-outside-{}", std::process::id()));
+    std::fs::create_dir_all(&outside).expect("the outside directory is made");
+    std::os::unix::fs::symlink(&outside, root.at.join("docs/out")).expect("the link is made");
+    root.declare("  root: docs\n  sites:\n    - root: docs/out\n");
+    let ran = root.run(&["check"]);
+    let _ = std::fs::remove_dir_all(&outside);
+    assert_eq!(ran.code, Some(1), "the run is refused\n{ran:?}");
+    assert!(
+        ran.err.contains("`docs/out`"),
+        "the refusal names the root\n{ran:?}"
     );
 }
