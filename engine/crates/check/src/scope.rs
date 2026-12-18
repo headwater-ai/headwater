@@ -1637,6 +1637,26 @@ pub struct Neighbour<'a> {
     pub span: Span,
 }
 
+/// One edge the document at the centre declared whose target the source
+/// withheld under a declared export filter.
+///
+/// It is not a neighbour: nothing is at its far end that a rule could read.
+/// It is not a dead edge either, because
+/// [distribution and federation](../../../../docs/spec/distribution-and-federation.md)
+/// rules that a withheld target is never a defect. A rule that counts the
+/// edges a document has needs to tell the two apart, and
+/// [`crate::evidence_absent`] skips with a reason where only a withheld edge
+/// could have satisfied it (#2376).
+#[derive(Clone, Copy, Debug)]
+pub struct WithheldEdge<'a> {
+    /// The relation type, as [`Neighbour::relation`].
+    pub relation: &'a str,
+    /// Which end of that relation the document at the centre sits at.
+    pub end: End,
+    /// The entry that declared the edge.
+    pub span: Span,
+}
+
 /// One document, and the documents one relation away from it.
 ///
 /// The centre is a full document view. A neighbour is an identity and a kind
@@ -1649,6 +1669,7 @@ pub struct NeighbourhoodView<'a> {
     facets: &'a Mapping,
     resolved: &'a Mapping,
     neighbours: Vec<Neighbour<'a>>,
+    withheld: Vec<WithheldEdge<'a>>,
     clock: Option<Date>,
     reads: Vec<Input>,
 }
@@ -1679,6 +1700,12 @@ impl<'a> NeighbourhoodView<'a> {
     /// order.
     pub fn neighbours(&self) -> &[Neighbour<'a>] {
         &self.neighbours
+    }
+
+    /// Every edge the centre declared whose target was withheld, in the
+    /// graph's edge order. See [`WithheldEdge`].
+    pub fn withheld(&self) -> &[WithheldEdge<'a>] {
+        &self.withheld
     }
 
     /// The injected date, and only for a check that declared `NEEDS_CLOCK`.
@@ -2669,6 +2696,7 @@ pub fn over_neighbourhoods<C: NeighbourhoodCheck>(
             facets: &document.facets,
             resolved: row.facets().unwrap_or(&document.facets),
             neighbours,
+            withheld: adjacency.withheld_of_path(&row.path),
             clock,
             reads: reads.clone(),
         };
@@ -3095,7 +3123,15 @@ struct Adjacency<'a> {
     /// already gives an edge-scoped key one: the identity of a bound anchor is
     /// what it resolved to, not the string an author wrote, so a change to the
     /// binding with no change to any read-set byte still has to move the key.
+    ///
+    /// A withheld target folds in here too. A rule can read a withheld edge
+    /// ([`NeighbourhoodView::withheld`]), and a withheld target that becomes
+    /// a dead one moves no byte of the read set, so without its own binding in
+    /// the key a warm run would serve the verdict the withheld edge decided
+    /// (#2376).
     anchor_resolutions_by_path: HashMap<&'a str, String>,
+    /// The withheld edges of each document that declared one.
+    withheld_by_path: HashMap<&'a str, Vec<WithheldEdge<'a>>>,
 }
 
 /// The neighbours of one document in the order the edges arrived, and the
@@ -3112,6 +3148,7 @@ impl<'a> Adjacency<'a> {
         let mut adjacency = Adjacency {
             by_path: HashMap::new(),
             anchor_resolutions_by_path: HashMap::new(),
+            withheld_by_path: HashMap::new(),
         };
         for edge in &graph.edges {
             match &edge.target {
@@ -3184,6 +3221,23 @@ impl<'a> Adjacency<'a> {
                     );
                     adjacency.push_resolution(&edge.source.path, edge.target.resolution());
                 }
+                Target::Withheld { .. } => {
+                    // As an anchor, only the declaring document holds it.
+                    let near = match edge.direction {
+                        Direction::AsDeclared => End::Source,
+                        Direction::Inverse => End::Target,
+                    };
+                    adjacency
+                        .withheld_by_path
+                        .entry(&edge.source.path)
+                        .or_default()
+                        .push(WithheldEdge {
+                            relation: &edge.declared,
+                            end: near,
+                            span: edge.span,
+                        });
+                    adjacency.push_resolution(&edge.source.path, edge.target.resolution());
+                }
                 _ => continue,
             }
         }
@@ -3222,10 +3276,18 @@ impl<'a> Adjacency<'a> {
             .unwrap_or_default()
     }
 
-    /// Every bound anchor's own binding this document's neighbours reach,
-    /// folded into one string for the cache key. `None` where none of this
-    /// document's edges bind to an anchor, so a document with no such edge
-    /// costs the key nothing new.
+    fn withheld_of_path(&self, path: &str) -> Vec<WithheldEdge<'a>> {
+        self.withheld_by_path
+            .get(path)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Every bound anchor's own binding this document's neighbours reach, and
+    /// every withheld target it declares, folded into one string for the
+    /// cache key. `None` where none of this document's edges bind to an
+    /// anchor or is withheld, so a document with no such edge costs the key
+    /// nothing new.
     fn anchor_resolution_of_path(&self, path: &str) -> Option<&str> {
         self.anchor_resolutions_by_path
             .get(path)
