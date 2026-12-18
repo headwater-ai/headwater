@@ -52,13 +52,13 @@ Two numbers deserve their reasons. **The finding count moves by exactly one**, w
 
 ## The two controls
 
-Two runs measured the two halves of what the `kinds.governed_document.facets.optional` line does. Both were made against this corpus with the bundle edited, and neither edit is committed.
+Two runs measured the two halves of what the entry's declaration does. Both were made with the bundle edited, and neither edit is committed. Through package 5.11.0 the entry attached the facet with a `kinds.governed_document.facets.optional` line. Since 5.12.0 it declares `role: carried` and lists the facet on no kind ([#2440](https://github.com/headwater-ai/headwater/issues/2440)), and Control A was measured again on 2026-12-18 at engine 0.15.0.
 
-**Control A: delete the line.** `headwater taxonomy validate` exits 1:
+**Control A: delete the role.** `headwater taxonomy publish` of the package exits 1, because it composes every bundle the package ships, and it names the refusal that `headwater taxonomy validate` gives a consumer:
 
     the resolved taxonomy `facets.reader_mode`: facet canons: relevance: nothing reads it. No kind requires it, no shelf discriminates on it, no expectation reads it, no projection filters on it, and it carries no engine role
 
-So the line is what makes the entry resolve at all. This is also the measurement behind [finding 2](../doctrine.md#findings): the refusal names `require` and `optional` as two ways to satisfy the same canon, and this entry ships on the second.
+So the role is what makes the entry resolve at all. The same edit with the old `optional` line put back publishes, so the canon still counts that listing. This is the measurement behind [finding 2](../doctrine.md#findings): the entry shipped on the `optional` route through 5.11.0, and it ships on the role now.
 
 **Control B: attach the facet to `kinds.decision` instead of to `kinds.governed_document`.** The taxonomy validates and resolves, and the run still reports `facet.value.not_permitted` against `publish-a-release.md`, which is a `specification`. So the attachment satisfies the relevance canon and does not scope the value check. `facet.value.not_permitted` generates an instance for every kind that does not `forbid` an enumerated facet, and neither kind here forbids one.
 
@@ -68,7 +68,7 @@ Every run above is over this entry's own Beacon corpus. This one is not. It sele
 
 **The root.** A scratch tree under `mktemp -d` holds `packages/headwater-standard/`, the sibling entry's `fixtures/corpus/docs/` at `docs/`, and a `.headwater/taxonomy.yml` that selects **`design-spec`, `diataxis`, `evidence-and-obligation`**. The suite derives that selection rather than listing it: the sibling entry, the entry under demonstration, and the transitive closure of every `requires:` below them. The overlay is derived too. A first `taxonomy validate` over `add: {}` names each identifier scheme that carries no namespace, and the suite declares one namespace for each name it reported. So neither the selection nor the overlay goes stale when an entry gains a dependency or a scheme.
 
-**The two arms.** Both arms hold the same eleven documents. The labeled arm writes `reader_mode: explanation` into `docs/evaluations/naming-survey.md` and `reader_mode: cookbook` into `docs/evaluations/queue-durability.md`, which are the first two documents of that corpus in sorted path order. Any two would carry the claim, because the facet is attached to the base's abstract kind and reaches every kind under it. **Both lines land in the scratch copy and in neither corpus in the tree**, and a case asserts that by reading the sibling corpus for a `reader_mode` line of its own and expecting none. The sibling entry's own fixtures README is not touched by any of this.
+**The two arms.** Both arms hold the same eleven documents. The labeled arm writes `reader_mode: explanation` into `docs/evaluations/naming-survey.md` and `reader_mode: cookbook` into `docs/evaluations/queue-durability.md`, which are the first two documents of that corpus in sorted path order. Any two would carry the claim, because the value check reaches every kind that does not `forbid` the facet. **Both lines land in the scratch copy and in neither corpus in the tree**, and a case asserts that by reading the sibling corpus for a `reader_mode` line of its own and expecting none. The sibling entry's own fixtures README is not touched by any of this.
 
 **What the run reports**, at engine 0.1.2 with the clock injected as the day of the run, 2026-09-11:
 
@@ -97,7 +97,7 @@ Every run above is over this entry's own Beacon corpus. This one is not. It sele
 
 ## What the composition did not need
 
-The run above needed no write into another entry. It selects two entries beside each other, and the facet reads over the other entry's kinds because one `optional` line attaches it to the base's abstract kind, which every concrete kind of every entry inherits from. Nothing here reaches an address that the `design-spec` entry writes, and nothing here is an `override` or a `remove`. That is the optional half. The next section runs the required half.
+The run above needed no write into another entry. It selects two entries beside each other, and the value check reads the facet over the other entry's kinds because no kind there forbids it. Nothing here reaches an address that the `design-spec` entry writes, and nothing here is an `override` or a `remove`. That is the optional half. The next section runs the required half.
 
 ## The required half: a mode made mandatory over another entry's kind
 
@@ -105,16 +105,31 @@ To make every page of another entry's corpus carry a mode, a bundle must write `
 
 **The fixture bundle.** The suite writes a bundle `diataxis-required-fixture` into scratch and never into the tree. It names `design-spec` and `diataxis` in `requires`, and it writes one operation: `add_to: kinds.design_spec.facets.require: [reader_mode]`. It needs `design-spec` for the list and `diataxis` for the facet. A run that selected it without `diataxis` was refused, because `reader_mode` is then declared by nothing. This entry does not ship that bundle, and the bundle comments in [`bundle.yml`](../bundle.yml) say why.
 
-**The package.** A bundle added to the vendored copy fails `taxonomy.pin.diverged`, because the scratch root pins the vendored digest. So the suite copies `taxonomy-source/headwater-standard/` and `docs/taxonomies/` into scratch, adds the bundle there, runs `headwater taxonomy publish` over the copy, and pins the digest that publish prints. Every arm of the group takes that one published package, so only the selection separates the arms.
+**The package.** A bundle added to the vendored copy fails `taxonomy.pin.diverged`, because the scratch root pins the vendored digest. So the suite copies `taxonomy-source/headwater-standard/` and `docs/taxonomies/` into scratch, adds the bundle there, runs `headwater taxonomy publish` over the copy, and pins the digest that publish prints.
 
-**What the run reports**, at engine 0.5.0 with the clock injected as 2026-09-29 (UTC). The suite prints each count and asserts only the differences:
+**The entry as shipped refuses the bundle.** The entry declares `reader_mode` `role: carried`, and a `require` is a read of a carried facet ([HW-DR-0158](../../../decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md)). `headwater taxonomy publish` composes every bundle a package ships with no overlay, so the copy with the entry as shipped exits 1:
 
-| arm | selection | result |
-|---|---|---|
-| plain | `design-spec`, `diataxis`, `evidence-and-obligation` | resolves, 26 findings, the same (page, rule) pairs as case group 4's unlabeled arm, and no finding that requires `reader_mode` |
-| required | the plain selection and `diataxis-required-fixture` | resolves, 30 findings: the 26 above and four `facet.required.missing` findings that name `reader_mode` |
-| reversed | the required selection in reverse order | resolves to the same lock digest and the same findings |
-| no dependency | the required selection without `design-spec` | refused before a lock is written |
+    the resolved taxonomy `kinds.design_spec.facets.require`: facet canons: carried: reads `reader_mode`, whose role `carried` says that no rule reads it. Remove `facets.reader_mode.role`, or remove the read
+
+A bundle cannot hold a `remove`. So the library route runs over a scratch copy of the entry with the `role` line deleted, and the suite asserts that the deletion is that one line. Every library arm takes that one published package, so only the selection separates those arms. The adopter's route keeps the entry as shipped: its root takes the vendored package, and its overlay removes the role and appends the facet itself:
+
+```yaml
+remove:
+  - facets.reader_mode.role
+add_to:
+  kinds.design_spec.facets.require: [reader_mode]
+```
+
+**What the run reports**, at engine 0.15.0 with the clock injected as 2026-12-18. The suite prints each count and asserts only the differences:
+
+| arm | package | selection | result |
+|---|---|---|---|
+| shipped | the scratch copy, the entry as shipped | every bundle the copy ships | refused at publish, at the read of the carried facet, with the remedy named |
+| plain | the vendored package | `design-spec`, `diataxis`, `evidence-and-obligation` | the unlabeled arm of the composition run: resolves, 46 findings, no finding that requires `reader_mode`, and the lock records `role: carried` |
+| required | the scratch copy, the role deleted | the plain selection and `diataxis-required-fixture` | resolves, 50 findings: the 46 above and four `facet.required.missing` findings that name `reader_mode` |
+| reversed | the scratch copy, the role deleted | the required selection in reverse order | resolves to the same lock digest and the same findings |
+| no dependency | the scratch copy, the role deleted | the required selection without `design-spec` | refused before a lock is written |
+| adopter | the vendored package | the plain selection, and the overlay above | resolves, the same (page, rule) pairs as the required arm, and the lock records no role on `reader_mode` |
 
 **The four new findings are the four `design_spec` pages of the sibling corpus**, `docs/spec/00-motivation.md`, `01-model.md`, `02-transport.md` and `04-transport.md`. Each one reads:
 

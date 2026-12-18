@@ -116,7 +116,7 @@ This is a full entry rather than a partial one. It declares kinds, a shelf, a pu
 
 `facets.status_since` is not a clause of the core, and the one participation expectation reads it, so it is listed here for a reader who checks. The base requires it on `governed_document`, which is what makes the expectation well-formed.
 
-**This entry declares no facet that carries an engine role.** `requirement_tier` takes no `role`, for the reason the diataxis entry's `reader_mode` and the standards-spec entry's `spec_layer` take none. The role registry is closed at seven and none of them is this.
+**This entry declares no facet that carries an engine role.** `requirement_tier` takes no `role`, for the reason the standards-spec entry's `spec_layer` takes none. The role registry is closed at seven and none of them is this. The `carried` role does not fit either, because two kinds require the facet and a shelf discriminates on it, and [HW-DR-0158](https://github.com/headwater-ai/headwater/blob/main/docs/decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md) refuses a read of a carried facet. The diataxis entry's `reader_mode` takes `carried`, because nothing reads it.
 
 **The purpose map, stated rather than implied.**
 
