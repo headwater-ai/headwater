@@ -631,3 +631,15 @@ fn a_generated_file_is_not_held() {
         checked.err
     );
 }
+
+/// The finding is a warning, so an advisory control reports the same three
+/// files and the strict run passes. An error would fail it whatever the
+/// posture.
+#[test]
+fn an_advisory_control_reports_without_failing_strict() {
+    let root = Root::new("advisory", &control("advisory", ""), ADOPTER);
+    let wrong = adopter_files(&root);
+    let checked = root.run(&["check", "--strict"]);
+    assert_eq!(sorted(checked.of(RULE)), wrong, "{}", checked.out);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+}
