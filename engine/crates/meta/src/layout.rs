@@ -12,7 +12,7 @@
 //! because that crate depends on it, and a second scanner in the check would
 //! be a second answer to one question about one string.
 //!
-//! [`matches`] is the reverse of [`render_layout`]: given a name and the
+//! [`matches()`] is the reverse of [`render_layout`]: given a name and the
 //! values a document supplies, it answers whether the layout could have
 //! written that name. It never compares the slug with a title, because the
 //! slug is free after birth
@@ -35,7 +35,7 @@ pub enum Segment<'a> {
 /// One scanner, and every reader of a layout in this engine goes through it:
 /// [`render_layout`] fills the placeholders, the scaffolder asks whether one of
 /// them is a facet, `taxonomy audit` asks whether the file a document sits in
-/// carries the name its shelf's layout renders, and [`matches`] holds a name
+/// carries the name its shelf's layout renders, and [`matches()`] holds a name
 /// to it. Several scanners would be several answers to one question about one
 /// string.
 ///
