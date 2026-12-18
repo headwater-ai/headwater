@@ -116,6 +116,8 @@ rules, and for each the scope that binds it
     corpus scope, every row of the census, and it is a barrier
   census.document.untyped
     corpus scope, every row of the census, and it is a barrier
+  census.front_matter.missing
+    corpus scope, every row of the census, and it is a barrier
   census.entry.unread
     corpus scope, every row of the census, and it is a barrier
   generated.marker.unclaimed

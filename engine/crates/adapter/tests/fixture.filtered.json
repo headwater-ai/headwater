@@ -1377,6 +1377,12 @@
       "obligations": []
     },
     {
+      "rule": "census.front_matter.missing",
+      "scope": "corpus",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "census.entry.unread",
       "scope": "corpus",
       "version": 1,
