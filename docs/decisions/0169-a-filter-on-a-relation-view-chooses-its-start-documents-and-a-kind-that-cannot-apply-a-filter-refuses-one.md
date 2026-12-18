@@ -56,6 +56,6 @@ This record opens again when an export carries a view, or when an adopter needs 
 
 An adopter who wrote a filter on a `relation_view` gets the view they asked for on the next `headwater generate`. An adopter who wrote a filter on one of the five kinds that ignore it gets a refusal at `taxonomy resolve`, and removes the key. A filter on a `site_nav` that the export of the same profile read now has to move to the `graph_export` entry of that profile.
 
-A misspelled facet in the filter of a shelf projection stops `taxonomy resolve` and does not write a view that looks filtered and is not. A value that the facet does not declare, such as `supersedd`, is still accepted on every kind, the export included.
+A misspelled facet in the filter of a shelf projection stops `taxonomy resolve` and does not write a view that looks filtered and is not. A value that the facet does not declare, such as `supersedd`, was still accepted on every kind, the export included. Since #2397, `taxonomy resolve` refuses it on the four kinds that apply a filter.
 
 `engine/crates/generate/tests/shelf_index_filter.rs` holds the view cases over `fixtures/filter.taxonomy.yml`, and `engine/crates/generate/tests/relation_view.rs` holds the two refusals. [The `headwater generate` contract](../interfaces/headwater-generate.md) states the list of kinds that take a filter.

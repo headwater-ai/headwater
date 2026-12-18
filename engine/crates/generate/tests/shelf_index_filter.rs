@@ -265,7 +265,81 @@ fn the_filtered_declarations_still_reach_their_emitters() {
         .iter()
         .filter(|output| output.kind == Kind::ShelfIndex)
         .count();
-    assert_eq!(indexes, 2, "the control and the `live` index are written");
+    assert_eq!(
+        indexes, 3,
+        "the control, the `live` index and the `live` index that inherits are written"
+    );
+}
+
+/// The test #2397 was built against, and it was watched to fail.
+///
+/// The contract is the doc comment of `profile::group`: "An entry that
+/// declares neither inherits both". Before #2397 that held for the tombstone
+/// grain and for the graph export, and not for a shelf projection: an index in
+/// the profile `live` with no filter of its own named both documents, so the
+/// audience `live` saw on one file what its filter withholds on another.
+#[test]
+fn a_shelf_index_in_a_filtered_named_profile_inherits_its_filter() {
+    let plan = planned();
+    let bytes = written(&plan, "generate/decisions/LIVE-INHERITED.md");
+    assert!(
+        bytes.contains(CURRENT),
+        "the profile's filter admits the current document:\n{bytes}"
+    );
+    assert!(
+        !bytes.contains(SUPERSEDED),
+        "the profile `live` withholds the superseded document, and an index in that profile \
+         that states no filter must not name it:\n{bytes}"
+    );
+}
+
+/// The same inheritance for a relation view, where a filter chooses the start
+/// documents only (HW-DR-0169). So the one row starts from the current
+/// document, and its later cell still names the superseded one.
+#[test]
+fn a_relation_view_in_a_filtered_named_profile_inherits_its_filter() {
+    let plan = planned();
+    let bytes = written(&plan, "generate/decisions/LIVE-INHERITED-VIEW.md");
+    let rows = matrix_rows(bytes);
+    assert_eq!(
+        rows.len(),
+        1,
+        "the inherited filter admits one start document:\n{bytes}"
+    );
+    assert!(
+        rows[0][0].contains(CURRENT) && rows[0][1].contains(SUPERSEDED),
+        "the row starts from the current document and its later cell names the superseded \
+         one:\n{bytes}"
+    );
+    assert!(
+        bytes.contains("each document of the shelf `decisions` that the `live` filter admits"),
+        "an inherited filter is stated as the view's own filter is:\n{bytes}"
+    );
+}
+
+/// The `default` arm. An entry that names no profile and states a filter
+/// applies it, and passes it on to no other shelf projection of `default`: the
+/// owner's ruling on #2397 is that such an entry prints what it printed
+/// before unless it states a filter of its own.
+#[test]
+fn the_default_profile_passes_no_filter_on_to_a_shelf_projection() {
+    let plan = planned();
+    let own = written(&plan, "generate/decisions/DEFAULT-SECTIONS.md");
+    assert!(
+        own.contains(CURRENT) && !own.contains(SUPERSEDED),
+        "the entry that states the filter applies it:\n{own}"
+    );
+    let control = written(&plan, "generate/decisions/README.md");
+    assert!(
+        control.contains(SUPERSEDED),
+        "the unfiltered index of `default` still names the superseded document:\n{control}"
+    );
+    let view = written(&plan, "generate/decisions/VIEW.md");
+    assert_eq!(
+        matrix_rows(view).len(),
+        2,
+        "the unfiltered view of `default` still starts from both documents:\n{view}"
+    );
 }
 
 /// The body rows of a Markdown matrix, each split into its trimmed cells. The

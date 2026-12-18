@@ -36,6 +36,17 @@
 //! cannot be typed cannot be selected. An adopter who then declares a profile
 //! called `default` merges into it, and the confluence rule above holds them to
 //! one filter.
+//!
+//! # A shelf projection takes the filter of its named profile
+//!
+//! An entry that states no filter is still one artifact for its audience, so
+//! a `shelf_index`, `shelf_sections` or `relation_view` in a named profile
+//! takes the profile's filter at read ([`crate::Projections::read`] fills it
+//! after [`group`]). `default` passes none on to those three kinds: an entry
+//! that names no profile prints what it printed before unless it states a
+//! filter of its own (owner ruling on #2397). A `graph_export` reads
+//! [`Profile::filter`] itself, in every profile, `default` included, which is
+//! the behavior HW-DR-0169 measured and the ruling leaves alone.
 
 use headwater_census::shelves::DeclarationError;
 use headwater_yaml::value::{Mapping, Value};
@@ -440,9 +451,12 @@ fn list(names: &[&str]) -> String {
 ///
 /// The confluence rule of the module header, enforced. Two entries that name one
 /// profile and declare two filters are refused, and so are two that declare two
-/// tombstone grains. An entry that declares neither inherits both, which is what
-/// lets an adopter write the filter once on the export and add a shelf index to
-/// the same audience without repeating it.
+/// tombstone grains. The profile carries the filter and the grain that any
+/// entry declares. A `graph_export` reads both from the profile, and
+/// [`crate::Projections::read`] gives the filter to a shelf projection of a
+/// named profile that states none. So an adopter writes the filter once and
+/// adds a shelf index to the same audience without repeating it. `default`
+/// passes no filter on to a shelf projection (#2397).
 pub(crate) fn group(memberships: &[Membership]) -> Result<Vec<Profile>, Vec<DeclarationError>> {
     let mut profiles: Vec<Profile> = Vec::new();
     let mut errors = Vec::new();

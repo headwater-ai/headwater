@@ -33,7 +33,9 @@ use headwater_query::{Document, Pointer, Surface};
 /// The placeholder a shelf index's output path may carry.
 pub(crate) const SHELF: &str = "{shelf}";
 
-/// The documents of a shelf that this declaration's filter admits.
+/// The documents of a shelf that this declaration's filter admits. For an
+/// entry of a named profile that states no filter, that is the profile's
+/// filter, which [`crate::Projections::read`] gave it (#2397).
 ///
 /// `projections[].filter` is declared in the meta-schema for every projection
 /// kind, and it reached one caller: the graph export. A shelf projection took

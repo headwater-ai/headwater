@@ -1547,6 +1547,39 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
                 "would withhold nothing",
             ][..],
         ),
+        // A `tombstone` on a kind that writes none, and a filter value the
+        // facet does not declare, reach `resolve` and `validate` the same way
+        // (#2397).
+        (
+            "tombstone-on-shelf-index-refused",
+            "\n      tombstone: sealed".to_string(),
+            &[
+                "is a `shelf_index` and states `tombstone`",
+                ".headwater/overlay.yml: `projections.",
+                "State it on the `graph_export` of the same `profile`",
+            ][..],
+        ),
+        (
+            "filter-undeclared-value-refused",
+            "\n      filter: {exclude: {status: [supersedd]}}".to_string(),
+            &[
+                "filter.exclude` names the value `supersedd` of the facet `status`, which \
+                 declares only",
+                ".headwater/overlay.yml: `projections.",
+                "would withhold no document",
+            ][..],
+        ),
+        (
+            "filter-undeclared-value-on-graph-export-refused",
+            "\n    - kind: graph_export\n      output: exports/x.json\n      filter: {include: {status: [supersedd]}}"
+                .to_string(),
+            &[
+                "filter.include` names the value `supersedd` of the facet `status`, which \
+                 declares only",
+                ".headwater/overlay.yml: `projections.",
+                "would admit no document",
+            ][..],
+        ),
         (
             "agent-rules-budget-absent",
             agent_rules.to_string(),
