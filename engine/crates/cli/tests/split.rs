@@ -837,6 +837,12 @@ const SPEC_FLAGS: &[&str] = &[
 
 /// A scratch corpus with the specification shelf added and resolved.
 fn spec_root(label: &str) -> Root {
+    shelf_root(label, SPEC_SHELF)
+}
+
+/// A scratch corpus with the specification register and `declared` added
+/// under the overlay's `add:`, resolved.
+fn shelf_root(label: &str, declared: &str) -> Root {
     let root = Root::new(label, &[("spec.md", SPEC_REGISTER.to_string())]);
     let overlay = root.read(".headwater/overlay.yml");
     assert!(
@@ -845,7 +851,7 @@ fn spec_root(label: &str) -> Root {
     );
     root.write(
         ".headwater/overlay.yml",
-        &overlay.replacen("\nadd:\n", &format!("\nadd:\n{SPEC_SHELF}\n"), 1),
+        &overlay.replacen("\nadd:\n", &format!("\nadd:\n{declared}\n"), 1),
     );
     let resolved = root.run(&["taxonomy", "resolve"]);
     assert_eq!(resolved.status.code(), Some(0), "{}", text(&resolved));
@@ -983,5 +989,139 @@ fn a_split_into_a_second_directory_is_not_a_second_run() {
         root.tree(),
         after,
         "a second run into one directory writes nothing"
+    );
+}
+
+/// Three shelves besides the specification shelf: a glob last, a fixed file
+/// name after a glob, and one file. Each has a kind of its own, because a
+/// kind on two shelves is refused before any placement is read.
+const OTHER_SHELVES: &str = "
+  identifier_schemes.standard_doc_id: {pattern: \"{namespace}-STD-{seq:04d}\", namespace: HW, allocation: reconcile-first}
+  identifier_schemes.module_doc_id: {pattern: \"{namespace}-MOD-{seq:04d}\", namespace: HW, allocation: reconcile-first}
+  identifier_schemes.index_doc_id: {pattern: \"{namespace}-IDX-{seq:04d}\", namespace: HW, allocation: reconcile-first}
+
+  kinds.standard_doc:
+    is_a: governed_document
+    purpose: rationale
+    voice: declarative
+    lifecycle: standard
+    language: ste_house
+    identifier: {scheme: standard_doc_id}
+
+  kinds.module_doc:
+    is_a: governed_document
+    purpose: rationale
+    voice: declarative
+    lifecycle: standard
+    language: ste_house
+    identifier: {scheme: module_doc_id}
+
+  kinds.index_doc:
+    is_a: governed_document
+    purpose: rationale
+    voice: declarative
+    lifecycle: standard
+    language: ste_house
+    identifier: {scheme: index_doc_id}
+
+  shelves.standard_docs:
+    title: The standards
+    path: docs/standards/**
+    homogeneous: true
+    kind: standard_doc
+
+  shelves.module_docs:
+    title: The modules
+    path: docs/modules/*/README.md
+    homogeneous: true
+    kind: module_doc
+
+  shelves.index_docs:
+    title: The index
+    path: docs/INDEX.md
+    homogeneous: true
+    kind: index_doc
+";
+
+/// `--directory` is optional where the last segment is a glob and must sit
+/// under the shelf's folder there, puts every entry on one path where the
+/// shelf fixes the file name, and is refused where the shelf is one file
+/// (#2495). Each refusal writes nothing.
+#[test]
+fn a_directory_is_taken_where_the_shelf_leaves_it_open_and_refused_elsewhere() {
+    let root = shelf_root("directory-shelves", OTHER_SHELVES);
+    let before = root.tree();
+    let flags = |kind: &'static str| -> Vec<&'static str> {
+        let mut flags = SPEC_FLAGS.to_vec();
+        flags[1] = kind;
+        flags
+    };
+    let stderr = |output: &Output| String::from_utf8_lossy(&output.stderr).to_string();
+
+    // A glob last: a directory off the shelf's folder is refused.
+    let off = root.split(
+        "spec.md",
+        &flags("standard_doc"),
+        &["--directory", "docs/elsewhere", "--write"],
+    );
+    assert_eq!(off.status.code(), Some(1), "{}", text(&off));
+    assert!(
+        stderr(&off).contains("docs/elsewhere is not `docs/standards` or a directory under it"),
+        "{}",
+        text(&off)
+    );
+    assert_eq!(root.tree(), before, "a refused split writes nothing");
+
+    // A fixed file name after a glob: the second entry is refused by line.
+    let one_path = root.split(
+        "spec.md",
+        &flags("module_doc"),
+        &["--directory", "docs/modules/pump", "--write"],
+    );
+    assert_eq!(one_path.status.code(), Some(1), "{}", text(&one_path));
+    assert!(
+        stderr(&one_path).contains(
+            "spec.md:7: this entry would be written to docs/modules/pump/README.md, which \
+             line 3 is written to too"
+        ),
+        "{}",
+        text(&one_path)
+    );
+    assert_eq!(root.tree(), before, "a refused split writes nothing");
+
+    // One file: the flag is refused, not dropped.
+    let file = root.split(
+        "spec.md",
+        &flags("index_doc"),
+        &["--directory", "docs", "--write"],
+    );
+    assert_eq!(file.status.code(), Some(1), "{}", text(&file));
+    assert!(
+        stderr(&file).contains("`--directory docs` names a directory"),
+        "{}",
+        text(&file)
+    );
+    assert_eq!(root.tree(), before, "a refused split writes nothing");
+
+    // A glob last: a directory under the folder takes every entry.
+    let under = root.split(
+        "spec.md",
+        &flags("standard_doc"),
+        &["--directory", "docs/standards/pumps", "--write"],
+    );
+    assert_eq!(under.status.code(), Some(0), "{}", text(&under));
+    let standards: Vec<String> = root
+        .tree()
+        .into_keys()
+        .filter(|path| path.starts_with("docs/standards/") && path.ends_with(".md"))
+        .collect();
+    assert_eq!(
+        standards,
+        [
+            "docs/standards/pumps/functional.md",
+            "docs/standards/pumps/technical.md",
+        ],
+        "{}",
+        text(&under)
     );
 }
