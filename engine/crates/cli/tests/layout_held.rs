@@ -27,7 +27,8 @@ const RULE: &str = "shelf.layout.not_met";
 
 /// The shelf of the adopter's report: a literal prefix in the path and the
 /// same prefix in the layout.
-const ADOPTER: &str = "  shelves.decisions.path: \"docs/planner/design/billing/{namespace_lower}-*.md\"\n  \
+const ADOPTER: &str =
+    "  shelves.decisions.path: \"docs/planner/design/billing/{namespace_lower}-*.md\"\n  \
      shelves.decisions.layout: \"{namespace_lower}-{seq:04d}-{slug}.md\"\n";
 
 const BILLING: &str = "docs/planner/design/billing";
@@ -125,7 +126,10 @@ impl Root {
     /// raises anything.
     fn put(&self, path: &str, scheme: &str, id: &str, title: &str, extra: &str) {
         self.write(path, &record(id, title, extra));
-        self.write(&format!(".headwater/ids/{scheme}/{id}"), &format!("{path}\n"));
+        self.write(
+            &format!(".headwater/ids/{scheme}/{id}"),
+            &format!("{path}\n"),
+        );
     }
 
     fn decision(&self, path: &str, id: &str) {
@@ -214,7 +218,10 @@ fn sorted(mut paths: Vec<String>) -> Vec<String> {
 fn adopter_files(root: &Root) -> Vec<String> {
     let files = [
         (format!("{BILLING}/acme-12-short.md"), "ACME-DR-0012"),
-        (format!("{BILLING}/acme-0093_Under_Score.md"), "ACME-DR-0093"),
+        (
+            format!("{BILLING}/acme-0093_Under_Score.md"),
+            "ACME-DR-0093",
+        ),
         (format!("{BILLING}/acme-0098-x.md"), "ACME-DR-0097"),
     ];
     for (path, id) in &files {
@@ -247,10 +254,18 @@ fn three_hand_made_names_fail_strict_and_a_file_new_wrote_does_not() {
     assert!(root.at.join(&written).is_file(), "{made:?}");
 
     let checked = root.run(&["check", "--strict"]);
-    assert_eq!(sorted(checked.of(RULE)), wrong, "{}{}", checked.out, checked.err);
+    assert_eq!(
+        sorted(checked.of(RULE)),
+        wrong,
+        "{}{}",
+        checked.out,
+        checked.err
+    );
     assert_eq!(checked.code, Some(1), "{checked:?}");
     assert!(
-        checked.out.contains(&format!("{RULE} blocked by CT-PLACE-LAYOUT")),
+        checked
+            .out
+            .contains(&format!("{RULE} blocked by CT-PLACE-LAYOUT")),
         "{}",
         checked.out
     );
@@ -271,7 +286,10 @@ fn three_hand_made_names_fail_strict_and_a_file_new_wrote_does_not() {
 
     let text = std::fs::read_to_string(root.at.join(&written)).expect("the file reads");
     let retitled = text
-        .replace("title: A file that new wrote", "title: Another title entirely")
+        .replace(
+            "title: A file that new wrote",
+            "title: Another title entirely",
+        )
         .replace("# A file that new wrote", "# Another title entirely");
     assert_ne!(text, retitled, "the case edits the title");
     root.write(&written, &retitled);
@@ -324,7 +342,12 @@ fn a_shelf_with_nothing_to_hold_gives_no_finding() {
     root.decision("docs/planner/fixed/one/README.md", "ACME-DR-0003");
     root.decision("docs/planner/decisions/0004-a-name.md", "ACME-DR-0004");
     let checked = root.run(&["check", "--strict"]);
-    assert!(checked.of(RULE).is_empty(), "{}{}", checked.out, checked.err);
+    assert!(
+        checked.of(RULE).is_empty(),
+        "{}{}",
+        checked.out,
+        checked.err
+    );
     assert_eq!(checked.code, Some(0), "{checked:?}");
 }
 
@@ -341,7 +364,10 @@ fn a_rename_on_a_warm_run_is_a_finding() {
     assert!(first.of(RULE).is_empty(), "{}", first.out);
     assert_eq!(first.code, Some(0), "{first:?}");
     std::fs::rename(root.at.join(&right), root.at.join(&moved)).expect("the file moves");
-    root.write(".headwater/ids/decision_id/ACME-DR-0007", &format!("{moved}\n"));
+    root.write(
+        ".headwater/ids/decision_id/ACME-DR-0007",
+        &format!("{moved}\n"),
+    );
     let second = root.run(&["check", "--strict"]);
     assert_eq!(second.of(RULE), vec![moved], "{}", second.out);
     let cold = root.run(&["check", "--strict", "--no-cache"]);
@@ -354,7 +380,10 @@ fn a_rename_on_a_warm_run_is_a_finding() {
 fn the_width_and_the_slug_shape_are_held() {
     let root = Root::new("width", &control("blocking", ""), ADOPTER);
     root.decision(&format!("{BILLING}/acme-00012-x.md"), "ACME-DR-0012");
-    root.decision(&format!("{BILLING}/acme-0093-Under_Score.md"), "ACME-DR-0093");
+    root.decision(
+        &format!("{BILLING}/acme-0093-Under_Score.md"),
+        "ACME-DR-0093",
+    );
     let checked = root.run(&["check", "--strict"]);
     assert_eq!(
         sorted(checked.of(RULE)),
@@ -379,8 +408,14 @@ fn a_bound_facet_takes_its_value_from_the_folder() {
         "  shelves.decisions.path: \"docs/planner/design/{zone}/acme-*.md\"\n  \
          shelves.decisions.layout: \"acme-{zone}-{seq:04d}-{slug}.md\"\n",
     );
-    root.decision("docs/planner/design/north/acme-north-0001-a.md", "ACME-DR-0001");
-    root.decision("docs/planner/design/north/acme-south-0002-b.md", "ACME-DR-0002");
+    root.decision(
+        "docs/planner/design/north/acme-north-0001-a.md",
+        "ACME-DR-0001",
+    );
+    root.decision(
+        "docs/planner/design/north/acme-south-0002-b.md",
+        "ACME-DR-0002",
+    );
     let checked = root.run(&["check", "--strict"]);
     assert_eq!(
         checked.of(RULE),
@@ -390,7 +425,9 @@ fn a_bound_facet_takes_its_value_from_the_folder() {
         checked.err
     );
     assert!(
-        checked.words().contains("carries `south` for `{zone}`, and the folder gives `north`"),
+        checked
+            .words()
+            .contains("carries `south` for `{zone}`, and the folder gives `north`"),
         "{}",
         checked.out
     );
@@ -457,8 +494,11 @@ fn a_spared_control_blocks_only_what_the_change_added() {
     root.decision(&old, "ACME-DR-0097");
     root.decision(&added, "ACME-DR-0051");
     let prior = root.at.join("prior.md");
-    std::fs::write(&prior, record("ACME-DR-0097", "A decision named by hand", ""))
-        .expect("the prior version writes");
+    std::fs::write(
+        &prior,
+        record("ACME-DR-0097", "A decision named by hand", ""),
+    )
+    .expect("the prior version writes");
     let edited = record("ACME-DR-0097", "A decision named by hand", "")
         .replace("A fixture.", "An edited fixture.");
     root.write(&old, &edited);
@@ -498,7 +538,9 @@ fn a_spared_control_blocks_only_what_the_change_added() {
         ran.out
     );
     assert_eq!(
-        compact.matches("\"blocked_by\":\"CT-PLACE-LAYOUT\"").count(),
+        compact
+            .matches("\"blocked_by\":\"CT-PLACE-LAYOUT\"")
+            .count(),
         1,
         "{}",
         ran.out
@@ -542,7 +584,9 @@ fn a_layout_with_a_folder_holds_the_folder() {
         checked.err
     );
     assert!(
-        checked.words().contains("`south/0012-b.md` carries `south` for `{zone}`"),
+        checked
+            .words()
+            .contains("`south/0012-b.md` carries `south` for `{zone}`"),
         "{}",
         checked.out
     );
@@ -564,5 +608,10 @@ fn a_generated_file_is_not_held() {
         "the census reads the file as generated\n{}",
         checked.out
     );
-    assert!(checked.of(RULE).is_empty(), "{}{}", checked.out, checked.err);
+    assert!(
+        checked.of(RULE).is_empty(),
+        "{}{}",
+        checked.out,
+        checked.err
+    );
 }

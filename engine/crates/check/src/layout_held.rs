@@ -228,7 +228,8 @@ impl DocumentCheck for LayoutHeld {
         // The cause: read the name with every part but the slug open to any
         // text, and say which part carries what.
         let mut causes = Vec::new();
-        let mut repairs = vec!["rename the file to that form and point its links at the new name".to_string()];
+        let mut repairs =
+            vec!["rename the file to that form and point its links at the new name".to_string()];
         let loose = layout::matches(layout, name, |key| match key {
             "slug" => Hold::Slug,
             _ => Hold::Any,
@@ -245,9 +246,10 @@ impl DocumentCheck for LayoutHeld {
                         continue;
                     }
                     let (gives, repair) = match source {
-                        Source::Identifier(id) => {
-                            (format!("the identifier `{id}`"), "correct the identifier".to_string())
-                        }
+                        Source::Identifier(id) => (
+                            format!("the identifier `{id}`"),
+                            "correct the identifier".to_string(),
+                        ),
                         Source::Facet(facet) => (
                             format!("the facet `{facet}`"),
                             format!("correct the value of `{facet}`"),

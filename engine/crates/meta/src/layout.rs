@@ -372,8 +372,8 @@ mod tests {
             "slug" => Hold::Slug,
             _ => Hold::Open,
         };
-        let taken = matches("acme-{seq:04d}-{slug}.md", "acme-0098-x.md", open)
-            .expect("the shape holds");
+        let taken =
+            matches("acme-{seq:04d}-{slug}.md", "acme-0098-x.md", open).expect("the shape holds");
         assert_eq!(
             taken,
             vec![
