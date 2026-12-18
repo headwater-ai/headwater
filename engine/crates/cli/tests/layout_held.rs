@@ -252,6 +252,13 @@ fn three_hand_made_names_fail_strict_and_a_file_new_wrote_does_not() {
     assert_eq!(made.code, Some(0), "`new decision` writes a file\n{made:?}");
     let written = format!("{BILLING}/acme-0098-a-file-that-new-wrote.md");
     assert!(root.at.join(&written).is_file(), "{made:?}");
+    // The package names the title by the heading alone. A `title` facet
+    // beside it gives a rule that compares the slug with the title something
+    // to read, so the edit below is one that such a rule would see.
+    let born = std::fs::read_to_string(root.at.join(&written)).expect("the file reads");
+    let born = born.replacen("\nstatus:", "\ntitle: A file that new wrote\nstatus:", 1);
+    assert!(born.contains("title: A file that new wrote"), "{born}");
+    root.write(&written, &born);
 
     let checked = root.run(&["check", "--strict"]);
     assert_eq!(
@@ -285,13 +292,22 @@ fn three_hand_made_names_fail_strict_and_a_file_new_wrote_does_not() {
     );
 
     let text = std::fs::read_to_string(root.at.join(&written)).expect("the file reads");
-    let retitled = text
-        .replace(
-            "title: A file that new wrote",
-            "title: Another title entirely",
-        )
-        .replace("# A file that new wrote", "# Another title entirely");
-    assert_ne!(text, retitled, "the case edits the title");
+    // `new` may quote the title, so the line is replaced whole.
+    let retitled: String = text
+        .lines()
+        .map(|line| match line {
+            _ if line.starts_with("title:") => "title: Another title entirely".to_string(),
+            _ if line.starts_with("# ") => "# Another title entirely".to_string(),
+            _ => line.to_string(),
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(
+        retitled.contains("title: Another title entirely\n")
+            && retitled.contains("# Another title entirely\n")
+            && !retitled.contains("A file that new wrote"),
+        "the case edits the title and the heading\n{retitled}"
+    );
     root.write(&written, &retitled);
     let again = root.run(&["check", "--strict"]);
     assert_eq!(
@@ -331,7 +347,7 @@ fn a_shelf_with_nothing_to_hold_gives_no_finding() {
                    Slugged\n    path: docs/planner/slugged/**\n    homogeneous: true\n    kind: \
                    decision\n    layout: \"{slug}.md\"\n  shelves.fixed:\n    title: Fixed\n    \
                    path: docs/planner/fixed/*/README.md\n    homogeneous: true\n    kind: \
-                   decision\n";
+                   decision\n    layout: \"{seq:04d}-{slug}.md\"\n";
     let root = Root::new(
         "nothing",
         &format!("{}{shelves}", control("blocking", "")),
