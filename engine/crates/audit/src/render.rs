@@ -507,9 +507,10 @@ impl Audit {
             return;
         }
         out.push_str(
-            "  A layout names a file at birth and no check reads one afterwards, so this is a\n  \
-             convention rather than a rule. A generated document is excluded: its name is the\n  \
-             emitter's, as its content is.\n",
+            "  A layout names a file at birth. Only shelf.layout.not_met reads one afterwards,\n  \
+             where a control names it, and that rule never compares the slug with the title.\n  \
+             This reading does. A generated document is excluded: its name is the emitter's,\n  \
+             as its content is.\n",
         );
         for reading in &self.layouts {
             let _ = writeln!(
