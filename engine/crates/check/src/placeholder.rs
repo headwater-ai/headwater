@@ -268,7 +268,7 @@ fn empty_sections<'a>(body: &Body, required: &'a [String]) -> Vec<(usize, &'a st
             let mut html = String::new();
             let mut headings = vec![heading.span];
             let mut end = usize::MAX;
-            for block in body.blocks[index + 1..].iter() {
+            for block in &body.blocks[index + 1..] {
                 match block.kind {
                     BlockKind::Heading(next) if block.quote_depth == 0 => {
                         if next <= level {
