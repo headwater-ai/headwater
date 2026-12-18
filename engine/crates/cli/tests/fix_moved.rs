@@ -394,7 +394,9 @@ fn a_claim_waits_for_a_link_that_a_path_filter_held_back() {
         filtered.err
     );
     assert!(
-        filtered.err.contains(".headwater/ids/process_decision_id/HW-PD-0001 still names")
+        filtered
+            .err
+            .contains(".headwater/ids/process_decision_id/HW-PD-0001 still names")
             && filtered.err.contains("held back by `--path`"),
         "standard error says why the claim waits\n{}",
         filtered.err
@@ -406,7 +408,12 @@ fn a_claim_waits_for_a_link_that_a_path_filter_held_back() {
     );
 
     let whole = root.fix(&[]);
-    assert_eq!(root.claimant("HW-PD-0001"), format!("{new}\n"), "{}", whole.err);
+    assert_eq!(
+        root.claimant("HW-PD-0001"),
+        format!("{new}\n"),
+        "{}",
+        whole.err
+    );
     assert_eq!(
         root.read(&citing),
         record("0003", "It cites [one](old/0001-one.md)."),

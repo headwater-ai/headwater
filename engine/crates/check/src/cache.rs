@@ -780,7 +780,8 @@ fn encode_patch(patch: Option<&Patch>) -> String {
             escape(path),
             escape(key),
             escape(expect)
-        ),        Some(Patch::Repoint { path, from, to }) => format!(
+        ),
+        Some(Patch::Repoint { path, from, to }) => format!(
             "repoint\t{}\t{}\t{}",
             escape(path),
             escape(from),

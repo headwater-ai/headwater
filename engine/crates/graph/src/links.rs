@@ -495,18 +495,53 @@ mod tests {
     fn a_redirected_destination_keeps_its_form() {
         let cases = [
             // A target that moved one level down, cited from beside it.
-            ("docs/d/a.md", "0001-one.md", "docs/d/old/0001-one.md", Some("old/0001-one.md")),
-            ("docs/d/a.md", "./0001-one.md", "docs/d/old/0001-one.md", Some("./old/0001-one.md")),
-            ("docs/d/a.md", "0001-one.md#context", "docs/d/old/0001-one.md", Some("old/0001-one.md#context")),
-            ("docs/d/a.md", "/docs/d/0001-one.md", "docs/d/old/0001-one.md", Some("/docs/d/old/0001-one.md")),
-            ("docs/d/a.md", "/0001-one.md", "0001-one.md", Some("/0001-one.md")),
+            (
+                "docs/d/a.md",
+                "0001-one.md",
+                "docs/d/old/0001-one.md",
+                Some("old/0001-one.md"),
+            ),
+            (
+                "docs/d/a.md",
+                "./0001-one.md",
+                "docs/d/old/0001-one.md",
+                Some("./old/0001-one.md"),
+            ),
+            (
+                "docs/d/a.md",
+                "0001-one.md#context",
+                "docs/d/old/0001-one.md",
+                Some("old/0001-one.md#context"),
+            ),
+            (
+                "docs/d/a.md",
+                "/docs/d/0001-one.md",
+                "docs/d/old/0001-one.md",
+                Some("/docs/d/old/0001-one.md"),
+            ),
+            (
+                "docs/d/a.md",
+                "/0001-one.md",
+                "0001-one.md",
+                Some("/0001-one.md"),
+            ),
             // A citing document that moved one level down, reaching back out.
-            ("docs/d/old/a.md", "../../README.md", "README.md", Some("../../../README.md")),
+            (
+                "docs/d/old/a.md",
+                "../../README.md",
+                "README.md",
+                Some("../../../README.md"),
+            ),
             ("docs/d/old/a.md", "./b.md", "docs/d/b.md", Some("../b.md")),
             ("docs/d/a.md", "../d/old/b.md", "docs/d/b.md", Some("b.md")),
             ("docs/d/a.md", "./old/b.md", "docs/d/b.md", Some("./b.md")),
             // The last segment is kept as written, an escape included.
-            ("docs/d/a.md", "Design%20Notes.md", "docs/e/Design Notes.md", Some("../e/Design%20Notes.md")),
+            (
+                "docs/d/a.md",
+                "Design%20Notes.md",
+                "docs/e/Design Notes.md",
+                Some("../e/Design%20Notes.md"),
+            ),
             // A new directory that needs an escape, a query, and an empty last
             // segment give nothing.
             ("docs/d/a.md", "b.md", "docs/my dir/b.md", None),
@@ -539,4 +574,3 @@ mod tests {
         assert!(readings("docs/d/a.md", "https://a.example/b.md", LinkForm::Inline).is_empty());
     }
 }
-

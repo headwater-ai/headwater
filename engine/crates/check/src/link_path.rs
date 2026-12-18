@@ -155,12 +155,7 @@ pub struct Paths<'a> {
 }
 
 impl<'a> Paths<'a> {
-    pub fn over(
-        shape: &Shape,
-        taxonomy: &Taxonomy,
-        index: &'a Index,
-        base: &'a Path,
-    ) -> Self {
+    pub fn over(shape: &Shape, taxonomy: &Taxonomy, index: &'a Index, base: &'a Path) -> Self {
         let mut schemes: Vec<(String, String)> = shape
             .kinds
             .iter()
@@ -202,17 +197,18 @@ impl<'a> Paths<'a> {
         }
         // Each target a reading gives, with the claims it rests on.
         let mut targets: Vec<(String, Vec<String>)> = Vec::new();
-        let mut take = |target: &str, claims: Vec<String>| {
-            match targets.iter_mut().find(|(known, _)| known == target) {
-                Some((_, known)) => {
-                    for claim in claims {
-                        if !known.contains(&claim) {
-                            known.push(claim);
-                        }
+        let mut take = |target: &str, claims: Vec<String>| match targets
+            .iter_mut()
+            .find(|(known, _)| known == target)
+        {
+            Some((_, known)) => {
+                for claim in claims {
+                    if !known.contains(&claim) {
+                        known.push(claim);
                     }
                 }
-                None => targets.push((target.to_string(), claims)),
             }
+            None => targets.push((target.to_string(), claims)),
         };
         // The target moved.
         for reading in readings(source, &link.destination, link.form) {
@@ -225,8 +221,8 @@ impl<'a> Paths<'a> {
         if let Some(before) = moves.moved_from(source) {
             let own = moves.moved(before).map(|moved| moved.claim.clone());
             for reading in readings(before, &link.destination, link.form) {
-                let stands = self.index.by_path(&reading).is_some()
-                    || self.base.join(&reading).exists();
+                let stands =
+                    self.index.by_path(&reading).is_some() || self.base.join(&reading).exists();
                 if stands {
                     take(&reading, own.iter().cloned().collect());
                 } else if let Some(moved) = moves.moved(&reading) {
@@ -383,10 +379,10 @@ mod tests {
     fn a_missing_target_is_an_error_at_the_citing_line() {
         let found = finding(
             &link(
-            "glossary-moved.md",
-            Binding::Missing {
-                path: "docs/spec/glossary-moved.md".to_string(),
-            },
+                "glossary-moved.md",
+                Binding::Missing {
+                    path: "docs/spec/glossary-moved.md".to_string(),
+                },
             ),
             None,
         )
@@ -411,10 +407,10 @@ mod tests {
     fn an_unnormalizable_destination_says_something_else() {
         let found = finding(
             &link(
-            "../../../../outside.md",
-            Binding::Unnormalizable {
-                why: "climbs above the repository root".to_string(),
-            },
+                "../../../../outside.md",
+                Binding::Unnormalizable {
+                    why: "climbs above the repository root".to_string(),
+                },
             ),
             None,
         )
@@ -454,7 +450,9 @@ mod tests {
     #[test]
     fn a_view_with_no_links_skips_rather_than_passes() {
         let view = CorpusView::only_links(None);
-        assert!(matches!(bare(&Index::default()).evaluate(&view), Outcome::Skipped(why) if why == NO_LINKS));
+        assert!(
+            matches!(bare(&Index::default()).evaluate(&view), Outcome::Skipped(why) if why == NO_LINKS)
+        );
     }
 
     /// The whole set, and one finding per broken member of it.
@@ -488,6 +486,9 @@ mod tests {
     fn a_corpus_with_no_broken_link_passes() {
         let links = vec![link("https://example.com", Binding::External)];
         let view = CorpusView::only_links(Some(&links));
-        assert!(matches!(bare(&Index::default()).evaluate(&view), Outcome::Passed));
+        assert!(matches!(
+            bare(&Index::default()).evaluate(&view),
+            Outcome::Passed
+        ));
     }
 }

@@ -1271,7 +1271,8 @@ fn recognizable(
         // new destination: inside the link for an inline one, and inside its
         // definition for one that takes it from there.
         let written = |at: usize| {
-            let inside = |span: headwater_yaml::Span| span.start.offset <= at && at < span.end.offset;
+            let inside =
+                |span: headwater_yaml::Span| span.start.offset <= at && at < span.end.offset;
             match was.definition {
                 Some(definition) => inside(definition),
                 None => inside(was.span),
@@ -2148,10 +2149,34 @@ mod tests {
     fn a_destination_lands_in_each_form_and_nothing_else_moves() {
         let dir = tree(&[("a.md", CITING)]);
         let patches = [
-            destination("a.md", CITING, "[0001-one.md](0001-one.md)", "0001-one.md", "old/0001-one.md"),
-            destination("a.md", CITING, "[one](<0001-one.md> \"t\")", "0001-one.md", "old/0001-one.md"),
-            destination("a.md", CITING, "[r]: 0001-one.md#x", "0001-one.md#x", "old/0001-one.md#x"),
-            destination("a.md", CITING, "[r]: 0001-one.md#x", "0001-one.md#x", "old/0001-one.md#x"),
+            destination(
+                "a.md",
+                CITING,
+                "[0001-one.md](0001-one.md)",
+                "0001-one.md",
+                "old/0001-one.md",
+            ),
+            destination(
+                "a.md",
+                CITING,
+                "[one](<0001-one.md> \"t\")",
+                "0001-one.md",
+                "old/0001-one.md",
+            ),
+            destination(
+                "a.md",
+                CITING,
+                "[r]: 0001-one.md#x",
+                "0001-one.md#x",
+                "old/0001-one.md#x",
+            ),
+            destination(
+                "a.md",
+                CITING,
+                "[r]: 0001-one.md#x",
+                "0001-one.md#x",
+                "old/0001-one.md#x",
+            ),
         ];
         let composed = compose(dir.path(), &patches);
         assert!(composed.refused.is_empty(), "{:?}", composed.refused);
@@ -2172,16 +2197,31 @@ mod tests {
         let dir = tree(&[("a.md", &source)]);
         let composed = compose(
             dir.path(),
-            &[destination("a.md", &source, "[r]: 0001-one.md#x", "0001-one.md#x", "old/0001-one.md#x")],
+            &[destination(
+                "a.md",
+                &source,
+                "[r]: 0001-one.md#x",
+                "0001-one.md#x",
+                "old/0001-one.md#x",
+            )],
         );
         assert!(composed.refused.is_empty(), "{:?}", composed.refused);
         assert_eq!(
             composed.files[0].text,
             source.replace("[r]: 0001-one.md#x", "[r]: old/0001-one.md#x")
         );
-        assert_eq!(composed.files[0].text.matches("\r\n").count(), source.matches("\r\n").count());
+        assert_eq!(
+            composed.files[0].text.matches("\r\n").count(),
+            source.matches("\r\n").count()
+        );
 
-        let moved = destination("a.md", CITING, "[0001-one.md](0001-one.md)", "0002-two.md", "old/0002-two.md");
+        let moved = destination(
+            "a.md",
+            CITING,
+            "[0001-one.md](0001-one.md)",
+            "0002-two.md",
+            "old/0002-two.md",
+        );
         let twice = Patch::Destination {
             path: "a.md".to_string(),
             start: CITING.find("See").expect("the paragraph"),
@@ -2213,16 +2253,26 @@ mod tests {
         ] {
             let dir = tree(&[]);
             with_claim(&dir, held);
-            let composed = compose(dir.path(), &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")]);
+            let composed = compose(
+                dir.path(),
+                &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")],
+            );
             assert!(composed.refused.is_empty(), "{:?}", composed.refused);
             assert_eq!(composed.files[0].path, CLAIM);
             assert_eq!(composed.files[0].text, written);
             assert!(composed.created.is_empty());
         }
-        for held in ["docs/other.md\n", "docs/0001-one.md\ndocs/two.md\n", "docs/0001-one.md.bak\n"] {
+        for held in [
+            "docs/other.md\n",
+            "docs/0001-one.md\ndocs/two.md\n",
+            "docs/0001-one.md.bak\n",
+        ] {
             let dir = tree(&[]);
             with_claim(&dir, held);
-            let composed = compose(dir.path(), &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")]);
+            let composed = compose(
+                dir.path(),
+                &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")],
+            );
             assert!(composed.files.is_empty(), "{held:?}");
             assert!(
                 matches!(composed.refused[..], [Refused::ClaimUnrepointable { .. }]),
@@ -2236,9 +2286,15 @@ mod tests {
             let at = dir.path().join(CLAIM);
             std::fs::create_dir_all(at.parent().expect("a parent")).expect("the store");
             std::os::unix::fs::symlink(dir.path().join("target"), &at).expect("the link");
-            let composed = compose(dir.path(), &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")]);
+            let composed = compose(
+                dir.path(),
+                &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")],
+            );
             assert!(composed.files.is_empty());
-            assert!(matches!(composed.refused[..], [Refused::ClaimUnrepointable { .. }]));
+            assert!(matches!(
+                composed.refused[..],
+                [Refused::ClaimUnrepointable { .. }]
+            ));
         }
     }
 
@@ -2247,26 +2303,50 @@ mod tests {
     /// held back. With neither, it lands beside the link.
     #[test]
     fn a_claim_waits_for_a_link_that_did_not_land() {
-        let link = destination("a.md", CITING, "[0001-one.md](0001-one.md)", "0001-one.md", "old/0001-one.md");
+        let link = destination(
+            "a.md",
+            CITING,
+            "[0001-one.md](0001-one.md)",
+            "0001-one.md",
+            "old/0001-one.md",
+        );
         let repoint = repoint_patch("docs/0001-one.md", "docs/old/0001-one.md");
 
         let dir = tree(&[("a.md", CITING)]);
         with_claim(&dir, "docs/0001-one.md\n");
         let landed = compose(dir.path(), &[link.clone(), repoint.clone()]);
-        assert!(landed.refused.is_empty() && landed.waiting.is_empty(), "{landed:?}");
+        assert!(
+            landed.refused.is_empty() && landed.waiting.is_empty(),
+            "{landed:?}"
+        );
         assert_eq!(landed.files.len(), 2, "{:?}", landed.files);
 
-        let held = compose_holding(dir.path(), std::slice::from_ref(&repoint), std::slice::from_ref(&link));
+        let held = compose_holding(
+            dir.path(),
+            std::slice::from_ref(&repoint),
+            std::slice::from_ref(&link),
+        );
         assert!(held.files.is_empty(), "{:?}", held.files);
         assert_eq!(held.waiting.len(), 1);
-        assert!(held.waiting[0].contains("held back by `--path`"), "{:?}", held.waiting);
+        assert!(
+            held.waiting[0].contains("held back by `--path`"),
+            "{:?}",
+            held.waiting
+        );
 
-        let dir = tree(&[("a.md", "---\nid: D-2\n---\n\n# Two\n\nNothing links here.\n")]);
+        let dir = tree(&[(
+            "a.md",
+            "---\nid: D-2\n---\n\n# Two\n\nNothing links here.\n",
+        )]);
         with_claim(&dir, "docs/0001-one.md\n");
         let refused = compose(dir.path(), &[link, repoint]);
         assert_eq!(refused.refused.len(), 1, "{:?}", refused.refused);
         assert!(refused.files.is_empty(), "{:?}", refused.files);
-        assert!(refused.waiting[0].contains("was refused"), "{:?}", refused.waiting);
+        assert!(
+            refused.waiting[0].contains("was refused"),
+            "{:?}",
+            refused.waiting
+        );
     }
 
     /// A directory that cleans itself up, so no fixture leaves a tree behind.

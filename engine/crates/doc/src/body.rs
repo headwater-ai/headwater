@@ -1050,14 +1050,22 @@ mod tests {
     /// destination edits that range (#2383).
     #[test]
     fn a_reference_link_carries_the_span_of_its_definition() {
-        let source = "See [one][First], [first][] and [first].\n\nAnd [two](b.md).\n\n[first]: a.md \"A\"\n";
+        let source =
+            "See [one][First], [first][] and [first].\n\nAnd [two](b.md).\n\n[first]: a.md \"A\"\n";
         let body = body_of(source);
         let definition = "[first]: a.md \"A\"";
-        let at = source.find(definition).expect("the definition is in the source");
+        let at = source
+            .find(definition)
+            .expect("the definition is in the source");
         assert_eq!(body.links.len(), 4);
         for link in &body.links[..3] {
-            let span = link.definition.expect("a reference link carries its definition");
-            assert_eq!(&source[span.start.offset..span.end.offset].trim_end(), &definition);
+            let span = link
+                .definition
+                .expect("a reference link carries its definition");
+            assert_eq!(
+                &source[span.start.offset..span.end.offset].trim_end(),
+                &definition
+            );
             assert_eq!(span.start.offset, at);
         }
         assert_eq!(body.links[3].definition, None);

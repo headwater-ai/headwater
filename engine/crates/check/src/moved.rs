@@ -249,7 +249,10 @@ mod tests {
                 claim: ".headwater/ids/decision_id/DR-1".to_string(),
             })
         );
-        assert_eq!(held.moved_from("docs/a/b/0001-one.md"), Some("docs/a/0001-one.md"));
+        assert_eq!(
+            held.moved_from("docs/a/b/0001-one.md"),
+            Some("docs/a/0001-one.md")
+        );
 
         // 1. Something stands at the claimed path.
         let standing = moves(
@@ -305,7 +308,10 @@ mod tests {
             vec![entry("docs/a/b/0001-first.md", "DR-1", "decision")],
             &shelves,
         );
-        assert!(both.is_empty(), "a move that also renames is not a folder move");
+        assert!(
+            both.is_empty(),
+            "a move that also renames is not a folder move"
+        );
         // 5. A shelf whose last segment is a literal name, and a namesake.
         let fixed = moves(
             vec![claim("DR-1", "docs/a/README.md")],
@@ -321,6 +327,9 @@ mod tests {
             ],
             &shelves,
         );
-        assert!(namesake.is_empty(), "another document of the scheme has the name");
+        assert!(
+            namesake.is_empty(),
+            "another document of the scheme has the name"
+        );
     }
 }
