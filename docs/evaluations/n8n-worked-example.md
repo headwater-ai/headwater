@@ -71,12 +71,13 @@ The [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/ta
 
 **4 files under the corpus root, 4 typed, 0 excluded, 4 checked, 13 findings, 9 of them errors and 4 warnings.** `headwater check --strict` exits 1. Each warning is `warrant.evidence.absent`: the front matter that this fixture adds states `evidence_basis: evidenced` on each document, and no document declares an evidence edge (#2376). This page does not give the count of check instances, because each rule that a release adds changes it. The fixture README states that count, and the n8n fixture job compares it with each run. The first and third read 42 and 38 until [HW-DR-0067](../decisions/0067-the-vendored-package-root-moves-under-headwater-and-the-old-root-is-named-in-a-refusal.md). The 38 were the vendored taxonomy package, which sat inside this corpus root and had to be excluded from it.
 
-Two findings per document, and the same two on each one.
+Three findings per document, and the same three on each one.
 
 | Document | Rule | Severity |
 |---|---|---|
 | all four | `facet.required.missing` (`OB-FACET-1`), `title` not declared | error |
 | all four | `identifier.unusable` (`OB-ID-2`), a typed `design_spec` that declares no identifier | error |
+| all four | `warrant.evidence.absent` (`OB-WARRANT-7`), `evidence_basis: evidenced` and no evidence edge | warn |
 
 The run reported 8 findings until headwater/standard 4.0.0, which requires `title` on `design_spec`, 13 from 4.3.0, and 9 from 5.0.0, which requires no `sequence`. None of these four upstream files declares one. This repository will not write four titles into somebody else's documents to make the number go down.
 
@@ -362,13 +363,14 @@ The section above reports one finding in `.agents/skills/` and types none of it.
 
 **What the pin holds, re-measured.** `.agents/skills/` holds 22 skill directories, 34 files inside them, and one top-level `AGENTS.md` of 1,952 bytes. That is 35 files and 425,316 bytes of upstream body. #492 and #509 each write "22 skill directories and 35 files". Neither one names `AGENTS.md`, so a reader of either issue puts all 35 files inside the 22 directories. The files that are not a `SKILL.md` number 12 and not the ten that #509 enumerates.
 
-**Every file is typed, and that is the result this corpus was vendored for.** One homogeneous shelf at `.agents/skills/**` carries `how_to`. The run reports **35 files under the corpus root, 35 typed, 0 excluded, 35 checked, 136 findings**. The [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/diataxis-site/fixtures/n8n/README.md#what-a-run-reports) states the count of check instances, and the n8n fixture job compares it with each run. The census reads 35 `how_to`. The graph reads 35 nodes and 0 declared edge halves. Nothing is untyped, and `headwater check --strict` exits 1.
+**Every file is typed, and that is the result this corpus was vendored for.** One homogeneous shelf at `.agents/skills/**` carries `how_to`. The run reports **35 files under the corpus root, 35 typed, 0 excluded, 35 checked, 171 findings**. The [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/diataxis-site/fixtures/n8n/README.md#what-a-run-reports) states the count of check instances, and the n8n fixture job compares it with each run. The census reads 35 `how_to`. The graph reads 35 nodes and 0 declared edge halves. Nothing is untyped, and `headwater check --strict` exits 1.
 
 | Rule | Count | Severity |
 |---|---|---|
 | `section.required.missing` | 104 | error |
 | `link.path.unresolved` | 14 | error |
 | `voice.forbidden_construction` | 18 | warn |
+| `warrant.evidence.absent` | 35 | warn |
 
 **104 of a possible 105, and the missing one is the interesting number.** `kinds.how_to` requires `Goal`, `Steps` and `Verification`. Thirty-five documents times three headings is 105. The run reports `Goal` 35 times, `Steps` 34 times and `Verification` 35 times. One file writes a `Steps` heading by name, `.agents/skills/create-pr/SKILL.md`. That is the only heading of the three the corpus supplies anywhere. The review-rules corpus reported this shape from a different kind. A section contract reads headings, and the tradition writes the same content as an imperative paragraph.
 
