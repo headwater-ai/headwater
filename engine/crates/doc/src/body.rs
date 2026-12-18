@@ -245,6 +245,12 @@ pub struct Link {
     pub image: bool,
     /// Whether it sits inside a block quote, and so belongs to another author.
     pub quoted: bool,
+    /// The reference definition a reference, collapsed or shortcut link takes
+    /// its destination from, from its `[` to the end of its title, and nothing
+    /// for any other form. The destination of such a link is written there and
+    /// not inside [`Link::span`], so a writer that rewrites it edits this range
+    /// (#2383). Several links can share one definition.
+    pub definition: Option<Span>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -375,7 +381,24 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
     };
 
     let mended = fences_mended(body);
-    for (event, range) in Parser::new_ext(&mended, options()).into_offset_iter() {
+    let parser = Parser::new_ext(&mended, options()).into_offset_iter();
+    // Each reference definition and the bytes it spans, read before the walk
+    // because the walk takes the parser. The label is compared without case,
+    // which is how CommonMark matches one; a label the parser normalized in
+    // some other way finds no entry here, and its link carries no definition.
+    let definitions: Vec<(String, std::ops::Range<usize>)> = parser
+        .reference_definitions()
+        .iter()
+        .map(|(label, definition)| (label.to_lowercase(), definition.span.clone()))
+        .collect();
+    let definition_of = |label: &str| {
+        let label = label.to_lowercase();
+        definitions
+            .iter()
+            .find(|(known, _)| *known == label)
+            .map(|(_, range)| span_of(range.clone()))
+    };
+    for (event, range) in parser {
         match event {
             Event::Start(tag) => match tag {
                 Tag::BlockQuote(_) => quote_depth += 1,
@@ -401,6 +424,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                 Tag::Link {
                     link_type,
                     dest_url,
+                    id,
                     ..
                 } => links.push(Link {
                     destination: dest_url.to_string(),
@@ -409,6 +433,12 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     form: form_of(link_type),
                     image: false,
                     quoted: quote_depth > 0,
+                    definition: match form_of(link_type) {
+                        LinkForm::Reference | LinkForm::Collapsed | LinkForm::Shortcut => {
+                            definition_of(&id)
+                        }
+                        _ => None,
+                    },
                 }),
                 Tag::Image {
                     link_type,
@@ -421,6 +451,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     form: form_of(link_type),
                     image: true,
                     quoted: quote_depth > 0,
+                    definition: None,
                 }),
                 _ => {}
             },
@@ -1011,5 +1042,32 @@ mod tests {
         // a paragraph with a code span in it, and not a fence.
         let body = body_of("```a\tb``` and more\n");
         assert_eq!(body.blocks[0].text(), "a\tb and more");
+    }
+
+    /// A reference, collapsed or shortcut link carries the span of the
+    /// definition its destination is written in, whatever the case of its
+    /// label, and an inline link carries none. A writer that rewrites the
+    /// destination edits that range (#2383).
+    #[test]
+    fn a_reference_link_carries_the_span_of_its_definition() {
+        let source =
+            "See [one][First], [first][] and [first].\n\nAnd [two](b.md).\n\n[first]: a.md \"A\"\n";
+        let body = body_of(source);
+        let definition = "[first]: a.md \"A\"";
+        let at = source
+            .find(definition)
+            .expect("the definition is in the source");
+        assert_eq!(body.links.len(), 4);
+        for link in &body.links[..3] {
+            let span = link
+                .definition
+                .expect("a reference link carries its definition");
+            assert_eq!(
+                &source[span.start.offset..span.end.offset].trim_end(),
+                &definition
+            );
+            assert_eq!(span.start.offset, at);
+        }
+        assert_eq!(body.links[3].definition, None);
     }
 }

@@ -57,7 +57,8 @@
 //!
 //! `identifier.claim.stale` is advisory: a claim that does not name the
 //! document holding its identifier. Choosing whether the store or the document
-//! moved is a rewrite, so no patch rides with it.
+//! moved is a rewrite in general, so a patch rides with one state alone: a
+//! folder move that [`crate::moved`] proves.
 //!
 //! **A claim naming an identifier the corpus no longer holds is correct, and no
 //! rule reports it.** [Authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md): "**Never reused.** … A deleted document does not
@@ -72,13 +73,18 @@
 //! produces this state, and so does a claim edited by hand, and the rule
 //! cannot tell the two apart, so its message names neither as the cause.
 //! Never-reuse does not cover either, because neither reuses anything. The
-//! finding names the current path. It carries no patch: both writers of the
-//! store create and never overwrite, and [`Patch::Create`] refuses an occupied
-//! path. Where two documents hold the identifier, `identifier.claimed_twice`
-//! reports the pair and this rule reports nothing.
+//! finding names the current path. A mint creates and never overwrites, and
+//! [`Patch::Create`] refuses an occupied path. **One exception, which the owner
+//! ruled (#2383, HW-DR-0054):** where [`crate::moved`] proves that the
+//! document kept its file name and changed folder, the finding carries
+//! [`Patch::Repoint`], a compare-and-swap of the old path for the new one.
+//! Every other state of this finding carries no patch. Where two documents
+//! hold the identifier, `identifier.claimed_twice` reports the pair and this
+//! rule reports nothing.
 
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
+use crate::moved::Moves;
 use crate::patch::Patch;
 use crate::scope::{CorpusCheck, CorpusView};
 use crate::shape::{IdentifierScheme, Shape};
@@ -535,10 +541,13 @@ pub struct Stale<'a> {
     /// under the claim's scheme, so an untyped file or a document of another
     /// scheme that carries the same string is no holder.
     schemes: Vec<(String, String)>,
+    /// The taxonomy's shelves, which [`crate::moved`] reads for its fifth
+    /// condition: a shelf that names every file alike proves no move.
+    shelves: Vec<Shelf>,
 }
 
 impl<'a> Stale<'a> {
-    pub fn over(facet: &str, shape: &Shape, index: &'a Index) -> Self {
+    pub fn over(facet: &str, shape: &Shape, taxonomy: &Taxonomy, index: &'a Index) -> Self {
         let schemes = shape
             .kinds
             .iter()
@@ -547,7 +556,7 @@ impl<'a> Stale<'a> {
                 Some((kind.name.clone(), scheme.name.clone()))
             })
             .collect();
-        Stale::with_schemes(facet, schemes, index)
+        Stale::with_schemes(facet, schemes, index).shelved(taxonomy.shelves.clone())
     }
 
     fn with_schemes(facet: &str, mut schemes: Vec<(String, String)>, index: &'a Index) -> Self {
@@ -556,7 +565,13 @@ impl<'a> Stale<'a> {
             index,
             facet: facet.to_string(),
             schemes,
+            shelves: Vec::new(),
         }
+    }
+
+    fn shelved(mut self, shelves: Vec<Shelf>) -> Self {
+        self.shelves = shelves;
+        self
     }
 
     /// Whether a typed document of `kind` mints under `scheme`.
@@ -578,14 +593,20 @@ impl CorpusCheck for Stale<'_> {
     /// second reported it as a claim that names nobody and told the reader to
     /// write into it, and a write to a named pipe blocks (#1366).
     ///
+    /// The fourth edition: a claim that names the path its one holder stood
+    /// at before a folder move carries [`Patch::Repoint`], where
+    /// [`crate::moved`] proves the move. The third carried no patch, so a
+    /// warm cache of it would serve `fixable: false` for ever (#2383).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     const NEEDS_CLAIMS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {
         let Some(claims) = view.claims() else {
             return Outcome::Skipped(NO_STORE.to_string());
         };
+        let moves = Moves::over(claims, self.index, &self.schemes, &self.shelves);
         let mut findings = Vec::new();
         for claim in claims.entries() {
             let at_path = path_of(&claim.scheme, &claim.id);
@@ -685,7 +706,18 @@ impl CorpusCheck for Stale<'_> {
                         "write {} into `{at_path}` in place of {}",
                         current.path, claim.claimant
                     ),
-                    patch: None,
+                    // Only where the store proves a folder move. A slug
+                    // rename and a number reused by hand keep the prose
+                    // above and no patch, because the tree can not tell them
+                    // apart. See [`crate::moved`].
+                    patch: moves
+                        .moved(&claim.claimant)
+                        .filter(|moved| moved.to == current.path)
+                        .map(|moved| Patch::Repoint {
+                            path: at_path.clone(),
+                            from: claim.claimant.clone(),
+                            to: moved.to.clone(),
+                        }),
                 });
                 continue;
             };
@@ -958,6 +990,47 @@ mod tests {
             "{finding:#?}"
         );
         assert!(!finding.message.contains("renamed"), "{finding:#?}");
+    }
+
+    /// A claimant that kept its file name and changed folder carries a
+    /// re-point from the path the claim holds to the path its holder stands
+    /// at, and nothing else does: a slug rename, a reuse on another file name
+    /// and a special entry keep their prose and no patch (#2383).
+    #[test]
+    fn a_folder_move_carries_a_repoint_and_a_rename_does_not() {
+        let index = Index {
+            paths: vec![
+                entry("docs/decisions/old/0001-one.md", "DR-0001"),
+                entry("docs/decisions/0002-new-name.md", "DR-0002"),
+                entry("docs/decisions/old/0003-other.md", "DR-0003"),
+            ],
+            ..Index::default()
+        };
+        let claims = Claims::of(vec![
+            claim("DR-0001", "docs/decisions/0001-one.md"),
+            claim("DR-0002", "docs/decisions/0002-old-name.md"),
+            claim("DR-0003", "docs/decisions/0003-three.md"),
+        ]);
+        let found = findings(&index, &claims);
+        let patches: Vec<(&str, Option<&Patch>)> = found
+            .iter()
+            .map(|finding| (finding.path.as_str(), finding.patch.as_ref()))
+            .collect();
+        assert_eq!(
+            patches,
+            vec![
+                (
+                    "docs/decisions/old/0001-one.md",
+                    Some(&Patch::Repoint {
+                        path: ".headwater/ids/decision_id/DR-0001".to_string(),
+                        from: "docs/decisions/0001-one.md".to_string(),
+                        to: "docs/decisions/old/0001-one.md".to_string(),
+                    })
+                ),
+                ("docs/decisions/0002-new-name.md", None),
+                ("docs/decisions/old/0003-other.md", None),
+            ]
+        );
     }
 
     /// A claim edited by hand to a path that no document ever stood at, while

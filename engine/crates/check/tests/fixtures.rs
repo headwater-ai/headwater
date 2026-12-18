@@ -2219,7 +2219,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
     );
 
     // The one flag that reaches a directory rather than a document, and the
-    // two rules that declare it. It is on the scope line of the cache key as
+    // three rules that declare it. The third reads the store to prove a
+    // folder move (#2383). It is on the scope line of the cache key as
     // well, which is what keeps a claim written between two runs from serving
     // a stale verdict.
     let storing: Vec<&str> = run
@@ -2232,7 +2233,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         storing,
         [
             headwater_check::claim::MISSING,
-            headwater_check::claim::STALE
+            headwater_check::claim::STALE,
+            headwater_check::link_path::RULE
         ]
     );
     assert_eq!(

@@ -154,6 +154,7 @@ mod tests {
             source_id: Some("HW-DR-0002".to_string()),
             form: LinkForm::Inline,
             span: span(40, 3),
+            definition: None,
             binding,
         }
     }

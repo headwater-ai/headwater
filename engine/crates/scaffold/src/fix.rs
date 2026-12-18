@@ -85,6 +85,17 @@
 //! states for a deletion. It runs after the facet writes, and a key one of
 //! them wrote is not removed.
 //!
+//! # A re-point swaps one claim, and a destination edit rides with the text
+//!
+//! [`Patch::Repoint`] replaces the path a claim of the identifier store
+//! holds, after a folder move. It never reaches `one_file`'s parse, because a
+//! claim is not Markdown: [`repoint`] reads it as a compare-and-swap and
+//! composes it into [`Composed::files`], so it lands in the batch with the
+//! links. [`Patch::Destination`] rewrites a link destination at the range the
+//! check named, in the back-to-front pass of the text patches, and the
+//! read-back expects exactly those destinations to change. A claim waits for
+//! its links: see [`compose_holding`].
+//!
 //! # One file at a time, and all of a file or none of it
 //!
 //! [`crate::write::apply`] puts every file of a scaffold on the tree or none of
@@ -164,6 +175,10 @@ pub enum Refused {
     /// its own, or holding another value than the check read, or the deletion
     /// did not read back as the source minus that key.
     KeyUnremovable { path: String, why: String },
+    /// A [`Patch::Repoint`] found the claim not a regular file, a symbolic
+    /// link, more than one line, or a line other than the path the check read.
+    /// The compare failed, so nothing is swapped.
+    ClaimUnrepointable { path: String, why: String },
     /// A text patch names a file that is not Markdown and opens with no
     /// front-matter block, such as a document whose front matter is a comment
     /// header (HW-DR-0149). Its text is code, and this writer only rewrites
@@ -186,6 +201,7 @@ impl Refused {
             | Refused::FacetUnwritable { path, .. }
             | Refused::KeyUnmovable { path, .. }
             | Refused::KeyUnremovable { path, .. }
+            | Refused::ClaimUnrepointable { path, .. }
             | Refused::NotMarkdown { path } => path,
         }
     }
@@ -249,6 +265,11 @@ impl std::fmt::Display for Refused {
             Refused::KeyUnremovable { path, why } => {
                 write!(f, "{path}: {why}. Nothing is written")
             }
+            Refused::ClaimUnrepointable { path, why } => write!(
+                f,
+                "{path} was not re-pointed: {why}. A claim is re-pointed only from the path the \
+                 check read, so nothing is written"
+            ),
         }
     }
 }
@@ -263,6 +284,10 @@ pub struct Composed {
     /// tree first and these are not there. In path order, on the same terms.
     pub created: Vec<Fixed>,
     pub refused: Vec<Refused>,
+    /// Each claim this run did not re-point because a link that rests on its
+    /// move was refused or held back, as one line for standard error. See
+    /// [`compose_holding`].
+    pub waiting: Vec<String>,
 }
 
 impl Composed {
@@ -277,14 +302,32 @@ impl Composed {
 /// rather than by a second composer. That is [`crate::write::compose`]'s rule,
 /// and it holds here for the same reason.
 pub fn compose(root: &Path, patches: &[Patch]) -> Composed {
+    compose_holding(root, patches, &[])
+}
+
+/// [`compose`], with the patches a `--path` filter held back.
+///
+/// **A claim waits for its links.** After a claim names the new path of a
+/// moved document, nothing says where the old one went, so the next run can
+/// not rewrite a link that still names it. So a [`Patch::Repoint`] is dropped
+/// where a [`Patch::Destination`] that names its claim was refused here or is
+/// in `held`, and [`Composed::waiting`] says so. A run with no filter then
+/// completes the work. A suppressed finding is in neither list, because its
+/// author asked for the text to stand.
+pub fn compose_holding(root: &Path, patches: &[Patch], held: &[Patch]) -> Composed {
     let mut grouped: BTreeMap<&str, Vec<&Patch>> = BTreeMap::new();
     let mut making: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut repointing: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
     for patch in patches {
         match patch {
             // A file that is not there is not a file this composer reads, so
             // it takes the other half of this function and never `one_file`.
             Patch::Create { path, contents } => {
                 making.insert(path.as_str(), contents.as_str());
+            }
+            // A claim is not Markdown, so it never reaches `one_file`'s parse.
+            Patch::Repoint { path, from, to } => {
+                repointing.insert(path.as_str(), (from.as_str(), to.as_str()));
             }
             _ => grouped.entry(patch.path()).or_default().push(patch),
         }
@@ -297,6 +340,44 @@ pub fn compose(root: &Path, patches: &[Patch]) -> Composed {
             Err(refused) => out.refused.push(refused),
         }
     }
+    // The links that did not land, by the claims they rest on.
+    let refused: Vec<String> = out
+        .refused
+        .iter()
+        .map(|refusal| refusal.path().to_string())
+        .collect();
+    let behind = |claim: &str| {
+        let rests = |patch: &&Patch| match patch {
+            Patch::Destination { claims, .. } => claims.iter().any(|named| named == claim),
+            _ => false,
+        };
+        held.iter()
+            .filter(rests)
+            .map(|patch| (patch.path(), "held back by `--path`"))
+            .chain(
+                patches
+                    .iter()
+                    .filter(rests)
+                    .filter(|patch| refused.iter().any(|path| path == patch.path()))
+                    .map(|patch| (patch.path(), "refused")),
+            )
+            .next()
+    };
+    for (path, (from, to)) in repointing {
+        if let Some((link, why)) = behind(path) {
+            out.waiting.push(format!(
+                "headwater: {path} still names {from}: a link in {link} that rests on its move \
+                 was {why}, so the claim waits for it. Run `headwater check --fix` again with no \
+                 `--path`"
+            ));
+            continue;
+        }
+        match repoint(root, path, from, to) {
+            Ok(fixed) => out.files.push(fixed),
+            Err(refused) => out.refused.push(refused),
+        }
+    }
+    out.files.sort_by(|one, other| one.path.cmp(&other.path));
     for (path, contents) in making {
         // The path is not tested here. `make` creates, and the create is the
         // test: a `std::path::Path::exists` in front of it would be a second
@@ -311,6 +392,47 @@ pub fn compose(root: &Path, patches: &[Patch]) -> Composed {
     out
 }
 
+/// One claim, re-pointed from the path the check read to the path its holder
+/// stands at, and composed rather than written.
+///
+/// **A compare-and-swap.** The entry has to be a regular file, not reached
+/// through a symbolic link, holding exactly one line that reads `from`. Any
+/// other state is a refusal, so the fact this replaces is the fact the check
+/// read and no other. The line end is kept: a claim that ended in CRLF still
+/// does. It writes the file that is there and never creates, empties or
+/// deletes one, and [`apply`] puts it on the tree in the batch with the links,
+/// so the claim and the links land or roll back together.
+fn repoint(root: &Path, path: &str, from: &str, to: &str) -> Result<Fixed, Refused> {
+    let refuse = |why: String| Refused::ClaimUnrepointable {
+        path: path.to_string(),
+        why,
+    };
+    let at = root.join(path);
+    let meta = std::fs::symlink_metadata(&at).map_err(|error| refuse(error.to_string()))?;
+    if !meta.is_file() {
+        return Err(refuse(
+            "it is not a regular file, and a symbolic link is not one".to_string(),
+        ));
+    }
+    let held = std::fs::read_to_string(&at).map_err(|error| refuse(error.to_string()))?;
+    let end = match held.strip_prefix(from) {
+        Some("\n") => "\n",
+        Some("\r\n") => "\r\n",
+        Some("") => "",
+        _ => {
+            return Err(refuse(format!(
+                "it holds `{}` where the check read `{from}`",
+                held.escape_debug()
+            )))
+        }
+    };
+    Ok(Fixed {
+        path: path.to_string(),
+        text: format!("{to}{end}"),
+        applied: 1,
+    })
+}
+
 /// Make every file [`compose`] planned to create, and undo the lot on a
 /// failure.
 ///
@@ -319,9 +441,11 @@ pub fn compose(root: &Path, patches: &[Patch]) -> Composed {
 /// syscall and there is no window between them. `AlreadyExists` is a refusal
 /// like every other error. That is a data-loss bar rather than a preference:
 /// a file of [`headwater_check::claim`]'s store is the only record of which
-/// document minted an identifier, the tree does not hold it, and nothing in
-/// this engine ever modifies one, so a fixer that overwrote a claim would
-/// destroy a fact no later run can reconstruct.
+/// document minted an identifier, the tree does not hold it, and a mint never
+/// modifies one, so a fixer that overwrote a claim would destroy a fact no
+/// later run can reconstruct. The one claim a fix changes is a re-point after
+/// a folder move, and [`repoint`] composes it as a compare-and-swap rather
+/// than through this function.
 ///
 /// The undo unlinks the paths this call created, and nothing else. A path that
 /// `create_new` refused was not made here, so it is not removed here.
@@ -401,7 +525,7 @@ fn one_file(root: &Path, path: &str, patches: &[&Patch]) -> Result<Option<Fixed>
     let text: Vec<&Patch> = patches
         .iter()
         .copied()
-        .filter(|patch| matches!(patch, Patch::Text { .. }))
+        .filter(|patch| matches!(patch, Patch::Text { .. } | Patch::Destination { .. }))
         .collect();
     let mut halves = halves_of(path, patches);
 
@@ -965,7 +1089,44 @@ fn substitute(path: &str, source: &str, patches: &[&Patch]) -> Result<String, Re
     // Sorted by offset, so the overlap test is a comparison with the last one
     // taken and the application below runs backwards over a stable order.
     let mut ordered: Vec<(usize, usize, &str, &str)> = Vec::new();
+    // The rewritten destinations, which no authored run holds, so guard 3 is
+    // not theirs. The read-back holds them instead: each link whose
+    // destination is written at one of them reads the new destination, and
+    // every other link reads the one it had.
+    let mut destinations: Vec<(usize, usize, &str, &str)> = Vec::new();
     for patch in patches {
+        if let Patch::Destination {
+            start,
+            end,
+            from,
+            to,
+            ..
+        } = patch
+        {
+            // Guard 1.
+            if *start < before.block.end.offset {
+                return Err(Refused::NotInTheBody {
+                    path: path.to_string(),
+                    at: *start,
+                });
+            }
+            // Guard 2: the destination the check read, written once in the
+            // range it named.
+            let Some(at) = written_destination(source, *start, *end, from) else {
+                return Err(Refused::Moved {
+                    path: path.to_string(),
+                    at: *start,
+                    expected: from.clone(),
+                    found: source.get(*start..*end).unwrap_or_default().to_string(),
+                });
+            };
+            let edit = (at, at + from.len(), from.as_str(), to.as_str());
+            // Two links that share one definition give one edit.
+            if !destinations.contains(&edit) {
+                destinations.push(edit);
+            }
+            continue;
+        }
         let Patch::Text {
             start,
             end,
@@ -1002,8 +1163,10 @@ fn substitute(path: &str, source: &str, patches: &[&Patch]) -> Result<String, Re
         }
         ordered.push((*start, *end, expect, replacement));
     }
-    ordered.sort_by_key(|(start, end, _, _)| (*start, *end));
-    for pair in ordered.windows(2) {
+    let mut edits: Vec<(usize, usize, &str, &str)> =
+        ordered.iter().chain(&destinations).copied().collect();
+    edits.sort_by_key(|(start, end, _, _)| (*start, *end));
+    for pair in edits.windows(2) {
         if pair[0].1 > pair[1].0 {
             return Err(Refused::Overlapping {
                 path: path.to_string(),
@@ -1011,9 +1174,10 @@ fn substitute(path: &str, source: &str, patches: &[&Patch]) -> Result<String, Re
             });
         }
     }
+    ordered.sort_by_key(|(start, end, _, _)| (*start, *end));
 
     let mut patched = source.to_string();
-    for (start, end, _, replacement) in ordered.iter().rev() {
+    for (start, end, _, replacement) in edits.iter().rev() {
         patched.replace_range(*start..*end, replacement);
     }
 
@@ -1022,12 +1186,43 @@ fn substitute(path: &str, source: &str, patches: &[&Patch]) -> Result<String, Re
         path: path.to_string(),
         why: format!("{} parse errors", errors.len()),
     })?;
-    match recognizable(&before.body, &after.body, &ordered) {
+    match recognizable(&before.body, &after.body, &ordered, &destinations) {
         Ok(()) => Ok(patched),
         Err(why) => Err(Refused::Unrecognizable {
             path: path.to_string(),
             why,
         }),
+    }
+}
+
+/// Where the destination `from` is written inside `start..end`, and nothing
+/// unless it is written there exactly once.
+///
+/// It follows `](` in an inline link and `]:` in a reference definition, after
+/// optional white space and an optional `<`, and something that ends a
+/// destination follows it: white space, `)`, `>`, or the end of the range. A
+/// plain search for `from` would be wrong, because `[0001-one.md](0001-one.md)`
+/// writes it twice.
+fn written_destination(source: &str, start: usize, end: usize, from: &str) -> Option<usize> {
+    let range = source.get(start..end)?;
+    let mut found = Vec::new();
+    for opener in ["](", "]:"] {
+        for (at, _) in range.match_indices(opener) {
+            let rest = &range[at + opener.len()..];
+            let trimmed = rest.trim_start_matches([' ', '\t', '\r', '\n']);
+            let trimmed = trimmed.strip_prefix('<').unwrap_or(trimmed);
+            let Some(after) = trimmed.strip_prefix(from) else {
+                continue;
+            };
+            if !(after.is_empty() || after.starts_with([' ', '\t', '\r', '\n', ')', '>'])) {
+                continue;
+            }
+            found.push(start + (range.len() - trimmed.len()));
+        }
+    }
+    match found.as_slice() {
+        [at] => Some(*at),
+        _ => None,
     }
 }
 
@@ -1055,6 +1250,7 @@ fn recognizable(
     before: &Body,
     after: &Body,
     patches: &[(usize, usize, &str, &str)],
+    destinations: &[(usize, usize, &str, &str)],
 ) -> Result<(), String> {
     if before.blocks.len() != after.blocks.len() {
         return Err(format!(
@@ -1071,7 +1267,22 @@ fn recognizable(
         ));
     }
     for (was, is) in before.links.iter().zip(&after.links) {
-        if was.destination != is.destination || was.form != is.form || was.image != is.image {
+        // A link whose destination is written at a rewritten range reads the
+        // new destination: inside the link for an inline one, and inside its
+        // definition for one that takes it from there.
+        let written = |at: usize| {
+            let inside =
+                |span: headwater_yaml::Span| span.start.offset <= at && at < span.end.offset;
+            match was.definition {
+                Some(definition) => inside(definition),
+                None => inside(was.span),
+            }
+        };
+        let expected = destinations
+            .iter()
+            .find(|(at, _, from, _)| written(*at) && *from == was.destination)
+            .map_or(was.destination.as_str(), |(_, _, _, to)| *to);
+        if expected != is.destination || was.form != is.form || was.image != is.image {
             return Err(format!(
                 "the link to `{}` is not the one it was",
                 was.destination
@@ -1897,6 +2108,276 @@ mod tests {
         );
         assert!(composed.files.is_empty(), "{:?}", composed.files);
         assert_eq!(composed.refused.len(), 1, "{:?}", composed.refused);
+    }
+
+    /// A destination patch over the range `span` names in `source`.
+    fn destination(path: &str, source: &str, span: &str, from: &str, to: &str) -> Patch {
+        let at = source.find(span).expect("the span is in the source");
+        Patch::Destination {
+            path: path.to_string(),
+            start: at,
+            end: at + span.len(),
+            from: from.to_string(),
+            to: to.to_string(),
+            claims: vec![CLAIM.to_string()],
+        }
+    }
+
+    const CLAIM: &str = ".headwater/ids/decision_id/D-1";
+
+    fn with_claim(dir: &tempdir::Dir, text: &str) {
+        let at = dir.path().join(CLAIM);
+        std::fs::create_dir_all(at.parent().expect("a parent")).expect("the store");
+        std::fs::write(at, text).expect("the claim");
+    }
+
+    fn repoint_patch(from: &str, to: &str) -> Patch {
+        Patch::Repoint {
+            path: CLAIM.to_string(),
+            from: from.to_string(),
+            to: to.to_string(),
+        }
+    }
+
+    const CITING: &str = "---\nid: D-2\n---\n\n# Two\n\nSee [0001-one.md](0001-one.md), [one](<0001-one.md> \"t\"), [one][r] and [again][r].\n\n[r]: 0001-one.md#x\n";
+
+    /// Each destination lands in the form its author wrote it: the inline
+    /// one after `](` and not at the link text that spells the same path, the
+    /// angled one inside its brackets, and the definition that two links
+    /// share once. No other byte moves (#2383).
+    #[test]
+    fn a_destination_lands_in_each_form_and_nothing_else_moves() {
+        let dir = tree(&[("a.md", CITING)]);
+        let patches = [
+            destination(
+                "a.md",
+                CITING,
+                "[0001-one.md](0001-one.md)",
+                "0001-one.md",
+                "old/0001-one.md",
+            ),
+            destination(
+                "a.md",
+                CITING,
+                "[one](<0001-one.md> \"t\")",
+                "0001-one.md",
+                "old/0001-one.md",
+            ),
+            destination(
+                "a.md",
+                CITING,
+                "[r]: 0001-one.md#x",
+                "0001-one.md#x",
+                "old/0001-one.md#x",
+            ),
+            destination(
+                "a.md",
+                CITING,
+                "[r]: 0001-one.md#x",
+                "0001-one.md#x",
+                "old/0001-one.md#x",
+            ),
+        ];
+        let composed = compose(dir.path(), &patches);
+        assert!(composed.refused.is_empty(), "{:?}", composed.refused);
+        assert_eq!(
+            composed.files[0].text,
+            CITING
+                .replace("](0001-one.md)", "](old/0001-one.md)")
+                .replace("](<0001-one.md>", "](<old/0001-one.md>")
+                .replace("[r]: 0001-one.md#x", "[r]: old/0001-one.md#x")
+        );
+    }
+
+    /// A CRLF file keeps every CRLF, and a destination that the range no
+    /// longer holds, or holds twice, is refused with nothing written.
+    #[test]
+    fn a_destination_keeps_crlf_and_refuses_a_range_that_moved() {
+        let source = CITING.replace('\n', "\r\n");
+        let dir = tree(&[("a.md", &source)]);
+        let composed = compose(
+            dir.path(),
+            &[destination(
+                "a.md",
+                &source,
+                "[r]: 0001-one.md#x",
+                "0001-one.md#x",
+                "old/0001-one.md#x",
+            )],
+        );
+        assert!(composed.refused.is_empty(), "{:?}", composed.refused);
+        assert_eq!(
+            composed.files[0].text,
+            source.replace("[r]: 0001-one.md#x", "[r]: old/0001-one.md#x")
+        );
+        assert_eq!(
+            composed.files[0].text.matches("\r\n").count(),
+            source.matches("\r\n").count()
+        );
+
+        let moved = destination(
+            "a.md",
+            CITING,
+            "[0001-one.md](0001-one.md)",
+            "0002-two.md",
+            "old/0002-two.md",
+        );
+        let twice = Patch::Destination {
+            path: "a.md".to_string(),
+            start: CITING.find("See").expect("the paragraph"),
+            end: CITING.find("[r]:").expect("the definition"),
+            from: "0001-one.md".to_string(),
+            to: "old/0001-one.md".to_string(),
+            claims: Vec::new(),
+        };
+        for patch in [moved, twice] {
+            let dir = tree(&[("a.md", CITING)]);
+            let composed = compose(dir.path(), &[patch]);
+            assert!(composed.files.is_empty(), "{:?}", composed.files);
+            assert!(
+                matches!(composed.refused[..], [Refused::Moved { .. }]),
+                "{:?}",
+                composed.refused
+            );
+        }
+    }
+
+    /// A destination is the whole of what the link writes, so a path that
+    /// only starts with `from` is a different file and is refused at guard 2,
+    /// before any later reading of the result.
+    #[test]
+    fn a_destination_that_only_starts_with_the_old_path_is_refused() {
+        for source in [
+            "# T\n\nSee [x](0001-one.mdx).\n",
+            "# T\n\nSee [x](0001-one.md.bak \"t\").\n",
+        ] {
+            let dir = tree(&[("a.md", source)]);
+            let span = &source
+                [source.find("[x]").expect("the link")..source.rfind(')').expect("the close") + 1];
+            let composed = compose(
+                dir.path(),
+                &[destination(
+                    "a.md",
+                    source,
+                    span,
+                    "0001-one.md",
+                    "old/0001-one.md",
+                )],
+            );
+            assert!(composed.files.is_empty(), "{:?}", composed.files);
+            assert!(
+                matches!(composed.refused[..], [Refused::Moved { .. }]),
+                "{source:?} {:?}",
+                composed.refused
+            );
+        }
+    }
+
+    /// A re-point is a compare-and-swap. It lands where the claim holds the
+    /// one line the check read, and keeps its line end. It refuses a claim
+    /// that holds another path, two lines, or that is a symbolic link.
+    #[test]
+    fn a_repoint_swaps_only_the_line_it_read() {
+        for (held, written) in [
+            ("docs/0001-one.md\n", "docs/old/0001-one.md\n"),
+            ("docs/0001-one.md\r\n", "docs/old/0001-one.md\r\n"),
+        ] {
+            let dir = tree(&[]);
+            with_claim(&dir, held);
+            let composed = compose(
+                dir.path(),
+                &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")],
+            );
+            assert!(composed.refused.is_empty(), "{:?}", composed.refused);
+            assert_eq!(composed.files[0].path, CLAIM);
+            assert_eq!(composed.files[0].text, written);
+            assert!(composed.created.is_empty());
+        }
+        for held in [
+            "docs/other.md\n",
+            "docs/0001-one.md\ndocs/two.md\n",
+            "docs/0001-one.md.bak\n",
+        ] {
+            let dir = tree(&[]);
+            with_claim(&dir, held);
+            let composed = compose(
+                dir.path(),
+                &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")],
+            );
+            assert!(composed.files.is_empty(), "{held:?}");
+            assert!(
+                matches!(composed.refused[..], [Refused::ClaimUnrepointable { .. }]),
+                "{held:?} {:?}",
+                composed.refused
+            );
+        }
+        #[cfg(unix)]
+        {
+            let dir = tree(&[("target", "docs/0001-one.md\n")]);
+            let at = dir.path().join(CLAIM);
+            std::fs::create_dir_all(at.parent().expect("a parent")).expect("the store");
+            std::os::unix::fs::symlink(dir.path().join("target"), &at).expect("the link");
+            let composed = compose(
+                dir.path(),
+                &[repoint_patch("docs/0001-one.md", "docs/old/0001-one.md")],
+            );
+            assert!(composed.files.is_empty());
+            assert!(matches!(
+                composed.refused[..],
+                [Refused::ClaimUnrepointable { .. }]
+            ));
+        }
+    }
+
+    /// A claim waits for its links: a re-point is dropped, with a line that
+    /// says why, where a destination that rests on its claim was refused or
+    /// held back. With neither, it lands beside the link.
+    #[test]
+    fn a_claim_waits_for_a_link_that_did_not_land() {
+        let link = destination(
+            "a.md",
+            CITING,
+            "[0001-one.md](0001-one.md)",
+            "0001-one.md",
+            "old/0001-one.md",
+        );
+        let repoint = repoint_patch("docs/0001-one.md", "docs/old/0001-one.md");
+
+        let dir = tree(&[("a.md", CITING)]);
+        with_claim(&dir, "docs/0001-one.md\n");
+        let landed = compose(dir.path(), &[link.clone(), repoint.clone()]);
+        assert!(
+            landed.refused.is_empty() && landed.waiting.is_empty(),
+            "{landed:?}"
+        );
+        assert_eq!(landed.files.len(), 2, "{:?}", landed.files);
+
+        let held = compose_holding(
+            dir.path(),
+            std::slice::from_ref(&repoint),
+            std::slice::from_ref(&link),
+        );
+        assert!(held.files.is_empty(), "{:?}", held.files);
+        assert_eq!(held.waiting.len(), 1);
+        assert!(
+            held.waiting[0].contains("held back by `--path`"),
+            "{:?}",
+            held.waiting
+        );
+
+        let dir = tree(&[(
+            "a.md",
+            "---\nid: D-2\n---\n\n# Two\n\nNothing links here.\n",
+        )]);
+        with_claim(&dir, "docs/0001-one.md\n");
+        let refused = compose(dir.path(), &[link, repoint]);
+        assert_eq!(refused.refused.len(), 1, "{:?}", refused.refused);
+        assert!(refused.files.is_empty(), "{:?}", refused.files);
+        assert!(
+            refused.waiting[0].contains("was refused"),
+            "{:?}",
+            refused.waiting
+        );
     }
 
     /// A directory that cleans itself up, so no fixture leaves a tree behind.
