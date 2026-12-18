@@ -783,7 +783,12 @@ mod tests {
     fn a_character_yaml_does_not_admit_is_refused_where_it_stands() {
         let cases: &[(&str, char, usize, usize)] = &[
             ("title: A n\u{0}ul\nstatus: current\n", '\u{0}', 1, 11),
-            ("title: A\n# a n\u{0}ul comment\nstatus: current\n", '\u{0}', 2, 6),
+            (
+                "title: A\n# a n\u{0}ul comment\nstatus: current\n",
+                '\u{0}',
+                2,
+                6,
+            ),
             ("title: A \u{7} bell\n", '\u{7}', 1, 10),
             ("a: 1\ntitle: \u{1b}[0m\n", '\u{1b}', 2, 8),
             ("title: del\u{7f}\n", '\u{7f}', 1, 11),
