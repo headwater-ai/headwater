@@ -742,13 +742,20 @@ A check reads one [scope](02-taxonomy-model.md#scope) — and no more.
             "- item\n\n> quoted\n",
         ] {
             let marked = format!("\u{feff}{bare}");
-            assert_eq!(shape(&marked), shape(bare), "the mark moved the blocks of {bare:?}");
+            assert_eq!(
+                shape(&marked),
+                shape(bare),
+                "the mark moved the blocks of {bare:?}"
+            );
         }
         let marked = "\u{feff}```rust\nlet x = 1;\n```\n\n# Title\n\nDon't.\n";
         let blocks = shape(marked);
         assert_eq!(blocks[0].0, BlockKind::Code, "{blocks:?}");
         assert_eq!((blocks[0].2, blocks[0].3), (1, 3), "{blocks:?}");
-        assert_eq!(blocks[1], (BlockKind::Heading(1), "Title".to_string(), 5, 6));
+        assert_eq!(
+            blocks[1],
+            (BlockKind::Heading(1), "Title".to_string(), 5, 6)
+        );
         assert_eq!(blocks[2].0, BlockKind::Paragraph, "{blocks:?}");
         assert_eq!(blocks.len(), 3, "{blocks:?}");
         // The spans are in file coordinates: the code block slices from its
@@ -756,7 +763,10 @@ A check reads one [scope](02-taxonomy-model.md#scope) — and no more.
         let document = parse_prose(marked).expect("parses");
         let first = &document.body.blocks[0];
         assert!(
-            first.span.slice(marked).is_some_and(|text| text.starts_with("```")),
+            first
+                .span
+                .slice(marked)
+                .is_some_and(|text| text.starts_with("```")),
             "{:?}",
             first.span.slice(marked)
         );
