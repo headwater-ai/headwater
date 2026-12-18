@@ -470,6 +470,55 @@ fn a_named_assembly_publishes_one_flattened_package() {
     assert!(out.join("templates/starter/decision.md").is_file());
 }
 
+/// A version the engine cannot order is refused at publish, with and without
+/// `--assembly` (#2396, owner ruling of 2026-12-14). No range selects it, so a
+/// release of it could never be resolved, migrated to or required.
+///
+/// `banana` is not a version in either form HW-DR-0157 reads, and
+/// `5.10.1-acme.01` is a SemVer pre-release whose numeric identifier has a
+/// leading zero, which SemVer 2.0.0 forbids. Each refusal names the version and
+/// the file that declares it, and writes nothing to `--out`.
+#[test]
+fn a_version_the_engine_cannot_order_is_refused_at_publish() {
+    for (label, version) in [("banana", "banana"), ("leading-zero", "5.10.1-acme.01")] {
+        let root = Root::scratch(&format!("unorderable-plain-{label}"));
+        let source = assembly_source(&root, Arm::Sound);
+        for name in ["package.yml", "taxonomy.yml"] {
+            let at = source.join(name);
+            let text = std::fs::read_to_string(&at).expect("the source reads");
+            assert!(text.contains("version: 1.0.0\n"), "{name} states 1.0.0");
+            write(
+                &at,
+                &text.replacen("version: 1.0.0\n", &format!("version: {version}\n"), 1),
+            );
+        }
+        let out = root.path().join("release");
+        let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+        assert_eq!(code, Some(1), "plain publish of {version}: {stderr}");
+        assert!(!out.exists(), "plain publish of {version} wrote --out");
+        assert!(stderr.contains(version), "{stderr}");
+        assert!(stderr.contains("package.yml"), "{stderr}");
+        assert!(stderr.contains("no range can select it"), "{stderr}");
+
+        let root = Root::scratch(&format!("unorderable-assembly-{label}"));
+        let source = assembly_source(&root, Arm::Sound);
+        let at = source.join("assemblies/starter/assembly.yml");
+        let text = std::fs::read_to_string(&at).expect("the recipe reads");
+        assert!(text.contains("version: 2.0.0\n"), "the recipe states 2.0.0");
+        write(
+            &at,
+            &text.replacen("version: 2.0.0\n", &format!("version: {version}\n"), 1),
+        );
+        let out = root.path().join("release");
+        let (code, _stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+        assert_eq!(code, Some(1), "assembly publish of {version}: {stderr}");
+        assert!(!out.exists(), "assembly publish of {version} wrote --out");
+        assert!(stderr.contains(version), "{stderr}");
+        assert!(stderr.contains("assembly.yml"), "{stderr}");
+        assert!(stderr.contains("no range can select it"), "{stderr}");
+    }
+}
+
 /// Every key the source declares reaches the flattened artifact, not five of them.
 ///
 /// `flatten::contents` copies through every `contents` key it does not filter,

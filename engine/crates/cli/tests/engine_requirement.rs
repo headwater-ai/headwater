@@ -301,6 +301,24 @@ fn an_unreadable_corpus_range_is_refused() {
     assert!(ran.err.contains("engine: \"~0.5\""), "{}", ran.err);
 }
 
+/// A range is read whole, so a comparator this engine cannot read is refused
+/// wherever it stands (#2396). `>=99` does not hold for this engine, and before
+/// the range was read whole that first comparator ended the reading: the run
+/// was reported as an unmet engine and `~banana` was never read.
+#[test]
+fn a_corpus_range_with_an_unreadable_second_comparator_is_refused() {
+    let root = Root::new("engine-requirement-unreadable-second");
+    set_engine(&root.at, Some(">=99 ~banana"));
+    let ran = root.run(&["check", "--strict"]);
+    assert_ne!(ran.code, Some(0), "{ran:?}");
+    assert!(
+        ran.err.contains("is not a range this engine reads"),
+        "{}",
+        ran.err
+    );
+    assert!(ran.err.contains("~banana"), "{}", ran.err);
+}
+
 /// An unquoted range that opens with `>` is not YAML a reader can load: YAML
 /// reads a `>` there as the start of a folded block. The refusal names the
 /// key and says to quote the range, rather than quoting the YAML parser
