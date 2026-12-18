@@ -715,7 +715,10 @@ fn a_copied_section_rewrites_an_escaped_and_an_html_link_and_writes_lf_from_a_cr
     let generated = run(&consumer, &["generate"]);
     assert_eq!(generated.code, Some(0), "{generated:?}");
     let rule = read(&consumer.join(RULE));
-    assert!(!rule.contains('\r'), "the rule file is written with LF alone\n{rule:?}");
+    assert!(
+        !rule.contains('\r'),
+        "the rule file is written with LF alone\n{rule:?}"
+    );
     for (written, destination) in [
         (
             "[the baseline](../../docs/standards/logging-baseline.md#scope)",
