@@ -903,7 +903,7 @@ read set
   version surface.command.undeclared 3
   version language.source_form.not_met 2
   version section.required.missing 2
-  version scaffold.placeholder.unwritten 1
+  version scaffold.placeholder.unwritten 2
   version link.fragment.unresolved 8
   version link.path.unresolved 4
   version link.identifier.mismatch 3
