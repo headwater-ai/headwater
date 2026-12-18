@@ -26,7 +26,7 @@ release:
   package: headwater/standard
   version: 5.12.0
   requires_engine: ">=0.12.0 <2"
-  digest: sha256:9b9bcdf0bf3f35f16477cadd41abda58ebd9d812892d57800de816fef29add25
+  digest: sha256:e82636df79c1e7444eb3dbfc7a60d55a9eef9a02ac2fe2db74d50afe7a35f225
   members:
     - path: assemblies/starter/assembly.yml
       digest: sha256:e650759dd572a09e351ed1527a0e702c82e3c729143f4a06915c9761f2c8c828
@@ -75,7 +75,7 @@ release:
     - path: bundles/diataxis-site/templates/tutorial.md
       digest: sha256:ade2bc9b5d31e5629cebde2b601118865b28260cf90fea01b15d2ae2751e6f94
     - path: bundles/diataxis/bundle.yml
-      digest: sha256:3ca5d161e8754b1a7e92a7d47f6098649cfc0cc2f3a493278cc6a7de4054bcf9
+      digest: sha256:1fd474639f6202e5d8956d57c1884b5d87994ad73629b77a1818e34ae5e79271
     - path: bundles/diataxis/doctrine.md
       digest: sha256:fc473a3b644e9ab019a12212e1b1c6e496fbd37dc093862d2bbcfc0b37fcd9a4
     - path: bundles/evidence-and-obligation/bundle.yml
@@ -113,4 +113,4 @@ release:
     - path: package.yml
       digest: sha256:c52c7e79766e886d702b257ee25692fa6a12d979c2435f05d943c57f52af9dba
     - path: taxonomy.yml
-      digest: sha256:80a9fda339fb1cca6c3f3a3eff84d273729444ff80460e7c1035e6c5046607f9
+      digest: sha256:b2d58f9068573878211902961571d3cd926a1b504271ce187ac6df425072f2ef
