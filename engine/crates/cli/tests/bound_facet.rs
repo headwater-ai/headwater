@@ -816,6 +816,265 @@ fn a_bound_shelf_s_index_serves_as_the_register() {
     assert_eq!(stale.code, Some(1), "generate --check reads the move: {stale:?}");
 }
 
+/// The index that one `shelf_index` entry writes over the documents given,
+/// for the case table below. `entry` is the lines of the entry after `kind`,
+/// each indented six spaces, and `extra` adds shelves to the overlay. Returns
+/// the body after the marker line, and the root, for a case that reads more.
+fn shown(label: &str, entry: &str, extra: &str, documents: &[(&str, String)]) -> (String, Root) {
+    let root = Root::new(label);
+    let overlay =
+        std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
+    let shelf = format!(
+        "\n  shelves.designs:\n    path: docs/design/{{context}}/{{team}}/**\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n{extra}"
+    );
+    let anchor = "\nadd_to:\n\n  projections:\n";
+    let overlay = overlay.replacen("\nadd:\n", &format!("\nadd:{shelf}"), 1);
+    root.write(
+        ".headwater/overlay.yml",
+        &overlay.replacen(
+            anchor,
+            &format!("{anchor}    - kind: shelf_index\n{entry}\n"),
+            1,
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
+    for (path, text) in documents {
+        root.write(path, text);
+    }
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{label}: {generated:?}");
+    let output = entry
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("output: "))
+        .expect("the entry names its output")
+        .trim_matches('"')
+        .replace("{shelf}", "");
+    let at = entry
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("for: ["))
+        .map(|shelf| shelf.trim_end_matches(']'))
+        .expect("the entry names one shelf");
+    let directory = match at {
+        "designs" => "docs/design",
+        "open" => "docs/open",
+        "special" => "docs/contexts/billing/contracts/special",
+        other => panic!("{label}: no directory for the shelf {other}"),
+    };
+    let written = std::fs::read_to_string(root.at.join(format!("{directory}{output}")))
+        .unwrap_or_else(|e| panic!("{label}: generate wrote no index: {e}"));
+    let body = written
+        .split_once("\n\n")
+        .map(|(_, body)| body.to_string())
+        .expect("the index opens with its marker line");
+    (body, root)
+}
+
+/// The documents of the decisive case, reused by the case table.
+fn register() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "docs/design/shipping/ops/a-route.md",
+            design("ship", "title: Route planning\nstatus: draft\n"),
+        ),
+        (
+            "docs/design/billing/core/a-old.md",
+            design("old", "title: Invoices, first cut\nstatus: superseded\n"),
+        ),
+        (
+            "docs/design/billing/edge/a-edge.md",
+            design("edge", "title: Retries ] and backoff\nstatus: current\n"),
+        ),
+    ]
+}
+
+const DESIGNS: &str = "      for: [designs]\n      output: \"{shelf}/README.md\"";
+const FLAT: &str = "The documents on this shelf, in the reading order this corpus derives.\n\n";
+const GROUPED: &str = "The documents on this shelf, under a heading for each value of `context` and `team`, nested in that order, in the reading order this corpus derives within each heading.\n";
+
+/// The case table of #2378 (HW-DR-0180): each value of `show` alone, an entry
+/// with none, a filter that empties a group, an overridable shelf, a shelf
+/// whose path binds nothing, a document with no identifier, the order across
+/// groups, and a `committed: false` entry.
+#[test]
+fn a_shelf_index_shows_what_its_show_member_names() {
+    let head = "# designs\n\n";
+
+    // No `show`: the flat list of names as before, the draft unmarked and
+    // the `]` raw (intake: escaping it would move default bytes).
+    let (body, _) = shown("none", DESIGNS, "", &register());
+    assert_eq!(
+        body,
+        format!(
+            "{head}{FLAT}- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n- [Retries ] and backoff](billing/edge/a-edge.md) — One design.\n- [Route planning](shipping/ops/a-route.md) — One design.\n"
+        ),
+        "none"
+    );
+
+    // `bound_facets` alone: headings, names, the terminal mark alone, and the
+    // link text escaped.
+    let (body, _) = shown(
+        "bound-facets",
+        &format!("{DESIGNS}\n      show: [bound_facets]"),
+        "",
+        &register(),
+    );
+    assert_eq!(
+        body,
+        format!(
+            "{head}{GROUPED}\n## billing\n\n### core\n\n- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n\n### edge\n\n- [Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n\n## shipping\n\n### ops\n\n- [Route planning](shipping/ops/a-route.md) — One design.\n"
+        ),
+        "bound-facets"
+    );
+
+    // `identifier` alone: the flat list, `ID — name`, no draft mark.
+    let (body, _) = shown(
+        "identifier",
+        &format!("{DESIGNS}\n      show: [identifier]"),
+        "",
+        &register(),
+    );
+    assert_eq!(
+        body,
+        format!(
+            "{head}{FLAT}- [HW-REV-old — Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n- [HW-REV-edge — Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n- [HW-REV-ship — Route planning](shipping/ops/a-route.md) — One design.\n"
+        ),
+        "identifier"
+    );
+
+    // `state` alone: the flat list of names, and the draft marked.
+    let (body, _) = shown(
+        "state",
+        &format!("{DESIGNS}\n      show: [state]"),
+        "",
+        &register(),
+    );
+    assert_eq!(
+        body,
+        format!(
+            "{head}{FLAT}- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n- [Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n- [Route planning](shipping/ops/a-route.md) (draft) — One design.\n"
+        ),
+        "state"
+    );
+
+    // A filter runs before the grouping, so a value whose documents it
+    // withholds gets no heading.
+    let (body, _) = shown(
+        "filtered",
+        &format!("{DESIGNS}\n      filter: {{exclude: {{status: [draft]}}}}\n      show: [bound_facets]"),
+        "",
+        &register(),
+    );
+    assert!(!body.contains("shipping"), "filtered: {body}");
+    assert!(body.contains("## billing\n\n### core\n"), "filtered: {body}");
+
+    // A document with no identifier is labeled by its name alone.
+    let mut documents = register();
+    documents.push((
+        "docs/design/shipping/ops/b-anon.md",
+        "---\ndoc_type: review_record\ntitle: Anonymous\nsummary: One design.\nstatus: current\nstatus_since: 2026-11-26\nlast_verified: 2026-11-26\n---\n\n# A design\n\nThis is a design.\n".to_string(),
+    ));
+    let (body, _) = shown(
+        "no-identifier",
+        &format!("{DESIGNS}\n      show: [identifier]"),
+        "",
+        &documents,
+    );
+    assert!(
+        body.contains("- [Anonymous](shipping/ops/b-anon.md) — One design.\n"),
+        "no-identifier: {body}"
+    );
+
+    // Across groups the order is by value, whatever the reading order says:
+    // a shipping record that supersedes a billing one is read first on a
+    // flat list, and its group still comes second.
+    let mut documents = register();
+    documents.push((
+        "docs/design/shipping/ops/b-next.md",
+        design(
+            "next",
+            "title: Invoices, shipped\nstatus: current\nrelations:\n  supersedes: [HW-REV-old]\n",
+        ),
+    ));
+    let (flat, _) = shown("order-flat", DESIGNS, "", &documents);
+    assert!(
+        flat.find("b-next.md").expect("listed") < flat.find("a-old.md").expect("listed"),
+        "order-flat: the superseding record is read first on a flat list: {flat}"
+    );
+    let (body, _) = shown(
+        "order-grouped",
+        &format!("{DESIGNS}\n      show: [bound_facets]"),
+        "",
+        &documents,
+    );
+    assert!(
+        body.find("## billing").expect("headed") < body.find("## shipping").expect("headed"),
+        "order-grouped: {body}"
+    );
+
+    // An overridable shelf: a stated value that differs from the folder
+    // decides the heading, and a document that states none takes the folder.
+    let open = "      for: [open]\n      output: \"{shelf}/README.md\"\n      show: [bound_facets]";
+    let (body, _) = shown(
+        "overridable",
+        open,
+        "",
+        &[
+            ("docs/open/billing/a.md", record("oa", "context: shipping\n")),
+            ("docs/open/billing/b.md", record("ob", "")),
+        ],
+    );
+    assert_eq!(
+        body,
+        "# open\n\nThe documents on this shelf, under a heading for each value of `context`, in the reading order this corpus derives within each heading.\n\n## billing\n\n- [A contract ob](billing/b.md) — One contract of the billing context.\n\n## shipping\n\n- [A contract oa](billing/a.md) — One contract of the billing context.\n",
+        "overridable"
+    );
+
+    // A shelf whose path binds nothing writes its flat list, with no error.
+    let special =
+        "      for: [special]\n      output: \"{shelf}/README.md\"\n      show: [bound_facets]";
+    let (body, _) = shown(
+        "unbound",
+        special,
+        "",
+        &[(
+            "docs/contexts/billing/contracts/special/s.md",
+            record("s", ""),
+        )],
+    );
+    assert_eq!(
+        body,
+        format!("# special\n\n{FLAT}- [A contract s](s.md) — One contract of the billing context.\n"),
+        "unbound"
+    );
+
+    // `committed: false`: the pointer page in the tree ignores `show`, and
+    // the full list that `export --into` writes honors it.
+    let pointer = |label: &str, show: &str| {
+        let (body, root) = shown(
+            label,
+            &format!("{DESIGNS}\n      committed: false{show}"),
+            "",
+            &register(),
+        );
+        (body, root)
+    };
+    let (plain, _) = pointer("pointer-plain", "");
+    let (asked, root) = pointer("pointer-show", "\n      show: [bound_facets, identifier, state]");
+    assert_eq!(asked, plain, "the pointer page ignores `show`");
+    assert!(!asked.contains("billing"), "a pointer page names no document: {asked}");
+    let into = root.at.join("exported");
+    let exported = root.run(&["export", "--into", into.to_str().expect("a UTF-8 path")]);
+    assert_eq!(exported.code, Some(0), "{exported:?}");
+    let full = std::fs::read_to_string(into.join("docs/design/README.md"))
+        .expect("export wrote the full list");
+    assert!(
+        full.contains("## billing\n\n### core\n\n- [HW-REV-old — Invoices, first cut]")
+            && full.contains("(shipping/ops/a-route.md) (draft)"),
+        "the full list honors `show`: {full}"
+    );
+}
+
 /// The kind instantiates on every shelf, and a shelf that binds nothing asks
 /// for no value: the same record with no `context` on `reviews` raises
 /// nothing from this rule.
