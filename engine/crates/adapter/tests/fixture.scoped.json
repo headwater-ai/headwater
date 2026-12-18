@@ -1058,6 +1058,12 @@
       "obligations": []
     },
     {
+      "rule": "shelf.layout.not_met",
+      "scope": "document",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "relation.key.outside_block",
       "scope": "document",
       "version": 1,

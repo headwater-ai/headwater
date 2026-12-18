@@ -186,6 +186,7 @@ pub mod initial_dependency;
 pub mod instance;
 pub mod invalid_pair;
 pub mod language;
+pub mod layout_held;
 pub mod lifecycle_state;
 pub mod link_identifier;
 pub mod link_path;
@@ -269,7 +270,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 79] = [
+pub const RULES: [&str; 80] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -279,6 +280,7 @@ pub const RULES: [&str; 79] = [
     identifier::RULE,
     placement::RULE,
     bound_facet::RULE,
+    layout_held::RULE,
     outside_block::RULE,
     target::RULE,
     self_target::RULE,
@@ -360,9 +362,10 @@ pub const RULES: [&str; 79] = [
 /// nothing of it. Wherever it runs, a control names it, so it reaches an
 /// obligation like any other rule
 /// ([HW-DR-0148](../../../../docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md)).
-pub const OPT_IN: [&str; 5] = [
+pub const OPT_IN: [&str; 6] = [
     document_untyped::RULE,
     front_matter_missing::RULE,
+    layout_held::RULE,
     freshness::WINDOW,
     freshness::FUTURE,
     scope_unreached::RULE,
@@ -631,6 +634,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::document_scope::<bound_facet::BoundFacet>(),
             scope::document_version::<bound_facet::BoundFacet>(),
             scope::document_exports::<bound_facet::BoundFacet>(),
+        ),
+        (
+            layout_held::RULE,
+            scope::document_scope::<layout_held::LayoutHeld>(),
+            scope::document_version::<layout_held::LayoutHeld>(),
+            scope::document_exports::<layout_held::LayoutHeld>(),
         ),
         (
             outside_block::RULE,
@@ -1163,6 +1172,13 @@ pub fn run(
     // A facet a shelf path binds, against the value the document declares.
     // See [`bound_facet`].
     let bound = bound_facet::BoundFacet::over(declared.taxonomy);
+    // A file name against its shelf's layout, only where a control names the
+    // rule. See [`layout_held`] and [`OPT_IN`].
+    let held = layout_held::LayoutHeld::over(
+        declared.taxonomy,
+        declared.shape,
+        &declared.config.identifier_facet,
+    );
     let targets = target::Targets::over(declared.relations);
     // An entry that names the document that declares it. See [`self_target`].
     let self_targets = self_target::SelfTarget::over(declared.relations);
@@ -1377,6 +1393,9 @@ pub fn run(
     ));
     instances.extend(scope::over_documents(&placement, census, graph, ctx, cache));
     instances.extend(scope::over_documents(&bound, census, graph, ctx, cache));
+    if declared.register.names(layout_held::RULE) {
+        instances.extend(scope::over_documents(&held, census, graph, ctx, cache));
+    }
     instances.extend(scope::over_documents(
         &outside_block,
         census,

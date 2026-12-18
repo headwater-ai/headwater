@@ -80,6 +80,8 @@ rules, and for each the scope that binds it
     document scope, one document and its front matter
   shelf.bound_facet.disagrees
     document scope, one document and its front matter
+  shelf.layout.not_met
+    document scope, one document and its front matter
   relation.key.outside_block
     document scope, one document and its front matter
   relation.target.unresolved

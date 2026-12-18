@@ -127,6 +127,10 @@ use headwater_graph::declarations::{Declarations, Direction, Reciprocal};
 use headwater_graph::index::Index;
 use headwater_graph::Config;
 use headwater_meta::identifier::{Needs, Template};
+/// The layout reader moved to [`headwater_meta::layout`], so that the check
+/// that holds a name to its layout reads the scanner this crate writes with.
+/// The names stay here for the crates that read them through this one.
+pub use headwater_meta::layout::{render_layout, segments, slugify, Segment};
 use headwater_meta::pattern::bound_name;
 use headwater_yaml::Mapping;
 
@@ -2012,30 +2016,6 @@ fn under_a_root(path: &str, roots: &[String]) -> bool {
     roots.is_empty() || roots.iter().any(|root| path.starts_with(&segments(root)))
 }
 
-/// A zero-padding specifier on a value, which is the one form a layout writes.
-/// `02d` and `04d` are the two this repository declares, and the width is read
-/// rather than assumed.
-///
-/// [`render_layout`] applies it to every placeholder, where the loop it
-/// replaced applied it to a facet and to `{seq}` and never to `{slug}`. The
-/// difference is inert: this function returns its argument unchanged for a
-/// value that does not parse as a number, and a slug that parses as one is a
-/// title of digits alone. No layout of this repository writes a specifier on a
-/// slug, and the uniform rule is the one a reader can predict.
-fn pad(value: &str, specifier: Option<&str>) -> String {
-    let Some(width) = specifier
-        .and_then(|s| s.strip_prefix('0'))
-        .and_then(|s| s.strip_suffix('d'))
-        .and_then(|s| s.parse::<usize>().ok())
-    else {
-        return value.to_string();
-    };
-    match value.parse::<u64>() {
-        Ok(number) => format!("{number:0width$}"),
-        Err(_) => value.to_string(),
-    }
-}
-
 /// The front matter, one field for each facet the kind requires.
 fn front_matter(
     sources: &Sources<'_>,
@@ -2867,112 +2847,6 @@ fn expected_relations(sources: &Sources<'_>, kind: &str, written: &[Proposed]) -
                 .to_string(),
         })
         .collect()
-}
-
-/// One piece of a shelf layout, as [`segments`] reads it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Segment<'a> {
-    /// Characters the layout writes into every file name on its shelf.
-    Literal(&'a str),
-    /// A placeholder, with the padding specifier written after the colon.
-    Placeholder {
-        key: &'a str,
-        specifier: Option<&'a str>,
-    },
-}
-
-/// A layout as its pieces, in the order it writes them.
-///
-/// One scanner, and every reader of a layout in this engine goes through it:
-/// [`render_layout`] fills the placeholders, [`names`] asks whether one of them
-/// is a facet, and `taxonomy audit` asks whether the file a document sits in
-/// carries the name its shelf's layout renders. Three scanners would be three
-/// answers to one question about one string.
-///
-/// An opening brace that nothing closes is the rest of the layout as a literal.
-/// A template somebody mistyped then renders the characters they wrote, which
-/// is what [`place`] did before this function existed.
-pub fn segments(layout: &str) -> Vec<Segment<'_>> {
-    let mut out = Vec::new();
-    let mut rest = layout;
-    while let Some(open) = rest.find('{') {
-        if open > 0 {
-            out.push(Segment::Literal(&rest[..open]));
-        }
-        let after = &rest[open + 1..];
-        let Some(close) = after.find('}') else {
-            out.push(Segment::Literal(&rest[open..]));
-            return out;
-        };
-        let placeholder = &after[..close];
-        let (key, specifier) = match placeholder.split_once(':') {
-            Some((key, specifier)) => (key, Some(specifier)),
-            None => (placeholder, None),
-        };
-        out.push(Segment::Placeholder { key, specifier });
-        rest = &after[close + 1..];
-    }
-    if !rest.is_empty() {
-        out.push(Segment::Literal(rest));
-    }
-    out
-}
-
-/// Render a layout, taking the value of each placeholder from `fill`.
-///
-/// `Err` carries the first placeholder that nothing filled, as the layout wrote
-/// it, so a message about a hole names the characters a person will search for.
-/// A layout that
-/// rendered an empty string in its place would name a file nobody asked for,
-/// which is why [`place`] refuses rather than writing one and why the audit
-/// reading reports a document as unmeasured rather than as a name that
-/// disagrees.
-///
-/// The padding is applied here rather than by the caller, so the width a layout
-/// declares is read in one place. See [`pad`].
-pub fn render_layout(
-    layout: &str,
-    fill: impl Fn(&str) -> Option<String>,
-) -> Result<String, String> {
-    let mut name = String::new();
-    for segment in segments(layout) {
-        match segment {
-            Segment::Literal(text) => name.push_str(text),
-            Segment::Placeholder { key, specifier } => match fill(key) {
-                Some(value) => name.push_str(&pad(&value, specifier)),
-                None => {
-                    return Err(match specifier {
-                        Some(specifier) => format!("{key}:{specifier}"),
-                        None => key.to_string(),
-                    })
-                }
-            },
-        }
-    }
-    Ok(name)
-}
-
-/// A title, as the token a file name and an identifier carry.
-///
-/// Lower case, ASCII alphanumerics kept, every run of anything else collapsed
-/// to one hyphen. The alphabet is this crate's, because [the taxonomy model](../../../../docs/spec/taxonomy-model.md) states nothing
-/// about a slug beyond that it is a free token, and a file name has to survive
-/// a filesystem that the specification does not describe.
-pub fn slugify(title: &str) -> String {
-    let mut slug = String::new();
-    let mut pending = false;
-    for character in title.chars() {
-        if character.is_ascii_alphanumeric() {
-            if pending && !slug.is_empty() {
-                slug.push('-');
-            }
-            pending = false;
-            slug.extend(character.to_lowercase());
-        } else {
-            pending = true;
-        }
-    }
-    slug
 }
 
 /// Whether a folder and a title name one thing, where `slug` is the
