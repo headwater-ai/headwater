@@ -366,9 +366,10 @@ fn a_corpus_whose_controls_name_neither_rule_sees_neither() {
 /// rule makes no instance even where a control names it. The future rule
 /// reads no window and still runs.
 ///
-/// `taxonomy resolve` refuses such a taxonomy today: the core requires a facet
-/// in the freshness role, and one in that role must state its window. So the
-/// case takes the line out of the lock, which is where `check` reads it.
+/// `taxonomy resolve` refuses such a taxonomy: the core of `headwater/standard`
+/// requires a facet in the freshness role, and one in that role must state its
+/// window ([the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-immutable-core)).
+/// So the case takes the line out of the lock, which is where `check` reads it.
 #[test]
 fn a_corpus_that_declares_no_window_gives_no_window_finding() {
     let root = Root::new(
@@ -420,8 +421,8 @@ const WINDOW_REQUIRED: &str =
 /// names the sentence that requires the window and tells a team with no
 /// review cycle to set a long one, and the lock does not move.
 #[test]
-fn a_taxonomy_with_no_freshness_window_is_refused_with_the_sentence_that_requires_one_and_the_long_window_remedy()
- {
+fn a_taxonomy_with_no_freshness_window_is_refused_with_the_sentence_that_requires_one_and_the_long_window_remedy(
+) {
     let root = Root::new("window-required", "", "", &[]);
     let lock = root.at.join(".headwater/taxonomy.lock");
     let before = std::fs::read(&lock).expect("the lock reads");
@@ -438,7 +439,10 @@ fn a_taxonomy_with_no_freshness_window_is_refused_with_the_sentence_that_require
         ),
     ];
     for (overlay, refusal, remedy) in cases {
-        root.write(".headwater/overlay.yml", &format!("namespace: ACME\n{overlay}"));
+        root.write(
+            ".headwater/overlay.yml",
+            &format!("namespace: ACME\n{overlay}"),
+        );
         for verb in ["resolve", "validate"] {
             let ran = root.run(&["taxonomy", verb]);
             assert_eq!(ran.code, Some(1), "{verb} over {overlay}\n{ran:?}");
