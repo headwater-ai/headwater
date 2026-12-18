@@ -222,7 +222,7 @@ census
 
 **Check.** `headwater check --strict > /dev/null 2>&1; echo $?` prints `0`.
 
-**The most important state in the tutorial.** The run is green, and it is green because it checked nothing: one file seen, none classified, none checked. A green run over an untyped corpus measures your taxonomy rather than your documents. Read the census before the verdict, on every run, forever.
+**The most important state in the tutorial.** The run is green, and it is green because it checked nothing: one file seen, none classified, none checked. Nothing read the note's links either, because nobody has typed it. A green run over an untyped corpus measures your taxonomy rather than your documents. Read the census before the verdict, on every run, forever.
 
 ### Step 6 — Type the document
 
