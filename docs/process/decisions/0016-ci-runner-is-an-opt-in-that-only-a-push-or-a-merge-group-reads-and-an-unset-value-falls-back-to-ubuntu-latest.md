@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "comments of `.github/workflows/ci.yml`: on the `runs-on` of the `engine` job and at the end of the header"
 relations:
   governs:
     - to: .github/workflows/ci.yml

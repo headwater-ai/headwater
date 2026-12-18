@@ -182,7 +182,9 @@ Where none exists, the earlier design offered two outcomes: evidenced, or a regi
 
 `reconstructed` is not a soft `evidenced`. It never silently promotes. To move a document to `evidenced`, you must add a resolving pointer, and the transition is recorded. A corpus where most rationale is reconstructed tells you something real about how decisions are made there. To hide that behind a binary would waste the signal.
 
-The semantic judgment — *is this evidence actually about this decision?* — stays with the author and the agent stop rules ([AI integration](ai-integration.md)). The mechanical parts are these. The facet is present and valid, pointers resolve, `reconstructed` contains its basis, and the gap register accounts for every `unevidenced` document.
+The semantic judgment — *is this evidence actually about this decision?* — stays with the author and the agent stop rules ([AI integration](ai-integration.md)). The mechanical parts are these. The facet is present and valid, pointers resolve, `evidenced` has at least one resolving pointer, `reconstructed` contains its basis, and the gap register accounts for every `unevidenced` document. `warrant.evidence.absent` reads the third part and `provenance.member.missing` reads the fourth ([the `headwater check` contract](../interfaces/headwater-check.md)). No rule reads the gap register yet. The *by whom* half of the `reconstructed` row is not a check: `drafted_by` stays recommended.
+
+A kind can require the facet. It declares `provenance: {require: [evidence_basis]}`, and each kind below it in the `is_a` chain inherits the requirement. A document of that kind that does not state a basis is then an error of `provenance.member.missing`. `headwater new` does not write the value, because only the author knows what the document rests on.
 
 **Two rulings about which pointers count** ([Q15](decisions.md#q15--a-synthesized-content-tier), [Q19](decisions.md#q19--inbound-integration-an-external-system-of-record)). A pointer to a document with the `asserted` [warrant](conceptual-model.md#warrant) does not support `evidenced`, because such a document is neither external nor auditable. A fabricated *why* with a file name is the failure that this table exists to prevent. A pointer that an importer created does support `evidenced`. A work item in a system of record is an external auditable artifact, and the pointer resolves offline against a committed snapshot.
 
@@ -214,8 +216,8 @@ The block has these seven members and no others. The set is closed, and no taxon
 | `drafted_by` | A scalar or a sequence of scalars | Each person or agent that drafted the document. | None |
 | `activity` | A scalar | What the drafting did, for example `scaffold+draft`. | None |
 | `accepted_by` | A scalar or a sequence of scalars | Each person that accepted the document. | `warrant.acceptance.unpaired` |
-| `evidence_basis` | A scalar | The kind of evidence that the document rests on. | `warrant.evidence.unsupported` |
-| `reconstructed_from` | A scalar | The sources of a reconstructed document. | None |
+| `evidence_basis` | A scalar | The kind of evidence that the document rests on. | `warrant.evidence.unsupported`, `warrant.evidence.absent` and `provenance.member.missing` |
+| `reconstructed_from` | A scalar | The sources of a reconstructed document. | `provenance.member.missing` |
 
 `accepted_by` is the field that enforces the boundary. An agent may draft. Acceptance is a human act, and the record says who did it. Generated projections are exempt. They are `wasGeneratedBy` a tool, and they are checked against regeneration, not accepted.
 

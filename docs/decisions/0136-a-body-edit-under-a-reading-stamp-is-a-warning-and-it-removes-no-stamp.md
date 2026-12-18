@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5-5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the contract prose and the OB-REL-15 rationale"
 relations:
   governs:
     - engine/crates/check/src/body_changed.rs
