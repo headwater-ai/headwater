@@ -54,6 +54,19 @@ pub struct Run {
     pub ownership: Ownership,
 }
 
+impl Run {
+    /// Whether this run is inline HTML: a comment or a tag inside a block.
+    ///
+    /// Inline HTML and a code span both arrive as code. A code span's span
+    /// also holds its backticks, so only HTML is as long as its span. The one
+    /// reader of that difference, for the explicit id of `explicit_id` and the
+    /// anchor text of `anchor_text`.
+    pub fn is_inline_html(&self) -> bool {
+        self.ownership == Ownership::Code
+            && self.text.len() == self.span.end.offset - self.span.start.offset
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockKind {
     Paragraph,
@@ -118,6 +131,20 @@ impl Block {
         self.runs.iter().map(|run| run.text.as_str()).collect()
     }
 
+    /// The text that GitHub slugs for the anchor of a heading: `text` without
+    /// its inline HTML. A comment goes with its text, and a tag goes while the
+    /// text between two tags stays, because that text is a run of its own.
+    /// The spaces around a dropped run stay too, so `## Links <!-- optional -->`
+    /// gives `Links ` and GitHub's anchor `links-` (#2443). A code span is not
+    /// HTML and keeps its text.
+    pub fn anchor_text(&self) -> String {
+        self.runs
+            .iter()
+            .filter(|run| !run.is_inline_html())
+            .map(|run| run.text.as_str())
+            .collect()
+    }
+
     /// The heading level, for a heading.
     pub fn level(&self) -> Option<u8> {
         match self.kind {
@@ -152,11 +179,7 @@ impl Block {
             .iter()
             .rposition(|run| !run.text.trim().is_empty())?;
         let tail = &self.runs[last];
-        // Inline HTML and a code span both arrive as code. A code span's span
-        // also holds its backticks, so only HTML is as long as its span.
-        if tail.ownership == Ownership::Code
-            && tail.text.len() == tail.span.end.offset - tail.span.start.offset
-        {
+        if tail.is_inline_html() {
             let comment = tail.text.trim().strip_prefix("<!--")?.strip_suffix("-->")?;
             let id = first_word(comment.trim_start().strip_prefix('#')?)?;
             return Some(ExplicitId {

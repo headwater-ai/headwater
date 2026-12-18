@@ -128,7 +128,14 @@ pub struct Fragments;
 
 impl CorpusCheck for Fragments {
     const RULE: &'static str = self::RULE;
-    /// The sixth edition, and this one reads a heading that follows a closing
+    /// The seventh edition, and this one slugs a heading without its inline
+    /// HTML and keeps the spaces the HTML leaves, as GitHub does (#2443). So
+    /// `## Links <!-- optional -->` answers to `links-` and no longer to
+    /// `links----optional---`. It reports links that the sixth edition passed
+    /// and passes links that it reported, so an edition-6 verdict in a warm
+    /// cache is wrong in both directions.
+    ///
+    /// The sixth edition reads a heading that follows a closing
     /// fence with a tab after it, which the parser used to read as code
     /// (#2395). It passes links to such a heading that the fifth edition
     /// reported, and a warm cache holding an edition-5 verdict would serve
@@ -148,7 +155,7 @@ impl CorpusCheck for Fragments {
     /// what a renderer does.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
     const NEEDS_LINKS: bool = true;
     const NEEDS_ANCHORS: bool = true;
 
@@ -1248,7 +1255,7 @@ mod tests {
         // A comment form gives its first word.
         assert_eq!(
             anchors_of("## Third <!-- #third-id more -->\n"),
-            ["third----third-id-more---", "third-id"]
+            ["third-", "third-id"]
         );
         // A setext heading is a heading.
         assert_eq!(anchors_of("Setext {#set}\n---\n"), ["setext-set", "set"]);
@@ -1256,10 +1263,7 @@ mod tests {
         // marker in mid-heading, an attribute list and a marker in a code span
         // give no id.
         assert_eq!(anchors_of("## A {#a b}\n"), ["a-a-b"]);
-        assert_eq!(
-            anchors_of("## Links <!-- optional -->\n"),
-            ["links----optional---"]
-        );
+        assert_eq!(anchors_of("## Links <!-- optional -->\n"), ["links-"]);
         assert_eq!(anchors_of("## Mid {#mid} heading\n"), ["mid-mid-heading"]);
         assert_eq!(anchors_of("## Attr {: #attr}\n"), ["attr--attr"]);
         assert_eq!(anchors_of("## Class {#id .class}\n"), ["class-id-class"]);
@@ -1271,6 +1275,85 @@ mod tests {
         assert_eq!(
             anchors_of("## Case {#MixedCase}\n"),
             ["case-mixedcase", "MixedCase"]
+        );
+    }
+
+    /// GitHub drops inline HTML from the text it slugs: a comment with its
+    /// text, and a tag without the text between the tags. It keeps the spaces
+    /// around them, so a heading that ends in a comment ends its anchor in a
+    /// hyphen (#2443). GitHub's `/markdown` endpoint answered each case here
+    /// on 2026-12-18. A code span and an escaped `<` are not HTML and keep
+    /// their text, and a heading with no HTML keeps the anchor it had.
+    #[test]
+    fn an_html_comment_and_a_tag_leave_the_anchor_as_github_gives_it() {
+        // The decisive case: a fix that drops the comment and then trims gives
+        // `links` and `links-1`.
+        assert_eq!(
+            anchors_of("## Links <!-- optional -->\n\n## Links\n"),
+            ["links-", "links"]
+        );
+        assert_eq!(
+            anchors_of("## Links <!-- a -->\n\n## Links <!-- b -->\n\n## Links\n"),
+            ["links-", "links--1", "links"]
+        );
+        assert_eq!(
+            anchors_of("## Third <!-- #third-id more -->\n"),
+            ["third-", "third-id"]
+        );
+        assert_eq!(anchors_of("## <!-- lead --> Lead\n"), ["-lead"]);
+        assert_eq!(anchors_of("## Mid <!-- c --> heading\n"), ["mid--heading"]);
+        assert_eq!(anchors_of("## Two <!-- a --><!-- b -->\n"), ["two-"]);
+        assert_eq!(
+            anchors_of("## Tag <span>inner</span> end\n"),
+            ["tag-inner-end"]
+        );
+        assert_eq!(anchors_of("## A <br> B\n"), ["a--b"]);
+        assert_eq!(
+            anchors_of("## Mixed <!-- a --> `code` <b>bold</b>\n"),
+            ["mixed--code-bold"]
+        );
+        // Not HTML, so nothing moves.
+        assert_eq!(anchors_of("## Use `<!-- #x -->`\n"), ["use----x---"]);
+        assert_eq!(
+            anchors_of("## Esc \\<!-- not html -->\n"),
+            ["esc----not-html---"]
+        );
+        assert_eq!(anchors_of("## Trail   \n"), ["trail"]);
+        assert_eq!(anchors_of("## Closed ##\n"), ["closed"]);
+        assert_eq!(anchors_of("   ## Indented\n"), ["indented"]);
+        assert_eq!(anchors_of("Setext trail  \n---\n"), ["setext-trail"]);
+        // The cases as one document, so the repeat counter runs across them.
+        // GitHub served these ids in this order, and the explicit id comes
+        // after them (HW-DR-0167).
+        let document = "## Links <!-- optional -->\n\n## Links\n\n## Links <!-- a -->\n\n\
+            ## Links <!-- b -->\n\n## Third <!-- #third-id more -->\n\n## <!-- lead --> Lead\n\n\
+            ## Mid <!-- c --> heading\n\n## Two <!-- a --><!-- b -->\n\n\
+            ## Tag <span>inner</span> end\n\n## A <br> B\n\n\
+            ## Mixed <!-- a --> `code` <b>bold</b>\n\n## Use `<!-- #x -->`\n\n\
+            ## Esc \\<!-- not html -->\n\n## Trail   \n\n## Closed ##\n\n   ## Indented\n\n\
+            Setext trail  \n---\n";
+        assert_eq!(
+            anchors_of(document),
+            [
+                "links-",
+                "links",
+                "links--1",
+                "links--2",
+                "third-",
+                "-lead",
+                "mid--heading",
+                "two-",
+                "tag-inner-end",
+                "a--b",
+                "mixed--code-bold",
+                "use----x---",
+                "esc----not-html---",
+                "trail",
+                "closed",
+                "indented",
+                "setext-trail",
+                "third-id",
+            ]
         );
     }
 
