@@ -1,0 +1,2 @@
+16:17: kinds.memo.provenance.require.0: `warrant` is outside the value set; the values are `evidence_basis`
+19:7: kinds.note.provenance: `forbid` is not declared here; a declaration takes the members the meta-schema gives it and no others

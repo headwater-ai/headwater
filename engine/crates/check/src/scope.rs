@@ -1637,7 +1637,7 @@ pub struct Neighbour<'a> {
     pub span: Span,
 }
 
-/// One edge the document at the centre declared whose target the source
+/// One edge the document at the center declared whose target the source
 /// withheld under a declared export filter.
 ///
 /// It is not a neighbour: nothing is at its far end that a rule could read.
@@ -1651,7 +1651,7 @@ pub struct Neighbour<'a> {
 pub struct WithheldEdge<'a> {
     /// The relation type, as [`Neighbour::relation`].
     pub relation: &'a str,
-    /// Which end of that relation the document at the centre sits at.
+    /// Which end of that relation the document at the center sits at.
     pub end: End,
     /// The entry that declared the edge.
     pub span: Span,
@@ -1702,7 +1702,7 @@ impl<'a> NeighbourhoodView<'a> {
         &self.neighbours
     }
 
-    /// Every edge the centre declared whose target was withheld, in the
+    /// Every edge the center declared whose target was withheld, in the
     /// graph's edge order. See [`WithheldEdge`].
     pub fn withheld(&self) -> &[WithheldEdge<'a>] {
         &self.withheld

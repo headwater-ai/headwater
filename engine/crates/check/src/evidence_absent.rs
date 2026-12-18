@@ -124,8 +124,8 @@ impl<'a> EvidenceAbsent<'a> {
             .collect()
     }
 
-    /// Whether an edge of this relation type, with the centre at this end,
-    /// supports the centre's claim.
+    /// Whether an edge of this relation type, with the center at this end,
+    /// supports the center's claim.
     fn supports(&self, relation: &str, end: End) -> bool {
         self.evidential
             .iter()
