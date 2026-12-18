@@ -1724,6 +1724,140 @@ fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
     );
 }
 
+/// Two shelves whose files expand onto one path are refused before a lock is
+/// written (#2445). `{shelf}` expands to the literal prefix of a shelf's
+/// `path`, and `docs/design/{domain}/**` and `docs/design/{domain}/notes/**`
+/// share the prefix `docs/design`. Before, `generate` wrote one shelf's index
+/// over the other's and ended on a cycle that named neither shelf. Neither
+/// shelf holds a document here, so the refusal does not wait for a document to
+/// arrive on the second shelf.
+#[test]
+fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
+    const SHELVES: &str = "\n  facets.domain: {type: string, required: false, volatility: stable}\n  \
+        shelves.designs:\n    path: docs/design/{domain}/**\n    homogeneous: true\n    \
+        kind: decision\n    title: Designs\n  \
+        shelves.notes:\n    path: docs/design/{domain}/notes/**\n    homogeneous: true\n    \
+        kind: decision\n    title: Notes\n";
+    let index = |shelves: &str, output: &str| {
+        format!("    - {{kind: shelf_index, for: [{shelves}], output: \"{output}\"}}\n")
+    };
+    // (label, entries, what the refusal names), and an empty last member for
+    // the shape that resolves.
+    let cases: Vec<(&str, String, Vec<&str>)> = vec![
+        (
+            "one-entry",
+            index("designs, notes", "{shelf}/README.md"),
+            vec!["`designs`", "`notes`", "`docs/design/README.md`"],
+        ),
+        (
+            "two-entries",
+            index("designs", "{shelf}/README.md") + &index("notes", "{shelf}/README.md"),
+            vec!["`designs`", "`notes`", "`docs/design/README.md`", "both write"],
+        ),
+        (
+            "sections",
+            "    - {kind: shelf_sections, for: [designs, notes], output: \"{shelf}/SECTIONS.md\"}\n"
+                .to_string(),
+            vec!["`designs`", "`notes`", "`docs/design/SECTIONS.md`"],
+        ),
+        (
+            "index-meets-sections",
+            index("designs", "{shelf}/README.md")
+                + "    - {kind: shelf_sections, for: [notes], output: \"{shelf}/README.md\"}\n",
+            vec!["`designs`", "`notes`", "`docs/design/README.md`", "both write"],
+        ),
+        (
+            "literal-meets-placeholder",
+            index("designs", "{shelf}/README.md") + &index("notes", "docs/design/README.md"),
+            vec!["`designs`", "`notes`", "`docs/design/README.md`", "both write"],
+        ),
+        (
+            "taken",
+            index("designs", "{shelf}/README.md")
+                + &index("notes", "docs/design/notes/README.md"),
+            vec![],
+        ),
+        (
+            "one-shelf-in-two-entries",
+            index("designs", "{shelf}/README.md") + &index("designs", "{shelf}/README.md"),
+            vec![],
+        ),
+    ];
+    for (label, entries, expected) in cases {
+        let root = Root::new(&format!("shelf-clash-{label}"));
+        let first = root.run(&["taxonomy", "resolve"]);
+        assert_eq!(first.code, Some(0), "{label}: the fixture resolves: {first:?}");
+        let lock = root.at.join(".headwater/taxonomy.lock");
+        let written = std::fs::read(&lock).expect("the fixture resolved once");
+
+        let overlay = root.at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        let add = text.find("\nadd:\n").expect("the overlay adds") + "\nadd:".len();
+        let text = format!("{}{SHELVES}{}", &text[..add], &text[add + 1..]);
+        let add_to = text.find("\nadd_to:\n").expect("the overlay appends");
+        let projections = add_to
+            + text[add_to..]
+                .find("\n  projections:\n")
+                .expect("the overlay appends projections")
+            + "\n  projections:\n".len();
+        let text = format!(
+            "{}{entries}{}",
+            &text[..projections],
+            &text[projections..]
+        );
+        std::fs::write(&overlay, text).expect("the overlay writes");
+
+        let resolved = root.run(&["taxonomy", "resolve"]);
+        let checked = root.run(&["taxonomy", "resolve", "--check"]);
+        let validated = root.run(&["taxonomy", "validate"]);
+        if expected.is_empty() {
+            assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
+            assert_eq!(validated.code, Some(0), "{label}: {validated:?}");
+            assert!(
+                !validated.err.contains("write over"),
+                "{label}: {validated:?}"
+            );
+            continue;
+        }
+        assert_eq!(resolved.code, Some(1), "{label}: {resolved:?}");
+        let line = resolved
+            .err
+            .lines()
+            .find(|line| line.contains("write over the first"))
+            .unwrap_or_else(|| panic!("{label}: the refusal is one line: {resolved:?}"));
+        for part in &expected {
+            assert!(line.contains(part), "{label}: {part}: {line}");
+        }
+        assert!(!line.contains(';'), "{label}: no semicolon: {line}");
+        assert_eq!(
+            resolved.err.matches("write over the first").count(),
+            1,
+            "{label}: one clash, reported once: {resolved:?}"
+        );
+        let indices: Vec<&str> = line
+            .split("`projections.")
+            .skip(1)
+            .filter_map(|rest| rest.split('`').next())
+            .collect();
+        match expected.contains(&"both write") {
+            true => {
+                assert_eq!(indices.len(), 2, "{label}: two indices: {line}");
+                assert_ne!(indices[0], indices[1], "{label}: two entries: {line}");
+            }
+            false => assert_eq!(indices.len(), 1, "{label}: one entry: {line}"),
+        }
+        assert_eq!(
+            std::fs::read(&lock).expect("the lock is still there"),
+            written,
+            "{label}: no lock is written"
+        );
+        assert_eq!(checked.code, Some(1), "{label}: {checked:?}");
+        assert!(checked.err.contains("write over the first"), "{label}: {checked:?}");
+        assert_eq!(validated.code, Some(1), "{label}: {validated:?}");
+        assert!(validated.err.contains("write over the first"), "{label}: {validated:?}");
+    }
+}
+
 /// A taxonomy with no tree beside it is valid, and the verb says it did not
 /// count the scope (#951, owner ruling 2026-09-25: "a taxonomy published as
 /// its own repository has no tree, so `validate` skips the coverage count and
