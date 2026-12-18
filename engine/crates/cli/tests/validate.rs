@@ -1570,6 +1570,17 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
             ][..],
         ),
         (
+            "filter-undeclared-value-on-graph-export-refused",
+            "\n    - kind: graph_export\n      output: exports/x.json\n      filter: {include: {status: [supersedd]}}"
+                .to_string(),
+            &[
+                "filter.include` names the value `supersedd` of the facet `status`, which \
+                 declares only",
+                ".headwater/overlay.yml: `projections.",
+                "would admit no document",
+            ][..],
+        ),
+        (
             "agent-rules-budget-absent",
             agent_rules.to_string(),
             &[
