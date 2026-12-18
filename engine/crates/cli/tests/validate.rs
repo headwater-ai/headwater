@@ -1851,6 +1851,15 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
             assert!(line.contains(part), "{label}: {part}: {line}");
         }
         assert!(!line.contains(';'), "{label}: no semicolon: {line}");
+        // The prefix is named only where `{shelf}` made the path: a literal
+        // output on the later entry made it by hand.
+        let prefix = "`{shelf}` is the literal prefix of a shelf's `path`, and for `notes` \
+                      that is `docs/design`.";
+        assert_eq!(
+            line.contains(prefix),
+            label != "literal-meets-placeholder",
+            "{label}: the prefix sentence: {line}"
+        );
         assert_eq!(
             resolved.err.matches("write over the first").count(),
             1,
