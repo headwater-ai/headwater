@@ -102,9 +102,22 @@ fn every_lifecycle_rule_reaches_one_obligation_of_the_standard_package() {
 /// The rules that may reach no single obligation of `headwater/standard`, each
 /// with the reason it stands outside the package. A rule is named here one at
 /// a time and never by a pattern, so a new rule that ships without a control
-/// fails the case below and names itself (#1492). It is empty since 4.31.0,
-/// which bound the last rule it named.
-const EXCEPTIONS: &[(&str, &str)] = &[];
+/// fails the case below and names itself (#1492). It was empty from 4.31.0
+/// until #2376. The two rules below are bound in the source of 5.12.0, and the
+/// vendored copy that this case reads stays the last release until the
+/// release pull request vendors 5.12.0, because `first_run.rs` holds its
+/// constants to the vendored copy (HW-DR-0170). That pull request empties this
+/// list, and the case below fails until it does.
+const EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "warrant.evidence.absent",
+        "OB-WARRANT-7 binds it in the source of 5.12.0, which is not released",
+    ),
+    (
+        "provenance.member.missing",
+        "OB-WARRANT-8 binds it in the source of 5.12.0, which is not released",
+    ),
+];
 
 /// Every rule the engine carries reaches exactly one obligation of the
 /// maintained package, except the rules [`EXCEPTIONS`] names (#1492,

@@ -181,8 +181,14 @@ fn a_revision_that_moved_under_a_cached_run_is_not_served_from_the_entry_before_
     // instance unkeyed and re-evaluated forever. Neither the byte-identity
     // differential nor the finding count can see that difference, so it is
     // asserted here: the revision divides a key, and it withholds none.
+    //
+    // A fifth miss is the declaring document's instance of
+    // `warrant.evidence.absent` (#2376). It is neighbourhood-scoped, and a
+    // neighbourhood key folds the binding of every anchor its document
+    // reaches, so it divides as well. With that rule making no instance, this
+    // count reads four again.
     assert!(after.cache.hits > 0, "{:?}", after.cache);
-    assert_eq!(after.cache.misses, 4, "{:?}", after.cache);
+    assert_eq!(after.cache.misses, 5, "{:?}", after.cache);
     assert_eq!(
         after.cache.unkeyed, before.cache.unkeyed,
         "an instance lost its key rather than changing it: {:?}",

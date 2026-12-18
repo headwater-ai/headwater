@@ -169,26 +169,6 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
-# 5.12.0 adds two obligations, `OB-WARRANT-7` and `OB-WARRANT-8`, and the two
-# controls that discharge them, `CT-WARRANT-7` and `CT-WARRANT-8` (#2376).
-# `CT-WARRANT-7` names `warrant.evidence.absent`: a document that claims
-# `evidence_basis: evidenced` and that no resolving edge of the evidence
-# family reaches at the end that makes the claim is a warning. It is
-# permanently advisory, for the reason `CT-WARRANT-2` gives. `CT-WARRANT-8`
-# names `provenance.member.missing`: `reconstructed` with no
-# `reconstructed_from`, and a kind that declares `provenance: {require:
-# [evidence_basis]}` with no `evidence_basis`, is an error. It is advisory
-# with promotion criteria, and the rule reports an error whatever the
-# posture. Nothing is removed, so it is a minor. `requires_engine` did not
-# move in this source: the floor can name the engine release that ships the
-# two rules only once the workspace carries that version, which is the
-# release commit.
-# Migration: a `reconstructed` document that names no source passed `check
-# --strict` before and fails one now. Write `reconstructed_from` with the
-# sources the document already names, or record the finding as adoption debt
-# with `headwater infer --write --owner <name>`. An `evidenced` document with
-# no evidence edge is a warning, and a strict run stays green on it.
-#
 # 5.11.0 adds one control, `CT-COV-6`, and no obligation. It names the rule
 # `census.entry.unread`: an entry under the corpus root that the census could
 # not read, and that no `corpus.exclude` entry names, is an error (#1737,
@@ -662,7 +642,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.12.0
+version: 5.11.0
 
 purposes:
   rationale:
@@ -1290,20 +1270,6 @@ obligations:
   OB-WARRANT-6:
     statement: The provenance block of a document holds only the members that authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) states, each of the kind it states
     rationale: Every rule that reads the block reads one member by its name. A misspelled member is read by none of them, so a block that names an acceptor under a misspelled warrant passes every check and serves as a document with no warrant
-    class: cohesion
-    prevents: content.inconsistent
-    severity: medium
-
-  OB-WARRANT-7:
-    statement: "A document that claims `evidence_basis: evidenced` is reached by at least one resolving edge of the evidence family, at the end that makes the claim"
-    rationale: Authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) states that `evidenced` requires a resolving edge of the evidence family. A claim of evidence that points at nothing reads from outside exactly like a claim somebody can follow to its evidence, and a reader who trusts the value takes a reason nobody can check. A link in the prose may name the evidence, but no reader of the graph can follow it, so the claim owes an edge
-    class: cohesion
-    prevents: process.traceability
-    severity: medium
-
-  OB-WARRANT-8:
-    statement: "A document writes every member of its provenance block that its evidence basis or its kind requires: `reconstructed_from` beside `evidence_basis: reconstructed`, and `evidence_basis` where its kind declares `provenance: {require: [evidence_basis]}`"
-    rationale: Authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) states that `reconstructed` requires the sources it was reconstructed from. A reconstructed account that names no source cannot be checked against anything, and it reads like one that can. A kind that requires a basis says that a reader of that kind needs to know what each document rests on, and a document that does not say leaves the reader to guess
     class: cohesion
     prevents: content.inconsistent
     severity: medium
@@ -1990,28 +1956,6 @@ controls:
       criteria:
         window: one release of the taxonomy over an adopting corpus
         threshold: no false positive, because the rule compares the member names of one provenance block against the seven the engine carries, and the kind of each value against the kind the engine states for it
-        sample: every finding of one run over the adopting corpus, adjudicated once
-
-  CT-WARRANT-7:
-    mechanism: check:warrant.evidence.absent
-    discharges: [OB-WARRANT-7]
-    trigger: pull_request
-    posture: advisory
-    acts: detective
-    promotion:
-      permanently_advisory:
-        reasoning: The reading CT-WARRANT-2 takes. The rule sees a claim with no edge and cannot say what to do about it. The claim is repaired by declaring the edge to the evidence, by writing `reconstructed` and the sources the account was reconstructed from, or by writing `unevidenced`, and only the author knows which is true. The rule reads edges and never prose, so a document whose prose names its evidence is reported too, and a posture that stopped a merge would stop it on a question only an author can settle
-
-  CT-WARRANT-8:
-    mechanism: check:provenance.member.missing
-    discharges: [OB-WARRANT-8]
-    trigger: pull_request
-    posture: advisory
-    acts: detective
-    promotion:
-      criteria:
-        window: one release of the taxonomy over an adopting corpus
-        threshold: no false positive, because the rule reads whether a member the engine or the kind requires is written, and never what it says
         sample: every finding of one run over the adopting corpus, adjudicated once
 
   CT-LIFE-7:

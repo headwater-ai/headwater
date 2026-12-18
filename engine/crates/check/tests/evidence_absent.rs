@@ -323,10 +323,11 @@ fn a_taxonomy_with_no_evidence_relation_has_no_instance() {
 /// third run is that case.
 #[test]
 fn a_warm_run_follows_a_withheld_edge_that_moves() {
-    let root = std::env::temp_dir().join(format!(
+    let scratch = Scratch(std::env::temp_dir().join(format!(
         "headwater-check-evidence-absent-{}",
         std::process::id()
-    ));
+    )));
+    let root = scratch.0.clone();
     let _ = std::fs::remove_dir_all(&root);
     copy(
         &fixtures_dir().join("evidence-absent"),
@@ -368,7 +369,6 @@ fn a_warm_run_follows_a_withheld_edge_that_moves() {
         });
         hits.push(run.cache.hits);
     }
-    let _ = std::fs::remove_dir_all(&root);
     assert_eq!(
         verdicts,
         ["skipped", "failed", "skipped", "passed", "skipped", "failed", "failed"],
@@ -376,6 +376,16 @@ fn a_warm_run_follows_a_withheld_edge_that_moves() {
     );
     // The last run moved nothing, so it is served whole: the cache is on.
     assert!(hits[6] > 0, "the cache served nothing: {hits:?}");
+}
+
+/// A directory under the temporary directory that is removed when this value
+/// is dropped, so a case that fails an assertion leaves nothing behind (#2164).
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn copy(from: &Path, to: &Path) {
