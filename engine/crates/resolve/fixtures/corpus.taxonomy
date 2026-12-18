@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.12.0
+version: 5.11.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1725,18 +1725,6 @@ obligations:
     class: cohesion
     prevents: content.inconsistent
     severity: medium
-  OB-WARRANT-7:
-    statement: "A document that claims `evidence_basis: evidenced` is reached by at least one resolving edge of the evidence family, at the end that makes the claim"
-    rationale: "Authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) states that `evidenced` requires a resolving edge of the evidence family. A claim of evidence that points at nothing reads from outside exactly like a claim somebody can follow to its evidence, and a reader who trusts the value takes a reason nobody can check. A link in the prose may name the evidence, but no reader of the graph can follow it, so the claim owes an edge"
-    class: cohesion
-    prevents: process.traceability
-    severity: medium
-  OB-WARRANT-8:
-    statement: "A document writes every member of its provenance block that its evidence basis or its kind requires: `reconstructed_from` beside `evidence_basis: reconstructed`, and `evidence_basis` where its kind declares `provenance: {require: [evidence_basis]}`"
-    rationale: "Authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) states that `reconstructed` requires the sources it was reconstructed from. A reconstructed account that names no source cannot be checked against anything, and it reads like one that can. A kind that requires a basis says that a reader of that kind needs to know what each document rests on, and a document that does not say leaves the reader to guess"
-    class: cohesion
-    prevents: content.inconsistent
-    severity: medium
   OB-LIFE-8:
     statement: "A document that declares a relation which writes a state onto its target does not stay at its initial state while the target stands at another state"
     rationale: "A source at its initial state retires nothing yet, so its target stays live and the fix writes nothing. An author who reads the edge as done leaves a replaced document current, and every reader who meets it follows guidance the corpus means to replace, while nothing tells the author that the replacement is still pending"
@@ -2390,28 +2378,6 @@ controls:
       criteria:
         window: "one release of the taxonomy over an adopting corpus"
         threshold: "no false positive, because the rule compares the member names of one provenance block against the seven the engine carries, and the kind of each value against the kind the engine states for it"
-        sample: "every finding of one run over the adopting corpus, adjudicated once"
-  CT-WARRANT-7:
-    mechanism: "check:warrant.evidence.absent"
-    discharges:
-      - OB-WARRANT-7
-    trigger: pull_request
-    posture: advisory
-    acts: detective
-    promotion:
-      permanently_advisory:
-        reasoning: "The reading CT-WARRANT-2 takes. The rule sees a claim with no edge and cannot say what to do about it. The claim is repaired by declaring the edge to the evidence, by writing `reconstructed` and the sources the account was reconstructed from, or by writing `unevidenced`, and only the author knows which is true. The rule reads edges and never prose, so a document whose prose names its evidence is reported too, and a posture that stopped a merge would stop it on a question only an author can settle"
-  CT-WARRANT-8:
-    mechanism: "check:provenance.member.missing"
-    discharges:
-      - OB-WARRANT-8
-    trigger: pull_request
-    posture: advisory
-    acts: detective
-    promotion:
-      criteria:
-        window: "one release of the taxonomy over an adopting corpus"
-        threshold: "no false positive, because the rule reads whether a member the engine or the kind requires is written, and never what it says"
         sample: "every finding of one run over the adopting corpus, adjudicated once"
   CT-LIFE-7:
     mechanism: "check:lifecycle.state.set_twice"

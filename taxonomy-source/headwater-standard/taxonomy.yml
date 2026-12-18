@@ -182,7 +182,11 @@ taxonomy: headwater/standard
 # posture. Nothing is removed, so it is a minor. `requires_engine` did not
 # move in this source: the floor can name the engine release that ships the
 # two rules only once the workspace carries that version, which is the
-# release commit.
+# release commit. The `version` below stays 5.11.0 until the release pull
+# request sets 5.12.0 and vendors it, as taxonomy step 1 and step 2 of
+# `docs/process/how-to/cut-a-release.md` order, because
+# `engine/crates/resolve/src/first_run.rs` holds its constants to the
+# vendored copy.
 # Migration: a `reconstructed` document that names no source passed `check
 # --strict` before and fails one now. Write `reconstructed_from` with the
 # sources the document already names, or record the finding as adoption debt
@@ -662,7 +666,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.12.0
+version: 5.11.0
 
 purposes:
   rationale:
