@@ -1584,6 +1584,16 @@ pub fn run(
     }
     // A file a shelf claims that has no front matter, and only where a
     // control names the rule. See [`front_matter_missing`] and [`OPT_IN`].
+    if declared.register.names(front_matter_missing::RULE) {
+        instances.extend(scope::over_corpus(
+            &front_matter_missing::FrontMatterMissing,
+            census,
+            graph,
+            claims,
+            ctx,
+            cache,
+        ));
+    }
     // An entry under the corpus root that the census could not read and no
     // exclusion names, on for every corpus. See [`entry_unread`].
     instances.extend(scope::over_corpus(

@@ -173,6 +173,12 @@ impl Ran {
             .collect()
     }
 
+    /// The text report with every run of whitespace made one space, so that
+    /// a message the report wraps compares as one sentence.
+    fn words(&self) -> String {
+        self.out.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
     /// Whether the report counts an instance of `rule`.
     fn instantiates(&self, rule: &str) -> bool {
         self.out
@@ -211,10 +217,16 @@ fn a_shelf_file_with_no_front_matter_fails_strict_when_a_control_names_the_rule(
         checked.out,
         checked.err
     );
+    // The message is the census row's sentence, owed facets and all. The
+    // text report wraps it, so the words are compared with the wrapping
+    // undone.
     assert!(
-        checked.out.contains(
-            "no front matter, so nobody has typed this file. It sits on the `decisions` shelf"
-        ),
+        checked.words().contains(&format!(
+            "{RULE} (OB-COV-1): no front matter, so nobody has typed this file. It sits on \
+             the `decisions` shelf, which types every file `decision`. Type it in place: open \
+             it with a `---` block that gives `status`, `status_since`, `summary` and \
+             `last_verified`."
+        )),
         "the message is the census row's sentence\n{}",
         checked.out
     );
@@ -355,8 +367,8 @@ fn a_file_on_a_heterogeneous_shelf_is_reported() {
     );
     assert!(
         checked
-            .out
-            .contains("It sits on the `mixed` shelf, which admits"),
+            .words()
+            .contains("It sits on the `mixed` shelf, which admits `decision` and `specification`"),
         "{}",
         checked.out
     );
