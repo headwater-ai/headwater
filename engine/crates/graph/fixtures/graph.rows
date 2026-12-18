@@ -13,12 +13,6 @@ anchors
   test_site `graph/sites/cites.rs` via comment-scan
     cited by SPEC-FIX-scanned
 
-graph/notes/loose.md:11:26
-  link: `a%20missing.md` no `graph/notes/a%20missing.md` in the repository
-graph/notes/loose.md:13:136
-  link: `no-such-note.md?v=2` no `graph/notes/no-such-note.md` in the repository
-graph/notes/loose.md:15:163
-  link: `/graph/notes/no-such-root-file.md` no `/graph/notes/no-such-root-file.md` in the repository
 graph/spec/00-first.md:11:7
   relations: `governs` names graph/spec/01-second.md twice, and the second declares no second edge
 graph/spec/00-first.md:13:7
@@ -51,3 +45,9 @@ graph/spec/07-list-anchor.md:7:7
   edge: `governs` -> graph/no-such-file.rs, graph.report `code_path`: `graph/no-such-file.rs` no `graph/no-such-file.rs` in the source tree
 graph/spec/09-comment-scan.md:7:7
   edge: `shown_by` -> graph/sites/silent.rs `test_site`: no comment in `graph/sites/silent.rs` cites an identifier starting `SPEC-FIX-`
+graph/spec/10-destinations.md:10:26
+  link: `../notes/a%20missing.md` no `graph/notes/a%20missing.md` in the repository
+graph/spec/10-destinations.md:12:128
+  link: `../notes/no-such-note.md?v=2` no `graph/notes/no-such-note.md` in the repository
+graph/spec/10-destinations.md:14:163
+  link: `/graph/notes/no-such-root-file.md` no `/graph/notes/no-such-root-file.md` in the repository

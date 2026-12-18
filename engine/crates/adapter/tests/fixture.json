@@ -1457,7 +1457,7 @@
     {
       "rule": "link.fragment.unresolved",
       "scope": "corpus",
-      "version": 7,
+      "version": 8,
       "obligations": [
         "OB-FIX-10"
       ],
@@ -1466,13 +1466,13 @@
     {
       "rule": "link.path.unresolved",
       "scope": "corpus",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {
       "rule": "link.identifier.mismatch",
       "scope": "corpus",
-      "version": 2,
+      "version": 3,
       "obligations": [
         "OB-FIX-28"
       ],
