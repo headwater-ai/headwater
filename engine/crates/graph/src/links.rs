@@ -399,14 +399,11 @@ pub fn redirected(source_path: &str, written: &str, target: &str) -> Option<Stri
         return None;
     }
     let target_directory = target.rsplit_once('/').map(|(head, _)| head).unwrap_or("");
-    let escapes = |text: &str| {
-        text.chars().any(|c| {
-            c.is_whitespace()
-                || c.is_control()
-                || matches!(c, '(' | ')' | '<' | '>' | '%' | '?' | '#' | '\\')
-        })
-    };
-    if escapes(target_directory) {
+    // A control character has no spelling a reader would accept. Every other
+    // character that would end or bend a destination is percent-encoded, so a
+    // record moved into `a b/` still gets its link, and the self-check of the
+    // caller reads it back decoded (#2383).
+    if target_directory.chars().any(char::is_control) {
         return None;
     }
     let directory = match path.starts_with('/') {
@@ -430,6 +427,18 @@ pub fn redirected(source_path: &str, written: &str, target: &str) -> Option<Stri
         "//" => "/".to_string(),
         _ => directory,
     };
+    let directory: String = directory
+        .chars()
+        .map(|c| match c {
+            ' ' | '(' | ')' | '<' | '>' | '%' | '?' | '#' | '\\' => format!("%{:02X}", c as u32),
+            c if c.is_whitespace() => c
+                .to_string()
+                .bytes()
+                .map(|byte| format!("%{byte:02X}"))
+                .collect(),
+            c => c.to_string(),
+        })
+        .collect();
     Some(format!("{directory}{last}{suffix}"))
 }
 
@@ -542,9 +551,22 @@ mod tests {
                 "docs/e/Design Notes.md",
                 Some("../e/Design%20Notes.md"),
             ),
-            // A new directory that needs an escape, a query, and an empty last
-            // segment give nothing.
-            ("docs/d/a.md", "b.md", "docs/my dir/b.md", None),
+            // A new directory that needs an escape gets it percent-encoded.
+            (
+                "docs/d/a.md",
+                "b.md",
+                "docs/my dir/b.md",
+                Some("../my%20dir/b.md"),
+            ),
+            (
+                "docs/d/a.md",
+                "b.md",
+                "docs/x(1)/b.md",
+                Some("../x%281%29/b.md"),
+            ),
+            // A control character, a query, and an empty last segment give
+            // nothing.
+            ("docs/d/a.md", "b.md", "docs/x\u{7}/b.md", None),
             ("docs/d/a.md", "b.md?x=1", "docs/e/b.md", None),
             ("docs/d/a.md", "e/", "docs/e/index.md", None),
             ("docs/d/a.md", "..", "docs/index.md", None),

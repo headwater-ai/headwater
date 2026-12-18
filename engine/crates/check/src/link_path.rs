@@ -612,6 +612,26 @@ mod tests {
         );
     }
 
+    /// A record moved into a directory whose name needs an escape still gets
+    /// its link, so the claim never moves past a link it leaves dead. The
+    /// space is percent-encoded, and the self-check reads it back decoded.
+    #[test]
+    fn a_move_into_a_directory_with_a_space_is_patched_encoded() {
+        let index = Index {
+            paths: vec![
+                typed("docs/d/my dir/x.md", "D-1"),
+                typed("docs/d/c.md", "D-3"),
+            ],
+            ..Index::default()
+        };
+        let store = claims(&[("D-1", "docs/d/x.md"), ("D-3", "docs/d/c.md")]);
+        let base = scratch("space");
+        assert_eq!(
+            patched(&index, &store, &base, "docs/d/c.md", "x.md").as_deref(),
+            Some("my%20dir/x.md")
+        );
+    }
+
     /// Two readings that give two files give no patch. The citing record
     /// moved, so `x.md` read from where it stood reaches a file that stands
     /// there, and read from where it stands now reaches a record the store

@@ -286,6 +286,23 @@ mod tests {
             &shelves,
         );
         assert!(foreign.is_empty(), "the holder mints under another scheme");
+        // A document of a kind that mints under another scheme is not a
+        // second holder, however its identifier reads.
+        let other_scheme = moves(
+            vec![claim("DR-1", "docs/a/0001-one.md")],
+            vec![
+                entry("docs/a/b/0001-one.md", "DR-1", "decision"),
+                entry("docs/g/a-guide.md", "DR-1", "guide"),
+            ],
+            &shelves,
+        );
+        assert_eq!(
+            other_scheme
+                .moved("docs/a/0001-one.md")
+                .map(|m| m.to.as_str()),
+            Some("docs/a/b/0001-one.md"),
+            "a holder under another scheme does not count"
+        );
         // 3. Two claims name P.
         let twice = moves(
             vec![
