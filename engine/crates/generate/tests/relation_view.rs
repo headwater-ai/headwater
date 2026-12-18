@@ -376,11 +376,25 @@ fn a_key_on_a_kind_that_does_not_read_it_is_refused() {
 #[test]
 fn a_filter_value_the_facet_does_not_declare_is_refused() {
     for direction in ["include", "exclude"] {
-        for (facet, value, declares) in [
-            ("status", "supersedd", "`current`, `superseded`"),
-            ("stage", "shut", "`open`, `closed`"),
+        // The undeclared value alone, and after a declared one, so that a
+        // check of the first value only fails here.
+        for (facet, list, value, declares) in [
+            (
+                "status",
+                "supersedd",
+                "supersedd",
+                "`current`, `superseded`",
+            ),
+            (
+                "status",
+                "current, supersedd",
+                "supersedd",
+                "`current`, `superseded`",
+            ),
+            ("stage", "shut", "shut", "`open`, `closed`"),
+            ("stage", "open, closed, shut", "shut", "`open`, `closed`"),
         ] {
-            let filter = format!("    filter: {{{direction}: {{{facet}: [{value}]}}}}\n");
+            let filter = format!("    filter: {{{direction}: {{{facet}: [{list}]}}}}\n");
             for entry in [
                 format!("  - kind: shelf_index\n    for: [verified_requirements]\n    output: docs/a.md\n{filter}"),
                 format!("  - kind: shelf_sections\n    for: [verified_requirements]\n    output: docs/b.md\n{filter}"),
@@ -417,12 +431,21 @@ fn a_filter_value_the_facet_does_not_declare_is_refused() {
 fn a_shelf_projection_takes_the_filter_of_its_named_profile_at_read() {
     let export = "  - kind: graph_export\n    profile: partner\n    output: export/p.json\n    filter: {exclude: {status: [superseded]}}\n";
     let shelf = "  - kind: shelf_index\n    profile: partner\n    for: [verifications]\n    output: docs/p.md\n";
-    let read =
-        read(&format!("{export}{shelf}")).unwrap_or_else(|errors| panic!("refused: {errors:?}"));
-    assert_eq!(
-        read.declared[1].membership.filter, read.declared[0].membership.filter,
-        "the index in `partner` takes the profile's filter"
-    );
+    let sections = "  - kind: shelf_sections\n    profile: partner\n    for: [verifications]\n    output: docs/q.md\n";
+    let view = "  - kind: relation_view\n    profile: partner\n    for: [verified_requirements]\n    relations: [verified_by]\n    output: docs/r.md\n";
+    let read = read(&format!("{export}{shelf}{sections}{view}"))
+        .unwrap_or_else(|errors| panic!("refused: {errors:?}"));
+    assert!(!read.declared[0].membership.filter.is_empty());
+    for (at, kind) in [
+        (1, "shelf_index"),
+        (2, "shelf_sections"),
+        (3, "relation_view"),
+    ] {
+        assert_eq!(
+            read.declared[at].membership.filter, read.declared[0].membership.filter,
+            "the `{kind}` in `partner` takes the profile's filter"
+        );
+    }
 
     let default = "  - kind: shelf_sections\n    for: [verifications]\n    output: docs/s.md\n    filter: {exclude: {status: [superseded]}}\n  - kind: shelf_index\n    for: [verifications]\n    output: docs/d.md\n";
     let read_default = accepted(default);
