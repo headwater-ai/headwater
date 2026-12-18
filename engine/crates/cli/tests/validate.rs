@@ -1603,18 +1603,19 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
             "show-not-a-list-refused",
             "\n      show: identifier".to_string(),
             &[
-                ".show` is a scalar, and it lists what each row shows",
-                ".headwater/overlay.yml: `projections.",
-                "`bound_facets`, `identifier` and `state`",
+                "a sequence belongs here, and this is a scalar",
+                ".headwater/overlay.yml `add_to.projections.",
+                ".show` (",
             ][..],
         ),
         (
             "show-unknown-value-refused",
             "\n      show: [folders]".to_string(),
             &[
-                ".show` names `folders`",
-                ".headwater/overlay.yml: `projections.",
-                "`bound_facets`, `identifier` and `state`",
+                "`folders` is outside the value set; the values are `bound_facets`, \
+                 `identifier`, `state`",
+                ".headwater/overlay.yml `add_to.projections.",
+                ".show.0` (",
             ][..],
         ),
         (

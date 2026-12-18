@@ -532,6 +532,36 @@ pub struct Declaration {
     /// on, and for an `agent_rules` that names none, which writes the pointer
     /// alone, byte for byte as before the member existed.
     pub copy_section: Option<String>,
+    /// What each row of a `shelf_index` shows beyond its name
+    /// ([HW-DR-0180](../../../../docs/decisions/0180-a-shelf-index-that-asks-for-it-heads-each-bound-folder-labels-a-document-by-identifier-and-name-and-marks-every-state-that-is-not-live.md)).
+    /// The default for every other kind, which [`show`] refuses the member on,
+    /// and for a `shelf_index` that states none, which writes the flat list of
+    /// names byte for byte as before the member existed.
+    pub show: Show,
+}
+
+/// The `show` member of a `shelf_index`: three independent asks, each `false`
+/// where the declaration does not name it (#2378).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Show {
+    /// A heading for each value of a facet that the shelf path binds, nested
+    /// in pattern order.
+    pub bound_facets: bool,
+    /// The identifier beside the name, as `ID — name`.
+    pub identifier: bool,
+    /// A mark after every row whose state is not the live one.
+    pub state: bool,
+}
+
+impl Show {
+    /// The three values `show` may name, in the order a refusal lists them.
+    pub const VALUES: [&'static str; 3] = ["bound_facets", "identifier", "state"];
+
+    /// Whether the declaration asked for anything, which is whether its bytes
+    /// may differ from an index that states no `show`.
+    pub fn any(&self) -> bool {
+        self.bound_facets || self.identifier || self.state
+    }
 }
 
 /// The two figures of a `budget`, in bytes (HW-DR-0115).
@@ -760,6 +790,16 @@ impl Projections {
                     continue;
                 }
             };
+            let show = match show(body, kind, index) {
+                Ok(show) => show,
+                Err(message) => {
+                    errors.push(DeclarationError {
+                        message,
+                        span: item.span,
+                    });
+                    continue;
+                }
+            };
             if let Err(message) = filter_on(body, kind, index) {
                 errors.push(DeclarationError {
                     message,
@@ -883,6 +923,7 @@ impl Projections {
                 view,
                 budget,
                 copy_section,
+                show,
             });
         }
         // Two `agent_rules` on one template would put two budgets on every
@@ -1124,6 +1165,76 @@ fn copy_section(
         ));
     }
     Ok(Some(name.to_string()))
+}
+
+/// The `show` member of one projection, all `false` where it is absent
+/// ([HW-DR-0180](../../../../docs/decisions/0180-a-shelf-index-that-asks-for-it-heads-each-bound-folder-labels-a-document-by-identifier-and-name-and-marks-every-state-that-is-not-live.md)).
+///
+/// Only a `shelf_index` takes it. A `shelf_sections` already heads each
+/// document with its name and links its identifier, and every other kind
+/// writes no row of a shelf. The meta-schema closes the value set, and this
+/// reader states the refusal in the engine's words for a source that the
+/// meta-schema did not read first. It takes no facet name: the folder binding
+/// is the one way a shelf is partitioned (HW-DR-0139), and #2263 removed the
+/// member that grouped by a named facet.
+fn show(body: &Mapping, kind: Kind, index: usize) -> Result<Show, String> {
+    let Some(node) = body.get("show") else {
+        return Ok(Show::default());
+    };
+    let values = "`bound_facets`, `identifier` and `state`";
+    if kind != Kind::ShelfIndex {
+        return Err(format!(
+            "`projections.{index}` is a `{}` and states `show`, and only a `shelf_index` takes \
+             `show`. It asks what each row of the list shows, and no other kind writes one row \
+             for each document of a shelf",
+            kind.name()
+        ));
+    }
+    let Value::Seq(items) = &node.value else {
+        return Err(format!(
+            "`projections.{index}.show` is {}, and it lists what each row shows: one or more of \
+             {values}",
+            node.value.kind_name()
+        ));
+    };
+    if items.is_empty() {
+        return Err(format!(
+            "`projections.{index}.show` is empty, and an empty list asks for nothing. Name one \
+             or more of {values}, or drop `show`"
+        ));
+    }
+    let mut out = Show::default();
+    let mut named: Vec<String> = Vec::new();
+    for item in items {
+        let text = match item.value.as_scalar() {
+            Some(scalar) => scalar.text.trim().to_string(),
+            None => {
+                return Err(format!(
+                    "`projections.{index}.show` holds {}, and it names one or more of {values}",
+                    item.value.kind_name()
+                ))
+            }
+        };
+        if named.contains(&text) {
+            return Err(format!(
+                "`projections.{index}.show` names `{text}` twice, and each of {values} is \
+                 named once"
+            ));
+        }
+        match text.as_str() {
+            "bound_facets" => out.bound_facets = true,
+            "identifier" => out.identifier = true,
+            "state" => out.state = true,
+            _ => {
+                return Err(format!(
+                    "`projections.{index}.show` names `{text}`, and it takes {values}. It names \
+                     no facet: a heading comes from the folder that the shelf path binds"
+                ))
+            }
+        }
+        named.push(text);
+    }
+    Ok(out)
 }
 
 /// The kinds whose emitter applies a `filter`, in the order the meta-schema
@@ -3553,6 +3664,31 @@ pub(crate) fn terminal_marks(
         .iter()
         .filter_map(|document| match facet.stood(document.facets) {
             Stood::At(state) if facet.standing(state) == Standing::Terminal => {
+                Some((document.path.to_string(), format!(" ({state})")))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The mark a list row carries for a document whose state is not the live
+/// one, keyed by path, in the form of [`terminal_marks`]: ` (draft)`.
+///
+/// Only a `shelf_index` that states `show: [state]` asks for it (HW-DR-0180).
+/// An initial, a terminal and a role-less state are marked. A live state, a
+/// document that states none, and a value the facet does not declare are not:
+/// the last is `check`'s finding, and a mark would print it as a state. The
+/// role is read and never a state name, as in [`terminal_marks`].
+pub(crate) fn unlive_marks(
+    surface: &Surface<'_>,
+    documents: &[Document<'_>],
+) -> std::collections::BTreeMap<String, String> {
+    use headwater_check::lifecycle_state::{Standing, StateFacet, Stood};
+    let facet = StateFacet::of(surface.shape());
+    documents
+        .iter()
+        .filter_map(|document| match facet.stood(document.facets) {
+            Stood::At(state) if facet.standing(state) != Standing::Live => {
                 Some((document.path.to_string(), format!(" ({state})")))
             }
             _ => None,
