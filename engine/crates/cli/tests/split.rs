@@ -1124,4 +1124,16 @@ fn a_directory_is_taken_where_the_shelf_leaves_it_open_and_refused_elsewhere() {
         "{}",
         text(&under)
     );
+
+    // Without the flag, a document of the kind in any directory counts, so a
+    // run into the shelf's folder after one into a directory under it writes
+    // nothing.
+    let after = root.tree();
+    let again = root.split("spec.md", &flags("standard_doc"), &["--write"]);
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again));
+    assert_eq!(
+        root.tree(),
+        after,
+        "an entry split anywhere is already split"
+    );
 }
