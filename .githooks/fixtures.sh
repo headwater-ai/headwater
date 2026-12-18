@@ -806,6 +806,20 @@ judge 'the stale-engine line names the build command' 0 0 \
 refute 'a stale engine never runs, so no finding of it reaches the output' \
     'lifecycle.transition.not_permitted' "$out"
 
+# A difference in the patch field alone is a stale engine too, so the test
+# reads all three fields. The raised version is derived from the staged
+# engine's own, so the case needs no edit when the version moves.
+reset
+seed_draft
+move "$draft" draft discharged
+patch_version=$(printf '%s\n' "$staged_version" | awk -F. '{ printf "%s.%s.%d", $1, $2, $3 + 1 }')
+sed -i "/^\[workspace\.package\]/,/^\[/ s/^version = \".*\"\$/version = \"$patch_version\"/" "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'an engine one patch behind the workspace version passes the tree through, and names both versions' 0 "$status" \
+    "headwater: engine $staged_version at $scratch/engine/target/release/headwater is older than the sources, which are $patch_version" "$out"
+refute 'an engine one patch behind never runs' \
+    'lifecycle.transition.not_permitted' "$out"
+
 # The other two directions over the same tree. An engine above the workspace
 # version runs, and refuses the movement: the test reads the order of the
 # fields and not only whether they differ. A workspace version that is not

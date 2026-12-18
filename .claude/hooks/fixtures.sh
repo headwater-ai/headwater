@@ -306,6 +306,11 @@ sed -i 's/^version = "0.2.0"$/version = "0.1.0"/' "$engine_root/engine/Cargo.tom
 engine_case 'an engine at the workspace version is the engine' \
     "$engine_root/engine/target/release/headwater"
 
+# One patch behind is stale too, so the test reads all three fields.
+sed -i 's/^version = "0.1.0"$/version = "0.1.1"/' "$engine_root/engine/Cargo.toml"
+engine_case 'an engine one patch behind the workspace version, and the function reports none' '(none)'
+sed -i 's/^version = "0.1.1"$/version = "0.1.0"/' "$engine_root/engine/Cargo.toml"
+
 # The third direction. The minor field is lower and the patch field is higher,
 # so a test that read each field alone would call this engine older.
 sed -i 's/^version = "0.1.0"$/version = "0.0.9"/' "$engine_root/engine/Cargo.toml"
