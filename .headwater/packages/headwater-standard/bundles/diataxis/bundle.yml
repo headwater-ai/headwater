@@ -72,8 +72,9 @@ add:
   # value is for a reader, a filter or a projection, and the engine only checks
   # it against the four values above. The role says so, and it is the one route
   # past the relevance canon of [the taxonomy model](https://github.com/headwater-ai/headwater/blob/main/docs/spec/taxonomy-model.md#facet-acceptance-tests),
-  # which refuses a facet that nothing reads. An `optional` listing on a kind is
-  # not a read and is not that route, so this entry lists the facet on no kind.
+  # which refuses a facet that nothing reads. The canon still counts an
+  # `optional` listing on a kind, but `optional` only states which kind expects
+  # the facet and no rule acts on it, so this entry lists the facet on no kind.
   # `facet.value.not_permitted` instantiates over every kind that does not
   # `forbid` an enumerated facet, so a value outside the four is refused on any
   # kind in the corpus with no kind listing the facet.
