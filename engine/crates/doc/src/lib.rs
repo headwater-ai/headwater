@@ -776,5 +776,12 @@ A check reads one [scope](02-taxonomy-model.md#scope) — and no more.
         // is content, so it stays in the text.
         let inner = shape("A\u{feff}b.\n");
         assert_eq!(inner[0].1, "A\u{feff}b.");
+        // One mark is skipped and no more: a second one is content.
+        let twice = shape("\u{feff}\u{feff}A b.\n");
+        assert_eq!(twice[0].1, "\u{feff}A b.");
+        // The body of a typed file starts after the front matter, so a U+FEFF
+        // that opens it is content too.
+        let typed = parse("---\nid: X\n---\n\u{feff}A b.\n").expect("parses");
+        assert_eq!(typed.body.blocks[0].text(), "\u{feff}A b.");
     }
 }
