@@ -371,6 +371,7 @@ fn held(
         overlay: None,
         corpus_roots: Vec::new(),
         exclusions: Vec::new(),
+        sites: Vec::new(),
         engine: None,
     };
     let at = crate::spelling::slash(recipe.at.strip_prefix(root).unwrap_or(&recipe.at));

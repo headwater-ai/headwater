@@ -152,11 +152,80 @@ pub fn is_external(destination: &str) -> bool {
 /// parser has already removed the white space at each end of a heading, so a
 /// heading with no HTML gives what `slug` gives.
 pub fn anchors(body: &crate::Body) -> Vec<String> {
+    anchors_under(body, AnchorRule::Both)
+}
+
+/// The rule a site gives a heading its anchor by, which `corpus.sites`
+/// declares as `anchors:` (HW-DR-0179).
+///
+/// HW-DR-0167 fixed the three states. [`AnchorRule::Both`] is the absent key
+/// and the reading of every document under no site: the GitHub anchor and
+/// each explicit id beside it, because the engine does not know which of the
+/// two renderers publishes the tree. A declared rule reads one renderer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AnchorRule {
+    /// The GitHub anchor of every heading, and each explicit id after the
+    /// list (HW-DR-0167).
+    #[default]
+    Both,
+    /// `anchors: github`. The GitHub anchor alone: a heading's explicit id is
+    /// text, as GitHub renders it.
+    Github,
+    /// `anchors: vitepress`. The VitePress anchor ([`vitepress_slug`]), and a
+    /// heading that ends in `{#id}` answers to `id` alone.
+    Vitepress,
+}
+
+impl AnchorRule {
+    /// The rule a written `anchors:` value names, and nothing for a value no
+    /// rule has.
+    pub fn named(value: &str) -> Option<AnchorRule> {
+        match value {
+            "github" => Some(AnchorRule::Github),
+            "vitepress" => Some(AnchorRule::Vitepress),
+            _ => None,
+        }
+    }
+
+    /// The value as `corpus.sites` writes it, and `both` for the absent key.
+    pub fn name(self) -> &'static str {
+        match self {
+            AnchorRule::Both => "both",
+            AnchorRule::Github => "github",
+            AnchorRule::Vitepress => "vitepress",
+        }
+    }
+}
+
+/// Every anchor a renderer gives this document under `rule`, in heading order.
+/// [`anchors`] is this function under [`AnchorRule::Both`], and its comment
+/// states the repeat rule all three share.
+///
+/// Under [`AnchorRule::Vitepress`] the repeat rule is markdown-it-anchor
+/// 9.2.0's, which gives the same answers: a repeated slug takes `-1`, `-2`
+/// and so on, stepping past each anchor already issued. A heading that ends in
+/// `{#id}` takes `id` in its own place in heading order, so `## A {#x}` and
+/// then `## X` give `x` and `x-1`. That differs from [`AnchorRule::Both`],
+/// where an id is added after the list and uses up no number. Only the brace
+/// form counts, because markdown-it-attrs reads `{#id}`, and VitePress reads
+/// `{/* #id */}` as text and `<!-- #id -->` as a comment. Two headings with
+/// one id fail a VitePress build, so the second is not given a suffix here.
+pub fn anchors_under(body: &crate::Body, rule: AnchorRule) -> Vec<String> {
     let mut anchors: Vec<String> = Vec::new();
     let mut issued: HashSet<String> = HashSet::new();
     let mut repeats: HashMap<String, usize> = HashMap::new();
     for heading in body.headings() {
-        let slug = slug_untrimmed(&heading.anchor_text());
+        if rule == AnchorRule::Vitepress {
+            if let Some(explicit) = heading.explicit_id().filter(|explicit| explicit.brace) {
+                issued.insert(explicit.id.clone());
+                anchors.push(explicit.id);
+                continue;
+            }
+        }
+        let slug = match rule {
+            AnchorRule::Vitepress => vitepress_slug(&heading.anchor_text()),
+            AnchorRule::Both | AnchorRule::Github => slug_untrimmed(&heading.anchor_text()),
+        };
         let mut n = repeats.get(&slug).copied().unwrap_or(0);
         let anchor = loop {
             let candidate = if n == 0 {
@@ -173,6 +242,9 @@ pub fn anchors(body: &crate::Body) -> Vec<String> {
         issued.insert(anchor.clone());
         anchors.push(anchor);
     }
+    if rule != AnchorRule::Both {
+        return anchors;
+    }
     // An explicit id is added beside the list, after it, and never enters
     // `issued` or `repeats`. Docusaurus takes the id as written and makes a
     // repeated one unique by nothing, and an id uses up no number of the
@@ -186,6 +258,59 @@ pub fn anchors(body: &crate::Body) -> Vec<String> {
         }
     }
     anchors
+}
+
+/// The anchor VitePress 1.6 gives a heading: `@mdit-vue/shared` 2.1.3
+/// `slugify`, which VitePress hands to markdown-it-anchor (HW-DR-0179).
+///
+/// The steps, in its order: a compatibility decomposition (NFKD); each
+/// combining mark of U+0300 to U+036F removed, so `café` gives `cafe`; each
+/// control character of U+0000 to U+001F removed; each run of white space and
+/// of the punctuation `` ~`!@#$%^&*()-_+=[]{}|\;:"'“”‘’<>,.?/ `` made one
+/// hyphen; hyphens trimmed at both ends; an `_` put before a leading ASCII
+/// digit; and lower case last. So `build.lib` gives `build-lib`, and
+/// `2.0 Release` gives `_2-0-release`.
+///
+/// White space is JavaScript's `\s`, written out, because it holds U+FEFF and
+/// `char::is_whitespace` does not.
+pub fn vitepress_slug(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let mut out = String::new();
+    let mut separator = false;
+    for c in text.nfkd() {
+        if ('\u{0300}'..='\u{036F}').contains(&c) || ('\u{0000}'..='\u{001F}').contains(&c) {
+            continue;
+        }
+        if is_vitepress_separator(c) {
+            separator = true;
+            continue;
+        }
+        if separator && !out.is_empty() {
+            out.push('-');
+        }
+        separator = false;
+        out.push(c);
+    }
+    if out.starts_with(|c: char| c.is_ascii_digit()) {
+        out.insert(0, '_');
+    }
+    out.to_lowercase()
+}
+
+/// A character that `@mdit-vue/shared`'s `rSpecial` replaces: JavaScript's
+/// `\s`, and its list of punctuation.
+fn is_vitepress_separator(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{000B}' | '\u{000C}' | '\r' | ' ' | '\u{00A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
+    ) || "~`!@#$%^&*()-_+=[]{}|\\;:\"'\u{201C}\u{201D}\u{2018}\u{2019}<>,.?/".contains(c)
 }
 
 /// The anchor a renderer derives from a heading.
@@ -292,5 +417,126 @@ mod tests {
         assert!(!leaves("a@b.c", LinkForm::Inline));
         assert!(leaves("https://example.com", LinkForm::Autolink));
         assert!(!leaves("docs/a.md", LinkForm::Inline));
+    }
+
+    /// The VitePress anchor of a heading, each case run through the published
+    /// `@mdit-vue/shared` 2.1.3 `slugify` on Node 22 on 2026-12-14, then the
+    /// rows of its own `slugify.spec.ts` (MIT).
+    #[test]
+    fn the_vitepress_slug_is_the_published_function() {
+        for (text, expected) in [
+            ("build.lib", "build-lib"),
+            ("build.rollupOptions", "build-rollupoptions"),
+            ("Q4 — Relation storage", "q4-—-relation-storage"),
+            ("index.html and Project Root", "index-html-and-project-root"),
+            ("2.0 Release", "_2-0-release"),
+            ("café", "cafe"),
+            // Each end of the two ranges the function strips.
+            ("a\u{0300}b", "ab"),
+            ("a\u{036F}b", "ab"),
+            ("a\u{0000}b", "ab"),
+            ("a\u{001F}b", "ab"),
+            ("snake_case name", "snake-case-name"),
+            (
+                "Array Format (`Array<{ find: string | RegExp }>`)",
+                "array-format-array-find-string-regexp",
+            ),
+            ("C++", "c"),
+            ("x…y", "x-y"),
+            ("???", ""),
+            ("input ", "input"),
+            ("a\u{FEFF}b", "a-b"),
+            ("a\u{0001}b", "ab"),
+            ("--a--b--", "a-b"),
+            // `slugify.spec.ts`.
+            ("Привет", "привет"),
+            ("Лед üäöß", "лед-uaoß"),
+            ("hangul 가", "hangul-\u{1100}\u{1161}"),
+            ("ع", "ع"),
+            ("ǆℍΩ", "dzhω"),
+            ("ｶi⁹", "カi9"),
+            ("㌀", "\u{30A2}\u{30CF}\u{309A}\u{30FC}\u{30C8}"),
+            ("¼", "_1⁄4"),
+            ("ǆℍΩｶi⁹¼", "dzhωカi91⁄4"),
+            ("Iлｔèｒｎåｔïｏｎɑｌíƶａｔï߀ԉ", "iлternationɑliƶati߀ԉ"),
+            (
+                "Båｃòл íｐѕùｍ ðｏɭ߀ｒ ѕïｔ ａϻèｔ âùþê ａԉᏧ߀üïｌɭê ƃëéｆ ｃｕｌρá ｆïｌèｔ ϻｉǥｎòｎ ｃｕρｉᏧａｔａｔ ｕｔ êлｉｍ ｔòлɢùê.",
+                "bacoл-ipѕum-ðoɭ߀r-ѕit-aϻet-auþe-aԉꮷ߀uilɭe-ƃeef-culρa-filet-ϻiǥnon-cuρiꮷatat-ut-eлim-toлɢue",
+            ),
+            ("ᴎᴑᴅᴇȷʂ", "ᴎᴑᴅᴇȷʂ"),
+            ("hambúrguer", "hamburguer"),
+            ("hŒllœ", "hœllœ"),
+            ("Fußball", "fußball"),
+            ("ABCDEFGHIJKLMNOPQRSTUVWXYZé", "abcdefghijklmnopqrstuvwxyze"),
+            ("1a", "_1a"),
+            ("123456", "_123456"),
+        ] {
+            assert_eq!(vitepress_slug(text), expected, "the anchor of `{text}`");
+        }
+    }
+
+    fn under(source: &str, rule: AnchorRule) -> Vec<String> {
+        anchors_under(&crate::body::scan(source, source, 0), rule)
+    }
+
+    /// The three states of `anchors` (HW-DR-0167, HW-DR-0179). Absent reads
+    /// the GitHub anchor and adds each explicit id after the list. `github`
+    /// reads the GitHub anchor alone. `vitepress` gives a `{#id}` heading its
+    /// id alone, in its place in heading order, and reads the two comment
+    /// forms as no id.
+    #[test]
+    fn an_explicit_id_is_read_by_each_anchor_rule_as_its_renderer_reads_it() {
+        let source = "## A {#x}\n\n## X\n\n## build.lib\n\n## Same\n\n## Same\n";
+        assert_eq!(
+            under(source, AnchorRule::Both),
+            ["a-x", "x", "buildlib", "same", "same-1"]
+        );
+        assert_eq!(
+            under(source, AnchorRule::Both),
+            anchors(&crate::body::scan(source, source, 0))
+        );
+        assert_eq!(
+            under(source, AnchorRule::Github),
+            ["a-x", "x", "buildlib", "same", "same-1"]
+        );
+        assert_eq!(
+            under(source, AnchorRule::Vitepress),
+            ["x", "x-1", "build-lib", "same", "same-1"]
+        );
+        // An id that only the explicit form gives is the difference between
+        // absent and `github`.
+        let setup = "## Setup {#install}\n";
+        assert_eq!(under(setup, AnchorRule::Both), ["setup-install", "install"]);
+        assert_eq!(under(setup, AnchorRule::Github), ["setup-install"]);
+        assert_eq!(under(setup, AnchorRule::Vitepress), ["install"]);
+        // VitePress reads neither comment form as an id.
+        assert_eq!(
+            under("## Setup {/* #install */}\n", AnchorRule::Vitepress),
+            ["setup-install"]
+        );
+        assert_eq!(
+            under("## Setup <!-- #install -->\n", AnchorRule::Vitepress),
+            ["setup"]
+        );
+        // Inline HTML drops out of the text the slug reads, as
+        // markdown-it-anchor's `getTokensText` keeps text and code alone.
+        assert_eq!(
+            under("## input <NonInheritBadge />\n", AnchorRule::Vitepress),
+            ["input"]
+        );
+        // A repeated id is not made unique: VitePress refuses to build it.
+        assert_eq!(
+            under("## A {#x}\n\n## B {#x}\n", AnchorRule::Vitepress),
+            ["x", "x"]
+        );
+    }
+
+    #[test]
+    fn an_anchor_rule_is_named_by_its_value() {
+        assert_eq!(AnchorRule::named("github"), Some(AnchorRule::Github));
+        assert_eq!(AnchorRule::named("vitepress"), Some(AnchorRule::Vitepress));
+        assert_eq!(AnchorRule::named("both"), None);
+        assert_eq!(AnchorRule::named("GitHub"), None);
+        assert_eq!(AnchorRule::default(), AnchorRule::Both);
     }
 }

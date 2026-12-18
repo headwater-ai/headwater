@@ -179,6 +179,12 @@ pub struct Consumer {
     /// optional: an exclusion with none is a silent pass with a configuration
     /// file in front of it.
     pub exclusions: Vec<(String, String)>,
+    /// How a site builder reads the links and the anchors of each declared
+    /// directory, from `corpus.sites`, and empty where none is declared, which
+    /// is the reading of an engine that had no such key (HW-DR-0179). It is
+    /// not a source of the lock: which builder publishes a tree is a fact
+    /// about the repository, as a shelf path is (HW-DR-0146).
+    pub sites: Vec<crate::sites::Site>,
     /// The engine range this corpus asks for, from the top-level `engine:` key,
     /// in the syntax of a package's `requires_engine`.
     ///
@@ -319,6 +325,24 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         }
     }
 
+    // The sites are read after the roots, because a site is refused where it
+    // lies outside every root, and each one is judged through its symbolic
+    // links as a root is (HW-DR-0141, HW-DR-0179).
+    let sites = crate::sites::read(corpus, &corpus_roots).map_err(|why| refusal(name, &why))?;
+    for site in &sites {
+        if let Some(found) = crate::containment::leads_out(root, &site.written) {
+            return Err(refusal(
+                name,
+                &format!(
+                    "`{}` names the root `{}`, {}",
+                    crate::sites::SITES,
+                    site.written,
+                    found.reason()
+                ),
+            ));
+        }
+    }
+
     let mut exclusions = Vec::new();
     if let Some(items) = corpus.get("exclude").and_then(|node| node.value.as_seq()) {
         for item in items {
@@ -366,6 +390,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         overlay: text(taxonomy, "overlay"),
         corpus_roots,
         exclusions,
+        sites,
         engine,
     })
 }
