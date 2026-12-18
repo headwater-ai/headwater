@@ -69,3 +69,5 @@ The verb is total and mechanical. It works for every document, with or without a
 - A new document at the old path raises its own findings, and no task holds them.
 - An `infer --write` after a move still mints a new task. The ledger line before the proposal shows that.
 - The pair `AD-1` of this repository now gets a line only if its rule fails at a path that no task holds. Whether `AD-1` moved or is finished is a ruling for the owner, and this change does not edit the lock of this repository.
+
+**Note, 2026-12-18.** The owner ruled on 2026-12-17 that `AD-1` moved and is not finished ([#2493](https://github.com/headwater-ai/headwater/issues/2493)). `headwater infer --move docs/spec/02-taxonomy-model.md docs/spec/taxonomy-model.md` moved the pair, and the task, owner and end date stayed the same. The claim store of [#2383](https://github.com/headwater-ai/headwater/issues/2383) could not carry this move, because the file name changed and no claim names the old path.

@@ -59,7 +59,7 @@ adoption:
       owner: "the specification authors"
       until: 2027-06-30
       pairs:
-        - path: docs/spec/02-taxonomy-model.md
+        - path: docs/spec/taxonomy-model.md
           rule: language.retired_term.used
     - id: AD-2
       statement: "The nine documents that stand at `warrant: proposed`, a value spec 3's closed set does not hold. HW-OBL-0125 records them, and an agent may not set them to `accepted`: whether each one is accepted, or whether `proposed` joins the set, is the owner's ruling"
