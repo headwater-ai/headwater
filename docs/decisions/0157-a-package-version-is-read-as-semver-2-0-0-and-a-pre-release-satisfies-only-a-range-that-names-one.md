@@ -65,6 +65,6 @@ The last range also takes `5.10.1-acme.2`, `5.10.1` and `5.11.0`. It does not ta
 
 **A pre-release of the engine is outside a plain engine range.** `requires_engine: ">=0.9.0 <2"` does not take an engine at `0.11.0-rc.1`. No release of the engine is a pre-release today.
 
-**What is not built.** `headwater taxonomy publish` reads no form of the version, so it publishes `banana` or `5.10.1-acme.01`. A consumer meets the refusal at `--to`.
+**Publish refuses a version that it cannot order.** `headwater taxonomy publish` reads the version of the package, or of the recipe with `--assembly`, in the two forms above. It refuses `banana` and `5.10.1-acme.01`, because no range can select them. [#2396](https://github.com/headwater-ai/headwater/issues/2396) built this refusal under the owner ruling of 2026-12-14, which chose a refusal and not a warning. Before #2396, publish read no form of the version, and a consumer met the refusal only at `--to`.
 
 **What reopens this record.** A hub that must state one range over the pre-releases of several upstream releases reopens the range rule.

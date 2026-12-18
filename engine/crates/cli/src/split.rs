@@ -44,6 +44,17 @@ pub struct SplitArgs {
     pub heading_id: bool,
     #[arg(
         long,
+        value_name = "path",
+        help = "the one directory every document of the run is written into, relative to the \
+                root, where the shelf leaves it open, as for `headwater new`. Required on a \
+                shelf with a glob before its last segment, such as `docs/specifications/*/*.md`. \
+                Optional on a shelf whose last segment is a glob, such as `docs/standards/**`, \
+                where it must be the shelf's folder or a directory under it. The path that \
+                results must match the shelf. Refused on a shelf that is one file"
+    )]
+    pub directory: Option<String>,
+    #[arg(
+        long,
         value_name = "column",
         help = "the header of the table's identifier column. An identifier the kind's scheme \
                 admits is kept, and any other is kept as a former identifier beside a minted one"
@@ -169,6 +180,7 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> Printed {
         mint: args.mint,
         now,
         drafted_by: args.drafted_by.as_deref(),
+        directory: args.directory.as_deref(),
     };
     let split = match headwater_scaffold::split::plan(&sources, &ask) {
         Ok(split) => split,
