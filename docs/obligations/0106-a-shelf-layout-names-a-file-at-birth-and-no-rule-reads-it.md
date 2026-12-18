@@ -1,11 +1,11 @@
 ---
 id: HW-OBL-0106
-title: "A shelf layout names a file at birth and no rule compares its slug with the title"
+title: "A shelf layout names a file at birth and no rule reads it"
 status: current
 status_since: 2026-08-14
 waiting_on: ruling
 last_verified: 2026-12-18
-summary: "No rule compares the slug of a file name with the title. A rule that did would report every document that a person renamed or typed by hand."
+summary: "A shelf layout is read by the scaffolder and by nothing else, and a rule that read it would report every document that a person renamed or typed by hand."
 provenance:
   warrant: asserted
   agency: mixed
@@ -18,7 +18,7 @@ relations:
     - HW-SPEC-taxonomy-model
 ---
 
-# A shelf layout names a file at birth and no rule compares its slug with the title
+# A shelf layout names a file at birth and no rule reads it
 
 ## Context
 
@@ -30,7 +30,7 @@ Both shelves now declare `{seq:04d}-{slug}.md`. `{seq}` reads the sequence of th
 
 ## Obligation
 
-The declaration fixes a slug at the moment of birth, and nothing holds the slug against the title after that. A file that a person renames to another slug answers to no rule, and neither does a file whose title a person typed by hand. The number, a facet value and a literal part answer to `shelf.layout.not_met` where a control names it.
+The declaration fixes a slug at the moment of birth, and nothing holds the slug against the title after that. A file that a person renames to another slug answers to no rule, and neither does a slug that a person typed by hand. The number, a facet value and a literal part answer to `shelf.layout.not_met` where a control names it.
 
 `taxonomy audit` takes the measurement, one row for each shelf that declares a layout. It renders each name again through the function that `headwater new` writes one with, and it reports how many files carry the name that comes back. A shelf that no declaration lets it measure is held apart from the count, and the row states where the absence lives. This record holds no figure, because a figure here is one that nothing re-derives.
 
@@ -46,6 +46,6 @@ A decision title opens with the token `Q<n>`, and a file name that a person type
 
 A rule that compares the slug with the title needs two declarations that this taxonomy does not carry. It needs a stated width for a slug, or the ruling that a name is never truncated. It needs a ruling on the second numbering vocabulary that a decision title carries.
 
-The other answer is the ruling that a layout binds the scaffolder alone. [Authoring and lifecycle](../spec/authoring-and-lifecycle.md#templates-and-scaffolding) states that answer, and a rename after birth is then a fact outside the declaration.
+The other answer is the ruling that the slug binds the scaffolder alone. [HW-DR-0178](../decisions/0178-a-shelf-layout-is-held-where-a-control-asks-and-the-slug-is-free-after-birth.md) takes that answer until a ruling states the two declarations, and a later change of the title is then a fact outside the declaration.
 
 The verb takes the measurement under either answer. A rule of this shape reports every document that a person renamed or typed by hand, and it repairs none of them. [The check layer](../spec/check-layer.md#fixability) puts a rename below the fixability bar, since a rename breaks every inbound link that names the old path.
