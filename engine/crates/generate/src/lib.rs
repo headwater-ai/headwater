@@ -763,6 +763,13 @@ impl Projections {
                 });
                 continue;
             }
+            if let Err(message) = ignored_keys(body, kind, index) {
+                errors.push(DeclarationError {
+                    message,
+                    span: item.span,
+                });
+                continue;
+            }
             let view = match relation_view::read(root, body, kind, index, &shelves, &output.text) {
                 Ok(view) => view,
                 Err(message) => {
@@ -809,7 +816,7 @@ impl Projections {
                 }
                 false => profile::Membership::read(body, index, item.span, &mut errors),
             };
-            if let Err(message) = filter_facets(root, &membership.filter, kind, index) {
+            if let Err(message) = filter_facets(root, &membership.filter, kind, index, None) {
                 errors.push(DeclarationError {
                     message,
                     span: item.span,
@@ -894,6 +901,47 @@ impl Projections {
             match profile::group(&memberships) {
                 Ok(profiles) => out.profiles = profiles,
                 Err(found) => errors.extend(found),
+            }
+        }
+        // A named profile is one audience, so a shelf projection in it that
+        // states no filter takes the profile's (#2397). `default` passes none
+        // on, by the owner's ruling on #2397: an entry that names no profile
+        // prints what it printed before unless it states a filter of its own.
+        // A `graph_export` is not filled here. It reads the profile's filter
+        // already, in every profile, `default` included (HW-DR-0169).
+        if errors.is_empty() {
+            for (index, declaration) in out.declared.iter_mut().enumerate() {
+                if !inherits(declaration) {
+                    continue;
+                }
+                let Some(profile) = out
+                    .profiles
+                    .iter()
+                    .find(|profile| profile.name == declaration.membership.name)
+                else {
+                    continue;
+                };
+                if profile.filter.is_empty() {
+                    continue;
+                }
+                // The filter was written on another entry, and a filter on a
+                // `graph_export` has had no facet name checked at read. Read it
+                // here as this entry's, or an inherited clause over an
+                // undeclared facet would make this entry admit nothing.
+                if let Err(message) = filter_facets(
+                    root,
+                    &profile.filter,
+                    declaration.kind,
+                    index,
+                    Some(&profile.name),
+                ) {
+                    errors.push(DeclarationError {
+                        message,
+                        span: declaration.membership.span,
+                    });
+                    continue;
+                }
+                declaration.membership.filter = profile.filter.clone();
             }
         }
         match errors.is_empty() {
@@ -1100,47 +1148,153 @@ fn filter_on(body: &Mapping, kind: Kind, index: usize) -> Result<(), String> {
     ))
 }
 
+/// Whether a declaration takes the filter of its profile when it states none
+/// (#2397): a shelf projection in a profile other than `default`.
+fn inherits(declaration: &Declaration) -> bool {
+    matches!(
+        declaration.kind,
+        Kind::ShelfIndex | Kind::ShelfSections | Kind::RelationView
+    ) && declaration.membership.name != profile::DEFAULT
+        && declaration.membership.filter.is_empty()
+}
+
+/// The refusal of a `tombstone`, a `format` or a `for` on a kind whose emitter
+/// never reads it (#2397).
+///
+/// The meta-schema declares the three keys on every kind, so before this each
+/// one validated, resolved and generated on a kind that writes the same bytes
+/// whatever it says. A `tombstone` on a shelf entry was worse than inert: the
+/// grain reached the `graph_export` of the same profile through
+/// [`profile::group`], from an entry whose own file writes no tombstone. Each
+/// refusal is in the form [`filter_on`] uses, and for the reason it gives,
+/// `template` and `transcription` are not refused here.
+fn ignored_keys(body: &Mapping, kind: Kind, index: usize) -> Result<(), String> {
+    if matches!(kind, Kind::Template | Kind::Transcription) {
+        return Ok(());
+    }
+    let name = kind.name();
+    if body.get("tombstone").is_some() && kind != Kind::GraphExport {
+        return Err(format!(
+            "`projections.{index}` is a `{name}` and states `tombstone`, and only a \
+             `graph_export` takes `tombstone`. A `{name}` writes no tombstone. State it on the \
+             `graph_export` of the same `profile`, which is the one artifact a grain changes"
+        ));
+    }
+    if body.get("format").is_some() && !matches!(kind, Kind::GraphExport | Kind::RelationView) {
+        return Err(format!(
+            "`projections.{index}` is a `{name}` and states `format`, and only a \
+             `graph_export` and a `relation_view` take `format`. A `{name}` writes one format \
+             whatever this says, so it would change nothing. Remove it"
+        ));
+    }
+    if body.get("for").is_some() && kind == Kind::ConsumerSurface {
+        return Err(format!(
+            "`projections.{index}` is a `{name}` and states `for`, and a `{name}` reads no \
+             shelf. It renders the `surface` block of the taxonomy whatever `for` names, so \
+             this would change nothing. Remove it"
+        ));
+    }
+    Ok(())
+}
+
 /// The refusal of a filter clause over a facet the taxonomy does not declare,
-/// on a shelf projection (#2379).
+/// on a shelf projection (#2379), and of a clause value the facet does not
+/// declare, on every kind that applies a filter (#2397).
 ///
 /// A clause over a facet no document can state admits nothing when it
 /// includes and withholds nothing when it excludes, so one misspelled facet
 /// turns a filtered view back into an unfiltered one at exit 0. A
-/// `graph_export` is not read here: its export refuses the same clause as
-/// [`export::Refusal::Unevaluable`], and moving that refusal would change what
-/// `headwater export` does.
+/// `graph_export` is not read for the facet name: its export refuses the same
+/// clause as [`export::Refusal::Unevaluable`], and moving that refusal would
+/// change what `headwater export` does. A misspelled value, such as
+/// `supersedd`, does the same thing one value at a time, and nothing refused
+/// it on any kind, so the value check reads the `graph_export` too. A facet
+/// that declares no `values` is an open set, and any value is one a document
+/// may state.
+///
+/// `inherited` names the profile when the filter is not the entry's own but
+/// the one [`Projections::read`] gave it, so that the refusal does not point
+/// at a `filter` the entry never wrote.
 fn filter_facets(
     root: &Mapping,
     filter: &profile::Filter,
     kind: Kind,
     index: usize,
+    inherited: Option<&str>,
 ) -> Result<(), String> {
-    if !matches!(
-        kind,
-        Kind::ShelfIndex | Kind::ShelfSections | Kind::RelationView
-    ) {
+    if !FILTERED.contains(&kind) {
         return Ok(());
     }
     let declared = root.get("facets").and_then(|node| node.value.as_map());
     for (direction, clauses) in [("include", &filter.include), ("exclude", &filter.exclude)] {
+        let at = match inherited {
+            None => format!("`projections.{index}.filter.{direction}`"),
+            Some(profile) => format!(
+                "`projections.{index}` takes the filter of the profile `{profile}`, and its \
+                 `{direction}`"
+            ),
+        };
         for clause in clauses {
-            if declared.is_some_and(|facets| facets.get(&clause.facet).is_some()) {
-                continue;
-            }
-            return Err(format!(
-                "`projections.{index}.filter.{direction}` names the facet `{}`, and this \
-                 taxonomy declares no such facet. No document states it, so the `{}` {}. \
-                 Name a facet the taxonomy declares",
-                clause.facet,
-                kind.name(),
-                match direction {
-                    "include" => "would admit no document and write nothing",
-                    _ => "would withhold nothing, as if the filter were not there",
+            let Some(facet) = declared.and_then(|facets| facets.get(&clause.facet)) else {
+                if kind == Kind::GraphExport {
+                    continue;
                 }
-            ));
+                return Err(format!(
+                    "{at} names the facet `{}`, and this taxonomy declares no such facet. No \
+                     document states it, so the `{}` {}. Name a facet the taxonomy declares",
+                    clause.facet,
+                    kind.name(),
+                    match direction {
+                        "include" => "would admit no document and write nothing",
+                        _ => "would withhold nothing, as if the filter were not there",
+                    }
+                ));
+            };
+            let Some(values) = facet.value.as_map().and_then(declared_values) else {
+                continue;
+            };
+            if let Some(value) = clause.values.iter().find(|value| !values.contains(value)) {
+                return Err(format!(
+                    "{at} names the value `{value}` of the facet `{}`, which declares only {}. \
+                     A document that conforms states no other value, so the clause {} by it. \
+                     Name a value the facet declares",
+                    clause.facet,
+                    values
+                        .iter()
+                        .map(|value| format!("`{value}`"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    match direction {
+                        "include" => "would admit no document",
+                        _ => "would withhold no document",
+                    }
+                ));
+            }
         }
     }
     Ok(())
+}
+
+/// The values a facet declares, in the two forms a resolved taxonomy writes:
+/// a scalar, or a block whose `value` is the scalar. `None` where the facet
+/// declares no `values` list, which is an open set.
+fn declared_values(facet: &Mapping) -> Option<Vec<String>> {
+    let Value::Seq(items) = &facet.get("values")?.value else {
+        return None;
+    };
+    Some(
+        items
+            .iter()
+            .filter_map(|item| match &item.value {
+                Value::Scalar(scalar) => Some(scalar.text.clone()),
+                Value::Map(map) => map
+                    .get("value")
+                    .and_then(|node| node.value.as_scalar())
+                    .map(|scalar| scalar.text.clone()),
+                Value::Seq(_) => None,
+            })
+            .collect(),
+    )
 }
 
 /// The scalar items of a sequence member, in order. A member that is absent or
