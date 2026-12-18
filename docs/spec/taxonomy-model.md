@@ -2,7 +2,7 @@
 id: HW-SPEC-taxonomy-model
 status: current
 status_since: 2026-08-01
-last_verified: 2026-12-17
+last_verified: 2026-12-18
 summary: The central design, which declares kinds, facets, relations, regimes, the immutable core, and customization by overlay.
 doc_type: design_spec
 title: "The taxonomy model"
@@ -636,6 +636,8 @@ That is the boundary-object property stated precisely. The form is plastic enoug
 
 Core satisfaction is checked **after** overlay resolution, against the resolved taxonomy. The check does not forbid particular operations. An overlay is rejected when the *result* fails to satisfy a core requirement. The error names the requirement and the operation that removed its last satisfier. Conformance ([distribution and federation](distribution-and-federation.md)) checks the core, not the whole taxonomy.
 
+**A freshness window is required.** A taxonomy whose core requires the freshness role, as the core of `headwater/standard` does, must keep one facet in that role. That facet must state `stale_after_days`, its staleness policy. The second half holds for every taxonomy that has a facet in the freshness role, because context safety reads it whatever the core says. A package written from nothing, whose core does not require the role, can declare no freshness facet at all. The reason for the rule is that any document can go stale, and the window is the one declaration that says when. A taxonomy with no window would show every document as current for all time. `taxonomy resolve` and `taxonomy validate` refuse a taxonomy that breaks either half, and each refusal cites this paragraph. A team with no review cycle keeps the window and sets a long one, such as 3650 days, in its overlay.
+
 ## Mapping between taxonomies
 
 Two divisions with different taxonomies do not need a merged one. They need declared correspondences, and that is a solved problem: SKOS mapping relations.
@@ -889,7 +891,7 @@ The taxonomy language has a formal schema, published with the engine and version
 - **edge provenance** — every relation declares a `created_by` from the closed set.
 - **attribute well-formedness** — every instance attribute names a value space from the facet set and an owning end. No attribute takes a reference, and no attribute name collides with `to`.
 - **warrant integrity** — every `transcription` projection names a declared anchor kind as its pin, and that anchor kind names exactly one resolver. A transcription that writes over an authored path is a projection-target error like any other.
-- **context safety** — every agent-facing kind or projection has an applicable size budget, and every facet that carries the freshness role has an applicable staleness policy. An `agent_rules` projection states its budget in the `budget` member, in bytes for one file and in aggregate ([HW-DR-0115](../decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md)). `taxonomy validate` refuses an `agent_rules` projection that states no `budget`. No declaration marks a kind agent-facing, so no kind owes a budget yet. The regimes that once wrapped these are gone. The mandates are not.
+- **context safety** — every agent-facing kind or projection has an applicable size budget, and every facet that carries the freshness role has an applicable staleness policy. That policy is the freshness window, and [the immutable core](#the-immutable-core) says why a taxonomy must state one. An `agent_rules` projection states its budget in the `budget` member, in bytes for one file and in aggregate ([HW-DR-0115](../decisions/0115-an-agent-rules-file-is-a-budgeted-pointer-at-the-copilot-instructions-path.md)). `taxonomy validate` refuses an `agent_rules` projection that states no `budget`. No declaration marks a kind agent-facing, so no kind owes a budget yet. The regimes that once wrapped these are gone. The mandates are not.
 - **overlay confluence** — the overlay set commutes.
 - **mapping integrity** — every mapping names kinds and facet values that exist in both taxonomies, with a valid SKOS relation.
 - projection targets — every projection writes inside the corpus and does not collide with an authored path. Every shelf path stays inside the repository: a path that is absolute or that climbs above the repository root is refused. The test reads a `{root}` shelf path after the corpus root is filled into it. Every path that a language regime lists outside the corpus root stays inside the repository, and one literal path answers to one regime. The consumer declaration holds `corpus.root` to the same test. The lock reader runs the test again on every shelf path and projection output in a lock. These tests read the text of a path. `taxonomy resolve`, the consumer declaration and the lock reader also follow each symbolic link on the literal part of the path. They refuse a path that leads out of the repository through a link, and a link that they cannot follow ([HW-DR-0141](../decisions/0141-a-configured-path-is-judged-by-where-its-symbolic-links-lead-and-one-that-leads-out-of-the-repository-is-refused.md)).
