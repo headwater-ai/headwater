@@ -448,7 +448,10 @@ fn assert_governed(explained: &Ran, path: &str) {
         !explained.out.contains("not a Markdown file") && !explained.out.contains("excluded"),
         "the answer carries no derivation: {explained:?}"
     );
-    assert_eq!(explained.err, "", "nothing on standard error: {explained:?}");
+    assert_eq!(
+        explained.err, "",
+        "nothing on standard error: {explained:?}"
+    );
 }
 
 #[test]
@@ -458,6 +461,11 @@ fn a_non_markdown_file_in_the_corpus_that_a_document_governs_is_explained_by_nam
     diagram(&root);
     assert_governed(
         &root.run(&["explain", "docs/assets/diagram.json"]),
+        "docs/assets/diagram.json",
+    );
+    // A retried spelling of the path is the same row, and gets the same answer.
+    assert_governed(
+        &root.run(&["explain", "./docs/assets/diagram.json"]),
         "docs/assets/diagram.json",
     );
 }
