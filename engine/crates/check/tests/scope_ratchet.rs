@@ -427,7 +427,7 @@ fn a_change_that_removes_the_last_governance_edge_onto_a_scoped_file_is_reported
 
 const ROOTED: &str = "scope-ratchet-root";
 const ROOTED_GOVERNING: &str = "scope-ratchet-root/governing.md";
-const ROOTED_LOST: &str = "scope-ratchet-root/src/lost.rs";
+const ROOTED_LOST: &str = "scope-ratchet-root/code/lost.rs";
 
 /// A run over the root corpus, with `governing.md`'s prior read from `dir`,
 /// under each of `roots`.
@@ -442,8 +442,8 @@ fn rooted_run(roots: &[&str], dir: &str, cache: &mut Cache) -> Run {
     )
 }
 
-/// The decisive case of #2497. The prior version governed `{root}/src/**`,
-/// and the current one governs `{root}/src/kept.rs`. The removal half fills
+/// The decisive case of #2497. The prior version governed `{root}/code/**`,
+/// and the current one governs `{root}/code/kept.rs`. The removal half fills
 /// the prior `{root}` from the corpus root, as the resolver filled the
 /// current one (HW-DR-0074), so `lost.rs` is one finding that names the
 /// document. Read as a literal folder, the prior pattern matched nothing.
@@ -471,6 +471,17 @@ fn a_removed_governs_edge_that_opens_with_root_is_read_from_the_corpus_root() {
 #[test]
 fn a_root_prior_equal_to_the_current_version_reports_nothing() {
     let run = rooted_run(&[ROOTED], ROOTED, &mut Cache::disabled());
+    assert!(paths(&run).is_empty(), "{:?}", findings(&run));
+}
+
+/// A prior that wrote `./{root}/code/**`. `{root}` must be the whole first
+/// segment, and it is filled before the target is normalized (HW-DR-0074), so
+/// the leading `./` leaves it misplaced. The target is refused and reaches
+/// nothing. Normalized first, it would read as `{root}/code/**` and report
+/// `lost.rs`.
+#[test]
+fn a_root_prior_behind_a_leading_dot_segment_matches_nothing() {
+    let run = rooted_run(&[ROOTED], "scope-ratchet-root-dotted", &mut Cache::disabled());
     assert!(paths(&run).is_empty(), "{:?}", findings(&run));
 }
 
@@ -565,7 +576,7 @@ fn a_cached_pass_does_not_survive_a_prior_that_governed_more() {
 }
 
 /// The cache over the `{root}` case. A warm run of the control is served
-/// from the cache, and a prior that governed `{root}/src/**` moves the key
+/// from the cache, and a prior that governed `{root}/code/**` moves the key
 /// through its digest, so the rule runs again and fills the root.
 #[test]
 fn a_cached_pass_does_not_survive_a_root_prior_that_governed_more() {

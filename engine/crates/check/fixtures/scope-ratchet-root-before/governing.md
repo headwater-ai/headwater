@@ -2,9 +2,9 @@
 id: SRT-FIX-governing
 relations:
   governs:
-    - to: "{root}/src/**"
+    - to: "{root}/code/**"
 ---
 
 # The document that a change narrowed
 
-It governs every file under `{root}/src/`, written from the corpus root.
+It governs every file under `{root}/code/`, written from the corpus root.
