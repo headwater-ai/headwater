@@ -161,7 +161,7 @@ pub fn read(corpus: &Mapping, corpus_roots: &[String]) -> Result<Vec<Site>, Stri
 
 /// One member of `corpus.sites`.
 fn site(entry: &Mapping) -> Result<Site, String> {
-    for member in entry.iter() {
+    for member in entry {
         let key = member.key.value.as_str();
         if !KEYS.contains(&key) {
             return Err(format!(
