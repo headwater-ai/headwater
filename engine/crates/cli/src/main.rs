@@ -3824,8 +3824,8 @@ fn find_document_in(
     code: bool,
 ) -> Result<Answer, ExitCode> {
     let surface = loaded.surface();
-    if let Some(explanation) = surface.explain(target) {
-        return Ok(Answer::Document(Box::new(explanation)));
+    if let Some(answer) = surface.answer(root, target, code) {
+        return Ok(answer);
     }
     // An identifier is asked about first, and a path second: the two
     // grammars can overlap in principle, and this repository's own
@@ -3845,11 +3845,11 @@ fn find_document_in(
                 // path answers it: `./HW-DR-0001` names the file `HW-DR-0001`
                 // and never the identifier, as it did before #1227.
                 if relative != target {
-                    if let Some(explanation) = surface
-                        .explain(&relative)
-                        .filter(|explanation| explanation.path == relative)
+                    if let Some(answer) = surface
+                        .answer(root, &relative, code)
+                        .filter(|answer| answer.path() == relative)
                     {
-                        return Ok(Answer::Document(Box::new(explanation)));
+                        return Ok(answer);
                     }
                 }
                 // A path that passes through a symlink out of the root is
