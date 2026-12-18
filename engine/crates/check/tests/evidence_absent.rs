@@ -317,8 +317,10 @@ fn a_taxonomy_with_no_evidence_relation_has_no_instance() {
 }
 
 /// The withheld edge moves between withheld, unbound and bound with no byte
-/// of the tree changing. A key that did not carry the binding would serve the
-/// first verdict to every warm run after it.
+/// of the tree changing. A skip is never stored, so the case that a key with
+/// no binding in it gets wrong is a withheld run after an unbound one: the
+/// unbound run stores `failed`, and the withheld run would be served it. The
+/// third run is that case.
 #[test]
 fn a_warm_run_follows_a_withheld_edge_that_moves() {
     let root = std::env::temp_dir().join(format!(
@@ -349,9 +351,11 @@ fn a_warm_run_follows_a_withheld_edge_that_moves() {
     for switch in [
         Switch::Withheld,
         Switch::Unbound,
+        Switch::Withheld,
         Switch::Bound,
         Switch::Withheld,
-        Switch::Withheld,
+        Switch::Unbound,
+        Switch::Unbound,
     ] {
         let mut cache = Cache::at(&root, LOCK, "sha256:evidence-absent-rules");
         let run = run_with(&root, &source, switch, &mut cache);
@@ -367,11 +371,11 @@ fn a_warm_run_follows_a_withheld_edge_that_moves() {
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(
         verdicts,
-        ["skipped", "failed", "passed", "skipped", "skipped"],
+        ["skipped", "failed", "skipped", "passed", "skipped", "failed", "failed"],
         "a warm run served a verdict the binding no longer supports"
     );
     // The last run moved nothing, so it is served whole: the cache is on.
-    assert!(hits[4] > 0, "the cache served nothing: {hits:?}");
+    assert!(hits[6] > 0, "the cache served nothing: {hits:?}");
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -432,6 +436,26 @@ fn a_reconstructed_claim_with_an_edge_and_no_source_is_reported() {
         findings(&run, MISSING, "claims/reconstructed-with-edge.md").len(),
         1
     );
+}
+
+/// Only `evidenced` owes an edge. Each of these declares no evidence edge,
+/// and each is of a kind an evidence relation admits at its claimant end: an
+/// `unevidenced` claim, a `reconstructed` one, and a ruling whose block states
+/// no basis at all.
+#[test]
+fn a_basis_other_than_evidenced_owes_no_edge() {
+    let run = run();
+    for name in [
+        "claims/asserted.md",
+        "claims/reconstructed-named.md",
+        "rulings/no-basis.md",
+    ] {
+        assert!(
+            passed(&run, ABSENT, name),
+            "{name}: {:?}",
+            outcome(&run, ABSENT, name)
+        );
+    }
 }
 
 /// The named source owes nothing.
