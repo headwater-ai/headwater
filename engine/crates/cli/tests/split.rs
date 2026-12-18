@@ -839,7 +839,10 @@ const SPEC_FLAGS: &[&str] = &[
 fn spec_root(label: &str) -> Root {
     let root = Root::new(label, &[("spec.md", SPEC_REGISTER.to_string())]);
     let overlay = root.read(".headwater/overlay.yml");
-    assert!(overlay.contains("\nadd:\n"), "the overlay has an `add:` block");
+    assert!(
+        overlay.contains("\nadd:\n"),
+        "the overlay has an `add:` block"
+    );
     root.write(
         ".headwater/overlay.yml",
         &overlay.replacen("\nadd:\n", &format!("\nadd:\n{SPEC_SHELF}\n"), 1),
@@ -976,5 +979,9 @@ fn a_split_into_a_second_directory_is_not_a_second_run() {
         &["--directory", "docs/specifications/alpha", "--write"],
     );
     assert_eq!(again.status.code(), Some(0), "{}", text(&again));
-    assert_eq!(root.tree(), after, "a second run into one directory writes nothing");
+    assert_eq!(
+        root.tree(),
+        after,
+        "a second run into one directory writes nothing"
+    );
 }
