@@ -210,11 +210,15 @@ selection_list() {
 # A scratch root that selects the bundles named in $2. $1 = destination. $3
 # and $4, when given, are a published package directory and the digest its
 # publish printed. Without them the root takes the vendored copy and the pin
-# of this repository.
+# of this repository. $5, when given, names a facet whose `role` the overlay
+# removes: the remedy HW-DR-0158 gives an adopter whose declaration reads a
+# carried facet. The remove goes into the probe overlay too, because the probe
+# is a validate and a read of a carried facet refuses it.
 make_root() {
     at=$1
     bundles=$2
     pkg=${3:-$root/.headwater/packages/headwater-standard}
+    unrole=${5:-}
     mkdir -p "$at/.headwater/packages" "$at/docs"
     cp -r "$pkg" "$at/.headwater/packages/headwater-standard"
     {
@@ -236,7 +240,11 @@ make_root() {
     # it is derived rather than listed: an overlay that declares a namespace on
     # a scheme the selection does not carry is itself a refusal, so a written
     # list would redden every time the bundle set changed.
-    echo 'add: {}' > "$at/.headwater/overlay.yml"
+    : > "$scratch/remove.block"
+    if [ -n "$unrole" ]; then
+        printf 'remove:\n  - facets.%s.role\n' "$unrole" > "$scratch/remove.block"
+    fi
+    { echo 'add: {}'; cat "$scratch/remove.block"; } > "$at/.headwater/overlay.yml"
     (cd "$at" && "$engine" taxonomy validate) > "$scratch/ns.out" 2> "$scratch/ns.err"
     sed -n 's/.*`identifier_schemes\.\([a-z_]*\)`: identifier integrity: carries no namespace.*/\1/p' \
         "$scratch/ns.out" "$scratch/ns.err" | LC_ALL=C sort -u > "$scratch/ns.list"
@@ -249,6 +257,7 @@ make_root() {
                 [ -n "$scheme" ] || continue
                 echo "  identifier_schemes.${scheme}.namespace: DX"
             done < "$scratch/ns.list"
+            cat "$scratch/remove.block"
         } > "$at/.headwater/overlay.yml"
     fi
     rm -rf "$at/docs"
@@ -610,16 +619,48 @@ sel8_rev=$( { selection_list; echo "$req_bundle"; } | LC_ALL=C sort -u -r |
 sel8_nodep=$( { selection_list; echo "$req_bundle"; } | LC_ALL=C sort -u |
     grep -vx "$(basename "$sibling")" | tr '\n' ',' | sed -e 's/,/, /g' -e 's/, *$//')
 echo "  with fixture:  $sel8_req"
-for arm in plain req rev nodep; do
+# The entry declares the facet carried (HW-DR-0158), and a `require` is a read
+# of it. So the fixture bundle is refused unless the adopter's overlay removes
+# the role, and the `req`, `rev` and `nodep` arms carry that remedy. The `plain`
+# arm does not: the role is the only thing that takes the facet past the
+# relevance canon there, and removing it would refuse the arm. The `bare` arm
+# is the `req` selection with no remedy.
+make_root "$scratch/r8-plain" "$sel8_plain" "$scratch/pkg8" "$digest8"
+for arm in req rev nodep; do
     eval "sel=\$sel8_$arm"
-    make_root "$scratch/r8-$arm" "$sel" "$scratch/pkg8" "$digest8"
+    make_root "$scratch/r8-$arm" "$sel" "$scratch/pkg8" "$digest8" "$facet"
 done
+make_root "$scratch/r8-bare" "$sel8_req" "$scratch/pkg8" "$digest8"
+
+# (0) The fixture bundle reads a carried facet, and with no remedy it is
+# refused at that read, with the remedy named.
+(cd "$scratch/r8-bare" && "$engine" taxonomy resolve) \
+    > "$scratch/r8-bare-resolve.out" 2> "$scratch/r8-bare-resolve.err"
+judge "the req selection with no overlay remedy is refused" 1 "$?"
+tr '\n' ' ' < "$scratch/r8-bare-resolve.out" > "$scratch/r8-bare.msg"
+tr '\n' ' ' < "$scratch/r8-bare-resolve.err" >> "$scratch/r8-bare.msg"
+for needle in "carried: reads \`$facet\`" "Remove \`facets.$facet.role\`"; do
+    if grep -qF "$needle" "$scratch/r8-bare.msg"; then
+        pass "the refusal names $needle"
+    else
+        fail "the refusal names $needle" "$(head -c 300 "$scratch/r8-bare.msg")"
+    fi
+done
+
 for arm in plain req rev; do
     run_arm "$scratch/r8-$arm" "r8-$arm"
     judge "the $arm selection resolves" 0 "$(cat "$scratch/r8-$arm-resolve.code")"
     finding_pairs "$scratch/r8-$arm.out" > "$scratch/r8-$arm.pairs"
     required_facet_findings "$scratch/r8-$arm.out" "$facet" > "$scratch/r8-$arm.req"
 done
+
+# The plain arm keeps the entry's role, and its lock records it.
+judge "the plain arm's lock records $facet as carried" 1 \
+    "$(awk -v f="$facet" '
+        $0 ~ "^    " f ":$" { inf = 1; next }
+        inf && /^    [^ ]/ { inf = 0 }
+        inf && $1 == "role:" && $2 == "carried" { n++ }
+        END { print n + 0 }' "$scratch/r8-plain/.headwater/taxonomy.lock")"
 
 # (a) The facet is now required on the sibling's kind.
 judge "republishing with the fixture bundle and leaving it unselected changes no finding" \
