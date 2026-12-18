@@ -704,6 +704,118 @@ fn generate_filters_on_the_folder_value() {
     );
 }
 
+/// A review record of the `designs` shelf below, with the front matter lines
+/// given and no bound value stated, so the folder alone binds `context` and
+/// `team`.
+fn design(slug: &str, lines: &str) -> String {
+    format!(
+        "---\ndoc_type: review_record\nid: HW-REV-{slug}\n{lines}summary: One design.\nstatus_since: 2026-11-26\nlast_verified: 2026-11-26\n---\n\n# A design\n\nThis is a design.\n"
+    )
+}
+
+/// The decisive case of #2378 (HW-DR-0180): a shelf index that states
+/// `show: [bound_facets, identifier, state]` heads each value of the two
+/// facets the shelf path binds, nested in pattern order, labels a row
+/// `ID — name`, marks a draft, keeps the reading order inside a group, and
+/// escapes a `]` in a title, through the binary. `generate --check` holds it,
+/// and fails once a document moves to the other folder.
+#[test]
+fn a_bound_shelf_s_index_serves_as_the_register() {
+    let root = Root::new("register");
+    let overlay =
+        std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
+    let shelf = "\n  shelves.designs:\n    path: docs/design/{context}/{team}/**\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n";
+    let anchor = "\nadd_to:\n\n  projections:\n";
+    assert_eq!(overlay.matches(anchor).count(), 1, "the overlay appends to its projections");
+    let overlay = overlay.replacen("\nadd:\n", &format!("\nadd:{shelf}"), 1);
+    root.write(
+        ".headwater/overlay.yml",
+        &overlay.replacen(
+            anchor,
+            &format!(
+                "{anchor}    - kind: shelf_index\n      for: [designs]\n      output: \"{{shelf}}/README.md\"\n      show: [bound_facets, identifier, state]\n\n"
+            ),
+            1,
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+
+    root.write(
+        "docs/design/shipping/ops/a-route.md",
+        &design("ship", "title: Route planning\nstatus: draft\n"),
+    );
+    // In one group, the record that supersedes another is read first,
+    // although its file name sorts after it.
+    root.write(
+        "docs/design/billing/core/a-old.md",
+        &design("old", "title: Invoices, first cut\nstatus: superseded\n"),
+    );
+    root.write(
+        "docs/design/billing/core/b-new.md",
+        &design(
+            "new",
+            "title: Invoices\nstatus: current\nrelations:\n  supersedes: [HW-REV-old]\n",
+        ),
+    );
+    root.write(
+        "docs/design/billing/core/c-bare.md",
+        &design("bare", "status: draft\n"),
+    );
+    root.write(
+        "docs/design/billing/edge/a-edge.md",
+        &design("edge", "title: Retries ] and backoff\nstatus: current\n"),
+    );
+
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let written = std::fs::read_to_string(root.at.join("docs/design/README.md"))
+        .expect("generate wrote the index");
+    let body = written
+        .split_once("\n\n")
+        .map(|(_, body)| body)
+        .expect("the index opens with its marker line");
+    assert_eq!(
+        body,
+        "# designs\n\
+         \n\
+         The documents on this shelf, under a heading for each value of `context` and `team`, \
+         nested in that order, in the reading order this corpus derives within each heading.\n\
+         \n\
+         ## billing\n\
+         \n\
+         ### core\n\
+         \n\
+         - [HW-REV-new — Invoices](billing/core/b-new.md) — One design.\n\
+         - [HW-REV-old — Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n\
+         - [HW-REV-bare](billing/core/c-bare.md) (draft) — One design.\n\
+         \n\
+         ### edge\n\
+         \n\
+         - [HW-REV-edge — Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n\
+         \n\
+         ## shipping\n\
+         \n\
+         ### ops\n\
+         \n\
+         - [HW-REV-ship — Route planning](shipping/ops/a-route.md) (draft) — One design.\n",
+        "{written}"
+    );
+
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "generate --check holds the index: {held:?}");
+
+    // A document that moves to the other folder moves its row to the other
+    // heading, and the stored index no longer holds.
+    let moved = std::fs::read_to_string(root.at.join("docs/design/billing/edge/a-edge.md"))
+        .expect("the record reads");
+    std::fs::remove_file(root.at.join("docs/design/billing/edge/a-edge.md"))
+        .expect("the record is removed");
+    root.write("docs/design/shipping/edge/a-edge.md", &moved);
+    let stale = root.run(&["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "generate --check reads the move: {stale:?}");
+}
+
 /// The kind instantiates on every shelf, and a shelf that binds nothing asks
 /// for no value: the same record with no `context` on `reviews` raises
 /// nothing from this rule.

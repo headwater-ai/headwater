@@ -695,7 +695,35 @@ pub(crate) fn relative(base: &str, path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{relative, render};
+    use super::{heading_text, link_text, relative, render};
+
+    /// The escaping table of #2378: link text that a Markdown reader reads
+    /// as the text it holds, so the row stays one link.
+    #[test]
+    fn link_text_keeps_a_row_one_link() {
+        for (title, text) in [
+            ("Retries ] and backoff", r"Retries \] and backoff"),
+            ("A [x] box", r"A \[x\] box"),
+            ("Bold <b> here", r"Bold \<b> here"),
+            ("The `[0]` index", "The `[0]` index"),
+            ("A `tick and ]", r"A \`tick and \]"),
+            ("Ends in \\", r"Ends in \\"),
+            ("Two ``a ` b`` spans", "Two ``a ` b`` spans"),
+            ("Line\nbreak", "Line break"),
+            ("Line\r\nbreak", "Line break"),
+            ("*Stays* _as is_", "*Stays* _as is_"),
+        ] {
+            assert_eq!(link_text(title), text, "{title:?}");
+        }
+    }
+
+    /// A heading value is a folder name, so it never means emphasis or code.
+    #[test]
+    fn heading_text_escapes_emphasis_and_code_too() {
+        assert_eq!(heading_text("billing"), "billing");
+        assert_eq!(heading_text("a_b*c`d"), r"a\_b\*c\`d");
+        assert_eq!(heading_text(r"x[y]<z\"), r"x\[y\]\<z\\");
+    }
     use headwater_query::Pointer;
 
     /// A warrant outside [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md)'s closed set is stated as what it is, and is
