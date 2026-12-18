@@ -175,7 +175,11 @@ fn an_evidenced_claim_with_no_edge_is_reported_once() {
     let finding = found[0];
     assert_eq!(finding.severity, headwater_check::Severity::Warn);
     assert_eq!(finding.line, 9, "the `evidence_basis` line: {finding:?}");
-    assert!(finding.message.contains("`rests_on`"), "{}", finding.message);
+    assert!(
+        finding.message.contains("`rests_on`"),
+        "{}",
+        finding.message
+    );
     assert!(finding.patch.is_none());
     for repair in ["reconstructed_from", "unevidenced", "rests_on"] {
         assert!(
@@ -276,9 +280,10 @@ fn an_edge_onto_an_asserted_target_is_silent_here() {
     let run = run();
     assert!(passed(&run, ABSENT, "claims/onto-asserted.md"));
     assert!(
-        run.findings.iter().any(|finding| finding.rule
-            == headwater_check::basis::RULE
-            && finding.path == path("claims/onto-asserted.md")),
+        run.findings
+            .iter()
+            .any(|finding| finding.rule == headwater_check::basis::RULE
+                && finding.path == path("claims/onto-asserted.md")),
         "the neighbouring rule did not report the asserted target"
     );
 }
@@ -390,7 +395,10 @@ fn copy(from: &Path, to: &Path) {
 #[test]
 fn a_null_or_blank_source_is_reported() {
     let run = run();
-    for name in ["claims/reconstructed-null.md", "claims/reconstructed-blank.md"] {
+    for name in [
+        "claims/reconstructed-null.md",
+        "claims/reconstructed-blank.md",
+    ] {
         let found = findings(&run, MISSING, name);
         assert_eq!(found.len(), 1, "{name}: {:?}", run.findings);
         assert_eq!(found[0].severity, headwater_check::Severity::Error);
