@@ -1322,6 +1322,39 @@ mod tests {
         assert_eq!(anchors_of("## Closed ##\n"), ["closed"]);
         assert_eq!(anchors_of("   ## Indented\n"), ["indented"]);
         assert_eq!(anchors_of("Setext trail  \n---\n"), ["setext-trail"]);
+        // The cases as one document, so the repeat counter runs across them.
+        // GitHub served these ids in this order, and the explicit id comes
+        // after them (HW-DR-0167).
+        let document = "## Links <!-- optional -->\n\n## Links\n\n## Links <!-- a -->\n\n\
+            ## Links <!-- b -->\n\n## Third <!-- #third-id more -->\n\n## <!-- lead --> Lead\n\n\
+            ## Mid <!-- c --> heading\n\n## Two <!-- a --><!-- b -->\n\n\
+            ## Tag <span>inner</span> end\n\n## A <br> B\n\n\
+            ## Mixed <!-- a --> `code` <b>bold</b>\n\n## Use `<!-- #x -->`\n\n\
+            ## Esc \\<!-- not html -->\n\n## Trail   \n\n## Closed ##\n\n   ## Indented\n\n\
+            Setext trail  \n---\n";
+        assert_eq!(
+            anchors_of(document),
+            [
+                "links-",
+                "links",
+                "links--1",
+                "links--2",
+                "third-",
+                "-lead",
+                "mid--heading",
+                "two-",
+                "tag-inner-end",
+                "a--b",
+                "mixed--code-bold",
+                "use----x---",
+                "esc----not-html---",
+                "trail",
+                "closed",
+                "indented",
+                "setext-trail",
+                "third-id",
+            ]
+        );
     }
 
     #[test]
