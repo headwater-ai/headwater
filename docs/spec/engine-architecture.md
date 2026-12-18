@@ -182,7 +182,7 @@ headwater show        <path|identifier>
 headwater mcp         [--now <date>] [--write]
 headwater import      [<name>] [--expect <digest>] [--write]
 headwater split       <file> --kind <kind> (--title <column> [--id <column>] [--field <column=facet>]... [--section <column>]...
-                      | --heading <level> [--heading-id]) [--mint] [--write] [--drafted-by <name>] [--now <date>]
+                      | --heading <level> [--heading-id]) [--directory <path>] [--mint] [--write] [--drafted-by <name>] [--now <date>]
 headwater export      [--profile ...]
                       [--format json|jsonschema|shacl|rdf|skos|okf|linkml | --json]
                       [--at <date>] [--check]

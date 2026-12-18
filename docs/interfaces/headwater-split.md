@@ -21,15 +21,17 @@ relations:
 
     headwater split <file> --kind <kind> --title <column> [--id <column>]
                     [--field <column=facet>]... [--section <column>]...
-                    [--mint] [--write] [--drafted-by <name>] [--now <date>] [--root <path>]
+                    [--directory <path>] [--mint] [--write] [--drafted-by <name>] [--now <date>]
+                    [--root <path>]
     headwater split <file> --kind <kind> --heading <level> [--heading-id]
-                    [--mint] [--write] [--drafted-by <name>] [--now <date>] [--root <path>]
+                    [--directory <path>] [--mint] [--write] [--drafted-by <name>] [--now <date>]
+                    [--root <path>]
 
 The command reads one register and plans one document for each entry in it. The first form reads a pipe table, with one entry in each row. The second form reads headed sections, with one entry under each heading at one level.
 
 ## Description
 
-Each document has the kind that `--kind` names. The command places each document where [`headwater new`](headwater-new.md) places a document of that kind and title. It also writes the facets that `headwater new` writes and a prompt under each section that the kind requires and the entry does not fill.
+Each document has the kind that `--kind` names. The command places each document where [`headwater new`](headwater-new.md) places a document of that kind and title. It also writes the facets that `headwater new` writes and a prompt under each section that the kind requires and the entry does not fill. Where the shelf leaves the directory open, `--directory` names it, with the meaning that it has for `headwater new`, and every document of the run goes into that one directory.
 
 **A table.** `--title` names the column that holds the title of each entry. `--id` names the identifier column. `--field` writes the cell of a column as the value of a front matter facet. `--section` writes the cell of a column as body text under a heading with the name of the column. Every column must have a mapping. The command refuses a column that has no mapping, so that no cell is lost.
 
@@ -41,13 +43,13 @@ Each document has the kind that `--kind` names. The command places each document
 
 **Write.** Without `--write`, the command prints the plan and writes nothing. With `--write`, it creates every claim and every document, or none. It creates the files one at a time and closes each one before the next. A run of 1,900 files therefore uses one file descriptor at a time. When a create, a write or a read back fails, the command removes every file that it created in the run.
 
-**A second run.** An entry is already split when its identifier, kept or former, already names a document of the kind. An entry with a minted identifier is already split when a document of the kind has a file name that ends in the slug of its title. A target that holds the same bytes is already written. A second run over a register that the command split before writes nothing and exits 0.
+**A second run.** An entry is already split when its identifier, kept or former, already names a document of the kind. An entry with a minted identifier is already split when a document of the kind has a file name that ends in the slug of its title. With `--directory`, only a document in that directory counts, so a split of one register into a second directory is not a second run. A target that holds the same bytes is already written. A second run over a register that the command split before writes nothing and exits 0.
 
 The command never changes the register. After the split, replace each entry in the register with a link to its new document, or remove the register, in the same change.
 
 ## Preconditions
 
-The corpus must load. The register must be a readable text file. For a table, the register must hold exactly one pipe table. A second table is refused, because the rows of one of the two tables would stay out of the split. The kind must be a kind of the lock with exactly one shelf. The command refuses a shelf whose path binds a facet to a folder, because it names no folder for an entry. Write such a document with [`headwater new`](headwater-new.md) and `--facet`.
+The corpus must load. The register must be a readable text file. For a table, the register must hold exactly one pipe table. A second table is refused, because the rows of one of the two tables would stay out of the split. The kind must be a kind of the lock with exactly one shelf. The command refuses a shelf whose path binds a facet to a folder, because it names no folder for an entry. Write such a document with [`headwater new`](headwater-new.md) and `--facet`. On a shelf that fixes the file name after a glob, such as `docs/modules/*/README.md`, every entry gets the one path `<directory>/README.md`. So the command refuses each entry after the first, by line, as a second entry on one path.
 
 ## Options
 
@@ -61,6 +63,7 @@ The corpus must load. The register must be a readable text file. For a table, th
 | `--section <column>` | Writes the cell of the column as body text under a heading with the name of the column. A required section with the same name gets the cell in place of the prompt. |
 | `--heading <level>` | Splits headed sections at this level, 1 to 6, in place of a table. It refuses the four table options. |
 | `--heading-id` | With `--heading`, reads the first word of each heading as its identifier. |
+| `--directory <path>` | The directory that every document of the run goes into, relative to the root. The shelf must leave the directory open, and the path must match the shelf, as for [`headwater new`](headwater-new.md). A shelf with a glob before its last segment, such as `docs/specifications/*/*.md`, requires it. A shelf whose last segment is a glob, such as `docs/standards/**`, accepts it when it is the folder of the shelf or a directory under it. A shelf that is one file refuses it. |
 | `--mint` | Mints an identifier for an entry that has none. |
 | `--write` | Creates the documents and their claims, all of them or none. |
 | `--drafted-by <name>` | Writes `drafted_by` under `provenance` in each document. |
