@@ -408,6 +408,65 @@ fn a_corpus_that_declares_no_window_gives_no_window_finding() {
     assert_eq!(ran.of(FUTURE).len(), 1, "{}{}", ran.out, ran.err);
 }
 
+/// The sentence of the taxonomy model that requires a freshness window, as
+/// both refusals cite it.
+const WINDOW_REQUIRED: &str =
+    "A freshness window is required (docs/spec/taxonomy-model.md#the-immutable-core)";
+
+/// A taxonomy on `headwater/standard` that keeps no window is refused by
+/// `taxonomy resolve` and by `taxonomy validate`, on either of two paths: an
+/// overlay that takes the window off the freshness facet meets context safety,
+/// and one that takes the freshness role away meets the core. Each refusal
+/// names the sentence that requires the window and tells a team with no
+/// review cycle to set a long one, and the lock does not move.
+#[test]
+fn a_taxonomy_with_no_freshness_window_is_refused_with_the_sentence_that_requires_one_and_the_long_window_remedy()
+ {
+    let root = Root::new("window-required", "", "", &[]);
+    let lock = root.at.join(".headwater/taxonomy.lock");
+    let before = std::fs::read(&lock).expect("the lock reads");
+    let cases = [
+        (
+            "remove:\n  - facets.last_verified.stale_after_days\n",
+            "context safety",
+            "`override: {facets.last_verified.stale_after_days: 3650}`",
+        ),
+        (
+            "override:\n  facets.last_verified.role: carried\n",
+            "the core requires facet_role: freshness",
+            "sets a long `stale_after_days` on it, such as 3650",
+        ),
+    ];
+    for (overlay, refusal, remedy) in cases {
+        root.write(".headwater/overlay.yml", &format!("namespace: ACME\n{overlay}"));
+        for verb in ["resolve", "validate"] {
+            let ran = root.run(&["taxonomy", verb]);
+            assert_eq!(ran.code, Some(1), "{verb} over {overlay}\n{ran:?}");
+            for wanted in [refusal, WINDOW_REQUIRED, "no review cycle", remedy] {
+                assert!(
+                    ran.err.contains(wanted),
+                    "{verb} over {overlay} does not say {wanted:?}\n{}",
+                    ran.err
+                );
+            }
+            assert_eq!(
+                std::fs::read(&lock).expect("the lock reads"),
+                before,
+                "{verb} over {overlay} moved the lock"
+            );
+        }
+    }
+    // The remedy the refusal prints is an overlay line that resolves.
+    root.write(
+        ".headwater/overlay.yml",
+        "namespace: ACME\noverride: {facets.last_verified.stale_after_days: 3650}\n",
+    );
+    let ran = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(ran.code, Some(0), "the long window resolves\n{ran:?}");
+    let text = std::fs::read_to_string(&lock).expect("the lock reads");
+    assert!(text.contains("stale_after_days: 3650"), "{text}");
+}
+
 /// Nobody confirmed an `asserted` document, so its age is a counted skip and
 /// not a finding. Nothing re-verifies a document at a terminal state, so it
 /// owes nothing. Both still owe a date that is not in the future.
