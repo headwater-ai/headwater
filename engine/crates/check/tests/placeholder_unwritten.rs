@@ -54,6 +54,10 @@
 //! **A rule that matched a quoted heading** reports `quoted-heading.md`, whose
 //! quotation holds `## Decision` and whose own `## Decision` holds text.
 //!
+//! **A rule that let a quoted heading end the range** reports
+//! `quoted-in-range.md`, whose `## Decision` holds a quoted `## Quoted` and
+//! then text. A heading inside a quotation is another author's structure.
+//!
 //! **A rule that read an unclosed comment as a comment** reports
 //! `unclosed-comment.md`. The parser takes the rest of the body into the raw
 //! HTML, so the rule cannot tell what the section holds, and it says nothing.
@@ -185,6 +189,7 @@ fn a_written_document_and_each_neighbor_reading_pass() {
         "decisions/quoted-heading.md",
         "decisions/unclosed-comment.md",
         "decisions/image-only.md",
+        "decisions/quoted-in-range.md",
     ] {
         let path = format!("placeholder/{file}");
         // Classified, so the silence is a verdict and not an omission.
