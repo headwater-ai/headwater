@@ -108,7 +108,11 @@ impl Root {
              pull_request\n    posture: advisory\n    acts: detective\n",
         );
         for path in TWINS {
-            let front = if path.ends_with("foreign.md") { FOREIGN } else { "" };
+            let front = if path.ends_with("foreign.md") {
+                FOREIGN
+            } else {
+                ""
+            };
             root.write(path, &format!("{front}{BODY}"));
         }
         let resolved = root.run(&["taxonomy", "resolve"]);
@@ -329,7 +333,10 @@ fn a_twin_that_gains_a_doc_type_has_its_links_read_on_a_warm_run() {
     let warm = root.run(&["check"]);
     let links = warm.reported("link.");
     assert!(
-        links.len() == 2 && links.iter().all(|at| at.starts_with("docs/spec/foreign.md:")),
+        links.len() == 2
+            && links
+                .iter()
+                .all(|at| at.starts_with("docs/spec/foreign.md:")),
         "the warm run reads the links of the twin that is now typed, and only those\n{warm:?}"
     );
     let uncached = root.run(&["check", "--no-cache"]);
