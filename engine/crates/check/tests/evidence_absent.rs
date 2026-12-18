@@ -273,6 +273,19 @@ fn a_withheld_edge_skips_with_a_reason() {
     }
 }
 
+/// A resolving edge decides the claim, and a withheld edge beside it does
+/// not turn the pass into a skip. A rule that read the withheld edges first
+/// skips this claim.
+#[test]
+fn a_resolving_edge_beside_a_withheld_one_passes() {
+    let run = run();
+    assert!(
+        passed(&run, ABSENT, "claims/withheld-and-bound.md"),
+        "{:?}",
+        outcome(&run, ABSENT, "claims/withheld-and-bound.md")
+    );
+}
+
 /// One defect, one finding: the edge onto an asserted record counts here, and
 /// `warrant.evidence.unsupported` reports the target.
 #[test]
