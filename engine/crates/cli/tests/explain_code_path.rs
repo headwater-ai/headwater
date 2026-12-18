@@ -418,3 +418,102 @@ fn repoint_bundles(package: &Path) {
     let to = format!("  bundles: {up}docs/taxonomies");
     std::fs::write(&manifest, text.replace(from, &to)).expect("the scratch manifest writes");
 }
+
+/// A census row that is not a document is answered as a code file is, when a
+/// governing edge reaches it (#2498). Before this, `explain` printed the
+/// row's derivation, `not a Markdown file`, and named no governing document.
+fn diagram(root: &Root) {
+    std::fs::create_dir_all(root.at.join("docs/assets")).expect("the directory is made");
+    std::fs::write(root.at.join("docs/assets/diagram.json"), "{}\n").expect("the file writes");
+}
+
+/// The answer that names `docs/interfaces/thing.md` for `path`.
+fn assert_governed(explained: &Ran, path: &str) {
+    assert_eq!(explained.code, Some(0), "a governed row: {explained:?}");
+    assert!(
+        explained.out.starts_with(&format!("{path}\n")),
+        "the answer opens on the path: {explained:?}"
+    );
+    assert!(
+        explained
+            .out
+            .contains("governed by docs/interfaces/thing.md (thing) — A fixture contract"),
+        "the answer names the governing document: {explained:?}"
+    );
+    assert!(
+        explained.out.contains("    HW-IFACE-thing\n"),
+        "the answer names the identifier: {explained:?}"
+    );
+    assert!(
+        !explained.out.contains("not a Markdown file") && !explained.out.contains("excluded"),
+        "the answer carries no derivation: {explained:?}"
+    );
+    assert_eq!(explained.err, "", "nothing on standard error: {explained:?}");
+}
+
+#[test]
+fn a_non_markdown_file_in_the_corpus_that_a_document_governs_is_explained_by_naming_that_document()
+{
+    let root = Root::new("not-markdown", "docs/assets/diagram.json");
+    diagram(&root);
+    assert_governed(
+        &root.run(&["explain", "docs/assets/diagram.json"]),
+        "docs/assets/diagram.json",
+    );
+}
+
+/// The instance the issue names: an excluded row, `bundle.yml`, which three
+/// decision records of this repository govern.
+#[test]
+fn an_excluded_file_that_a_document_governs_is_explained_by_naming_that_document() {
+    let path = "docs/taxonomies/decision-record/bundle.yml";
+    let root = Root::new("excluded", path);
+    assert_governed(&root.run(&["explain", path]), path);
+}
+
+#[test]
+fn the_json_answer_for_a_governed_non_markdown_row_is_the_structured_content_of_the_mcp_tool() {
+    let root = Root::new("not-markdown-json", "docs/assets/diagram.json");
+    diagram(&root);
+    let explained = root.run(&["explain", "docs/assets/diagram.json", "--json"]);
+    assert_eq!(explained.code, Some(0), "a governed row: {explained:?}");
+    assert!(
+        explained.out.starts_with("{\n  \"pointers\": [\n"),
+        "the answer is the pointers object: {explained:?}"
+    );
+    assert_eq!(
+        compact(&explained.out),
+        root.served("docs/assets/diagram.json"),
+        "the verb and the MCP tool write one value"
+    );
+}
+
+/// A row that no governing edge reaches keeps its derivation.
+#[test]
+fn a_non_markdown_file_that_no_document_governs_keeps_its_derivation() {
+    let root = Root::new("not-markdown-ungoverned", "src/lib.rs");
+    diagram(&root);
+    let explained = root.run(&["explain", "docs/assets/diagram.json"]);
+    assert_eq!(explained.code, Some(0), "an untyped row: {explained:?}");
+    assert!(
+        explained.out.contains("not a Markdown file"),
+        "the derivation stays: {explained:?}"
+    );
+    assert!(
+        !explained.out.contains("governed by"),
+        "no governing document: {explained:?}"
+    );
+}
+
+/// `show` prints a row, and never the code-file answer, so a governed row
+/// that is not a document keeps the answer `show` gave it before #2498.
+#[test]
+fn show_does_not_answer_a_governed_non_markdown_row_with_its_governing_documents() {
+    let root = Root::new("not-markdown-show", "docs/assets/diagram.json");
+    diagram(&root);
+    let shown = root.run(&["show", "docs/assets/diagram.json"]);
+    assert!(
+        !shown.out.contains("governed by"),
+        "show names no governing document: {shown:?}"
+    );
+}
