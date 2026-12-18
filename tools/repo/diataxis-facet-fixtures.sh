@@ -688,6 +688,21 @@ judge "the shipped selection's lock records $facet as carried" 1 \
         inf && /^    [^ ]/ { inf = 0 }
         inf && $1 == "role:" && $2 == "carried" { n++ }
         END { print n + 0 }' "$unlabeled/.headwater/taxonomy.lock")"
+# How many block lists under the key $1 name the facet $2 in the lock $3. The
+# required arm's lock holds the guard: the same parser must find the facet in
+# one `require` list there, so a zero below is not a parser that reads nothing.
+listed_under() {
+    awk -v k="$1" -v f="$2" '
+        { match($0, /^ */); ind = RLENGTH }
+        inl && ind <= kind { inl = 0 }
+        inl && $1 == "-" && $2 == f { n++ }
+        $1 == k ":" && NF == 1 { inl = 1; kind = ind }
+        END { print n + 0 }' "$3"
+}
+judge "the shipped selection's lock lists $facet as optional on no kind" 0 \
+    "$(listed_under optional "$facet" "$unlabeled/.headwater/taxonomy.lock")"
+judge "the required arm's lock lists $facet as required on one kind" 1 \
+    "$(listed_under require "$facet" "$scratch/r8-req/.headwater/taxonomy.lock")"
 req8_n=$(grep -c . "$scratch/r8-req.req" || true)
 if [ "$req8_n" -ge 1 ]; then
     pass "with it, unlabeled pages report $facet as required ($req8_n read)"
