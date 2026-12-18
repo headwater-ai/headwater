@@ -173,6 +173,10 @@ pub struct Graph {
     /// declares a scope, or where none declares the `pattern` that registers
     /// the resolver. `relation.citation.undeclared` reads it.
     pub citations: Vec<scope::Citation>,
+    /// The directory the corpus was read from, which [`links::bind`] asked
+    /// whether a file outside the index stands at a path. `check --fix` asks
+    /// it again when it binds a rewritten destination (#2383).
+    pub base: std::path::PathBuf,
 }
 
 /// What phase A could not make of one document.
@@ -243,6 +247,7 @@ impl Graph {
             problems,
             scope,
             citations,
+            base: corpus.base.clone(),
         }
     }
 

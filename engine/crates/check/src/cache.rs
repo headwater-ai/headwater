@@ -780,7 +780,33 @@ fn encode_patch(patch: Option<&Patch>) -> String {
             escape(path),
             escape(key),
             escape(expect)
+        ),        Some(Patch::Repoint { path, from, to }) => format!(
+            "repoint\t{}\t{}\t{}",
+            escape(path),
+            escape(from),
+            escape(to)
         ),
+        // The count first, for the reason `attributed` gives.
+        Some(Patch::Destination {
+            path,
+            start,
+            end,
+            from,
+            to,
+            claims,
+        }) => {
+            let mut record = format!(
+                "destination\t{start}\t{end}\t{}\t{}\t{}\t{}",
+                escape(path),
+                escape(from),
+                escape(to),
+                claims.len()
+            );
+            for claim in claims {
+                record.push_str(&format!("\t{}", escape(claim)));
+            }
+            record
+        }
     }
 }
 
@@ -878,6 +904,31 @@ fn decode_patch<'a>(fields: &mut impl Iterator<Item = &'a str>) -> Option<Option
             key: unescape(fields.next()?),
             expect: unescape(fields.next()?),
         })),
+        "repoint" => Some(Some(Patch::Repoint {
+            path: unescape(fields.next()?),
+            from: unescape(fields.next()?),
+            to: unescape(fields.next()?),
+        })),
+        "destination" => {
+            let start = fields.next()?.parse().ok()?;
+            let end = fields.next()?.parse().ok()?;
+            let path = unescape(fields.next()?);
+            let from = unescape(fields.next()?);
+            let to = unescape(fields.next()?);
+            let count: usize = fields.next()?.parse().ok()?;
+            let mut claims = Vec::with_capacity(count);
+            for _ in 0..count {
+                claims.push(unescape(fields.next()?));
+            }
+            Some(Some(Patch::Destination {
+                path,
+                start,
+                end,
+                from,
+                to,
+                claims,
+            }))
+        }
         _ => None,
     }
 }
@@ -1108,6 +1159,36 @@ mod tests {
         assert_eq!(decode_patch(&mut fields), Some(Some(remove)));
         assert_eq!(decode_patch(&mut fields), Some(None));
         assert_eq!(fields.next(), None);
+    }
+
+    /// A re-pointed claim and a rewritten destination each survive a round
+    /// trip, and a patch after each still reads, so a cached finding of a
+    /// folder move keeps its patch (#2383).
+    #[test]
+    fn a_repoint_and_a_destination_round_trip() {
+        let repoint = Patch::Repoint {
+            path: ".headwater/ids/decision_id/DR-1".to_string(),
+            from: "docs/a b.md".to_string(),
+            to: "docs/old/a b.md".to_string(),
+        };
+        let destination = Patch::Destination {
+            path: "docs/c.md".to_string(),
+            start: 12,
+            end: 40,
+            from: "a%20b.md#x".to_string(),
+            to: "old/a%20b.md#x".to_string(),
+            claims: vec![
+                ".headwater/ids/decision_id/DR-1".to_string(),
+                ".headwater/ids/decision_id/DR-\t2".to_string(),
+            ],
+        };
+        for patch in [repoint, destination] {
+            let record = format!("{}\tnone", encode_patch(Some(&patch)));
+            let mut fields = record.split('\t');
+            assert_eq!(decode_patch(&mut fields), Some(Some(patch)));
+            assert_eq!(decode_patch(&mut fields), Some(None));
+            assert_eq!(fields.next(), None);
+        }
     }
 
     /// A relocation survives a round trip with its identifiers in order, and a

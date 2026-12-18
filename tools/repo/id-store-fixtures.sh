@@ -366,6 +366,57 @@ both=no
     [ -f "$repo/docs/spec/18-the-replay-contract.md" ] && both=yes
 same "  and both documents stand, which is why they merged clean before" yes "$both"
 
+echo "a claim that check --fix re-points after a folder move (#2383)"
+
+# 12. A re-point changes the bytes of a claim that exists, so it must not
+#     disarm case 1. Two branches mint one value, and one of them then moves
+#     its document and re-points the claim. The two sides still add one path
+#     with different bytes, so the merge still refuses.
+repo="$scratch/repointed"
+base "$repo"
+branch "$repo" a
+claim "$repo" decision_id HW-DR-0049 docs/decisions/0049-from-a.md
+commit "$repo" "branch a claims 0049"
+claim "$repo" decision_id HW-DR-0049 docs/decisions/old/0049-from-a.md
+commit "$repo" "branch a moves 0049 and re-points its claim"
+branch "$repo" b
+git_q -C "$repo" reset -q --hard main
+claim "$repo" decision_id HW-DR-0049 docs/decisions/0049-from-b.md
+commit "$repo" "branch b claims 0049"
+git_q -C "$repo" checkout -q a
+status=$(merge "$repo" b)
+if [ "$status" = 0 ]; then
+    fail "one value minted twice still refuses the merge after a re-point" "the merge exited 0"
+else
+    pass "one value minted twice still refuses the merge after a re-point"
+fi
+files=$(git -C "$repo" ls-files -u | awk '{print $4}' | sort -u | tr '\n' ' ' | sed 's/ $//')
+same "  and the claim is the unmerged path" "$store/decision_id/HW-DR-0049" "$files"
+
+# 13. Two branches move one document to two folders, and each re-points the
+#     claim. Both edit the one line of one file, so git refuses the merge on
+#     the claim line, and a person chooses the folder.
+repo="$scratch/two-folders"
+base "$repo"
+branch "$repo" a
+claim "$repo" decision_id HW-DR-0048 docs/decisions/a/0048-base.md
+commit "$repo" "branch a moves 0048 into a"
+branch "$repo" b
+git_q -C "$repo" reset -q --hard main
+claim "$repo" decision_id HW-DR-0048 docs/decisions/b/0048-base.md
+commit "$repo" "branch b moves 0048 into b"
+git_q -C "$repo" checkout -q a
+status=$(merge "$repo" b)
+if [ "$status" = 0 ]; then
+    fail "one document moved to two folders refuses the merge" "the merge exited 0"
+else
+    pass "one document moved to two folders refuses the merge"
+fi
+ours=$(git -C "$repo" cat-file blob ":2:$store/decision_id/HW-DR-0048" 2>/dev/null)
+theirs=$(git -C "$repo" cat-file blob ":3:$store/decision_id/HW-DR-0048" 2>/dev/null)
+same "  and stage 2 names the folder this branch chose" docs/decisions/a/0048-base.md "$ours"
+same "  and stage 3 names the folder the other branch chose" docs/decisions/b/0048-base.md "$theirs"
+
 echo
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

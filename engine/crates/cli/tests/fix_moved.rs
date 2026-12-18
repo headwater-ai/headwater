@@ -338,6 +338,12 @@ fn a_folder_move_is_fixed_in_one_run_and_a_reuse_is_left() {
         after.out
     );
     assert!(stale[0].contains("0005-five.md"), "{stale:?}");
+    // And nothing else: the one error left is the reuse case's dead link.
+    assert!(
+        after.out.contains("1 ✗ error"),
+        "the reuse case's link is the only error\n{}",
+        after.out
+    );
     assert!(unresolved[0].contains("0005-five.md"), "{unresolved:?}");
 
     // A second run writes nothing.
@@ -363,4 +369,50 @@ fn a_folder_move_is_fixed_in_one_run_and_a_reuse_is_left() {
         "a second fix reports no file fixed\n{}",
         again.err
     );
+}
+
+/// A claim waits for its links. A `--path` filter that admits the moved
+/// record and not the record that links to it holds the link back, so the
+/// claim does not move, and standard error says why. A run with no filter
+/// then re-points the claim and rewrites the link together.
+#[test]
+fn a_claim_waits_for_a_link_that_a_path_filter_held_back() {
+    let root = Root::new("waits");
+    let old = format!("{SHELF}/0001-one.md");
+    let new = format!("{SHELF}/old/0001-one.md");
+    root.write(&new, &record("0001", "Nothing here links."));
+    root.claim("HW-PD-0001", &old);
+    let citing = format!("{SHELF}/0003-three.md");
+    root.write(&citing, &record("0003", "It cites [one](0001-one.md)."));
+    root.claim("HW-PD-0003", &citing);
+
+    let filtered = root.fix(&["--path", &new]);
+    assert_eq!(
+        root.claimant("HW-PD-0001"),
+        format!("{old}\n"),
+        "the claim does not move while its link is held back\n{}",
+        filtered.err
+    );
+    assert!(
+        filtered.err.contains(".headwater/ids/process_decision_id/HW-PD-0001 still names")
+            && filtered.err.contains("held back by `--path`"),
+        "standard error says why the claim waits\n{}",
+        filtered.err
+    );
+    assert_eq!(
+        root.read(&citing),
+        record("0003", "It cites [one](0001-one.md)."),
+        "the held link is not written"
+    );
+
+    let whole = root.fix(&[]);
+    assert_eq!(root.claimant("HW-PD-0001"), format!("{new}\n"), "{}", whole.err);
+    assert_eq!(
+        root.read(&citing),
+        record("0003", "It cites [one](old/0001-one.md)."),
+        "{}",
+        whole.err
+    );
+    let after = root.strict();
+    assert_eq!(after.code, Some(0), "a strict run is green\n{}", after.out);
 }

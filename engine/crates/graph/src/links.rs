@@ -88,6 +88,9 @@ pub struct Link {
     pub source_id: Option<String>,
     pub form: LinkForm,
     pub span: Span,
+    /// The reference definition the destination is written in, for a link
+    /// that takes it from one. See [`headwater_doc::body::Link::definition`].
+    pub definition: Option<Span>,
     pub binding: Binding,
 }
 
@@ -238,6 +241,7 @@ pub fn bind(
                 source_id: source_id.clone(),
                 form: link.form,
                 span: link.span,
+                definition: link.definition,
                 binding: binding_of(&row.path, path, link.form, index, base),
             });
         }
@@ -260,27 +264,8 @@ fn binding_of(
         return Binding::External;
     }
 
-    // Relative to the directory of the document that wrote it, which is how a
-    // reader's browser resolves it and therefore what the author meant — and
-    // relative to the root of the corpus where the author opened it with a
-    // separator, which is how the same browser resolves that one. The join is
-    // read off the destination rather than decided once, because a percent
-    // escape can spell either separator and the second reading has to get the
-    // same treatment as the first.
-    let directory = source_path
-        .rsplit_once('/')
-        .map(|(head, _)| head)
-        .unwrap_or("");
-    let join = |destination: &str| match destination.starts_with('/') {
-        true => destination.trim_start_matches('/').to_string(),
-        false => match directory.is_empty() {
-            true => destination.to_string(),
-            false => format!("{directory}/{destination}"),
-        },
-    };
-
     // The destination as the author wrote it, first and unchanged.
-    let written = normalize(&join(destination));
+    let written = normalize(&joined(source_path, destination));
     if let Ok(path) = &written {
         if let Some(binding) = standing_at(path, index, base) {
             return binding;
@@ -294,7 +279,7 @@ fn binding_of(
     // nothing decodes it. So a destination is bound when either reading finds
     // a file, and it is broken only when neither does.
     if let Some(decoded) = percent_decoded(destination) {
-        if let Ok(path) = normalize(&join(&decoded)) {
+        if let Ok(path) = normalize(&joined(source_path, &decoded)) {
             if let Some(binding) = standing_at(&path, index, base) {
                 return binding;
             }
@@ -315,6 +300,152 @@ fn binding_of(
         },
         Err(why) => Binding::Unnormalizable { why },
     }
+}
+
+/// A destination joined to the directory of the document that wrote it.
+///
+/// Relative to the directory of the document that wrote it, which is how a
+/// reader's browser resolves it and therefore what the author meant — and
+/// relative to the root of the corpus where the author opened it with a
+/// separator, which is how the same browser resolves that one. The join is
+/// read off the destination rather than decided once, because a percent
+/// escape can spell either separator and the second reading has to get the
+/// same treatment as the first.
+fn joined(source_path: &str, destination: &str) -> String {
+    let directory = source_path
+        .rsplit_once('/')
+        .map(|(head, _)| head)
+        .unwrap_or("");
+    match destination.starts_with('/') {
+        true => destination.trim_start_matches('/').to_string(),
+        false => match directory.is_empty() {
+            true => destination.to_string(),
+            false => format!("{directory}/{destination}"),
+        },
+    }
+}
+
+/// What a destination written in the document at `source_path` binds to, read
+/// as [`bind`] reads one: the fragment set aside, then the destination as
+/// written, then as percent-decoded.
+///
+/// This is the self-check of a rewritten destination: `check --fix` offers a
+/// new destination only where this binds it to the file it meant (#2383).
+pub fn binding(
+    source_path: &str,
+    destination: &str,
+    form: LinkForm,
+    index: &Index,
+    base: &Path,
+) -> Binding {
+    let (path, _) = split_fragment(destination);
+    binding_of(source_path, path, form, index, base)
+}
+
+/// Every repository path a destination names, in the order [`bind`] tries
+/// them: as written, then as percent-decoded. Nothing for a destination that
+/// leaves the repository, names the document that writes it, or will not
+/// normalize.
+///
+/// These are the readings `binding_of` looked for a file at. A dead link is
+/// dead at each of them, and `check --fix` asks the claim store about each one
+/// rather than computing a path a second way (#2383).
+pub fn readings(source_path: &str, destination: &str, form: LinkForm) -> Vec<String> {
+    let (path, _) = split_fragment(destination);
+    if path.is_empty() || leaves(path, form) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if let Ok(read) = normalize(&joined(source_path, path)) {
+        out.push(read);
+    }
+    if let Some(decoded) = percent_decoded(path) {
+        if let Ok(read) = normalize(&joined(source_path, &decoded)) {
+            if !out.contains(&read) {
+                out.push(read);
+            }
+        }
+    }
+    out
+}
+
+/// The destination `written`, rewritten so that a document at `source_path`
+/// reaches `target`, and nothing where the rewrite would need a judgment.
+///
+/// **Only the directory part changes.** The last segment, a query and the
+/// fragment stay byte for byte, so an escape such as `%20`, a `#decision` and
+/// an extensionless page all survive. The caller passes a `target` whose file
+/// name the last segment already names, because a move that keeps the file
+/// name is the only move the claim store proves. The author's form is kept: a
+/// relative destination stays relative, a leading `./` stays where the new
+/// path does not climb with `../`, and a destination rooted at `/` stays
+/// rooted there.
+///
+/// Nothing is offered where the last segment is empty, `.` or `..`, where the
+/// path carries a query, or where a new directory segment holds a character a
+/// destination would have to escape: white space, a parenthesis, `<`, `>`,
+/// `%`, `?`, `#` or a backslash. A self-check then binds the result with
+/// [`binding`].
+pub fn redirected(source_path: &str, written: &str, target: &str) -> Option<String> {
+    let (path, suffix) = match written.find('#') {
+        Some(at) => written.split_at(at),
+        None => (written, ""),
+    };
+    if path.contains('?') {
+        return None;
+    }
+    let last = path.rsplit('/').next().unwrap_or(path);
+    if last.is_empty() || last == "." || last == ".." {
+        return None;
+    }
+    let target_directory = target.rsplit_once('/').map(|(head, _)| head).unwrap_or("");
+    let escapes = |text: &str| {
+        text.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '(' | ')' | '<' | '>' | '%' | '?' | '#' | '\\')
+        })
+    };
+    if escapes(target_directory) {
+        return None;
+    }
+    let directory = match path.starts_with('/') {
+        true => format!("/{target_directory}/"),
+        false => {
+            let source_directory = source_path
+                .rsplit_once('/')
+                .map(|(head, _)| head)
+                .unwrap_or("");
+            let relative = relative(source_directory, target_directory);
+            match (relative.is_empty(), relative.starts_with("..")) {
+                (true, _) if path.starts_with("./") => "./".to_string(),
+                (true, _) => String::new(),
+                (false, true) => format!("{relative}/"),
+                (false, false) if path.starts_with("./") => format!("./{relative}/"),
+                (false, false) => format!("{relative}/"),
+            }
+        }
+    };
+    let directory = match directory.as_str() {
+        "//" => "/".to_string(),
+        _ => directory,
+    };
+    Some(format!("{directory}{last}{suffix}"))
+}
+
+/// The path from one directory of the repository to another, as segments
+/// joined by `/`, and empty where the two are one directory.
+fn relative(from: &str, to: &str) -> String {
+    let from: Vec<&str> = from.split('/').filter(|part| !part.is_empty()).collect();
+    let to: Vec<&str> = to.split('/').filter(|part| !part.is_empty()).collect();
+    let common = from
+        .iter()
+        .zip(&to)
+        .take_while(|(one, other)| one == other)
+        .count();
+    let mut parts: Vec<&str> = vec![".."; from.len() - common];
+    parts.extend_from_slice(&to[common..]);
+    parts.join("/")
 }
 
 /// What stands at one repository path, or nothing where no file does.
@@ -357,4 +488,55 @@ mod tests {
             Binding::Missing { .. }
         ));
     }
+
+    /// A rewrite changes the directory part of a destination and nothing else,
+    /// and keeps the form the author wrote it in (#2383).
+    #[test]
+    fn a_redirected_destination_keeps_its_form() {
+        let cases = [
+            // A target that moved one level down, cited from beside it.
+            ("docs/d/a.md", "0001-one.md", "docs/d/old/0001-one.md", Some("old/0001-one.md")),
+            ("docs/d/a.md", "./0001-one.md", "docs/d/old/0001-one.md", Some("./old/0001-one.md")),
+            ("docs/d/a.md", "0001-one.md#context", "docs/d/old/0001-one.md", Some("old/0001-one.md#context")),
+            ("docs/d/a.md", "/docs/d/0001-one.md", "docs/d/old/0001-one.md", Some("/docs/d/old/0001-one.md")),
+            ("docs/d/a.md", "/0001-one.md", "0001-one.md", Some("/0001-one.md")),
+            // A citing document that moved one level down, reaching back out.
+            ("docs/d/old/a.md", "../../README.md", "README.md", Some("../../../README.md")),
+            ("docs/d/old/a.md", "./b.md", "docs/d/b.md", Some("../b.md")),
+            ("docs/d/a.md", "../d/old/b.md", "docs/d/b.md", Some("b.md")),
+            ("docs/d/a.md", "./old/b.md", "docs/d/b.md", Some("./b.md")),
+            // The last segment is kept as written, an escape included.
+            ("docs/d/a.md", "Design%20Notes.md", "docs/e/Design Notes.md", Some("../e/Design%20Notes.md")),
+            // A new directory that needs an escape, a query, and an empty last
+            // segment give nothing.
+            ("docs/d/a.md", "b.md", "docs/my dir/b.md", None),
+            ("docs/d/a.md", "b.md?x=1", "docs/e/b.md", None),
+            ("docs/d/a.md", "e/", "docs/e/index.md", None),
+            ("docs/d/a.md", "..", "docs/index.md", None),
+        ];
+        for (source, written, target, expected) in cases {
+            assert_eq!(
+                redirected(source, written, target).as_deref(),
+                expected,
+                "{written} from {source} to {target}"
+            );
+        }
+    }
+
+    /// The readings of a destination are the paths `binding_of` tried, the
+    /// written one first and the decoded one second, once each.
+    #[test]
+    fn a_destination_reads_as_written_and_as_decoded() {
+        assert_eq!(
+            readings("docs/d/a.md", "Design%20Notes.md#x", LinkForm::Inline),
+            ["docs/d/Design%20Notes.md", "docs/d/Design Notes.md"]
+        );
+        assert_eq!(
+            readings("docs/d/a.md", "../b.md", LinkForm::Inline),
+            ["docs/b.md"]
+        );
+        assert!(readings("docs/d/a.md", "#x", LinkForm::Inline).is_empty());
+        assert!(readings("docs/d/a.md", "https://a.example/b.md", LinkForm::Inline).is_empty());
+    }
 }
+

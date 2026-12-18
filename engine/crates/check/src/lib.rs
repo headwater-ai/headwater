@@ -189,6 +189,7 @@ pub mod link_identifier;
 pub mod link_path;
 pub mod lock_stale;
 pub mod mention;
+pub mod moved;
 pub mod observation;
 pub mod outside_block;
 pub mod outside_root;
@@ -830,9 +831,9 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
         ),
         (
             link_path::RULE,
-            scope::corpus_scope::<link_path::Paths>(),
-            scope::corpus_version::<link_path::Paths>(),
-            scope::corpus_exports::<link_path::Paths>(),
+            scope::corpus_scope::<link_path::Paths<'_>>(),
+            scope::corpus_version::<link_path::Paths<'_>>(),
+            scope::corpus_exports::<link_path::Paths<'_>>(),
         ),
         (
             link_identifier::RULE,
@@ -1211,6 +1212,7 @@ pub fn run(
     let claim_stale = claim::Stale::over(
         &declared.config.identifier_facet,
         declared.shape,
+        declared.taxonomy,
         &graph.index,
     );
     let voice = voice::Voice::over(declared.shape);
@@ -1235,7 +1237,10 @@ pub fn run(
     // already produced and the report already prints. Corpus-scoped, because a
     // link is dead when no file stands at its path and that is not a fact about
     // the file that wrote it. See [`link_path`].
-    let link_paths = link_path::Paths;
+    // The store joins it for the patch alone: a link that a folder move killed
+    // is rewritten where the claim store proves the move.
+    let link_paths =
+        link_path::Paths::over(declared.shape, declared.taxonomy, &graph.index, &graph.base);
     // A link whose text is an identifier and whose path reaches a document
     // that carries another. It compares two facts the bind already recorded,
     // and it is corpus-scoped for `link_path`'s reason: a renumbering of the
