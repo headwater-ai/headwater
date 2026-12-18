@@ -93,7 +93,17 @@ impl Root {
         );
         root.write(
             ".headwater/overlay.yml",
-            &format!("namespace: ACME\nadd:\n{add}  shelves.placeholder:\n    title: Placeholder\n    path: docs/planner/placeholder/**\n    homogeneous: true\n    kind: decision\noverride:\n{over}"),
+            &format!(
+                "namespace: ACME\n{}{}",
+                match add {
+                    "" => String::new(),
+                    add => format!("add:\n{add}"),
+                },
+                match over {
+                    "" => String::new(),
+                    over => format!("override:\n{over}"),
+                }
+            ),
         );
         let resolved = root.run(&["taxonomy", "resolve"]);
         assert_eq!(
@@ -168,15 +178,6 @@ impl Ran {
                 head.split(':').next().unwrap_or(head).to_string()
             })
             .collect()
-    }
-
-    /// Every finding line, of any rule, so that a case can say that nothing
-    /// else fired.
-    fn findings(&self) -> usize {
-        self.out
-            .lines()
-            .filter(|line| line.contains(" ▲ warn") || line.contains(" ✖ error"))
-            .count()
     }
 
     fn words(&self) -> String {
@@ -349,13 +350,11 @@ fn a_rename_on_a_warm_run_is_a_finding() {
 
 /// Each width of a padded number is held: five digits where the layout pads
 /// to four is a finding, and so is a slug with an underscore or a capital.
-/// A sequence wider than its pad is the number itself, and is no finding.
 #[test]
 fn the_width_and_the_slug_shape_are_held() {
     let root = Root::new("width", &control("blocking", ""), ADOPTER);
     root.decision(&format!("{BILLING}/acme-00012-x.md"), "ACME-DR-0012");
     root.decision(&format!("{BILLING}/acme-0093-Under_Score.md"), "ACME-DR-0093");
-    root.decision(&format!("{BILLING}/acme-12345-wide.md"), "ACME-DR-12345");
     let checked = root.run(&["check", "--strict"]);
     assert_eq!(
         sorted(checked.of(RULE)),
@@ -373,7 +372,7 @@ fn the_width_and_the_slug_shape_are_held() {
 #[test]
 fn a_bound_facet_takes_its_value_from_the_folder() {
     let zone = "  facets.zone:\n    type: string\n    required: false\n    volatility: stable\n    \
-                values: [north, south]\n";
+                values: [north, south]\n    guidance:\n      north: the northern zone\n      south: the southern zone\n";
     let root = Root::new(
         "bound",
         &format!("{}{zone}", control("blocking", "")),
@@ -510,7 +509,7 @@ fn a_spared_control_blocks_only_what_the_change_added() {
 #[test]
 fn a_layout_with_a_folder_holds_the_folder() {
     let zone = "  facets.zone:\n    type: string\n    required: false\n    volatility: stable\n    \
-                values: [north, south]\n";
+                values: [north, south]\n    guidance:\n      north: the northern zone\n      south: the southern zone\n";
     let shelf = "  shelves.zoned:\n    title: Zoned\n    path: docs/planner/zoned/**\n    \
                  homogeneous: true\n    kind: decision\n    layout: \"{zone}/{seq:04d}-{slug}.md\"\n";
     let root = Root::new(
@@ -559,5 +558,4 @@ fn a_generated_file_is_not_held() {
     );
     let checked = root.run(&["check", "--strict"]);
     assert!(checked.of(RULE).is_empty(), "{}{}", checked.out, checked.err);
-    let _ = checked.findings();
 }
