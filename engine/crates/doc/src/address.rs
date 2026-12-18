@@ -431,6 +431,11 @@ mod tests {
             ("index.html and Project Root", "index-html-and-project-root"),
             ("2.0 Release", "_2-0-release"),
             ("café", "cafe"),
+            // Each end of the two ranges the function strips.
+            ("a\u{0300}b", "ab"),
+            ("a\u{036F}b", "ab"),
+            ("a\u{0000}b", "ab"),
+            ("a\u{001F}b", "ab"),
             ("snake_case name", "snake-case-name"),
             (
                 "Array Format (`Array<{ find: string | RegExp }>`)",
