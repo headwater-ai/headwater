@@ -221,7 +221,8 @@ const CITING_FIXED: &str = "Inline [HW-PD-0001](old/0001-one.md), dotted [one](.
 /// The first moved record: a link to the other moved record, which still
 /// resolves after the move, a link out to the citing record and a link out of
 /// the corpus root, both dead after the move.
-const ONE: &str = "It cites [two](0002-two.md), [three](0003-three.md) and [the readme](../../../README.md).";
+const ONE: &str =
+    "It cites [two](0002-two.md), [three](0003-three.md) and [the readme](../../../README.md).";
 const ONE_FIXED: &str = "It cites [two](0002-two.md), [three](../0003-three.md) and [the readme](../../../../README.md).";
 
 /// The second moved record: a link back to the first.
@@ -269,7 +270,10 @@ fn a_folder_move_is_fixed_in_one_run_and_a_reuse_is_left() {
     root.claim("HW-PD-0005", &old("0005-five.md"));
     // A moved record that never had a claim. It takes one at its new path from
     // `identifier.claim.missing`, and no claim moves for it.
-    root.write(&new("0006-six.md"), &record("0006", "Nothing cites this one."));
+    root.write(
+        &new("0006-six.md"),
+        &record("0006", "Nothing cites this one."),
+    );
 
     let before = root.strict();
     assert_eq!(
@@ -286,7 +290,10 @@ fn a_folder_move_is_fixed_in_one_run_and_a_reuse_is_left() {
         "the claim of a moved record names its new path\n{}",
         fixed.err
     );
-    assert_eq!(root.claimant("HW-PD-0002"), format!("{}\n", new("0002-two.md")));
+    assert_eq!(
+        root.claimant("HW-PD-0002"),
+        format!("{}\n", new("0002-two.md"))
+    );
     assert_eq!(
         root.claimant("HW-PD-0005"),
         format!("{}\n", old("0005-five.md")),
@@ -345,7 +352,12 @@ fn a_folder_move_is_fixed_in_one_run_and_a_reuse_is_left() {
     };
     let first = snapshot(&root);
     let again = root.fix(&[]);
-    assert_eq!(snapshot(&root), first, "a second fix writes nothing\n{}", again.err);
+    assert_eq!(
+        snapshot(&root),
+        first,
+        "a second fix writes nothing\n{}",
+        again.err
+    );
     assert!(
         !again.err.contains("headwater: fixed"),
         "a second fix reports no file fixed\n{}",
