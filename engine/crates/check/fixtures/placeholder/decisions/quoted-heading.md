@@ -10,8 +10,6 @@ owner: "the platform team"
 The pool ran out of connections twice in one week.
 
 > ## Decision
->
-> A quoted heading from another document.
 
 ## Decision
 
