@@ -53,7 +53,9 @@
 //! - It holds nothing when every block in it is a top-level heading or raw HTML
 //!   whose whole text is HTML comments, such as a `headwater allow` directive.
 //!   Any other block is content: a paragraph, a list item, a table cell, a code
-//!   block, and a quotation, whose remedy is not "write the section".
+//!   block, and a quotation, whose remedy is not "write the section". A link or
+//!   an image outside the headings is content too, such as an image with no
+//!   alternative text.
 //! - So a section that holds only sub-headings, each with text below it, has
 //!   content and gives no finding. A section that holds only sub-headings and
 //!   no text anywhere in its range is empty, and gives one finding at the
@@ -251,26 +253,43 @@ impl DocumentCheck for Placeholder {
 
 /// Each required heading whose range holds nothing, as the module doc states
 /// it: the index of the heading's block, and the section it names.
+///
+/// The scanner keeps no block that holds no text, so an image with no
+/// alternative text reaches `body.links` and not `body.blocks`. A link or an
+/// image in the range, outside every heading in it, is content too.
 fn empty_sections<'a>(body: &Body, required: &'a [String]) -> Vec<(usize, &'a str)> {
     crate::sections::required_headings(body, required)
         .into_iter()
         .filter(|(index, _)| {
-            let Some(level) = body.blocks[*index].level() else {
+            let heading = &body.blocks[*index];
+            let Some(level) = heading.level() else {
                 return false;
             };
             let mut html = String::new();
+            let mut headings = vec![heading.span];
+            let mut end = usize::MAX;
             for block in body.blocks[index + 1..].iter() {
                 match block.kind {
                     BlockKind::Heading(next) if block.quote_depth == 0 => {
                         if next <= level {
+                            end = block.span.start.offset;
                             break;
                         }
+                        headings.push(block.span);
                     }
                     BlockKind::Html => html.push_str(&block.text()),
                     _ => return false,
                 }
             }
-            comments_only(&html)
+            let linked = body.links.iter().any(|link| {
+                let at = link.span.start.offset;
+                at > heading.span.start.offset
+                    && at < end
+                    && !headings
+                        .iter()
+                        .any(|span| span.start.offset <= at && at < span.end.offset)
+            });
+            !linked && comments_only(&html)
         })
         .collect()
 }

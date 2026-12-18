@@ -50,6 +50,24 @@
 //! **A rule that read only the author's own blocks as content** reports
 //! `quoted-only.md`, whose section holds one quoted paragraph. A quotation is
 //! still text under the heading, and its remedy is not "write the section".
+//!
+//! **A rule that matched a quoted heading** reports `quoted-heading.md`, whose
+//! quotation holds `## Decision` and whose own `## Decision` holds text.
+//!
+//! **A rule that read an unclosed comment as a comment** reports
+//! `unclosed-comment.md`. The parser takes the rest of the body into the raw
+//! HTML, so the rule cannot tell what the section holds, and it says nothing.
+//!
+//! **A rule that read a paragraph by its text** reports `image-only.md`, whose
+//! section holds one image with no alternative text.
+//!
+//! **A rule that read a link inside a sub-heading as content** passes
+//! `linked-sub-headings.md`, whose bare sub-headings hold a link and no text
+//! sits under either of them.
+//!
+//! **A rule that compared the whole heading text only** passes
+//! `explicit-id.md`, whose empty `## Decision {#decide}` names `Decision` by
+//! its text without the marker, as `section.required.missing` reads it.
 
 use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
@@ -164,6 +182,9 @@ fn a_written_document_and_each_neighbor_reading_pass() {
         "decisions/item-and-heading.md",
         "decisions/sub-headings.md",
         "decisions/quoted-only.md",
+        "decisions/quoted-heading.md",
+        "decisions/unclosed-comment.md",
+        "decisions/image-only.md",
     ] {
         let path = format!("placeholder/{file}");
         // Classified, so the silence is a verdict and not an omission.
@@ -245,6 +266,8 @@ fn an_empty_section_is_empty_at_the_end_of_the_body_under_bare_sub_headings_and_
         "decisions/emptied-last.md",
         "decisions/sub-headings-empty.md",
         "decisions/comment-only.md",
+        "decisions/explicit-id.md",
+        "decisions/linked-sub-headings.md",
     ] {
         assert_eq!(lines(&run, file), [12], "{file}");
     }
