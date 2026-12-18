@@ -1910,6 +1910,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // `shelf.bound_facet.disagrees`: one document's value against the
             // one folder its path binds (#2101).
             Grain::Document,
+            // `shelf.layout.not_met`: one file name against the layout of
+            // its shelf (#2372).
+            Grain::Document,
             // `relation.key.outside_block`: a top-level key is a fact about
             // the one file that wrote it.
             Grain::Document,
@@ -2169,7 +2172,6 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
     // fourth, beside the drift rule whose population it shares (#2020).
     assert_eq!(
         [
-            run.served[10].rule,
             run.served[11].rule,
             run.served[12].rule,
             run.served[13].rule,
@@ -2181,7 +2183,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             run.served[19].rule,
             run.served[20].rule,
             run.served[21].rule,
-            run.served[22].rule
+            run.served[22].rule,
+            run.served[23].rule
         ],
         [
             target::RULE,
@@ -2254,15 +2257,15 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         )
     );
     assert_eq!(
-        run.served[26].scope.render(),
+        run.served[27].scope.render(),
         "document scope, one document and its front matter, and what phase A could not make of it"
     );
     // The same declaration at the other grain, and the sentence says what the
     // difference is: one document's news against the identity of every
     // document. A reader counting the barriers finds the word here.
-    assert_eq!(run.served[28].rule, duplicate::RULE);
+    assert_eq!(run.served[29].rule, duplicate::RULE);
     assert_eq!(
-        run.served[28].scope.render(),
+        run.served[29].scope.render(),
         "corpus scope, every row of the census, and what phase A could not make of each \
          document's identity, and it is a barrier"
     );
@@ -2300,9 +2303,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             headwater_check::body_changed::RULE
         ]
     );
-    assert_eq!(run.served[24].rule, participation::RULE);
+    assert_eq!(run.served[25].rule, participation::RULE);
     assert_eq!(
-        run.served[24].scope.render(),
+        run.served[25].scope.render(),
         "neighbourhood scope, one document and the documents one relation away from it, \
          and the injected clock"
     );
