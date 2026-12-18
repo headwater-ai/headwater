@@ -100,6 +100,7 @@ use headwater_census::shelves::DeclarationError;
 use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
 use headwater_query::{Document, Pointer, Surface};
 use headwater_yaml::value::{Mapping, Value};
+use headwater_yaml::Span;
 use std::path::Path;
 
 pub mod agent_rules;
@@ -669,6 +670,9 @@ impl Projections {
         // Every `agent_rules` output as declared, with its index, for the
         // refusal of two on one template after the loop.
         let mut rule_outputs = Vec::new();
+        // Every `shelf_index` and `shelf_sections` entry, for the refusal of
+        // two shelves whose files expand onto one path (#2445).
+        let mut shelf_outputs = Vec::new();
         for (index, item) in items.iter().enumerate() {
             let Value::Map(body) = &item.value else {
                 errors.push(DeclarationError {
@@ -834,6 +838,17 @@ impl Projections {
                     continue;
                 }
             };
+            if matches!(kind, Kind::ShelfIndex | Kind::ShelfSections) {
+                shelf_outputs.push(ShelfOutput {
+                    index,
+                    shelves: shelves.clone(),
+                    output: output.text.clone(),
+                    kind,
+                    identity: identity.is_some(),
+                    committed,
+                    span: item.span,
+                });
+            }
             if kind == Kind::AgentRules {
                 rule_outputs.push((index, output.text.clone(), item.span));
                 // A placeholder the emitter cannot fill would be text in a
@@ -890,6 +905,7 @@ impl Projections {
                 });
             }
         }
+        errors.extend(shelf_path_clashes(root, &shelf_outputs));
         // The grouping runs over what read, so a taxonomy with one bad entry
         // reports that entry rather than a disagreement between it and the rest.
         if errors.is_empty() {
@@ -1295,6 +1311,107 @@ fn declared_values(facet: &Mapping) -> Option<Vec<String>> {
             })
             .collect(),
     )
+}
+
+/// One `shelf_index` or `shelf_sections` entry as read, for
+/// [`shelf_path_clashes`].
+struct ShelfOutput {
+    index: usize,
+    shelves: Vec<String>,
+    output: String,
+    kind: Kind,
+    identity: bool,
+    committed: bool,
+    span: Span,
+}
+
+/// Whether the emitter withholds every file of this entry. These are the
+/// shapes that `shelf_index::emit` and `shelf_sections::emit` report as
+/// unwritten before they reach a shelf, and each of them names its own reason
+/// there. A literal output over several shelves is one of them, so this
+/// refusal does not report that shape a second time.
+fn writes_nothing(entry: &ShelfOutput, shelves: usize) -> bool {
+    let several = shelves > 1;
+    (several && (!entry.output.contains(shelf_index::SHELF) || entry.identity))
+        || (entry.kind == Kind::ShelfIndex && !entry.committed && entry.identity)
+}
+
+/// Two shelves whose shelf files expand onto one path (#2445).
+///
+/// `{shelf}` expands to the literal prefix of a shelf's `path`
+/// ([`shelf_index::directory_of`]), so `docs/design/{domain}/**` and
+/// `docs/design/{domain}/notes/**` both expand to `docs/design`. Each shelf's
+/// file would then write over the other's, and `generate` would end on a cycle
+/// that names neither shelf. The plan is read here, before any document is
+/// read, so an empty shelf or a filter that admits nothing does not hide the
+/// clash until a document arrives. One shelf on one path in two entries is
+/// not refused here: that is one file planned twice, such as one index in two
+/// profiles, and not two shelves over one file. A shelf name the taxonomy does
+/// not declare is skipped, because referential integrity reports it.
+fn shelf_path_clashes(root: &Mapping, entries: &[ShelfOutput]) -> Vec<DeclarationError> {
+    let declared: Vec<(String, String)> = match root.get("shelves").map(|node| &node.value) {
+        Some(Value::Map(shelves)) => shelves
+            .iter()
+            .filter_map(|entry| {
+                let Value::Map(body) = &entry.value.value else {
+                    return None;
+                };
+                let path = body.get("path")?.value.as_scalar()?.text.clone();
+                Some((entry.key.value.clone(), path))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    // (path, index of the entry, shelf), in declaration order and then `for`
+    // order, so each clash is reported once and in a stable order.
+    let mut planned: Vec<(String, usize, String)> = Vec::new();
+    let mut errors = Vec::new();
+    for entry in entries {
+        let wanted: Vec<&String> = match entry.shelves.is_empty() {
+            true => declared.iter().map(|(name, _)| name).collect(),
+            false => entry.shelves.iter().collect(),
+        };
+        if writes_nothing(entry, wanted.len()) {
+            continue;
+        }
+        for name in wanted {
+            let Some((_, pattern)) = declared.iter().find(|(declared, _)| declared == name) else {
+                continue;
+            };
+            let directory = shelf_index::directory_of(pattern);
+            let path = entry.output.replace(shelf_index::SHELF, &directory);
+            if let Some((_, first, other)) = planned
+                .iter()
+                .find(|(earlier, _, other)| *earlier == path && other != name)
+            {
+                let which = match *first == entry.index {
+                    true => format!("`projections.{first}` writes `{path}` for"),
+                    false => format!(
+                        "`projections.{first}` and `projections.{}` both write `{path}`, for",
+                        entry.index
+                    ),
+                };
+                // The prefix is named only where it is what made the path.
+                let why = match entry.output.contains(shelf_index::SHELF) {
+                    true => format!(
+                        " `{{shelf}}` is the literal prefix of a shelf's `path`, and for \
+                         `{name}` that is `{directory}`."
+                    ),
+                    false => String::new(),
+                };
+                errors.push(DeclarationError {
+                    message: format!(
+                        "{which} the shelves `{other}` and `{name}`.{why} The second file would \
+                         write over the first. Give one of them its own `output`"
+                    ),
+                    span: entry.span,
+                });
+                continue;
+            }
+            planned.push((path, entry.index, name.clone()));
+        }
+    }
+    errors
 }
 
 /// The scalar items of a sequence member, in order. A member that is absent or
