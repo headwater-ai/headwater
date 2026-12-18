@@ -897,11 +897,11 @@ read set
   version identifier.claim.missing 4
   version identifier.claim.stale 4
   version voice.forbidden_construction 7
-  version language.controlled.not_met 6
-  version language.retired_term.used 6
+  version language.controlled.not_met 7
+  version language.retired_term.used 7
   version surface.local_path.instructed 5
   version surface.command.undeclared 3
-  version language.source_form.not_met 1
+  version language.source_form.not_met 2
   version section.required.missing 2
   version scaffold.placeholder.unwritten 1
   version link.fragment.unresolved 6

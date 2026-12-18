@@ -470,3 +470,30 @@ fn a_symlink_is_refused_in_both_directions_and_nothing_is_read_or_written_throug
     }
     assert_eq!(scratch.secret(), before, "the outside file is untouched");
 }
+
+/// A byte order mark at byte 0 of a listed file does not hide its first block
+/// (#2441). The fence on line 1 stays code, so the contraction inside it raises
+/// nothing, and the prose after the closing fence stays prose, so the
+/// contraction there is found on its own line. Before the fix the fence read
+/// as a paragraph, which put a finding on the code, and its closing fence
+/// opened a code block that hid the prose.
+#[test]
+fn a_byte_order_mark_does_not_hide_the_first_block_of_a_listed_file() {
+    let scratch = Scratch::new("bom");
+    std::fs::write(
+        scratch.repo().join(README),
+        "\u{feff}```sh\necho don't\n```\n\nThis file doesn't sit under the corpus root.\n",
+    )
+    .expect("the marked README");
+    let (_, run) = checked_at(&scratch.repo(), None);
+    let findings = findings_at(&run, README);
+    let lines: Vec<(&str, usize)> = findings
+        .iter()
+        .map(|finding| (finding.rule, finding.line))
+        .collect();
+    assert_eq!(
+        lines,
+        vec![("language.controlled.not_met", 5)],
+        "one finding, on the prose and not on the code: {findings:#?}"
+    );
+}

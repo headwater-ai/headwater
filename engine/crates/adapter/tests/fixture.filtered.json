@@ -1417,7 +1417,7 @@
     {
       "rule": "language.controlled.not_met",
       "scope": "document",
-      "version": 6,
+      "version": 7,
       "obligations": [
         "OB-FIX-8"
       ]
@@ -1425,7 +1425,7 @@
     {
       "rule": "language.retired_term.used",
       "scope": "document",
-      "version": 6,
+      "version": 7,
       "obligations": [
         "OB-FIX-22"
       ]
@@ -1445,7 +1445,7 @@
     {
       "rule": "language.source_form.not_met",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": [
         "OB-FIX-21"
       ]
