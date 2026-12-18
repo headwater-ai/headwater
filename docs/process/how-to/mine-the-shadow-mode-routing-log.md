@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the log of this host and the session logs beside it, on 2026-09-17"
 relations:
   traces_to:
     - HW-DR-0064

@@ -337,6 +337,13 @@ const GROUNDS: &[(&str, Ground)] = &[
     ("link.fragment.unresolved", Ground::Mechanical),
     ("link.identifier.mismatch", Ground::Mechanical),
     ("link.path.unresolved", Ground::Mechanical),
+    // `reconstructed` owes `reconstructed_from`, and a kind that requires
+    // `evidence_basis` owes it: a required value is absent, on the terms of
+    // `warrant.acceptance.unpaired` (#2376).
+    ("provenance.member.missing", Ground::DeclaredValue),
+    // A member outside the closed set of seven, or of another kind: a value
+    // the engine's declaration of the block does not admit (HW-OBL-0030).
+    ("provenance.shape.invalid", Ground::DeclaredValue),
     ("relation.declaration.unusable", Ground::DeclaredValue),
     ("relation.endpoint.not_permitted", Ground::DeclaredValue),
     // The far half is owed. The engine writes it on every path but the one
@@ -558,6 +565,20 @@ fn recorded() -> Vec<Recorded> {
             observations: Observations::empty(),
             full: false,
             inputs: "entry-unread",
+        },
+        // The corpus of `warrant.evidence.absent` and
+        // `provenance.member.missing` (#2376). The `remote_item` resolver of
+        // its own test is not here, so the withheld claim reads as a dead edge.
+        Recorded {
+            label: "evidence-absent",
+            base: "",
+            name: "evidence-absent",
+            taxonomy: "evidence-absent.taxonomy.yml",
+            lock: Some("sha256:evidence-absent-fixture"),
+            clock: "2026-08-12",
+            observations: Observations::empty(),
+            full: false,
+            inputs: "evidence-absent",
         },
         Recorded {
             label: "editions/governs-suspect",

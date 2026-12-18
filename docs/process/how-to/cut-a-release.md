@@ -17,6 +17,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the v0.3.0 release of 2026-09-26 and the workflow files that it names"
 ---
 
 # Cut a release

@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the eight process decisions it draws on, and `ci.yml`"
 relations:
   draws_on:
     - to: HW-PD-0013

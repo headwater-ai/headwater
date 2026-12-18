@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the header comment of `.github/workflows/release-taxonomy.yml` and one paragraph of `README.md`"
 relations:
   governs:
     - to: .github/workflows/release.yml

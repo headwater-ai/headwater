@@ -1935,6 +1935,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             Grain::Edge,
             // A pair whose declared `invalid_when` holds at both ends (#1491).
             Grain::Edge,
+            // An evidenced claim with no evidence edge at its claimant end.
+            // The defect is an edge nobody declared, so the unit is the
+            // document that owes it, with its neighbours (#2376).
+            Grain::Neighbourhood { depth: 1 },
             Grain::Neighbourhood { depth: 1 },
             // Two relations telling one generated document two states. A
             // neighbourhood centers on a typed document and a generated one is
@@ -2020,6 +2024,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             Grain::Document,
             // The shape of the same block: its members and the kind of each
             // value (HW-OBL-0030).
+            Grain::Document,
+            // The members of the same block that a document owes (#2376).
             Grain::Document,
             // The state beside the warrant: one document's state facet and its
             // provenance block, read together (#1832).
@@ -2242,15 +2248,15 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         )
     );
     assert_eq!(
-        run.served[25].scope.render(),
+        run.served[26].scope.render(),
         "document scope, one document and its front matter, and what phase A could not make of it"
     );
     // The same declaration at the other grain, and the sentence says what the
     // difference is: one document's news against the identity of every
     // document. A reader counting the barriers finds the word here.
-    assert_eq!(run.served[27].rule, duplicate::RULE);
+    assert_eq!(run.served[28].rule, duplicate::RULE);
     assert_eq!(
-        run.served[27].scope.render(),
+        run.served[28].scope.render(),
         "corpus scope, every row of the census, and what phase A could not make of each \
          document's identity, and it is a barrier"
     );
@@ -2288,9 +2294,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             headwater_check::body_changed::RULE
         ]
     );
-    assert_eq!(run.served[23].rule, participation::RULE);
+    assert_eq!(run.served[24].rule, participation::RULE);
     assert_eq!(
-        run.served[23].scope.render(),
+        run.served[24].scope.render(),
         "neighbourhood scope, one document and the documents one relation away from it, \
          and the injected clock"
     );

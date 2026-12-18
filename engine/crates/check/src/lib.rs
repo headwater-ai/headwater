@@ -162,6 +162,7 @@ pub mod duplicate;
 pub mod endpoint;
 pub mod entry_unread;
 pub mod enumerated;
+pub mod evidence_absent;
 pub mod existing;
 pub mod facet_blank;
 pub mod facet_required;
@@ -200,6 +201,7 @@ pub mod pin;
 pub mod placeholder;
 pub mod placement;
 pub mod promotion;
+pub mod provenance_member;
 pub mod provenance_shape;
 pub mod readset;
 pub mod reciprocity;
@@ -265,7 +267,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 76] = [
+pub const RULES: [&str; 78] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -289,6 +291,7 @@ pub const RULES: [&str; 76] = [
     state_set_after_initial::RULE,
     invalid_pair::RULE,
     basis::RULE,
+    evidence_absent::RULE,
     participation::RULE,
     state_set_twice::RULE,
     declaration::RULE,
@@ -318,6 +321,7 @@ pub const RULES: [&str; 76] = [
     warrant::VALUE,
     warrant::UNPAIRED,
     provenance_shape::RULE,
+    provenance_member::RULE,
     acceptance_state::RULE,
     retention::RULE,
     scope_ratchet::RULE,
@@ -709,6 +713,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::edge_exports::<basis::Basis<'_>>(),
         ),
         (
+            evidence_absent::RULE,
+            scope::neighbourhood_scope::<evidence_absent::EvidenceAbsent<'_>>(),
+            scope::neighbourhood_version::<evidence_absent::EvidenceAbsent<'_>>(),
+            scope::neighbourhood_exports::<evidence_absent::EvidenceAbsent<'_>>(),
+        ),
+        (
             participation::RULE,
             scope::neighbourhood_scope::<participation::Participation<'_>>(),
             scope::neighbourhood_version::<participation::Participation<'_>>(),
@@ -881,6 +891,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::document_scope::<provenance_shape::ProvenanceShape>(),
             scope::document_version::<provenance_shape::ProvenanceShape>(),
             scope::document_exports::<provenance_shape::ProvenanceShape>(),
+        ),
+        (
+            provenance_member::RULE,
+            scope::document_scope::<provenance_member::ProvenanceMember<'_>>(),
+            scope::document_version::<provenance_member::ProvenanceMember<'_>>(),
+            scope::document_exports::<provenance_member::ProvenanceMember<'_>>(),
         ),
         (
             acceptance_state::RULE,
@@ -1124,6 +1140,10 @@ pub fn run(
     // and lifecycle (docs/spec/authoring-and-lifecycle.md) lists. The set is
     // the engine's too. See [`provenance_shape`].
     let provenance = provenance_shape::ProvenanceShape;
+    // The members of that block a document owes: `reconstructed_from` beside
+    // `reconstructed`, and `evidence_basis` where a kind requires it. See
+    // [`provenance_member`].
+    let owed_member = provenance_member::ProvenanceMember::over(declared.shape);
     // The state beside the warrant: a document at the initial state of its
     // regime that says a person accepted it. See [`acceptance_state`].
     let at_initial = acceptance_state::AtInitial::over(declared.shape);
@@ -1192,6 +1212,10 @@ pub fn run(
     // other. See [`verification`].
     let verified = verification::Verified::over(declared.relations, declared.observations);
     let participation = participation::Participation::over(declared.shape, declared.relations);
+    // An evidenced claim that no resolving evidence edge reaches at the end
+    // that makes the claim. Neighbourhood-scoped for [`participation`]'s
+    // reason: the defect is an edge nobody declared. See [`evidence_absent`].
+    let evidence_absent = evidence_absent::EvidenceAbsent::over(declared.shape, declared.relations);
     // Two relations telling one generated document two states, over the
     // relations that declare `on_target.set_state`. See [`state_set_twice`].
     let set_twice = state_set_twice::StateSetTwice::over(declared.relations, declared.shape);
@@ -1311,6 +1335,13 @@ pub fn run(
     instances.extend(scope::over_documents(&pairing, census, graph, ctx, cache));
     instances.extend(scope::over_documents(
         &provenance,
+        census,
+        graph,
+        ctx,
+        cache,
+    ));
+    instances.extend(scope::over_documents(
+        &owed_member,
         census,
         graph,
         ctx,
@@ -1471,6 +1502,14 @@ pub fn run(
     phase::mark("run.edges");
     instances.extend(scope::over_neighbourhoods(
         &participation,
+        census,
+        graph,
+        &digests,
+        ctx,
+        cache,
+    ));
+    instances.extend(scope::over_neighbourhoods(
+        &evidence_absent,
         census,
         graph,
         &digests,

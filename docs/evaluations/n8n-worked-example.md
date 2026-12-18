@@ -69,14 +69,15 @@ The entry assumed that a design specification belongs to a numbered series. A mo
 
 The [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/design-spec/fixtures/n8n/README.md#what-a-run-reports) carries the run in full, with the assembly that reproduces it. The summary:
 
-**4 files under the corpus root, 4 typed, 0 excluded, 4 checked, 9 findings, all 9 of them errors.** `headwater check --strict` exits 1. This page does not give the count of check instances, because each rule that a release adds changes it. The fixture README states that count, and the n8n fixture job compares it with each run. The first and third read 42 and 38 until [HW-DR-0067](../decisions/0067-the-vendored-package-root-moves-under-headwater-and-the-old-root-is-named-in-a-refusal.md). The 38 were the vendored taxonomy package, which sat inside this corpus root and had to be excluded from it.
+**4 files under the corpus root, 4 typed, 0 excluded, 4 checked, 13 findings, 9 of them errors and 4 warnings.** `headwater check --strict` exits 1. Each warning is `warrant.evidence.absent`: the front matter that this fixture adds states `evidence_basis: evidenced` on each document, and no document declares an evidence edge (#2376). This page does not give the count of check instances, because each rule that a release adds changes it. The fixture README states that count, and the n8n fixture job compares it with each run. The first and third read 42 and 38 until [HW-DR-0067](../decisions/0067-the-vendored-package-root-moves-under-headwater-and-the-old-root-is-named-in-a-refusal.md). The 38 were the vendored taxonomy package, which sat inside this corpus root and had to be excluded from it.
 
-Two findings per document, and the same two on each one.
+Three findings per document, and the same three on each one.
 
 | Document | Rule | Severity |
 |---|---|---|
 | all four | `facet.required.missing` (`OB-FACET-1`), `title` not declared | error |
 | all four | `identifier.unusable` (`OB-ID-2`), a typed `design_spec` that declares no identifier | error |
+| all four | `warrant.evidence.absent` (`OB-WARRANT-7`), `evidence_basis: evidenced` and no evidence edge | warn |
 
 The run reported 8 findings until headwater/standard 4.0.0, which requires `title` on `design_spec`, 13 from 4.3.0, and 9 from 5.0.0, which requires no `sequence`. None of these four upstream files declares one. This repository will not write four titles into somebody else's documents to make the number go down.
 
@@ -138,7 +139,7 @@ The issue states that `lefthook.yml` runs `prettier --write` on every staged `.m
 
 That was verified rather than reasoned. A scratch directory with a `.prettierignore` of `**/*.md` and one badly formatted Markdown file: `prettier --check` reports `All matched files use Prettier code style` and exits 0. Remove the ignore file and change nothing else, and the same command reports a style issue on the same file.
 
-**So prettier catches 0 of the 9 findings, and 0 of anything else in these four files.**
+**So prettier catches 0 of the 13 findings, and 0 of anything else in these four files.**
 
 The counterfactual is worth one line, because it bounds the overlap. Run prettier over the four files with the ignore lifted and it rewrites three of them. Every change is blank lines around fenced blocks, table column alignment, and indentation inside a fenced block. None of it touches a heading, a facet, a link, a spelling or a sentence. **Even with the ignore lifted the overlap would be zero.**
 
@@ -156,18 +157,18 @@ The counterfactual is worth one line, because it bounds the overlap. Run prettie
 
 Not one pattern reaches `packages/@n8n/instance-ai/`, `packages/@n8n/expression-runtime/` or `packages/@n8n/local-gateway/`. Two further facts point the same way. Cubic reviews only the lines a pull request adds or modifies, and its `custom_instructions` block states the bar in terms of code rather than prose.
 
-**So cubic catches 0 of the 9.**
+**So cubic catches 0 of the 13.**
 
 ### The count itself
 
 | | Under the entry alone |
 |---|---|
-| Findings raised | 9 |
+| Findings raised | 13 |
 | Already caught by `prettier` | 0 |
 | Already caught by `cubic` | 0 |
-| Caught by neither | 9 |
+| Caught by neither | 13 |
 | Of those, written by `headwater check --fix` | 0 |
-| Of those, needing a declaration change or a human edit upstream | 9 |
+| Of those, needing a declaration change or a human edit upstream | 13 |
 
 The n8n fixture job holds the rows `Findings raised`, `Caught by neither` and the last row against the [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/design-spec/fixtures/n8n/README.md#what-a-run-reports), and it holds the README against a run. The README states nothing about `prettier`, `cubic` or `--fix`. So the job holds those three rows by two sums. Raised less the two tools is neither. The `--fix` row plus the last row is raised.
 
@@ -185,7 +186,7 @@ This page states no count for the probe. The probe reads this repository's own h
 
 **Exactly one finding that the probe adds is mechanically fixable.** `headwater check --fix` writes a British spelling, a contraction whose expansion is one word, a retired term that names a replacement, and a missing reciprocal link. One contraction, `doesn't`, is the whole of the intersection, and the report marks it as the only `fix (mechanical)` line. The hard wraps are mechanical to a reader and carry no patch, and `engine/crates/check/src/source_form.rs` states why in its own comment. `headwater check --fix` was never run over this corpus.
 
-**What the count says.** Under the canonical library alone the honest total is 9. Eight of the 9 are about a declaration rather than about n8n. The ninth is the broken link in `expression-runtime/ARCHITECTURE.md`, which is a real defect in n8n. All 9 are invisible to both of n8n's tools. Under a house language regime the total grows, almost all of it from one editor's line-wrapping habit, and one added finding is mechanically fixable. So Headwater found one problem in n8n's four documents under the entry alone. The other 8 findings are what a taxonomy learns about itself by meeting a corpus it did not author.
+**What the count says.** Under the canonical library alone the honest total is 13. Eight of the 9 errors are about a declaration rather than about n8n. The ninth is the broken link in `expression-runtime/ARCHITECTURE.md`, which is a real defect in n8n. The 4 warnings are about the front matter that this fixture adds, and not about n8n. All 13 are invisible to both of n8n's tools. Under a house language regime the total grows, almost all of it from one editor's line-wrapping habit, and one added finding is mechanically fixable. So Headwater found one problem in n8n's four documents under the entry alone. The other 12 findings are what a taxonomy learns about itself by meeting a corpus it did not author.
 
 ## The review rules, a second corpus of the same repository
 
@@ -209,11 +210,11 @@ The [fixture directory](https://github.com/headwater-ai/headwater/tree/main/docs
 
 The [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/standards-spec/fixtures/n8n/README.md#what-a-run-reports) carries the run in full. The summary:
 
-**7 files under the corpus root, 7 typed, 0 excluded, 7 checked, 21 findings, all 21 of them errors.** `headwater check --strict` exits 1. The fixture README states the count of check instances, and the n8n fixture job compares it with each run. The graph reads 7 nodes and 0 declared edge halves.
+**7 files under the corpus root, 7 typed, 0 excluded, 7 checked, 28 findings, 21 of them errors and 7 warnings.** `headwater check --strict` exits 1. Each warning is `warrant.evidence.absent`, one for each document, for the reason that the design-spec run gives (#2376). The fixture README states the count of check instances, and the n8n fixture job compares it with each run. The graph reads 7 nodes and 0 declared edge halves.
 
-Three findings per document, and the same three on every one. `section.required.missing`, an error, under `OB-SECT-1`, once each for `Scope`, `Requirements` and `Conformance`.
+Three errors per document, and the same three on every one. `section.required.missing`, an error, under `OB-SECT-1`, once each for `Scope`, `Requirements` and `Conformance`.
 
-**This is the first time in the n8n work that the rule instantiated at all.** The design-spec run recorded that it never did, because `design_spec` declares no required sections. Here it produces the whole run.
+**This is the first time in the n8n work that the rule instantiated at all.** The design-spec run recorded that it never did, because `design_spec` declares no required sections. Here it produces every error of the run.
 
 **The finding is sharper than a heading count.** Not one heading at any level of any of the 23 upstream files carries the word `Scope`, `Requirements` or `Conformance`. The corpus is not missing the content. Every one of the 22 rule files opens with a line `Applies to: …`, which is the scope written as a labeled paragraph. 16 of them use the imperative `Flag` somewhere to state what to flag, and only six write a literal `Flag:` block. **The required section is present in substance in the whole corpus and absent in form in the whole of it.** The contract is lexical over headings, and the tradition writes a labeled paragraph. `Conformance` is the honest third. No rule file says how conformance is judged, because the AI reviewer judges it, so that section is genuinely absent.
 
@@ -362,13 +363,14 @@ The section above reports one finding in `.agents/skills/` and types none of it.
 
 **What the pin holds, re-measured.** `.agents/skills/` holds 22 skill directories, 34 files inside them, and one top-level `AGENTS.md` of 1,952 bytes. That is 35 files and 425,316 bytes of upstream body. #492 and #509 each write "22 skill directories and 35 files". Neither one names `AGENTS.md`, so a reader of either issue puts all 35 files inside the 22 directories. The files that are not a `SKILL.md` number 12 and not the ten that #509 enumerates.
 
-**Every file is typed, and that is the result this corpus was vendored for.** One homogeneous shelf at `.agents/skills/**` carries `how_to`. The run reports **35 files under the corpus root, 35 typed, 0 excluded, 35 checked, 136 findings**. The [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/diataxis-site/fixtures/n8n/README.md#what-a-run-reports) states the count of check instances, and the n8n fixture job compares it with each run. The census reads 35 `how_to`. The graph reads 35 nodes and 0 declared edge halves. Nothing is untyped, and `headwater check --strict` exits 1.
+**Every file is typed, and that is the result this corpus was vendored for.** One homogeneous shelf at `.agents/skills/**` carries `how_to`. The run reports **35 files under the corpus root, 35 typed, 0 excluded, 35 checked, 171 findings**. The [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/diataxis-site/fixtures/n8n/README.md#what-a-run-reports) states the count of check instances, and the n8n fixture job compares it with each run. The census reads 35 `how_to`. The graph reads 35 nodes and 0 declared edge halves. Nothing is untyped, and `headwater check --strict` exits 1.
 
 | Rule | Count | Severity |
 |---|---|---|
 | `section.required.missing` | 104 | error |
 | `link.path.unresolved` | 14 | error |
 | `voice.forbidden_construction` | 18 | warn |
+| `warrant.evidence.absent` | 35 | warn |
 
 **104 of a possible 105, and the missing one is the interesting number.** `kinds.how_to` requires `Goal`, `Steps` and `Verification`. Thirty-five documents times three headings is 105. The run reports `Goal` 35 times, `Steps` 34 times and `Verification` 35 times. One file writes a `Steps` heading by name, `.agents/skills/create-pr/SKILL.md`. That is the only heading of the three the corpus supplies anywhere. The review-rules corpus reported this shape from a different kind. A section contract reads headings, and the tradition writes the same content as an imperative paragraph.
 

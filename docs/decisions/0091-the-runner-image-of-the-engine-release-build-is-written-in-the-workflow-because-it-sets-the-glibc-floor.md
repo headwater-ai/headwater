@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "comments of `.github/workflows/release.yml`: the header, the build matrix and the build step"
 relations:
   governs:
     - to: .github/workflows/release.yml

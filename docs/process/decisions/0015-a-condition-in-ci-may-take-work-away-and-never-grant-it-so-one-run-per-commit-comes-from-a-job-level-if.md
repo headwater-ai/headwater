@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "comments of `.github/workflows/ci.yml`: header rules 3 and 4 and the comments on the `if:` of the `engine` job"
 relations:
   governs:
     - to: .github/workflows/ci.yml

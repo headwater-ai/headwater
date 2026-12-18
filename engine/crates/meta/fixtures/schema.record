@@ -1,4 +1,4 @@
-headwater/taxonomy 0.23.0
+headwater/taxonomy 0.24.0
 
 declarations
   taxonomy (required) scalar:string
@@ -94,6 +94,8 @@ declarations
         forbid seq of scalar:string
         values map of seq of scalar:string
         require_when map of map of scalar:string
+      provenance members
+        require seq of enum[evidence_basis]
       sections members
         require seq of scalar:string
         optional seq of scalar:string

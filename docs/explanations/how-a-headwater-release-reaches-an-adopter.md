@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the decisions it draws on, and the install section of README.md"
 relations:
   draws_on:
     - to: HW-DR-0088

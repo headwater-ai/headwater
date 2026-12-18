@@ -381,6 +381,11 @@ pub struct Kind {
     /// pairs. [`Shape::requirement_condition`] is the inherited answer, and
     /// [`Shape::required_facets`] still lists the facet.
     pub require_when: Vec<(String, Vec<(String, String)>)>,
+    /// `provenance.require`, as this kind declares it and without its
+    /// ancestors: the members of the provenance block a document of this kind
+    /// owes. The meta-schema closes the set at `evidence_basis` (#2376).
+    /// [`Shape::required_provenance`] is the inherited set.
+    pub provenance_require: Vec<String>,
     pub forbid: Vec<String>,
     /// `facets.values`, as this kind declares it: one entry per enumerated
     /// facet this kind narrows, in declaration order, and the values of that
@@ -872,6 +877,26 @@ impl Shape {
         self.ancestry(kind).iter().any(|step| step.name == ancestor)
     }
 
+    /// Every member of the provenance block a document of this kind owes,
+    /// through the chain: the kind's own `provenance.require` and each of its
+    /// ancestors', from the root of the chain down, without repeats.
+    ///
+    /// It is read apart from [`Shape::required_facets`], because the
+    /// provenance block is the engine's and a member of it is not a declared
+    /// facet. A taxonomy may also declare a facet named `evidence_basis`, and
+    /// the two would then be one name for two things (#2376).
+    pub fn required_provenance(&self, kind: &str) -> Vec<String> {
+        let mut required: Vec<String> = Vec::new();
+        for step in self.ancestry(kind).iter().rev() {
+            for name in &step.provenance_require {
+                if !required.contains(name) {
+                    required.push(name.clone());
+                }
+            }
+        }
+        required
+    }
+
     /// Every facet a document of this kind owes, in one order.
     ///
     /// Three declarations decide it, and this is the only place they are read
@@ -1015,6 +1040,11 @@ fn read_kind(name: &str, value: &Value, span: Span) -> Result<Kind, DeclarationE
             .map(|map| sequence(map, "require"))
             .unwrap_or_default(),
         require_when: facets.map(conditional_requirements).unwrap_or_default(),
+        provenance_require: map
+            .get("provenance")
+            .and_then(|node| node.value.as_map())
+            .map(|provenance| sequence(provenance, "require"))
+            .unwrap_or_default(),
         forbid: facets
             .map(|map| sequence(map, "forbid"))
             .unwrap_or_default(),

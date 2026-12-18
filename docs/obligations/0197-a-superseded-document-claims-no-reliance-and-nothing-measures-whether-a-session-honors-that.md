@@ -12,6 +12,7 @@ provenance:
   drafted_by: claude-opus-5
   activity: measure+draft
   evidence_basis: reconstructed
+  reconstructed_from: "the links under `docs/` at the commit named"
 relations:
   traces_to:
     - HW-DR-0026

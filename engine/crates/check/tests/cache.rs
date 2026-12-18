@@ -434,15 +434,18 @@ fn a_moved_anchor_target_is_not_served_from_the_entry_before_it() {
     // differential nor the instance count can see that difference, so it is
     // asserted here: the resolution divides a key, and it withholds none.
     //
-    // Four instances are about the anchor: `relation.target.unresolved`,
+    // Four edge instances are about the anchor: `relation.target.unresolved`,
     // `relation.target.suspect`, which instantiates over every relation onto
     // an anchor kind since #952, `relation.source.body_changed`, which
     // instantiates over the same relations since #2020, and
     // `relation.target.is_source`, which instantiates over every declared
     // relation since #1232. All four key on the one resolution, so all four
-    // miss.
+    // miss. A fifth instance reads it as well: `warrant.evidence.absent`
+    // (#2376) is neighbourhood-scoped over the governing document, and a
+    // neighbourhood key folds every anchor binding of the document's edges,
+    // so it misses with them.
     assert!(gone.cache.hits > 0, "{:?}", gone.cache);
-    assert_eq!(gone.cache.misses, 4, "{:?}", gone.cache);
+    assert_eq!(gone.cache.misses, 5, "{:?}", gone.cache);
     assert_eq!(
         gone.cache.unkeyed, bound.cache.unkeyed,
         "an instance lost its key rather than changing it: {:?}",

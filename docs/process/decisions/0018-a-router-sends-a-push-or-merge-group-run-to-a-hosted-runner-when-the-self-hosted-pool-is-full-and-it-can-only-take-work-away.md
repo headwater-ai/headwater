@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "comments of `.github/workflows/ci.yml`: header rule 6 and the comments on the `route` job"
 relations:
   superseded_by:
     - HW-PD-0029

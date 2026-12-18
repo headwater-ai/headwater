@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "comments of the three release workflows: `release.yml`, `release-taxonomy.yml` and `publish-crates.yml`"
 relations:
   governs:
     - to: .github/workflows/release.yml

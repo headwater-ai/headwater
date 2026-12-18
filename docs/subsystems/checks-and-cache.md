@@ -98,7 +98,7 @@ The first three are each a reading of documents that the instance already reads,
 3. The `VERSION` of the rule.
 4. The injected values that the scope declares: the clock and the prior version. The key carries the clock only when the scope declares it, so a rule that no date can move stays warm. A scope that reads the prior version of the declaring document also writes what the change states about the edge. It also writes whether the run asked for a baseline stamp with `--baseline` (#2016).
 5. The rule and the target, because two instances can read the same documents and give different results.
-6. The answer of a resolver about an external anchor, for an instance whose subject is a resolved target ([HW-OBL-0117](../obligations/0117-a-cached-verdict-about-an-anchor-survives-the-change-that-falsifies-it.md)).
+6. The answer of a resolver about an external anchor, for an instance whose subject is a resolved target ([HW-OBL-0117](../obligations/0117-a-cached-verdict-about-an-anchor-survives-the-change-that-falsifies-it.md)). A neighbourhood instance folds the answer for each anchor edge of its document, and for each target that the source withheld. `warrant.evidence.absent` reads a withheld edge, and a withheld target that becomes a dead one moves no byte of the read set (#2376).
 7. `rules_digest`, the digest of the sorted list of compiled rules. An engine that drops or adds a rule therefore serves nothing from the previous engine.
 
 A cache hit is a fact about a disk and not about the corpus. So the hit count is in `cache::Report`, the CLI writes it to standard error, and no report on standard output carries it. A skipped instance is never stored, so the engine decides each skip again.

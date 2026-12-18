@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the evidence-absent tree is checked against (#2376). It is the
+# smallest shape the two rules need.
+#
+# No relation here is called `traces_to`. The evidence relation that a claim
+# writes is `rests_on`, so a rule that held a name rather than the family
+# reports every claim below. `discharges` reads the other way, as this
+# repository's bundle declares it: the evaluation at the source is the
+# evidence, and the obligation at the target makes the claim. `governs` is not
+# evidence, and proves that the family filter runs.
+#
+# `remote_item` is an anchor kind whose resolver the test supplies, because the
+# one producer of a withheld target is a pinned export, and a check test
+# carries none.
+
+facets:
+  status:
+    role: state
+    values:
+      - {value: draft, role: initial}
+      - {value: current, role: live}
+  summary:
+    role: scent
+
+identifier_schemes:
+  note_id: {pattern: "NOTE-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+anchors:
+  code_path: {resolver: source-tree}
+  remote_item: {resolver: fixture-switch}
+
+relations:
+  rests_on:
+    family: evidence
+    from: [claim, evaluation, governed]
+    to: [claim, evaluation, note, code_path, remote_item]
+    inverse: rested_on_by
+    cardinality: many
+    created_by: author
+  discharges:
+    family: evidence
+    from: [evaluation]
+    to: [obligation]
+    cardinality: many
+    created_by: author
+    evidence_at: from
+    inverse: discharged_by
+  governs:
+    family: governance
+    from: [claim]
+    to: [claim]
+    cardinality: many
+    created_by: author
+
+kinds:
+  claim:
+    identifier: {scheme: note_id}
+    facets: {require: [status]}
+  evaluation:
+    identifier: {scheme: note_id}
+    facets: {require: [status]}
+  obligation:
+    identifier: {scheme: note_id}
+    facets: {require: [status]}
+  # No evidence relation admits a note at the end that makes the claim, so a
+  # note owes no evidence edge whatever it claims.
+  note:
+    identifier: {scheme: note_id}
+    facets: {require: [status]}
+  # The requirement is on the abstract parent, and the child owes it.
+  governed:
+    abstract: true
+    provenance: {require: [evidence_basis]}
+  ruling:
+    is_a: governed
+    identifier: {scheme: note_id}
+    facets: {require: [status]}
+
+shelves:
+  claims:
+    path: evidence-absent/claims/**
+    homogeneous: true
+    kind: claim
+  evaluations:
+    path: evidence-absent/evaluations/**
+    homogeneous: true
+    kind: evaluation
+  obligations:
+    path: evidence-absent/obligations/**
+    homogeneous: true
+    kind: obligation
+  notes:
+    path: evidence-absent/notes/**
+    homogeneous: true
+    kind: note
+  rulings:
+    path: evidence-absent/rulings/**
+    homogeneous: true
+    kind: ruling
