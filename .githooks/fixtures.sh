@@ -780,6 +780,69 @@ judge 'the fail-open line names the cheaper build as well as the shipped one' 0 
     '--profile dev-release -p headwater-cli' "$out"
 mv "$hold/moved-engine" "$scratch/engine/target/release/headwater"
 
+# An engine older than the sources, over that same refusable tree (#2499). The
+# gate counts an engine whose version is lower than `[workspace.package]
+# version` in `engine/Cargo.toml` as no engine: it says so in one line that
+# names both versions and lets the commit through. The two cases above are the
+# control, because each is this tree with the versions equal and the gate
+# refuses it. The `refute` proves the engine never ran, because a stale engine
+# that ran would print the lifecycle finding it prints above.
+reset
+seed_draft
+move "$draft" draft discharged
+staged_version=$("$scratch/engine/target/release/headwater" --version 2>/dev/null | awk '{ print $NF }')
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "999.0.0"/' "$scratch/engine/Cargo.toml"
+grep -q '^version = "999.0.0"$' "$scratch/engine/Cargo.toml" || {
+    printf 'FAIL setup: engine/Cargo.toml did not take the raised version\n'
+    exit 1
+}
+out=$(gate); status=$?
+judge 'an engine older than the workspace version passes the tree through, and names both versions' 0 "$status" \
+    "is older than the sources, which are 999.0.0" "$out"
+judge 'the stale-engine line names the version the engine reports' 0 0 \
+    "headwater: engine $staged_version at $scratch/engine/target/release/headwater" "$out"
+judge 'the stale-engine line names the build command' 0 0 \
+    '--profile dev-release -p headwater-cli' "$out"
+refute 'a stale engine never runs, so no finding of it reaches the output' \
+    'lifecycle.transition.not_permitted' "$out"
+
+# A difference in the patch field alone is a stale engine too, so the test
+# reads all three fields. The raised version is derived from the staged
+# engine's own, so the case needs no edit when the version moves.
+reset
+seed_draft
+move "$draft" draft discharged
+patch_version=$(printf '%s\n' "$staged_version" | awk -F. '{ printf "%s.%s.%d", $1, $2, $3 + 1 }')
+sed -i "/^\[workspace\.package\]/,/^\[/ s/^version = \".*\"\$/version = \"$patch_version\"/" "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'an engine one patch behind the workspace version passes the tree through, and names both versions' 0 "$status" \
+    "headwater: engine $staged_version at $scratch/engine/target/release/headwater is older than the sources, which are $patch_version" "$out"
+refute 'an engine one patch behind never runs' \
+    'lifecycle.transition.not_permitted' "$out"
+
+# The other two directions over the same tree. An engine above the workspace
+# version runs, and refuses the movement: the test reads the order of the
+# fields and not only whether they differ. A workspace version that is not
+# `MAJOR.MINOR.PATCH` cannot be compared, so the engine runs as before, even
+# though a reading of its leading fields would call the engine older.
+reset
+seed_draft
+move "$draft" draft discharged
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "0.0.1"/' "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'an engine above the workspace version runs, and refuses the movement' 1 "$status" \
+    'lifecycle.transition.not_permitted (OB-LIFE-1): HW-OBL-0126 moved from `draft` to `discharged`' "$out"
+refute 'an engine above the workspace version prints no stale-engine line' \
+    'is older than the sources' "$out"
+
+reset
+seed_draft
+move "$draft" draft discharged
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "999.0.0-dev"/' "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'a workspace version that is not MAJOR.MINOR.PATCH leaves the engine to run' 1 "$status" \
+    'lifecycle.transition.not_permitted (OB-LIFE-1): HW-OBL-0126 moved from `draft` to `discharged`' "$out"
+
 # --- the push gate, and the board claim it warns about -----------------------
 #
 # `.githooks/pre-push` warns about an issue the push works on that nobody has

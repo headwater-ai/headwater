@@ -90,6 +90,20 @@ pub struct Ask<'a> {
     pub mint: bool,
     pub now: Date,
     pub drafted_by: Option<&'a str>,
+    /// The one directory every entry goes into, where the shelf leaves it
+    /// open: `--directory`, with the meaning it has for `new` (#2495).
+    pub directory: Option<&'a str>,
+}
+
+impl Ask<'_> {
+    /// Where each entry is placed: the caller's directory, and the slug of
+    /// the entry's title as its file name.
+    fn place(&self) -> Place<'_> {
+        Place {
+            directory: self.directory,
+            file_name: None,
+        }
+    }
 }
 
 /// One entry this run cannot split, or a reason the whole register cannot be.
@@ -356,7 +370,7 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
             now: ask.now,
             relates: &[],
             given: &[],
-            place: Default::default(),
+            place: ask.place(),
             drafted_by: ask.drafted_by,
         };
         let mut proposed = match propose(sources, &request) {
@@ -417,8 +431,17 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
         if needs_mint && entry.id.is_none() {
             // A minted entry is already split when a document of the kind sits
             // at a file name that ends in its slug.
+            // With `--directory`, only a document in the directory this entry
+            // goes into counts, so a split into a second one is not a re-run.
+            let directory = ask
+                .directory
+                .map(|_| proposed.path.rsplit_once('/').map_or("", |(dir, _)| dir));
             if let Some(node) = sources.index.typed.iter().find(|node| {
-                node.kind.as_deref() == Some(ask.kind) && ends_in_slug(&node.path, &slug)
+                node.kind.as_deref() == Some(ask.kind)
+                    && ends_in_slug(&node.path, &slug)
+                    && directory.is_none_or(|directory| {
+                        node.path.rsplit_once('/').map_or("", |(dir, _)| dir) == directory
+                    })
             }) {
                 planned.push(already(entry, &node.path, node.id.clone()));
                 continue;
@@ -463,7 +486,7 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                 .map(|scheme| headwater_check::claim::path_of(&scheme.name, &minting.id));
         }
 
-        let place_at = match placement(shelf, Place::default(), &[])
+        let place_at = match placement(shelf, ask.place(), &[])
             .and_then(|at| place(&at, shelf, &proposed.fields, &[], &slug, minting.as_ref()))
         {
             Ok(path) => path,
@@ -603,7 +626,7 @@ fn propose_untaken(
         now: ask.now,
         relates: &[],
         given: &[],
-        place: Default::default(),
+        place: ask.place(),
         drafted_by: ask.drafted_by,
     };
     let mut proposed = propose(sources, &request).map_err(|why| why.to_string())?;

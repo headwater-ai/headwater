@@ -271,6 +271,81 @@ engine_case 'a dev-release binary nobody may execute falls back to release' \
 chmod a-x "$engine_root/engine/target/release/headwater"
 engine_case 'neither binary executable, and the function reports none' '(none)'
 
+# An engine older than the sources is no engine (#2499). The empty binaries
+# above print no version and the tree above has no `engine/Cargo.toml`, so each
+# case above is also the case where the comparison cannot be read and the
+# function goes on as before. These stubs print a version, and the workspace
+# version decides.
+rm -f "$engine_root/engine/target/dev-release/headwater"
+printf '#!/bin/sh\necho headwater 0.1.0\n' > "$engine_root/engine/target/release/headwater"
+chmod u+x "$engine_root/engine/target/release/headwater"
+printf '[workspace]\nresolver = "2"\n\n[workspace.package]\nrust-version = "1.91"\nversion = "0.2.0"\n\n[workspace.dependencies]\nheadwater-core = { version = "0.0.1" }\n' \
+    > "$engine_root/engine/Cargo.toml"
+engine_case 'an engine older than the workspace version, and the function reports none' '(none)'
+
+stale_line=$(
+    HEADWATER_HOOK_ROOT="$engine_root"
+    export HEADWATER_HOOK_ROOT
+    . "$hooks/lib.sh"
+    hw_engine >/dev/null
+    hw_no_engine_line 'x'
+)
+case $stale_line in
+    *'engine 0.1.0 at '*'is older than the sources, which are 0.2.0'*'--profile dev-release -p headwater-cli'*)
+        printf 'ok   %s\n' 'the no-engine line names both versions and the build command'
+        passed=$((passed + 1))
+        ;;
+    *)
+        printf 'FAIL %s\n  got %s\n' 'the no-engine line names both versions and the build command' "$stale_line"
+        failed=$((failed + 1))
+        ;;
+esac
+
+# The control: the same stub against an equal workspace version is the engine.
+sed -i 's/^version = "0.2.0"$/version = "0.1.0"/' "$engine_root/engine/Cargo.toml"
+engine_case 'an engine at the workspace version is the engine' \
+    "$engine_root/engine/target/release/headwater"
+
+# One patch behind is stale too, so the test reads all three fields.
+sed -i 's/^version = "0.1.0"$/version = "0.1.1"/' "$engine_root/engine/Cargo.toml"
+engine_case 'an engine one patch behind the workspace version, and the function reports none' '(none)'
+sed -i 's/^version = "0.1.1"$/version = "0.1.0"/' "$engine_root/engine/Cargo.toml"
+
+# The third direction. The minor field is lower and the patch field is higher,
+# so a test that read each field alone would call this engine older.
+sed -i 's/^version = "0.1.0"$/version = "0.0.9"/' "$engine_root/engine/Cargo.toml"
+engine_case 'an engine above the workspace version is the engine' \
+    "$engine_root/engine/target/release/headwater"
+
+# A version that cannot be read is no reason to refuse the engine. A stub that
+# prints nothing, against a workspace version it would be lower than if the
+# empty text read as zero, is still the engine.
+sed -i 's/^version = "0.0.9"$/version = "0.2.0"/' "$engine_root/engine/Cargo.toml"
+printf '#!/bin/sh\n' > "$engine_root/engine/target/release/headwater"
+engine_case 'an engine that prints no version is the engine' \
+    "$engine_root/engine/target/release/headwater"
+printf '#!/bin/sh\necho headwater 0.1.0\n' > "$engine_root/engine/target/release/headwater"
+sed -i 's/^version = "0.2.0"$/version = "0.1.0"/' "$engine_root/engine/Cargo.toml"
+
+# And with no stale engine found, the line is the shipped text, word for word.
+fresh_line=$(
+    HEADWATER_HOOK_ROOT="$engine_root"
+    export HEADWATER_HOOK_ROOT
+    . "$hooks/lib.sh"
+    hw_engine >/dev/null
+    hw_no_engine_line 'x'
+)
+case $fresh_line in
+    'Headwater: no headwater engine was found, so x. Install headwater on the PATH'*)
+        printf 'ok   %s\n' 'with no stale engine, the no-engine line is the shipped text'
+        passed=$((passed + 1))
+        ;;
+    *)
+        printf 'FAIL %s\n  got %s\n' 'with no stale engine, the no-engine line is the shipped text' "$fresh_line"
+        failed=$((failed + 1))
+        ;;
+esac
+
 rm -rf "$engine_root"
 
 # Since #990 `hw_engine` delegates to `tools/repo/resolve-engine.sh`, which
@@ -2318,8 +2393,17 @@ if [ -x "$engine" ]; then
         '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".headwater/taxonomy.lock"}}'
     help=$("$engine" --help 2>/dev/null)
     unlisted=
+    # `hw_engine` in `lib.local.sh` asks every binary for `--version` before it
+    # trusts it (#2499). That is an option, not a verb, and it passes only when
+    # the help lists it among the options.
     while IFS= read -r verb; do
         case $verb in headwater | '') unlisted="$unlisted $verb" ; continue ;; esac
+        case $verb in
+            -*)
+                printf '%s\n' "$help" | grep -Eq -- "^  (-[A-Za-z], )?$verb( |\$)" || unlisted="$unlisted $verb"
+                continue
+                ;;
+        esac
         printf '%s\n' "$help" | grep -Eq "^  $verb( |\$)" || unlisted="$unlisted $verb"
     done < "$merge_root/verbs-called"
     if [ ! -s "$merge_root/verbs-called" ]; then

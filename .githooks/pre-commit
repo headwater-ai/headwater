@@ -17,7 +17,8 @@
 # Two differences from the script this replaced. It read the staged content and
 # this reads the working tree, so a partial stage is checked as the tree stands.
 # And it needed only a Python interpreter, where this needs a built engine: the
-# hook fails open when there is none, and says so in one line, because the CI
+# hook fails open when there is none, or when the one it finds is older than
+# the version `engine/Cargo.toml` states, and says so in one line, because the CI
 # job builds the engine and runs the same check on every pull request.
 #
 # # The change this commit carries
@@ -214,6 +215,44 @@ if [ -z "$engine" ]; then
     echo "  that is the cheap profile, and this gate runs it. Build --release when"
     echo "  what you want is the shipped artifact rather than a checked commit:"
     echo "        cargo build --release -p headwater-cli --manifest-path engine/Cargo.toml --locked"
+    exit 0
+fi
+
+# An engine older than the sources counts as no engine (#2499). It reads the
+# corpus with an older taxonomy and older rules, so it reports errors that the
+# change did not cause, and it refused commits for that reason. The test
+# compares versions and not file times: the engine's `--version` against
+# `version` under `[workspace.package]` in `engine/Cargo.toml`. A rebase or a
+# checkout writes `engine/` sources with a new file time, so a test by file time
+# would fail open on most commits after a pull. The test does not catch an
+# engine that has the same version and is behind the sources. CI builds the
+# engine from the tree and holds that case. When one of the two versions is
+# missing or is not `MAJOR.MINOR.PATCH`, the gate goes on as before, so a stub
+# engine or a tree with no `engine/Cargo.toml` changes nothing. An engine above
+# the range `.headwater/taxonomy.yml` asks for is the engine's own line, relayed
+# below (#1600). This is the answer that HW-OBL-0179 asked for: warn, and fail
+# open. `.claude/hooks/lib.local.sh` makes the same test for the hooks, and
+# `sh .githooks/fixtures.sh` holds this one.
+engine_version=$("$engine" --version 2>/dev/null | awk 'NR == 1 { print $NF }')
+source_version=$(awk '
+    /^\[/ { section = $0; next }
+    section == "[workspace.package]" && /^version[ \t]*=/ {
+        value = $0
+        sub(/^[^=]*=[ \t]*"/, "", value)
+        sub(/".*$/, "", value)
+        print value
+        exit
+    }' "$root/engine/Cargo.toml" 2>/dev/null)
+stale=$(awk -v have="$engine_version" -v want="$source_version" 'BEGIN {
+    if (have !~ /^[0-9]+\.[0-9]+\.[0-9]+$/ || want !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) exit
+    split(have, h, "."); split(want, w, ".")
+    for (i = 1; i <= 3; i++) {
+        if (h[i] + 0 < w[i] + 0) { print "stale"; exit }
+        if (h[i] + 0 > w[i] + 0) exit
+    }
+}')
+if [ "$stale" = stale ]; then
+    echo "headwater: engine $engine_version at $engine is older than the sources, which are $source_version, so this commit is not checked for prose. Rebuild it: cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked"
     exit 0
 fi
 

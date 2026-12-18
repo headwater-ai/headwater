@@ -901,7 +901,7 @@ read set
   version provenance.shape.invalid 1
   version warrant.acceptance.at_initial 1
   version lifecycle.deletion.not_permitted 2
-  version relation.scope.ungoverned 4
+  version relation.scope.ungoverned 5
   version coverage.document_unchecked 1
   version obligation.disposition.not_one 1
   version control.mechanism.unimplemented 1

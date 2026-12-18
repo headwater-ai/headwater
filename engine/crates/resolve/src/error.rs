@@ -127,6 +127,8 @@ pub enum ResolveErrorKind {
         requirement: String,
         /// The operation that removed the last satisfier, when one did.
         blame: Option<String>,
+        /// What to do, for a requirement that has a remedy to name.
+        hint: Option<String>,
     },
 }
 
@@ -250,13 +252,24 @@ impl std::fmt::Display for ResolveError {
                 "removing `{removed}` leaves `{reference}` with nothing to read"
             ),
             Invalid { rule, message } => write!(f, "{rule}: {message}"),
-            CoreUnsatisfied { requirement, blame } => match blame {
-                Some(operation) => write!(
-                    f,
-                    "the core requires {requirement}, and {operation} removed its last satisfier"
-                ),
-                None => write!(f, "the core requires {requirement}, and nothing satisfies it"),
-            },
+            CoreUnsatisfied {
+                requirement,
+                blame,
+                hint,
+            } => {
+                match blame {
+                    Some(operation) => write!(
+                        f,
+                        "the core requires {requirement}, and {operation} removed its last \
+                         satisfier"
+                    )?,
+                    None => write!(f, "the core requires {requirement}, and nothing satisfies it")?,
+                }
+                match hint {
+                    Some(hint) => write!(f, ". {hint}"),
+                    None => Ok(()),
+                }
+            }
         }
     }
 }

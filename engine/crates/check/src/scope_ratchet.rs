@@ -36,7 +36,11 @@
 //! entry it matched that no edge reaches now. The prior entry is read by
 //! [`headwater_graph::edges::declared_targets`], the reader the graph build
 //! calls, and matched lexically by the pattern language the resolver uses,
-//! so no resolver runs over a version that is not in the tree. A file the
+//! so no resolver runs over a version that is not in the tree. A prior target
+//! that opens with `{root}` is filled from the corpus roots the current edges
+//! were bound under, and then normalized, as the resolver reads a current
+//! target ([HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md),
+//! #2497). A file the
 //! change deletes is in no scope now, so it is never a candidate. A file that
 //! stood ungoverned and that no prior entry reached is old debt still. A path
 //! the change adds is the added half's finding, and it is reported once.
@@ -50,6 +54,13 @@
 //! untracked file that a narrowed prior entry reached can be reported. That
 //! is stated rather than excluded: the file stands in the scope with no edge,
 //! which is the finding.
+//!
+//! It also reads [`CorpusView::roots`], and no key line names them, on the
+//! terms of the current edges, which the resolvers filled from the same
+//! roots. A root names the folder the census walks, so a root that moves a
+//! document moves its path in the read set. A root moved to a folder that
+//! holds every document of the old one moves no path, and then neither half
+//! of the rule is keyed on it.
 //!
 //! # A change to the scope itself is not read
 //!
@@ -225,6 +236,7 @@ impl<'a> Ungoverned<'a> {
                     .iter()
                     .map(|entry| (entry.path, entry.facets)),
             );
+        let roots = view.roots().unwrap_or_default();
         let mut candidates: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         let admits = self.admits();
         for (document, facets) in priors {
@@ -245,7 +257,15 @@ impl<'a> Ungoverned<'a> {
                     continue;
                 }
                 for raw in &entry.raws {
-                    let Ok(normalized) = headwater_graph::anchors::normalize(raw) else {
+                    // `{root}` first, from the roots the current edges were
+                    // bound under, and then the normal form, as the resolver
+                    // reads a current target (HW-DR-0074, #2497). A `{root}`
+                    // that is misplaced, or that stands for several roots,
+                    // matches nothing.
+                    let Ok(filled) = headwater_graph::anchors::fill_root(raw, roots) else {
+                        continue;
+                    };
+                    let Ok(normalized) = headwater_graph::anchors::normalize(&filled) else {
                         continue;
                     };
                     let pattern = Pattern::new(&normalized);
@@ -311,8 +331,13 @@ impl CorpusCheck for Ungoverned<'_> {
     /// file added to such a folder that stood before the change is old debt.
     /// A verdict cached by the third edition read every file alone.
     ///
+    /// The fifth edition fills the `{root}` of a prior governance target from
+    /// the corpus roots before it normalizes it, as the resolver fills a
+    /// current one (#2497). A verdict cached by the fourth edition read a
+    /// prior `{root}` target as a literal folder, so it matched nothing.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     /// The paths the change adds, and the prior version of each document it
     /// carries. A run with no change has neither, and the runner skips the
     /// instance with the reason [the check layer](../../../../docs/spec/check-layer.md) fixes.

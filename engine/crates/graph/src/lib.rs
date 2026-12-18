@@ -177,6 +177,12 @@ pub struct Graph {
     /// whether a file outside the index stands at a path. `check --fix` asks
     /// it again when it binds a rewritten destination (#2383).
     pub base: std::path::PathBuf,
+    /// The corpus roots the edges were bound under, as `corpus.roots` holds
+    /// them. A rule that reads a target the resolvers never saw, such as a
+    /// `governs` entry of a prior version, fills its `{root}` from these
+    /// ([`anchors::fill_root`]), so it reads the target as the build read the
+    /// current one (#2497).
+    pub roots: Vec<String>,
 }
 
 /// What phase A could not make of one document.
@@ -248,6 +254,7 @@ impl Graph {
             scope,
             citations,
             base: corpus.base.clone(),
+            roots: corpus.roots.clone(),
         }
     }
 
