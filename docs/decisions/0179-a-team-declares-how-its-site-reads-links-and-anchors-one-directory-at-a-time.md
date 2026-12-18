@@ -19,6 +19,7 @@ relations:
     - HW-DR-0141
     - HW-DR-0167
     - HW-DR-0177
+    - HW-DR-0173
   governs:
     - engine/crates/graph/src/links.rs
     - engine/crates/resolve/src/sites.rs
