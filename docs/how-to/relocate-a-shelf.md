@@ -31,7 +31,7 @@ You need three things.
 
 **Two things move in a shelf relocation, and they move in different steps.** The taxonomy moves first, at the `override`. The directory moves second, by hand. Between the two, every document on the shelf reads as untyped. After the second, every relative link that named the old path reads as broken. Both states are expected, and this guide shows you both.
 
-This guide moves this repository's own `decisions` shelf, from `docs/decisions/**` to `docs/adr/**`. [The taxonomy model](../spec/taxonomy-model.md#the-immutable-core) names that exact move as its worked example of what an overlay may do without breaking the core. Every command below ran, for real, against a scratch copy of this repository, on 2026-09-16. Replace `decisions` and `docs/adr/**` with your own shelf's name and the path you want.
+This guide moves this repository's own `decisions` shelf, from `docs/decisions/**` to `docs/adr/**`. [The taxonomy model](../spec/taxonomy-model.md#the-immutable-core) names that exact move as its worked example of what an overlay may do without breaking the core. Every command below ran, for real, against a scratch copy of this repository, on 2026-09-16. The move and the repair ran again on 2026-12-18, and their output below is from that run. Replace `decisions` and `docs/adr/**` with your own shelf's name and the path you want.
 
 ## Steps
 
@@ -97,12 +97,12 @@ headwater check --strict
 ```
 
 ```
-446 findings
-      207 ✗ error
-      239 ▲ warn
+3010 findings
+      699 ✗ error
+      873 ▲ warn
 ```
 
-Every document types correctly again. The exit code is `1`, and every one of the 207 errors is the same rule, `link.path.unresolved (OB-LINK-2)`. A document's own placement moved with the directory. A link written in another document's prose did not.
+Every document types correctly again. The exit code is `1`, and 698 of the 699 errors are the same rule, `link.path.unresolved (OB-LINK-2)`. The other error is a pair of adoption debt that names the old path, and the next paragraph but one moves it. Each of the 162 claims under `.headwater/ids/decision_id/` also reads as stale. A document's own placement moved with the directory. A link written in another document's prose did not.
 
 ```
 docs/spec/decisions.md:81:70 ✗ error

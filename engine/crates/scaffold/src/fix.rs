@@ -2242,6 +2242,37 @@ mod tests {
         }
     }
 
+    /// A destination is the whole of what the link writes, so a path that
+    /// only starts with `from` is a different file and is refused at guard 2,
+    /// before any later reading of the result.
+    #[test]
+    fn a_destination_that_only_starts_with_the_old_path_is_refused() {
+        for source in [
+            "# T\n\nSee [x](0001-one.mdx).\n",
+            "# T\n\nSee [x](0001-one.md.bak \"t\").\n",
+        ] {
+            let dir = tree(&[("a.md", source)]);
+            let span = &source
+                [source.find("[x]").expect("the link")..source.rfind(')').expect("the close") + 1];
+            let composed = compose(
+                dir.path(),
+                &[destination(
+                    "a.md",
+                    source,
+                    span,
+                    "0001-one.md",
+                    "old/0001-one.md",
+                )],
+            );
+            assert!(composed.files.is_empty(), "{:?}", composed.files);
+            assert!(
+                matches!(composed.refused[..], [Refused::Moved { .. }]),
+                "{source:?} {:?}",
+                composed.refused
+            );
+        }
+    }
+
     /// A re-point is a compare-and-swap. It lands where the claim holds the
     /// one line the check read, and keeps its line end. It refuses a claim
     /// that holds another path, two lines, or that is a symbolic link.
