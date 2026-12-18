@@ -125,6 +125,9 @@ pub fn load_with(source: &str, options: Options) -> Result<Spanned<Value>, Vec<L
         }
         _ => (source, options),
     };
+    if let Some(error) = not_printable(source, options.origin) {
+        return Err(vec![error]);
+    }
     let offsets = ByteOffsets::new(source, options.origin);
     let mut events: Vec<(Ev, Span)> = Vec::new();
 
@@ -212,6 +215,34 @@ impl ByteOffsets {
     fn span(&self, span: saphyr_parser::Span) -> Span {
         Span::new(self.position(span.start), self.position(span.end))
     }
+}
+
+/// YAML 1.2's `c-printable`: tab, LF, CR, x20-x7E, NEL, xA0-xD7FF,
+/// xE000-xFFFD and x10000-x10FFFF. A Rust `char` is never a surrogate, so the
+/// one gap above xA0 left to close is xFFFE-xFFFF.
+fn is_printable(c: char) -> bool {
+    matches!(c,
+        '\t' | '\n' | '\r' | '\u{20}'..='\u{7e}' | '\u{85}'
+        | '\u{a0}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
+}
+
+/// The first character the dialect does not admit, refused where it stands
+/// (#1737). The parser ends the stream at a NUL and reads the other controls
+/// as content, so a source with one either lost every key after it with no
+/// word about why, or loaded a value no editor shows. The scan covers the
+/// whole source, comments and quoted scalars too, and stops at the first, as
+/// a syntax error does. The column counts characters, as the parser's does.
+fn not_printable(source: &str, origin: Origin) -> Option<LoadError> {
+    let (byte, character) = source.char_indices().find(|(_, c)| !is_printable(*c))?;
+    let before = &source[..byte];
+    let line = before.matches('\n').count() + origin.line;
+    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+    let col = before[line_start..].chars().count() + 1;
+    let at = Position::new(line, col, byte + origin.byte);
+    Some(LoadError::new(
+        ErrorKind::NotPrintable { character },
+        Span::new(at, at),
+    ))
 }
 
 fn syntax_error(error: &ScanError, offsets: &ByteOffsets) -> LoadError {
