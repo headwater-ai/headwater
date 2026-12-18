@@ -201,9 +201,9 @@ fn site(entry: &Mapping) -> Result<Site, String> {
     }
     let page_extension = scalar("page_extension")?;
     if let Some(extension) = &page_extension {
-        let readable = extension
-            .strip_prefix('.')
-            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric()));
+        let readable = extension.strip_prefix('.').is_some_and(|rest| {
+            !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric())
+        });
         if !readable {
             return Err(format!(
                 "`{SITES}` names the page extension `{extension}`, and a page extension is `.` \
@@ -297,8 +297,14 @@ mod tests {
             &["docs"],
         )
         .expect("the sites read");
-        assert_eq!(of(&read, "docs/a/x.md").map(|site| site.root.as_str()), Some("docs/a"));
-        assert_eq!(of(&read, "docs/a").map(|site| site.root.as_str()), Some("docs/a"));
+        assert_eq!(
+            of(&read, "docs/a/x.md").map(|site| site.root.as_str()),
+            Some("docs/a")
+        );
+        assert_eq!(
+            of(&read, "docs/a").map(|site| site.root.as_str()),
+            Some("docs/a")
+        );
         assert_eq!(of(&read, "docs/ab/x.md"), None);
         assert_eq!(of(&read, "docs/x.md"), None);
         let everything = sites("  sites:\n    - root: .\n", &["docs"]).expect("the site reads");
@@ -311,8 +317,14 @@ mod tests {
         let one = |block: &str| digest(&sites(block, &["docs"]).expect("the site reads"));
         let base = one("  sites:\n    - root: docs\n");
         assert!(base.is_some());
-        assert_ne!(base, one("  sites:\n    - root: docs\n      anchors: github\n"));
-        assert_ne!(base, one("  sites:\n    - root: docs\n      page_extension: .md\n"));
+        assert_ne!(
+            base,
+            one("  sites:\n    - root: docs\n      anchors: github\n")
+        );
+        assert_ne!(
+            base,
+            one("  sites:\n    - root: docs\n      page_extension: .md\n")
+        );
         assert_eq!(base, one("  sites:\n    - root: ./docs/\n"));
     }
 
@@ -322,23 +334,56 @@ mod tests {
             ("  sites: docs\n", "`corpus.sites`"),
             ("  sites: []\n", "empty list"),
             ("  sites:\n    - docs\n", "not a mapping"),
-            ("  sites:\n    - root: docs\n      page_extention: .md\n", "`page_extention`"),
+            (
+                "  sites:\n    - root: docs\n      page_extention: .md\n",
+                "`page_extention`",
+            ),
             ("  sites:\n    - page_extension: .md\n", "no `root`"),
             ("  sites:\n    - root: [docs]\n", "`root`"),
             ("  sites:\n    - root: /docs\n", "`/docs`"),
             ("  sites:\n    - root: ../docs\n", "`../docs`"),
             ("  sites:\n    - root: docs/*\n", "`docs/*`"),
-            ("  sites:\n    - root: docs\n    - root: ./docs\n", "`./docs`"),
-            ("  sites:\n    - root: docs\n    - root: docs/a\n", "`docs/a` under `docs`"),
-            ("  sites:\n    - root: docs/a\n    - root: docs\n", "`docs/a` under `docs`"),
+            (
+                "  sites:\n    - root: docs\n    - root: ./docs\n",
+                "`./docs`",
+            ),
+            (
+                "  sites:\n    - root: docs\n    - root: docs/a\n",
+                "`docs/a` under `docs`",
+            ),
+            (
+                "  sites:\n    - root: docs/a\n    - root: docs\n",
+                "`docs/a` under `docs`",
+            ),
             ("  sites:\n    - root: site\n", "`site`"),
-            ("  sites:\n    - root: docs\n      page_extension: md\n", "`md`"),
-            ("  sites:\n    - root: docs\n      page_extension: .\n", "`.`"),
-            ("  sites:\n    - root: docs\n      page_extension: .m-d\n", "`.m-d`"),
-            ("  sites:\n    - root: docs\n      page_extension: .html\n", "`.html`"),
-            ("  sites:\n    - root: docs\n      page_extension: .HTML\n", "`.HTML`"),
-            ("  sites:\n    - root: docs\n      anchors: GitHub\n", "`GitHub`"),
-            ("  sites:\n    - root: docs\n      anchors: both\n", "`both`"),
+            (
+                "  sites:\n    - root: docs\n      page_extension: md\n",
+                "`md`",
+            ),
+            (
+                "  sites:\n    - root: docs\n      page_extension: .\n",
+                "`.`",
+            ),
+            (
+                "  sites:\n    - root: docs\n      page_extension: .m-d\n",
+                "`.m-d`",
+            ),
+            (
+                "  sites:\n    - root: docs\n      page_extension: .html\n",
+                "`.html`",
+            ),
+            (
+                "  sites:\n    - root: docs\n      page_extension: .HTML\n",
+                "`.HTML`",
+            ),
+            (
+                "  sites:\n    - root: docs\n      anchors: GitHub\n",
+                "`GitHub`",
+            ),
+            (
+                "  sites:\n    - root: docs\n      anchors: both\n",
+                "`both`",
+            ),
         ] {
             let why = sites(block, &["docs"]).expect_err(block);
             assert!(why.contains(named), "{block}: {why}");

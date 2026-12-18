@@ -694,7 +694,13 @@ mod tests {
             ["docs/b.md"]
         );
         assert!(readings("docs/d/a.md", "#x", LinkForm::Inline, &[]).is_empty());
-        assert!(readings("docs/d/a.md", "https://a.example/b.md", LinkForm::Inline, &[]).is_empty());
+        assert!(readings(
+            "docs/d/a.md",
+            "https://a.example/b.md",
+            LinkForm::Inline,
+            &[]
+        )
+        .is_empty());
     }
 
     fn docs_site(extension: Option<&str>) -> Vec<Site> {
@@ -737,7 +743,12 @@ mod tests {
             ["guide/features"]
         );
         assert_eq!(
-            readings("docs/a.md", "/guide/features", LinkForm::Inline, &docs_site(None)),
+            readings(
+                "docs/a.md",
+                "/guide/features",
+                LinkForm::Inline,
+                &docs_site(None)
+            ),
             ["docs/guide/features"]
         );
     }
@@ -748,8 +759,13 @@ mod tests {
     fn a_rooted_destination_is_redirected_from_the_site_root() {
         let site = docs_site(Some(".md"));
         assert_eq!(
-            redirected("docs/a.md", "/guide/features#x", "docs/handbook/features.md", &site)
-                .as_deref(),
+            redirected(
+                "docs/a.md",
+                "/guide/features#x",
+                "docs/handbook/features.md",
+                &site
+            )
+            .as_deref(),
             Some("/handbook/features#x")
         );
         assert_eq!(
@@ -757,7 +773,12 @@ mod tests {
             Some("/features.html")
         );
         assert_eq!(
-            redirected("docs/a.md", "/guide/features", "elsewhere/features.md", &site),
+            redirected(
+                "docs/a.md",
+                "/guide/features",
+                "elsewhere/features.md",
+                &site
+            ),
             None
         );
         assert_eq!(
@@ -765,12 +786,23 @@ mod tests {
             None
         );
         assert_eq!(
-            redirected("other/a.md", "/guide/features", "docs/handbook/features.md", &site)
-                .as_deref(),
+            redirected(
+                "other/a.md",
+                "/guide/features",
+                "docs/handbook/features.md",
+                &site
+            )
+            .as_deref(),
             Some("/docs/handbook/features")
         );
         assert_eq!(
-            redirected("docs/g/a.md", "./features", "docs/handbook/features.md", &site).as_deref(),
+            redirected(
+                "docs/g/a.md",
+                "./features",
+                "docs/handbook/features.md",
+                &site
+            )
+            .as_deref(),
             Some("../handbook/features")
         );
     }

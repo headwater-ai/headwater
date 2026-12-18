@@ -341,11 +341,7 @@ fn removing_any_one_key_of_the_site_turns_the_decisive_tree_red() {
             "  sites:\n    - root: docs\n      page_extension: .md\n",
             "link.fragment.unresolved docs/index.md:19:31",
         ),
-        (
-            "no-sites",
-            "",
-            "link.path.unresolved docs/index.md:17:1",
-        ),
+        ("no-sites", "", "link.path.unresolved docs/index.md:17:1"),
     ] {
         let root = Root::site(label, sites);
         let ran = root.run(&["check", "--strict", "--no-cache"]);
@@ -404,11 +400,7 @@ fn a_site_the_engine_cannot_read_is_refused_and_named() {
             "  sites:\n    - root: docs\n      page_extention: .md\n",
             "`page_extention`",
         ),
-        (
-            "no-root",
-            "  sites:\n    - page_extension: .md\n",
-            "`root`",
-        ),
+        ("no-root", "  sites:\n    - page_extension: .md\n", "`root`"),
         ("absolute", "  sites:\n    - root: /docs\n", "`/docs`"),
         (
             "climbs",
@@ -516,11 +508,7 @@ fn two_roots_read_each_document_by_its_own_site() {
 /// site's own form, then a rerun is clean.
 #[test]
 fn check_fix_after_a_folder_move_rewrites_a_link_in_the_form_the_site_reads() {
-    let root = Root::new(
-        "moved",
-        &format!("  root: docs\n{VITEPRESS}"),
-        "docs/**",
-    );
+    let root = Root::new("moved", &format!("  root: docs\n{VITEPRESS}"), "docs/**");
     root.page(
         "docs/index.md",
         "home",
@@ -563,5 +551,9 @@ fn check_fix_after_a_folder_move_rewrites_a_link_in_the_form_the_site_reads() {
         "a relative link keeps its form\n{fixed:?}"
     );
     let after = root.run(&["check", "--strict", "--no-cache"]);
-    assert_eq!(after.findings(), Vec::<String>::new(), "a rerun is clean\n{after:?}");
+    assert_eq!(
+        after.findings(),
+        Vec::<String>::new(),
+        "a rerun is clean\n{after:?}"
+    );
 }

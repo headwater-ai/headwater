@@ -1272,14 +1272,13 @@ pub fn run(
     // the file that wrote it. See [`link_path`].
     // The store joins it for the patch alone: a link that a folder move killed
     // is rewritten where the claim store proves the move.
-    let link_paths =
-        link_path::Paths::over(
-            declared.shape,
-            declared.taxonomy,
-            &graph.index,
-            &graph.base,
-            &graph.sites,
-        );
+    let link_paths = link_path::Paths::over(
+        declared.shape,
+        declared.taxonomy,
+        &graph.index,
+        &graph.base,
+        &graph.sites,
+    );
     // A link whose text is an identifier and whose path reaches a document
     // that carries another. It compares two facts the bind already recorded,
     // and it is corpus-scoped for `link_path`'s reason: a renumbering of the

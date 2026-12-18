@@ -559,13 +559,18 @@ fn a_declared_site_reads_a_leading_separator_and_a_page_from_its_own_root() {
         ("graph/spec/guide/inner.md", page("inner")),
         ("graph/spec/Second Page.md", page("spaced")),
     ];
-    let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (*path, text.as_str())).collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (*path, text.as_str()))
+        .collect();
     let (_dir, graph) = scratch_corpus_sited("sited", &files, vec![site(Some(".md"))]);
     let bound = |destination: &str| {
         graph
             .links
             .iter()
-            .find(|link| link.source_path == "graph/spec/citer.md" && link.destination == destination)
+            .find(|link| {
+                link.source_path == "graph/spec/citer.md" && link.destination == destination
+            })
             .unwrap_or_else(|| panic!("`{destination}` reached the binding"))
             .binding
             .to_string()
@@ -588,7 +593,10 @@ fn a_declared_site_reads_a_leading_separator_and_a_page_from_its_own_root() {
         assert_eq!(bound(destination), path, "`{destination}`");
     }
     for (destination, missing) in [
-        ("/graph/spec/second.md", "no `/graph/spec/second.md` in the repository"),
+        (
+            "/graph/spec/second.md",
+            "no `/graph/spec/second.md` in the repository",
+        ),
         ("/spec/no-such", "no `/spec/no-such` in the repository"),
         ("./no-such", "no `graph/spec/no-such` in the repository"),
     ] {
@@ -606,9 +614,18 @@ fn a_declared_site_reads_a_leading_separator_and_a_page_from_its_own_root() {
             .binding
             .to_string()
     };
-    assert_eq!(bare_bound("/spec/second.md"), "graph/spec/second.md (typed)");
-    assert_eq!(bare_bound("/spec/second"), "no `/spec/second` in the repository");
-    assert_eq!(bare_bound("/graph/spec/second.md"), "no `/graph/spec/second.md` in the repository");
+    assert_eq!(
+        bare_bound("/spec/second.md"),
+        "graph/spec/second.md (typed)"
+    );
+    assert_eq!(
+        bare_bound("/spec/second"),
+        "no `/spec/second` in the repository"
+    );
+    assert_eq!(
+        bare_bound("/graph/spec/second.md"),
+        "no `/graph/spec/second.md` in the repository"
+    );
 }
 
 /// A generated document that declares an identity is a node at both ends.

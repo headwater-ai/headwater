@@ -302,20 +302,14 @@ pub fn vitepress_slug(text: &str) -> String {
 fn is_vitepress_separator(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n'
-            | '\u{000B}'
-            | '\u{000C}'
-            | '\r'
-            | ' '
-            | '\u{00A0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200A}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202F}'
-            | '\u{205F}'
-            | '\u{3000}'
-            | '\u{FEFF}'
+        '\t' | '\n' | '\u{000B}' | '\u{000C}' | '\r' | ' ' | '\u{00A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
     ) || "~`!@#$%^&*()-_+=[]{}|\\;:\"'\u{201C}\u{201D}\u{2018}\u{2019}<>,.?/".contains(c)
 }
 
@@ -492,7 +486,10 @@ mod tests {
             under(source, AnchorRule::Both),
             ["a-x", "x", "buildlib", "same", "same-1"]
         );
-        assert_eq!(under(source, AnchorRule::Both), anchors(&crate::body::scan(source, source, 0)));
+        assert_eq!(
+            under(source, AnchorRule::Both),
+            anchors(&crate::body::scan(source, source, 0))
+        );
         assert_eq!(
             under(source, AnchorRule::Github),
             ["a-x", "x", "buildlib", "same", "same-1"]
