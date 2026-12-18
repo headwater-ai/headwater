@@ -249,7 +249,8 @@ checks
       corpus scope, every row of the census, and it is a barrier
       3 links compared, 1 of them with a finding
     link.path.unresolved
-      corpus scope, every row of the census, and it is a barrier
+      corpus scope, every row of the census, and the identifier claim store, and
+        it is a barrier
     link.identifier.mismatch
       corpus scope, every row of the census, and it is a barrier
       2 links compared, 1 of them with a finding
@@ -879,7 +880,7 @@ read set
   version census.entry.unread 1
   version generated.marker.unclaimed 1
   version identifier.claim.missing 4
-  version identifier.claim.stale 3
+  version identifier.claim.stale 4
   version voice.forbidden_construction 7
   version language.controlled.not_met 6
   version language.retired_term.used 6
@@ -889,7 +890,7 @@ read set
   version section.required.missing 2
   version scaffold.placeholder.unwritten 1
   version link.fragment.unresolved 6
-  version link.path.unresolved 2
+  version link.path.unresolved 3
   version link.identifier.mismatch 2
   version relation.mention.undeclared 3
   version warrant.promoted 1

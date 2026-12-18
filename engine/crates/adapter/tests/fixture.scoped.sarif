@@ -507,7 +507,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 3,
+                  "version": 4,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -654,12 +654,12 @@
             {
               "id": "link.path.unresolved",
               "shortDescription": {
-                "text": "corpus scope, every row of the census, and it is a barrier"
+                "text": "corpus scope, every row of the census, and the identifier claim store, and it is a barrier"
               },
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [],
                   "exportable_as": []
                 }

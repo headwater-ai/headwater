@@ -555,14 +555,31 @@ mod tests {
         }
     }
 
-    fn scratch(label: &str) -> std::path::PathBuf {
+    /// A scratch base that removes itself, so a failed test leaves no tree
+    /// behind (#2164). One label per test, so parallel tests never share one.
+    struct Scratch(std::path::PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(label: &str) -> Scratch {
         let at = std::env::temp_dir().join(format!(
             "headwater-link-path-{}-{label}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the scratch base");
-        at
+        Scratch(at)
     }
 
     /// The self-check. A destination the store proves moved is rewritten
@@ -593,7 +610,6 @@ mod tests {
             None,
             "a file at the written reading takes the new destination"
         );
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Two readings that give two files give no patch. The citing record
@@ -627,7 +643,6 @@ mod tests {
             patched(&one, &store, &base, "docs/d/old/c.md", "x.md").as_deref(),
             Some("sub/x.md")
         );
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// A link in a generated file is the emitter's to write, so it carries no
@@ -654,6 +669,5 @@ mod tests {
             patched(&index, &store, &base, "docs/d/index.md", "x.md").as_deref(),
             Some("old/x.md")
         );
-        let _ = std::fs::remove_dir_all(&base);
     }
 }

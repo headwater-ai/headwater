@@ -149,7 +149,9 @@ Trimmed to three of 370 lines. On 2026-12-18, this step ran against a scratch co
 headwater check --strict
 ```
 
-The four links and the claims are the whole cost of the move. When you repair the four links, the count of errors is the count before the move.
+**The fix does not see a file that the check does not read.** A path that the overlay excludes keeps every link into the old directory. In this repository, 10 links in 7 files under `docs/probe-runs/**` and `docs/taxonomies/*/fixtures/**` named `decisions/`, and no check reported them. A link checker outside Headwater found them. `headwater explain <path>` names the pattern that excludes a file. Search each excluded path for the old directory, and read each hit. A link from another shelf can name a different directory of the same name, such as `docs/process/decisions/`.
+
+Repair each one by hand. When you repair them and the four links, the count of errors is the count before the move.
 
 ### Regenerate the shelf index
 
