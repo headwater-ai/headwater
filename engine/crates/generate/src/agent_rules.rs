@@ -1503,17 +1503,13 @@ fn relinked(section: &Section, source: &str, placed: &Placed) -> (String, Vec<St
             Some(quote) => format!("href={quote}{written}{quote}"),
             None => format!("href={written}"),
         };
-        // A character reference in an attribute is not read here, so a value
-        // that holds one is named rather than guessed at.
-        if written.contains('&') {
-            if resolved(written, source, &from).is_some() {
-                left.push(shown);
-            }
-            continue;
-        }
         let Some(destination) = resolved(written, source, &from) else {
             continue;
         };
+        // A character reference in an attribute is not read here, so a value
+        // that holds one is named rather than guessed at. So is a value that
+        // the source's own path would break out of its quotes, such as a
+        // fragment alone under a path with a space.
         let breaks = match href.quote {
             Some(quote) => destination.contains([quote, '&']),
             None => {
@@ -1940,6 +1936,23 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("[ok](../../docs/a/c.md)"), "{text}");
+
+        // A fragment alone becomes the source's path, and a space in that
+        // path would end an `href` with no quotes, or a quote in it a quoted
+        // one.
+        let source = "---\nid: X\n---\n\n## Rules\n\n<a href=#s>s</a> <a href=\"#t\">t</a> <a href='#u'>u</a>\n";
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = section(&document, "Rules").expect("the section is found");
+        let (text, left) = relinked(
+            &found,
+            "docs/a/b c'.md",
+            &placed(".github/instructions/x.md", ""),
+        );
+        assert_eq!(left, ["href=#s", "href='#u'"], "{text}");
+        assert!(
+            text.contains("<a href=\"../../docs/a/b c'.md#t\">t</a>"),
+            "{text}"
+        );
     }
 
     /// A placeholder is a brace around one or more name characters, and any
