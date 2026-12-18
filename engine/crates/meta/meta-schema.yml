@@ -172,12 +172,18 @@ meta_schema: headwater/taxonomy
 # It is a minor, because a source that wrote none declares none, and its rule
 # files are the pointer they were. HW-DR-0174 records why.
 #
+# 0.24.0 adds `kind.provenance`, a block whose one member `require` names
+# the members of the provenance block a document of the kind owes (#2376).
+# The set it may name is closed at `evidence_basis`. It is a minor, because a
+# source that wrote no block declares none, and a kind that requires nothing
+# owes what it owed before.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.23.0
+version: 0.24.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -586,6 +592,11 @@ definitions:
       lifecycle: {scalar: string}
       language: {scalar: string}
       facets: {block: facet_contract}
+      # Optional. The members of the provenance block a document of this kind
+      # owes, through the `is_a` chain as `facets.require` is read. It is not
+      # under `facets`, because the provenance block is the engine's and a
+      # member of it is not a declared facet (#2376).
+      provenance: {block: provenance_contract}
       sections: {block: section_contract}
       relations: {block: kind_relations}
 
@@ -610,6 +621,13 @@ definitions:
       # named here may not also stand under `require` or `forbid` in the
       # chain, and only one kind in a chain may name it.
       require_when: {map: {map: {scalar: string}}}
+
+  provenance_contract:
+    members:
+      # Closed at the one member a kind may require. The others are owed by
+      # the value beside them, which the engine reads: `reconstructed` owes
+      # `reconstructed_from`, and `accepted` owes `accepted_by`.
+      require: {seq: {enum: [evidence_basis]}}
 
   section_contract:
     members:
