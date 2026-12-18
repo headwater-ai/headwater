@@ -1716,14 +1716,14 @@ fn unescaped(token: &str) -> Option<String> {
                     "gt" => Some('>'),
                     "quot" => Some('"'),
                     "apos" => Some('\''),
-                    _ => match name.strip_prefix('#') {
-                        Some(number) => match number.strip_prefix(['x', 'X']) {
+                    _ => {
+                        let number = name.strip_prefix('#')?;
+                        match number.strip_prefix(['x', 'X']) {
                             Some(hex) => u32::from_str_radix(hex, 16).ok(),
                             None => number.parse().ok(),
                         }
-                        .and_then(char::from_u32),
-                        None => return None,
-                    },
+                        .and_then(char::from_u32)
+                    }
                 };
                 out.push(decoded?);
                 rest = &rest[end + 1..];
