@@ -780,6 +780,30 @@ judge 'the fail-open line names the cheaper build as well as the shipped one' 0 
     '--profile dev-release -p headwater-cli' "$out"
 mv "$hold/moved-engine" "$scratch/engine/target/release/headwater"
 
+# An engine older than the sources, over that same refusable tree (#2499). The
+# gate counts an engine whose version is lower than `[workspace.package]
+# version` in `engine/Cargo.toml` as no engine: it says so in one line that
+# names both versions and lets the commit through. The two cases above are the
+# control, because each is this tree with the versions equal and the gate
+# refuses it. The `refute` proves the engine never ran, because a stale engine
+# that ran would print the lifecycle finding it prints above.
+reset
+seed_draft
+move "$draft" draft discharged
+staged_version=$("$scratch/engine/target/release/headwater" --version 2>/dev/null | awk '{ print $NF }')
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "999.0.0"/' "$scratch/engine/Cargo.toml"
+grep -q '^version = "999.0.0"$' "$scratch/engine/Cargo.toml" || {
+    printf 'FAIL setup: engine/Cargo.toml did not take the raised version\n'
+    exit 1
+}
+out=$(gate); status=$?
+judge 'an engine older than the workspace version passes the tree through, and names both versions' 0 "$status" \
+    "engine $staged_version is older than the sources, which are 999.0.0" "$out"
+judge 'the stale-engine line names the build command' 0 0 \
+    '--profile dev-release -p headwater-cli' "$out"
+refute 'a stale engine never runs, so no finding of it reaches the output' \
+    'lifecycle.transition.not_permitted' "$out"
+
 # --- the push gate, and the board claim it warns about -----------------------
 #
 # `.githooks/pre-push` warns about an issue the push works on that nobody has
