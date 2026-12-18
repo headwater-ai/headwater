@@ -173,6 +173,7 @@ pub mod filter;
 pub mod finding;
 pub mod fragment;
 pub mod freshness;
+pub mod front_matter_missing;
 pub mod frontmatter;
 pub mod gate;
 pub mod generated_unclaimed;
@@ -268,7 +269,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 78] = [
+pub const RULES: [&str; 79] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -300,6 +301,7 @@ pub const RULES: [&str; 78] = [
     duplicate::RULE,
     discriminator::RULE,
     document_untyped::RULE,
+    front_matter_missing::RULE,
     entry_unread::RULE,
     generated_unclaimed::RULE,
     claim::MISSING,
@@ -358,8 +360,9 @@ pub const RULES: [&str; 78] = [
 /// nothing of it. Wherever it runs, a control names it, so it reaches an
 /// obligation like any other rule
 /// ([HW-DR-0148](../../../../docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md)).
-pub const OPT_IN: [&str; 4] = [
+pub const OPT_IN: [&str; 5] = [
     document_untyped::RULE,
+    front_matter_missing::RULE,
     freshness::WINDOW,
     freshness::FUTURE,
     scope_unreached::RULE,
@@ -760,6 +763,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::corpus_scope::<document_untyped::DocumentUntyped>(),
             scope::corpus_version::<document_untyped::DocumentUntyped>(),
             scope::corpus_exports::<document_untyped::DocumentUntyped>(),
+        ),
+        (
+            front_matter_missing::RULE,
+            scope::corpus_scope::<front_matter_missing::FrontMatterMissing>(),
+            scope::corpus_version::<front_matter_missing::FrontMatterMissing>(),
+            scope::corpus_exports::<front_matter_missing::FrontMatterMissing>(),
         ),
         (
             entry_unread::RULE,
@@ -1573,6 +1582,8 @@ pub fn run(
             cache,
         ));
     }
+    // A file a shelf claims that has no front matter, and only where a
+    // control names the rule. See [`front_matter_missing`] and [`OPT_IN`].
     // An entry under the corpus root that the census could not read and no
     // exclusion names, on for every corpus. See [`entry_unread`].
     instances.extend(scope::over_corpus(
