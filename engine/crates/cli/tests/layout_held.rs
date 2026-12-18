@@ -174,7 +174,7 @@ impl Ran {
                 line.starts_with(&format!("{rule} (")) || line.starts_with(&format!("{rule}: "))
             })
             .map(|pair| {
-                let head = pair[0].trim();
+                let head = pair[0].split_whitespace().next().unwrap_or("");
                 head.split(':').next().unwrap_or(head).to_string()
             })
             .collect()
@@ -483,7 +483,9 @@ fn a_spared_control_blocks_only_what_the_change_added() {
     ]);
     let compact: String = ran.out.chars().filter(|c| !c.is_whitespace()).collect();
     assert_eq!(
-        compact.matches(&format!("\"rule\":\"{RULE}\"")).count(),
+        compact
+            .matches(&format!("\"rule\":\"{RULE}\",\"severity\""))
+            .count(),
         2,
         "{}{}",
         ran.out,
@@ -557,5 +559,10 @@ fn a_generated_file_is_not_held() {
         "<!-- headwater:generated relation_view. `headwater generate` writes this file. -->\n\n# Index\n",
     );
     let checked = root.run(&["check", "--strict"]);
+    assert!(
+        checked.out.contains("1 generated"),
+        "the census reads the file as generated\n{}",
+        checked.out
+    );
     assert!(checked.of(RULE).is_empty(), "{}{}", checked.out, checked.err);
 }
