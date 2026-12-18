@@ -271,6 +271,60 @@ engine_case 'a dev-release binary nobody may execute falls back to release' \
 chmod a-x "$engine_root/engine/target/release/headwater"
 engine_case 'neither binary executable, and the function reports none' '(none)'
 
+# An engine older than the sources is no engine (#2499). The empty binaries
+# above print no version and the tree above has no `engine/Cargo.toml`, so each
+# case above is also the case where the comparison cannot be read and the
+# function goes on as before. These stubs print a version, and the workspace
+# version decides.
+rm -f "$engine_root/engine/target/dev-release/headwater"
+printf '#!/bin/sh\necho headwater 0.1.0\n' > "$engine_root/engine/target/release/headwater"
+chmod u+x "$engine_root/engine/target/release/headwater"
+printf '[workspace]\nresolver = "2"\n\n[workspace.package]\nrust-version = "1.91"\nversion = "0.2.0"\n\n[workspace.dependencies]\nheadwater-core = { version = "0.0.1" }\n' \
+    > "$engine_root/engine/Cargo.toml"
+engine_case 'an engine older than the workspace version, and the function reports none' '(none)'
+
+stale_line=$(
+    HEADWATER_HOOK_ROOT="$engine_root"
+    export HEADWATER_HOOK_ROOT
+    . "$hooks/lib.sh"
+    hw_engine >/dev/null
+    hw_no_engine_line 'x'
+)
+case $stale_line in
+    *'engine 0.1.0 at '*'is older than the sources, which are 0.2.0'*'--profile dev-release -p headwater-cli'*)
+        printf 'ok   %s\n' 'the no-engine line names both versions and the build command'
+        passed=$((passed + 1))
+        ;;
+    *)
+        printf 'FAIL %s\n  got %s\n' 'the no-engine line names both versions and the build command' "$stale_line"
+        failed=$((failed + 1))
+        ;;
+esac
+
+# The control: the same stub against an equal workspace version is the engine.
+sed -i 's/^version = "0.2.0"$/version = "0.1.0"/' "$engine_root/engine/Cargo.toml"
+engine_case 'an engine at the workspace version is the engine' \
+    "$engine_root/engine/target/release/headwater"
+
+# And with no stale engine found, the line is the shipped text, word for word.
+fresh_line=$(
+    HEADWATER_HOOK_ROOT="$engine_root"
+    export HEADWATER_HOOK_ROOT
+    . "$hooks/lib.sh"
+    hw_engine >/dev/null
+    hw_no_engine_line 'x'
+)
+case $fresh_line in
+    'Headwater: no headwater engine was found, so x. Install headwater on the PATH'*)
+        printf 'ok   %s\n' 'with no stale engine, the no-engine line is the shipped text'
+        passed=$((passed + 1))
+        ;;
+    *)
+        printf 'FAIL %s\n  got %s\n' 'with no stale engine, the no-engine line is the shipped text' "$fresh_line"
+        failed=$((failed + 1))
+        ;;
+esac
+
 rm -rf "$engine_root"
 
 # Since #990 `hw_engine` delegates to `tools/repo/resolve-engine.sh`, which

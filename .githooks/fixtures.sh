@@ -798,7 +798,9 @@ grep -q '^version = "999.0.0"$' "$scratch/engine/Cargo.toml" || {
 }
 out=$(gate); status=$?
 judge 'an engine older than the workspace version passes the tree through, and names both versions' 0 "$status" \
-    "engine $staged_version is older than the sources, which are 999.0.0" "$out"
+    "is older than the sources, which are 999.0.0" "$out"
+judge 'the stale-engine line names the version the engine reports' 0 0 \
+    "headwater: engine $staged_version at $scratch/engine/target/release/headwater" "$out"
 judge 'the stale-engine line names the build command' 0 0 \
     '--profile dev-release -p headwater-cli' "$out"
 refute 'a stale engine never runs, so no finding of it reaches the output' \
