@@ -711,4 +711,77 @@ A check reads one [scope](02-taxonomy-model.md#scope) — and no more.
             errors[0]
         );
     }
+
+    /// A byte order mark at byte 0 of a file with no front matter is not
+    /// content, so the block on line 1 is read as that block and not as a
+    /// paragraph that starts with U+FEFF (#2441). Before the fix a fence on
+    /// line 1 was read as prose and its closing fence opened a code block that
+    /// ran to the end of the file. Lines are compared and not offsets, because
+    /// the marked file is three bytes longer; each span still slices the file.
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_first_block_of_an_untyped_file() {
+        let shape = |source: &str| -> Vec<(BlockKind, String, usize, usize)> {
+            let document = parse_prose(source).expect("parses");
+            document
+                .body
+                .blocks
+                .iter()
+                .map(|block| {
+                    (
+                        block.kind,
+                        block.text(),
+                        block.span.start.line,
+                        block.span.end.line,
+                    )
+                })
+                .collect()
+        };
+        for bare in [
+            "```rust\nlet x = 1;\n```\n\n# Title\n\nDon't.\n",
+            "# Title\n\nDon't.\n",
+            "- item\n\n> quoted\n",
+        ] {
+            let marked = format!("\u{feff}{bare}");
+            assert_eq!(
+                shape(&marked),
+                shape(bare),
+                "the mark moved the blocks of {bare:?}"
+            );
+        }
+        let marked = "\u{feff}```rust\nlet x = 1;\n```\n\n# Title\n\nDon't.\n";
+        let blocks = shape(marked);
+        assert_eq!(blocks[0].0, BlockKind::Code, "{blocks:?}");
+        assert_eq!((blocks[0].2, blocks[0].3), (1, 3), "{blocks:?}");
+        assert_eq!(
+            blocks[1],
+            (BlockKind::Heading(1), "Title".to_string(), 5, 6)
+        );
+        assert_eq!(blocks[2].0, BlockKind::Paragraph, "{blocks:?}");
+        assert_eq!(blocks.len(), 3, "{blocks:?}");
+        // The spans are in file coordinates: the code block slices from its
+        // fence, not from the mark, and the heading from its `#`.
+        let document = parse_prose(marked).expect("parses");
+        let first = &document.body.blocks[0];
+        assert!(
+            first
+                .span
+                .slice(marked)
+                .is_some_and(|text| text.starts_with("```")),
+            "{:?}",
+            first.span.slice(marked)
+        );
+        let heading = &document.body.blocks[1];
+        assert_eq!(heading.span.slice(marked).map(|text| &text[..1]), Some("#"));
+        // A mark that is not at byte 0 is a zero-width no-break space, which
+        // is content, so it stays in the text.
+        let inner = shape("A\u{feff}b.\n");
+        assert_eq!(inner[0].1, "A\u{feff}b.");
+        // One mark is skipped and no more: a second one is content.
+        let twice = shape("\u{feff}\u{feff}A b.\n");
+        assert_eq!(twice[0].1, "\u{feff}A b.");
+        // The body of a typed file starts after the front matter, so a U+FEFF
+        // that opens it is content too.
+        let typed = parse("---\nid: X\n---\n\u{feff}A b.\n").expect("parses");
+        assert_eq!(typed.body.blocks[0].text(), "\u{feff}A b.");
+    }
 }

@@ -54,6 +54,19 @@ pub struct Run {
     pub ownership: Ownership,
 }
 
+impl Run {
+    /// Whether this run is inline HTML: a comment or a tag inside a block.
+    ///
+    /// Inline HTML and a code span both arrive as code. A code span's span
+    /// also holds its backticks, so only HTML is as long as its span. The one
+    /// reader of that difference, for the explicit id of `explicit_id` and the
+    /// anchor text of `anchor_text`.
+    pub fn is_inline_html(&self) -> bool {
+        self.ownership == Ownership::Code
+            && self.text.len() == self.span.end.offset - self.span.start.offset
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockKind {
     Paragraph,
@@ -118,6 +131,20 @@ impl Block {
         self.runs.iter().map(|run| run.text.as_str()).collect()
     }
 
+    /// The text that GitHub slugs for the anchor of a heading: `text` without
+    /// its inline HTML. A comment goes with its text, and a tag goes while the
+    /// text between two tags stays, because that text is a run of its own.
+    /// The spaces around a dropped run stay too, so `## Links <!-- optional -->`
+    /// gives `Links ` and GitHub's anchor `links-` (#2443). A code span is not
+    /// HTML and keeps its text.
+    pub fn anchor_text(&self) -> String {
+        self.runs
+            .iter()
+            .filter(|run| !run.is_inline_html())
+            .map(|run| run.text.as_str())
+            .collect()
+    }
+
     /// The heading level, for a heading.
     pub fn level(&self) -> Option<u8> {
         match self.kind {
@@ -152,11 +179,7 @@ impl Block {
             .iter()
             .rposition(|run| !run.text.trim().is_empty())?;
         let tail = &self.runs[last];
-        // Inline HTML and a code span both arrive as code. A code span's span
-        // also holds its backticks, so only HTML is as long as its span.
-        if tail.ownership == Ownership::Code
-            && tail.text.len() == tail.span.end.offset - tail.span.start.offset
-        {
+        if tail.is_inline_html() {
             let comment = tail.text.trim().strip_prefix("<!--")?.strip_suffix("-->")?;
             let id = first_word(comment.trim_start().strip_prefix('#')?)?;
             return Some(ExplicitId {
@@ -347,7 +370,22 @@ fn fences_mended(body: &str) -> std::borrow::Cow<'_, str> {
 /// `offset` is where the body begins in the file, because the CommonMark
 /// dependency reports offsets into the text it was handed and a finding has to
 /// name a line of the file.
+///
+/// A body that starts at byte 0 of the file, which is a file with no front
+/// matter, skips one byte order mark there before the CommonMark scan, and
+/// scans the rest at an offset of three, so every span stays in the
+/// coordinates of the file. CommonMark reads U+FEFF as text, so a fence, a
+/// heading, a list or a block quote on line 1 of a marked file was read as a
+/// paragraph, and a closing fence then opened a code block that ran to the end
+/// of the file (#2441). [`split::split`](crate::split::split) skips the same
+/// mark on the path with front matter, so a body at a nonzero offset never
+/// starts with one. A U+FEFF anywhere else is a zero-width no-break space,
+/// which is content, and stays.
 pub fn scan(source: &str, body: &str, offset: usize) -> Body {
+    let (body, offset) = match body.strip_prefix('\u{feff}') {
+        Some(rest) if offset == 0 => (rest, '\u{feff}'.len_utf8()),
+        _ => (body, offset),
+    };
     let lines = Lines::new(source);
     let span_of = |range: std::ops::Range<usize>| {
         lines.span(source, (range.start + offset)..(range.end + offset))

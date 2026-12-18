@@ -928,6 +928,17 @@ pub trait CorpusCheck {
     /// the rows that carry a document. See [`crate::document_untyped`].
     const NEEDS_UNSHELVED: bool = false;
 
+    /// Whether the view carries every census row that a shelf claims and
+    /// that has no front matter, with the census row's sentence, in census
+    /// order.
+    ///
+    /// It joins the cache key on [`CorpusCheck::NEEDS_UNSHELVED`]'s terms, as
+    /// a `resolution` line over the path and sentence of each row. The row
+    /// carries no document, so it is in no read set, and a warm run would
+    /// serve the verdict from before the file arrived or gained its block.
+    /// See [`crate::front_matter_missing`].
+    const NEEDS_UNTYPED_ON_SHELF: bool = false;
+
     /// Whether the view carries every census row whose entry the census could
     /// not read, with the class, the position and the reason, in census order.
     ///
@@ -1755,6 +1766,7 @@ pub struct CorpusView<'a> {
     unclaimed: Option<&'a std::collections::BTreeMap<String, Option<String>>>,
     unresolved: Option<Vec<Unresolved<'a>>>,
     unshelved: Option<Vec<&'a str>>,
+    untyped_on_shelf: Option<Vec<crate::front_matter_missing::Missing<'a>>>,
     not_read: Option<Vec<crate::entry_unread::NotRead<'a>>>,
     reads: Vec<Input>,
 }
@@ -1855,6 +1867,7 @@ impl<'a> CorpusView<'a> {
             unclaimed,
             unresolved: None,
             unshelved: None,
+            untyped_on_shelf: None,
             not_read: None,
             reads: Vec::new(),
         }
@@ -1871,6 +1884,26 @@ impl<'a> CorpusView<'a> {
     /// declared `NEEDS_UNSHELVED`.
     pub fn unshelved(&self) -> Option<&[&'a str]> {
         self.unshelved.as_deref()
+    }
+
+    /// Every census row that a shelf claims and that has no front matter, in
+    /// census order, and only for a check that declared
+    /// `NEEDS_UNTYPED_ON_SHELF`.
+    pub fn untyped_on_shelf(&self) -> Option<&[crate::front_matter_missing::Missing<'a>]> {
+        self.untyped_on_shelf.as_deref()
+    }
+
+    /// A view carrying nothing but the shelf rows with no front matter, for
+    /// the tests of the rule that reads them, on
+    /// [`CorpusView::only_unshelved`]'s terms.
+    #[cfg(test)]
+    pub(crate) fn only_untyped_on_shelf(
+        untyped_on_shelf: Option<Vec<crate::front_matter_missing::Missing<'a>>>,
+    ) -> Self {
+        CorpusView {
+            untyped_on_shelf,
+            ..CorpusView::only_unresolved(None)
+        }
     }
 
     /// A view carrying nothing but the paths no shelf claims, for the tests
@@ -2051,6 +2084,7 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            untyped_on_shelf: None,
             not_read: None,
             reads: Vec::new(),
         }
@@ -2078,6 +2112,7 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            untyped_on_shelf: None,
             not_read: None,
             reads: Vec::new(),
         }
@@ -2106,6 +2141,7 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved,
             unshelved: None,
+            untyped_on_shelf: None,
             not_read: None,
             reads: Vec::new(),
         }
@@ -2136,6 +2172,7 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            untyped_on_shelf: None,
             not_read: None,
             reads: Vec::new(),
         }
@@ -2978,6 +3015,10 @@ pub fn over_corpus<C: CorpusCheck>(
         // row with no front matter is in no read set, so the set joins the
         // key below. See `NEEDS_UNSHELVED`.
         unshelved: C::NEEDS_UNSHELVED.then(|| unshelved(census)),
+        // Every shelf row with no front matter. None carries a document, so
+        // the set joins the key below. See `NEEDS_UNTYPED_ON_SHELF`.
+        untyped_on_shelf: C::NEEDS_UNTYPED_ON_SHELF
+            .then(|| crate::front_matter_missing::rows(census)),
         // Every row the census could not read. None carries a document, so
         // the set joins the key below. See `NEEDS_UNREAD`.
         not_read: C::NEEDS_UNREAD.then(|| crate::entry_unread::rows(census, ctx.tree_absent())),
@@ -3043,6 +3084,20 @@ pub fn over_corpus<C: CorpusCheck>(
         let listing: String = paths.iter().map(|path| format!("{path}\n")).collect();
         format!("unshelved {}", headwater_hash::digest(listing.as_bytes()))
     });
+    // The shelf rows with no front matter, in the key on the orphan set's
+    // terms, one line for each with the path and the sentence the finding
+    // prints. See `NEEDS_UNTYPED_ON_SHELF`.
+    let untyped_on_shelf = C::NEEDS_UNTYPED_ON_SHELF.then(|| {
+        let mut listing: Vec<String> = crate::front_matter_missing::rows(census)
+            .iter()
+            .map(crate::front_matter_missing::Missing::key_line)
+            .collect();
+        listing.sort_unstable();
+        format!(
+            "untyped-on-shelf {}",
+            headwater_hash::digest(listing.concat().as_bytes())
+        )
+    });
     // The rows the census could not read, in the key on the orphan set's
     // terms, one line for each with every field the finding prints. See
     // `NEEDS_UNREAD`.
@@ -3076,6 +3131,7 @@ pub fn over_corpus<C: CorpusCheck>(
         orphaned,
         unclaimed,
         unshelved,
+        untyped_on_shelf,
         not_read,
         bindings,
         committed_key,

@@ -1962,6 +1962,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // has no kind either, so the corpus is the grain (#2341,
             // HW-DR-0148).
             Grain::Corpus,
+            // A shelf file with no front matter, where a control names the
+            // rule. It carries no document, so the corpus is the grain
+            // (#1737).
+            Grain::Corpus,
             // An entry the census could not read. It has no document, so the
             // corpus is the grain (#1737).
             Grain::Corpus,

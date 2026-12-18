@@ -263,8 +263,13 @@ impl CorpusCheck for Paths<'_> {
     /// folder move killed, and it reads the claim store for that, so the
     /// store joins its key (#2383).
     ///
+    /// The fourth edition reads the links of a classified document only
+    /// (#1983, HW-DR-0177). It no longer reports a broken link in an untyped
+    /// file with front matter, so an edition-3 verdict in a warm cache would
+    /// serve that finding forever.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     const NEEDS_LINKS: bool = true;
     const NEEDS_CLAIMS: bool = true;
 

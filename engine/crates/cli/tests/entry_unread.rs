@@ -142,6 +142,10 @@ impl Root {
                 "---\nid: ACME-DR-0002\ntitle: An empty revision\nverified_revision: sha256:\n\
                  ---\n\n# An empty revision\n",
             ),
+            Defect::ControlCharacter => self.write(
+                path,
+                "---\nid: ACME-DR-0013\ntitle: A n\u{0}ul\nstatus: current\n---\n\n# A NUL\n",
+            ),
             Defect::NotText => {
                 std::fs::write(&to, b"---\nid: \xff\xfe\n---\n").expect("the bytes write");
             }
@@ -217,6 +221,7 @@ enum Defect {
     Sequence,
     Unclosed,
     EmptyRevision,
+    ControlCharacter,
     NotText,
     #[cfg(unix)]
     Dangling,
@@ -596,6 +601,40 @@ fn each_other_defect_alone_is_one_error() {
             }],
         );
     }
+}
+
+/// A raw NUL in a plain value of the front matter (#1737, R34 form 2). The
+/// parser ended the stream at it, so the file read as typed with `status`
+/// lost, and the run named a missing facet with no word about the NUL. Now
+/// the loader refuses the character where it stands: one error of this rule
+/// at line 3, column 11, naming U+0000, no `facet.required.missing` for the
+/// file, and nothing at the typed control document.
+#[test]
+fn a_nul_in_a_plain_value_is_one_error_at_its_position_and_no_missing_facet() {
+    const NUL: &str = "docs/decisions/0013-a-nul.md";
+    let root = Root::new("nul", "", "");
+    root.make(Defect::ControlCharacter, NUL);
+    let (text, json) = root.strict();
+    assert_eq!(text.code, Some(1), "{text:?}");
+    holds(
+        &text,
+        &json,
+        &[Expected {
+            path: NUL,
+            at: "docs/decisions/0013-a-nul.md:3:11",
+            reason: "U+0000 is a character that YAML 1.2 does not admit in a stream",
+        }],
+    );
+    assert!(
+        text.of("facet.required.missing").is_empty(),
+        "a file that does not load owes no facet\n{}",
+        text.out
+    );
+    assert!(
+        !text.out.contains(&format!("{TYPED_PATH}:")),
+        "the typed control document raises nothing\n{}",
+        text.out
+    );
 }
 
 /// The base of a scratch tree that binds a socket. A socket path holds at

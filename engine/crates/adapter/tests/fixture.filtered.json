@@ -1377,6 +1377,12 @@
       "obligations": []
     },
     {
+      "rule": "census.front_matter.missing",
+      "scope": "corpus",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "census.entry.unread",
       "scope": "corpus",
       "version": 1,
@@ -1411,7 +1417,7 @@
     {
       "rule": "language.controlled.not_met",
       "scope": "document",
-      "version": 6,
+      "version": 7,
       "obligations": [
         "OB-FIX-8"
       ]
@@ -1419,7 +1425,7 @@
     {
       "rule": "language.retired_term.used",
       "scope": "document",
-      "version": 6,
+      "version": 7,
       "obligations": [
         "OB-FIX-22"
       ]
@@ -1439,7 +1445,7 @@
     {
       "rule": "language.source_form.not_met",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": [
         "OB-FIX-21"
       ]
@@ -1461,7 +1467,7 @@
     {
       "rule": "link.fragment.unresolved",
       "scope": "corpus",
-      "version": 6,
+      "version": 8,
       "obligations": [
         "OB-FIX-10"
       ],
@@ -1470,13 +1476,13 @@
     {
       "rule": "link.path.unresolved",
       "scope": "corpus",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {
       "rule": "link.identifier.mismatch",
       "scope": "corpus",
-      "version": 2,
+      "version": 3,
       "obligations": [
         "OB-FIX-28"
       ],

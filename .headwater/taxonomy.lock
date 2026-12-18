@@ -28,7 +28,7 @@ lock:
   version: 5.12.0
   sources:
     - path: .headwater/packages/headwater-standard/taxonomy.yml
-      digest: sha256:80a9fda339fb1cca6c3f3a3eff84d273729444ff80460e7c1035e6c5046607f9
+      digest: sha256:b2d58f9068573878211902961571d3cd926a1b504271ce187ac6df425072f2ef
     - path: .headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml
       digest: sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7
     - path: .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
@@ -59,7 +59,7 @@ adoption:
       owner: "the specification authors"
       until: 2027-06-30
       pairs:
-        - path: docs/spec/02-taxonomy-model.md
+        - path: docs/spec/taxonomy-model.md
           rule: language.retired_term.used
     - id: AD-2
       statement: "The nine documents that stand at `warrant: proposed`, a value spec 3's closed set does not hold. HW-OBL-0125 records them, and an agent may not set them to `accepted`: whether each one is accepted, or whether `proposed` joins the set, is the owner's ruling"

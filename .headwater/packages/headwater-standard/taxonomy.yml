@@ -188,6 +188,15 @@ taxonomy: headwater/standard
 # sources the document already names, or record the finding as adoption debt
 # with `headwater infer --write --owner <name>`. An `evidenced` document with
 # no evidence edge is a warning, and a strict run stays green on it.
+# 5.12.0 also gives the `diataxis` bundle's `reader_mode` facet `role:
+# carried` (HW-DR-0158), and drops its `optional` listing on
+# `governed_document` (#2440). No bundle of this package reads the facet, so
+# every selection of the package's own bundles resolves as before, and it is a
+# minor. Every engine the floor admits reads `carried`, so the floor does not
+# move.
+# Migration: an overlay or bundle of the adopter that requires `reader_mode`
+# on a kind, or binds `{reader_mode}` in a shelf path, is refused at that read.
+# The overlay removes the role: `remove: [facets.reader_mode.role]`.
 #
 # 5.11.0 adds one control, `CT-COV-6`, and no obligation. It names the rule
 # `census.entry.unread`: an entry under the corpus root that the census could

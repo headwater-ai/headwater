@@ -125,6 +125,9 @@ pub fn load_with(source: &str, options: Options) -> Result<Spanned<Value>, Vec<L
         }
         _ => (source, options),
     };
+    if let Some(error) = not_printable(source, options.origin) {
+        return Err(vec![error]);
+    }
     let offsets = ByteOffsets::new(source, options.origin);
     let mut events: Vec<(Ev, Span)> = Vec::new();
 
@@ -212,6 +215,34 @@ impl ByteOffsets {
     fn span(&self, span: saphyr_parser::Span) -> Span {
         Span::new(self.position(span.start), self.position(span.end))
     }
+}
+
+/// YAML 1.2's `c-printable`: tab, LF, CR, x20-x7E, NEL, xA0-xD7FF,
+/// xE000-xFFFD and x10000-x10FFFF. A Rust `char` is never a surrogate, so the
+/// one gap above xA0 left to close is xFFFE-xFFFF.
+fn is_printable(c: char) -> bool {
+    matches!(c,
+        '\t' | '\n' | '\r' | '\u{20}'..='\u{7e}' | '\u{85}'
+        | '\u{a0}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
+}
+
+/// The first character the dialect does not admit, refused where it stands
+/// (#1737). The parser ends the stream at a NUL and reads the other controls
+/// as content, so a source with one either lost every key after it with no
+/// word about why, or loaded a value no editor shows. The scan covers the
+/// whole source, comments and quoted scalars too, and stops at the first, as
+/// a syntax error does. The column counts characters, as the parser's does.
+fn not_printable(source: &str, origin: Origin) -> Option<LoadError> {
+    let (byte, character) = source.char_indices().find(|(_, c)| !is_printable(*c))?;
+    let before = &source[..byte];
+    let line = before.matches('\n').count() + origin.line;
+    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+    let col = before[line_start..].chars().count() + 1;
+    let at = Position::new(line, col, byte + origin.byte);
+    Some(LoadError::new(
+        ErrorKind::NotPrintable { character },
+        Span::new(at, at),
+    ))
 }
 
 fn syntax_error(error: &ScanError, offsets: &ByteOffsets) -> LoadError {
@@ -742,5 +773,109 @@ mod tests {
         let errors = load("a: [1, 2\n").expect_err("rejected");
         assert_eq!(errors.len(), 1);
         assert!(matches!(errors[0].kind, ErrorKind::Syntax(_)));
+    }
+
+    /// YAML 1.2 admits only `c-printable` in a stream (#1737, R34). The
+    /// parser stops the stream at a NUL and reads past the other controls, so
+    /// `title: A n\0ul\nstatus: current` lost `status` with no word about why.
+    /// Each case is one refusal at the character's own line and column.
+    #[test]
+    fn a_character_yaml_does_not_admit_is_refused_where_it_stands() {
+        let cases: &[(&str, char, usize, usize)] = &[
+            ("title: A n\u{0}ul\nstatus: current\n", '\u{0}', 1, 11),
+            (
+                "title: A\n# a n\u{0}ul comment\nstatus: current\n",
+                '\u{0}',
+                2,
+                6,
+            ),
+            ("title: A \u{7} bell\n", '\u{7}', 1, 10),
+            ("a: 1\ntitle: \u{1b}[0m\n", '\u{1b}', 2, 8),
+            ("title: del\u{7f}\n", '\u{7f}', 1, 11),
+            ("title: \u{e9}\u{80}\n", '\u{80}', 1, 9),
+            ("title: \u{fffe}\n", '\u{fffe}', 1, 8),
+            ("title: \u{ffff}\n", '\u{ffff}', 1, 8),
+            ("title: \u{1f}\n", '\u{1f}', 1, 8),
+            ("title: \u{9f}\n", '\u{9f}', 1, 8),
+            ("title: \"a \u{0} b\"\n", '\u{0}', 1, 11),
+        ];
+        for (source, character, line, col) in cases {
+            let errors = load(source).expect_err("a raw control character must refuse");
+            assert_eq!(errors.len(), 1, "{source:?}");
+            assert_eq!(
+                errors[0].kind,
+                ErrorKind::NotPrintable {
+                    character: *character
+                },
+                "{source:?}"
+            );
+            assert_eq!(
+                (errors[0].span.start.line, errors[0].span.start.col),
+                (*line, *col),
+                "{source:?}"
+            );
+            let byte = source.find(*character).expect("the character is there");
+            assert_eq!(errors[0].span.start.offset, byte, "{source:?}");
+        }
+    }
+
+    /// The refusal is in file coordinates: a front-matter source starts past
+    /// `---`, and its origin moves the line and the byte (#1737).
+    #[test]
+    fn a_refused_character_in_front_matter_is_in_file_coordinates() {
+        let errors = load_with(
+            "id: X\ntitle: A n\u{0}ul\n",
+            Options::front_matter(Origin::new(2, 4)),
+        )
+        .expect_err("refused");
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].span.start.line, 3);
+        assert_eq!(errors[0].span.start.col, 11);
+        assert_eq!(errors[0].span.start.offset, 4 + 16);
+        let text = errors[0].to_string();
+        assert!(text.contains("U+0000"), "{text}");
+        assert!(text.starts_with("3:11: "), "{text}");
+    }
+
+    /// What YAML 1.2 admits still loads: a tab, CRLF, NEL, a no-break space,
+    /// a character past the BMP, and an escape that names a NUL in printable
+    /// source.
+    #[test]
+    fn a_printable_source_still_loads() {
+        let root = load("a: \"x\ty\"\r\nb: c\u{85}d\r\ne: \u{a0}f\ng: \u{1f600}\nh: \"\\0\"\n")
+            .expect("loads");
+        let map = root.as_map().expect("a mapping");
+        assert_eq!(map.len(), 5);
+        assert_eq!(map.get("h").unwrap().as_scalar().unwrap().text, "\u{0}");
+        assert_eq!(map.get("g").unwrap().as_scalar().unwrap().text, "\u{1f600}");
+    }
+
+    /// Each edge of `c-printable` that admits a character loads it: the last
+    /// ASCII character, the last before the surrogates, the first after them,
+    /// and U+FFFD, the replacement character that a mis-decoded file holds.
+    /// Their neighbors outside the set are rows of the refusal table above.
+    #[test]
+    fn each_edge_of_the_printable_set_loads() {
+        for c in [
+            '\u{20}',
+            '\u{7e}',
+            '\u{a0}',
+            '\u{d7ff}',
+            '\u{e000}',
+            '\u{fffd}',
+            '\u{10000}',
+            '\u{10ffff}',
+        ] {
+            let source = format!("title: a{c}b\n");
+            let root =
+                load(&source).unwrap_or_else(|e| panic!("U+{:04X} refused: {e:?}", u32::from(c)));
+            let map = root.as_map().expect("a mapping");
+            assert_eq!(
+                map.get("title").unwrap().as_scalar().unwrap().text,
+                format!("a{c}b"),
+                "U+{:04X}",
+                u32::from(c)
+            );
+        }
     }
 }

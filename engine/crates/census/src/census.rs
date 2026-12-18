@@ -164,6 +164,14 @@ use crate::walk::{self, Corpus, EntryKind};
 use headwater_doc::{ParseError, Reason};
 use headwater_paint::visible;
 
+/// The extensions of a page that `headwater survey` reads as Markdown and the
+/// census does not: survey's own list (`MARKDOWN` in
+/// `engine/crates/cli/src/survey.rs:52` and `survey/links.rs:140`) less `.md`.
+/// The census cannot depend on the `cli` crate, so the list is stated again
+/// here, in lower case, as both of those are and as step 3 of the census tests
+/// `.md` (#2446).
+const PAGE_EXTENSIONS: [&str; 2] = [".mdx", ".markdown"];
+
 /// Every file under the corpus root, in path order.
 #[derive(Clone, Debug)]
 pub struct Census {
@@ -1028,6 +1036,16 @@ impl Census {
             .collect()
     }
 
+    /// The rows that are not a document and whose path ends in one of
+    /// [`PAGE_EXTENSIONS`]: pages whose links `check` does not read.
+    pub fn pages_not_read(&self) -> usize {
+        self.rows
+            .iter()
+            .filter(|r| matches!(r.outcome, Outcome::NotADocument))
+            .filter(|r| PAGE_EXTENSIONS.iter().any(|ext| r.path.ends_with(ext)))
+            .count()
+    }
+
     /// Counts per resolved kind, in name order, over the **typed** rows only.
     ///
     /// A generated row that resolved a kind (see [`Outcome::node`]) is not
@@ -1107,6 +1125,17 @@ impl Census {
         for (class, count) in self.counts() {
             if count > 0 {
                 out.push_str(&format!("  {count:5} {class}\n"));
+            }
+            // The pages among the files that are not a document, under
+            // their own count. `check` reads no link in them, and `survey`
+            // does (HW-DR-0173), so the line names the verb (#2446).
+            if class == "not a document" {
+                let pages = self.pages_not_read();
+                if pages > 0 {
+                    out.push_str(&format!(
+                        "        {pages} of them a .mdx or .markdown page, whose links check does not read: headwater survey reads them\n"
+                    ));
+                }
             }
         }
         for (kind, count) in self.kinds() {
@@ -2126,6 +2155,65 @@ mod tests {
         assert!(
             report.contains(&format!("{not_a_document:5} not a document\n")),
             "the brief form keeps the count of files that are not documents:\n{report}"
+        );
+    }
+
+    /// A `.mdx` or `.markdown` page that the census counts as not a document
+    /// gets one line under the class counts, which gives their count and names
+    /// `headwater survey`, the verb that reads their links (#2446). A `.png` in
+    /// the same class is not in the count, even where its name holds `.mdx`,
+    /// nor is a page whose extension is upper case, nor is a page the author excluded,
+    /// and with no such page the line is absent.
+    #[test]
+    fn a_page_that_check_does_not_read_is_counted_and_survey_is_named() {
+        let base = Scratch(std::env::temp_dir().join(
+            "headwater-census-a_page_that_check_does_not_read_is_counted_and_survey_is_named",
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let at = base.join("docs");
+        std::fs::create_dir_all(&at).expect("the root is made");
+        std::fs::write(at.join("a.md"), "no front matter\n").expect("it writes");
+        std::fs::write(
+            at.join("b.mdx"),
+            "---\ntitle: B\n---\n\nSee [the missing page](missing.md).\n",
+        )
+        .expect("it writes");
+        std::fs::write(at.join("c.markdown"), "# C\n\n[x](y.md)\n").expect("it writes");
+        std::fs::write(at.join("d.mdx"), "# D\n").expect("it writes");
+        // An upper-case extension is not a page: the census tests exact lower
+        // case, as survey does.
+        std::fs::write(at.join("UP.MDX"), "# Up\n").expect("it writes");
+        // An image whose name holds `.mdx` but does not end in it.
+        std::fs::write(at.join("diagram.mdx.png"), b"\x89PNG\r\n").expect("it writes");
+        let corpus = || {
+            Corpus::new(&*base, "docs").excluding(vec![Exclusion::new(
+                "docs/d.mdx",
+                "a page the author took out of the census",
+            )])
+        };
+        let with_page = take(&corpus(), &taxonomy()).render(Detail::Unexplained);
+        std::fs::rename(at.join("b.mdx"), at.join("b.txt")).expect("it renames");
+        std::fs::rename(at.join("c.markdown"), at.join("c.txt")).expect("it renames");
+        let without_page = take(&corpus(), &taxonomy()).render(Detail::Unexplained);
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(
+            with_page.contains(
+                "      4 not a document\n        2 of them a .mdx or .markdown page, whose links check does not read: headwater survey reads them\n"
+            ),
+            "the line counts the two pages under the class count:\n{with_page}"
+        );
+        assert_eq!(
+            with_page.matches("headwater survey").count(),
+            1,
+            "the line is written once:\n{with_page}"
+        );
+        assert!(
+            without_page.contains("      4 not a document\n"),
+            "the renamed files are still not a document:\n{without_page}"
+        );
+        assert!(
+            !without_page.contains("headwater survey"),
+            "no page, so no line:\n{without_page}"
         );
     }
 }
