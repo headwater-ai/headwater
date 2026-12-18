@@ -81,10 +81,10 @@ use headwater_census::walk::Corpus;
 use headwater_check::{
     adoption, agent_budget, attribute_diverged, basis, body_changed, citation, command, corpora,
     coverage, dependency, document_untyped, endpoint, freshness, front_matter_missing,
-    generated_unclaimed, harvest, harvest_live, import_pin, initial_dependency, lock_stale,
-    outside_root, pin, reciprocity, register, scope_unmatched, scope_unreached, surface, suspect,
-    target, verification, Cache, Context, Date, Declared, Observation, Observations, Outcome,
-    Register, Run, Severity, Shape, RULES,
+    generated_unclaimed, harvest, harvest_live, import_pin, initial_dependency, layout_held,
+    lock_stale, outside_root, pin, reciprocity, register, scope_unmatched, scope_unreached,
+    surface, suspect, target, verification, Cache, Context, Date, Declared, Observation,
+    Observations, Outcome, Register, Run, Severity, Shape, RULES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
@@ -136,6 +136,12 @@ const UNCOVERED: &[(&str, &str)] = &[
         "it runs only where a control of the lock names it (HW-DR-0161), and no recorded \
          corpus names one; its cases are unit tests in src/freshness.rs and the CLI cases in \
          cli/tests/freshness.rs",
+    ),
+    (
+        layout_held::RULE,
+        "it runs only where a control of the lock names it (HW-DR-0148), and no recorded \
+         corpus names one; its cases are unit tests in headwater-meta's src/layout.rs and the \
+         CLI cases in cli/tests/layout_held.rs",
     ),
     (
         generated_unclaimed::RULE,
