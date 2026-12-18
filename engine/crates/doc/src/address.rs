@@ -143,12 +143,20 @@ pub fn is_external(destination: &str) -> bool {
 /// endpoint and reading the `user-content-` identifiers it returns. The tests
 /// of `link.fragment.unresolved` in the check crate carry the cases that
 /// endpoint answered.
+///
+/// # The text it slugs
+///
+/// GitHub slugs a heading without its inline HTML, and keeps the spaces the
+/// HTML leaves, so this function slugs `Block::anchor_text` with no trim:
+/// `## Links <!-- optional -->` gives `links-`, as GitHub does (#2443). The
+/// parser has already removed the white space at each end of a heading, so a
+/// heading with no HTML gives what `slug` gives.
 pub fn anchors(body: &crate::Body) -> Vec<String> {
     let mut anchors: Vec<String> = Vec::new();
     let mut issued: HashSet<String> = HashSet::new();
     let mut repeats: HashMap<String, usize> = HashMap::new();
     for heading in body.headings() {
-        let slug = slug(&heading.text());
+        let slug = slug_untrimmed(&heading.anchor_text());
         let mut n = repeats.get(&slug).copied().unwrap_or(0);
         let anchor = loop {
             let candidate = if n == 0 {
@@ -186,9 +194,16 @@ pub fn anchors(body: &crate::Body) -> Vec<String> {
 /// hyphen removed; then each space becomes a hyphen. An em dash therefore
 /// leaves the two spaces around it, and `Q5 — Voice checking depth` resolves as
 /// `q5--voice-checking-depth`, which is what this corpus writes.
+///
+/// It trims its input first. `anchors` does not trim, and removes inline HTML
+/// before it slugs, because GitHub does both (#2443).
 pub fn slug(text: &str) -> String {
-    text.trim()
-        .to_lowercase()
+    slug_untrimmed(text.trim())
+}
+
+/// `slug` without the trim, for a text whose ends GitHub keeps.
+fn slug_untrimmed(text: &str) -> String {
+    text.to_lowercase()
         .chars()
         .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_')
         .map(|c| if c == ' ' { '-' } else { c })

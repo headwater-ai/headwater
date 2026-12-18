@@ -128,7 +128,14 @@ pub struct Fragments;
 
 impl CorpusCheck for Fragments {
     const RULE: &'static str = self::RULE;
-    /// The sixth edition, and this one reads a heading that follows a closing
+    /// The seventh edition, and this one slugs a heading without its inline
+    /// HTML and keeps the spaces the HTML leaves, as GitHub does (#2443). So
+    /// `## Links <!-- optional -->` answers to `links-` and no longer to
+    /// `links----optional---`. It reports links that the sixth edition passed
+    /// and passes links that it reported, so an edition-6 verdict in a warm
+    /// cache is wrong in both directions.
+    ///
+    /// The sixth edition reads a heading that follows a closing
     /// fence with a tab after it, which the parser used to read as code
     /// (#2395). It passes links to such a heading that the fifth edition
     /// reported, and a warm cache holding an edition-5 verdict would serve
@@ -148,7 +155,7 @@ impl CorpusCheck for Fragments {
     /// what a renderer does.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
     const NEEDS_LINKS: bool = true;
     const NEEDS_ANCHORS: bool = true;
 
@@ -1248,7 +1255,7 @@ mod tests {
         // A comment form gives its first word.
         assert_eq!(
             anchors_of("## Third <!-- #third-id more -->\n"),
-            ["third----third-id-more---", "third-id"]
+            ["third-", "third-id"]
         );
         // A setext heading is a heading.
         assert_eq!(anchors_of("Setext {#set}\n---\n"), ["setext-set", "set"]);
@@ -1256,10 +1263,7 @@ mod tests {
         // marker in mid-heading, an attribute list and a marker in a code span
         // give no id.
         assert_eq!(anchors_of("## A {#a b}\n"), ["a-a-b"]);
-        assert_eq!(
-            anchors_of("## Links <!-- optional -->\n"),
-            ["links----optional---"]
-        );
+        assert_eq!(anchors_of("## Links <!-- optional -->\n"), ["links-"]);
         assert_eq!(anchors_of("## Mid {#mid} heading\n"), ["mid-mid-heading"]);
         assert_eq!(anchors_of("## Attr {: #attr}\n"), ["attr--attr"]);
         assert_eq!(anchors_of("## Class {#id .class}\n"), ["class-id-class"]);
