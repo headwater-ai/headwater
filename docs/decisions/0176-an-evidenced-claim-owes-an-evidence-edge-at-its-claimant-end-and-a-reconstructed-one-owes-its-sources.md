@@ -49,7 +49,7 @@ The issue also asks that a kind can require `evidence_basis`. `facets.require` n
 
 ## Consequences
 
-The source of the standard package adds, for its release 5.12.0, `OB-WARRANT-7` and `CT-WARRANT-7` for the warning, permanently advisory. It adds `OB-WARRANT-8` and `CT-WARRANT-8` for the error, advisory with promotion criteria. A `reconstructed` document that names no source passed a strict run before, and it fails one now. The `requires_engine` floor moves at the engine release that ships the two rules.
+The standard package 5.12.0 adds `OB-WARRANT-7` and `CT-WARRANT-7` for the warning, permanently advisory. It adds `OB-WARRANT-8` and `CT-WARRANT-8` for the error, advisory with promotion criteria. A `reconstructed` document that names no source passed a strict run before, and it fails one now. The `requires_engine` floor moves at the engine release that ships the two rules.
 
 In this repository, 19 of the 20 `reconstructed` documents that named no source now carry `reconstructed_from`. Each value copies the words with which the document already names its sources. The one document whose text names no source is recorded as adoption debt. The `evidenced` documents with no evidence edge stay as they are, and each gets a warning. To choose an edge for each of them would invent evidence, and to lower each claim would change what the document says.
 

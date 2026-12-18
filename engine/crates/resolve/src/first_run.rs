@@ -300,33 +300,34 @@ mod tests {
         assert!(numbered(&steps).contains("Step 2 downloads the package"));
     }
 
-    /// The constants are the pins the tutorial gives a reader. The tutorial is
-    /// held to the newest tag by `standard_pin_files`, and this file is on the
-    /// same list, so the two move together.
+    /// The constants are the pins the tutorial gives a reader, and HW-DR-0170
+    /// rules that a unit test holds them equal to the `vendor` line of the
+    /// tutorial. The tutorial is held to the newest tag by
+    /// `standard_pin_files`, and this file is on the same list, so the two
+    /// move together.
+    ///
+    /// The vendored copy is not the comparison. A change to the package source
+    /// vendors a fresh publish of it at once, because
+    /// `this_repository_passes_publish_check_on_its_own_source` holds the
+    /// vendored copy to the source, and the version it vendors is not released
+    /// until the tag. Until #2376 this case read the vendored release record,
+    /// so no change to the source could pass both cases.
     #[test]
-    fn the_constants_are_the_release_this_repository_vendors() {
-        // The vendored copy is the newest release of the package, and
-        // `tools/repo/readme-fixtures.sh` holds that to the newest tag. The
-        // tutorial names the same release once the install text moves to it,
-        // and the same script holds the tutorial and this file to one version.
-        let record = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../.headwater/packages/headwater-standard/release.yml");
-        let text = std::fs::read_to_string(&record).expect("the release record reads");
-        let field = |key: &str| {
-            text.lines()
-                .map(str::trim)
-                .find_map(|line| line.strip_prefix(key))
-                .map(str::trim)
-                .expect("the release record names the field")
-                .to_string()
-        };
-        assert_eq!(field("package:"), STANDARD_PACKAGE);
-        assert_eq!(field("version:"), STANDARD_VERSION);
-        assert_eq!(
-            field("digest:"),
-            STANDARD_DIGEST,
-            "the first `digest:` of the record is the digest of the release"
-        );
+    fn the_constants_are_the_release_the_tutorial_vendors() {
+        let tutorial = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../docs/tutorials/your-first-governed-corpus.md");
+        let text = std::fs::read_to_string(&tutorial).expect("the tutorial reads");
+        let lines: Vec<&str> = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("headwater taxonomy vendor https://"))
+            .collect();
+        assert!(!lines.is_empty(), "the tutorial gives a `vendor` line");
+        for line in lines {
+            assert_eq!(line, vendor_command());
+        }
+        assert!(STANDARD_LOCATION.contains("/headwater-standard/"));
+        assert_eq!(STANDARD_PACKAGE, "headwater/standard");
         assert!(STANDARD_LOCATION.contains(&format!("/v{STANDARD_VERSION}/")));
         assert!(STANDARD_LOCATION.ends_with(&format!("-{STANDARD_VERSION}.zip")));
     }
