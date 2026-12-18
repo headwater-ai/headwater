@@ -430,9 +430,7 @@ fn a_destination_binds_under_either_reading_of_its_escapes() {
         let link = graph
             .links
             .iter()
-            .find(|link| {
-                link.source_path == SOURCE && link.destination == destination
-            })
+            .find(|link| link.source_path == SOURCE && link.destination == destination)
             .unwrap_or_else(|| panic!("`{destination}` reached the binding"));
         assert!(
             !link.binding.is_broken(),
@@ -454,9 +452,7 @@ fn a_destination_binds_under_either_reading_of_its_escapes() {
     let missing = graph
         .links
         .iter()
-        .find(|link| {
-            link.source_path == SOURCE && link.destination == "../notes/a%20missing.md"
-        })
+        .find(|link| link.source_path == SOURCE && link.destination == "../notes/a%20missing.md")
         .expect("`../notes/a%20missing.md` reached the binding");
     assert!(missing.binding.is_broken(), "{:#?}", missing.binding);
     assert!(
@@ -488,9 +484,7 @@ fn a_query_string_leaves_the_path_and_a_leading_separator_reads_from_the_root() 
         graph
             .links
             .iter()
-            .find(|link| {
-                link.source_path == SOURCE && link.destination == destination
-            })
+            .find(|link| link.source_path == SOURCE && link.destination == destination)
             .unwrap_or_else(|| panic!("`{destination}` reached the binding"))
     };
 

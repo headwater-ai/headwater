@@ -345,3 +345,50 @@ fn a_twin_that_gains_a_doc_type_has_its_links_read_on_a_warm_run() {
         "the cache moves no byte of the report"
     );
 }
+
+/// A generated file whose marker sits in its front matter has a parsed body and
+/// resolves a kind, so it is a node of the graph. It is still not a classified
+/// document: the coverage line counts it `generated`, and `headwater generate
+/// --check` holds it rather than a check. So its broken link is not read, and
+/// its directive does not hide the `generated.marker.unclaimed` error on it. A
+/// build that took its population from `Outcome::node()` would read both.
+#[test]
+fn a_generated_file_with_a_kind_has_no_link_and_no_directive_read() {
+    let root = Root::new("generated");
+    let path = "docs/decisions/0002-a-generated-decision.md";
+    root.write(
+        path,
+        "---\n\"headwater:generated\": shelf_index\nid: ACME-DR-0002\ntitle: A generated \
+         decision\nstatus: current\nstatus_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: \
+         One decision a generator wrote.\nprovenance:\n  warrant: asserted\n  agency: human\n  \
+         evidence_basis: unevidenced\n---\n\n# A generated decision\n\n## Context\n\nIt names \
+         [a file that is gone](./gone.md).\n\n## Decision\n\nNone.\n\n## Consequences\n\nNone.\n\n\
+         <!-- headwater allow=generated.marker.unclaimed scope=file until=2099-12-31 \
+         reason=false_positive note=generated -->\n",
+    );
+    root.write(
+        ".headwater/ids/decision_id/ACME-DR-0002",
+        &format!("{path}\n"),
+    );
+    let ran = root.run(&["check"]);
+
+    assert!(
+        ran.says("1 generated decision"),
+        "the census resolves a kind for the generated file\n{ran:?}"
+    );
+    assert_eq!(
+        ran.reported("link."),
+        Vec::<String>::new(),
+        "no link of a generated file is read\n{ran:?}"
+    );
+    assert_eq!(
+        ran.reported("generated.marker.unclaimed"),
+        vec![format!("{path}:1:1")],
+        "the generated file's directive is not read, so its error stands\n{ran:?}"
+    );
+    assert_eq!(
+        ran.hidden().as_deref(),
+        Some("0 findings hidden by 0 directives"),
+        "nothing is hidden\n{ran:?}"
+    );
+}
