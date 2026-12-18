@@ -794,6 +794,9 @@ mod tests {
             ("title: del\u{7f}\n", '\u{7f}', 1, 11),
             ("title: \u{e9}\u{80}\n", '\u{80}', 1, 9),
             ("title: \u{fffe}\n", '\u{fffe}', 1, 8),
+            ("title: \u{ffff}\n", '\u{ffff}', 1, 8),
+            ("title: \u{1f}\n", '\u{1f}', 1, 8),
+            ("title: \u{9f}\n", '\u{9f}', 1, 8),
             ("title: \"a \u{0} b\"\n", '\u{0}', 1, 11),
         ];
         for (source, character, line, col) in cases {
@@ -845,5 +848,34 @@ mod tests {
         assert_eq!(map.len(), 5);
         assert_eq!(map.get("h").unwrap().as_scalar().unwrap().text, "\u{0}");
         assert_eq!(map.get("g").unwrap().as_scalar().unwrap().text, "\u{1f600}");
+    }
+
+    /// Each edge of `c-printable` that admits a character loads it: the last
+    /// ASCII character, the last before the surrogates, the first after them,
+    /// and U+FFFD, the replacement character that a mis-decoded file holds.
+    /// Their neighbors outside the set are rows of the refusal table above.
+    #[test]
+    fn each_edge_of_the_printable_set_loads() {
+        for c in [
+            '\u{20}',
+            '\u{7e}',
+            '\u{a0}',
+            '\u{d7ff}',
+            '\u{e000}',
+            '\u{fffd}',
+            '\u{10000}',
+            '\u{10ffff}',
+        ] {
+            let source = format!("title: a{c}b\n");
+            let root =
+                load(&source).unwrap_or_else(|e| panic!("U+{:04X} refused: {e:?}", u32::from(c)));
+            let map = root.as_map().expect("a mapping");
+            assert_eq!(
+                map.get("title").unwrap().as_scalar().unwrap().text,
+                format!("a{c}b"),
+                "U+{:04X}",
+                u32::from(c)
+            );
+        }
     }
 }
