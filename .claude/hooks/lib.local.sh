@@ -50,18 +50,67 @@ for _hw_resolver in "$hw_hooks/../../tools/repo/resolve-engine.sh" "$hw_root/too
 done
 unset _hw_resolver
 
+#
+# An engine older than the sources is no engine (#2499). When the binary's
+# `--version` is lower than `version` under `[workspace.package]` in
+# `$hw_root/engine/Cargo.toml`, the function prints nothing, returns 1 and sets
+# `hw_stale_engine` to the line that names both versions and the path, which
+# `hw_no_engine_line` below then prints. The hooks that route stay silent, as
+# they do with no engine, rather than route from an old graph. The comparison is
+# by version and not by file time, and `.githooks/pre-commit` says why at the
+# same test. When either version is missing or is not `MAJOR.MINOR.PATCH`, the
+# binary answers as before, so the empty stubs in `fixtures.sh` still do. A
+# pinned binary is not compared again. The test costs one `--version` call in
+# each hook run and is not cached.
 hw_engine() {
     if [ -n "${hw_engine_pin:-}" ] && [ -x "$hw_engine_pin" ]; then
         printf '%s' "$hw_engine_pin"
         return 0
     fi
     engine=
+    hw_stale_engine=
     command -v hw_resolve_engine_bin >/dev/null 2>&1 || return 1
     engine=$(hw_resolve_engine_bin "$hw_root") || {
         engine=
         return 1
     }
+    _hw_have=$({ "$engine" --version | awk 'NR == 1 { print $NF }'; } 2>/dev/null) || _hw_have=
+    _hw_want=$({ awk '
+        /^\[/ { section = $0; next }
+        section == "[workspace.package]" && /^version[ \t]*=/ {
+            value = $0
+            sub(/^[^=]*=[ \t]*"/, "", value)
+            sub(/".*$/, "", value)
+            print value
+            exit
+        }' "$hw_root/engine/Cargo.toml"; } 2>/dev/null) || _hw_want=
+    _hw_stale=$({ awk -v have="$_hw_have" -v want="$_hw_want" 'BEGIN {
+        if (have !~ /^[0-9]+\.[0-9]+\.[0-9]+$/ || want !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) exit
+        split(have, h, "."); split(want, w, ".")
+        for (i = 1; i <= 3; i++) {
+            if (h[i] + 0 < w[i] + 0) { print "stale"; exit }
+            if (h[i] + 0 > w[i] + 0) exit
+        }
+    }'; } 2>/dev/null) || _hw_stale=
+    if [ "$_hw_stale" = stale ]; then
+        hw_stale_engine="engine $_hw_have at $engine is older than the sources, which are $_hw_want"
+        engine=
+        return 1
+    fi
     printf '%s' "$engine"
+}
+
+# The line the write hook and the review hook print when `hw_engine` fails. With
+# no stale engine it is the shipped text of `lib.sh`, word for word. With one, it
+# names both versions and the build command. The rules of the shipped function
+# hold: no `"`, no `\` and no control character, because each hook pastes the
+# line into a JSON string as it is.
+hw_no_engine_line() {
+    if [ -n "${hw_stale_engine:-}" ]; then
+        printf 'Headwater: %s, so %s. Rebuild it: cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked' "$hw_stale_engine" "$1"
+        return 0
+    fi
+    printf 'Headwater: no headwater engine was found, so %s. Install headwater on the PATH (https://github.com/headwater-ai/headwater#readme), or define hw_engine in lib.local.sh beside these hooks.' "$1"
 }
 
 # Append one line to a log file in one `write()`, so a second writer of the
