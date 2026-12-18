@@ -166,6 +166,26 @@ projections:
       include:
         status: [current]
 
+  # An index and a view in the profile `live` that state no filter of their
+  # own. A named profile is one audience, so each takes the profile's filter,
+  # `include: {status: [current]}`, from the entries above (#2397).
+  - {kind: shelf_index, profile: live, for: [decisions], output: generate/decisions/LIVE-INHERITED.md}
+  - kind: relation_view
+    profile: live
+    for: [decisions]
+    relations: [supersedes]
+    output: generate/decisions/LIVE-INHERITED-VIEW.md
+
+  # A filter on an entry that names no profile. `default` passes no filter on
+  # to a shelf projection, so the control `{shelf}/README.md` and the view
+  # `VIEW.md` above still name the superseded document (#2397).
+  - kind: shelf_sections
+    for: [decisions]
+    output: generate/decisions/DEFAULT-SECTIONS.md
+    filter:
+      include:
+        status: [current]
+
   # A view whose filter admits no start document writes no file, and says the
   # filter is why, as the two shelf emitters above do.
   - kind: relation_view
