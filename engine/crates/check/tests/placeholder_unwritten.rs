@@ -33,6 +33,23 @@
 //! **A rule that read `TODO <any facet>`** reports `other-key.md`, whose
 //! `owner` reads `TODO summary`. The scaffolder writes `TODO owner` into
 //! `owner`, and nothing else.
+//!
+//! # A required section with nothing under its heading
+//!
+//! **A rule that read only the prompt** passes `emptied.md`, whose `## Decision`
+//! has nothing under it, and `emptied-last.md`, where the empty section is the
+//! last heading and the end of the body ends it.
+//!
+//! **A rule that let the next heading of any level end the section** reports
+//! `sub-headings.md`, whose `## Decision` holds two `###` options, each with
+//! text, and passes `sub-headings-empty.md`, whose two options have no text.
+//!
+//! **A rule that read every block as content** passes `comment-only.md`, whose
+//! section holds only HTML comments, one of them over three lines.
+//!
+//! **A rule that read only the author's own blocks as content** reports
+//! `quoted-only.md`, whose section holds one quoted paragraph. A quotation is
+//! still text under the heading, and its remedy is not "write the section".
 
 use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
@@ -145,6 +162,8 @@ fn a_written_document_and_each_neighbor_reading_pass() {
         "decisions/quoted.md",
         "decisions/other-key.md",
         "decisions/item-and-heading.md",
+        "decisions/sub-headings.md",
+        "decisions/quoted-only.md",
     ] {
         let path = format!("placeholder/{file}");
         // Classified, so the silence is a verdict and not an omission.
@@ -177,4 +196,43 @@ fn a_kind_that_requires_nothing_has_no_instance() {
         lines(&run, "notes/requires-nothing.md"),
         Vec::<usize>::new()
     );
+}
+
+/// The decisive case of #2373: a required section whose prompt somebody
+/// deleted and replaced with nothing is named once, at its heading, as a
+/// warning with no fix.
+#[test]
+fn an_emptied_required_section_is_named_once_at_its_heading() {
+    let (_, run) = run();
+    assert_eq!(lines(&run, "decisions/emptied.md"), [8]);
+    let finding = run
+        .findings
+        .iter()
+        .find(|finding| finding.rule == RULE && finding.path == "placeholder/decisions/emptied.md")
+        .expect("the finding");
+    assert!(finding.message.contains("`Decision`"), "{}", finding.message);
+    assert!(finding.message.contains("`decision`"), "{}", finding.message);
+    assert_eq!(finding.column, 1);
+    assert_eq!(finding.severity, headwater_check::Severity::Warn);
+    assert!(finding.patch.is_none(), "only a person can write the section");
+    assert!(
+        finding.remediation.contains("placeholder/decisions/emptied.md"),
+        "{}",
+        finding.remediation
+    );
+}
+
+/// The neighbors of the decisive case that are still empty: the end of the
+/// body ends a section, sub-headings with no text are not content, and an HTML
+/// comment is not content.
+#[test]
+fn an_empty_section_is_empty_at_the_end_of_the_body_under_bare_sub_headings_and_under_comments() {
+    let (_, run) = run();
+    for file in [
+        "decisions/emptied-last.md",
+        "decisions/sub-headings-empty.md",
+        "decisions/comment-only.md",
+    ] {
+        assert_eq!(lines(&run, file), [12], "{file}");
+    }
 }
