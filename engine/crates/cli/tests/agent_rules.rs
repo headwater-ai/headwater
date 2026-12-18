@@ -765,15 +765,17 @@ fn a_relative_link_the_copy_cannot_rewrite_is_named_with_its_source() {
     let generated = run(&consumer, &["generate"]);
     assert_eq!(generated.code, Some(0), "{generated:?}");
     let both = format!("{}{}", generated.out, generated.err);
-    let named: Vec<&str> = both
-        .lines()
-        .filter(|line| line.contains("leaves it as written"))
+    // The report names what it did not write on one line and why on the
+    // next, so the link's line follows the line that names its source.
+    let lines: Vec<&str> = both.lines().collect();
+    let named: Vec<usize> = (1..lines.len())
+        .filter(|&at| lines[at].contains("leaves it as written"))
         .collect();
     assert_eq!(named.len(), 1, "one line names the link\n{generated:?}");
     assert!(
-        named[0].contains("docs/standards/api-design.md")
-            && named[0].contains("logging-baseline.md?a=1&amp;b=2"),
-        "the line names the source and the link\n{generated:?}"
+        lines[named[0] - 1].contains("agent_rules docs/standards/api-design.md")
+            && lines[named[0]].contains("`href=\"logging-baseline.md?a=1&amp;b=2\"`"),
+        "the report names the source and the link\n{generated:?}"
     );
     let checked = run(&consumer, &["generate", "--check"]);
     assert_eq!(checked.code, Some(0), "{checked:?}");

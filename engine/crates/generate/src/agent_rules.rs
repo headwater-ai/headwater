@@ -517,11 +517,24 @@ pub fn measure(
                         .get(document.path)
                         .and_then(|parsed| section(parsed, name))
                         .map(|found| {
-                            relinked(
+                            let (text, left) = relinked(
                                 &found,
                                 &format!("{}{}", placed.prefix, document.path),
                                 placed,
-                            )
+                            );
+                            for link in left {
+                                lacking.push(Unwritten {
+                                    at: document.path.to_string(),
+                                    kind: Kind::AgentRules,
+                                    reason: format!(
+                                        "the section `{name}` holds the link `{link}`, and its \
+                                         rule file leaves it as written, so it does not resolve \
+                                         from the rule file. HW-DR-0174 names it here. Write it \
+                                         as a Markdown link with a plain destination"
+                                    ),
+                                });
+                            }
+                            text
                         });
                     if found.is_none() {
                         lacking.push(Unwritten {
@@ -1281,17 +1294,167 @@ fn section(document: &headwater_doc::Document, name: &str) -> Option<Section> {
             })
         })
         .collect();
+    // Raw HTML arrives as an HTML block, or as a run of code inside another
+    // block that is as long as its span, which a code span is not. A run of
+    // a fence is code too, and holds no HTML. Each piece is the source's own
+    // bytes, and pieces that meet are one stretch, so that a tag that runs
+    // over a line end of an HTML block is read whole.
+    let mut pieces: Vec<std::ops::Range<usize>> = Vec::new();
+    for block in &document.body.blocks {
+        if block.kind == headwater_doc::body::BlockKind::Code {
+            continue;
+        }
+        for run in &block.runs {
+            let html = block.kind == headwater_doc::body::BlockKind::Html
+                || (run.ownership == headwater_doc::body::Ownership::Code
+                    && run.text.len() == run.span.end.offset - run.span.start.offset);
+            let (Some(from), Some(to)) = (
+                run.span.start.offset.checked_sub(opens),
+                run.span.end.offset.checked_sub(opens),
+            ) else {
+                continue;
+            };
+            // An HTML block holds its line end, which the trimmed section
+            // may not.
+            if html && from >= start && from < start + text.len() {
+                pieces.push(from - start..to.min(start + text.len()) - start);
+            }
+        }
+    }
+    pieces.sort_by_key(|piece| piece.start);
+    let mut stretches: Vec<std::ops::Range<usize>> = Vec::new();
+    for piece in pieces {
+        match stretches.last_mut() {
+            Some(last)
+                if text[last.end.min(piece.start)..piece.start]
+                    .trim()
+                    .is_empty() =>
+            {
+                last.end = last.end.max(piece.end);
+            }
+            _ => stretches.push(piece),
+        }
+    }
+    let hrefs = stretches
+        .into_iter()
+        .flat_map(|stretch| {
+            anchors(&text[stretch.clone()])
+                .into_iter()
+                .map(move |found| match found {
+                    Ok(href) => Ok(Href {
+                        range: stretch.start + href.range.start..stretch.start + href.range.end,
+                        quote: href.quote,
+                    }),
+                    Err(tag) => Err(stretch.start + tag.start..stretch.start + tag.end),
+                })
+        })
+        .collect();
     Some(Section {
         text: text.to_string(),
         links,
+        hrefs,
     })
 }
 
-/// A section [`section`] found: its bytes, and each link inside it with its
-/// range in those bytes.
+/// The `href` value of an `<a>` tag in raw HTML: its range, without the quote
+/// around it, and that quote.
+struct Href {
+    range: std::ops::Range<usize>,
+    quote: Option<char>,
+}
+
+/// Each `href` of an `<a>` tag in `html`, or the range of a tag whose
+/// attributes cannot be read, such as one whose quote is never closed. A
+/// comment is skipped. Each range is in `html`.
+fn anchors(html: &str) -> Vec<Result<Href, std::ops::Range<usize>>> {
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(open) = html[at..].find('<').map(|found| at + found) {
+        if html[open..].starts_with("<!--") {
+            at = html[open + 4..]
+                .find("-->")
+                .map_or(len, |found| open + 4 + found + 3);
+            continue;
+        }
+        at = open + 1;
+        let name_end = html[open + 1..]
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .map_or(len, |found| open + 1 + found);
+        if !html[open + 1..name_end].eq_ignore_ascii_case("a") {
+            continue;
+        }
+        let mut i = name_end;
+        loop {
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            match bytes.get(i) {
+                None => break,
+                Some(b'>') => {
+                    i += 1;
+                    break;
+                }
+                Some(b'/') => {
+                    i += 1;
+                    continue;
+                }
+                Some(_) => {}
+            }
+            let name_start = i;
+            while i < len
+                && !bytes[i].is_ascii_whitespace()
+                && !matches!(bytes[i], b'=' | b'>' | b'/')
+            {
+                i += 1;
+            }
+            let name = &html[name_start..i];
+            let mut j = i;
+            while j < len && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if bytes.get(j) != Some(&b'=') {
+                continue;
+            }
+            j += 1;
+            while j < len && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            let (range, quote) = match bytes.get(j) {
+                Some(&quote @ (b'"' | b'\'')) => match html[j + 1..].find(char::from(quote)) {
+                    Some(found) => (j + 1..j + 1 + found, Some(char::from(quote))),
+                    None => {
+                        out.push(Err(open..len));
+                        i = len;
+                        break;
+                    }
+                },
+                _ => {
+                    let from = j;
+                    while j < len && !bytes[j].is_ascii_whitespace() && bytes[j] != b'>' {
+                        j += 1;
+                    }
+                    (from..j, None)
+                }
+            };
+            i = range.end + usize::from(quote.is_some());
+            if name.eq_ignore_ascii_case("href") {
+                out.push(Ok(Href { range, quote }));
+            }
+        }
+        at = at.max(i);
+    }
+    out
+}
+
+/// A section [`section`] found: its bytes, each link inside it with its
+/// range in those bytes, and each `href` of an `<a>` tag in its raw HTML, or
+/// the range of a tag whose attributes cannot be read.
 struct Section {
     text: String,
     links: Vec<SectionLink>,
+    hrefs: Vec<Result<Href, std::ops::Range<usize>>>,
 }
 
 struct SectionLink {
@@ -1307,12 +1470,61 @@ struct SectionLink {
 /// the rule file's directory, with [`shelf_index::relative`] as the pointer
 /// link is. A fragment alone names a heading of the source, so it becomes the
 /// source plus the fragment. A reference link becomes an inline one, because
-/// its definition may stand outside the section. An external destination, an
-/// absolute path, an autolink, and a path that climbs above the top level are
-/// left as written.
-fn relinked(section: &Section, source: &str, placed: &Placed) -> String {
+/// its definition may stand outside the section. A destination written with
+/// an escape is rewritten from what the parse read, and the `href` of an
+/// `<a>` tag is rewritten the way a destination is. An external destination,
+/// an absolute path, an autolink, and a path that climbs above the top level
+/// are left as written. Line ends are written as LF, the line end of the rest
+/// of the rule file.
+///
+/// Also returns each relative link that would resolve from the rule file but
+/// that the copy leaves as written, as the source writes it, for the run to
+/// name.
+fn relinked(section: &Section, source: &str, placed: &Placed) -> (String, Vec<String>) {
     let from = shelf_index::parent_of(&placed.top);
-    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    let mut edits: Vec<(std::ops::Range<usize>, String, String)> = Vec::new();
+    let mut left = Vec::new();
+    for found in &section.hrefs {
+        let href = match found {
+            Ok(href) => href,
+            Err(tag) => {
+                left.push(
+                    section.text[tag.clone()]
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .to_string(),
+                );
+                continue;
+            }
+        };
+        let written = &section.text[href.range.clone()];
+        let shown = match href.quote {
+            Some(quote) => format!("href={quote}{written}{quote}"),
+            None => format!("href={written}"),
+        };
+        // A character reference in an attribute is not read here, so a value
+        // that holds one is named rather than guessed at.
+        if written.contains('&') {
+            if resolved(written, source, &from).is_some() {
+                left.push(shown);
+            }
+            continue;
+        }
+        let Some(destination) = resolved(written, source, &from) else {
+            continue;
+        };
+        let breaks = match href.quote {
+            Some(quote) => destination.contains([quote, '&']),
+            None => {
+                destination.contains(|c: char| c.is_ascii_whitespace() || "\"'=<>`&".contains(c))
+            }
+        };
+        match breaks {
+            true => left.push(shown),
+            false => edits.push((href.range.clone(), destination, shown)),
+        }
+    }
     for link in &section.links {
         let Some(destination) = resolved(&link.destination, source, &from) else {
             continue;
@@ -1325,21 +1537,24 @@ fn relinked(section: &Section, source: &str, placed: &Placed) -> String {
             range.end += 2;
         }
         let raw = &section.text[range.clone()];
-        if let Some((within, replacement)) = rewrite(raw, link, &destination) {
-            edits.push((
+        match rewrite(raw, link, &destination) {
+            Some((within, replacement)) => edits.push((
                 range.start + within.start..range.start + within.end,
                 replacement,
-            ));
+                raw.to_string(),
+            )),
+            None => left.push(raw.to_string()),
         }
     }
     // An inline link changes its destination alone, so an image inside a link
     // and the link around it are two edits that do not meet. A reference link
-    // is written whole, and an edit inside it is left as written.
-    edits.sort_by_key(|(range, _)| (range.start, std::cmp::Reverse(range.end)));
+    // is written whole, and an edit inside it is left as written and named.
+    edits.sort_by_key(|(range, _, _)| (range.start, std::cmp::Reverse(range.end)));
     let mut out = String::new();
     let mut at = 0;
-    for (range, replacement) in edits {
+    for (range, replacement, shown) in edits {
         if range.start < at {
+            left.push(shown);
             continue;
         }
         out.push_str(&section.text[at..range.start]);
@@ -1347,7 +1562,7 @@ fn relinked(section: &Section, source: &str, placed: &Placed) -> String {
         at = range.end;
     }
     out.push_str(&section.text[at..]);
-    out
+    (out.replace("\r\n", "\n"), left)
 }
 
 /// The destination `written` in the source at `source`, written relative to
@@ -1386,18 +1601,20 @@ fn resolved(written: &str, source: &str, from: &str) -> Option<String> {
 
 /// Where in `raw`, the whole text of one link, the rewrite goes, and what it
 /// writes. An inline link keeps its text and title and changes its
-/// destination. A reference link is written inline. `None` where `raw` does
-/// not hold the destination as the parse read it, such as one written with an
-/// escape, which is left as written.
+/// destination, which is matched as written, escapes and character
+/// references included. A reference link is written inline. A character that
+/// a destination must escape is escaped again. `None` where `raw` does not
+/// hold the destination as the parse read it, which the caller names.
 fn rewrite(
     raw: &str,
     link: &SectionLink,
     destination: &str,
 ) -> Option<(std::ops::Range<usize>, String)> {
     use headwater_doc::body::LinkForm;
-    let wrapped = match destination.contains([' ', '(', ')']) {
-        true => format!("<{destination}>"),
-        false => destination.to_string(),
+    let escaped = escaped(destination);
+    let wrapped = match escaped.contains([' ', '(', ')']) {
+        true => format!("<{escaped}>"),
+        false => escaped.clone(),
     };
     match link.form {
         LinkForm::Inline => {
@@ -1409,13 +1626,15 @@ fn rewrite(
                 Some(inner) => (skip + 1, inner),
                 None => (skip, after),
             };
-            after.starts_with(link.destination.as_str()).then(|| {
+            let angled = raw[opens..opens + skip].ends_with('<');
+            let token = &after[..token_length(after, angled)?];
+            (unescaped(token)? == link.destination).then(|| {
                 let start = opens + skip;
-                let replacement = match raw[opens..start].ends_with('<') {
-                    true => destination.to_string(),
-                    false => wrapped.clone(),
+                let replacement = match angled {
+                    true => escaped,
+                    false => wrapped,
                 };
-                (start..start + link.destination.len(), replacement)
+                (start..start + token.len(), replacement)
             })
         }
         LinkForm::Reference | LinkForm::Collapsed | LinkForm::Shortcut => {
@@ -1440,6 +1659,110 @@ fn rewrite(
     }
 }
 
+/// The length of the destination token that opens `after`, the text after
+/// `](` and its white space, and after `<` where `angled`: to the `>` that
+/// closes an angled one, or to the white space or the unmatched `)` that ends
+/// a bare one. A backslash escapes the punctuation after it. `None` where an
+/// angled destination does not close on its line.
+fn token_length(after: &str, angled: bool) -> Option<usize> {
+    let bytes = after.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => {
+                i += 2;
+                continue;
+            }
+            b'>' if angled => return Some(i),
+            b'<' | b'\n' | b'\r' if angled => return None,
+            b'(' if !angled => depth += 1,
+            b')' if !angled => match depth.checked_sub(1) {
+                Some(less) => depth = less,
+                None => return Some(i),
+            },
+            byte if !angled && (byte.is_ascii_whitespace() || byte.is_ascii_control()) => {
+                return Some(i)
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    (!angled).then_some(bytes.len())
+}
+
+/// `token` as the parse reads it: each backslash escape and each numeric or
+/// common named character reference replaced by its character. `None` where
+/// it holds a named reference this does not know, so the link is named rather
+/// than guessed at.
+fn unescaped(token: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = token;
+    while let Some(c) = rest.chars().next() {
+        if c == '\\' {
+            if let Some(next) = rest[1..].chars().next().filter(char::is_ascii_punctuation) {
+                out.push(next);
+                rest = &rest[1 + next.len_utf8()..];
+                continue;
+            }
+        }
+        if c == '&' {
+            if let Some(end) = rest.find(';').filter(|&end| {
+                end > 1
+                    && rest[1..end]
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'#')
+            }) {
+                let name = &rest[1..end];
+                let decoded = match name {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ => match name.strip_prefix('#') {
+                        Some(number) => match number.strip_prefix(['x', 'X']) {
+                            Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                            None => number.parse().ok(),
+                        }
+                        .and_then(char::from_u32),
+                        None => return None,
+                    },
+                };
+                out.push(decoded?);
+                rest = &rest[end + 1..];
+                continue;
+            }
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    Some(out)
+}
+
+/// `destination` written so that a Markdown parse reads it back: a backslash,
+/// an angle bracket, and an `&` that would open a character reference are
+/// escaped.
+fn escaped(destination: &str) -> String {
+    let mut out = String::new();
+    for (at, c) in destination.char_indices() {
+        let reference = c == '&' && {
+            let rest = &destination[at + 1..];
+            rest.find(';').is_some_and(|end| {
+                end > 0
+                    && rest[..end]
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'#')
+            })
+        };
+        if matches!(c, '\\' | '<' | '>') || reference {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -1452,11 +1775,14 @@ mod tests {
     fn copied(source: &str, name: &str) -> Option<String> {
         let document = headwater_doc::parse(source).expect("it parses");
         let found = section(&document, name)?;
-        Some(relinked(
-            &found,
-            "docs/a/b.md",
-            &placed(".github/instructions/x.md", ""),
-        ))
+        Some(
+            relinked(
+                &found,
+                "docs/a/b.md",
+                &placed(".github/instructions/x.md", ""),
+            )
+            .0,
+        )
     }
 
     /// A section ends at the next heading at its level or above, and runs
@@ -1586,6 +1912,34 @@ mod tests {
                 "## Rules\n\nSee <a href=\"../../docs/a/c.md\">h</a> and <A class=x HREF=../../docs/a/b.md#s>s</A>, not `<a href=\"c.md\">`.\n\n<p><a title=\"t\" href='../../docs/a/c.md'>b</a>\n<a\n  href=\"../../docs/d/e.md#f\">e</a></p>\n\n<a href=\"https://x.example/c.md\">x</a> <!-- <a href=\"c.md\"> -->\n\n```html\n<a href=\"c.md\">f</a>\n```"
             )
         );
+    }
+
+    /// A relative link the copy cannot rewrite is returned as the source
+    /// writes it, for the run to name: an `href` that holds a character
+    /// reference, a tag whose quote never closes, an inline destination with a
+    /// reference this does not decode, and an image inside a reference link,
+    /// which is written whole. An external one is left and not named.
+    #[test]
+    fn a_relative_link_the_copy_cannot_rewrite_is_returned_to_be_named() {
+        let source = "---\nid: X\n---\n\n## Rules\n\n<a href=\"c.md?a&amp;b\">a</a> <a href=\"https://x.example/?a&amp;b\">x</a> [n](c&nbsp;d.md) [![i](p.png)][ref] [ok](c.md)\n\n<p><a href=\"c.md>b</p>\n\n## After\n\n[ref]: c.md\n";
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = section(&document, "Rules").expect("the section is found");
+        let (text, left) = relinked(
+            &found,
+            "docs/a/b.md",
+            &placed(".github/instructions/x.md", ""),
+        );
+        assert_eq!(
+            left,
+            [
+                "href=\"c.md?a&amp;b\"",
+                "<a href=\"c.md>b</p>",
+                "[n](c&nbsp;d.md)",
+                "![i](p.png)",
+            ],
+            "{text}"
+        );
+        assert!(text.contains("[ok](../../docs/a/c.md)"), "{text}");
     }
 
     /// A placeholder is a brace around one or more name characters, and any
