@@ -491,4 +491,169 @@ mod tests {
             Outcome::Passed
         ));
     }
+
+    fn typed(path: &str, id: &str) -> headwater_graph::index::PathEntry {
+        headwater_graph::index::PathEntry {
+            path: path.to_string(),
+            class: "typed",
+            id: Some(id.to_string()),
+            kind: Some("decision".to_string()),
+            counts: true,
+        }
+    }
+
+    fn untyped(path: &str) -> headwater_graph::index::PathEntry {
+        headwater_graph::index::PathEntry {
+            path: path.to_string(),
+            class: "untyped",
+            id: None,
+            kind: None,
+            counts: false,
+        }
+    }
+
+    fn claims(pairs: &[(&str, &str)]) -> crate::claim::Claims {
+        crate::claim::Claims::of(
+            pairs
+                .iter()
+                .map(|(id, claimant)| crate::claim::Claim {
+                    scheme: "decision_id".to_string(),
+                    id: id.to_string(),
+                    claimant: claimant.to_string(),
+                    special: false,
+                })
+                .collect(),
+        )
+    }
+
+    /// The patch [`Paths::patch`] offers for one dead inline link of
+    /// `source`, over this index, store and base.
+    fn patched(
+        index: &Index,
+        store: &crate::claim::Claims,
+        base: &Path,
+        source: &str,
+        destination: &str,
+    ) -> Option<String> {
+        let paths = Paths {
+            index,
+            base,
+            schemes: vec![("decision".to_string(), "decision_id".to_string())],
+            shelves: Vec::new(),
+        };
+        let moves = Moves::over(store, index, &paths.schemes, &paths.shelves);
+        let mut dead = link(
+            destination,
+            Binding::Missing {
+                path: "unused".to_string(),
+            },
+        );
+        dead.source_path = source.to_string();
+        match paths.patch(&dead, &moves)? {
+            Patch::Destination { to, .. } => Some(to),
+            other => panic!("not a destination: {other:?}"),
+        }
+    }
+
+    fn scratch(label: &str) -> std::path::PathBuf {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-link-path-{}-{label}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).expect("the scratch base");
+        at
+    }
+
+    /// The self-check. A destination the store proves moved is rewritten
+    /// only where the new destination binds to the target. Here the decoded
+    /// reading reaches the moved record, and a file whose name is the
+    /// escape itself stands at the written reading of the new destination,
+    /// so the rewrite would reach that file, and no patch is offered (#2383).
+    #[test]
+    fn a_rewrite_that_binds_to_another_file_is_not_offered() {
+        let index = Index {
+            paths: vec![
+                typed("docs/d/old/a b.md", "D-1"),
+                typed("docs/d/c.md", "D-3"),
+            ],
+            ..Index::default()
+        };
+        let store = claims(&[("D-1", "docs/d/a b.md"), ("D-3", "docs/d/c.md")]);
+        let base = scratch("self-check");
+        assert_eq!(
+            patched(&index, &store, &base, "docs/d/c.md", "a%20b.md").as_deref(),
+            Some("old/a%20b.md"),
+            "with nothing in the way the rewrite is offered"
+        );
+        std::fs::create_dir_all(base.join("docs/d/old")).expect("the directory");
+        std::fs::write(base.join("docs/d/old/a%20b.md"), "x").expect("the shadow");
+        assert_eq!(
+            patched(&index, &store, &base, "docs/d/c.md", "a%20b.md"),
+            None,
+            "a file at the written reading takes the new destination"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Two readings that give two files give no patch. The citing record
+    /// moved, so `x.md` read from where it stood reaches a file that stands
+    /// there, and read from where it stands now reaches a record the store
+    /// proves moved. Either could be what the author meant.
+    #[test]
+    fn two_readings_that_give_two_targets_give_no_patch() {
+        let base = scratch("two-readings");
+        let store = claims(&[("D-1", "docs/d/old/x.md"), ("D-3", "docs/d/c.md")]);
+        let both = Index {
+            paths: vec![
+                typed("docs/d/old/sub/x.md", "D-1"),
+                typed("docs/d/old/c.md", "D-3"),
+                untyped("docs/d/x.md"),
+            ],
+            ..Index::default()
+        };
+        assert_eq!(
+            patched(&both, &store, &base, "docs/d/old/c.md", "x.md"),
+            None
+        );
+        let one = Index {
+            paths: vec![
+                typed("docs/d/old/sub/x.md", "D-1"),
+                typed("docs/d/old/c.md", "D-3"),
+            ],
+            ..Index::default()
+        };
+        assert_eq!(
+            patched(&one, &store, &base, "docs/d/old/c.md", "x.md").as_deref(),
+            Some("sub/x.md")
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A link in a generated file is the emitter's to write, so it carries no
+    /// patch however the store proves the move.
+    #[test]
+    fn a_link_in_a_generated_file_carries_no_patch() {
+        let base = scratch("generated");
+        let store = claims(&[("D-1", "docs/d/x.md")]);
+        let mut generated = untyped("docs/d/index.md");
+        generated.class = "generated";
+        let index = Index {
+            paths: vec![typed("docs/d/old/x.md", "D-1"), generated],
+            ..Index::default()
+        };
+        assert_eq!(
+            patched(&index, &store, &base, "docs/d/index.md", "x.md"),
+            None
+        );
+        let index = Index {
+            paths: vec![typed("docs/d/old/x.md", "D-1"), untyped("docs/d/index.md")],
+            ..Index::default()
+        };
+        assert_eq!(
+            patched(&index, &store, &base, "docs/d/index.md", "x.md").as_deref(),
+            Some("old/x.md")
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
