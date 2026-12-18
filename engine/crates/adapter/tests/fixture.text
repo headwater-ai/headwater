@@ -907,9 +907,9 @@ read set
   version language.source_form.not_met 2
   version section.required.missing 2
   version scaffold.placeholder.unwritten 1
-  version link.fragment.unresolved 7
-  version link.path.unresolved 3
-  version link.identifier.mismatch 2
+  version link.fragment.unresolved 8
+  version link.path.unresolved 4
+  version link.identifier.mismatch 3
   version relation.mention.undeclared 3
   version warrant.promoted 1
   version lifecycle.transition.not_permitted 2
