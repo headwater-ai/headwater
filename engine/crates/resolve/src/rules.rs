@@ -2561,6 +2561,12 @@ fn warrant_integrity(view: &View, out: &mut Vec<ResolveError>) {
     }
 }
 
+/// The sentence of the taxonomy model that requires a freshness window, which
+/// both refusals of a taxonomy with no window cite: context safety's here, and
+/// the core's for `facet_role: freshness` in [`crate::core::check`].
+pub(crate) const WINDOW_REQUIRED: &str =
+    "A freshness window is required (docs/spec/taxonomy-model.md#the-immutable-core)";
+
 /// Context safety, as far as a declaration exists for it: every `agent_rules`
 /// projection states a `budget`, and the facet that carries the freshness role
 /// states a staleness policy. The budget half runs whether or not any facet
@@ -2592,9 +2598,12 @@ fn context_safety(view: &View, out: &mut Vec<ResolveError>) {
         out.push(refusal(
             RULE,
             &format!("facets.{facet}"),
-            "carries the freshness role and declares no staleness policy, so nothing decides \
-             when a verification has expired"
-                .to_string(),
+            format!(
+                "carries the freshness role and declares no staleness policy, so nothing \
+                 decides when a verification has expired. {WINDOW_REQUIRED}. A team with no \
+                 review cycle sets a long one: `override: {{facets.{facet}.stale_after_days: \
+                 3650}}` in its overlay"
+            ),
         ));
     }
 }

@@ -347,7 +347,6 @@ This class dates from 2026-08-26. Before that date, such a finding was filed as 
 - [HW-OBL-0167](../obligations/0167-the-default-branch-requires-no-approving-review-which-is-the-condition-hw-dr-0034-named-as-reopening-it.md) — The default branch requires no approving review, which is the condition HW-DR-0034 named as reopening it
 - [HW-OBL-0172](../obligations/0172-nine-hand-kept-constants-enumerate-an-enum-and-nothing-holds-one-against-the-variants.md) — Nine hand-kept constants enumerate an enum and nothing holds one against the variants
 - [HW-OBL-0178](../obligations/0178-the-every-instance-report-detail-reaches-four-test-files-and-no-caller-outside-them.md) — The every-instance report detail reaches four test files and no caller outside them
-- [HW-OBL-0179](../obligations/0179-the-commit-gate-checks-prose-with-a-binary-it-never-compares-against-the-engine-sources.md) — The commit gate checks prose with a binary it never compares against the engine sources
 - [HW-OBL-0180](../obligations/0180-a-renderer-s-color-mode-is-wired-at-a-call-site-that-no-type-forbids-from-being-wrong.md) — A renderer's color mode is wired at a call site that no type forbids from being wrong
 - [HW-OBL-0182](../obligations/0182-the-publish-crates-retry-loop-has-no-retry-ceiling.md) — The publish-crates retry loop has no retry ceiling
 - [HW-OBL-0183](../obligations/0183-no-mechanism-holds-a-committed-binary-asset-against-a-run.md) — No mechanism holds a committed binary asset against a run
