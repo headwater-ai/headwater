@@ -60,10 +60,11 @@ add:
   # untyped. The design-spec entry's `doc_type` takes the same form for the same
   # reason.
   #
-  # No `role`. The role registry is closed at seven, none of them is this, and the
-  # diataxis entry took the same reading for `reader_mode`. The relevance canon
-  # is satisfied twice over here, because two kinds require the facet and a
-  # shelf discriminates on it.
+  # No `role`. The role registry is closed at seven and none of them is this.
+  # `carried` does not fit either: two kinds require the facet and a shelf
+  # discriminates on it, and HW-DR-0158 refuses a read of a carried facet. The
+  # diataxis entry's `reader_mode` is carried because nothing reads it. Those
+  # two reads satisfy the relevance canon twice over here.
   #
   # `volatility: stable` is a claim about the tradition rather than about this
   # engine: a document does not move from the functional level to the technical

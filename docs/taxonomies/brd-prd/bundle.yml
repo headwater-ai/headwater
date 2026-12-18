@@ -91,10 +91,11 @@ add:
   # `kinds` list by identity (`census::resolve`, step 3), so a value of `business`
   # against a kind named `brd` leaves the document untyped and every rule silent.
   #
-  # No `role`. The role registry is closed at seven, none of them is this, and the
-  # diataxis entry took the same reading for `reader_mode`. The relevance canon
-  # is satisfied twice over, because two kinds require the facet and a shelf
-  # discriminates on it.
+  # No `role`. The role registry is closed at seven and none of them is this.
+  # `carried` does not fit either: two kinds require the facet and a shelf
+  # discriminates on it, and HW-DR-0158 refuses a read of a carried facet. The
+  # diataxis entry's `reader_mode` is carried because nothing reads it. Those
+  # two reads satisfy the relevance canon twice over.
   #
   # The address is `requirement_tier` and not `tier`, because a consumer overlay
   # in the repository that hosts this library already holds `facets.tier`.
