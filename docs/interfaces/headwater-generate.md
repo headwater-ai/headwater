@@ -71,9 +71,9 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 
 ### What a projection writes, and why
 
-**A shelf index writes a bullet for each document, and a shelf sections file writes a heading.** A bullet carries no anchor, so nothing outside the index cites one row. A heading is an address, so a reader cites the row rather than the file. That difference is the reason for two kinds. A member that changed the shape of one output would be read by one kind and ignored by the other.
+**A shelf index writes a bullet for each document, and a shelf sections file writes a heading.** A bullet carries no anchor, so nothing outside the index cites one row. A heading is an address, so a reader cites the row rather than the file. That difference is the reason for two kinds. A member that changes the shape of one output is read by one kind and refused by the other, as `show` is ([HW-DR-0180](../decisions/0180-a-shelf-index-that-asks-for-it-heads-each-bound-folder-labels-a-document-by-identifier-and-name-and-marks-every-state-that-is-not-live.md)).
 
-**A projection interpolates a path, a facet value and a declared identity, and nothing else.** The heading text is the value of the facet in the `name` role ([the taxonomy model](../spec/taxonomy-model.md#the-meta-schema)). An identifier is refused, because a name exists to replace it. A template on the declaration is refused, because it puts authored prose in a taxonomy source. A taxonomy sits outside the corpus root, so no census row, language regime or link rule reads that prose. [Q4](../spec/decisions.md#q4--relation-storage) refused a second authoring location for an edge, and this rule applies that refusal to prose.
+**A projection interpolates a path, a facet value and a declared identity, and nothing else.** The heading text is the value of the facet in the `name` role ([the taxonomy model](../spec/taxonomy-model.md#the-meta-schema)). An identifier is refused as the only label of a document that has a name, because a name exists to replace it. A shelf index that states `show: [identifier]` writes the identifier beside the name, and never in its place. A template on the declaration is refused, because it puts authored prose in a taxonomy source. A taxonomy sits outside the corpus root, so no census row, language regime or link rule reads that prose. [Q4](../spec/decisions.md#q4--relation-storage) refused a second authoring location for an edge, and this rule applies that refusal to prose.
 
 **Every decline is whole.** A shelf that cannot name every document produces no file, and the run names the document that stopped it. A file with one section missing hides the document that it dropped, and a citation into that section fails with no stated reason. Two documents may not carry one name either. A renderer numbers the second of two equal headings, so a citation from the name resolves to the first document only.
 
@@ -110,6 +110,14 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 **A generated document declares no edge, and it carries the reciprocal halves that it owes.** [Q4](../spec/decisions.md#q4--relation-storage) makes front matter the one place where an author writes an edge. A generated document has no author. So the engine derives each owed half from the edge that another document wrote, and it derives no other edge.
 
 **The warrant does not change.** [Authoring and lifecycle](../spec/authoring-and-lifecycle.md#lifecycle) exempts a generated projection from acceptance and holds it to regeneration, and the census derives that warrant from the marker. A node carries the same value, and its declaration answers who stands behind it.
+
+### A shelf index
+
+**A `shelf_index` writes a flat list of names, unless the declaration states `show`** ([HW-DR-0180](../decisions/0180-a-shelf-index-that-asks-for-it-heads-each-bound-folder-labels-a-document-by-identifier-and-name-and-marks-every-state-that-is-not-live.md)). `show` lists one or more of three values, and each one is independent of the others. `bound_facets` writes a heading for each value of a facet that the shelf path binds, nested in pattern order. Groups follow the bytes of each value, and the rows of a group keep the reading order. A group heading addresses a group of documents and not one document. `identifier` labels a row `ID — name`. `state` marks every row whose state is not live, in the form ` (draft)`.
+
+**An entry that states `show` escapes its link text, and an entry that states none keeps its bytes.** A title that holds `]` stays one link. A shelf whose path binds nothing writes its flat list. The pointer page of an entry with `committed: false` names no document, so it ignores `show`, and the full list that `headwater export --into` writes uses it.
+
+**The engine refuses `show` on every kind but `shelf_index`, an empty list, and a value named twice.** The meta-schema refuses a value outside the three. `show` names no facet, because the folder binding is the one way to put the documents of a shelf into groups ([HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md)).
 
 ### A site navigation
 
