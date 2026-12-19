@@ -985,6 +985,29 @@ fn a_shelf_index_shows_what_its_show_member_names() {
         "filtered: {body}"
     );
 
+    // One team under two contexts: the group after `billing/edge` is
+    // `shipping/edge`, which shares `edge` but not the context, so both
+    // headings open again. A heading level opens where the path of values
+    // first differs, never where a later value happens to match.
+    let mut documents = register();
+    documents.push((
+        "docs/design/shipping/edge/a-gate.md",
+        design("gate", "title: Gates\nstatus: current\n"),
+    ));
+    let (body, _) = shown(
+        "shared-team",
+        &format!("{DESIGNS}\n      show: [bound_facets]"),
+        "",
+        &documents,
+    );
+    assert_eq!(
+        body,
+        format!(
+            "{head}{GROUPED}\n## billing\n\n### core\n\n- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n\n### edge\n\n- [Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n\n## shipping\n\n### edge\n\n- [Gates](shipping/edge/a-gate.md) — One design.\n\n### ops\n\n- [Route planning](shipping/ops/a-route.md) — One design.\n"
+        ),
+        "shared-team"
+    );
+
     // A heading value is a folder name, so `_` there is text. A `*` is held
     // by the unit test of `heading_text`, because Windows refuses it in a
     // folder name.
