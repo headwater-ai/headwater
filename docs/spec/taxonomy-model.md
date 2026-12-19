@@ -243,6 +243,10 @@ projections:
     for: [decisions, governance]
     output: "{shelf}/README.md"
     # show: [bound_facets, identifier, state]   # optional; headings per bound folder, `ID — name`, non-live states (HW-DR-0180), only a shelf_index takes it
+  - kind: shelf_sections
+    for: [decisions]
+    output: docs/decisions/register.md
+    # region: decisions              # optional; fills that marked region of an authored file with each document's body (HW-DR-0181), only a shelf_sections over one shelf takes it
   - kind: agent_rules                # one pointer file per document that governs code (HW-DR-0115)
     for: [decisions]
     output: ".github/instructions/{name}.instructions.md"

@@ -1635,6 +1635,102 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
                 ".headwater/overlay.yml: `projections.",
             ][..],
         ),
+        // `region` fills one marked region of an authored file from one
+        // shelf (#2370, HW-DR-0181). Only a `shelf_sections` over one shelf
+        // into one Markdown file takes it, and one region takes one entry.
+        (
+            "region-taken",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements".to_string(),
+            taken,
+        ),
+        (
+            "region-two-regions-of-one-file-taken",
+            format!(
+                "{}{}",
+                "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements",
+                "\n    - kind: shelf_sections\n      for: [decisions]\n      output: docs/subsystems/one.md\n      region: decisions"
+            ),
+            taken,
+        ),
+        (
+            "region-on-shelf-index-refused",
+            "\n    - kind: shelf_index\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements"
+                .to_string(),
+            &[
+                "is a `shelf_index` and states `region`",
+                ".headwater/overlay.yml: `projections.",
+                "only a `shelf_sections` takes `region`",
+            ][..],
+        ),
+        (
+            "region-name-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: \"-requirements\""
+                .to_string(),
+            &[
+                ".region` is `-requirements`, and a region name opens with a letter or a digit",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-shelf-placeholder-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: \"{shelf}/ONE.md\"\n      region: requirements"
+                .to_string(),
+            &[
+                "states `region`, and its output holds `{shelf}`",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-two-shelves-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems, decisions]\n      output: docs/subsystems/one.md\n      region: requirements"
+                .to_string(),
+            &[
+                "states `region`, and its `for` names 2 shelves",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-no-shelf-refused",
+            "\n    - kind: shelf_sections\n      output: docs/subsystems/one.md\n      region: requirements"
+                .to_string(),
+            &[
+                "states `region`, and its `for` names 0 shelves",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-identity-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements\n      identity:\n        id: \"HW-ONE\"\n        kind: subsystem\n        name: \"One\"".to_string(),
+            &[
+                "states `region`, and it states `identity`",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-uncommitted-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements\n      committed: false".to_string(),
+            &[
+                "is a `shelf_sections` and states `committed: false`",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-not-markdown-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.yml\n      region: requirements"
+                .to_string(),
+            &[
+                "its output `docs/subsystems/one.yml` is not a Markdown file",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-twice-refused",
+            format!("{}{}", "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements", "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements"),
+            &[
+                "both fill the region `requirements` of `docs/subsystems/one.md`",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
         (
             "agent-rules-budget-absent",
             agent_rules.to_string(),
@@ -1708,6 +1804,13 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
                 assert!(
                     locked.contains("bound_facets"),
                     "{label}: the lock carries `show`"
+                );
+                continue;
+            }
+            if label.starts_with("region-") {
+                assert!(
+                    locked.contains("region: requirements"),
+                    "{label}: the lock carries `region`"
                 );
                 continue;
             }

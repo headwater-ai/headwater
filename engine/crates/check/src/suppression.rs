@@ -284,7 +284,17 @@ const MARKER: &str = "headwater";
 /// phase after the walk does: a second read of one corpus can disagree with the
 /// first, and here the disagreement would be a directive that one pass honored
 /// and the other did not.
-pub fn declared(census: &Census, rules: &[&'static str]) -> (Vec<Suppression>, Vec<Refused>) {
+///
+/// A directive on a line of `regions`, the lines a projection fills from other
+/// documents ([`region_lines`]), is not read. It is a copy of a directive its
+/// source carries, and read here a copied `scope=file` directive would
+/// suppress findings in the prose the author wrote around the region
+/// (HW-DR-0181).
+pub fn declared(
+    census: &Census,
+    rules: &[&'static str],
+    regions: &RegionLines,
+) -> (Vec<Suppression>, Vec<Refused>) {
     let mut found = Vec::new();
     let mut refused = Vec::new();
     for row in &census.rows {
@@ -298,7 +308,15 @@ pub fn declared(census: &Census, rules: &[&'static str]) -> (Vec<Suppression>, V
             Step::ShelfMatched { shelf, .. } => Some(shelf.clone()),
             _ => None,
         });
-        scan(document, &row.path, shelf, rules, &mut found, &mut refused);
+        let (mut here, mut unread) = (Vec::new(), Vec::new());
+        scan(document, &row.path, shelf, rules, &mut here, &mut unread);
+        if let Some(lines) = regions.get(&row.path) {
+            let inside = |line: usize| lines.iter().any(|range| range.contains(&line));
+            here.retain(|suppression| !inside(suppression.line));
+            unread.retain(|refused| !inside(refused.line));
+        }
+        found.extend(here);
+        refused.extend(unread);
     }
     // A path a language regime lists outside the corpus root carries its
     // directives as a document under the root does, so an exception to one of
@@ -311,6 +329,62 @@ pub fn declared(census: &Census, rules: &[&'static str]) -> (Vec<Suppression>, V
         scan(document, &row.path, None, rules, &mut found, &mut refused);
     }
     (found, refused)
+}
+
+/// The lines of each file that a projection fills from other documents, by
+/// path: for each region of [`crate::context::Context::regions`] that the
+/// file holds well formed, the lines between its two marker lines, the marker
+/// lines excluded (HW-DR-0181). A region the file does not hold has no lines
+/// here, so every rule reads the file as its author wrote it, and
+/// `headwater generate` reports the region.
+pub type RegionLines = std::collections::BTreeMap<String, Vec<std::ops::Range<usize>>>;
+
+/// See [`RegionLines`].
+pub fn region_lines(
+    census: &Census,
+    regions: &std::collections::BTreeMap<String, Vec<String>>,
+) -> RegionLines {
+    let mut out = RegionLines::new();
+    if regions.is_empty() {
+        return out;
+    }
+    for row in &census.rows {
+        let Some(names) = regions.get(&row.path) else {
+            continue;
+        };
+        let Some(document) = &row.document else {
+            continue;
+        };
+        let Some((body, opens)) = document.body_source() else {
+            continue;
+        };
+        // The line of a byte of the body: counted from the last block that
+        // opens at or before it, whose line the parse recorded. The opening
+        // marker is a block before every byte of its region.
+        let line_of = |at: usize| -> Option<usize> {
+            let block = document.body.blocks.iter().rev().find(|block| {
+                block
+                    .span
+                    .start
+                    .offset
+                    .checked_sub(opens)
+                    .is_some_and(|start| start <= at)
+            })?;
+            let start = block.span.start.offset - opens;
+            Some(block.span.start.line + body.get(start..at)?.matches('\n').count())
+        };
+        for name in names {
+            let Ok(range) =
+                headwater_graph::anchors::region_range(body.as_bytes(), &row.path, name)
+            else {
+                continue;
+            };
+            if let (Some(from), Some(to)) = (line_of(range.start), line_of(range.end)) {
+                out.entry(row.path.clone()).or_default().push(from..to);
+            }
+        }
+    }
+    out
 }
 
 /// Every directive in one document's body.
@@ -733,6 +807,19 @@ fn directive(comment: &str) -> Option<String> {
         .trim()
         .to_string();
     let rest = inside.strip_prefix(MARKER)?;
+    // A region marker of HW-DR-0126 is not a directive. It opens with the
+    // same word and a `:`, and read as a directive it would be refused for a
+    // field it never meant to carry.
+    if let Some(after) = rest.strip_prefix(':') {
+        let marker = ["region", "endregion"].iter().any(|token| {
+            after
+                .strip_prefix(token)
+                .is_some_and(|tail| tail.starts_with([' ', '\t']))
+        });
+        if marker {
+            return None;
+        }
+    }
     // `headwater` and `headwaters` are different words, and a comment that
     // begins with the second is not a directive that lost a field.
     match rest.starts_with([' ', ':']) {

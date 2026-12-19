@@ -60,9 +60,9 @@
 //! ordinal, so the second anchor depends on the reading order, which a corpus
 //! edit moves. Reported, and no file written.
 
-use crate::{pointers, shelf_of, Declaration, Kind, Output, Plan, Unwritten};
+use crate::{pointers, shelf_of, Declaration, Kind, Output, Plan, Region, Unwritten};
 use headwater_census::census::Census;
-use headwater_query::{Pointer, Surface};
+use headwater_query::{Document, Pointer, Surface};
 
 /// The placeholder a shelf sections output path may carry, as for an index.
 const SHELF: &str = "{shelf}";
@@ -78,10 +78,14 @@ struct Section {
 
 pub(crate) fn emit(
     surface: &Surface<'_>,
-    _census: &Census,
+    census: &Census,
     declaration: &Declaration,
     plan: &mut Plan,
 ) {
+    if let Some(region) = &declaration.region {
+        fill(surface, census, declaration, region, plan);
+        return;
+    }
     let taxonomy = surface.taxonomy();
     let wanted: Vec<String> = match declaration.shelves.is_empty() {
         true => taxonomy.shelves.iter().map(|s| s.name.clone()).collect(),
@@ -130,69 +134,17 @@ pub(crate) fn emit(
         let directory = crate::shelf_index::directory_of(shelf.pattern.source());
         let path = declaration.output.replace(SHELF, &directory);
 
-        let on_shelf: Vec<_> = surface
-            .documents()
-            .into_iter()
-            .filter(|document| shelf_of(document.path, surface).is_some_and(|s| s.name == name))
-            .collect();
-
-        if on_shelf.is_empty() {
-            plan.unwritten.push(Unwritten {
-                at: path,
-                kind: Kind::ShelfSections,
-                reason: format!(
-                    "the shelf `{name}` holds no document, and an index of nothing asserts that \
-                     a shelf is there"
-                ),
-            });
-            continue;
-        }
-
-        let on_shelf = crate::shelf_index::admitted(declaration, on_shelf);
-        if on_shelf.is_empty() {
-            plan.unwritten.push(Unwritten {
-                at: path,
-                kind: Kind::ShelfSections,
-                reason: crate::shelf_index::filtered_out(declaration, &name),
-            });
-            continue;
-        }
-
-        let mut ordered = pointers(surface, &on_shelf);
-        surface.by_precedence(&mut ordered);
-
-        // The heading of each document, in the order the sections will be
-        // written. A document the taxonomy cannot name stops the whole file.
-        let mut sections = Vec::new();
-        let mut refused = None;
-        let marks = crate::terminal_marks(surface, &on_shelf);
-        for pointer in ordered {
-            let Some(document) = on_shelf
-                .iter()
-                .find(|document| document.path == pointer.path)
-            else {
+        let (sections, on_shelf) = match named(surface, declaration, &name) {
+            Ok(named) => named,
+            Err(reason) => {
+                plan.unwritten.push(Unwritten {
+                    at: path,
+                    kind: Kind::ShelfSections,
+                    reason,
+                });
                 continue;
-            };
-            match surface.name(document) {
-                Some(text) => sections.push(Section {
-                    name: text,
-                    mark: marks.get(&pointer.path).cloned(),
-                    pointer,
-                }),
-                None => {
-                    refused = Some(unnamed(surface, &pointer));
-                    break;
-                }
             }
-        }
-        if let Some(reason) = refused.or_else(|| collision(&sections)) {
-            plan.unwritten.push(Unwritten {
-                at: path,
-                kind: Kind::ShelfSections,
-                reason,
-            });
-            continue;
-        }
+        };
 
         // The identity of the file, before its body, because a declaration that
         // cannot say what the file is produces no file at all. A block written
@@ -265,6 +217,250 @@ pub(crate) fn emit(
     }
 }
 
+/// Fill the region `region` of the authored file the declaration names
+/// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)).
+///
+/// Each entry is a heading with the document's name, the pointer line, and
+/// the document's whole body. The heading stands one level below the nearest
+/// heading above the region, and the body's headings move to stand below it.
+/// Each relative link of a body is rewritten from the file's directory, so a
+/// link in a copy names its source and never a copy.
+///
+/// The emitter reads the file as the census read it, for the level and for
+/// the headings outside the region. Whether the file and its region are there
+/// is [`crate::run`]'s to refuse, because a refusal there fails the run and a
+/// line here does not. So where the census holds no such region, the emitter
+/// writes the region as though no heading stood above it, and the run then
+/// refuses it.
+///
+/// Every decline is whole, for the reason this module's header gives.
+fn fill(
+    surface: &Surface<'_>,
+    census: &Census,
+    declaration: &Declaration,
+    region: &str,
+    plan: &mut Plan,
+) {
+    let path = declaration.output.clone();
+    let at = headwater_graph::anchors::region_identity(&path, region);
+    let decline = |plan: &mut Plan, reason: String| {
+        plan.unwritten.push(Unwritten {
+            at: at.clone(),
+            kind: Kind::ShelfSections,
+            reason,
+        });
+    };
+    // The declaration reader admits a region over exactly one shelf.
+    let [name] = declaration.shelves.as_slice() else {
+        decline(
+            plan,
+            "a region is filled from exactly one shelf".to_string(),
+        );
+        return;
+    };
+    if !surface
+        .taxonomy()
+        .shelves
+        .iter()
+        .any(|shelf| &shelf.name == name)
+    {
+        decline(
+            plan,
+            format!("names the shelf `{name}`, which this taxonomy does not declare"),
+        );
+        return;
+    }
+    let sections = match named(surface, declaration, name) {
+        Ok((sections, _)) => sections,
+        Err(reason) => {
+            decline(plan, reason);
+            return;
+        }
+    };
+    let parsed: std::collections::BTreeMap<&str, &headwater_doc::Document> = census
+        .rows
+        .iter()
+        .filter_map(|row| Some((row.path.as_str(), row.document.as_deref()?)))
+        .collect();
+    let (above, outside) = match parsed.get(path.as_str()) {
+        Some(target) => placement(target, &path, region),
+        None => (1, Vec::new()),
+    };
+    let entry = above + 1;
+    if entry > 6 {
+        decline(
+            plan,
+            format!(
+                "the nearest heading above the region is at level {above}, so each entry would \
+                 stand at level {entry}, past level 6"
+            ),
+        );
+        return;
+    }
+    if let Some(section) = sections
+        .iter()
+        .find(|section| outside.contains(&section.name))
+    {
+        decline(
+            plan,
+            format!(
+                "`{}` is named `{}`, and `{path}` heads a section outside the region with that \
+                 text, so the entry would take that heading's anchor",
+                section.pointer.path, section.name
+            ),
+        );
+        return;
+    }
+    let base = crate::shelf_index::parent_of(&path);
+    let mut bytes = String::new();
+    for section in &sections {
+        bytes.push_str(&format!(
+            "\n{} {}\n\n",
+            "#".repeat(usize::from(entry)),
+            section.name
+        ));
+        bytes.push_str(&pointer_line(&base, section));
+        bytes.push('\n');
+        let Some(copied) = parsed
+            .get(section.pointer.path.as_str())
+            .and_then(|document| crate::copy::body(document))
+        else {
+            continue;
+        };
+        if copied.holds("headwater:region") || copied.holds("headwater:endregion") {
+            decline(
+                plan,
+                format!(
+                    "`{}` holds a region marker, and a copy of it would put one region inside \
+                     another",
+                    section.pointer.path
+                ),
+            );
+            return;
+        }
+        let shift = match copied.highest() {
+            Some(highest) => i16::from(entry) + 1 - i16::from(highest),
+            None => 0,
+        };
+        let copied = match copied.shifted(shift) {
+            Ok(copied) => copied,
+            Err(reason) => {
+                decline(plan, format!("in `{}`, {reason}", section.pointer.path));
+                return;
+            }
+        };
+        let (text, left) = crate::copy::relinked(&copied, &section.pointer.path, &base);
+        for link in left {
+            plan.unwritten.push(Unwritten {
+                at: section.pointer.path.clone(),
+                kind: Kind::ShelfSections,
+                reason: format!(
+                    "the body holds the link `{link}`, and the region `{at}` leaves it as \
+                     written, so it does not resolve from that file. Write it as a Markdown link \
+                     with a plain destination"
+                ),
+            });
+        }
+        if !text.is_empty() {
+            bytes.push('\n');
+            bytes.push_str(&text);
+            bytes.push('\n');
+        }
+    }
+    bytes.push('\n');
+    plan.regions.push(Region {
+        path,
+        name: region.to_string(),
+        bytes,
+    });
+}
+
+/// Where the region `region` of the authored `target` stands: the level of
+/// the nearest heading above its opening marker, 1 where none is, and the
+/// text of each heading outside it. A file that holds no such region reads as
+/// one with no heading at all, and [`crate::run`] refuses it.
+fn placement(target: &headwater_doc::Document, path: &str, region: &str) -> (u8, Vec<String>) {
+    let Some((body, opens)) = target.body_source() else {
+        return (1, Vec::new());
+    };
+    let Ok(range) = headwater_graph::anchors::region_range(body.as_bytes(), path, region) else {
+        return (1, Vec::new());
+    };
+    let mut above = 1;
+    let mut outside = Vec::new();
+    for heading in target.body.headings() {
+        let Some(at) = heading.span.start.offset.checked_sub(opens) else {
+            continue;
+        };
+        if range.contains(&at) {
+            continue;
+        }
+        if at < range.start && heading.quote_depth == 0 {
+            if let Some(level) = heading.level() {
+                above = level;
+            }
+        }
+        outside.push(heading.text().trim().to_string());
+    }
+    (above, outside)
+}
+
+/// The sections of the shelf `name`, in reading order, and the documents they
+/// stand for, or why the declaration writes nothing for the shelf: an empty
+/// shelf, a filter that admits nothing, a document the taxonomy cannot name,
+/// and two documents with one name.
+fn named<'a>(
+    surface: &Surface<'a>,
+    declaration: &Declaration,
+    name: &str,
+) -> Result<(Vec<Section>, Vec<Document<'a>>), String> {
+    let on_shelf: Vec<_> = surface
+        .documents()
+        .into_iter()
+        .filter(|document| shelf_of(document.path, surface).is_some_and(|s| s.name == name))
+        .collect();
+
+    if on_shelf.is_empty() {
+        return Err(format!(
+            "the shelf `{name}` holds no document, and an index of nothing asserts that a shelf \
+             is there"
+        ));
+    }
+
+    let on_shelf = crate::shelf_index::admitted(declaration, on_shelf);
+    if on_shelf.is_empty() {
+        return Err(crate::shelf_index::filtered_out(declaration, name));
+    }
+
+    let mut ordered = pointers(surface, &on_shelf);
+    surface.by_precedence(&mut ordered);
+
+    // The heading of each document, in the order the sections will be
+    // written. A document the taxonomy cannot name stops the whole file.
+    let mut sections = Vec::new();
+    let marks = crate::terminal_marks(surface, &on_shelf);
+    for pointer in ordered {
+        let Some(document) = on_shelf
+            .iter()
+            .find(|document| document.path == pointer.path)
+        else {
+            continue;
+        };
+        match surface.name(document) {
+            Some(text) => sections.push(Section {
+                name: text,
+                mark: marks.get(&pointer.path).cloned(),
+                pointer,
+            }),
+            None => return Err(unnamed(surface, &pointer)),
+        }
+    }
+    if let Some(reason) = collision(&sections) {
+        return Err(reason);
+    }
+    Ok((sections, on_shelf))
+}
+
 /// Why one document could not be named, stated so that a reader knows whether
 /// to edit the taxonomy or the document.
 ///
@@ -330,56 +526,65 @@ fn render(shelf: &str, output: &str, sections: &[Section], front: Option<&str>) 
     let base = crate::shelf_index::parent_of(output);
     for section in sections {
         out.push_str(&format!("\n## {}\n\n", section.name));
-        let target = crate::shelf_index::relative(&base, &section.pointer.path);
-        let label = section
-            .pointer
-            .id
-            .clone()
-            .unwrap_or_else(|| crate::shelf_index::file_name(&section.pointer.path));
-        // The heading carries the name and this line carries the identifier,
-        // and the two together are what one row of this kind says. So this is
-        // the one emitter of the three that does not call [`crate::label`].
-        // `label` answers the question "one string for this document, and the
-        // caller has room for exactly one": [`crate::shelf_index`] writes a
-        // bullet and [`crate::site_nav`] writes a navigation entry, and each
-        // has room for one. This kind has room for two, because a heading is
-        // the address a citation lands on and the line under it is the link.
-        // Reading the name in both places would print it twice and drop the
-        // identifier from the only rendered surface that still shows one.
-        //
-        // The two emitters therefore differ in what they show and never in
-        // what they claim. `docs/decisions/README.md` renders a decision as
-        // `[Q1 — Implementation language](…)`, and
-        // `docs/spec/open-questions.md` renders the same decision as a
-        // heading `## Q1 — Implementation language` over `[HW-DR-0001](…)`.
-        // A reader of the second learns one more thing about the same row.
-        // The file name stays the fall-through for a document with no
-        // identifier, because a poor label is better than a missing link.
-        //
-        // It also keeps this module out of the business of guessing whether a
-        // summary ends a sentence, which is punctuation that no facet states.
-        out.push_str(&format!("[{label}]({target})"));
-        // On the link line and never in the heading: a heading is the address
-        // a citation lands on, and a state change must not move it.
-        if let Some(mark) = &section.mark {
-            out.push_str(mark);
-        }
-        if let Some(summary) = &section.pointer.summary {
-            out.push_str(&format!(" — {summary}"));
-        }
-        // Distribution and federation (docs/spec/distribution-and-federation.md) rules that an emitter which cannot carry the warrant does not
-        // carry the content. Markdown carries it, so the section says it.
-        match (&section.pointer.outside, section.pointer.unwarranted) {
-            (Some(warrant), _) => out.push_str(&format!(
-                " (warrant `{warrant}` is not one of the four values, so no acceptance is read \
-                 from it)"
-            )),
-            (None, true) => out.push_str(" (asserted, and no human has accepted it)"),
-            (None, false) => {}
-        }
+        out.push_str(&pointer_line(&base, section));
         out.push('\n');
     }
     out
+}
+
+/// The line under one heading: the identifier linked from `base`, the
+/// terminal mark, the summary and the warrant note. A `shelf_sections` file
+/// and a region (HW-DR-0181) write the same line.
+fn pointer_line(base: &str, section: &Section) -> String {
+    let mut line = String::new();
+    let target = crate::shelf_index::relative(base, &section.pointer.path);
+    let label = section
+        .pointer
+        .id
+        .clone()
+        .unwrap_or_else(|| crate::shelf_index::file_name(&section.pointer.path));
+    // The heading carries the name and this line carries the identifier,
+    // and the two together are what one row of this kind says. So this is
+    // the one emitter of the three that does not call [`crate::label`].
+    // `label` answers the question "one string for this document, and the
+    // caller has room for exactly one": [`crate::shelf_index`] writes a
+    // bullet and [`crate::site_nav`] writes a navigation entry, and each
+    // has room for one. This kind has room for two, because a heading is
+    // the address a citation lands on and the line under it is the link.
+    // Reading the name in both places would print it twice and drop the
+    // identifier from the only rendered surface that still shows one.
+    //
+    // The two emitters therefore differ in what they show and never in
+    // what they claim. `docs/decisions/README.md` renders a decision as
+    // `[Q1 — Implementation language](…)`, and
+    // `docs/spec/open-questions.md` renders the same decision as a
+    // heading `## Q1 — Implementation language` over `[HW-DR-0001](…)`.
+    // A reader of the second learns one more thing about the same row.
+    // The file name stays the fall-through for a document with no
+    // identifier, because a poor label is better than a missing link.
+    //
+    // It also keeps this module out of the business of guessing whether a
+    // summary ends a sentence, which is punctuation that no facet states.
+    line.push_str(&format!("[{label}]({target})"));
+    // On the link line and never in the heading: a heading is the address
+    // a citation lands on, and a state change must not move it.
+    if let Some(mark) = &section.mark {
+        line.push_str(mark);
+    }
+    if let Some(summary) = &section.pointer.summary {
+        line.push_str(&format!(" — {summary}"));
+    }
+    // Distribution and federation (docs/spec/distribution-and-federation.md) rules that an emitter which cannot carry the warrant does not
+    // carry the content. Markdown carries it, so the section says it.
+    match (&section.pointer.outside, section.pointer.unwarranted) {
+        (Some(warrant), _) => line.push_str(&format!(
+            " (warrant `{warrant}` is not one of the four values, so no acceptance is read \
+             from it)"
+        )),
+        (None, true) => line.push_str(" (asserted, and no human has accepted it)"),
+        (None, false) => {}
+    }
+    line
 }
 
 #[cfg(test)]
