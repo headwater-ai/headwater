@@ -102,9 +102,18 @@ fn root(label: &str, region: &str, declare: bool, extra_a: &str) -> Root {
         );
         // The claim files, so that `identifier.claim.missing`, an error, does
         // not stand in for the finding a case reads.
-        write(".headwater/ids/decision_id/HW-DR-0002", &format!("{SPEC}\n"));
-        write(".headwater/ids/requirement_id/HW-REQ-0001", &format!("{A}\n"));
-        write(".headwater/ids/requirement_id/HW-REQ-0002", &format!("{B}\n"));
+        write(
+            ".headwater/ids/decision_id/HW-DR-0002",
+            &format!("{SPEC}\n"),
+        );
+        write(
+            ".headwater/ids/requirement_id/HW-REQ-0001",
+            &format!("{A}\n"),
+        );
+        write(
+            ".headwater/ids/requirement_id/HW-REQ-0002",
+            &format!("{B}\n"),
+        );
         if declare {
             let overlay = at.join(".headwater/overlay.yml");
             let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
@@ -161,7 +170,11 @@ fn a_region_is_filled_held_and_only_its_own_bytes_are_stale() {
     let generated = root.run(&["generate"]);
     assert_eq!(generated.code, Some(0), "{}", text(&generated));
     let after = read(&root, SPEC);
-    assert_eq!(outside(&after), outside(&before), "no byte outside the region moves");
+    assert_eq!(
+        outside(&after),
+        outside(&before),
+        "no byte outside the region moves"
+    );
     let region = region_of(&after);
     // One entry for each requirement, one level below `## Decision`, in the
     // reading order, each with its pointer line and its whole body.
@@ -194,7 +207,10 @@ fn a_region_is_filled_held_and_only_its_own_bytes_are_stale() {
             "{heading:?}\n{region}"
         );
     }
-    assert!(!region.contains("\nid: "), "no front matter is copied\n{region}");
+    assert!(
+        !region.contains("\nid: "),
+        "no front matter is copied\n{region}"
+    );
 
     let held = root.run(&["generate", "--check"]);
     assert_eq!(held.code, Some(0), "{}", text(&held));
@@ -203,7 +219,10 @@ fn a_region_is_filled_held_and_only_its_own_bytes_are_stale() {
     write(
         &root,
         SPEC,
-        &after.replace("The widget is a small pump.", "The widget is a very small pump."),
+        &after.replace(
+            "The widget is a small pump.",
+            "The widget is a very small pump.",
+        ),
     );
     let outside_edit = root.run(&["generate", "--check"]);
     assert_eq!(outside_edit.code, Some(0), "{}", text(&outside_edit));
@@ -224,7 +243,10 @@ fn a_region_is_filled_held_and_only_its_own_bytes_are_stale() {
     assert_eq!(rewritten.code, Some(0), "{}", text(&rewritten));
     let again = read(&root, SPEC);
     assert_eq!(region_of(&again), region, "the region is written back");
-    assert!(again.contains("The widget is a very small pump."), "{again}");
+    assert!(
+        again.contains("The widget is a very small pump."),
+        "{again}"
+    );
 }
 
 /// A `shelf_sections` with no `region` writes the whole file it wrote before
@@ -332,8 +354,16 @@ fn a_finding_in_a_copied_body_is_reported_once_on_its_source() {
     assert!(on_copy.is_empty(), "{on_copy:?}\n{}", text(&checked));
 
     let fixed = root.run(&["check", "--fix"]);
-    assert!(read(&root, A).contains("The color of the pump"), "{}", text(&fixed));
-    assert_eq!(read(&root, SPEC), filled, "--fix writes nothing in the region");
+    assert!(
+        read(&root, A).contains("The color of the pump"),
+        "{}",
+        text(&fixed)
+    );
+    assert_eq!(
+        read(&root, SPEC),
+        filled,
+        "--fix writes nothing in the region"
+    );
 }
 
 /// A `scope=file` directive copied out of a source suppresses nothing in the
@@ -424,7 +454,11 @@ fn a_region_marker_is_not_read_as_a_directive() {
             .into_iter()
             .filter(|line| line.contains("directive"))
             .collect();
-        assert!(refused.is_empty(), "{declare}: {refused:?}\n{}", text(&checked));
+        assert!(
+            refused.is_empty(),
+            "{declare}: {refused:?}\n{}",
+            text(&checked)
+        );
         assert!(
             !checked.out.contains("region requirements"),
             "{declare}\n{}",
@@ -458,7 +492,12 @@ fn a_region_that_cannot_be_written_whole_is_not_written() {
 
     // An entry name that is the text of a heading outside the region would
     // take that heading's anchor.
-    let root = self::root("taken", &format!("## The widget starts on demand\n\n{}", empty()), true, "");
+    let root = self::root(
+        "taken",
+        &format!("## The widget starts on demand\n\n{}", empty()),
+        true,
+        "",
+    );
     let before = read(&root, SPEC);
     let ran = root.run(&["generate"]);
     assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
