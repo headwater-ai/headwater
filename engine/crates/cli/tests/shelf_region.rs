@@ -32,7 +32,11 @@ const CLOSE: &str = "<!-- headwater:endregion requirements -->";
 /// The declaration, as an adopter writes it.
 const DECLARED: &str = "    - kind: shelf_sections\n      for: [verified_requirements]\n      output: docs/decisions/0002-the-widget-requirements.md\n      region: requirements\n";
 
-/// The authored decision, with `region` standing between its prose.
+/// The relation the adopter's requirements declare to their specification.
+const SATISFIES: &str = "  relations.satisfies:\n    family: evidence\n    from: [requirement]\n    to:   [governed_document]\n    cardinality: many\n    created_by: author\n";
+
+/// The authored decision, with `region` standing under its `## Requirements`
+/// heading between its prose.
 fn spec(region: &str) -> String {
     format!(
         "---\nid: HW-DR-0002\ntitle: The widget requirements\nstatus: current\n\
@@ -41,7 +45,7 @@ fn spec(region: &str) -> String {
          warrant: asserted\n  agency: human\n  evidence_basis: unevidenced\n---\n\n\
          # The widget requirements\n\n## Context\n\nThe widget is a small pump. Its \
          requirements live on their own shelf.\n\n## Decision\n\nThe widget meets the \
-         requirements below.\n\n{region}\n## Consequences\n\nA reader finds every \
+         requirements below.\n\n## Requirements\n\n{region}\n## Consequences\n\nA reader finds every \
          requirement in one page.\n"
     )
 }
@@ -59,7 +63,7 @@ fn requirement(id: &str, title: &str, other: &str, extra: &str) -> String {
         "---\nid: {id}\nstatus: current\nstatus_since: 2026-08-01\n\
          summary: \"{title}, so the tank holds its level.\"\nlast_verified: 2026-08-01\n\
          title: \"{title}\"\nprovenance:\n  warrant: asserted\n  agency: human\n  \
-         evidence_basis: unevidenced\nrelations:\n  traces_to:\n    - HW-DR-0002\n---\n\n\
+         evidence_basis: unevidenced\nrelations:\n  satisfies:\n    - HW-DR-0002\n---\n\n\
          # {title}\n\n## Context\n\nThe pump serves one tank. The [other requirement]({other}) \
          states the other half, and the [rationale](#rationale) says why.{extra}\n\n\
          ### Rationale\n\nA tank that overflows floods the room.\n\n## Requirement\n\n\
@@ -119,8 +123,18 @@ fn root(label: &str, region: &str, declare: bool, extra_a: &str) -> Root {
             ".headwater/ids/requirement_id/HW-REQ-0002",
             &format!("{B}\n"),
         );
+        // The adopter's edge: a requirement `satisfies` the specification
+        // it belongs to. The standard package declares no such relation, so
+        // the overlay adds it, as the adopter's overlay does.
+        let overlay = at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        assert!(text.contains("\nadd:\n"), "the overlay adds declarations");
+        std::fs::write(
+            &overlay,
+            text.replacen("\nadd:\n", &format!("\nadd:\n{SATISFIES}"), 1),
+        )
+        .expect("the overlay writes");
         if declare {
-            let overlay = at.join(".headwater/overlay.yml");
             let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
             let from = "\n  projections:\n";
             assert!(text.contains(from), "the overlay declares projections");
@@ -161,9 +175,10 @@ fn outside(file: &str) -> String {
     format!("{}{}", &file[..open], &file[close..])
 }
 
-/// The findings of a check run on `path` whose text holds `needle`. A finding
-/// is a line that opens with two spaces and the path, and the deeper lines
-/// under it.
+/// The reported findings of a check run on `path` whose text holds `needle`.
+/// A finding is a line that opens with two spaces and the path, and the
+/// deeper lines under it. A finding that a directive suppressed is listed
+/// with `not reported`, and it is not counted.
 fn findings_on(ran: &common::Ran, path: &str, needle: &str) -> usize {
     let head = format!("  {path}:");
     let mut count = 0;
@@ -171,7 +186,7 @@ fn findings_on(ran: &common::Ran, path: &str, needle: &str) -> usize {
     for line in ran.out.lines() {
         if line.starts_with("  ") && !line.starts_with("   ") {
             if let Some(finding) = open.take() {
-                count += usize::from(finding.contains(needle));
+                count += usize::from(reported(&finding, needle));
             }
             if line.starts_with(&head) {
                 open = Some(String::new());
@@ -183,7 +198,11 @@ fn findings_on(ran: &common::Ran, path: &str, needle: &str) -> usize {
             finding.push('\n');
         }
     }
-    count + open.map_or(0, |finding| usize::from(finding.contains(needle)))
+    count + open.map_or(0, |finding| usize::from(reported(&finding, needle)))
+}
+
+fn reported(finding: &str, needle: &str) -> bool {
+    finding.contains(needle) && !finding.contains("not reported")
 }
 
 /// The decisive case (HW-DR-0181).
@@ -411,6 +430,21 @@ fn a_copied_file_directive_suppresses_nothing_in_the_authored_prose() {
     let checked = root.run(&["check"]);
     let found = findings_on(&checked, SPEC, "behaviour");
     assert_eq!(found, 1, "{}", text(&checked));
+
+    // The control arm: with the declaration gone the region is the author's
+    // prose, so the same directive is read and suppresses the finding. A
+    // directive that suppressed nothing anywhere would pass the case above.
+    let overlay = read(&root, ".headwater/overlay.yml");
+    write(
+        &root,
+        ".headwater/overlay.yml",
+        &overlay.replacen(DECLARED, "", 1),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}", text(&resolved));
+    let checked = root.run(&["check"]);
+    let found = findings_on(&checked, SPEC, "behaviour");
+    assert_eq!(found, 0, "{}", text(&checked));
 }
 
 /// The links of a copy resolve, and the proof runs with the declaration gone,
@@ -499,6 +533,19 @@ fn a_region_that_cannot_be_written_whole_is_not_written() {
     let ran = root.run(&["generate"]);
     assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
     assert!(text(&ran).contains("level 6"), "{}", text(&ran));
+
+    // An entry past level 6: the region sits under a level-6 heading, so the
+    // entry itself would be at 7, whatever the body holds.
+    let deepest = format!("###### Deepest\n\n{}", empty());
+    let root = self::root("deepest", &deepest, true, "");
+    let before = read(&root, SPEC);
+    let ran = root.run(&["generate"]);
+    assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
+    assert!(
+        text(&ran).contains("each entry would stand at level 7"),
+        "{}",
+        text(&ran)
+    );
 
     // An entry name that is the text of a heading outside the region would
     // take that heading's anchor.
