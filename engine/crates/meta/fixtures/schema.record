@@ -1,4 +1,4 @@
-headwater/taxonomy 0.25.0
+headwater/taxonomy 0.26.0
 
 declarations
   taxonomy (required) scalar:string
@@ -159,6 +159,7 @@ declarations
         aggregate (required) scalar:integer
       copy_section scalar:string
       show seq of enum[bound_facets identifier state]
+      region scalar:string
   obligations map of members
       statement (required) scalar:string
       rationale (required) scalar:string
