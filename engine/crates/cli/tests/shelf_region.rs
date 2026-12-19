@@ -291,6 +291,27 @@ fn a_region_is_filled_held_and_only_its_own_bytes_are_stale() {
         again.contains("The widget is a very small pump."),
         "{again}"
     );
+
+    // The third direction: an edit to a source makes the region stale, so the
+    // region is derived and not a snapshot somebody typed.
+    write(
+        &root,
+        A,
+        &read(&root, A).replace("floods the room", "floods the plant room"),
+    );
+    let source_edit = root.run(&["generate", "--check"]);
+    assert_eq!(source_edit.code, Some(1), "{}", text(&source_edit));
+    assert!(
+        text(&source_edit).contains(&format!("{SPEC}#requirements")),
+        "{}",
+        text(&source_edit)
+    );
+    let regenerated = root.run(&["generate"]);
+    assert_eq!(regenerated.code, Some(0), "{}", text(&regenerated));
+    assert!(
+        region_of(&read(&root, SPEC)).contains("floods the plant room"),
+        "the region follows its source"
+    );
 }
 
 /// A `shelf_sections` with no `region` writes the whole file it wrote before
