@@ -105,6 +105,7 @@ use std::path::Path;
 
 pub mod agent_rules;
 pub mod consumer_surface;
+mod copy;
 mod derived;
 pub mod descriptor;
 pub mod emitters;
