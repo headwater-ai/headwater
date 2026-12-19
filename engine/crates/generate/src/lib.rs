@@ -539,6 +539,13 @@ pub struct Declaration {
     /// and for a `shelf_index` that states none, which writes the flat list of
     /// names byte for byte as before the member existed.
     pub show: Show,
+    /// The one marked region of an authored file that a `shelf_sections`
+    /// fills with the whole body of each document on its shelf
+    /// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)).
+    /// `None` for every other kind, which [`region`] refuses the member on,
+    /// and for a `shelf_sections` that names none, which writes its whole file
+    /// byte for byte as before the member existed.
+    pub region: Option<String>,
 }
 
 /// The `show` member of a `shelf_index`: three independent asks, each `false`
@@ -879,6 +886,24 @@ impl Projections {
                     continue;
                 }
             };
+            let region = match region(
+                body,
+                kind,
+                index,
+                &output.text,
+                &shelves,
+                identity.is_some(),
+                committed,
+            ) {
+                Ok(region) => region,
+                Err(message) => {
+                    errors.push(DeclarationError {
+                        message,
+                        span: item.span,
+                    });
+                    continue;
+                }
+            };
             if matches!(kind, Kind::ShelfIndex | Kind::ShelfSections) {
                 shelf_outputs.push(ShelfOutput {
                     index,
@@ -887,6 +912,7 @@ impl Projections {
                     kind,
                     identity: identity.is_some(),
                     committed,
+                    region: region.clone(),
                     span: item.span,
                 });
             }
@@ -925,6 +951,7 @@ impl Projections {
                 budget,
                 copy_section,
                 show,
+                region,
             });
         }
         // Two `agent_rules` on one template would put two budgets on every
@@ -1163,6 +1190,89 @@ fn copy_section(
              copied section would put the text of several documents into one file. \
              HW-DR-0174 refuses it there. Declare a `.github/instructions/` or a \
              `.claude/rules/` output, or drop `copy_section`"
+        ));
+    }
+    Ok(Some(name.to_string()))
+}
+
+/// The `region` member of one projection, `None` where it is absent
+/// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)).
+///
+/// Only a `shelf_sections` takes it, and only over one shelf into one
+/// authored Markdown file. Each refusal is a shape the writer could not hold:
+/// `{shelf}` and several shelves write several files, an `identity` writes
+/// front matter into a file whose author already wrote it, and `committed:
+/// false` builds at publish time a file that the author keeps in the tree.
+/// The name is held to the marker grammar of HW-DR-0126, so a name that no
+/// marker can carry is refused here and not at the first write.
+fn region(
+    body: &Mapping,
+    kind: Kind,
+    index: usize,
+    output: &str,
+    shelves: &[String],
+    identity: bool,
+    committed: bool,
+) -> Result<Option<String>, String> {
+    let Some(node) = body.get("region") else {
+        return Ok(None);
+    };
+    if kind != Kind::ShelfSections {
+        return Err(format!(
+            "`projections.{index}` is a `{}` and states `region`, and only a `shelf_sections` \
+             takes `region`. It fills one marked region of an authored file with the documents \
+             of one shelf",
+            kind.name()
+        ));
+    }
+    let Some(name) = node.value.as_scalar() else {
+        return Err(format!(
+            "`projections.{index}.region` is {}, and it names one region of the output file",
+            node.value.kind_name()
+        ));
+    };
+    let name = name.text.trim();
+    if !headwater_graph::anchors::is_region_name(name) {
+        return Err(format!(
+            "`projections.{index}.region` is `{name}`, and a region name opens with a letter or \
+             a digit and holds only letters, digits, `_`, `.` and `-`, as the marker \
+             `headwater:region <name>` reads it (HW-DR-0126)"
+        ));
+    }
+    let refuse = |why: &str| {
+        Err(format!(
+            "`projections.{index}` states `region`, and {why}. HW-DR-0181 fills one region of \
+             one authored file with the documents of one shelf"
+        ))
+    };
+    if output.contains(shelf_index::SHELF) {
+        return refuse("its output holds `{shelf}`, which writes one file for each shelf");
+    }
+    if shelves.len() != 1 {
+        return refuse(&format!(
+            "its `for` names {} shelves. Name exactly one",
+            shelves.len()
+        ));
+    }
+    if identity {
+        return refuse(
+            "it states `identity`, and the authored file already carries its own front matter",
+        );
+    }
+    if !committed {
+        return refuse(
+            "it states `committed: false`, and the authored file that holds the region is in \
+             the tree",
+        );
+    }
+    let markdown = std::path::Path::new(output)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension, "md" | "markdown"));
+    if !markdown {
+        return refuse(&format!(
+            "its output `{output}` is not a Markdown file, which is the one format whose region \
+             this engine fills"
         ));
     }
     Ok(Some(name.to_string()))
@@ -1434,6 +1544,8 @@ struct ShelfOutput {
     kind: Kind,
     identity: bool,
     committed: bool,
+    /// The region of the output that the entry fills, where it states one.
+    region: Option<String>,
     span: Span,
 }
 
@@ -1478,7 +1590,32 @@ fn shelf_path_clashes(root: &Mapping, entries: &[ShelfOutput]) -> Vec<Declaratio
     // order, so each clash is reported once and in a stable order.
     let mut planned: Vec<(String, usize, String)> = Vec::new();
     let mut errors = Vec::new();
+    // A region entry writes inside one file and never the file, so it meets
+    // another entry only on the same region of the same file. Two regions of
+    // one file are two entries that never meet (HW-DR-0181).
+    let mut regions: Vec<(&str, &str, usize)> = Vec::new();
     for entry in entries {
+        let Some(region) = entry.region.as_deref() else {
+            continue;
+        };
+        if let Some((_, _, first)) = regions
+            .iter()
+            .find(|(output, name, _)| *output == entry.output && *name == region)
+        {
+            errors.push(DeclarationError {
+                message: format!(
+                    "`projections.{first}` and `projections.{}` both fill the region `{region}` \
+                     of `{}`, and each would write over the other. Give one of them its own \
+                     region",
+                    entry.index, entry.output
+                ),
+                span: entry.span,
+            });
+            continue;
+        }
+        regions.push((&entry.output, region, entry.index));
+    }
+    for entry in entries.iter().filter(|entry| entry.region.is_none()) {
         let wanted: Vec<&String> = match entry.shelves.is_empty() {
             true => declared.iter().map(|(name, _)| name).collect(),
             false => entry.shelves.iter().collect(),
@@ -1709,6 +1846,31 @@ impl Output {
                 .declared
                 .as_deref()
                 .is_some_and(agent_rules::per_directory)
+    }
+}
+
+/// One region of an authored file that this run would fill
+/// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)).
+///
+/// The engine owns the bytes between the two marker lines and nothing else,
+/// so this carries those bytes alone. [`run`] reads the file, finds the region
+/// with [`headwater_graph::anchors::region_range`], and compares or replaces
+/// exactly those bytes.
+#[derive(Clone, Debug)]
+pub struct Region {
+    /// The authored file, relative to the root, as the declaration names it.
+    pub path: String,
+    /// The region name, between the markers.
+    pub name: String,
+    /// The bytes of the region, without either marker line.
+    pub bytes: String,
+}
+
+impl Region {
+    /// `path#name`, the form a report line and a stale region take, and the
+    /// identity HW-DR-0126 gives a region.
+    pub fn at(&self) -> String {
+        headwater_graph::anchors::region_identity(&self.path, &self.name)
     }
 }
 
@@ -2154,6 +2316,11 @@ impl UnreadableDocument {
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     pub outputs: Vec<Output>,
+    /// The regions of authored files this run would fill (HW-DR-0181). Apart
+    /// from [`Plan::outputs`], because an output is a whole file that the
+    /// engine owns and a region is not: nothing that reads an output's path,
+    /// such as the orphan rule or a site navigation, reads a region.
+    pub regions: Vec<Region>,
     pub unwritten: Vec<Unwritten>,
     /// Committed transcripts a confirmation refused. Where the state of the
     /// transcript holds the refusal, a write run refuses before its first
@@ -2715,6 +2882,16 @@ pub enum Verdict {
     /// that keeps its own `AGENTS.md`, so the projection yields to it, and a
     /// symlink is never followed or written through.
     Yielded,
+    /// Not written and not compared: a region of an authored file
+    /// (HW-DR-0181) that the file does not hold, or a file that is absent or
+    /// generated. `name` and `reason` say which, and `declared` names the
+    /// `output` of the declaration, so the line names what to change
+    /// (HW-DR-0135).
+    RegionRefused {
+        declared: String,
+        name: String,
+        reason: String,
+    },
 }
 
 impl Verdict {
@@ -2736,6 +2913,7 @@ impl Verdict {
                 | Verdict::Escapes
                 | Verdict::Pruned
                 | Verdict::Failed(_)
+                | Verdict::RegionRefused { .. }
         )
     }
 
@@ -2786,6 +2964,15 @@ impl Verdict {
                  is there, and a per-directory `AGENTS.md` never writes over one (HW-DR-0140). \
                  The pointers it would hold are not in this directory"
                 .to_string(),
+            Verdict::RegionRefused {
+                declared,
+                name,
+                reason,
+            } => format!(
+                "not written: {reason}. The `shelf_sections` declaration with output \
+                 `{declared}` and region `{name}` names it: mark the region in that file, or \
+                 change the declaration"
+            ),
         }
     }
 }
@@ -2920,7 +3107,10 @@ impl Report {
             || self.wrote.iter().any(|wrote| {
                 matches!(
                     wrote.verdict,
-                    Verdict::Occupied { .. } | Verdict::MarkerUnread | Verdict::Escapes
+                    Verdict::Occupied { .. }
+                        | Verdict::MarkerUnread
+                        | Verdict::Escapes
+                        | Verdict::RegionRefused { .. }
                 )
             })
     }
@@ -3529,6 +3719,71 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             digest,
         });
     }
+    // Each region of an authored file (HW-DR-0181). The file is read once and
+    // every region of it is spliced into one text, so two regions of one file
+    // are one write that holds both.
+    let mut filled: std::collections::BTreeMap<std::path::PathBuf, (String, Vec<usize>)> =
+        std::collections::BTreeMap::new();
+    for region in &plan.regions {
+        let at = region.at();
+        if escapes(plan, Kind::ShelfSections, &region.path) {
+            report.wrote.push(Wrote {
+                path: at,
+                kind: Kind::ShelfSections,
+                verdict: Verdict::Escapes,
+                digest: None,
+            });
+            continue;
+        }
+        let path = root.join(&region.path);
+        let refused = |reason: String| Verdict::RegionRefused {
+            declared: region.path.clone(),
+            name: region.name.clone(),
+            reason,
+        };
+        let text = match filled.get(&path) {
+            Some((text, _)) => Some(text.clone()),
+            None => std::fs::read_to_string(&path).ok(),
+        };
+        let verdict = match text {
+            None => refused(format!(
+                "`{}` is not there, and a region projection never makes a file",
+                region.path
+            )),
+            Some(text) if headwater_mark::carries_marker(&region.path, &text) => refused(format!(
+                "`{}` carries the generated-file marker, and a region is filled only in a file \
+                 that a person wrote",
+                region.path
+            )),
+            Some(text) => match headwater_graph::anchors::region_range(
+                text.as_bytes(),
+                &region.path,
+                &region.name,
+            ) {
+                Err(reason) => refused(reason),
+                Ok(range) if text[range.clone()] == region.bytes => Verdict::Unchanged,
+                Ok(_) if checking => Verdict::Differs,
+                Ok(range) => {
+                    let spliced = format!(
+                        "{}{}{}",
+                        &text[..range.start],
+                        region.bytes,
+                        &text[range.end..]
+                    );
+                    let entry = filled.entry(path).or_default();
+                    entry.0 = spliced;
+                    entry.1.push(report.wrote.len());
+                    Verdict::Rewritten
+                }
+            },
+        };
+        report.wrote.push(Wrote {
+            path: at,
+            kind: Kind::ShelfSections,
+            verdict,
+            digest: None,
+        });
+    }
     // A marked rule file at a path the budget withholds is held as stale by
     // `--check` and removed by a write (#2090). An unmarked file there is
     // authored, and nothing here reads or removes it.
@@ -3570,6 +3825,15 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             true => Verdict::Withheld,
             false => put(&path, bytes, verdict.clone()),
         };
+    }
+    for (path, (text, lines)) in filled {
+        let verdict = match report.withheld {
+            true => Verdict::Withheld,
+            false => put(&path, &text, Verdict::Rewritten),
+        };
+        for line in lines {
+            report.wrote[line].verdict = verdict.clone();
+        }
     }
     // A digest names a file that holds the plan's bytes. An occupied path
     // holds authored bytes, and a write that was withheld or failed left no

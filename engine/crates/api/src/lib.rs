@@ -911,6 +911,20 @@ impl Session {
                 .map(|unclaimed| (unclaimed.path, unclaimed.kind))
                 .collect(),
         );
+        // The regions a projection fills, which no document rule reads
+        // (HW-DR-0181). From the declarations, so a marker no declaration
+        // names is prose that every rule reads.
+        let mut regions: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for declaration in &projections.declared {
+            if let Some(region) = &declaration.region {
+                regions
+                    .entry(declaration.output.clone())
+                    .or_default()
+                    .push(region.clone());
+            }
+        }
+        let ctx = ctx.with_regions(regions);
         if !headwater_check::state_set_twice::StateSetTwice::over(&self.relations, &self.shape)
             .can_clash()
         {

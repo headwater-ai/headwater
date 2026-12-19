@@ -40,7 +40,45 @@ pub(crate) fn section(document: &headwater_doc::Document, name: &str) -> Option<
         .map_or(Some(body.len()), |next| {
             next.span.start.offset.checked_sub(opens)
         })?;
+    piece(document, start, end)
+}
+
+/// The whole body of `document`, from its first line that holds anything to
+/// its end, with the white space at its end removed (HW-DR-0181). The front
+/// matter is not part of it. `None` where the census kept no body text.
+pub(crate) fn body(document: &headwater_doc::Document) -> Option<Section> {
+    let (body, _) = document.body_source()?;
+    let mut start = 0;
+    for line in body.split_inclusive('\n') {
+        if !line.trim().is_empty() {
+            break;
+        }
+        start += line.len();
+    }
+    piece(document, start, body.len())
+}
+
+/// The bytes `start..end` of the body of `document`, both counted from the
+/// start of the body, with the links, the `href` values and the headings
+/// that stand inside them.
+fn piece(document: &headwater_doc::Document, start: usize, end: usize) -> Option<Section> {
+    let (body, opens) = document.body_source()?;
     let text = body.get(start..end)?.trim_end();
+    // Each heading outside a block quote, by the start of its line and its
+    // level, for a caller that moves the headings of the copy.
+    let headings = document
+        .body
+        .headings()
+        .filter(|heading| heading.quote_depth == 0)
+        .filter_map(|heading| {
+            let at = heading.span.start.offset.checked_sub(opens)?;
+            let level = heading.level()?;
+            (at >= start && at < start + text.len()).then(|| {
+                let line = text[..at - start].rfind('\n').map_or(0, |found| found + 1);
+                SectionHeading { line, level }
+            })
+        })
+        .collect();
     let links = document
         .body
         .links
@@ -115,6 +153,7 @@ pub(crate) fn section(document: &headwater_doc::Document, name: &str) -> Option<
         text: text.to_string(),
         links,
         hrefs,
+        headings,
     })
 }
 
@@ -217,6 +256,138 @@ pub(crate) struct Section {
     text: String,
     links: Vec<SectionLink>,
     hrefs: Vec<Result<Href, std::ops::Range<usize>>>,
+    headings: Vec<SectionHeading>,
+}
+
+/// One heading of a [`Section`], outside a block quote: where its line starts
+/// in the section's bytes, and its level.
+struct SectionHeading {
+    line: usize,
+    level: u8,
+}
+
+impl Section {
+    /// Whether the section's bytes hold `needle`.
+    pub(crate) fn holds(&self, needle: &str) -> bool {
+        self.text.contains(needle)
+    }
+
+    /// The level of the highest heading of the section, or `None` where it
+    /// holds no heading outside a block quote.
+    pub(crate) fn highest(&self) -> Option<u8> {
+        self.headings.iter().map(|heading| heading.level).min()
+    }
+
+    /// The section with every heading outside a block quote moved by `shift`
+    /// levels, down where it is positive (HW-DR-0181). An ATX heading gains or
+    /// loses `#` marks. A setext heading, whose underline can say level 1 or 2
+    /// alone, becomes an ATX heading on its one line of text. Every link and
+    /// `href` keeps its place in the moved bytes.
+    ///
+    /// `Err` names a setext heading whose text runs over more than one line,
+    /// which an ATX heading cannot hold, and a level the shift would put
+    /// outside 1 to 6. The caller declines the whole copy on either.
+    pub(crate) fn shifted(self, shift: i16) -> Result<Section, String> {
+        if shift == 0 {
+            return Ok(self);
+        }
+        // Each edit: the range of the section's bytes it replaces, and what it
+        // writes there. None of them meets a link, because each is the start
+        // of a heading line or a whole underline line.
+        let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+        for heading in &self.headings {
+            let level = i16::from(heading.level) + shift;
+            if !(1..=6).contains(&level) {
+                let bound = match level > 6 {
+                    true => "past level 6",
+                    false => "above level 1",
+                };
+                return Err(format!(
+                    "a heading at level {} would move to level {level}, {bound}, and a Markdown \
+                     heading stands at level 1 to 6",
+                    heading.level
+                ));
+            }
+            let marks = "#".repeat(usize::try_from(level).unwrap_or(0));
+            let rest = &self.text[heading.line..];
+            let line_end = rest
+                .find('\n')
+                .map_or(self.text.len(), |found| heading.line + found);
+            let line = &self.text[heading.line..line_end];
+            let indent = line.len() - line.trim_start().len();
+            let content = &line[indent..];
+            if content.starts_with('#') {
+                let hashes = content.bytes().take_while(|byte| *byte == b'#').count();
+                let at = heading.line + indent;
+                edits.push((at..at + hashes, marks));
+                continue;
+            }
+            // A setext heading: the line after its text is the underline.
+            let next = (line_end + 1).min(self.text.len());
+            let underline_end = self.text[next..]
+                .find('\n')
+                .map_or(self.text.len(), |found| next + found);
+            let underline = self.text[next..underline_end].trim();
+            let ruled = !underline.is_empty()
+                && (underline.bytes().all(|byte| byte == b'=')
+                    || underline.bytes().all(|byte| byte == b'-'));
+            if !ruled {
+                return Err(
+                    "a setext heading runs over more than one line, and the copy can move a \
+                     heading only where its text is one line"
+                        .to_string(),
+                );
+            }
+            edits.push((heading.line..heading.line + indent, format!("{marks} ")));
+            // The line end after the text and the underline go, so the
+            // heading is one line, ended by the underline's own line end.
+            edits.push((line_end..underline_end, String::new()));
+        }
+        edits.sort_by_key(|(range, _)| range.start);
+        let moved = |at: usize| -> usize {
+            let mut to = at as isize;
+            for (range, replacement) in &edits {
+                if range.end <= at {
+                    to += replacement.len() as isize - range.len() as isize;
+                }
+            }
+            to as usize
+        };
+        let mut text = String::new();
+        let mut from = 0;
+        for (range, replacement) in &edits {
+            text.push_str(&self.text[from..range.start]);
+            text.push_str(replacement);
+            from = range.end;
+        }
+        text.push_str(&self.text[from..]);
+        let range = |range: &std::ops::Range<usize>| moved(range.start)..moved(range.end);
+        Ok(Section {
+            text,
+            links: self
+                .links
+                .iter()
+                .map(|link| SectionLink {
+                    range: range(&link.range),
+                    destination: link.destination.clone(),
+                    form: link.form,
+                    image: link.image,
+                })
+                .collect(),
+            hrefs: self
+                .hrefs
+                .iter()
+                .map(|found| match found {
+                    Ok(href) => Ok(Href {
+                        range: range(&href.range),
+                        quote: href.quote,
+                    }),
+                    Err(tag) => Err(range(tag)),
+                })
+                .collect(),
+            headings: Vec::new(),
+        })
+    }
 }
 
 struct SectionLink {

@@ -69,6 +69,8 @@ pub struct Context {
     corpora: Option<std::sync::Arc<crate::corpora::Found>>,
     /// See [`Context::with_tree_absent`].
     tree_absent: bool,
+    /// See [`Context::with_regions`].
+    regions: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Context {
@@ -85,6 +87,7 @@ impl Context {
             base: None,
             corpora: None,
             tree_absent: false,
+            regions: std::collections::BTreeMap::new(),
         }
     }
 
@@ -103,6 +106,7 @@ impl Context {
             base: None,
             corpora: None,
             tree_absent: false,
+            regions: std::collections::BTreeMap::new(),
         }
     }
 
@@ -134,6 +138,7 @@ impl Context {
             base: None,
             corpora: None,
             tree_absent: false,
+            regions: std::collections::BTreeMap::new(),
         })
     }
 
@@ -263,6 +268,26 @@ impl Context {
             tree_absent,
             ..self
         }
+    }
+
+    /// The same run, told which regions of which files a projection fills
+    /// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)),
+    /// as region names by path.
+    ///
+    /// The lines of such a region are a copy of documents the run checks on
+    /// their own, so no document rule reads them and no directive there is
+    /// read: a defect is reported once, on its source, and a copied directive
+    /// suppresses nothing in the file the copy lands in. The set comes from
+    /// the declarations and never from the markers, so a region that no
+    /// declaration names is prose its author wrote, and every rule reads it.
+    /// Empty unless a caller sets it, which is every test of this crate.
+    pub fn with_regions(self, regions: std::collections::BTreeMap<String, Vec<String>>) -> Self {
+        Context { regions, ..self }
+    }
+
+    /// The regions a projection fills, by path. See [`Context::with_regions`].
+    pub fn regions(&self) -> &std::collections::BTreeMap<String, Vec<String>> {
+        &self.regions
     }
 
     /// Whether no tree stands beside the taxonomy. See

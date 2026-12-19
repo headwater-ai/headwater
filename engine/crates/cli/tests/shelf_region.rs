@@ -101,7 +101,12 @@ fn root(label: &str, region: &str, declare: bool, extra_a: &str) -> Root {
             ),
         );
         // The claim files, so that `identifier.claim.missing`, an error, does
-        // not stand in for the finding a case reads.
+        // not stand in for the finding a case reads. The stub root's own
+        // decision carries none, so it is claimed here too.
+        write(
+            ".headwater/ids/decision_id/HW-DR-0001",
+            "docs/decisions/0001-the-warrant-a-person-set.md\n",
+        );
         write(
             ".headwater/ids/decision_id/HW-DR-0002",
             &format!("{SPEC}\n"),
@@ -156,9 +161,29 @@ fn outside(file: &str) -> String {
     format!("{}{}", &file[..open], &file[close..])
 }
 
-/// The lines of a check run's standard output that name `path`.
-fn findings_on<'a>(ran: &'a common::Ran, path: &str) -> Vec<&'a str> {
-    ran.out.lines().filter(|line| line.contains(path)).collect()
+/// The findings of a check run on `path` whose text holds `needle`. A finding
+/// is a line that opens with two spaces and the path, and the deeper lines
+/// under it.
+fn findings_on(ran: &common::Ran, path: &str, needle: &str) -> usize {
+    let head = format!("  {path}:");
+    let mut count = 0;
+    let mut open: Option<String> = None;
+    for line in ran.out.lines() {
+        if line.starts_with("  ") && !line.starts_with("   ") {
+            if let Some(finding) = open.take() {
+                count += usize::from(finding.contains(needle));
+            }
+            if line.starts_with(&head) {
+                open = Some(String::new());
+            }
+            continue;
+        }
+        if let Some(finding) = open.as_mut() {
+            finding.push_str(line);
+            finding.push('\n');
+        }
+    }
+    count + open.map_or(0, |finding| usize::from(finding.contains(needle)))
 }
 
 /// The decisive case (HW-DR-0181).
@@ -335,27 +360,26 @@ fn a_region_in_a_file_that_is_absent_or_generated_is_refused() {
 /// corrects the source and writes nothing inside the region.
 #[test]
 fn a_finding_in_a_copied_body_is_reported_once_on_its_source() {
-    let root = root("once", &empty(), true, " The colour of the pump is grey.");
+    let root = root(
+        "once",
+        &empty(),
+        true,
+        " The behaviour of the pump is grey.",
+    );
     let generated = root.run(&["generate"]);
     assert_eq!(generated.code, Some(0), "{}", text(&generated));
     let filled = read(&root, SPEC);
-    assert!(region_of(&filled).contains("colour"), "{filled}");
+    assert!(region_of(&filled).contains("behaviour"), "{filled}");
 
     let checked = root.run(&["check"]);
-    let on_source: Vec<&str> = findings_on(&checked, A)
-        .into_iter()
-        .filter(|line| line.contains("colour"))
-        .collect();
-    assert_eq!(on_source.len(), 1, "{}", text(&checked));
-    let on_copy: Vec<&str> = findings_on(&checked, SPEC)
-        .into_iter()
-        .filter(|line| line.contains("colour"))
-        .collect();
-    assert!(on_copy.is_empty(), "{on_copy:?}\n{}", text(&checked));
+    let on_source = findings_on(&checked, A, "behaviour");
+    assert_eq!(on_source, 1, "{}", text(&checked));
+    let on_copy = findings_on(&checked, SPEC, "behaviour");
+    assert_eq!(on_copy, 0, "{}", text(&checked));
 
     let fixed = root.run(&["check", "--fix"]);
     assert!(
-        read(&root, A).contains("The color of the pump"),
+        read(&root, A).contains("The behavior of the pump"),
         "{}",
         text(&fixed)
     );
@@ -370,7 +394,7 @@ fn a_finding_in_a_copied_body_is_reported_once_on_its_source() {
 /// authored prose of the file the copy lands in.
 #[test]
 fn a_copied_file_directive_suppresses_nothing_in_the_authored_prose() {
-    let directive = "\n\n<!-- headwater allow=language.spelling.british scope=file until=2027-12-31 reason=false_positive note=a copy -->";
+    let directive = "\n\n<!-- headwater allow=language.controlled.not_met scope=file until=2027-12-31 reason=false_positive note=a copy -->";
     let root = root("directive", &empty(), true, directive);
     let generated = root.run(&["generate"]);
     assert_eq!(generated.code, Some(0), "{}", text(&generated));
@@ -381,15 +405,12 @@ fn a_copied_file_directive_suppresses_nothing_in_the_authored_prose() {
         SPEC,
         &filled.replace(
             "The widget is a small pump.",
-            "The widget is a small pump in a grey colour.",
+            "The widget is a small pump in a grey behaviour.",
         ),
     );
     let checked = root.run(&["check"]);
-    let found: Vec<&str> = findings_on(&checked, SPEC)
-        .into_iter()
-        .filter(|line| line.contains("colour"))
-        .collect();
-    assert_eq!(found.len(), 1, "{}", text(&checked));
+    let found = findings_on(&checked, SPEC, "behaviour");
+    assert_eq!(found, 1, "{}", text(&checked));
 }
 
 /// The links of a copy resolve, and the proof runs with the declaration gone,
@@ -423,24 +444,18 @@ fn the_links_of_a_copy_resolve_with_the_declaration_removed() {
     let resolved = root.run(&["taxonomy", "resolve"]);
     assert_eq!(resolved.code, Some(0), "{}", text(&resolved));
     let checked = root.run(&["check"]);
-    let unresolved: Vec<&str> = findings_on(&checked, SPEC)
-        .into_iter()
-        .filter(|line| line.contains("link."))
-        .collect();
-    assert!(unresolved.is_empty(), "{unresolved:?}\n{}", text(&checked));
+    let unresolved = findings_on(&checked, SPEC, "link.");
+    assert_eq!(unresolved, 0, "{}", text(&checked));
     // The rules did read the region: a defect written into it is found once
     // the declaration is gone.
     write(
         &root,
         SPEC,
-        &filled.replacen("floods the room", "floods the colour room", 1),
+        &filled.replacen("floods the room", "floods the behaviour room", 1),
     );
     let checked = root.run(&["check"]);
-    let found: Vec<&str> = findings_on(&checked, SPEC)
-        .into_iter()
-        .filter(|line| line.contains("colour"))
-        .collect();
-    assert_eq!(found.len(), 1, "{}", text(&checked));
+    let found = findings_on(&checked, SPEC, "behaviour");
+    assert_eq!(found, 1, "{}", text(&checked));
 }
 
 /// A region marker is not a suppression directive, whether a declaration
@@ -450,20 +465,15 @@ fn a_region_marker_is_not_read_as_a_directive() {
     for declare in [true, false] {
         let root = root(&format!("marker-{declare}"), &empty(), declare, "");
         let checked = root.run(&["check"]);
-        let refused: Vec<&str> = findings_on(&checked, SPEC)
-            .into_iter()
-            .filter(|line| line.contains("directive"))
-            .collect();
-        assert!(
-            refused.is_empty(),
-            "{declare}: {refused:?}\n{}",
-            text(&checked)
-        );
-        assert!(
-            !checked.out.contains("region requirements"),
-            "{declare}\n{}",
-            text(&checked)
-        );
+        let refused = findings_on(&checked, SPEC, "directive");
+        assert_eq!(refused, 0, "{declare}\n{}", text(&checked));
+        for token in ["`region` is not", "`endregion` is not"] {
+            assert!(
+                !checked.out.contains(token),
+                "{declare}: {token}\n{}",
+                text(&checked)
+            );
+        }
     }
 }
 
