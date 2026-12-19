@@ -985,10 +985,12 @@ fn a_shelf_index_shows_what_its_show_member_names() {
         "filtered: {body}"
     );
 
-    // A heading value is a folder name, so `_` and `*` there are text.
+    // A heading value is a folder name, so `_` there is text. A `*` is held
+    // by the unit test of `heading_text`, because Windows refuses it in a
+    // folder name.
     let mut documents = register();
     documents.push((
-        "docs/design/cross_cut/a*b/a-x.md",
+        "docs/design/cross_cut/a_b/a-x.md",
         design("x", "title: Cross\nstatus: current\n"),
     ));
     let (body, _) = shown(
@@ -998,7 +1000,7 @@ fn a_shelf_index_shows_what_its_show_member_names() {
         &documents,
     );
     assert!(
-        body.contains("\n## cross\\_cut\n\n### a\\*b\n\n- [Cross](cross_cut/a*b/a-x.md)"),
+        body.contains("\n## cross\\_cut\n\n### a\\_b\n\n- [Cross](cross_cut/a_b/a-x.md)"),
         "heading-escaped: {body}"
     );
 

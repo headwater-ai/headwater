@@ -717,6 +717,49 @@ mod tests {
         }
     }
 
+    /// A heading nests one level for each bound facet, from `##`, and stops
+    /// at `######`, the deepest heading Markdown has. A seven-facet path puts
+    /// its fifth, sixth and seventh values at level six.
+    #[test]
+    fn a_heading_nests_to_level_six_and_no_deeper() {
+        let facets: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"]
+            .iter()
+            .map(|facet| facet.to_string())
+            .collect();
+        let path = "d/a/b/c/d/e/f/g/x.md".to_string();
+        let values = std::collections::BTreeMap::from([(path.clone(), facets.clone())]);
+        let out = render(
+            "deep",
+            "d/README.md",
+            &[Pointer {
+                path,
+                id: None,
+                kind: "decision".to_string(),
+                name: Some("X".to_string()),
+                purpose: None,
+                summary: None,
+                unwarranted: false,
+                outside: None,
+            }],
+            &std::collections::BTreeMap::new(),
+            None,
+            false,
+            &super::Layout {
+                show: crate::Show {
+                    bound_facets: true,
+                    ..crate::Show::default()
+                },
+                groups: Some(super::Groups { facets, values }),
+            },
+        );
+        assert!(
+            out.contains(
+                "\n## a\n\n### b\n\n#### c\n\n##### d\n\n###### e\n\n###### f\n\n###### g\n\n- [X](a/b/c/d/e/f/g/x.md)\n"
+            ),
+            "{out}"
+        );
+    }
+
     /// A heading value is a folder name, so it never means emphasis or code.
     #[test]
     fn heading_text_escapes_emphasis_and_code_too() {
