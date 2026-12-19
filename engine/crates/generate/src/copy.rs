@@ -690,3 +690,60 @@ fn escaped(destination: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{body, relinked};
+
+    /// The whole body of `source`, its headings moved by `shift`, its links
+    /// rewritten for a file at `docs/spec/x.md` over a source at
+    /// `docs/a/b.md`.
+    fn copied(source: &str, shift: i16) -> Result<String, String> {
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = body(&document).expect("the body is read");
+        let moved = found.shifted(shift)?;
+        Ok(relinked(&moved, "docs/a/b.md", "docs/spec").0)
+    }
+
+    /// The body opens at its first line that holds anything, and leaves the
+    /// front matter out (HW-DR-0181).
+    #[test]
+    fn a_body_is_every_byte_after_the_front_matter() {
+        let source = "---\nid: X\n---\n\n\n# Title\n\nFirst.\n\n";
+        assert_eq!(copied(source, 0).as_deref(), Ok("# Title\n\nFirst."));
+    }
+
+    /// An ATX heading gains a `#` for each level, a link inside it keeps its
+    /// place and is rewritten, and a `#` line in a fence is code.
+    #[test]
+    fn an_atx_heading_moves_down_and_its_links_follow() {
+        let source = "---\nid: X\n---\n\n# Title [c](c.md)\n\n```\n# not a heading\n```\n\n## Part\n\n[self](#part)\n";
+        assert_eq!(
+            copied(source, 2).as_deref(),
+            Ok("### Title [c](../a/c.md)\n\n```\n# not a heading\n```\n\n#### Part\n\n[self](../a/b.md#part)")
+        );
+    }
+
+    /// A setext heading becomes an ATX heading on its one line, and the links
+    /// after it keep their place.
+    #[test]
+    fn a_setext_heading_becomes_an_atx_heading() {
+        let source = "---\nid: X\n---\n\nTitle\n=====\n\nSub\n---\n\n[c](c.md)\n";
+        assert_eq!(
+            copied(source, 1).as_deref(),
+            Ok("## Title\n\n### Sub\n\n[c](../a/c.md)")
+        );
+    }
+
+    /// A shift past level 6 and a setext heading over two lines are refused,
+    /// and the caller declines the whole copy.
+    #[test]
+    fn a_shift_that_cannot_hold_is_refused() {
+        let deep = "---\nid: X\n---\n\n# Title\n\n###### Deep\n";
+        let refused = copied(deep, 1).expect_err("level 7 is refused");
+        assert!(refused.contains("past level 6"), "{refused}");
+        let long = "---\nid: X\n---\n\nTwo\nlines\n=====\n";
+        let refused = copied(long, 1).expect_err("two lines are refused");
+        assert!(refused.contains("more than one line"), "{refused}");
+    }
+}

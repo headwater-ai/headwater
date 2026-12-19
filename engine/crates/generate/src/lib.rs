@@ -893,7 +893,6 @@ impl Projections {
                 &output.text,
                 &shelves,
                 identity.is_some(),
-                committed,
             ) {
                 Ok(region) => region,
                 Err(message) => {
@@ -1200,9 +1199,9 @@ fn copy_section(
 ///
 /// Only a `shelf_sections` takes it, and only over one shelf into one
 /// authored Markdown file. Each refusal is a shape the writer could not hold:
-/// `{shelf}` and several shelves write several files, an `identity` writes
-/// front matter into a file whose author already wrote it, and `committed:
-/// false` builds at publish time a file that the author keeps in the tree.
+/// `{shelf}` and several shelves write several files, and an `identity`
+/// writes front matter into a file whose author already wrote it. [`committed`]
+/// already refuses `committed: false` on a `shelf_sections`.
 /// The name is held to the marker grammar of HW-DR-0126, so a name that no
 /// marker can carry is refused here and not at the first write.
 fn region(
@@ -1212,7 +1211,6 @@ fn region(
     output: &str,
     shelves: &[String],
     identity: bool,
-    committed: bool,
 ) -> Result<Option<String>, String> {
     let Some(node) = body.get("region") else {
         return Ok(None);
@@ -1257,12 +1255,6 @@ fn region(
     if identity {
         return refuse(
             "it states `identity`, and the authored file already carries its own front matter",
-        );
-    }
-    if !committed {
-        return refuse(
-            "it states `committed: false`, and the authored file that holds the region is in \
-             the tree",
         );
     }
     let markdown = std::path::Path::new(output)
