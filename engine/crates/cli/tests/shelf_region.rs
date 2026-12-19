@@ -1,0 +1,478 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A `shelf_sections` projection that states `region` fills one marked region
+//! of an authored document with the whole body of each document on its shelf,
+//! and the rest of the file stays as its author wrote it (#2370, HW-DR-0181).
+//!
+//! Every case starts from one tree: the stub root, an authored decision
+//! `docs/decisions/0002-the-widget-requirements.md` whose `## Decision`
+//! section holds the markers of the region `requirements`, and two
+//! requirements on the `verified_requirements` shelf. Each requirement carries
+//! a `### Rationale` sub-heading, a link to the other requirement and a link
+//! to its own `#rationale`. The overlay declares the projection as an adopter
+//! writes it.
+//!
+//! The decisive case is the first: `generate` fills the region and leaves
+//! every other byte, `--check` holds it, an edit outside the region is never
+//! stale, and an edit of one byte inside it is.
+
+mod common;
+use common::Root;
+
+/// The authored file that holds the region.
+const SPEC: &str = "docs/decisions/0002-the-widget-requirements.md";
+
+/// The two requirements, in identifier order.
+const A: &str = "docs/requirements/0001-the-widget-starts-on-demand.md";
+const B: &str = "docs/requirements/0002-the-widget-stops-at-low-level.md";
+
+/// The region markers, as the author writes them.
+const OPEN: &str = "<!-- headwater:region requirements -->";
+const CLOSE: &str = "<!-- headwater:endregion requirements -->";
+
+/// The declaration, as an adopter writes it.
+const DECLARED: &str = "    - kind: shelf_sections\n      for: [verified_requirements]\n      output: docs/decisions/0002-the-widget-requirements.md\n      region: requirements\n";
+
+/// The authored decision, with `region` standing between its prose.
+fn spec(region: &str) -> String {
+    format!(
+        "---\nid: HW-DR-0002\ntitle: The widget requirements\nstatus: current\n\
+         status_since: 2026-08-01\nlast_verified: 2026-08-01\n\
+         summary: The widget meets each requirement on its shelf.\nprovenance:\n  \
+         warrant: asserted\n  agency: human\n  evidence_basis: unevidenced\n---\n\n\
+         # The widget requirements\n\n## Context\n\nThe widget is a small pump. Its \
+         requirements live on their own shelf.\n\n## Decision\n\nThe widget meets the \
+         requirements below.\n\n{region}\n## Consequences\n\nA reader finds every \
+         requirement in one page.\n"
+    )
+}
+
+/// The region as an author first writes it: the two markers and nothing
+/// between them.
+fn empty() -> String {
+    format!("{OPEN}\n{CLOSE}\n")
+}
+
+/// One requirement, which traces to the decision and links the requirement
+/// `other` and its own rationale. `extra` stands at the end of its context.
+fn requirement(id: &str, title: &str, other: &str, extra: &str) -> String {
+    format!(
+        "---\nid: {id}\nstatus: current\nstatus_since: 2026-08-01\n\
+         summary: \"{title}, so the tank holds its level.\"\nlast_verified: 2026-08-01\n\
+         title: \"{title}\"\nprovenance:\n  warrant: asserted\n  agency: human\n  \
+         evidence_basis: unevidenced\nrelations:\n  traces_to:\n    - HW-DR-0002\n---\n\n\
+         # {title}\n\n## Context\n\nThe pump serves one tank. The [other requirement]({other}) \
+         states the other half, and the [rationale](#rationale) says why.{extra}\n\n\
+         ### Rationale\n\nA tank that overflows floods the room.\n\n## Requirement\n\n\
+         {title}.\n\n## Verification\n\nA bench test shows it.\n"
+    )
+}
+
+/// The stub root with the decision, the two requirements, their claims and,
+/// where `declare` is set, the region projection. `region` is what stands
+/// between the decision's prose, and `extra_a` is appended to the context of
+/// the first requirement.
+fn root(label: &str, region: &str, declare: bool, extra_a: &str) -> Root {
+    let region = region.to_string();
+    let extra_a = extra_a.to_string();
+    Root::shaped(label, move |at| {
+        let write = |path: &str, text: &str| {
+            let to = at.join(path);
+            std::fs::create_dir_all(to.parent().expect("it has a parent"))
+                .expect("the directory is made");
+            std::fs::write(to, text).expect("the file writes");
+        };
+        write(SPEC, &spec(&region));
+        write(
+            A,
+            &requirement(
+                "HW-REQ-0001",
+                "The widget starts on demand",
+                "0002-the-widget-stops-at-low-level.md",
+                &extra_a,
+            ),
+        );
+        write(
+            B,
+            &requirement(
+                "HW-REQ-0002",
+                "The widget stops at low level",
+                "0001-the-widget-starts-on-demand.md",
+                "",
+            ),
+        );
+        // The claim files, so that `identifier.claim.missing`, an error, does
+        // not stand in for the finding a case reads.
+        write(".headwater/ids/decision_id/HW-DR-0002", &format!("{SPEC}\n"));
+        write(".headwater/ids/requirement_id/HW-REQ-0001", &format!("{A}\n"));
+        write(".headwater/ids/requirement_id/HW-REQ-0002", &format!("{B}\n"));
+        if declare {
+            let overlay = at.join(".headwater/overlay.yml");
+            let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+            let from = "\n  projections:\n";
+            assert!(text.contains(from), "the overlay declares projections");
+            std::fs::write(
+                &overlay,
+                text.replacen(from, &format!("{from}{DECLARED}"), 1),
+            )
+            .expect("the overlay writes");
+        }
+    })
+}
+
+/// Both streams of a run, for a failure message.
+fn text(ran: &common::Ran) -> String {
+    format!("stdout:\n{}\nstderr:\n{}", ran.out, ran.err)
+}
+
+fn read(root: &Root, path: &str) -> String {
+    std::fs::read_to_string(root.at.join(path)).expect("the file reads")
+}
+
+fn write(root: &Root, path: &str, text: &str) {
+    std::fs::write(root.at.join(path), text).expect("the file writes");
+}
+
+/// The bytes between the two marker lines of `file`.
+fn region_of(file: &str) -> &str {
+    let open = file.find(OPEN).expect("the region opens") + OPEN.len() + 1;
+    let close = file.find(CLOSE).expect("the region closes");
+    &file[open..close]
+}
+
+/// The bytes outside the region of `file`: everything before the opening
+/// marker line and everything from the closing one.
+fn outside(file: &str) -> String {
+    let open = file.find(OPEN).expect("the region opens") + OPEN.len() + 1;
+    let close = file.find(CLOSE).expect("the region closes");
+    format!("{}{}", &file[..open], &file[close..])
+}
+
+/// The lines of a check run's standard output that name `path`.
+fn findings_on<'a>(ran: &'a common::Ran, path: &str) -> Vec<&'a str> {
+    ran.out.lines().filter(|line| line.contains(path)).collect()
+}
+
+/// The decisive case (HW-DR-0181).
+#[test]
+fn a_region_is_filled_held_and_only_its_own_bytes_are_stale() {
+    let root = root("filled", &empty(), true, "");
+    let before = read(&root, SPEC);
+
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let after = read(&root, SPEC);
+    assert_eq!(outside(&after), outside(&before), "no byte outside the region moves");
+    let region = region_of(&after);
+    // One entry for each requirement, one level below `## Decision`, in the
+    // reading order, each with its pointer line and its whole body.
+    let a = region
+        .find("\n### The widget starts on demand\n")
+        .unwrap_or_else(|| panic!("the first entry\n{region}"));
+    let b = region
+        .find("\n### The widget stops at low level\n")
+        .unwrap_or_else(|| panic!("the second entry\n{region}"));
+    assert!(a < b, "the reading order\n{region}");
+    assert!(
+        region.contains("[HW-REQ-0001](../requirements/0001-the-widget-starts-on-demand.md) — The widget starts on demand, so the tank holds its level."),
+        "the pointer line\n{region}"
+    );
+    // The body moves down: its title to level 4, its sections to 5, its
+    // rationale to 6.
+    for heading in [
+        "\n#### The widget starts on demand\n",
+        "\n##### Context\n",
+        "\n###### Rationale\n",
+        "\n##### Verification\n",
+        "A tank that overflows floods the room.",
+    ] {
+        assert_eq!(
+            region.matches(heading).count(),
+            match heading.starts_with("\n####") {
+                true if heading.contains("starts") => 1,
+                _ => 2,
+            },
+            "{heading:?}\n{region}"
+        );
+    }
+    assert!(!region.contains("\nid: "), "no front matter is copied\n{region}");
+
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "{}", text(&held));
+
+    // An edit outside the region is the author's, and never stale.
+    write(
+        &root,
+        SPEC,
+        &after.replace("The widget is a small pump.", "The widget is a very small pump."),
+    );
+    let outside_edit = root.run(&["generate", "--check"]);
+    assert_eq!(outside_edit.code, Some(0), "{}", text(&outside_edit));
+
+    // One byte inside the region is stale, and the line names the region.
+    let edited = read(&root, SPEC).replacen("floods the room", "floods the rooms", 1);
+    write(&root, SPEC, &edited);
+    let inside_edit = root.run(&["generate", "--check"]);
+    assert_eq!(inside_edit.code, Some(1), "{}", text(&inside_edit));
+    assert!(
+        text(&inside_edit).contains(&format!("{SPEC}#requirements")),
+        "{}",
+        text(&inside_edit)
+    );
+
+    // A write puts the region back and leaves the author's edit outside it.
+    let rewritten = root.run(&["generate"]);
+    assert_eq!(rewritten.code, Some(0), "{}", text(&rewritten));
+    let again = read(&root, SPEC);
+    assert_eq!(region_of(&again), region, "the region is written back");
+    assert!(again.contains("The widget is a very small pump."), "{again}");
+}
+
+/// A `shelf_sections` with no `region` writes the whole file it wrote before
+/// the member existed, so an authored file at its output is still refused.
+#[test]
+fn a_region_declaration_writes_between_the_markers_and_never_the_whole_file() {
+    let root = root("whole", &empty(), true, "");
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let after = read(&root, SPEC);
+    assert!(
+        after.starts_with("---\nid: HW-DR-0002\n"),
+        "the file keeps its front matter and gains no marker\n{after}"
+    );
+    assert!(!after.contains("headwater:generated"), "{after}");
+}
+
+/// Each marker defect is refused, names the declaration, fails a write and a
+/// check, and leaves the file byte for byte as it was.
+#[test]
+fn a_region_whose_markers_are_missing_doubled_or_out_of_order_is_refused_and_untouched() {
+    let cases = [
+        ("missing", String::new(), "holds no region `requirements`"),
+        (
+            "opens-twice",
+            format!("{OPEN}\n{OPEN}\n{CLOSE}\n"),
+            "opens twice",
+        ),
+        (
+            "closes-twice",
+            format!("{OPEN}\n{CLOSE}\n{CLOSE}\n"),
+            "closes twice",
+        ),
+        (
+            "out-of-order",
+            format!("{CLOSE}\n{OPEN}\n"),
+            "closes before it opens",
+        ),
+    ];
+    for (label, region, reason) in cases {
+        let root = root(label, &region, true, "");
+        let before = read(&root, SPEC);
+        for arguments in [&["generate"][..], &["generate", "--check"][..]] {
+            let ran = root.run(arguments);
+            assert_eq!(ran.code, Some(1), "{label} {arguments:?}\n{}", text(&ran));
+            let said = text(&ran);
+            assert!(said.contains(reason), "{label} {arguments:?}\n{said}");
+            assert!(
+                said.contains("`shelf_sections` declaration with output `docs/decisions/0002-the-widget-requirements.md` and region `requirements`"),
+                "{label} {arguments:?}: the refusal names the declaration\n{said}"
+            );
+            assert_eq!(read(&root, SPEC), before, "{label} {arguments:?}");
+        }
+    }
+}
+
+/// A region projection never makes a file, and never writes into a file that
+/// carries the generated-file marker.
+#[test]
+fn a_region_in_a_file_that_is_absent_or_generated_is_refused() {
+    let root = root("absent", &empty(), true, "");
+    std::fs::remove_file(root.at.join(SPEC)).expect("the decision is removed");
+    let ran = root.run(&["generate"]);
+    assert_eq!(ran.code, Some(1), "{}", text(&ran));
+    assert!(text(&ran).contains("never makes a file"), "{}", text(&ran));
+    assert!(!root.at.join(SPEC).exists(), "no file is made");
+
+    let root = self::root("marked", &empty(), true, "");
+    let marked = read(&root, SPEC).replacen(
+        "---\nid: HW-DR-0002\n",
+        "---\n\"headwater:generated\": shelf_sections\nid: HW-DR-0002\n",
+        1,
+    );
+    write(&root, SPEC, &marked);
+    let ran = root.run(&["generate", "--check"]);
+    assert_eq!(ran.code, Some(1), "{}", text(&ran));
+    assert!(
+        text(&ran).contains("carries the generated-file marker"),
+        "{}",
+        text(&ran)
+    );
+    assert_eq!(read(&root, SPEC), marked);
+}
+
+/// A defect in a copied body is reported once, on its source, and `--fix`
+/// corrects the source and writes nothing inside the region.
+#[test]
+fn a_finding_in_a_copied_body_is_reported_once_on_its_source() {
+    let root = root("once", &empty(), true, " The colour of the pump is grey.");
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let filled = read(&root, SPEC);
+    assert!(region_of(&filled).contains("colour"), "{filled}");
+
+    let checked = root.run(&["check"]);
+    let on_source: Vec<&str> = findings_on(&checked, A)
+        .into_iter()
+        .filter(|line| line.contains("colour"))
+        .collect();
+    assert_eq!(on_source.len(), 1, "{}", text(&checked));
+    let on_copy: Vec<&str> = findings_on(&checked, SPEC)
+        .into_iter()
+        .filter(|line| line.contains("colour"))
+        .collect();
+    assert!(on_copy.is_empty(), "{on_copy:?}\n{}", text(&checked));
+
+    let fixed = root.run(&["check", "--fix"]);
+    assert!(read(&root, A).contains("The color of the pump"), "{}", text(&fixed));
+    assert_eq!(read(&root, SPEC), filled, "--fix writes nothing in the region");
+}
+
+/// A `scope=file` directive copied out of a source suppresses nothing in the
+/// authored prose of the file the copy lands in.
+#[test]
+fn a_copied_file_directive_suppresses_nothing_in_the_authored_prose() {
+    let directive = "\n\n<!-- headwater allow=language.spelling.british scope=file until=2027-12-31 reason=false_positive note=a copy -->";
+    let root = root("directive", &empty(), true, directive);
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let filled = read(&root, SPEC);
+    assert!(region_of(&filled).contains("scope=file"), "{filled}");
+    write(
+        &root,
+        SPEC,
+        &filled.replace(
+            "The widget is a small pump.",
+            "The widget is a small pump in a grey colour.",
+        ),
+    );
+    let checked = root.run(&["check"]);
+    let found: Vec<&str> = findings_on(&checked, SPEC)
+        .into_iter()
+        .filter(|line| line.contains("colour"))
+        .collect();
+    assert_eq!(found.len(), 1, "{}", text(&checked));
+}
+
+/// The links of a copy resolve, and the proof runs with the declaration gone,
+/// so that the region is the author's prose and every rule reads it. A filter
+/// that hid every finding in the region would pass with the declaration
+/// there, and cannot pass here.
+#[test]
+fn the_links_of_a_copy_resolve_with_the_declaration_removed() {
+    let root = root("links", &empty(), true, "");
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let filled = read(&root, SPEC);
+    let region = region_of(&filled);
+    // Each fragment link points at its own source, so two copies of one
+    // sub-heading leave no citation that names the wrong one.
+    for link in [
+        "(../requirements/0001-the-widget-starts-on-demand.md#rationale)",
+        "(../requirements/0002-the-widget-stops-at-low-level.md#rationale)",
+        "(../requirements/0002-the-widget-stops-at-low-level.md)",
+        "(../requirements/0001-the-widget-starts-on-demand.md)",
+    ] {
+        assert!(region.contains(link), "{link}\n{region}");
+    }
+
+    let overlay = read(&root, ".headwater/overlay.yml");
+    write(
+        &root,
+        ".headwater/overlay.yml",
+        &overlay.replacen(DECLARED, "", 1),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}", text(&resolved));
+    let checked = root.run(&["check"]);
+    let unresolved: Vec<&str> = findings_on(&checked, SPEC)
+        .into_iter()
+        .filter(|line| line.contains("link."))
+        .collect();
+    assert!(unresolved.is_empty(), "{unresolved:?}\n{}", text(&checked));
+    // The rules did read the region: a defect written into it is found once
+    // the declaration is gone.
+    write(
+        &root,
+        SPEC,
+        &filled.replacen("floods the room", "floods the colour room", 1),
+    );
+    let checked = root.run(&["check"]);
+    let found: Vec<&str> = findings_on(&checked, SPEC)
+        .into_iter()
+        .filter(|line| line.contains("colour"))
+        .collect();
+    assert_eq!(found.len(), 1, "{}", text(&checked));
+}
+
+/// A region marker is not a suppression directive, whether a declaration
+/// names its region or not.
+#[test]
+fn a_region_marker_is_not_read_as_a_directive() {
+    for declare in [true, false] {
+        let root = root(&format!("marker-{declare}"), &empty(), declare, "");
+        let checked = root.run(&["check"]);
+        let refused: Vec<&str> = findings_on(&checked, SPEC)
+            .into_iter()
+            .filter(|line| line.contains("directive"))
+            .collect();
+        assert!(refused.is_empty(), "{declare}: {refused:?}\n{}", text(&checked));
+        assert!(
+            !checked.out.contains("region requirements"),
+            "{declare}\n{}",
+            text(&checked)
+        );
+    }
+}
+
+/// The adopter's shape end to end: the generated tree passes a strict check.
+#[test]
+fn a_generated_region_passes_a_strict_check() {
+    let root = root("strict", &empty(), true, "");
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let strict = root.run(&["check", "--strict"]);
+    assert_eq!(strict.code, Some(0), "{}", text(&strict));
+}
+
+/// Each whole decline writes no byte of the region, names the document that
+/// stopped it, and fails nothing.
+#[test]
+fn a_region_that_cannot_be_written_whole_is_not_written() {
+    // A heading past level 6: the region sits under a level-5 heading, so the
+    // entries are at 6 and the body's headings would be at 7 and below.
+    let deep = format!("##### Deep\n\n{}", empty());
+    let root = root("deep", &deep, true, "");
+    let before = read(&root, SPEC);
+    let ran = root.run(&["generate"]);
+    assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
+    assert!(text(&ran).contains("level 6"), "{}", text(&ran));
+
+    // An entry name that is the text of a heading outside the region would
+    // take that heading's anchor.
+    let root = self::root("taken", &format!("## The widget starts on demand\n\n{}", empty()), true, "");
+    let before = read(&root, SPEC);
+    let ran = root.run(&["generate"]);
+    assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
+    assert!(text(&ran).contains("outside the region"), "{}", text(&ran));
+
+    // A body that holds a region marker would nest one region in another.
+    let root = self::root(
+        "nested",
+        &empty(),
+        true,
+        "\n\n<!-- headwater:region inner -->\n<!-- headwater:endregion inner -->",
+    );
+    let before = read(&root, SPEC);
+    let ran = root.run(&["generate"]);
+    assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
+    assert!(text(&ran).contains("region marker"), "{}", text(&ran));
+}
