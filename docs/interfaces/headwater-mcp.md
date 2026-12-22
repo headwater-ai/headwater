@@ -54,7 +54,7 @@ The transport uses one JSON object per line. Notifications produce no response. 
 
 ## Preconditions
 
-The repository must carry a readable `.headwater/taxonomy.lock`, consumer declaration and corpus. The server loads these before it accepts a message. One case is different, and [Environment](#environment) states it.
+The repository must carry a readable `.headwater/taxonomy.lock`, consumer declaration and corpus. The server loads these before it accepts a message. One case is different: the server of the agent plugin in a directory with no declaration. [Environment](#environment) states it, and no other part of this page applies to it.
 
 The host must provide a date, or `--now` must provide one in `YYYY-MM-DD` form. The server uses that date for its whole session.
 

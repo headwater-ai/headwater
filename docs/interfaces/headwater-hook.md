@@ -12,9 +12,11 @@ provenance:
 relations:
   governs:
     - engine/crates/cli/src/hook.rs
+    - engine/crates/cli/src/harness_plugin.rs
     - engine/crates/cli/harness/hooks/**
     - engine/crates/cli/tests/hook_verb.rs
     - engine/crates/cli/tests/init_hooks.rs
+    - engine/crates/cli/tests/init_harness_plugin.rs
   traces_to:
     - HW-DR-0077
 ---
@@ -91,7 +93,7 @@ The Copilot CLI sets `COPILOT_CLI` in the environment of a hook, and the verb th
 
 Each entry is one line of `sh` that a harness runs. The five entries differ only in the moment and in the line that they print when no engine answers. The entry does these steps in order:
 
-1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
+1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. An entry of the plugin sets it to the `hooks` directory of the plugin. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and there the option stays.
 3. It finds the engine. When `lib.local.sh` defines `hw_engine`, that function alone decides. Otherwise the entry uses the `headwater` on the `PATH`.
 4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output.
@@ -127,7 +129,7 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 [The agent plugin](headwater-init.md#the-agent-plugin) holds the same entries in `hooks/hooks.json`, and one source makes both forms. Each entry of the plugin does these steps before the steps of [the entry](#the-entry):
 
 1. It finds the project in `HEADWATER_HOOK_ROOT` or `CLAUDE_PROJECT_DIR`, and never in the current directory. The Copilot CLI starts a hook of a plugin in the folder of the plugin.
-2. When the project has no `.headwater/taxonomy.yml`, it prints nothing and exits 0. The result is the same with an engine, with no engine, and with an engine that has no `hook` verb.
+2. When the project has no `.headwater/taxonomy.yml`, it prints nothing and exits 0. It does the same when `CLAUDE_PLUGIN_ROOT` has no value. The result is the same with an engine, with no engine, and with an engine that has no `hook` verb.
 3. When a hook entry in `.claude/settings.json` of the project calls the same moment, it prints nothing and exits 0. So a repository that also commits the harness runs each hook one time. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
 4. It sets `HEADWATER_PLUGIN` to the version of the engine that wrote the plugin.
 
@@ -168,7 +170,7 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 
 | Variable | What it does |
 |---|---|
-| `CLAUDE_PROJECT_DIR` | The project, where the verb looks for `.claude/hooks/lib.local.sh`. With no value, that is the current directory. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks --> |
+| `CLAUDE_PROJECT_DIR` | The project, where the verb looks for `.claude/hooks/lib.local.sh` when `HEADWATER_PLUGIN` has no value. With no value, that is the current directory. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks --> |
 | `HEADWATER_HOOK_ROOT` | The repository to answer for, in place of the work tree that `cwd` names. |
 | `HEADWATER_PLUGIN` | With a value, the verb runs for [the agent plugin](#the-entries-of-the-plugin). It looks for `lib.local.sh` in the `hooks` directory of `CLAUDE_PLUGIN_ROOT`, and never in the project. Without `CLAUDE_PLUGIN_ROOT`, it gives no answer. |
 | `CLAUDE_PLUGIN_ROOT` | The folder of the plugin. The verb reads it only when `HEADWATER_PLUGIN` has a value. |
@@ -181,6 +183,8 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 |---|---|
 | `.claude/hooks/lib.local.sh` | Read as `sh`, when it is there. Never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a file the adopter writes to extend the hooks --> |
 | `.headwater/taxonomy.lock` | Read for the list of the sources of the lock. |
+| `.headwater/taxonomy.yml` | An entry of the plugin looks for it, and does not read it. |
+| `.claude/settings.json` | An entry of the plugin reads it, to find the same moment there. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin --> |
 | `headwater-session/<session>/touched` in the common git directory | Written by `touch`, read by `review`, removed by `touch collect`. |
 
 ## See also

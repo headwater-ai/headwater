@@ -236,7 +236,7 @@ The step decides each path before it writes or deletes one:
 
 The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) does. It keeps each other file of the folder, such as a README, and names it. A `hooks/lib.local.sh` that you add to the folder [extends the hooks](headwater-hook.md#the-entries-of-the-plugin).
 
-**`--check --plugin <dir>` writes nothing.** It exits 0 when the folder holds the set of this engine. It exits 1 with one message for each of these cases:
+**`--check --plugin <dir>` writes nothing.** It exits 0 when the folder holds the set of this engine. It exits 1 for each of these cases except the last, with one message for each:
 
 | What the folder holds | What `--check` says |
 |---|---|
@@ -248,7 +248,7 @@ The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) doe
 
 ## Preconditions
 
-Without `--git` or `--harness`, the repository must not already contain `.headwater/taxonomy.yml`. Without `--corpus`, a top-level directory that the command may propose must contain Markdown. A directory that the command skips, such as `node_modules`, does not count. The selected package may be absent. The command then prints the `vendor` step that installs it, and the steps after it.
+Without `--git` or `--harness`, the repository must not already contain `.headwater/taxonomy.yml`. Without `--corpus`, a top-level directory that the command may propose must contain Markdown. Under `--plugin`, neither condition applies. A directory that the command skips, such as `node_modules`, does not count. The selected package may be absent. The command then prints the `vendor` step that installs it, and the steps after it.
 
 ## Options
 
@@ -258,7 +258,7 @@ Without `--git` or `--harness`, the repository must not already contain `.headwa
 | `--package <name>` | Names the package to consume. |
 | `--git` | Appends the `-merge` lines and the `.headwater/** eol=lf` line to `.gitattributes`. Prints the two `git config` lines that name the driver and the override lines that select it. On a bound repository, it does this and nothing else. |
 | `--git-config` | Also runs the two `git config` lines in this clone, and then appends the override lines to its `info/attributes`. It requires `--git`. |
-| `--harness` | Writes the skills, the agent and the JSON entries of the harness step, at each path that the recorded selection holds. Removes each unedited hook script of an earlier release. With no selection, that is each path of its table. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
+| `--harness` | With `--plugin`, writes [the plugin folder](#the-agent-plugin) and nothing else. Without it, writes the skills, the agent and the JSON entries of the harness step, at each path that the recorded selection holds. Removes each unedited hook script of an earlier release. With no selection, that is each path of its table. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
 | `--for <tool>` | Selects one agent tool: `claude-code`, `copilot-cli` or `codex`. Adds the line `harness: <tool>` to `.headwater/taxonomy.yml`, and writes only the files that the tool reads. Removes each unedited skill, agent file and hook entry that the tool does not read. It requires `--harness` and is refused with `--check`. |
 | `--check` | Writes no file of the harness step, and exits 1 when a path that the selection holds does not hold the bytes of this release, or when a hook script of an earlier release is there. It requires `--harness`. |
 | `--plugin <dir>` | Writes the harness set into `<dir>` as [an agent plugin](#the-agent-plugin), and does nothing else. With `--check`, it compares the folder with this release and writes nothing. It requires `--harness`. It is refused with `--for`, `--git`, `--corpus` and `--package`. |
