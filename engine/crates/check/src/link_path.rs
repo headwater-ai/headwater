@@ -107,8 +107,9 @@
 //! its finding with no patch.
 //!
 //! **What is written.** [`headwater_graph::links::redirected`] changes the
-//! directory part of the destination and keeps the last segment, a query and
-//! the fragment byte for byte, in the author's form. The new destination is
+//! directory part of the destination and keeps the last segment and the
+//! fragment byte for byte, in the author's form. It offers nothing for a
+//! destination with a query. The new destination is
 //! then bound with [`headwater_graph::links::binding`], and the patch is
 //! offered only where it binds to exactly the target. A link in a generated
 //! file, an autolink and a mail address carry no patch. A quoted link and an

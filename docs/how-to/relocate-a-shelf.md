@@ -149,7 +149,7 @@ Trimmed to three of 377 lines. On 2026-12-22, this step ran against a scratch co
 
 So move the index with the records, and run the fix before you add a record to the shelf. The claim of a new record names the new path. The fix then reads the shelf as one that did not move as a whole.
 
-**Three links to an index stay with you.** One names a `README.md` that a person wrote. One names the index of a shelf whose kind takes no claim. One names the index of a shelf that got a new record between the move and the fix. `headwater check --strict` names each such link. Point it at the new path, at the depth that the linking file needs.
+**Where one of these is false, a link to the index stays with you.** A link to a `README.md` that a person wrote is one example. A link to the index of a shelf whose kind takes no claim is another, because no claim proves that move. `headwater check --strict` names each such link. Point it at the new path, at the depth that the linking file needs.
 
 **A claim waits for its links.** Where `--path` holds back a link that rests on a move, or the writer refuses the link, the claim keeps its old path. Standard error names the claim. Run `headwater check --fix` again with no `--path`.
 

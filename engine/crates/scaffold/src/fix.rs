@@ -378,8 +378,8 @@ pub fn compose_holding(
     };
     // What waits, by the link it waits for, so that one link is one line
     // however many claims rest on it.
-    let mut behind_a_patch: BTreeMap<(&str, &str), Vec<(&str, Option<&str>)>> = BTreeMap::new();
-    let mut behind_a_person: BTreeMap<usize, Vec<(&str, Option<&str>)>> = BTreeMap::new();
+    let mut behind_a_patch: BTreeMap<(&str, &str), Vec<Waits<'_>>> = BTreeMap::new();
+    let mut behind_a_person: BTreeMap<usize, Vec<Waits<'_>>> = BTreeMap::new();
     let mut waits = |claim, from| {
         let link = behind(claim);
         if let Some(link) = link {
@@ -439,9 +439,13 @@ pub fn compose_holding(
     out
 }
 
+/// A claim that waits for a link: its file, and the path it names, which is
+/// absent for a claim that is not made yet.
+type Waits<'a> = (&'a str, Option<&'a str>);
+
 /// What one waiting link keeps as it is: one claim by its path, and several
 /// by their count and the first of them.
-fn still(claims: &[(&str, Option<&str>)]) -> String {
+fn still(claims: &[Waits<'_>]) -> String {
     match claims {
         [(path, Some(from))] => format!("{path} still names {from}"),
         [(path, None)] => format!("{path} is not made"),
@@ -454,7 +458,7 @@ fn still(claims: &[(&str, Option<&str>)]) -> String {
 }
 
 /// `one` for a single claim and `several` for more.
-fn its<'a>(claims: &[(&str, Option<&str>)], one: &'a str, several: &'a str) -> &'a str {
+fn its<'a>(claims: &[Waits<'_>], one: &'a str, several: &'a str) -> &'a str {
     match claims.len() {
         1 => one,
         _ => several,
