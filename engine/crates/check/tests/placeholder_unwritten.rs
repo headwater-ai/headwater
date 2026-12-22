@@ -40,6 +40,11 @@
 //! has nothing under it, and `emptied-last.md`, where the empty section is the
 //! last heading and the end of the body ends it.
 //!
+//! **A rule that read a link anywhere in the body as content** passes
+//! `emptied-then-linked.md`, whose empty `## Decision` comes before a section
+//! that holds a link and an image, and `emptied-last.md`, whose empty section
+//! comes after a section that holds a link.
+//!
 //! **A rule that let the next heading of any level end the section** reports
 //! `sub-headings.md`, whose `## Decision` holds two `###` options, each with
 //! text, and passes `sub-headings-empty.md`, whose two options have no text.
@@ -231,6 +236,8 @@ fn a_kind_that_requires_nothing_has_no_instance() {
 fn an_emptied_required_section_is_named_once_at_its_heading() {
     let (_, run) = run();
     assert_eq!(lines(&run, "decisions/emptied.md"), [8]);
+    // A link and an image in the next section are not content of this one.
+    assert_eq!(lines(&run, "decisions/emptied-then-linked.md"), [8]);
     let finding = run
         .findings
         .iter()
