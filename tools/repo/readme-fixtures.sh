@@ -3490,7 +3490,7 @@ fi
 # pin, and step 4 of the tutorial names it as the line to change. No tag carries
 # it, so it can never be the stale half of a comparison.
 #
-# The six files name ONE version, and that version is the newest release tag
+# The five files name ONE version, and that version is the newest release tag
 # or the one before it (#2431), as group 13b rules for the engine tag. One
 # behind is the window between taxonomy step 3 of
 # `docs/process/how-to/cut-a-release.md`, which pushes the tag, and step 5,
@@ -3504,7 +3504,6 @@ standard_pin_files=".claude/tutorial/drive.py
 .github/assets/headwater-demo.tape
 README.md
 docs/tutorials/your-first-governed-corpus.md
-engine/crates/resolve/src/first_run.rs
 site/tutorial/index.html"
 
 # `.claude/tutorial/drive.py` reads the version off the page it drives, so it
@@ -3628,10 +3627,10 @@ for f in $standard_pin_files; do
     fi
 done
 
-# The six files are the population, and each one is on disk. awk skips a file
-# it cannot open and the judge below then reads five as `ok`, so a page that
+# The five files are the population, and each one is on disk. awk skips a file
+# it cannot open and the judge below then reads four as `ok`, so a page that
 # moved, or a name dropped from the list above, would pass without this count.
-same "the six files that name a headwater/standard version are all on disk" 6 "$standard_present"
+same "the five files that name a headwater/standard version are all on disk" 5 "$standard_present"
 
 # 8j. The population: the clone carries a tag to compare with.
 if [ -n "$standard_newest" ]; then
@@ -3641,11 +3640,11 @@ else
         "none, so the case below compares the pages with nothing"
 fi
 
-# 8k. THE DECISIVE CASE: the six files a newcomer follows, or that follow them,
+# 8k. THE DECISIVE CASE: the five files a newcomer follows, or that follow them,
 #     name the version the tutorial pins and no other, and that version is the
 #     newest release or the one before it.
 # shellcheck disable=SC2086
-same "the tutorial, its site page, this page, the demo tape, the setup steps of the engine and the tutorial driver name one headwater/standard (v${standard_pinned:-none})" ok \
+same "the tutorial, its site page, this page, the demo tape and the tutorial driver name one headwater/standard (v${standard_pinned:-none})" ok \
     "$(standard_pin_judge "$standard_pinned" $standard_paths | tr '\n' '|' | sed 's/|$//')"
 same "  and that version is the newest release tag or the one before it" ok \
     "$(standard_window_judge "$standard_pinned" "$root")"
@@ -3695,7 +3694,7 @@ same "  and a stale 0.9.0 beside the newest version is still reported" \
     "$scratch/standard/zero-nine.md:1: headwater/standard 0.9.0" \
     "$(standard_pin_judge 99.0.0 "$scratch/standard/zero-nine.md")"
 
-# 8m, continued. The shape the six files actually use puts the tag path and
+# 8m, continued. The shape the five files actually use puts the tag path and
 # the zip name on ONE line, so a judge that read only the first match on a
 # line passed a current tag path beside a stale zip name. 8l counts lines and
 # the cases above put one shape on each, so neither could see it. A `v` before
@@ -3709,7 +3708,7 @@ same "  a \`headwater/standard v<version>\` in prose naming another version fail
     "$scratch/standard/vprose.md:1: headwater/standard v4.9.1" \
     "$(standard_pin_judge 99.0.0 "$scratch/standard/vprose.md")"
 
-# 8m, continued. The judge reads EVERY file it is handed. 8k hands it six, and
+# 8m, continued. The judge reads EVERY file it is handed. 8k hands it five, and
 # a judge that read only the first, or that was handed one path that does not
 # exist, reported `ok` over pages it never opened. So: three files with the
 # stale one last, and three files with a missing one among them.
@@ -3994,6 +3993,43 @@ same "  a record with no version fails" \
 same "the tutorial, its site page, this page and the demo tape name the pinned headwater/standard release's digest" ok \
     "$(standard_digest_judge "$page_digest" $standard_digest_paths | tr '\n' '|' | sed 's/|$//')"
 
+# 8q, continued. The setup steps of the engine are not a page, and they follow
+#     a different clock. `first_run.rs` is compiled into the next engine
+#     release, and a page shows the output of a published one. While one list
+#     held both, a release could not name the new package: the page would have
+#     to show output that no published engine prints, and the walk of the
+#     tutorial is a required check. So v0.16.0 went out with `init` naming
+#     5.11.0, on the day 5.12.0 was released. The constants are held on their
+#     own instead: one version, the newest release tag or the one before it,
+#     never older than the pages, with the digest that this version's own tag
+#     committed.
+#
+# setup_pin_judge FILE ROOT PAGES — `ok`, or the first thing wrong with the
+# constants in FILE against the clone at ROOT, whose pages pin version PAGES.
+setup_pin_judge() {
+    upj_pin=$(standard_pinned_version "$1")
+    upj_out=$(standard_pin_judge "$upj_pin" "$1" | tr '\n' '|' | sed 's/|$//')
+    if [ "$upj_out" != ok ]; then
+        echo "$upj_out"
+        return 0
+    fi
+    upj_out=$(standard_window_judge "$upj_pin" "$2")
+    if [ "$upj_out" != ok ]; then
+        echo "$upj_out"
+        return 0
+    fi
+    if [ "$upj_pin" != "$3" ] &&
+        [ "$(printf '%s\n%s\n' "$upj_pin" "$3" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = "$3" ]; then
+        echo "the engine names headwater/standard v$upj_pin and the pages pin v$3, so \`headwater init\` sends a reader to an older release than the tutorial does"
+        return 0
+    fi
+    standard_digest_judge "$(tag_record_of "$upj_pin" "$2" | release_digest_of /dev/stdin)" "$1" |
+        tr '\n' '|' | sed 's/|$//'
+}
+setup_pins="$root/engine/crates/resolve/src/first_run.rs"
+same "the setup steps of the engine name one released headwater/standard, not older than the pages, with its own digest" ok \
+    "$(setup_pin_judge "$setup_pins" "$root" "$standard_pinned")"
+
 # 8r. Provoked, one file at a time: a scratch copy of each real file with the
 #     record's digest replaced by another well-formed digest, and the version
 #     left alone, fails on every line that carried the digest. The copy keeps
@@ -4096,6 +4132,24 @@ same "  pages on the newest tag, with its own digest, pass" "ok|ok|ok" \
 same "  pages two releases behind fail, and name taxonomy step 5" \
     "ok|the pages pin headwater/standard v4.11.0, and the newest release is v4.13.0 with v4.12.0 before it; taxonomy step 5 of docs/process/how-to/cut-a-release.md was skipped|ok" \
     "$(window_verdict "$scratch/standard/window-4.11.0.md")"
+# The setup steps of the engine, against the same clone. They may lead the
+# pages, and they may not trail them, carry another release's digest, or fall
+# two releases behind.
+same "  setup steps on the newest tag, over pages one release behind, pass" ok \
+    "$(setup_pin_judge "$scratch/standard/window-4.13.0.md" "$window" 4.12.0)"
+same "  setup steps older than the pages fail, although both are in the window" \
+    "the engine names headwater/standard v4.12.0 and the pages pin v4.13.0, so \`headwater init\` sends a reader to an older release than the tutorial does" \
+    "$(setup_pin_judge "$scratch/standard/window-4.12.0.md" "$window" 4.13.0)"
+same "  setup steps two releases behind fail, and name taxonomy step 5" \
+    "$(standard_window_judge 4.11.0 "$window")" \
+    "$(setup_pin_judge "$scratch/standard/window-4.11.0.md" "$window" 4.11.0)"
+up_new=$(tag_record_of 4.13.0 "$window" | release_digest_of /dev/stdin)
+up_old=$(tag_record_of 4.12.0 "$window" | release_digest_of /dev/stdin)
+sed "s/$up_new/$up_old/" "$scratch/standard/window-4.13.0.md" >"$scratch/standard/setup-stale-digest.md"
+same "  setup steps on the newest tag with the digest of the one before fail on the digest" \
+    "$scratch/standard/setup-stale-digest.md:2: $up_old" \
+    "$(setup_pin_judge "$scratch/standard/setup-stale-digest.md" "$window" 4.12.0)"
+
 # The digest is the PINNED tag's. Pages one behind that carry the newest tag's
 # digest fail on it, so a digest read from the newest tag goes red here.
 sed "s/$(tag_record_of 4.12.0 "$window" | release_digest_of /dev/stdin)/$(tag_record_of 4.13.0 "$window" | release_digest_of /dev/stdin)/" \

@@ -57,7 +57,7 @@ A line after the steps is for a reader with no network. It says to get the zip a
 
 **`init` never writes a digest.** Where a package is already installed, `init` says that nothing is pinned. It prints the `digest:` line from the release record of the package. The reader compares that value with the digest that the publisher printed.
 
-**A release of the taxonomy moves the constants.** The file is in `standard_pin_files` in `tools/repo/readme-fixtures.sh`, beside the tutorial. So CI is red when the version is two releases behind the newest taxonomy tag. One release behind is the window between the tag and the pull request that moves the pins (#2431). A unit test holds the address and the digest equal to the `vendor` line of the tutorial. A released engine keeps the package of its day. That asset stays published, and its engine range admits that engine.
+**The engine release that follows a taxonomy release moves the constants.** The taxonomy tag comes first, because the address and the digest exist only after it. The engine tag then goes on a commit whose constants name that release. The constants can lead the tutorial by one release, because the tutorial shows the output of a published engine. Until v0.16.1, one check held the constants and the tutorial to one version. So engine v0.16.0 named package 5.11.0 on the day that 5.12.0 was released. Group 8 of `tools/repo/readme-fixtures.sh` now holds the constants apart from the pages. The version is the newest taxonomy tag or the one before it (#2431), and it is not older than the version that the pages pin. The digest is the one that the tag of that version committed. A released engine keeps the package of its day. That asset stays published, and its engine range admits that engine.
 
 **Refused alternatives.**
 
@@ -71,4 +71,4 @@ A line after the steps is for a reader with no network. It says to get the zip a
 
 A digest that the engine prints is as strong as the install of the engine, and no stronger. [HW-OBL-0115](../obligations/0115-a-pinned-digest-authenticates-the-pin-and-never-the-publisher.md) stays open.
 
-The release of a taxonomy has one more file to move, and step 5 of [the release how-to](../process/how-to/cut-a-release.md) names it.
+An engine release has one more file to move, and [the release how-to](../process/how-to/cut-a-release.md) gives the order of the two tags.
