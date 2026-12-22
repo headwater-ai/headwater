@@ -242,6 +242,7 @@ projections:
   - kind: shelf_index
     for: [decisions, governance]
     output: "{shelf}/README.md"
+    # show: [bound_facets, identifier, state]   # optional; headings per bound folder, `ID — name`, non-live states (HW-DR-0180), only a shelf_index takes it
   - kind: agent_rules                # one pointer file per document that governs code (HW-DR-0115)
     for: [decisions]
     output: ".github/instructions/{name}.instructions.md"

@@ -178,12 +178,19 @@ meta_schema: headwater/taxonomy
 # source that wrote no block declares none, and a kind that requires nothing
 # owes what it owed before.
 #
+# 0.25.0 adds `show` to a projection, the list of what each row of a
+# `shelf_index` shows beyond its name: a heading for each folder value the
+# shelf path binds, the identifier beside the name, and the state of a
+# document that is not live (#2378). It is a minor, because a source that
+# wrote none declares none, and its index is the bytes it was. HW-DR-0180
+# records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.24.0
+version: 0.25.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -807,6 +814,15 @@ definitions:
       # engine takes it on an `agent_rules` alone, and refuses it on the
       # per-directory output `{dir}/AGENTS.md`.
       copy_section: {scalar: string}
+      # What each row of a `shelf_index` shows beyond its name (HW-DR-0180).
+      # `bound_facets` heads each value of a facet that the shelf path binds,
+      # nested in pattern order. `identifier` labels a row `ID — name`.
+      # `state` marks every state that is not live. The engine takes `show` on
+      # a `shelf_index` alone, and refuses an empty list and a value named
+      # twice. It takes no facet name: the folder binding (HW-DR-0139) is the
+      # one way to partition a shelf, and #2263 removed `group_by`. A shelf
+      # index that states no `show` writes the bytes it wrote before.
+      show: {seq: {enum: [bound_facets, identifier, state]}}
 
   # The two figures of a `budget`, both in bytes and both required. A budget
   # that stated one figure would leave the other to an engine default, and the

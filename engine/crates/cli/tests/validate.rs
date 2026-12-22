@@ -1580,6 +1580,61 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
                 "would admit no document",
             ][..],
         ),
+        // `show` on a shelf index asks for a heading per bound folder, the
+        // identifier beside the name, and a mark on every state that is not
+        // live (#2378, HW-DR-0180). Only a `shelf_index` takes it, and it
+        // takes the three values once each.
+        (
+            "show-taken",
+            "\n      show: [bound_facets, identifier, state]".to_string(),
+            taken,
+        ),
+        (
+            "show-on-shelf-sections-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: \"{shelf}/SECTIONS.md\"\n      show: [identifier]"
+                .to_string(),
+            &[
+                "is a `shelf_sections` and states `show`",
+                ".headwater/overlay.yml: `projections.",
+                "only a `shelf_index` takes `show`",
+            ][..],
+        ),
+        (
+            "show-not-a-list-refused",
+            "\n      show: identifier".to_string(),
+            &[
+                "a sequence belongs here, and this is a scalar",
+                ".headwater/overlay.yml `add_to.projections.",
+                ".show` (",
+            ][..],
+        ),
+        (
+            "show-unknown-value-refused",
+            "\n      show: [folders]".to_string(),
+            &[
+                "`folders` is outside the value set; the values are `bound_facets`, \
+                 `identifier`, `state`",
+                ".headwater/overlay.yml `add_to.projections.",
+                ".show.0` (",
+            ][..],
+        ),
+        (
+            "show-empty-refused",
+            "\n      show: []".to_string(),
+            &[
+                ".show` is empty",
+                ".headwater/overlay.yml: `projections.",
+                "drop `show`",
+            ][..],
+        ),
+        (
+            "show-twice-refused",
+            "\n      show: [state, identifier, state]".to_string(),
+            &[
+                ".show` names `state` twice",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
         (
             "agent-rules-budget-absent",
             agent_rules.to_string(),
@@ -1648,8 +1703,15 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
             assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
             assert_eq!(checked.code, Some(0), "{label}: {checked:?}");
             assert_eq!(validated.code, Some(0), "{label}: {validated:?}");
-            assert!(!validated.err.contains("budget"), "{label}: {validated:?}");
             let locked = std::fs::read_to_string(&lock).expect("the lock reads");
+            if label == "show-taken" {
+                assert!(
+                    locked.contains("bound_facets"),
+                    "{label}: the lock carries `show`"
+                );
+                continue;
+            }
+            assert!(!validated.err.contains("budget"), "{label}: {validated:?}");
             assert!(
                 locked.contains("agent_rules")
                     && locked.contains("per_file")
