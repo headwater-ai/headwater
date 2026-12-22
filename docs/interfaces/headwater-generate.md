@@ -16,6 +16,7 @@ relations:
     - HW-DR-0117
     - HW-DR-0124
     - HW-DR-0169
+    - HW-DR-0186
 ---
 
 # headwater generate
@@ -203,6 +204,39 @@ An `agent_rules` projection writes one rule file for each document that governs 
 
 **A committed region over a shelf with a numbered layout is a stored list.** Two branches that each add a document change the same lines, and the merge conflicts, as [HW-DR-0154](../decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md) describes for a shelf index. The merge driver cannot regenerate a file that a person also wrote. Resolve the conflict, then run `headwater generate`.
 
+### A descriptor that is not committed
+
+A repository can state that it does not commit its corpus descriptor, `.headwater/corpus.json` ([HW-DR-0186](../decisions/0186-a-repository-may-state-that-its-corpus-descriptor-is-not-committed.md)). The statement is a top-level block in `.headwater/taxonomy.yml`:
+
+```yaml
+descriptor:
+  committed: false
+```
+
+Then add `.headwater/corpus.json` to `.gitignore`, and run `git rm --cached .headwater/corpus.json`. The command does not ask git about the file, so a copy that git still tracks goes stale and no gate fails on it. With no `descriptor` block, or with `committed: true`, the file is committed and compared like any other projection.
+
+**Without `--check`, the command writes the file, with the same bytes as without the statement.** An agent opens the file in the tree, so a work tree that needs it runs `headwater generate` once.
+
+**With `--check`, the result depends on what is at the path:**
+
+| `.headwater/corpus.json` | Exit status under the statement | Exit status without it |
+|---|---|---|
+| absent | 0, and a line that names `headwater generate` | 1 |
+| current | 0 | 0 |
+| not current | 0, and a line that names `headwater generate` | 1 |
+| a file with no generated-file marker | 1 | 1 |
+| a directory | 1 | 1 |
+
+Every other projection is still held to regeneration, so a stale shelf index or a stale committed export still exits 1.
+
+**Under the statement, the command does not compare the emitter set, and it prints one line that says so.** The number in an ignored file does not say which engine wrote the committed projections. So two engines that regenerate the repository in turn are not reported as two engines. State one engine version with the `engine` key where more than one person or job regenerates.
+
+**A document with a `governs` edge to `.headwater/corpus.json` still needs the file.** Its anchor binds to nothing where the file is absent, and `headwater check --strict` then fails.
+
+The command refuses a `descriptor` that is not a mapping or that is empty, a key in it other than `committed`, and a value other than `true` or `false`. The message names the key. An engine before the release that added this block ignores it, so its `--check` exits 1 for an absent file. State an `engine` range that begins at that release.
+
+**`.headwater/capture-cost.jsonl` can also be ignored in git, and it needs no statement.** [`headwater new`](headwater-new.md) makes that file where it is absent, and `generate --check` never reads it. [`headwater capture`](headwater-capture.md) then reads only the documents that this machine made, because the readings of other machines are not in the repository.
+
 ## Preconditions
 
 The repository must have a readable consumer declaration, taxonomy lock, corpus and generated projection declarations. Existing generated targets must satisfy their write preconditions.
@@ -211,7 +245,7 @@ The repository must have a readable consumer declaration, taxonomy lock, corpus 
 
 | Option | What it does |
 |---|---|
-| `--check` | Writes nothing and exits non-zero when a projection is stale, or when the committed corpus descriptor records an emitter set that is not this engine's. |
+| `--check` | Writes nothing and exits non-zero when a projection is stale, or when the committed corpus descriptor records an emitter set that is not this engine's. A descriptor that the repository states is [not committed](#a-descriptor-that-is-not-committed) causes neither. |
 | `--root <path>` | Selects the repository to load. |
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
 | `--no-banner` | Suppress the masthead: the line naming this binary and its version, that the root help screen alone prints. It is accepted here and does nothing, since only the root screen prints one. |
@@ -236,7 +270,7 @@ The command reads no environment variable.
 | `.headwater/imports/` | Read where `.headwater/taxonomy.yml` declares an import, for the anchors that an imported snapshot supplies. An `imports` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. |
 | the path each `harvests.<name>.at` names | Read where `.headwater/taxonomy.yml` declares a pinned corpus export, for the anchors that export supplies. A `harvests` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. A pin with no digest binds no anchor. An absent file binds no anchor, and neither does a file that fails the pinned digest or is not an export. |
 | the lock of the corpus each `harvests.<name>.corpus` names | Read where `.headwater/taxonomy.yml` declares a live entry. A live entry names a corpus in the same repository and one export of that corpus. The path is from the top level of the git work tree. The verb reads `.headwater/taxonomy.lock` of that corpus, and it binds an anchor that one identifier scheme of that lock admits. To find a cycle, it also reads `.headwater/taxonomy.yml` of each corpus that a chain of live entries reaches. It reads no document of that corpus, unless it runs the rules of [`headwater check`](headwater-check.md#files), which read them. An entry that also names `at`, `digest` or `channel` stops the verb with exit 1. So does an entry that names `corpus` or `export` alone. A corpus that does not resolve binds no anchor, and neither does an entry outside a git work tree. |
-| `.headwater/corpus.json` | Read under `--check` for the emitter set it records, before any projection is compared. Written like any other projection. |
+| `.headwater/corpus.json` | Read under `--check` for the emitter set it records, before any projection is compared. Written like any other projection. Where `descriptor.committed` is `false`, `--check` does not read the emitter set and does not require the file. |
 | each `AGENTS.md` outside the corpus root | Read for the generated-file marker, so that a leftover is named. The verb asks git what it ignores, and this search reads none of those paths. |
 | Generated projection files | Written without `--check` when their marker permits it and the run refuses nothing. A `graph_export` or `site_nav` output that declares `committed: false` is not written and not read. A `shelf_index` that declares it writes its pointer page. |
 

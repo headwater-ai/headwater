@@ -83,3 +83,9 @@ The issue gave the owner three options: do not store the lists, store one file f
 - `.headwater/capture-cost.jsonl`, where git honors `merge=union` and GitHub may not. #2328 measures that in the queue.
 
 **The default of the shipped packages still does not change.** An adopter who changes nothing keeps a stored index and a stored navigation. The member is an opt-in, and `docs/process/how-to/keep-derived-files-from-conflicting-in-parallel-pull-requests.md` names it. The overlay needs an engine that reads the member on these two kinds. So the next release of the engine is the first release that reads this repository's lock.
+
+## Amendment of 2026-12-22: the corpus descriptor
+
+**A repository may state that `.headwater/corpus.json` is not committed.** The engine fixes the path of the descriptor, so no `projections` entry can carry the member. The statement is `descriptor: {committed: false}` in `.headwater/taxonomy.yml` instead, and [HW-DR-0186](0186-a-repository-may-state-that-its-corpus-descriptor-is-not-committed.md) rules on it. In one point it departs from the three kinds above: `headwater generate` still writes the file in the tree. `headwater export --into <dir>` writes it under `<dir>`, as it writes every projection that states `committed: false`.
+
+The row of the table above stands. This repository stores its own descriptor.

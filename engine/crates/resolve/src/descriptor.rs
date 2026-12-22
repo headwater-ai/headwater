@@ -2,9 +2,8 @@
 //! Whether this repository commits its corpus descriptor, `.headwater/corpus.json`
 //! ([HW-DR-0186](../../../../docs/decisions/0186-a-repository-may-state-that-its-corpus-descriptor-is-not-committed.md), #2578).
 //!
-//! The descriptor holds a hash of the lock and the count of every shelf, so it
-//! moves on almost every branch and two branches conflict on it. A repository
-//! may state that it does not commit the file:
+//! The file is for a machine that finds the repository cold. A repository that
+//! no such machine reads may state that it does not commit the file:
 //!
 //! ```yaml
 //! descriptor:

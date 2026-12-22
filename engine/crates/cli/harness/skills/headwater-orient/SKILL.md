@@ -56,7 +56,7 @@ So one `explain` on a wrong guess still names the right document, and a second `
 
 ## Where a cold session starts
 
-`.headwater/corpus.json` names the entry points of this corpus: the document to open first on each shelf. It is written by `headwater generate` and held by `headwater generate --check`, so it is never stale in a way a run would not report.
+`.headwater/corpus.json` names the entry points of this corpus: the document to open first on each shelf. It is written by `headwater generate` and held by `headwater generate --check`, so it is never stale in a way a run would not report. Where the file is absent, run `headwater generate`, which writes it.
 
 Open an entry point when the subject is unknown. Use `explain` when a document is already named, even loosely, because a near miss is cheaper than a browse.
 
