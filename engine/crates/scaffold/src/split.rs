@@ -750,7 +750,7 @@ fn compose(
             // The block's bytes, unchanged, and after them a prompt for each
             // required section it does not hold at the second level.
             out.push_str(text);
-            for heading in owed.iter() {
+            for heading in &owed {
                 let held = text
                     .lines()
                     .any(|line| line.strip_prefix("## ").map(str::trim) == Some(heading));
