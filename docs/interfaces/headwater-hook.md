@@ -64,11 +64,14 @@ The payload is one JSON object. The verb reads these members and ignores each ot
 | `hook_event_name` | `read`, `write` |
 | `tool_input.file_path`, or `tool_input.path` | `read`, `write`, `touch` |
 | `tool_input.command`, the text of a patch | `write`, `touch` |
+| `tool_input`, when it is a string: the text of a patch | `write`, `touch` |
 | `session_id` | `touch`, `review` |
 | `stop_hook_active` | `review` |
 | `cwd` | all five, to find the work tree that the session is in |
 
 A payload that is empty, that is not JSON, or that lacks a member gives no output and exit status 0.
+
+**The string form of `tool_input` is the one input that the verb answers and release 0.16.1 did not.** The Copilot CLI sends it when the model edits with a patch. Release 0.16.1 gave no answer, so it refused no new document in such a patch and recorded no path for the review ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). In a patch of several files, each moment reads the first path alone.
 
 ### The output
 
