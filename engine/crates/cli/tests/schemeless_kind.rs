@@ -279,24 +279,57 @@ fn a_kind_whose_documents_all_write_an_id_gets_no_finding() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// The pages of the decisive case under a kind that declares a scheme. Each
-/// one is reported, and the lock is not.
+/// The pages of the decisive case under a kind that declares a scheme, beside
+/// two kinds that declare none. Each page is reported at its own path, and the
+/// lock names each of the other two kinds with its own count.
 #[test]
 fn a_kind_with_a_scheme_still_reports_each_document_that_writes_no_id() {
-    let declared = PAGES.replacen(
+    let mut declared = PAGES.replacen(
         "    language: ste_house\n",
         "    language: ste_house\n    identifier: {scheme: decision_id}\n",
         1,
     );
-    let root = Root::new("schemed", &declared, &trial());
+    let mut files = trial();
+    for kind in ["memo", "brief"] {
+        declared.push_str(&format!(
+            "
+  kinds.{kind}:
+    is_a: governed_document
+    purpose: rationale
+    voice: declarative
+    lifecycle: standard
+    language: ste_house
+
+  shelves.{kind}s:
+    title: The {kind} shelf
+    path: docs/{kind}s/**
+    homogeneous: true
+    kind: {kind}
+"
+        ));
+    }
+    files.push(("docs/memos/a.md", page("A memo", "")));
+    files.push(("docs/briefs/a.md", page("A brief", "")));
+    files.push(("docs/briefs/b.md", page("Another brief", "")));
+    let root = Root::new("schemed", &declared, &files);
     let found = root.unusable();
     assert_eq!(
         paths(&found),
         [
+            LOCK,
+            LOCK,
             "docs/pages/one.md",
             "docs/pages/three.md",
             "docs/pages/two.md"
         ],
+        "{found:#?}"
+    );
+    assert!(
+        found[0].1.contains("`brief`") && found[0].1.contains("2 of the 2 documents"),
+        "{found:#?}"
+    );
+    assert!(
+        found[1].1.contains("`memo`") && found[1].1.contains("1 of the 1 documents"),
         "{found:#?}"
     );
 }
@@ -321,8 +354,24 @@ fn validate_and_resolve_name_the_kind_and_move_no_exit_status() {
     };
 
     let root = Root::new("verbs", PAGES, &[]);
+    // The scratch package is the authored source and not the vendored bytes, so
+    // the digest pin is the one thing `validate` would refuse here.
+    let declaration = root.at.join(".headwater/taxonomy.yml");
+    let pinned = std::fs::read_to_string(&declaration).expect("the declaration reads");
+    let unpinned: Vec<&str> = pinned
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("digest:"))
+        .collect();
+    std::fs::write(&declaration, unpinned.join("\n") + "\n").expect("the declaration writes");
+
     let validate = root.run(&["taxonomy", "validate"]);
     let out = String::from_utf8_lossy(&validate.stdout).into_owned();
+    assert_eq!(
+        validate.status.code(),
+        Some(0),
+        "{out}{}",
+        String::from_utf8_lossy(&validate.stderr)
+    );
     assert_eq!(
         block(&validate.stdout),
         ["2", "kinds.specification", "kinds.page"],
