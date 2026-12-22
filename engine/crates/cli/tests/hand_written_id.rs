@@ -213,16 +213,23 @@ fn the_guide_names_the_missing_claim_and_the_command_that_writes_it() {
     );
     place(
         rest,
-        "gets no claim, and each of the two pages keeps an `identifier.claimed_twice` error",
+        "gets no claim and no `identifier.claim.missing` error. Each of the two pages keeps an `identifier.claimed_twice` error",
     );
 
-    // The order is the fact: a reader who runs `infer --write` first ends
+    // The guide sends the reader to `infer --write` in two places, and each
+    // one names the fix first. The order is the fact: a reader who runs `infer --write` first ends
     // with no claim, as the last case shows.
     let debt = section(&guide, "Record the rest as adoption debt");
     assert!(
         place(&debt, "Run `headwater check --fix` before")
             < place(&debt, "`headwater infer --write --owner <name>`"),
         "the guide puts the fix before the command that records debt\n{debt}"
+    );
+    let fragment = section(&guide, "Declare a shelf and a kind from the fragment");
+    assert!(
+        place(&fragment, "3. Run `headwater check --fix`")
+            < place(&fragment, "4. Run `headwater infer --write --owner <name>`"),
+        "the steps put the fix before the command that records debt\n{fragment}"
     );
 }
 
