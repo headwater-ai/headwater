@@ -256,3 +256,27 @@ fn the_contract_lists_the_section_and_the_condition_is_inherited() {
         ["Context", "Review"]
     );
 }
+
+/// A condition of two pairs holds only where both hold, as an expectation's
+/// `when` reads, and a value that differs by case does not hold.
+#[test]
+fn a_condition_holds_only_where_every_pair_holds() {
+    let condition = [
+        ("status".to_string(), "accepted".to_string()),
+        ("track".to_string(), "fast".to_string()),
+    ];
+    let front = |text: &str| {
+        headwater_yaml::load(text)
+            .expect("front matter loads")
+            .value
+            .as_map()
+            .expect("a mapping")
+            .clone()
+    };
+    let holds = |text: &str| headwater_check::shape::condition_holds(&condition, &front(text));
+    assert!(holds("status: accepted\ntrack: fast\n"));
+    assert!(!holds("status: accepted\ntrack: slow\n"));
+    assert!(!holds("status: proposed\ntrack: fast\n"));
+    assert!(!holds("status: accepted\n"));
+    assert!(!holds("status: Accepted\ntrack: fast\n"));
+}

@@ -18,7 +18,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// One kind that owes `Review` only while `status` is `current`.
+/// One kind that owes `Review` only while `status` is `current`, and one
+/// that owes it only while the folder its document joins binds `motion_track`
+/// to `fast`.
 const DECLARED: &str = "
   identifier_schemes.motion_doc_id: {pattern: \"{namespace}-MOT-{seq:04d}\", namespace: HW, allocation: reconcile-first}
 
@@ -39,6 +41,33 @@ const DECLARED: &str = "
     path: docs/motions/**
     homogeneous: true
     kind: motion_doc
+
+  facets.motion_track:
+    values: [fast, slow]
+    volatility: stable
+    guidance:
+      fast: the motion skips the open period
+      slow: the motion waits out the open period
+
+  identifier_schemes.track_doc_id: {pattern: \"{namespace}-TRK-{seq:04d}\", namespace: HW, allocation: reconcile-first}
+
+  kinds.track_doc:
+    is_a: governed_document
+    purpose: rationale
+    voice: declarative
+    lifecycle: standard
+    language: ste_house
+    identifier: {scheme: track_doc_id}
+    sections:
+      require: [Context]
+      require_when:
+        Review: {motion_track: fast}
+
+  shelves.track_docs:
+    title: The tracked motions
+    path: docs/tracks/{motion_track}/**
+    homogeneous: true
+    kind: track_doc
 ";
 
 fn repository() -> PathBuf {
@@ -266,4 +295,96 @@ fn new_leaves_out_a_section_owed_later_and_check_reports_it_once_owed() {
     let found = reported(&checked.out, RULE, path);
     assert_eq!(found.len(), 1, "{}", checked.out);
     assert!(found[0].contains("`Review`"), "{}", checked.out);
+}
+
+/// A value the folder supplies holds a condition, so `new` writes the heading
+/// into a fast-track folder and leaves it out of a slow-track one. The folder
+/// supplies the value, so the document does not restate it (HW-DR-0139), and
+/// a reading of the written fields alone would leave both out.
+#[test]
+fn new_reads_the_condition_on_the_value_its_folder_binds() {
+    let root = Root::new("track");
+    let fast = root.new_document(
+        "track_doc",
+        "A fast motion",
+        &["--facet", "motion_track=fast"],
+    );
+    assert_eq!(fast.code, Some(0), "{}{}", fast.out, fast.err);
+    let slow = root.new_document(
+        "track_doc",
+        "A slow motion",
+        &["--facet", "motion_track=slow"],
+    );
+    assert_eq!(slow.code, Some(0), "{}{}", slow.out, slow.err);
+
+    let fast = std::fs::read_to_string(root.at.join("docs/tracks/fast/a-fast-motion.md"))
+        .expect("the fast document is written");
+    assert!(!fast.contains("motion_track:"), "{fast}");
+    assert!(fast.contains("\n## Review\n"), "{fast}");
+    let slow = std::fs::read_to_string(root.at.join("docs/tracks/slow/a-slow-motion.md"))
+        .expect("the slow document is written");
+    assert!(!slow.contains("## Review"), "{slow}");
+
+    let checked = root.run(&["check"]);
+    for path in [
+        "docs/tracks/fast/a-fast-motion.md",
+        "docs/tracks/slow/a-slow-motion.md",
+    ] {
+        assert!(
+            reported(&checked.out, RULE, path).is_empty(),
+            "{path}\n{}",
+            checked.out
+        );
+    }
+}
+
+/// `split` writes a section that the entry supplies whatever the condition
+/// says, writes a prompt under a section owed at the entry's values, and
+/// leaves out a section that is neither supplied nor owed.
+#[test]
+fn split_writes_a_supplied_or_owed_section_and_leaves_out_the_rest() {
+    let root = Root::new("split");
+    std::fs::write(
+        root.at.join("register.md"),
+        "# Motions\n\n| Title | Status | Summary | Review |\n|---|---|---|---|\n\
+         | Owed and empty | current | A current motion with no review. | |\n\
+         | Not owed and empty | draft | A draft motion with no review. | |\n\
+         | Not owed and written | draft | A draft motion with a review. | The board read it. |\n",
+    )
+    .expect("the register writes");
+    let split = root.run(&[
+        "split",
+        "register.md",
+        "--kind",
+        "motion_doc",
+        "--title",
+        "Title",
+        "--field",
+        "Status=status",
+        "--field",
+        "Summary=summary",
+        "--section",
+        "Review",
+        "--now",
+        "2026-12-16",
+        "--mint",
+        "--write",
+    ]);
+    assert_eq!(split.code, Some(0), "{}{}", split.out, split.err);
+    let read = |slug: &str| {
+        std::fs::read_to_string(root.at.join(format!("docs/motions/{slug}.md")))
+            .unwrap_or_else(|_| panic!("{slug} is written\n{}{}", split.out, split.err))
+    };
+    let owed = read("owed-and-empty");
+    assert!(
+        owed.contains("\n## Review\n\nTODO write this section.\n"),
+        "{owed}"
+    );
+    let not_owed = read("not-owed-and-empty");
+    assert!(!not_owed.contains("## Review"), "{not_owed}");
+    let written = read("not-owed-and-written");
+    assert!(
+        written.contains("\n## Review\n\nThe board read it.\n"),
+        "{written}"
+    );
 }
