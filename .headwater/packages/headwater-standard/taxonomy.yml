@@ -179,10 +179,14 @@ taxonomy: headwater/standard
 # `reconstructed_from`, and a kind that declares `provenance: {require:
 # [evidence_basis]}` with no `evidence_basis`, is an error. It is advisory
 # with promotion criteria, and the rule reports an error whatever the
-# posture. Nothing is removed, so it is a minor. `requires_engine` did not
-# move in this source: the floor can name the engine release that ships the
-# two rules only once the workspace carries that version, which is the
-# release commit.
+# posture. Nothing is removed, so it is a minor. At the engine 0.16.0 release
+# commit, `package.yml` beside this file raises `requires_engine` from
+# `>=0.12.0 <2` to `>=0.16.0 <2`. An engine before 0.16.0 does not run
+# `warrant.evidence.absent` or `provenance.member.missing`, so it would
+# install the package and skip the rules that `CT-WARRANT-7` and
+# `CT-WARRANT-8` name without a word. With the floor, that engine refuses the
+# package at install and names both versions. The version stays 5.12.0,
+# because no tag ever named the earlier floor.
 # Migration: a `reconstructed` document that names no source passed `check
 # --strict` before and fails one now. Write `reconstructed_from` with the
 # sources the document already names, or record the finding as adoption debt
@@ -192,8 +196,8 @@ taxonomy: headwater/standard
 # carried` (HW-DR-0158), and drops its `optional` listing on
 # `governed_document` (#2440). No bundle of this package reads the facet, so
 # every selection of the package's own bundles resolves as before, and it is a
-# minor. Every engine the floor admits reads `carried`, so the floor does not
-# move.
+# minor. Every engine from 0.12.0 reads `carried`, so this change alone does
+# not move the floor.
 # Migration: an overlay or bundle of the adopter that requires `reader_mode`
 # on a kind, or binds `{reader_mode}` in a shelf path, is refused at that read.
 # The overlay removes the role: `remove: [facets.reader_mode.role]`.
