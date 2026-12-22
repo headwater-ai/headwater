@@ -905,8 +905,8 @@ read set
   version surface.local_path.instructed 5
   version surface.command.undeclared 3
   version language.source_form.not_met 2
-  version section.required.missing 2
-  version scaffold.placeholder.unwritten 2
+  version section.required.missing 3
+  version scaffold.placeholder.unwritten 3
   version link.fragment.unresolved 8
   version link.path.unresolved 5
   version link.identifier.mismatch 3
