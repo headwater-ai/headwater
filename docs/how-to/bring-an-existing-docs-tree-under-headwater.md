@@ -122,6 +122,12 @@ last_verified: 2026-01-15
 
 Give each facet that the line names. A facet with a closed set of values, such as `status`, takes a value from its set, and `headwater check` reports a value outside it. Once a page is typed, `headwater explain <path>` prints its kind, its required facets and its required sections. A page that writes no `id` gets one `identifier.unusable` finding, because no edge can name it. Write an `id`, or record the finding as adoption debt below. Run `headwater check` again after each page or each directory.
 
+A kind can declare an identifier scheme, as `decision` in `headwater/standard` does. Where the scheme sets `allocation: reconcile-first`, or the shelf declares a `layout`, each identifier needs a claim file. With claim files, two branches that give one identifier to two pages get a merge conflict. A page of a kind with no scheme, such as `guides` above, needs no claim ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+
+A page that you typed by hand has no claim file. So the first check after you write the `id` values reports one `identifier.claim.missing` error for each page that needs one. Run `headwater check --fix`, which writes the claim files, one for each identifier, under `.headwater/ids/`. The command also makes the other corrections that need no judgment, so read the diff. Then commit the claim files with the pages.
+
+An `id` that two pages share gets no claim, and each of the two pages keeps an `identifier.claimed_twice` error. Correct the `id` of one page, and run `headwater check --fix` again.
+
 A shelf that admits more than one kind names a discriminator facet instead. The line then names that facet and the kinds that the shelf admits. Write the facet with the kind that the page is, and then the facets of that kind.
 
 A directory can hold one main kind and a few other pages, such as one index page in a directory of design notes. Declare the shelf heterogeneous, and give it a `default_kind` that names the main kind. Write the discriminator facet on the other pages only. A page that writes no discriminator takes the main kind and all of its required sections. Do not make the discriminator facet required, because then each page of the main kind must write it again.
@@ -184,7 +190,7 @@ Then run `headwater check` again. A link that the site serves passes, and a link
 
 ### Record the rest as adoption debt
 
-A tree that has run for years has more findings than one change can fix. `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
+A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, and `--fix` then writes no claim for that page. `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
 
 `infer` does not record an advisory finding. Such a finding does not fail a strict run. The next `headwater check` still reports it as a live finding, and the total of findings counts it. `infer` prints the count of the advisory findings that it left live. Under the total, the report gives the held findings by severity, for example `12 held as debt: 12 errors, 0 warnings`. `headwater check --verbose` lists each held finding under `not reported`. Read the tasks that a run wrote before you commit them, and fix the ones that are cheap now. When you move a document that the block holds, run `headwater infer --move <old path> <new path>` after `git mv`. The pair then follows the document and keeps its owner and its end date. A second `infer --write` gives it a new task with a new end date.
 

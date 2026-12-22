@@ -199,13 +199,20 @@ fn the_guide_names_the_missing_claim_and_the_command_that_writes_it() {
         .split("\n\n")
         .find(|paragraph| paragraph.contains("`identifier.claim.missing`"))
         .unwrap_or_else(|| panic!("the guide names the finding after the `id` step\n{pages}"));
-    place(paragraph, "identifier scheme");
-    place(paragraph, "`allocation: reconcile-first`");
-    place(paragraph, "`layout`");
     place(paragraph, "`headwater check --fix`");
     place(paragraph, "`.headwater/ids/`");
+    // Which pages owe a claim, as the case over the three kinds measures it.
+    let rest = &pages[written..];
     place(
-        &pages[written..],
+        rest,
+        "Where the scheme sets `allocation: reconcile-first`, or the shelf declares a `layout`, each identifier needs a claim file",
+    );
+    place(
+        rest,
+        "a kind with no scheme, such as `guides` above, needs no claim",
+    );
+    place(
+        rest,
         "gets no claim, and each of the two pages keeps an `identifier.claimed_twice` error",
     );
 
