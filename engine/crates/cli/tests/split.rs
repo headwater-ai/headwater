@@ -1207,7 +1207,7 @@ fn a_relative_link_in_a_cell_reaches_the_same_file_from_the_new_document() {
     for expected in [
         "summary: \"The pump starts as [the sibling](../registers/deep/sibling.md) says.\"\n",
         "See [part one](../registers/deep/sibling.md#part-one) and [the far file](../other/far.md \"Far\").\n",
-        "Read [a | b](<../registers/deep/sibling.md>), ![the picture](../registers/deep/pic.png), [the far one](../other/far.md 'Far file'), [far](../other/far.md 'Far file'), [far](../other/far.md 'Far file') and <a href=\"../registers/deep/sibling.md\">the tag</a>.\n",
+        "Read [a | b](<../registers/deep/sibling.md>), ![the picture](../registers/deep/pic.png), [the far one](../other/far.md 'Far | file'), [far](../other/far.md 'Far | file'), [far](../other/far.md 'Far | file') and <a href=\"../registers/deep/sibling.md\">the tag</a>.\n",
     ] {
         assert!(first.contains(expected), "{expected}\n{first}");
     }

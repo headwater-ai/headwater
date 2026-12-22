@@ -740,7 +740,8 @@ impl Register {
         )?;
         let mut moved = read.remove(0);
         moved.line = entry.line;
-        // An identifier is a name and not a text, so it is never rewritten.
+        // An identifier is a name and not a text, so the document takes the one
+        // `entry` holds, and a link inside it is named.
         if moved.id != entry.id {
             if let Some(id) = &entry.id {
                 left.insert(
@@ -755,7 +756,6 @@ impl Register {
                     },
                 );
             }
-            moved.id.clone_from(&entry.id);
         }
         Ok((Some(moved), left))
     }
