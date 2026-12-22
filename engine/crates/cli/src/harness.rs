@@ -284,12 +284,14 @@ pub const HOOK_ENTRIES: [HookEntry; 6] = [
 /// for each other end.
 ///
 /// `lib.local.sh` can define `hw_engine`, and it reads `hw_hooks` and
-/// `hw_root` while it loads. Standard error is held back until the status is
+/// `hw_root` while it loads. It loads in the shell of the entry, so the entry
+/// takes `set -e` and `set -u` back after it: either one would end the entry
+/// with a status that is no answer. Standard error is held back until the status is
 /// known, because an engine with no such verb refuses it on that stream.
 const CALL: &str = concat!(
     r#"hw_hooks="${CLAUDE_PROJECT_DIR:-.}/.claude/hooks"; "#,
     r#"hw_root="${HEADWATER_HOOK_ROOT:-${CLAUDE_PROJECT_DIR:-.}}"; "#,
-    r#"if [ -r "$hw_hooks/lib.local.sh" ]; then . "$hw_hooks/lib.local.sh" >/dev/null; fi; "#,
+    r#"if [ -r "$hw_hooks/lib.local.sh" ]; then . "$hw_hooks/lib.local.sh" >/dev/null; fi; set +e +u; "#,
     r#"if command -v hw_engine >/dev/null 2>&1; then hw_e=$(hw_engine 2>/dev/null) || hw_e=; "#,
     r#"else hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; "#,
     r#"if [ -n "$hw_e" ]; then { hw_m=$("$hw_e" hook MOMENT 2>&1 >&3); hw_s=$?; } 3>&1; "#,
@@ -307,11 +309,11 @@ const SAY: &str = concat!(
     r#"case $hw_e in *[!-A-Za-z0-9_./:@+~\ ]*) hw_e='that this hook found';; *) hw_e="at $hw_e";; esac; "#,
     r#"hw_l="Headwater: the headwater engine $hw_e has no hook verb, so $hw_w. "#,
     r#"Install the release of headwater that wrote this hook, or a later one."; "#,
-    r#"else hw_l=; if command -v hw_engine >/dev/null 2>&1; then hw_engine >/dev/null 2>&1; fi; "#,
-    r#"if command -v hw_no_engine_line >/dev/null 2>&1; then hw_l=$(hw_no_engine_line "$hw_w"); "#,
-    r#"else hw_l="Headwater: no headwater engine was found, so $hw_w. "#,
+    r#"else hw_l=; if command -v hw_no_engine_line >/dev/null 2>&1; then "#,
+    r#"hw_l=$(hw_engine >/dev/null 2>&1 || :; hw_no_engine_line "$hw_w"); fi; "#,
+    r#"[ -n "$hw_l" ] || hw_l="Headwater: no headwater engine was found, so $hw_w. "#,
     r#"Install headwater on the PATH (https://github.com/headwater-ai/headwater#readme), "#,
-    r#"or define hw_engine in lib.local.sh beside these hooks."; fi; fi; "#,
+    r#"or define hw_engine in lib.local.sh beside these hooks."; fi; "#,
     r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '<copilot>\n' "$hw_l"; "#,
     r#"else printf '<other>\n' "$hw_l"; fi; "#,
 );

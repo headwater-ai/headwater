@@ -114,12 +114,7 @@ fn users(root: &Path, removes: &[String], after: Option<&[u8]>) -> Result<Vec<St
     let mut found = Vec::new();
     for (file, texts) in &registrations {
         for script in removes {
-            let calls = |text: &String| {
-                text.replace("\\\\", "/")
-                    .replace('\\', "/")
-                    .contains(script)
-            };
-            if texts.iter().any(calls) {
+            if texts.iter().any(|text| calls(text, script)) {
                 found.push(format!(
                     "{file} still calls {script}, which this release removes. Call `headwater \
                      hook` there, as the entries in .claude/settings.json do, or delete that entry"
@@ -145,6 +140,22 @@ fn users(root: &Path, removes: &[String], after: Option<&[u8]>) -> Result<Vec<St
         }
     }
     Ok(found)
+}
+
+/// Whether a line of a registration names `script` and [`DIRECTORY`], in one
+/// path or in two parts: `cd .claude/hooks && sh review.sh`, or a quote between
+/// the two. A line that names both and joins them nowhere counts too, because
+/// a call that this misses blocks each later turn.
+fn calls(text: &str, script: &str) -> bool {
+    let file = script.rsplit('/').next().unwrap_or(script);
+    let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
+    text.lines().any(|line| {
+        let line = line.replace("\\\\", "/").replace('\\', "/");
+        line.contains(DIRECTORY)
+            && line.match_indices(file).any(|(at, _)| {
+                !line[..at].ends_with(word) && !line[at + file.len()..].starts_with(word)
+            })
+    })
 }
 
 /// Whether a line of a script that is no comment names `script`, a path under
@@ -197,6 +208,28 @@ fn files_in(root: &Path, directory: &str, end: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_registration_calls_a_script_in_one_path_or_in_two_parts() {
+        for uses in [
+            "sh .claude/hooks/review.sh",
+            "cd .claude/hooks && sh review.sh",
+            r#"sh "$CLAUDE_PROJECT_DIR/.claude/hooks"/review.sh"#,
+            r#"  "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks\"/review.sh""#,
+            r".claude\\hooks\\review.sh",
+        ] {
+            assert!(calls(uses, ".claude/hooks/review.sh"), "{uses}");
+        }
+        for other in [
+            "sh .claude/hooks/our-review.sh",
+            "sh .claude/hooks/review.sh.bak",
+            "sh tools/review.sh",
+            "sh .claude/hooks/ours.sh\nsh tools/review.sh",
+            "headwater hook review",
+        ] {
+            assert!(!calls(other, ".claude/hooks/review.sh"), "{other}");
+        }
+    }
 
     #[test]
     fn a_script_names_a_file_beside_itself_and_not_one_of_the_same_name_elsewhere() {

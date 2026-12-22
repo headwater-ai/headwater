@@ -314,6 +314,92 @@ fn a_repository_extends_the_verb_with_the_file_that_extended_the_scripts() {
     assert!(new.0.join("ran-review").exists(), "hw_local_review ran");
 }
 
+/// `lib.local.sh` loads in the shell of the entry, so an option that it sets
+/// or a function that exits must not end the entry with a status of its own.
+#[test]
+fn an_option_that_the_layer_of_the_repository_sets_changes_no_answer() {
+    let new = an_adopter("options");
+    let root = &new.0;
+    let hooks = root.join(".claude/hooks");
+    std::fs::create_dir_all(&hooks).expect("made");
+    let settings = new_settings(root);
+    let older = hooks.join("older");
+    std::fs::write(&older, "#!/bin/sh\nexit 1\n").expect("writes");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&older, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    }
+    // JSON would have to escape the name of this one, so the line leaves it out.
+    let named = if cfg!(windows) {
+        "older $x"
+    } else {
+        "older \"x\""
+    };
+    let odd = hooks.join(named);
+    std::fs::copy(&older, &odd).expect("copies");
+    let odd_engine = format!("    printf '%s' '{}'", shell(&odd));
+    let old_engine = format!("    printf '%s' '{}'", shell(&older));
+    let engine = format!("    printf '%s' '{}'", shell(Path::new(binary())));
+    let layer = hooks.join("lib.local.sh");
+    let line = "hw_no_engine_line() { printf 'a line of ours'; }\n";
+    let run = |moment: &str, environment: &[(&str, &str)]| {
+        let payload = match moment {
+            "review" => stop_payload(root, "options", false),
+            _ => tool_payload(root, "PreToolUse", "Edit", "options", "src/main.rs"),
+        };
+        run_command(
+            root,
+            &command_of(&settings, moment),
+            &payload,
+            &no_engine(),
+            &[],
+            environment,
+        )
+    };
+    for option in ["", "set -e\n", "set -eu\n"] {
+        for (engine, own_line, said) in [
+            (&*old_engine, "", "has no hook verb"),
+            (
+                &*odd_engine,
+                "",
+                "engine that this hook found has no hook verb",
+            ),
+            ("    return 1", "", "no headwater engine was found"),
+            ("    return 1", line, "a line of ours"),
+            ("    exit 1", line, "no headwater engine was found"),
+        ] {
+            let text_of_layer = format!("hw_engine() {{\n{engine}\n}}\n{own_line}{option}");
+            std::fs::write(&layer, &text_of_layer).expect("writes");
+            for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                for moment in ["write", "review"] {
+                    let output = run(moment, copilot);
+                    let what = format!("{moment} {copilot:?}\n{text_of_layer}{output:?}");
+                    assert_eq!(output.status.code(), Some(0), "{what}");
+                    assert!(output.stderr.is_empty(), "{what}");
+                    let out = text(&output.stdout);
+                    assert_eq!(out.lines().count(), 1, "{what}");
+                    assert!(out.contains(said), "{what}");
+                }
+            }
+        }
+        // A review that blocks gives its reason.
+        std::fs::write(
+            &layer,
+            format!(
+                "hw_engine() {{\n{engine}\n}}\nhw_local_review() {{ echo 'the reason' >&2; return 2; }}\n{option}"
+            ),
+        )
+        .expect("writes");
+        let output = run("review", &[]);
+        assert_eq!(output.status.code(), Some(2), "{option}{output:?}");
+        assert!(
+            text(&output.stderr).contains("the reason"),
+            "{option}{output:?}"
+        );
+    }
+}
+
 /// A harness can start a hook from a directory below the project, and a
 /// program that a moment starts gets no variable that carries the text.
 #[test]

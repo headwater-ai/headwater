@@ -174,6 +174,11 @@ fn an_edited_script_stops_the_step_before_it_writes_or_removes() {
         std::fs::remove_file(old.0.join(script(name))).expect("removes");
         succeeded(&step(&old.0), "the step after the remedy");
     }
+    // A copy that records its install and was edited is ours to report, even
+    // where no entry calls it. Only a file with no record is the repository's.
+    let fresh = an_adopter("retired-edited-uncalled");
+    put(&fresh.0, &script("write"), edited("write"));
+    refuses(&fresh.0, &[&script("write"), "lib.local.sh"], "uncalled");
 }
 
 /// Row 4, and `lib.local.sh`: a file that no release wrote stays, byte for
@@ -255,6 +260,27 @@ fn an_old_entry_is_replaced_in_its_place_and_keeps_what_the_repository_set() {
     succeeded(&check(root), "the check");
 }
 
+/// Two copies of one old entry become one new entry, or the hook would run
+/// twice.
+#[test]
+fn two_copies_of_an_old_entry_become_one() {
+    let old = an_old_adopter("retired-twice");
+    let root = &old.0;
+    let whole = frozen("settings.json");
+    let at = whole.find("\"Stop\": [\n").expect("the event") + "\"Stop\": [\n".len();
+    let group = &whole[at..at + whole[at..].find("\n      }").expect("its end") + 8];
+    let twice = format!("{}{group},\n{}", &whole[..at], &whole[at..]);
+    assert_eq!(
+        twice.matches("hooks/review.sh").count(),
+        2 * whole.matches("hooks/review.sh").count()
+    );
+    put(root, SETTINGS, twice);
+    succeeded(&step(root), "the step");
+    let now = std::fs::read_to_string(root.join(SETTINGS)).expect("reads");
+    assert_eq!(now.matches(" hook review 2>&1").count(), 1, "{now}");
+    succeeded(&check(root), "the check");
+}
+
 /// Each kind of file that still uses a script stops the step: `sh` exits 2 on
 /// a script that is gone, and a harness reads 2 as a block.
 #[test]
@@ -270,6 +296,7 @@ fn a_script_that_another_hook_still_uses_stops_the_step() {
         1,
     );
     assert!(with_ours.contains("--slow"));
+    let in_parts = with_ours.replace(review, "cd .claude/hooks && sh review.sh --slow");
     let windows = entry(".claude\\\\hooks\\\\review.sh");
     for (label, file, bytes, uses) in [
         ("settings", SETTINGS, with_ours, "review"),
@@ -280,6 +307,7 @@ fn a_script_that_another_hook_still_uses_stops_the_step() {
             "review",
         ),
         ("windows", ".claude/settings.local.json", windows, "review"),
+        ("parts", SETTINGS, in_parts, "review"),
         ("codex", ".codex/hooks.json", entry(review), "review"),
         ("copilot", ".github/hooks/ours.json", bash, "review"),
         (

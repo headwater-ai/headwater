@@ -89,7 +89,7 @@ The Copilot CLI sets `COPILOT_CLI` in the environment of a hook, and the verb th
 Each entry is one line of `sh` that a harness runs. The five entries differ only in the moment and in the line that they print when no engine answers. The entry does these steps in order:
 
 1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
-2. It reads `lib.local.sh` in that directory, when the file is there.
+2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e` and `set -u`, which that file can set. The verb reads the file again, and there those options stay.
 3. It finds the engine. When `lib.local.sh` defines `hw_engine`, that function alone decides. Otherwise the entry uses the `headwater` on the `PATH`.
 4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output.
 5. When there is no engine, or the engine gives another status, it prints the output of the next section and exits 0.
