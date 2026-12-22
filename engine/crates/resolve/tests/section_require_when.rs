@@ -108,7 +108,8 @@ fn a_child_that_requires_the_section_outright_is_accepted() {
 
 #[test]
 fn an_undeclared_condition_facet_is_refused() {
-    let message = only(&BASELINE.replace("Review: {status: accepted}", "Review: {phase: accepted}"));
+    let message =
+        only(&BASELINE.replace("Review: {status: accepted}", "Review: {phase: accepted}"));
     assert!(
         message.contains("kinds.motion.sections.require_when.Review"),
         "{message}"
@@ -171,7 +172,10 @@ fn a_child_that_conditions_a_section_its_parent_requires_is_refused() {
         message.contains("kinds.proposal.sections.require_when.Context"),
         "{message}"
     );
-    assert!(message.contains("already requires it on every document"), "{message}");
+    assert!(
+        message.contains("already requires it on every document"),
+        "{message}"
+    );
 }
 
 #[test]
@@ -231,7 +235,10 @@ fn a_facet_named_only_under_a_section_condition_is_read() {
 fn the_same_facet_read_by_nothing_is_refused_by_relevance() {
     let kinds = BASELINE
         .replace("      require: [status]\n", "      optional: [summary]\n")
-        .replace("        Review: {status: accepted}\n", "        Review: {summary: x}\n")
+        .replace(
+            "        Review: {status: accepted}\n",
+            "        Review: {summary: x}\n",
+        )
         .replace(
             "        Release criteria: {status: accepted}\n",
             "        Release criteria: {summary: x}\n",
@@ -294,7 +301,11 @@ fn an_overlay_adds_the_member_beside_an_inherited_contract() {
     )
     .expect("the overlay loads");
     let resolution = resolve(&[source(&kinds), overlay]).expect("the sources resolve");
-    assert!(resolution.validate().is_empty(), "{:#?}", resolution.validate());
+    assert!(
+        resolution.validate().is_empty(),
+        "{:#?}",
+        resolution.validate()
+    );
     let rendered = resolution.render();
     assert!(rendered.contains("Release criteria"), "{rendered}");
     assert!(rendered.contains("Context"), "{rendered}");

@@ -163,7 +163,8 @@ fn an_accepted_proposal_owes_its_review_and_a_proposed_one_does_not() {
         "a two-word section owed under a condition is held: {found:?}"
     );
     assert!(
-        at("proposals/accepted-empty.md").is_empty() && at("proposals/proposed-empty.md").is_empty(),
+        at("proposals/accepted-empty.md").is_empty()
+            && at("proposals/proposed-empty.md").is_empty(),
         "a heading that is present satisfies the contract, empty or not: {found:?}"
     );
     let severities: Vec<_> = run
@@ -173,7 +174,9 @@ fn an_accepted_proposal_owes_its_review_and_a_proposed_one_does_not() {
         .map(|finding| finding.severity)
         .collect();
     assert!(
-        severities.iter().all(|severity| *severity == headwater_check::finding::Severity::Error),
+        severities
+            .iter()
+            .all(|severity| *severity == headwater_check::finding::Severity::Error),
         "a conditional section missing is the same error as an unconditional one: {severities:?}"
     );
 }
@@ -210,7 +213,10 @@ fn the_contract_lists_the_section_and_the_condition_is_inherited() {
         ["Context", "Review", "Release criteria"]
     );
     let accepted = [("status".to_string(), "accepted".to_string())];
-    assert_eq!(shape.section_condition("proposal", "Review"), Some(&accepted[..]));
+    assert_eq!(
+        shape.section_condition("proposal", "Review"),
+        Some(&accepted[..])
+    );
     assert_eq!(
         shape.section_condition("proposal", "  release CRITERIA "),
         Some(&accepted[..]),
