@@ -101,6 +101,35 @@ fn a_binary_without_the_fetch_refuses_an_upper_case_http_location() {
     assert_refused("upper-http", "HTTP://127.0.0.1:9/x.zip");
 }
 
+/// A location that the declaration states is refused with the same line as one
+/// that a person typed (#2577).
+#[test]
+fn a_binary_without_the_fetch_refuses_a_declared_location() {
+    let root = scratch("declared");
+    std::fs::create_dir_all(root.join(".headwater")).expect("the directory is made");
+    std::fs::write(
+        root.join(".headwater/taxonomy.yml"),
+        format!(
+            "taxonomy:\n  package: acme/x\n  version: 1.0.0\n  digest: {PIN}\n  location: \
+             https://example.invalid/x.zip\ncorpus:\n  root: docs\n"
+        ),
+    )
+    .expect("the declaration writes");
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["taxonomy", "vendor", "--root"])
+        .arg(&*root)
+        .output()
+        .expect("the binary runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("built without the `fetch` feature")
+            && stderr.contains("taxonomy vendor <dir> --expect <digest>"),
+        "the refusal is not the one a typed location gets:\n{stderr}"
+    );
+    assert!(!root.join(".headwater/packages").exists());
+}
+
 /// The binary itself, and not only the two locations above: it has no path
 /// that resolves a host name or opens a network socket (#1561).
 ///

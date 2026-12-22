@@ -654,13 +654,9 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                     json,
                 ),
             },
-            Some(TaxonomyWord::Vendor { path, expect }) => match path {
-                None => fail(
-                    "`taxonomy vendor` takes the path of an artifact somebody already fetched, \
-                     or the https:// location of a published artifact zip",
-                ),
-                Some(path) => vendor(root, &path, expect.as_deref()),
-            },
+            Some(TaxonomyWord::Vendor { path, expect }) => {
+                vendor(root, path.as_deref(), expect.as_deref())
+            }
             Some(TaxonomyWord::Diff { path, to, now, json }) => match path {
                 None => fail(
                     "`taxonomy diff` takes the path of a published artifact somebody already \
@@ -2035,7 +2031,9 @@ fn publish_check(
         "{}",
         indent(&format!(
             "The vendored copy and a fresh publish of the source differ: either the source changed \
-             and nobody republished it, or somebody edited the vendored copy. These four steps, in \
+             and nobody republished it, or somebody edited the vendored copy. Where the source \
+             changed, give it a new version first, because `vendor` refuses different bytes under \
+             the version already installed. These four steps, in \
              this order, make the vendored copy a fresh publish again:\n  \
              headwater taxonomy publish --from {from} --out <scratch-dir>\n  \
              write the digest `publish` prints as `taxonomy.digest` in `.headwater/taxonomy.yml`\n  \
@@ -2327,7 +2325,8 @@ fn publish(
 /// `headwater taxonomy vendor`.
 ///
 /// The consumer's half. The argument is a directory somebody already fetched,
-/// or a location: the URL of a published artifact zip.
+/// or a location: the URL of a published artifact zip. With no argument, the
+/// location is the `taxonomy.location` of the consumer declaration (#2577).
 /// [HW-DR-0075](../../../../docs/decisions/0075-the-vendor-verb-may-take-a-location-and-the-fetch-lives-only-in-a-crate-the-checking-loop-never-links.md)
 /// rules that a location may reach this verb, resolved by `headwater-fetch`, a
 /// crate only this binary links. So the fetch is present here and absent from
@@ -2339,9 +2338,31 @@ fn publish(
 /// The pin is read before any fetch, so a run that would refuse for want of
 /// a pin opens no socket. A binary built without the `fetch` feature refuses a
 /// location with one line that names the path form.
-fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
+fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode {
+    use headwater_resolve::package::{CONSUMER, LOCATION};
     let mode = headwater_cli::paint::stdout_color();
-    let consumer = headwater_resolve::package::consumer(root).ok();
+    let read = headwater_resolve::package::consumer(root);
+    // With no argument, the declaration is the one thing that can name the
+    // artifact. So one that is there and does not read is refused for its own
+    // reason, and never reported as a key that is not there.
+    if let (None, Err(errors), true) = (argument, &read, root.join(CONSUMER).exists()) {
+        eprintln!("headwater: {}", err("nothing was vendored"));
+        eprint!("{}", indent(&err(&render_errors(errors))));
+        return ExitCode::FAILURE;
+    }
+    let consumer = read.ok();
+    let Some(source) = argument.map(str::to_string).or_else(|| {
+        consumer
+            .as_ref()
+            .and_then(|consumer| consumer.location.clone())
+    }) else {
+        return fail(&format!(
+            "`taxonomy vendor` takes the path of an artifact somebody already fetched, or the \
+             https:// location of a published artifact zip. With no argument it reads the \
+             location from `{LOCATION}` in `{CONSUMER}`, and no location is there"
+        ));
+    };
+    let source = source.as_str();
     let declared = consumer
         .as_ref()
         .and_then(|consumer| consumer.digest.clone());
@@ -2462,6 +2483,22 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
             println!("  wrote taxonomy.version {version} in {at}, over the placeholder 0.0.0");
         }
     }
+    // The declaration names the artifact and another package. The step that is
+    // left would be the command that just ran, and it would never end.
+    if let (None, Some(consumer)) = (argument, &consumer) {
+        if consumer.package != record.package {
+            eprintln!(
+                "headwater: {}",
+                err(&format!(
+                    "`{CONSUMER}` names {} at `taxonomy.package`, and the artifact at its \
+                     `{LOCATION}` is {}. The artifact is installed. Correct the key that is \
+                     wrong",
+                    consumer.package, record.package
+                ))
+            );
+            return ExitCode::FAILURE;
+        }
+    }
     if let (Some(expected), Some(declared)) = (expect, &declared) {
         if declared != expected {
             println!(
@@ -2475,33 +2512,6 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
         "{}",
         headwater_cli::setup::after_vendor(root, &record.package, expect)
     );
-
-    // The one fact this run can see that no other run of this engine can, so it
-    // is said last, where a reader who read nothing else still meets it.
-    // `package::vendor` decided it and carried it out; nothing here re-reads the
-    // record to re-derive it.
-    if let Some(divergence) = &vendored.divergence {
-        println!(
-            "\nVersion {} of {} now names two sets of bytes.",
-            divergence.version, record.package
-        );
-        println!(
-            "  the artifact that was installed  {}  {} files",
-            divergence.installed_digest, divergence.installed_members
-        );
-        println!(
-            "  the artifact installed just now  {}  {} files",
-            record.digest,
-            record.members.len()
-        );
-        println!(
-            "\nA pin names bytes and a version number does not name an artifact. Nothing refuses \
-             a second publication of different bytes under a version already published, so this \
-             run installed the artifact you pinned and reports the pair rather than refusing it. \
-             Hold the digest, not the version, wherever a consumer states which artifact it \
-             received."
-        );
-    }
     ExitCode::SUCCESS
 }
 
@@ -5689,7 +5699,18 @@ fn fix(
     let patches = headwater_check::filter::patches(&run.findings, filter);
     // A claim waits for the links that rest on its move (#2383).
     let held = headwater_check::filter::held_back(&run.findings, filter);
-    let composed = headwater_scaffold::fix::compose_holding(root, &patches, &held);
+    // And for the dead links that rest on it and have no patch, inside the
+    // filter or outside it, because a claim that moves past one takes the
+    // record of where it should lead (#2526).
+    let unpatched = headwater_check::link_path::Paths::over(
+        &loaded.shape,
+        &loaded.taxonomy,
+        &loaded.graph.index,
+        &loaded.graph.base,
+        &loaded.graph.sites,
+    )
+    .unpatched(&loaded.graph.links, &loaded.claims, &run.findings);
+    let composed = headwater_scaffold::fix::compose_holding(root, &patches, &held, &unpatched);
     if let Err(refusal) = headwater_scaffold::fix::apply(root, &composed.files) {
         say(&format!("headwater: {}\n", err(&format!("{refusal}"))))?;
         return Err(ExitCode::FAILURE);

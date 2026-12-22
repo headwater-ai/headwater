@@ -24,7 +24,7 @@
 //!
 //! `shelves.<name>.layout` was the fifth and it left the same way.
 //! `identifier.claim.missing` reads it through
-//! [`headwater_check::claim::takes_a_claim`], so
+//! [`headwater_check::claim::kind_takes_a_claim`], so
 //! [`headwater_census::shelves::Shelf`] carries it and the scaffolder takes the
 //! file-name template off the shelf it already holds.
 

@@ -59,6 +59,9 @@ pub struct Pin {
     /// The package directory relative to the root, with `/` separators, where
     /// one was found.
     pub directory: Option<String>,
+    /// Whether the declaration states `taxonomy.location`, so that `taxonomy
+    /// vendor` with no argument installs the pinned package (#2577).
+    pub located: bool,
     /// What the comparison found, and `None` where nothing is pinned.
     pub reading: Option<release::Pinned>,
 }
@@ -90,6 +93,7 @@ impl Pin {
             version: consumer.version.clone(),
             declaration,
             directory,
+            located: consumer.location.is_some(),
             reading,
         }
     }
@@ -163,9 +167,17 @@ pub fn findings(pin: Option<&Pin>) -> Vec<Finding> {
             "`{CONSUMER}` pins a digest of {} {}, and {place} does not hash to it: {drift}",
             pin.package, pin.version
         ),
-        remediation: "re-vendor the artifact the pin names with `headwater taxonomy vendor`, \
-                      or pin the digest `headwater taxonomy publish` printed for these bytes"
-            .to_string(),
+        remediation: match (&pin.directory, pin.located) {
+            // The one command for a tree whose git ignores the package area,
+            // and it is complete: the declaration holds both values.
+            (None, true) => format!(
+                "install it with `{}`, which reads the location and the digest from `{CONSUMER}`",
+                headwater_resolve::first_run::VENDOR
+            ),
+            _ => "re-vendor the artifact the pin names with `headwater taxonomy vendor`, \
+                  or pin the digest `headwater taxonomy publish` printed for these bytes"
+                .to_string(),
+        },
         patch: None,
     }]
 }
@@ -214,6 +226,7 @@ mod tests {
             version: "1.0.0".to_string(),
             declaration: Some("sha256:decl".to_string()),
             directory: directory.map(str::to_string),
+            located: false,
             reading,
         }
     }
@@ -323,5 +336,26 @@ mod tests {
             [CONSUMER, "pkgs/p/doctrine/a.md", "pkgs/p/package.yml"]
         );
         assert!(inputs.iter().all(|input| input.digest.is_some()));
+    }
+
+    /// The bare command answers an absent package alone. Bytes that are there
+    /// and differ may be the adopter's own publish, so that remedy keeps both
+    /// routes whether or not a location is declared.
+    #[test]
+    fn a_declared_location_moves_the_remedy_of_an_absent_package_alone() {
+        let dir = package("located");
+        let remedy = |directory: Option<&str>, located: bool| {
+            let bytes = directory.map(|_| &*dir);
+            let mut pin = pin(Some(release::pinned(bytes, "sha256:other")), directory);
+            pin.located = located;
+            findings(Some(&pin))[0].remediation.clone()
+        };
+        let bare = "install it with `headwater taxonomy vendor`, which reads the location and \
+                    the digest from `.headwater/taxonomy.yml`";
+        assert_eq!(remedy(None, true), bare);
+        let today = remedy(None, false);
+        assert!(today.starts_with("re-vendor the artifact the pin names"));
+        assert_eq!(remedy(Some("pkgs/p"), true), today);
+        assert_eq!(remedy(Some("pkgs/p"), false), today);
     }
 }

@@ -48,7 +48,7 @@ The subsystem has five writers. Each writer puts bytes into a document that the 
 - `headwater check --fix` writes the patches that a run of the check layer offers.
 - `headwater taxonomy migrate --apply` writes the mechanical steps of a migration payload into front matter and into the overlay.
 - `headwater import --write` writes edges from a committed snapshot of an external system of record.
-- `headwater split --write` writes one new document for each entry of a register table or of a file of headed sections, and the claim of each identifier that the run keeps or mints.
+- `headwater split --write` writes one new document for each entry of a register table or of a file of headed sections, and the claim of each identifier that the run keeps or mints. It rewrites each relative link of an entry for the directory of the new document, with `relink.rs` of the `doc` crate.
 
 The inputs are the resolved taxonomy, the census, the graph index, the identifier claim store and, for an import, a pinned snapshot. `new` and `split` also read the claim stores of the local branches and remote-tracking refs. The outputs are files on the tree. `new` also writes one claim file for each identifier that it mints, and one capture-cost reading for each document.
 
@@ -68,7 +68,7 @@ The public Rust API of each crate is not in this spec ([HW-DR-0098](../decisions
 
 ### The taxonomy determines a value, or a person owes it
 
-`propose` in `scaffold/src/lib.rs` turns a `Request` and a set of `Sources` into a `Plan` or a `Refusal`. It writes nothing. A `Request` carries the kind, the title, an optional summary and the date. It also carries three inputs from the caller. `relates` holds the relations to write. `given` holds the facet values that the caller states. `place` names the directory and the file name where the shelf leaves them open. The date is injected, so the same request over the same corpus gives the same bytes.
+`propose` in `scaffold/src/lib.rs` turns a `Request` and a set of `Sources` into a `Plan` or a `Refusal`. It writes nothing. A `Request` carries the kind, the title, an optional summary and the date. It also carries three inputs from the caller. `relates` holds the relations to write. `given` holds the facet values that the caller states. `place` names the shelf where the kind sits on more than one, and the directory and the file name where that shelf leaves them open. The date is injected, so the same request over the same corpus gives the same bytes.
 
 The scaffolder writes what the taxonomy determines and asks for what it does not. Each `Field` of a plan carries an `Origin`. `Origin::Scaffolded` names the declaration that decided the value. `Origin::HandEntry` marks a prompt for a value that a person owes. No template file exists. [Authoring and lifecycle](../spec/authoring-and-lifecycle.md) makes the template a function of the kind declaration, and a file under a package would be prose that no census row covers.
 
@@ -114,7 +114,7 @@ The claim is written before the document. If the document write then fails, `cla
 
 The unit of a fix is one file. All the patches of one file land or none of them do. A refusal over one file is no evidence about another, so the run reports it beside the files that landed.
 
-A fix edits files, and it can also create a file. A re-pointed claim is an edit, so it goes through `Reserved::over` with the link edits, and the claims and the links land together. `compose_holding` drops a `Patch::Repoint` when a `Patch::Destination` that rests on its claim was refused or held back by `--path`, and it says so on standard error. `compose` puts each `Patch::Create` into a separate list. `fix::apply` puts the edits through `Reserved::over`, with no create step. Then `fix::make` creates each new file with `create_new`, outside `Reserved`. The create runs last because it is the step that can meet a path that another process took. If it fails, the edits are already on the tree, and `make` removes only the files that it created.
+A fix edits files, and it can also create a file. A re-pointed claim is an edit, so it goes through `Reserved::over` with the link edits, and the claims and the links land together. `compose_holding` drops a `Patch::Repoint` when a `Patch::Destination` that rests on its claim was refused or held back by `--path`. It also drops one when an unresolved link that rests on its claim has no patch, and `link_path::Paths::unpatched` names those links (#2526). It drops a `Patch::Create` for the claim of a record on the same terms, where a link to the index of a moved shelf waits. Each time, it says so on standard error. `compose` puts each `Patch::Create` into a separate list. `fix::apply` puts the edits through `Reserved::over`, with no create step. Then `fix::make` creates each new file with `create_new`, outside `Reserved`. The create runs last because it is the step that can meet a path that another process took. If it fails, the edits are already on the tree, and `make` removes only the files that it created.
 
 A fix also writes front matter with three shapes. `Patch::Facets` replaces the value of a top-level scalar facet that the front matter already declares, and it adds no key. It runs after the text patches, because the offsets of a text patch are into the file as it stood. The module comment states its guards.
 

@@ -1472,7 +1472,7 @@
     {
       "rule": "link.path.unresolved",
       "scope": "corpus",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {

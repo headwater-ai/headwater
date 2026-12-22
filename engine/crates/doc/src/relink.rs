@@ -1,0 +1,881 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The links of a stretch of a parsed body, written again for a file that
+//! stands somewhere else.
+//!
+//! Three writers copy authored text into another file: an `agent_rules`
+//! projection, a `shelf_sections` region and `headwater split` (#2351). A
+//! relative link counts from the directory of the file that holds it, so each
+//! copy has to state a new destination. This module finds the links and writes
+//! them again. It opens no file and decides no destination: the caller answers
+//! [`Reach`] for each one, because the three writers do not agree about a
+//! fragment alone or about a path that climbs above the root.
+//!
+//! What the rewrite cannot do it returns as a [`Left`], so that no caller
+//! drops a link in silence.
+
+use crate::body::{BlockKind, Body, LinkForm, Ownership};
+use std::ops::Range;
+
+/// What a caller says of one destination.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// It is right as it stands, so nothing is written and nothing is named.
+    Kept,
+    /// It stays as written, and the caller is told so.
+    Left,
+    /// It becomes this one.
+    At(String),
+}
+
+/// A link that stays as the source writes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Left {
+    /// Where the link opens in the text.
+    pub at: usize,
+    /// The link as the source writes it, or the first line of a tag that
+    /// cannot be read.
+    pub shown: String,
+    /// The destination as the parse read it, and nothing for a tag that cannot
+    /// be read.
+    pub destination: Option<String>,
+}
+
+/// Where the definition of a reference link stands.
+#[derive(Clone, Debug)]
+enum Definition {
+    /// The text is not known to leave its definitions behind or to carry
+    /// them: a link of [`Links::within`], with the span of its definition in
+    /// the file. The link is written inline and whole.
+    Unread(Option<Range<usize>>),
+    /// Inside the text, at this range, so the definition is rewritten and the
+    /// link is not.
+    Within(Range<usize>),
+    /// Outside the text, with this title as the source writes it. The link is
+    /// written inline whatever its destination is, because the definition does
+    /// not travel with it.
+    Outside(String),
+}
+
+#[derive(Clone, Debug)]
+struct Found {
+    range: Range<usize>,
+    destination: String,
+    form: LinkForm,
+    image: bool,
+    definition: Definition,
+}
+
+/// The links of a text, with the range of each one in it, and each `href` of
+/// an `<a>` tag in its raw HTML, or the range of a tag whose attributes cannot
+/// be read.
+#[derive(Clone, Debug, Default)]
+pub struct Links {
+    links: Vec<Found>,
+    hrefs: Vec<Result<Href, Range<usize>>>,
+}
+
+impl Links {
+    /// The links of `body` that stand inside `text`, which starts at the byte
+    /// `opens` of the file the body was parsed from.
+    pub fn within(body: &Body, text: &str, opens: usize) -> Links {
+        let links = body
+            .links
+            .iter()
+            .filter_map(|link| {
+                let from = link.span.start.offset.checked_sub(opens)?;
+                let to = link.span.end.offset.checked_sub(opens)?;
+                (to <= text.len()).then(|| Found {
+                    range: from..to,
+                    destination: link.destination.clone(),
+                    form: link.form,
+                    image: link.image,
+                    definition: Definition::Unread(
+                        link.definition
+                            .map(|span| span.start.offset..span.end.offset),
+                    ),
+                })
+            })
+            .collect();
+        // Raw HTML arrives as an HTML block, or as a run of code inside another
+        // block that is as long as its span, which a code span is not. A run of
+        // a fence is code too, and holds no HTML. Each piece is the source's own
+        // bytes, and pieces that meet are one stretch, so that a tag that runs
+        // over a line end of an HTML block is read whole.
+        let mut pieces: Vec<std::ops::Range<usize>> = Vec::new();
+        for block in &body.blocks {
+            if block.kind == BlockKind::Code {
+                continue;
+            }
+            for run in &block.runs {
+                let html = block.kind == BlockKind::Html
+                    || (run.ownership == Ownership::Code
+                        && run.text.len() == run.span.end.offset - run.span.start.offset);
+                let (Some(from), Some(to)) = (
+                    run.span.start.offset.checked_sub(opens),
+                    run.span.end.offset.checked_sub(opens),
+                ) else {
+                    continue;
+                };
+                // An HTML block holds its line end, which the trimmed text
+                // may not.
+                if html && from < text.len() {
+                    pieces.push(from..to.min(text.len()));
+                }
+            }
+        }
+        pieces.sort_by_key(|piece| piece.start);
+        let mut stretches: Vec<std::ops::Range<usize>> = Vec::new();
+        for piece in pieces {
+            match stretches.last_mut() {
+                Some(last)
+                    if text[last.end.min(piece.start)..piece.start]
+                        .trim()
+                        .is_empty() =>
+                {
+                    last.end = last.end.max(piece.end);
+                }
+                _ => stretches.push(piece),
+            }
+        }
+        let hrefs = stretches
+            .into_iter()
+            .flat_map(|stretch| {
+                anchors(&text[stretch.clone()])
+                    .into_iter()
+                    .map(move |found| match found {
+                        Ok(href) => Ok(Href {
+                            range: stretch.start + href.range.start..stretch.start + href.range.end,
+                            quote: href.quote,
+                        }),
+                        Err(tag) => Err(stretch.start + tag.start..stretch.start + tag.end),
+                    })
+            })
+            .collect();
+        Links { links, hrefs }
+    }
+
+    /// The links of `source`, a whole file, in the order they open, so that
+    /// [`Links::part`] finds those of one part without a walk over all of them.
+    pub fn of_file(body: &Body, source: &str) -> Links {
+        let mut links = Links::within(body, source, 0);
+        links.links.sort_by_key(|link| link.range.start);
+        links.hrefs.sort_by_key(|found| match found {
+            Ok(href) => href.range.start,
+            Err(tag) => tag.start,
+        });
+        links
+    }
+
+    /// The links that open inside `part` of `source`, with their ranges
+    /// counted from its start, for links that [`Links::of_file`] read.
+    ///
+    /// Each reference link learns here whether the part carries its
+    /// definition. A link or a tag that runs past the end of the part is one
+    /// that cannot be read.
+    pub fn part(&self, source: &str, part: Range<usize>) -> Links {
+        let mut hrefs = Vec::new();
+        let mut links = Vec::new();
+        let from = self
+            .links
+            .partition_point(|link| link.range.start < part.start);
+        for link in self.links[from..]
+            .iter()
+            .take_while(|link| link.range.start < part.end)
+        {
+            let range = link.range.start - part.start..link.range.end.min(part.end) - part.start;
+            if link.range.end > part.end {
+                hrefs.push(Err(range));
+                continue;
+            }
+            let definition = match (&link.definition, link.form) {
+                (
+                    Definition::Unread(at),
+                    LinkForm::Reference | LinkForm::Collapsed | LinkForm::Shortcut,
+                ) => match at {
+                    Some(at) if at.start >= part.start && at.end <= part.end => {
+                        Definition::Within(at.start - part.start..at.end - part.start)
+                    }
+                    at => Definition::Outside(
+                        at.clone()
+                            .and_then(|at| source.get(at))
+                            .and_then(defined)
+                            .map(|(_, _, title)| title.to_string())
+                            .unwrap_or_default(),
+                    ),
+                },
+                (other, _) => other.clone(),
+            };
+            links.push(Found {
+                range,
+                definition,
+                ..link.clone()
+            });
+        }
+        let start = |found: &Result<Href, Range<usize>>| match found {
+            Ok(href) => href.range.start,
+            Err(tag) => tag.start,
+        };
+        let from = self
+            .hrefs
+            .partition_point(|found| start(found) < part.start);
+        for found in self.hrefs[from..]
+            .iter()
+            .take_while(|found| start(found) < part.end)
+        {
+            let clipped = |range: &Range<usize>| {
+                range.start - part.start..range.end.min(part.end) - part.start
+            };
+            hrefs.push(match found {
+                Ok(href) if href.range.end <= part.end => Ok(Href {
+                    range: clipped(&href.range),
+                    quote: href.quote,
+                }),
+                Ok(href) => Err(clipped(&href.range)),
+                Err(tag) => Err(clipped(tag)),
+            });
+        }
+        Links { links, hrefs }
+    }
+
+    /// Whether there is nothing to rewrite.
+    pub fn is_empty(&self) -> bool {
+        self.links.is_empty() && self.hrefs.is_empty()
+    }
+
+    /// The same links in a text whose every offset `to` moves, for a caller
+    /// that edited the text between them.
+    pub fn moved(&self, to: impl Fn(usize) -> usize) -> Links {
+        let range = |range: &Range<usize>| to(range.start)..to(range.end);
+        Links {
+            links: self
+                .links
+                .iter()
+                .map(|link| Found {
+                    range: range(&link.range),
+                    ..link.clone()
+                })
+                .collect(),
+            hrefs: self
+                .hrefs
+                .iter()
+                .map(|found| match found {
+                    Ok(href) => Ok(Href {
+                        range: range(&href.range),
+                        quote: href.quote,
+                    }),
+                    Err(tag) => Err(range(tag)),
+                })
+                .collect(),
+        }
+    }
+
+    /// `text` with each link at the destination `reach` answers for it, and
+    /// each link that stays as written and should not have.
+    ///
+    /// An inline link keeps its text and title and changes its destination
+    /// alone. A reference link whose definition is not in the text becomes an
+    /// inline one, with the title of the definition where [`Links::part`] read
+    /// it. One whose definition is in the text keeps its bytes, and the
+    /// definition is rewritten. A destination written with an escape is
+    /// rewritten from what the parse read, and the `href` of an `<a>` tag is
+    /// rewritten the way a destination is. An address in angle brackets always
+    /// leaves the repository, so `reach` is not asked about one.
+    ///
+    /// `cell` says that `text` is a row of a pipe table, where a `|` inside a
+    /// cell is written `\|` and a line end would end the row.
+    pub fn rewritten(
+        &self,
+        text: &str,
+        cell: bool,
+        reach: impl Fn(&str) -> Reach,
+    ) -> (String, Vec<Left>) {
+        let piped = |written: String| match cell {
+            true => written.replace('|', "\\|"),
+            false => written,
+        };
+        // Each edit: the range it replaces, what it writes there, and the link
+        // it belongs to.
+        let mut edits: Vec<(Range<usize>, String, Left)> = Vec::new();
+        let mut left = Vec::new();
+        let mut defined_at = std::collections::HashSet::new();
+        for found in &self.hrefs {
+            let href = match found {
+                Ok(href) => href,
+                Err(tag) => {
+                    left.push(Left {
+                        at: tag.start,
+                        shown: text[tag.clone()].lines().next().unwrap_or("").to_string(),
+                        destination: None,
+                    });
+                    continue;
+                }
+            };
+            let raw = &text[href.range.clone()];
+            let written = match cell {
+                true => raw.replace("\\|", "|"),
+                false => raw.to_string(),
+            };
+            let shown = Left {
+                at: href.range.start,
+                shown: match href.quote {
+                    Some(quote) => format!("href={quote}{raw}{quote}"),
+                    None => format!("href={raw}"),
+                },
+                destination: Some(written.clone()),
+            };
+            let destination = match reach(&written) {
+                Reach::Kept => continue,
+                Reach::Left => {
+                    left.push(shown);
+                    continue;
+                }
+                Reach::At(destination) => destination,
+            };
+            // A character reference in an attribute is not read here, so a value
+            // that holds one is named rather than guessed at. So is a value that
+            // the source's own path would break out of its quotes, such as a
+            // fragment alone under a path with a space.
+            let breaks = match href.quote {
+                Some(quote) => destination.contains([quote, '&']),
+                None => destination
+                    .contains(|c: char| c.is_ascii_whitespace() || "\"'=<>`&".contains(c)),
+            };
+            match breaks {
+                true => left.push(shown),
+                false => edits.push((href.range.clone(), piped(destination), shown)),
+            }
+        }
+        for link in &self.links {
+            if matches!(link.form, LinkForm::Autolink | LinkForm::Email) {
+                continue;
+            }
+            // The parse ends a collapsed link before its `[]`.
+            let mut range = link.range.clone();
+            if link.form == LinkForm::Collapsed && text[range.end..].starts_with("[]") {
+                range.end += 2;
+            }
+            let raw = &text[range.clone()];
+            let shown = Left {
+                at: range.start,
+                shown: raw.to_string(),
+                destination: Some(link.destination.clone()),
+            };
+            let destination = match (reach(&link.destination), &link.definition) {
+                (Reach::At(destination), _) => destination,
+                // The definition stays behind, so its destination has to
+                // travel even where it is right as it stands.
+                (Reach::Kept, Definition::Outside(_)) => link.destination.clone(),
+                (Reach::Left, Definition::Outside(_)) => {
+                    left.push(shown.clone());
+                    link.destination.clone()
+                }
+                (Reach::Kept, _) => continue,
+                (Reach::Left, _) => {
+                    left.push(shown);
+                    continue;
+                }
+            };
+            if let Definition::Within(at) = &link.definition {
+                let token = defined(&text[at.clone()])
+                    .filter(|(token, _, _)| {
+                        unescaped(&text[at.start + token.start..at.start + token.end]).as_ref()
+                            == Some(&link.destination)
+                    })
+                    .map(|(token, angled, _)| {
+                        (at.start + token.start..at.start + token.end, angled)
+                    });
+                match token {
+                    // Several links can share one definition.
+                    Some((token, _)) if !defined_at.insert(token.start) => {}
+                    Some((token, angled)) => {
+                        edits.push((token, piped(spelled(&destination, angled)), shown));
+                    }
+                    None => left.push(shown),
+                }
+                continue;
+            }
+            let title = match &link.definition {
+                Definition::Outside(title) if cell => {
+                    let lines: Vec<&str> = title.lines().map(str::trim).collect();
+                    lines.join(" ")
+                }
+                Definition::Outside(title) => title.clone(),
+                _ => String::new(),
+            };
+            match rewrite(raw, link, &destination, &title) {
+                Some((within, replacement)) => edits.push((
+                    range.start + within.start..range.start + within.end,
+                    piped(replacement),
+                    shown,
+                )),
+                None => left.push(shown),
+            }
+        }
+        // Two edits meet only where a reference link is written whole, and an
+        // edit inside it is left as written and named.
+        edits.sort_by_key(|(range, _, _)| (range.start, std::cmp::Reverse(range.end)));
+        let mut out = String::new();
+        let mut at = 0;
+        for (range, replacement, shown) in edits {
+            if range.start < at {
+                left.push(shown);
+                continue;
+            }
+            out.push_str(&text[at..range.start]);
+            out.push_str(&replacement);
+            at = range.end;
+        }
+        out.push_str(&text[at..]);
+        (out, left)
+    }
+}
+
+/// The path a relative `path` names from the directory `directory`, both from
+/// the root and with `/` separators, and nothing for the root itself. `None`
+/// where it climbs above the root.
+pub fn reached(directory: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = directory
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    for part in path.split('/') {
+        match part {
+            ".." => {
+                parts.pop()?;
+            }
+            "." | "" => {}
+            other => parts.push(other),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// A link from the output to a document, relative to the output's own
+/// directory.
+///
+/// Both arguments are repository-relative and both are known, so the `../` hops
+/// are counted rather than guessed. That matters to a file that lands outside
+/// the directory of its target, such as a `shelf_sections` region or a document
+/// that `headwater split` writes. A shelf index lands on the shelf it indexes,
+/// so there the walk up never runs.
+///
+/// A leading `/` was the earlier answer and it is not one. Markdown has no
+/// repository root, so a renderer reads `/docs/x.md` as a path on the host and
+/// leaves the corpus entirely.
+pub fn relative(base: &str, path: &str) -> String {
+    if base.is_empty() {
+        return path.to_string();
+    }
+    let from: Vec<&str> = base.split('/').collect();
+    let to: Vec<&str> = path.split('/').collect();
+    // The file name is never part of the common directory prefix, so the walk
+    // stops one short of the end of `to`.
+    let shared = from
+        .iter()
+        .zip(&to[..to.len() - 1])
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut out = String::new();
+    for _ in shared..from.len() {
+        out.push_str("../");
+    }
+    out.push_str(&to[shared..].join("/"));
+    out
+}
+
+/// The `href` value of an `<a>` tag in raw HTML: its range, without the quote
+/// around it, and that quote.
+#[derive(Clone, Debug)]
+struct Href {
+    range: Range<usize>,
+    quote: Option<char>,
+}
+
+/// Each `href` of an `<a>` tag in `html`, or the range of a tag whose
+/// attributes cannot be read, such as one whose quote is never closed. A
+/// comment is skipped. Each range is in `html`.
+fn anchors(html: &str) -> Vec<Result<Href, Range<usize>>> {
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(open) = html[at..].find('<').map(|found| at + found) {
+        if html[open..].starts_with("<!--") {
+            at = html[open + 4..]
+                .find("-->")
+                .map_or(len, |found| open + 4 + found + 3);
+            continue;
+        }
+        at = open + 1;
+        let name_end = html[open + 1..]
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .map_or(len, |found| open + 1 + found);
+        if !html[open + 1..name_end].eq_ignore_ascii_case("a") {
+            continue;
+        }
+        let mut i = name_end;
+        loop {
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            match bytes.get(i) {
+                None => break,
+                Some(b'>') => {
+                    i += 1;
+                    break;
+                }
+                Some(b'/') => {
+                    i += 1;
+                    continue;
+                }
+                Some(_) => {}
+            }
+            let name_start = i;
+            while i < len
+                && !bytes[i].is_ascii_whitespace()
+                && !matches!(bytes[i], b'=' | b'>' | b'/')
+            {
+                i += 1;
+            }
+            let name = &html[name_start..i];
+            let mut j = i;
+            while j < len && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if bytes.get(j) != Some(&b'=') {
+                continue;
+            }
+            j += 1;
+            while j < len && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            let (range, quote) = match bytes.get(j) {
+                Some(&quote @ (b'"' | b'\'')) => match html[j + 1..].find(char::from(quote)) {
+                    Some(found) => (j + 1..j + 1 + found, Some(char::from(quote))),
+                    None => {
+                        out.push(Err(open..len));
+                        i = len;
+                        break;
+                    }
+                },
+                _ => {
+                    let from = j;
+                    while j < len && !bytes[j].is_ascii_whitespace() && bytes[j] != b'>' {
+                        j += 1;
+                    }
+                    (from..j, None)
+                }
+            };
+            i = range.end + usize::from(quote.is_some());
+            if name.eq_ignore_ascii_case("href") {
+                out.push(Ok(Href { range, quote }));
+            }
+        }
+        at = at.max(i);
+    }
+    out
+}
+
+/// Where in `raw`, the whole text of one link, the rewrite goes, and what it
+/// writes. An inline link keeps its text and title and changes its
+/// destination, which is matched as written, escapes and character
+/// references included. A reference link is written inline, with `title`. A
+/// character that a destination must escape is escaped again. `None` where
+/// `raw` does not hold the destination as the parse read it, which the caller
+/// names.
+fn rewrite(
+    raw: &str,
+    link: &Found,
+    destination: &str,
+    title: &str,
+) -> Option<(Range<usize>, String)> {
+    if link.form == LinkForm::Inline {
+        let opens = raw.rfind("](")? + 2;
+        let after = &raw[opens..];
+        let skip = after.len() - after.trim_start().len();
+        let after = &after[skip..];
+        let (skip, after) = match after.strip_prefix('<') {
+            Some(inner) => (skip + 1, inner),
+            None => (skip, after),
+        };
+        let angled = raw[opens..opens + skip].ends_with('<');
+        let token = &after[..token_length(after, angled)?];
+        return (unescaped(token)? == link.destination).then(|| {
+            let start = opens + skip;
+            (start..start + token.len(), spelled(destination, angled))
+        });
+    }
+    // What follows the text of the link and its closing bracket.
+    let tail = match link.form {
+        LinkForm::Reference => raw.rfind("][")? + 1,
+        LinkForm::Collapsed => raw.strip_suffix("[]").unwrap_or(raw).len(),
+        _ => raw.len(),
+    };
+    let shown = &raw[..tail];
+    let bang = usize::from(link.image);
+    if !(shown.get(bang..)?.starts_with('[') && shown.ends_with(']')) {
+        return None;
+    }
+    let spelled = match (destination.is_empty(), title.is_empty()) {
+        (true, false) => format!("<> {title}"),
+        (_, true) => spelled(destination, false),
+        (_, false) => format!("{} {title}", spelled(destination, false)),
+    };
+    Some(match link.definition {
+        // The text of the link is not touched, so a link inside it is an edit
+        // of its own.
+        Definition::Outside(_) => (tail..raw.len(), format!("({spelled})")),
+        _ => (0..raw.len(), format!("{shown}({spelled})")),
+    })
+}
+
+/// `destination` as a link writes it: escaped, and in angle brackets where a
+/// bare one would end early. `angled` says that the brackets already stand.
+fn spelled(destination: &str, angled: bool) -> String {
+    let escaped = escaped(destination);
+    match !angled && escaped.contains([' ', '(', ')']) {
+        true => format!("<{escaped}>"),
+        false => escaped,
+    }
+}
+
+/// The destination token of a reference definition `raw`, whether angle
+/// brackets stand around it, and the title after it as written.
+fn defined(raw: &str) -> Option<(Range<usize>, bool, &str)> {
+    let bytes = raw.as_bytes();
+    let mut close = 1;
+    while *bytes.get(close)? != b']' {
+        close += match bytes[close] {
+            b'\\' => 2,
+            _ => 1,
+        };
+    }
+    let after = raw.get(close + 1..)?.strip_prefix(':')?.trim_start();
+    let (after, angled) = match after.strip_prefix('<') {
+        Some(inner) => (inner, true),
+        None => (after, false),
+    };
+    let start = raw.len() - after.len();
+    let token = start..start + token_length(after, angled)?;
+    let title = raw[token.end + usize::from(angled)..].trim();
+    Some((token, angled, title))
+}
+
+/// The length of the destination token that opens `after`, the text after
+/// `](` and its white space, and after `<` where `angled`: to the `>` that
+/// closes an angled one, or to the white space or the unmatched `)` that ends
+/// a bare one. A backslash escapes the punctuation after it. `None` where an
+/// angled destination does not close on its line.
+fn token_length(after: &str, angled: bool) -> Option<usize> {
+    let bytes = after.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => {
+                i += 2;
+                continue;
+            }
+            b'>' if angled => return Some(i),
+            b'<' | b'\n' | b'\r' if angled => return None,
+            b'(' if !angled => depth += 1,
+            b')' if !angled => match depth.checked_sub(1) {
+                Some(less) => depth = less,
+                None => return Some(i),
+            },
+            byte if !angled && (byte.is_ascii_whitespace() || byte.is_ascii_control()) => {
+                return Some(i)
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    (!angled).then_some(bytes.len())
+}
+
+/// `token` as the parse reads it: each backslash escape and each numeric or
+/// common named character reference replaced by its character. `None` where
+/// it holds a named reference this does not know, so the link is named rather
+/// than guessed at.
+fn unescaped(token: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = token;
+    while let Some(c) = rest.chars().next() {
+        if c == '\\' {
+            if let Some(next) = rest[1..].chars().next().filter(char::is_ascii_punctuation) {
+                out.push(next);
+                rest = &rest[1 + next.len_utf8()..];
+                continue;
+            }
+        }
+        if c == '&' {
+            if let Some(end) = rest.find(';').filter(|&end| {
+                end > 1
+                    && rest[1..end]
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'#')
+            }) {
+                let name = &rest[1..end];
+                let decoded = match name {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ => {
+                        let number = name.strip_prefix('#')?;
+                        match number.strip_prefix(['x', 'X']) {
+                            Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                            None => number.parse().ok(),
+                        }
+                        .and_then(char::from_u32)
+                    }
+                };
+                out.push(decoded?);
+                rest = &rest[end + 1..];
+                continue;
+            }
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    Some(out)
+}
+
+/// `destination` written so that a Markdown parse reads it back: a backslash,
+/// an angle bracket, and an `&` that would open a character reference are
+/// escaped.
+fn escaped(destination: &str) -> String {
+    let mut out = String::new();
+    for (at, c) in destination.char_indices() {
+        let reference = c == '&' && {
+            let rest = &destination[at + 1..];
+            rest.find(';').is_some_and(|end| {
+                end > 0
+                    && rest[..end]
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'#')
+            })
+        };
+        if matches!(c, '\\' | '<' | '>') || reference {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `part` of `source` rewritten with every relative destination under
+    /// `up/`, and what it left.
+    fn moved(source: &str, part: &str, cell: bool) -> (String, Vec<String>) {
+        let body = crate::body::scan(source, source, 0);
+        let from = source.find(part).expect("the part is in the source");
+        let links = Links::of_file(&body, source).part(source, from..from + part.len());
+        let (text, left) = links.rewritten(part, cell, |written| {
+            match written.starts_with(['/', '#']) || crate::address::is_external(written) {
+                true => Reach::Kept,
+                false => Reach::At(format!("up/{written}")),
+            }
+        });
+        (text, left.into_iter().map(|left| left.shown).collect())
+    }
+
+    /// A reference link whose definition stands outside the part becomes an
+    /// inline link with the title, whatever its destination is, and a link or
+    /// an image inside its text is an edit of its own.
+    #[test]
+    fn a_reference_link_takes_its_destination_from_a_definition_outside_the_part() {
+        let source = "ONE [a][r] [r][] [r] ![i][r] [w][web] [h][own] [![p](p.png)][r] [![q][r]][web] END\n\n[r]: c.md \"T\"\n[web]: https://x.example/a_(b) (W)\n[own]: #own\n";
+        let part = &source[..source.find(" END").expect("the end is there")];
+        assert_eq!(
+            moved(source, part, false),
+            (
+                "ONE [a](up/c.md \"T\") [r](up/c.md \"T\") [r](up/c.md \"T\") ![i](up/c.md \"T\") [w](<https://x.example/a_(b)> (W)) [h](#own) [![p](up/p.png)](up/c.md \"T\") [![q](up/c.md \"T\")](<https://x.example/a_(b)> (W))".to_string(),
+                Vec::new()
+            )
+        );
+    }
+
+    /// A reference link whose definition is inside the part keeps its bytes,
+    /// and the definition is rewritten once however many links share it.
+    #[test]
+    fn a_definition_inside_the_part_is_rewritten_once() {
+        let source = "[a][r] and [b][r] and [c][s].\n\n[r]: <c d.md> 'T'\n[s]: c\\_d.md\n";
+        assert_eq!(
+            moved(source, source, false),
+            (
+                "[a][r] and [b][r] and [c][s].\n\n[r]: <up/c d.md> 'T'\n[s]: up/c_d.md\n"
+                    .to_string(),
+                Vec::new()
+            )
+        );
+    }
+
+    /// In a table row a `|` of a new destination is escaped, one the row
+    /// already escapes in the text of a link stays as it is, and a title over
+    /// two lines is written on one.
+    #[test]
+    fn a_row_of_a_table_stays_one_row_of_the_same_cells() {
+        let source = "| A | B |\n|---|---|\n| [x\\|y][r] | [z](c\\|d.md) <a href=\"e\\|f.md\">e</a> |\n\n[r]: g|h.md \"T|\nU\"\n";
+        let row = source.lines().nth(2).expect("the row");
+        assert_eq!(
+            moved(source, row, true),
+            (
+                "| [x\\|y](up/g\\|h.md \"T\\| U\") | [z](up/c\\|d.md) <a href=\"up/e\\|f.md\">e</a> |"
+                    .to_string(),
+                Vec::new()
+            )
+        );
+    }
+
+    /// A link or a tag that runs past the end of the part is named and stays,
+    /// and one that opens before it belongs to the part before.
+    #[test]
+    fn a_link_across_the_end_of_a_part_is_named() {
+        let source =
+            "one [a\nb](c.md) two\n\n<p><a href=\"d.md\">d</a>\n<a href=\"e.md\">e</a></p>\n";
+        assert_eq!(
+            moved(source, "one [a\n", false),
+            ("one [a\n".to_string(), vec!["[a".to_string()])
+        );
+        assert_eq!(
+            moved(source, "b](c.md) two\n", false),
+            ("b](c.md) two\n".to_string(), Vec::new())
+        );
+        assert_eq!(
+            moved(source, "<p><a href=\"d.", false),
+            ("<p><a href=\"d.".to_string(), vec!["d.".to_string()])
+        );
+    }
+
+    /// An address in angle brackets leaves the repository, with a scheme or
+    /// as mail with none, so neither is rewritten or named.
+    #[test]
+    fn an_address_in_angle_brackets_is_never_asked_about() {
+        let source = "<a@b.example> and <https://x.example> and [c](c.md)\n";
+        assert_eq!(
+            moved(source, source, false),
+            (
+                "<a@b.example> and <https://x.example> and [c](up/c.md)\n".to_string(),
+                Vec::new()
+            )
+        );
+    }
+
+    #[test]
+    fn a_path_is_counted_from_its_directory_and_written_from_another() {
+        assert_eq!(
+            reached("docs/a", "../b/./c.md").as_deref(),
+            Some("docs/b/c.md")
+        );
+        assert_eq!(reached("docs/a", "../..").as_deref(), Some(""));
+        assert_eq!(reached("docs/a", "../../../c.md"), None);
+        assert_eq!(reached("", "c.md").as_deref(), Some("c.md"));
+        assert_eq!(relative("docs/a", ""), "../../");
+        assert_eq!(relative("docs/a", "docs"), "../../docs");
+    }
+}
