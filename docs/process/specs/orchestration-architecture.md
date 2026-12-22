@@ -167,7 +167,7 @@ flowchart LR
 
 [`.claude/agents/hw-verify.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-verify.md) attacks one branch adversarially and returns a verdict to `hw-iterate`, which dispatched it.
 
-**It owns the attacks and the evidence, and never the ruling.** It detaches its own worktree at the branch and runs the attacks `hw-iterate` chose from [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md). It leaves the workspace suite, clippy and the format check to CI, which it waits on last: CI runs them on the commit it detached at and on the host that also builds the branch, so a second run here doubles the load and adds no evidence. Its block reports what fired, what held, and every claim in the build note it could not test.
+**It owns the attacks and the evidence, and never the ruling.** It detaches its own worktree at the branch and runs the attacks `hw-iterate` chose from [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md). It leaves the workspace suite, clippy and the format check to CI, which it waits on last: CI runs them on the commit it detached at, so a second run here loads the host and adds no evidence. The builder's default `tools/run/pre-pr.sh` leaves the workspace suite to CI too. Its block reports what fired, what held, and every claim in the build note it could not test.
 
 **A verdict of `PASS` says what the verifier ran, and never that the branch is sound.** The line of unchecked claims is what makes a verdict readable, and a verdict that omits it is a verdict nobody can calibrate. `hw-iterate` and the parent both know this when they rule.
 

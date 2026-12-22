@@ -154,23 +154,33 @@ turns=$(jq -R -c -n '
 # 2026-09-27 (platform.claude.com/docs/en/about-claude/pricing), where a
 # five-minute write is 1.25 times the input rate and a one-hour write is 2
 # times, and a cache read is 0.1 times except where the table says otherwise.
+# The 5.6 models, Sonnet 5.5 and Haiku 5.5 were added from the same reference
+# on 2026-12-22, for the pins of `.claude/agents/`. Haiku 5.5 has a second rate
+# card, five times the first, for a prompt over 100,000 tokens, and a turn's
+# prompt is its input, its cache read and its cache write together.
 # A dated model id (`claude-haiku-4-5-20251001`) is read without its date. A
 # turn whose model is not here and that carried tokens is unpriced rather
 # than priced at zero, and every line that prices says so.
 rates='
-    def rate: (. // "" | sub("-[0-9]{8}$"; "")) as $m
+    def rate: (.model // "" | sub("-[0-9]{8}$"; "")) as $m
+      | (if $m == "claude-haiku-5-5" and (.in + .cr + .cw) > 100000 then "claude-haiku-5-5 long" else $m end) as $m
       | {"claude-fable-5-1":  [10, 0.25, 12.50, 20, 50],
          "claude-fable-5":    [10, 1.00, 12.50, 20, 50],
+         "claude-opus-5-6":   [4,  0.20, 5.00,  8,  20],
          "claude-opus-5-5":   [4,  0.20, 5.00,  8,  20],
          "claude-opus-5":     [5,  0.50, 6.25,  10, 25],
          "claude-opus-4-8":   [5,  0.50, 6.25,  10, 25],
          "claude-opus-4-7":   [5,  0.50, 6.25,  10, 25],
          "claude-opus-4-6":   [5,  0.50, 6.25,  10, 25],
+         "claude-sonnet-5-6": [2,  0.10, 2.50,  4,  10],
+         "claude-sonnet-5-5": [2,  0.10, 2.50,  4,  10],
          "claude-sonnet-5":   [2,  0.20, 2.50,  4,  10],
          "claude-sonnet-4-6": [3,  0.30, 3.75,  6,  15],
+         "claude-haiku-5-5":      [0.10, 0.01, 0.125, 0.20, 0.50],
+         "claude-haiku-5-5 long": [0.50, 0.05, 0.625, 1.00, 2.50],
          "claude-haiku-4-5":  [1,  0.10, 1.25,  2,  5]}[$m];
-    def priced: (.in + .cr + .cw + .out) == 0 or (.model | rate) != null;
-    def cost: (.model | rate) as $r
+    def priced: (.in + .cr + .cw + .out) == 0 or rate != null;
+    def cost: rate as $r
       | if (.in + .cr + .cw + .out) == 0 then 0
         elif $r == null then null
         else (.in * $r[0] + .cr * $r[1] + (.cw - .cw1h) * $r[2] + .cw1h * $r[3] + .out * $r[4]) / 1000000 end;
@@ -271,7 +281,7 @@ expiry=$(printf '%s' "$turns" | jq -c "$rates"'
        | (($cur.ts | ts) - ($prev.ts | ts)) as $gap
        | (if $cur.cw1h > 0 then 3600 else 300 end) as $lifetime
        | select($gap > $lifetime and $cur.cw > $cur.cr)
-       | ($cur.model | rate) as $r
+       | ($cur | rate) as $r
        | {tokens: $cur.cw,
           cost: (if $r == null then null
                  else ((($cur.cw - $cur.cw1h) * $r[2] + $cur.cw1h * $r[3]) / 1000000) end)}]
