@@ -1247,6 +1247,34 @@ fn a_later_version_of_the_installed_package_still_replaces_it() {
     );
 }
 
+/// Any version whose text moves installs: build metadata alone, and a step down.
+///
+/// Versions compare as whole text here (HW-DR-0157), so `1.0.0+a` and `1.0.0+b`
+/// are two versions with two digests. A refusal that read the version through
+/// SemVer precedence would take them for one and refuse the second. A refusal
+/// of an older version would refuse the third.
+#[test]
+fn a_version_that_moves_in_build_metadata_or_downward_still_installs() {
+    let scratch = Scratch::new("version-moves");
+    let adopter = scratch.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    for (at, version) in [("a", "1.0.0+a"), ("b", "1.0.0+b"), ("down", "0.9.0")] {
+        let root = publisher_declaring_at(&scratch, at, "acme/fixture", version);
+        let out = scratch.path().join(format!("artifact-{at}"));
+        let record = package::publish(&root, "acme/fixture", &out).expect("it publishes");
+        if let Err(errors) = package::vendor(&adopter, &out, &record.digest) {
+            panic!(
+                "{version} was refused: {}",
+                headwater_resolve::render_errors(&errors)
+            );
+        }
+        assert_eq!(
+            package::find_version(&adopter, "acme/fixture"),
+            Some(version.to_string())
+        );
+    }
+}
+
 /// The resident's manifest decides, and its release record does not.
 ///
 /// A vendored directory states its name twice: `package.yml`, which the release
