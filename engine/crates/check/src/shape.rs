@@ -855,11 +855,29 @@ impl Shape {
     /// [`crate::scope::DocumentView::resolved`], so a value a bound folder
     /// supplies counts (HW-DR-0139).
     pub fn sections_owed(&self, kind: &str, front: &Mapping) -> Vec<String> {
+        self.sections_owed_by(kind, |facet| {
+            front
+                .get(facet)
+                .and_then(|node| node.value.as_scalar())
+                .map(|scalar| scalar.text.as_str())
+        })
+    }
+
+    /// [`Shape::sections_owed`], for a reader that holds the values a
+    /// document will state rather than its front matter: the scaffolder, which
+    /// has a field for each facet it writes and a value for each folder the
+    /// path binds. `value_of` answers with the scalar a facet carries, or
+    /// `None` where the document will carry none.
+    pub fn sections_owed_by<'v>(
+        &self,
+        kind: &str,
+        value_of: impl Fn(&str) -> Option<&'v str>,
+    ) -> Vec<String> {
         self.required_sections(kind)
             .into_iter()
             .filter(|section| {
                 self.section_condition(kind, section)
-                    .is_none_or(|condition| condition_holds(condition, front))
+                    .is_none_or(|condition| condition_holds_by(condition, &value_of))
             })
             .collect()
     }
@@ -1284,12 +1302,23 @@ fn sequence(map: &Mapping, key: &str) -> Vec<String> {
 /// facet that is absent, or that holds a list or a mapping, does not carry the
 /// value, so the condition fails and nothing is owed under it.
 pub fn condition_holds(condition: &[(String, String)], front: &Mapping) -> bool {
-    condition.iter().all(|(facet, value)| {
+    condition_holds_by(condition, |facet| {
         front
             .get(facet)
             .and_then(|node| node.value.as_scalar())
-            .is_some_and(|scalar| &scalar.text == value)
+            .map(|scalar| scalar.text.as_str())
     })
+}
+
+/// [`condition_holds`], over a reader of values rather than a mapping:
+/// `value_of` answers with the scalar a facet carries, or `None`.
+pub fn condition_holds_by<'v>(
+    condition: &[(String, String)],
+    value_of: impl Fn(&str) -> Option<&'v str>,
+) -> bool {
+    condition
+        .iter()
+        .all(|(facet, value)| value_of(facet) == Some(value.as_str()))
 }
 
 /// A section name as a heading compares it: trimmed and in lower case, the

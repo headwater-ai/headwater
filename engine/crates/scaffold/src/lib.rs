@@ -353,6 +353,17 @@ pub struct Section {
     pub heading: String,
 }
 
+/// One section the kind owes only while a condition holds, which this run did
+/// not write because the values it writes do not meet the condition
+/// (HW-DR-0182). The report names it, so the author knows the heading is owed
+/// later and why it is not there now.
+#[derive(Clone, Debug)]
+pub struct Deferred {
+    pub heading: String,
+    /// The condition, as facet and value pairs, in declaration order.
+    pub condition: Vec<(String, String)>,
+}
+
 /// One edge this run proposes, with the half at each end.
 #[derive(Clone, Debug)]
 pub struct Proposed {
@@ -528,7 +539,15 @@ pub struct Plan {
     pub path: String,
     pub minting: Option<Minting>,
     pub fields: Vec<Field>,
+    /// The sections the document owes at the values this run writes, each
+    /// written as a heading with a prompt under it.
     pub sections: Vec<Section>,
+    /// The sections the kind owes only in another state, which this run left
+    /// out ([`Shape::sections_owed_by`](headwater_check::Shape::sections_owed_by)).
+    pub deferred: Vec<Deferred>,
+    /// The value of each facet the shelf path binds to a folder, as the
+    /// folder this document joins supplies it (HW-DR-0139).
+    pub folders: Vec<(String, String)>,
     pub edges: Vec<Proposed>,
     pub expected: Vec<Expected>,
     pub title: String,
@@ -1460,12 +1479,40 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         }
     }
 
-    let sections = sources
-        .shape
-        .required_sections(kind)
-        .into_iter()
-        .map(|heading| Section { heading })
-        .collect();
+    // A section the kind owes only while a facet holds a value is written
+    // only when the values this run writes meet the condition: the fields, and
+    // the folders the path binds, which the document does not restate. A
+    // heading written early would carry the section prompt, and
+    // `scaffold.placeholder.unwritten` would warn about a section nothing owes
+    // yet (HW-DR-0182).
+    let value_of = |facet: &str| {
+        fields
+            .iter()
+            .find(|field| field.key == facet)
+            .map(|field| field.value.as_str())
+            .or_else(|| {
+                folders
+                    .iter()
+                    .find(|(bound, _)| bound == facet)
+                    .map(|(_, value)| value.as_str())
+            })
+    };
+    let owed = sources.shape.sections_owed_by(kind, value_of);
+    let mut sections = Vec::new();
+    let mut deferred = Vec::new();
+    for heading in sources.shape.required_sections(kind) {
+        match owed.contains(&heading) {
+            true => sections.push(Section { heading }),
+            false => {
+                let condition = sources
+                    .shape
+                    .section_condition(kind, &heading)
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                deferred.push(Deferred { heading, condition });
+            }
+        }
+    }
 
     // The state the new document opens at, read from the field this run built
     // for the facet in the `state` role. It decides whether a required far half
@@ -1486,6 +1533,8 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         minting,
         fields,
         sections,
+        deferred,
+        folders,
         edges,
         expected,
         title: title.to_string(),
