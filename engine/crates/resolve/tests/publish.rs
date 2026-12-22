@@ -583,32 +583,22 @@ fn vendoring_over_a_maintained_package_is_refused() {
     let consumer_root = scratch.path().join("consumer");
     consumer(&scratch, &record.digest);
     package::vendor(&consumer_root, &out, &record.digest).expect("the first vendor lands");
-    let again =
-        package::vendor(&consumer_root, &out, &record.digest).expect("the second replaces it");
-    assert!(
-        again.divergence.is_none(),
-        "one artifact installed twice is one set of bytes, and there is nothing to report"
-    );
+    package::vendor(&consumer_root, &out, &record.digest).expect("the second replaces it");
 }
 
-/// A second artifact published under the version already installed is named
-/// before it replaces it.
+/// A second artifact published under the version already installed is refused,
+/// and the installed package stands.
 ///
-/// **Nothing in this engine refuses a republish under a published version, and
-/// nothing compared the two records either.** `publish` cannot see a prior
-/// record at all: it calls `found::observe`, which refuses a non-empty `--out`,
-/// so every publish writes into a directory that holds nothing. `vendor` is the
-/// one run that has both records on disk at once — the `release.yml` of the
-/// package already installed, and the `release.yml` inside the artifact — and
-/// [`package::vendor`]'s own guard, `holds_the_same_package`, compares the
-/// package name alone. So one version number named two sets of bytes and the
-/// adopter was told nothing.
+/// **One version names one set of bytes, and `vendor` is the one run that can
+/// hold it.** `publish` cannot see a prior record at all: it calls
+/// `found::observe`, which refuses a non-empty `--out`, so every publish writes
+/// into a directory that holds nothing. `vendor` has both records on disk at
+/// once: the `release.yml` of the package already installed, and the
+/// `release.yml` inside the artifact. The owner ruled "Refuse different bytes"
+/// on 2026-12-07 ([#2306](https://github.com/headwater-ai/headwater/issues/2306)).
 ///
-/// **[`vendoring_over_a_maintained_package_is_refused`] is why nothing caught
-/// it.** Its second vendor installs the same artifact twice, so the record that
-/// is there and the record that arrives carry one digest, and a comparison that
-/// never ran would satisfy it. The two artifacts here differ by one member and
-/// the version does not move, which is the pair that case cannot make.
+/// [`vendoring_over_a_maintained_package_is_refused`] installs one artifact
+/// twice and must keep passing, so it holds the other side of the comparison.
 ///
 /// **The second digest is pinned, and that is not decoration.**
 /// `release::verify` runs above every read `vendor` performs, so a run that
@@ -621,9 +611,9 @@ fn vendoring_over_a_maintained_package_is_refused() {
 /// the doctrine directory rather than through a version key.
 ///
 /// [`a_later_version_of_the_installed_package_still_replaces_it`] holds the
-/// other side: a version that moves reports no divergence at all.
+/// third side: a version that moves is an upgrade, and it installs.
 #[test]
-fn a_second_artifact_of_the_installed_version_is_named_before_it_replaces_it() {
+fn a_second_artifact_of_the_installed_version_is_refused() {
     let scratch = Scratch::new("one-version-two-artifacts");
     let root = publisher_with_doctrine(&scratch, "doctrine/");
 
@@ -632,12 +622,7 @@ fn a_second_artifact_of_the_installed_version_is_named_before_it_replaces_it() {
 
     let adopter = scratch.path().join("adopter");
     std::fs::create_dir_all(&adopter).expect("the adopter root is made");
-    let landed =
-        package::vendor(&adopter, &first_out, &first.digest).expect("the first vendor lands");
-    assert!(
-        landed.divergence.is_none(),
-        "a first install has no record to diverge from"
-    );
+    package::vendor(&adopter, &first_out, &first.digest).expect("the first vendor lands");
 
     // One more member of the maintained source, and neither version key moves.
     scratch.write(
@@ -657,7 +642,7 @@ One more file, and the version stays where it is.
     );
     assert_ne!(
         first.digest, second.digest,
-        "the two artifacts are the same bytes, so there is no divergence to report"
+        "the two artifacts are the same bytes, so there is nothing to refuse"
     );
     assert_eq!(
         second.members.len(),
@@ -665,25 +650,33 @@ One more file, and the version stays where it is.
         "the second artifact does not carry the extra member"
     );
 
-    let replaced = package::vendor(&adopter, &second_out, &second.digest)
-        .expect("the second artifact installs, because this reports and does not refuse");
+    let refused = package::vendor(&adopter, &second_out, &second.digest)
+        .expect_err("two artifacts of one version were installed");
+    let message = headwater_resolve::render_errors(&refused)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for wanted in [
+        format!("{} ({} files)", first.digest, first.members.len()),
+        format!("{} ({} files)", second.digest, second.members.len()),
+        "as a new version".to_string(),
+    ] {
+        assert!(message.contains(&wanted), "no `{wanted}` in: {message}");
+    }
 
-    let divergence = replaced
-        .divergence
-        .expect("two artifacts of one version were installed in silence");
-    assert_eq!(divergence.version, second.version);
-    assert_eq!(divergence.installed_digest, first.digest);
-    assert_eq!(divergence.installed_members, first.members.len());
+    let installed = adopter.join(".headwater/packages/acme-fixture");
     assert_eq!(
-        replaced.release.digest, second.digest,
-        "the incoming half of the pair is the artifact that was installed"
+        headwater_resolve::release::at(&installed)
+            .expect("the installed record reads")
+            .digest,
+        first.digest,
+        "the refused artifact replaced the installed one"
     );
-
-    assert_eq!(
-        package::find_version(&adopter, "acme/fixture"),
-        Some(second.version.clone()),
-        "the report replaced the install rather than accompanying it"
+    assert!(
+        !installed.join("doctrine/second.md").exists(),
+        "a file of the refused artifact was installed"
     );
+    assert_eq!(packages_under(&adopter), vec!["acme-fixture".to_string()]);
 }
 
 /// A publisher whose package directory is named `source` and whose manifest
@@ -1240,12 +1233,8 @@ fn a_later_version_of_the_installed_package_still_replaces_it() {
         "the two artifacts are the same bytes, so a vendor that did nothing would pass"
     );
 
-    let upgraded = package::vendor(&adopter, &later_out, &later.digest)
+    package::vendor(&adopter, &later_out, &later.digest)
         .expect("a later version of the same package replaces the one that is installed");
-    assert!(
-        upgraded.divergence.is_none(),
-        "a version that moves is an upgrade, and the divergence report must stay silent for it"
-    );
     assert_eq!(
         package::find_version(&adopter, "acme/fixture"),
         Some("2.0.0".to_string()),

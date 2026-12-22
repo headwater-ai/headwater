@@ -3290,9 +3290,10 @@ fn the_shipped_maintenance_loop_runs_as_written_over_a_source_that_changed() {
 
     // ---- The edit that sends a maintainer to the instruction block. ------
     //
-    // A comment appended to the authored taxonomy source. It moves the bytes of
-    // a member file and nothing else, so the published digest moves and the
-    // package still resolves.
+    // A comment appended to the authored taxonomy source, which moves the
+    // digest, and a new version with it. A change ships as a new version, and
+    // `vendor` refuses different bytes under the version already installed
+    // (#2306), so the edit moves every authored file that states the version.
     let source = consumer.join("taxonomy-source/headwater-standard/taxonomy.yml");
     let authored = std::fs::read_to_string(&source).expect("the authored source reads");
     std::fs::write(
@@ -3300,6 +3301,47 @@ fn the_shipped_maintenance_loop_runs_as_written_over_a_source_that_changed() {
         format!("{authored}\n# an edit to the authored source, which moves the digest\n"),
     )
     .expect("the edit writes");
+    let was = declared_version(&manifest);
+    // The next minor version, so it stays inside the `to` range of every
+    // migration payload the source carries.
+    let mut parts = was.split('.');
+    let major = parts.next().expect("the version has a major part");
+    let minor: u32 = parts
+        .next()
+        .and_then(|part| part.parse().ok())
+        .expect("the version has a numeric minor part");
+    let bumped = format!("{major}.{}.0", minor + 1);
+    for (file, before, after) in [
+        (
+            "taxonomy-source/headwater-standard/package.yml",
+            format!("\nversion: {was}\n"),
+            format!("\nversion: {bumped}\n"),
+        ),
+        (
+            "taxonomy-source/headwater-standard/taxonomy.yml",
+            format!("\nversion: {was}\n"),
+            format!("\nversion: {bumped}\n"),
+        ),
+        (
+            "taxonomy-source/headwater-standard/assemblies/starter/assembly.yml",
+            format!("headwater/standard@{was}"),
+            format!("headwater/standard@{bumped}"),
+        ),
+        (
+            ".headwater/taxonomy.yml",
+            format!("\n  version: {was}\n"),
+            format!("\n  version: {bumped}\n"),
+        ),
+    ] {
+        let at = consumer.join(file);
+        let text = std::fs::read_to_string(&at).expect("the file that states the version reads");
+        assert_eq!(
+            text.matches(&before).count(),
+            1,
+            "{file} does not state version {was} once, so this bump missed it"
+        );
+        std::fs::write(&at, text.replace(&before, &after)).expect("the bump writes");
+    }
 
     // ---- The block, run as written. --------------------------------------
     let scratch = root.path().join("release-after");
@@ -3356,29 +3398,8 @@ fn the_shipped_maintenance_loop_runs_as_written_over_a_source_that_changed() {
     );
 }
 
-/// The divergence report an adopter reads, out of the built binary.
-///
-/// **The library half of this is held one crate down and that is not enough.**
-/// `headwater-resolve/tests/publish.rs` asserts
-/// `Vendored::divergence` over a package built in process. Every one of those
-/// assertions stays green with the `if let Some(divergence)` block in
-/// `main.rs` deleted, because the value would still be computed and simply
-/// never printed. The contract clause of `docs/interfaces/headwater-taxonomy.md`
-/// and the paragraph in [distribution and federation](../../../../docs/spec/distribution-and-federation.md) both promise what a person *sees*, so this runs
-/// the binary and reads standard output. It is the same separation the module
-/// comment above states for `nothing was published`: a correctness root can be
-/// completely right and the visible result still be missing.
-///
-/// **Both counts are read off the two release records rather than typed here.**
-/// A literal `3 files` and `4 files` would pass against a report that printed
-/// one artifact's count twice, which is the defect most worth catching in a
-/// line that exists to tell two artifacts apart.
-///
-/// The silence of the first install is asserted too. Without it the case passes
-/// against a report that fires on every vendor.
-#[test]
-fn the_vendor_report_names_both_artifacts_of_one_version() {
-    let root = Root::scratch("one-version-two-artifacts");
+/// `acme/fixture` 4.2.0 as a publisher maintains it, in a tree of its own.
+fn fixture_publisher(root: &Root) -> PathBuf {
     let publisher = root.path().join("publisher");
     write(
         &publisher.join(".headwater/packages/acme-fixture/package.yml"),
@@ -3392,38 +3413,73 @@ fn the_vendor_report_names_both_artifacts_of_one_version() {
         &publisher.join(".headwater/packages/acme-fixture/doctrine/method.md"),
         "# Method\n\nWhy this taxonomy shelves what it shelves.\n",
     );
+    publisher
+}
 
-    let first_out = root.path().join("artifact-1");
+/// Publish `acme/fixture` out of `publisher` into `out`, and read the record.
+fn publish_fixture(publisher: &Path, out: &Path) -> headwater_resolve::release::Release {
     let (code, _stdout, stderr) = consumer_run(
-        &publisher,
+        publisher,
         &[
             "taxonomy",
             "publish",
             "--package",
             "acme/fixture",
             "--out",
-            first_out.to_str().expect("the path is UTF-8"),
+            out.to_str().expect("the path is UTF-8"),
         ],
     );
     assert_eq!(code, Some(0), "{stderr}");
-    let first = record_at(&first_out);
+    record_at(out)
+}
 
-    let adopter = root.path().join("adopter");
-    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
-    let (code, stdout, stderr) = consumer_run(
-        &adopter,
+/// `taxonomy vendor <artifact> --expect <digest>` in `adopter`.
+fn vendor_expecting(
+    adopter: &Path,
+    artifact: &Path,
+    digest: &str,
+) -> (Option<i32>, String, String) {
+    consumer_run(
+        adopter,
         &[
             "taxonomy",
             "vendor",
-            first_out.to_str().expect("the path is UTF-8"),
+            artifact.to_str().expect("the path is UTF-8"),
             "--expect",
-            &first.digest,
+            digest,
         ],
-    );
+    )
+}
+
+/// **One version names one set of bytes, out of the built binary (#2306).**
+///
+/// The owner ruled "Refuse different bytes" on 2026-12-07. The library half is
+/// held in `headwater-resolve/tests/publish.rs`. The contract promises what a
+/// person sees and what the tree holds afterwards, so this case runs the
+/// binary, reads both streams, and compares the whole adopter tree. That
+/// comparison covers the installed package, a leftover `~staging` or `~aside`
+/// directory, and `.headwater/taxonomy.yml`.
+///
+/// **The declaration names the package and pins no digest**, which is the state
+/// in which a `vendor --expect` that succeeds writes the pin. Without it, a
+/// refusal that came after that write would leave the tree equal.
+///
+/// **Both counts are read off the two release records rather than typed here.**
+/// The two differ, so a refusal that printed one of them twice fails.
+#[test]
+fn a_second_artifact_of_the_installed_version_is_refused_and_the_tree_stands() {
+    let root = Root::scratch("one-version-two-artifacts");
+    let publisher = fixture_publisher(&root);
+    let first_out = root.path().join("artifact-1");
+    let first = publish_fixture(&publisher, &first_out);
+
+    let adopter = root.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &first_out, &first.digest);
     assert_eq!(code, Some(0), "{stderr}");
-    assert!(
-        !stdout.contains("two sets of bytes"),
-        "a first install has no record to diverge from, and the report fired anyway:\n{stdout}"
+    write(
+        &adopter.join(".headwater/taxonomy.yml"),
+        "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\ncorpus:\n  root: docs\n",
     );
 
     // One more member of the maintained source. Neither version key moves: a
@@ -3433,19 +3489,7 @@ fn the_vendor_report_names_both_artifacts_of_one_version() {
         "# Second\n\nOne more file, and the version stays where it is.\n",
     );
     let second_out = root.path().join("artifact-2");
-    let (code, _stdout, stderr) = consumer_run(
-        &publisher,
-        &[
-            "taxonomy",
-            "publish",
-            "--package",
-            "acme/fixture",
-            "--out",
-            second_out.to_str().expect("the path is UTF-8"),
-        ],
-    );
-    assert_eq!(code, Some(0), "{stderr}");
-    let second = record_at(&second_out);
+    let second = publish_fixture(&publisher, &second_out);
     assert_eq!(
         first.version, second.version,
         "this is an upgrade, not the pair under test"
@@ -3457,45 +3501,102 @@ fn the_vendor_report_names_both_artifacts_of_one_version() {
     assert_ne!(
         first.members.len(),
         second.members.len(),
-        "the two counts are equal, so a report that printed one of them twice would pass"
+        "the two counts are equal, so a refusal that printed one of them twice would pass"
     );
 
-    let (code, stdout, stderr) = consumer_run(
-        &adopter,
-        &[
-            "taxonomy",
-            "vendor",
-            second_out.to_str().expect("the path is UTF-8"),
-            "--expect",
-            &second.digest,
-        ],
-    );
+    let before = tree(&adopter);
+    let (code, stdout, stderr) = vendor_expecting(&adopter, &second_out, &second.digest);
 
     assert_eq!(
         code,
-        Some(0),
-        "this reports and it does not refuse: {stderr}"
+        Some(1),
+        "different bytes were installed under a version already installed:\n{stdout}"
     );
     assert!(
-        stdout.contains("two sets of bytes"),
-        "the adopter was told nothing about the second artifact:\n{stdout}"
+        tree(&adopter) == before,
+        "the refused run changed the adopter tree: {:?} before and {:?} after",
+        before.keys().collect::<Vec<_>>(),
+        tree(&adopter).keys().collect::<Vec<_>>()
     );
+    assert_eq!(stdout, "", "a refusal writes nothing on standard output");
+
+    // The text wraps to a width, so it is read with the wrapping taken out.
+    let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    for wanted in [
+        "nothing was vendored".to_string(),
+        "acme/fixture".to_string(),
+        "4.2.0".to_string(),
+        format!("{} ({} files)", first.digest, first.members.len()),
+        format!("{} ({} files)", second.digest, second.members.len()),
+        "as a new version".to_string(),
+    ] {
+        assert!(
+            said.contains(&wanted),
+            "the refusal does not say `{wanted}`:\n{stderr}"
+        );
+    }
+}
+
+/// The other half of the rule: the same bytes under the same version pass.
+///
+/// The second artifact is a second publish of one source into another
+/// directory, so the case compares two records rather than one path with
+/// itself.
+#[test]
+fn identical_bytes_at_the_installed_version_are_vendored_again() {
+    let root = Root::scratch("one-version-one-artifact-twice");
+    let publisher = fixture_publisher(&root);
+    let first_out = root.path().join("artifact-1");
+    let first = publish_fixture(&publisher, &first_out);
+    let second_out = root.path().join("artifact-2");
+    let second = publish_fixture(&publisher, &second_out);
+    assert_eq!(first.digest, second.digest, "one source gave two digests");
+
+    let adopter = root.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &first_out, &first.digest);
+    assert_eq!(code, Some(0), "{stderr}");
+    let before = tree(&adopter);
+
+    let (code, stdout, stderr) = vendor_expecting(&adopter, &second_out, &second.digest);
+    assert_eq!(code, Some(0), "identical bytes were refused:\n{stderr}");
+    assert!(stdout.contains(&first.digest), "{stdout}");
     assert!(
-        stdout.contains(&format!("{}  {} files", first.digest, first.members.len())),
-        "the installed artifact is not named with its own member count:\n{stdout}"
+        tree(&adopter) == before,
+        "the same bytes left a different tree"
     );
+}
+
+/// The repair that `taxonomy.pin.diverged` names still works.
+///
+/// That finding tells an adopter whose installed copy was edited by hand to
+/// vendor the pinned artifact again. The installed release record still states
+/// the pinned digest, so the two records agree and the run restores the file. A
+/// refusal that hashed the installed directory instead would refuse here, and
+/// the adopter would have no way back.
+#[test]
+fn an_installed_file_edited_by_hand_is_restored_by_the_pinned_artifact() {
+    let root = Root::scratch("one-version-hand-edit");
+    let publisher = fixture_publisher(&root);
+    let out = root.path().join("artifact");
+    let record = publish_fixture(&publisher, &out);
+
+    let adopter = root.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &out, &record.digest);
+    assert_eq!(code, Some(0), "{stderr}");
+    let settled = tree(&adopter);
+    write(
+        &adopter.join(".headwater/packages/acme-fixture/doctrine/method.md"),
+        "# Method\n\nAn edit by hand.\n",
+    );
+    assert!(tree(&adopter) != settled, "the edit reached no file");
+
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &out, &record.digest);
+    assert_eq!(code, Some(0), "the repair was refused:\n{stderr}");
     assert!(
-        stdout.contains(&format!(
-            "{}  {} files",
-            second.digest,
-            second.members.len()
-        )),
-        "the arriving artifact is not named with its own member count:\n{stdout}"
-    );
-    assert_eq!(
-        package::find_version(&adopter, "acme/fixture"),
-        Some(second.version.clone()),
-        "the report replaced the install rather than accompanying it"
+        tree(&adopter) == settled,
+        "the repair did not restore the installed package"
     );
 }
 
