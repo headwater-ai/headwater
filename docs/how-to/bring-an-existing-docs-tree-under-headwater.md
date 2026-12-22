@@ -135,7 +135,7 @@ headwater split docs/register.md --kind requirement --id ID --title Title \
   --field Summary=summary --section Requirement --section Verification
 ```
 
-Map every column to the identifier, the title, a facet or a section. The command refuses a column that has no mapping. It also refuses a row that has more or fewer cells than the header, and a row with no identifier. It names each refusal as `docs/register.md:<line>`. Repair each named line, or give `--mint` to mint an identifier for a row that has none. When the plan has no refusal, run the same command with `--write`. It creates every document and its claim, or none. An identifier that the scheme does not admit stays as a former identifier, so `headwater explain <old id>` finds the new document. The command does not change the register. Replace each row with a link to its new document, or remove the register, in the same change.
+Map every column to the identifier, the title, a facet or a section. The command refuses a column that has no mapping. It also refuses a row that has more or fewer cells than the header, and a row with no identifier. It names each refusal as `docs/register.md:<line>`. Repair each named line, or give `--mint` to mint an identifier for a row that has none. When the plan has no refusal, run the same command with `--write`. It creates every document and its claim, or none. An identifier that the scheme does not admit stays as a former identifier, so `headwater explain <old id>` finds the new document. The command rewrites each relative link in a row, so that the link reaches the same file from the new document. The plan names each link that it leaves for you to repair, such as a link to a heading of the register. The command does not change the register. Replace each row with a link to its new document, or remove the register, in the same change.
 
 ### Split headed sections into one document per heading
 
@@ -145,7 +145,7 @@ A file can keep one entry under each heading, such as one decision under each `#
 headwater split docs/decisions.md --kind decision --heading 2 --heading-id
 ```
 
-With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section, byte for byte, without the heading line. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
+With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section without the heading line. Only links in it change, as they do for a table. A relative link gets a new path, and a reference link can become an inline link. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
 
 ### Exclude what is not a document
 

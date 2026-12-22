@@ -211,12 +211,12 @@ fn record(seq: &str, body: &str) -> String {
 /// The citing record before the move: every form a link to `0001-one.md`
 /// takes, a link in a code span and in a block quote, and a link to the record
 /// the case reuses.
-const CITING: &str = "Inline [HW-PD-0001](0001-one.md), dotted [one](./0001-one.md), with a fragment [one](0001-one.md#context), with a title [one](0001-one.md \"the first\"), by reference [one][first], rooted [one](/docs/process/decisions/0001-one.md), and angled [two](<0002-two.md>).\n\nIn code `[one](0001-one.md)` the path is not a link.\n\n> A quote of [one](0001-one.md) belongs to another author.\n\n[first]: 0001-one.md";
+const CITING: &str = "Inline [HW-PD-0001](0001-one.md), dotted [one](./0001-one.md), with a fragment [one](0001-one.md#context), with a title [one](0001-one.md \"the first\"), by reference [one][first], as an image ![one][first], rooted [one](/docs/process/decisions/0001-one.md), and angled [two](<0002-two.md>).\n\nIn code `[one](0001-one.md)` the path is not a link.\n\n> A quote of [one](0001-one.md) belongs to another author.\n\n[first]: 0001-one.md";
 
 /// The same record after the fix, written out rather than derived, so that a
 /// writer that changed a byte it should not have is caught by the comparison.
 /// The quoted link and the code span stand as they were.
-const CITING_FIXED: &str = "Inline [HW-PD-0001](old/0001-one.md), dotted [one](./old/0001-one.md), with a fragment [one](old/0001-one.md#context), with a title [one](old/0001-one.md \"the first\"), by reference [one][first], rooted [one](/docs/process/decisions/old/0001-one.md), and angled [two](<old/0002-two.md>).\n\nIn code `[one](0001-one.md)` the path is not a link.\n\n> A quote of [one](0001-one.md) belongs to another author.\n\n[first]: old/0001-one.md";
+const CITING_FIXED: &str = "Inline [HW-PD-0001](old/0001-one.md), dotted [one](./old/0001-one.md), with a fragment [one](old/0001-one.md#context), with a title [one](old/0001-one.md \"the first\"), by reference [one][first], as an image ![one][first], rooted [one](/docs/process/decisions/old/0001-one.md), and angled [two](<old/0002-two.md>).\n\nIn code `[one](0001-one.md)` the path is not a link.\n\n> A quote of [one](0001-one.md) belongs to another author.\n\n[first]: old/0001-one.md";
 
 /// The first moved record: a link to the other moved record, which still
 /// resolves after the move, a link out to the citing record and a link out of
