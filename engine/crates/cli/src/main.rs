@@ -2011,7 +2011,9 @@ fn publish_check(
         "{}",
         indent(&format!(
             "The vendored copy and a fresh publish of the source differ: either the source changed \
-             and nobody republished it, or somebody edited the vendored copy. These four steps, in \
+             and nobody republished it, or somebody edited the vendored copy. Where the source \
+             changed, give it a new version first, because `vendor` refuses different bytes under \
+             the version already installed. These four steps, in \
              this order, make the vendored copy a fresh publish again:\n  \
              headwater taxonomy publish --from {from} --out <scratch-dir>\n  \
              write the digest `publish` prints as `taxonomy.digest` in `.headwater/taxonomy.yml`\n  \

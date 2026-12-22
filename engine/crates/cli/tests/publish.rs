@@ -2020,6 +2020,13 @@ fn a_source_taxonomy_changed_without_a_republish_fails_publish_check_and_names_t
         !stderr.contains("bundles/"),
         "only the edited member moved, so no bundle may be named: {stderr}"
     );
+    // The edit kept the version, so the four steps alone would end in the
+    // refusal of `vendor` (#2306).
+    let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("Where the source changed, give it a new version first"),
+        "the steps lead to a refusal and the text does not say so: {stderr}"
+    );
     assert_eq!(
         before,
         snapshot(root.path()),
