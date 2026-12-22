@@ -634,6 +634,41 @@ fn a_left_out_copy_goes_only_where_the_step_wrote_it_and_nobody_edited_it() {
     assert!(out(&checked).contains(edited), "{}", out(&checked));
 }
 
+/// A hook script that an earlier release wrote goes under a selection that
+/// leaves the hooks out, because no entry of the step calls it any more (#1648).
+/// It stays, and the step refuses, where an entry of the adopter calls it.
+#[test]
+fn a_left_out_hook_script_of_an_earlier_release_goes_unless_an_entry_still_calls_it() {
+    let hook = ".claude/hooks/intent.sh";
+    let text = "#!/bin/sh\nexit 0\n";
+    let script = format!(
+        "{text}# installed by headwater init --harness, digest sha256:{}\n",
+        headwater_hash::hex(text.as_bytes())
+    );
+    for called in [false, true] {
+        let scratch = Scratch::installed(&format!("left-out-earlier-hook-{called}"));
+        scratch.write(hook, &script);
+        if called {
+            scratch.write(
+                ".claude/settings.local.json",
+                "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh .claude/hooks/intent.sh\"}]}]}}\n",
+            );
+        }
+        let ran = scratch.run(&["init", "--harness", "--for", "codex"]);
+        assert_eq!(ran.status.success(), !called, "{}", out(&ran));
+        assert_eq!(scratch.0.join(hook).exists(), called);
+        if called {
+            assert_eq!(scratch.read(hook), script);
+        } else {
+            assert!(
+                out(&ran).contains(&format!("removed {hook}")),
+                "{}",
+                out(&ran)
+            );
+        }
+    }
+}
+
 /// Under `codex` the settings file loses the hook entries of the step and no
 /// other member, and `.mcp.json` stays. A JSON file that holds no entry of the
 /// step is the adopter's alone, and is not named.
