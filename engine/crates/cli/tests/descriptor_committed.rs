@@ -242,7 +242,7 @@ fn generate_check_holds_each_state_of_the_descriptor() {
         (i32, &'static str),
         (i32, &'static str),
     );
-    let states: [State; 5] = [
+    let states: [State; 6] = [
         (
             "absent",
             |root| std::fs::remove_file(root.join(DESCRIPTOR)).expect("the file goes"),
@@ -263,12 +263,18 @@ fn generate_check_holds_each_state_of_the_descriptor() {
             (1, "it carries no generated-file marker"),
         ),
         (
+            "authored, and not UTF-8",
+            |root| std::fs::write(root.join(DESCRIPTOR), b"authored \xff\n").expect("it writes"),
+            (1, "this engine cannot read"),
+            (1, "not committed, and this run would write it"),
+        ),
+        (
             "a directory",
             |root| {
                 std::fs::remove_file(root.join(DESCRIPTOR)).expect("the file goes");
                 std::fs::create_dir(root.join(DESCRIPTOR)).expect("the directory is made");
             },
-            (1, "a directory is there"),
+            (1, "this engine cannot read"),
             (1, "not committed, and this run would write it"),
         ),
     ];
