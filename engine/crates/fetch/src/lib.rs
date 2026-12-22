@@ -93,6 +93,10 @@ const SCRATCH_PREFIX: &str = "headwater-fetch-";
 /// directory lives.
 const LOCK: &str = ".lock";
 
+/// The name the lock file has until the fetch holds its lock. A sweep reads
+/// [`LOCK`] alone, so it never meets a lock file that is not locked yet.
+const UNLOCKED: &str = ".lock.new";
+
 /// The directory inside a temporary directory that holds the artifact, kept
 /// apart from [`LOCK`] so that the artifact `vendor` reads holds no file the
 /// fetch added.
@@ -578,11 +582,16 @@ fn unpack<R: std::io::Read + std::io::Seek>(
 /// carries the process id, the time and a counter, because `cargo test` runs
 /// cases as threads of one process and a name keyed on the process alone races.
 fn scratch() -> Result<Fetched, Error> {
+    scratch_in(&std::env::temp_dir())
+}
+
+/// [`scratch`], under `temp`.
+fn scratch_in(temp: &Path) -> Result<Fetched, Error> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
-    let dir = std::env::temp_dir().join(format!(
+    let dir = temp.join(format!(
         "{SCRATCH_PREFIX}{}-{nanos}-{}",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -598,9 +607,12 @@ fn scratch() -> Result<Fetched, Error> {
         source: String::new(),
         lock: None,
     };
-    let path = fetched.dir.join(LOCK);
+    let path = fetched.dir.join(UNLOCKED);
     let lock = std::fs::File::create(&path).map_err(|error| made(&path, error))?;
     lock.lock().map_err(|error| made(&path, error))?;
+    // The lock belongs to the open file and not to its name, so it holds
+    // across the rename, and `LOCK` exists only once it is locked.
+    std::fs::rename(&path, fetched.dir.join(LOCK)).map_err(|error| made(&path, error))?;
     fetched.lock = Some(lock);
     std::fs::create_dir(&fetched.artifact).map_err(|error| made(&fetched.artifact, error))?;
     Ok(fetched)
@@ -1102,6 +1114,33 @@ mod tests {
         );
         drop(held);
         let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// A sweep that runs while other fetches start leaves each directory they
+    /// make: no directory shows an unlocked `.lock` before its fetch holds it.
+    #[test]
+    fn a_sweep_never_takes_the_directory_of_a_fetch_that_is_starting() {
+        let temp = temp("starting");
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let lost = std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        sweep(&temp);
+                    }
+                });
+            }
+            let lost = (0..3000)
+                .filter(|_| match scratch_in(&temp) {
+                    Ok(fetched) => !fetched.path().is_dir(),
+                    Err(_) => true,
+                })
+                .count();
+            done.store(true, Ordering::Relaxed);
+            lost
+        });
+        let _ = std::fs::remove_dir_all(&temp);
+        assert_eq!(lost, 0, "a sweep removed the directory of a live fetch");
     }
 
     /// #1971: the directory a fetch hands back holds the lock, so a sweep in
