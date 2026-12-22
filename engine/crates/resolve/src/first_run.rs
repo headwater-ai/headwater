@@ -36,7 +36,7 @@
 
 use std::path::Path;
 
-use crate::package;
+use crate::package::{self, Consumer};
 
 /// The package `headwater init` binds a tree to when no `--package` is given.
 pub const STANDARD_PACKAGE: &str = "headwater/standard";
@@ -63,10 +63,9 @@ pub enum Step {
     /// Write the consumer declaration and the overlay. `Some` names a package
     /// other than [`STANDARD_PACKAGE`].
     Init { package: Option<String> },
-    /// Install the package. `known` is true where the step can name the
-    /// address and the digest of [`STANDARD_PACKAGE`], because nothing the
-    /// declaration states disagrees with them.
-    Vendor { package: String, known: bool },
+    /// Install the package. `values` says where the address and the digest of
+    /// the command come from.
+    Vendor { package: String, values: Values },
     /// Write the version of the installed package over the one declared.
     Version { declared: String, installed: String },
     /// Give the corpus the namespace that the package leaves open.
@@ -79,6 +78,58 @@ pub enum Step {
     Resolve,
 }
 
+/// Where the address and the digest of a `vendor` command come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Values {
+    /// The declaration states both, so the command takes no argument (#2577).
+    Declared,
+    /// The declaration states the location and pins no digest. The digest is
+    /// the publisher's to give, so the command holds one placeholder.
+    Unpinned,
+    /// The engine names both, for [`STANDARD_PACKAGE`], because nothing the
+    /// declaration states disagrees with them.
+    Known,
+    /// Neither names an address, so the publisher gives both.
+    Absent,
+}
+
+impl Values {
+    /// The reading of one declaration. A stated location wins over the
+    /// constants of this module.
+    fn of(consumer: &Consumer) -> Values {
+        match (&consumer.location, &consumer.digest) {
+            (Some(_), Some(_)) => Values::Declared,
+            (Some(_), None) => Values::Unpinned,
+            (None, digest)
+                if consumer.package == STANDARD_PACKAGE
+                    && [PLACEHOLDER_VERSION, STANDARD_VERSION]
+                        .contains(&consumer.version.as_str())
+                    && digest
+                        .as_deref()
+                        .is_none_or(|digest| digest == STANDARD_DIGEST) =>
+            {
+                Values::Known
+            }
+            (None, _) => Values::Absent,
+        }
+    }
+
+    /// The command. It never prints a declared location: a pull request can
+    /// edit that value, and a reader pastes this line into a shell.
+    fn command(self) -> String {
+        match self {
+            Values::Declared => VENDOR.to_string(),
+            Values::Unpinned => format!("{VENDOR} --expect <digest>"),
+            Values::Known => vendor_command(),
+            Values::Absent => format!("{VENDOR} <location> --expect <digest>"),
+        }
+    }
+}
+
+/// The verb with no argument, which reads the location and the digest from
+/// the declaration.
+pub const VENDOR: &str = "headwater taxonomy vendor";
+
 impl Step {
     /// The step as one line a person can type or carry out.
     pub fn line(&self) -> String {
@@ -87,10 +138,7 @@ impl Step {
             Step::Init {
                 package: Some(package),
             } => format!("headwater init --package {package}"),
-            Step::Vendor { known: true, .. } => vendor_command(),
-            Step::Vendor { known: false, .. } => {
-                "headwater taxonomy vendor <location> --expect <digest>".to_string()
-            }
+            Step::Vendor { values, .. } => values.command(),
             Step::Version {
                 declared,
                 installed,
@@ -126,21 +174,38 @@ impl Step {
 
 /// The `vendor` command for the last released [`STANDARD_PACKAGE`].
 pub fn vendor_command() -> String {
-    format!("headwater taxonomy vendor {STANDARD_LOCATION} --expect {STANDARD_DIGEST}")
+    format!("{VENDOR} {STANDARD_LOCATION} --expect {STANDARD_DIGEST}")
 }
 
-/// One sentence that tells a reader how to install `name`: the command where
-/// the engine knows the package, and where the two values come from where it
-/// does not.
-pub fn install_advice(name: &str) -> String {
-    if name == STANDARD_PACKAGE {
-        format!("Install it with `{}`", vendor_command())
-    } else {
-        format!(
-            "Install it with `headwater taxonomy vendor <location> --expect <digest>`. The \
-             publisher of {name} prints both"
-        )
-    }
+/// One sentence that tells a reader how to install `name` in the tree at
+/// `root`: the command where the declaration or the engine holds its values,
+/// and where the values come from where neither does.
+///
+/// The declaration speaks for the package it takes and for no other, so a
+/// lookup of another name reads nothing from it.
+pub fn install_advice(root: &Path, name: &str) -> String {
+    let declared = package::consumer(root)
+        .ok()
+        .filter(|consumer| consumer.package == name && consumer.location.is_some());
+    let values = match &declared {
+        Some(consumer) => Values::of(consumer),
+        None if name == STANDARD_PACKAGE => Values::Known,
+        None => Values::Absent,
+    };
+    let command = values.command();
+    let from = match values {
+        Values::Declared => format!(
+            ". `{}` states its location and its digest",
+            package::CONSUMER
+        ),
+        Values::Unpinned => format!(
+            ". `{}` states its location, and the publisher of {name} prints the digest",
+            package::CONSUMER
+        ),
+        Values::Known => String::new(),
+        Values::Absent => format!(". The publisher of {name} prints both"),
+    };
+    format!("Install it with `{command}`{from}")
 }
 
 /// The steps left between the tree at `root` and a lock, in order, or `None`
@@ -152,7 +217,7 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
             Step::Init { package: None },
             Step::Vendor {
                 package: STANDARD_PACKAGE.to_string(),
-                known: true,
+                values: Values::Known,
             },
             Step::Namespace {
                 overlay: OVERLAY.to_string(),
@@ -170,12 +235,7 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
     match package::located(root, &consumer.package) {
         None => steps.push(Step::Vendor {
             package: consumer.package.clone(),
-            known: consumer.package == STANDARD_PACKAGE
-                && [PLACEHOLDER_VERSION, STANDARD_VERSION].contains(&consumer.version.as_str())
-                && consumer
-                    .digest
-                    .as_deref()
-                    .is_none_or(|digest| digest == STANDARD_DIGEST),
+            values: Values::of(&consumer),
         }),
         Some((_, manifest)) => {
             let installed = manifest
@@ -208,7 +268,10 @@ pub fn before_init(root: &Path, package: &str) -> Vec<Step> {
     if package::located(root, package).is_none() {
         steps.push(Step::Vendor {
             package: package.to_string(),
-            known: package == STANDARD_PACKAGE,
+            values: match package {
+                STANDARD_PACKAGE => Values::Known,
+                _ => Values::Absent,
+            },
         });
     }
     // `init` writes the overlay afresh, with no namespace and `add:` last.
@@ -245,15 +308,25 @@ pub fn numbered(steps: &[Step]) -> String {
     for (index, step) in steps.iter().enumerate() {
         out.push_str(&format!("  {}. {}\n", index + 1, step.line()));
     }
-    if let Some(index) = steps
-        .iter()
-        .position(|step| matches!(step, Step::Vendor { known: true, .. }))
-    {
+    let download = steps.iter().enumerate().find_map(|(index, step)| {
+        let form = match step {
+            Step::Vendor {
+                values: Values::Known,
+                ..
+            } => "in place of the address",
+            // The command holds no address that a directory could replace.
+            Step::Vendor {
+                values: Values::Declared | Values::Unpinned,
+                ..
+            } => "as its argument",
+            _ => return None,
+        };
+        Some((index + 1, form))
+    });
+    if let Some((number, form)) = download {
         out.push_str(&format!(
-            "Step {} downloads the package. With no network, get that zip another way, unpack \
-             it outside this repository, and give `vendor` the directory in place of the \
-             address\n",
-            index + 1
+            "Step {number} downloads the package. With no network, get that zip another way, \
+             unpack it outside this repository, and give `vendor` the directory {form}\n"
         ));
     }
     out

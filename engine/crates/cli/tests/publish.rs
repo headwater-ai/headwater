@@ -4067,3 +4067,445 @@ fn a_loopback_location_is_fetched_directly_under_a_proxy_environment() {
         );
     }
 }
+
+/// Git with nothing of the host's configuration, over the tree at `root`.
+#[cfg(feature = "fetch")]
+fn git(root: &Path, arguments: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(arguments)
+        .output()
+        .expect("git runs");
+    assert!(
+        output.status.success(),
+        "git {arguments:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// An adopter of `acme/fixture` whose git ignores `.headwater/packages/` and
+/// holds a lock, and a clone of it, which has no package folder.
+#[cfg(feature = "fetch")]
+fn cloned_adopter(root: &Root, artifact: &Path, digest: &str, location: &str) -> PathBuf {
+    let origin = root.path().join("origin");
+    write(
+        &origin.join(".headwater/taxonomy.yml"),
+        &format!(
+            "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  digest: {digest}\n  location: {location}\ncorpus:\n  root: docs\n"
+        ),
+    );
+    write(
+        &origin.join(".gitignore"),
+        "/.headwater/packages/\n/.headwater/cache/\n",
+    );
+    write(&origin.join("docs/.gitkeep"), "");
+    let (code, _stdout, stderr) = consumer_run(
+        &origin,
+        &[
+            "taxonomy",
+            "vendor",
+            artifact.to_str().expect("the path is UTF-8"),
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, _stdout, stderr) = consumer_run(&origin, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    git(&origin, &["init", "-q"]);
+    git(&origin, &["add", "-A"]);
+    git(&origin, &["commit", "-q", "-m", "adopt"]);
+    let clone = root.path().join("clone");
+    git(
+        root.path(),
+        &[
+            "clone",
+            "-q",
+            origin.to_str().expect("the path is UTF-8"),
+            clone.to_str().expect("the path is UTF-8"),
+        ],
+    );
+    assert!(
+        !clone.join(package::PACKAGES).exists(),
+        "git carried the package folder"
+    );
+    clone
+}
+
+/// The text of a report with each run of white space as one space, because a
+/// finding is wrapped to the width of a page.
+#[cfg(feature = "fetch")]
+fn unwrapped(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// #2577: a clone with no package folder installs the package with the one
+/// command that `check` prints, from the location and the pin that its own
+/// declaration states.
+///
+/// The command holds no placeholder and no location, so a reader pastes it as
+/// it stands, and a declaration that somebody edited puts nothing in a shell.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_clone_with_no_package_folder_installs_from_the_location_and_pin_of_its_declaration() {
+    let root = Root::scratch("vendor-declared-location");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &location);
+
+    // `check` and each verb that reads the package name the whole command.
+    let (code, stdout, stderr) = consumer_run(&clone, &["check", "--strict"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    let said = unwrapped(&stdout);
+    assert!(
+        said.contains("fix: install it with `headwater taxonomy vendor`,"),
+        "`check` does not print the command:\n{stdout}"
+    );
+    assert!(!said.contains("vendor <"), "a placeholder:\n{stdout}");
+    for words in [
+        &["taxonomy", "resolve"][..],
+        &["taxonomy", "resolve", "--check"],
+        &["taxonomy", "validate"],
+    ] {
+        let (code, _stdout, stderr) = consumer_run(&clone, words);
+        assert_eq!(code, Some(1), "{words:?}: {stderr}");
+        assert!(
+            unwrapped(&stderr).contains("Install it with `headwater taxonomy vendor`. "),
+            "{words:?} does not print the command:\n{stderr}"
+        );
+        assert!(
+            !stderr.contains('<') && !stderr.contains(&location),
+            "{words:?} prints a placeholder or the location:\n{stderr}"
+        );
+    }
+
+    // The one command, as printed.
+    let (code, stdout, stderr) = consumer_run(&clone, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(stdout.contains(&location), "{stdout}");
+    assert!(stdout.contains(&record.digest), "{stdout}");
+
+    let (code, _stdout, stderr) = consumer_run(&clone, &["taxonomy", "resolve", "--check"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, stdout, stderr) = consumer_run(&clone, &["check", "--strict"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert_eq!(git(&clone, &["status", "--porcelain"]), "");
+}
+
+/// The other half: one character of the pin moved, so the package at the
+/// declared location is not the pinned one. Both digests are named, and
+/// neither the package area nor the declaration moves.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_location_that_serves_another_package_is_refused_with_both_digests() {
+    let root = Root::scratch("vendor-declared-other-digest");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &location);
+
+    let last = if record.digest.ends_with('0') {
+        '1'
+    } else {
+        '0'
+    };
+    let mut wrong = record.digest.clone();
+    wrong.pop();
+    wrong.push(last);
+    let at = clone.join(package::CONSUMER);
+    let declaration = std::fs::read_to_string(&at)
+        .expect("the declaration reads")
+        .replace(&record.digest, &wrong);
+    write(&at, &declaration);
+
+    let (code, stdout, stderr) = consumer_run(&clone, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    for digest in [&record.digest, &wrong] {
+        assert!(stderr.contains(digest.as_str()), "no {digest}:\n{stderr}");
+    }
+    assert!(!clone.join(package::PACKAGES).exists(), "something landed");
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+}
+
+/// The location is no source of the lock: the same declaration with the key
+/// and without it gives the same bytes.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_location_moves_no_byte_of_the_lock() {
+    let root = Root::scratch("vendor-declared-lock");
+    let (artifact, record) = published_fixture(&root);
+    let location = "https://example.invalid/x.zip";
+    let clone = cloned_adopter(&root, &artifact, &record.digest, location);
+    let with = std::fs::read(clone.join(".headwater/taxonomy.lock")).expect("the lock reads");
+
+    let origin = root.path().join("origin");
+    let at = origin.join(package::CONSUMER);
+    let line = format!("  location: {location}\n");
+    let text = std::fs::read_to_string(&at).expect("the declaration reads");
+    assert!(text.contains(&line));
+    write(&at, &text.replace(&line, ""));
+    let (code, _stdout, stderr) = consumer_run(&origin, &["taxonomy", "resolve", "--check"]);
+    assert_eq!(code, Some(0), "the lock went stale:\n{stderr}");
+    let (code, _stdout, stderr) = consumer_run(&origin, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(
+        with,
+        std::fs::read(origin.join(".headwater/taxonomy.lock")).expect("the lock reads")
+    );
+}
+
+/// A listener that counts what connects to it, for as long as the test
+/// process lives.
+#[cfg(feature = "fetch")]
+fn counted() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
+    let location = format!(
+        "http://{}/x.zip",
+        listener.local_addr().expect("the port reads")
+    );
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = std::sync::Arc::clone(&count);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+    (location, count)
+}
+
+/// HW-REQ-0001: a declared location is text to every verb but `vendor`. The
+/// listener it names counts no connection from `check`, `resolve` and
+/// `validate`, with the package absent and with it installed. The last arm is
+/// the control: `vendor` does reach the listener, so the count can move.
+#[cfg(feature = "fetch")]
+#[test]
+fn no_verb_but_vendor_connects_to_a_declared_location() {
+    use std::sync::atomic::Ordering;
+    let root = Root::scratch("vendor-declared-quiet");
+    let (artifact, record) = published_fixture(&root);
+    let (location, count) = counted();
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &location);
+    let origin = root.path().join("origin");
+    for tree in [&clone, &origin] {
+        for words in [
+            &["check"][..],
+            &["check", "--strict", "--no-cache"],
+            &["taxonomy", "resolve"],
+            &["taxonomy", "resolve", "--check"],
+            &["taxonomy", "validate"],
+        ] {
+            consumer_run(tree, words);
+        }
+    }
+    // With no lock, `check` prints the steps in place of a report.
+    std::fs::remove_file(clone.join(".headwater/taxonomy.lock")).expect("the lock goes");
+    let (_code, stdout, stderr) = consumer_run(&clone, &["check"]);
+    let text = format!("{stdout}{stderr}");
+    assert!(
+        text.contains("1. headwater taxonomy vendor\n") && !text.contains("vendor <"),
+        "the first step is the whole command:\n{text}"
+    );
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        0,
+        "a verb opened a connection"
+    );
+
+    let (code, _stdout, stderr) = consumer_run(&clone, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_ne!(
+        count.load(Ordering::SeqCst),
+        0,
+        "`vendor` never reached the listener, so the zero above says nothing"
+    );
+}
+
+/// What `vendor` with no argument needs, and what each absence prints. No arm
+/// reaches the network: the location is a listener that counts.
+#[cfg(feature = "fetch")]
+#[test]
+fn vendor_with_no_argument_refuses_what_the_declaration_does_not_state() {
+    use std::sync::atomic::Ordering;
+    let root = Root::scratch("vendor-declared-absent");
+    let (location, count) = counted();
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let any = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`taxonomy.location`"), "{stderr}");
+
+    let declare = |extra: &str| {
+        write(
+            &at,
+            &format!(
+                "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n{extra}corpus:\n  root: docs\n"
+            ),
+        );
+    };
+    declare(&format!("  digest: {any}\n"));
+    let (code, _stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`taxonomy.location`"), "{stderr}");
+
+    // A location and no pin: the command that is left holds one placeholder.
+    declare(&format!("  location: {location}\n"));
+    let (code, _stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("nothing pins this artifact"), "{stderr}");
+    let (code, _stdout, stderr) = consumer_run(&adopter, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("`headwater taxonomy vendor --expect <digest>`"),
+        "{stderr}"
+    );
+
+    // A declaration that does not read is refused for its own reason, and the
+    // secret in it is on neither stream.
+    declare(&format!(
+        "  digest: {any}\n  location: https://user:SECRETPW@example.invalid/x.zip\n"
+    ));
+    for words in [&["taxonomy", "vendor"][..], &["taxonomy", "resolve"]] {
+        let (code, stdout, stderr) = consumer_run(&adopter, words);
+        assert_eq!(code, Some(1), "{words:?}: {stderr}");
+        assert!(
+            stderr.contains("`taxonomy.location`") && stderr.contains("user information"),
+            "{words:?}: {stderr}"
+        );
+        assert!(!format!("{stdout}{stderr}").contains("SECRETPW"));
+    }
+    // With no lock, `check` sends the reader to `resolve`, which refuses above.
+    let (code, stdout, stderr) = consumer_run(&adopter, &["check"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`headwater taxonomy resolve`"), "{stderr}");
+    assert!(!format!("{stdout}{stderr}").contains("SECRETPW"));
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        0,
+        "a refusal opened a connection"
+    );
+}
+
+/// An argument takes the place of the declared location, and `--expect` pins
+/// where the declaration does not.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_wins_over_the_declared_location_and_expect_writes_the_absent_pin() {
+    use std::sync::atomic::Ordering;
+    let root = Root::scratch("vendor-declared-argument");
+    let (artifact, record) = published_fixture(&root);
+    let (declared, count) = counted();
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &declared);
+    let (code, _stdout, stderr) = consumer_run(
+        &clone,
+        &[
+            "taxonomy",
+            "vendor",
+            artifact.to_str().expect("the path is UTF-8"),
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        0,
+        "the key won over the argument"
+    );
+
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let served = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    write(
+        &at,
+        &format!(
+            "taxonomy:\n  package: acme/fixture\n  version: 0.0.0\n  location: {served}\ncorpus:\n  root: docs\n"
+        ),
+    );
+    let (code, _stdout, stderr) = consumer_run(
+        &adopter,
+        &["taxonomy", "vendor", "--expect", &record.digest],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let consumer = package::consumer(&adopter).expect("the declaration reads");
+    assert_eq!(consumer.digest.as_deref(), Some(record.digest.as_str()));
+    assert_eq!(consumer.version, "4.2.0");
+    let declaration = std::fs::read_to_string(&at).expect("the declaration reads");
+    assert!(declaration.contains(&format!("  location: {served}\n")));
+}
+
+/// The pinned bytes at the declared location are of another package than the
+/// declaration names. The step that is left would be the command that just
+/// ran, so the run says which key disagrees and exits 1 instead.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_location_of_another_package_names_both_and_prints_no_step() {
+    let root = Root::scratch("vendor-declared-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let adopter = root.path().join("adopter");
+    write(
+        &adopter.join(package::CONSUMER),
+        &format!(
+            "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  digest: {}\n  location: {location}\ncorpus:\n  root: docs\n",
+            record.digest
+        ),
+    );
+    let (code, stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    for needle in ["acme/typo", "acme/fixture", "`taxonomy.package`"] {
+        assert!(stderr.contains(needle), "no {needle}:\n{stderr}");
+    }
+    assert!(!stdout.contains("headwater taxonomy vendor"), "{stdout}");
+}
+
+/// An argument names the artifact, so `vendor` installs it over a declaration
+/// that does not read, and it writes nothing there. With no argument the same
+/// declaration is refused.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_installs_over_a_declaration_that_does_not_read() {
+    let root = Root::scratch("vendor-unread-declaration");
+    let (artifact, record) = published_fixture(&root);
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let declaration = "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  location: file:///x.zip\ncorpus:\n  root: docs\n";
+    write(&at, declaration);
+    let expect = ["--expect", record.digest.as_str()];
+
+    let (code, _stdout, stderr) =
+        consumer_run(&adopter, &[&["taxonomy", "vendor"][..], &expect].concat());
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`taxonomy.location`"), "{stderr}");
+    assert!(!adopter.join(package::PACKAGES).exists());
+
+    let artifact = artifact.to_str().expect("the path is UTF-8");
+    let (code, stdout, stderr) = consumer_run(
+        &adopter,
+        &[&["taxonomy", "vendor", artifact][..], &expect].concat(),
+    );
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+}

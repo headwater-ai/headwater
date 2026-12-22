@@ -1086,7 +1086,7 @@ fn the_vendor_argument_the_contract_states() -> String {
             .expect("the interface contract reads");
     let rows: Vec<String> = contract
         .lines()
-        .filter_map(|line| line.strip_prefix("| `vendor <"))
+        .filter_map(|line| line.strip_prefix("| `vendor [<"))
         .filter_map(|rest| {
             rest.split_once('>')
                 .map(|(argument, _)| argument.to_string())

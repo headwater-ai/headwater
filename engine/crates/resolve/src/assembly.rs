@@ -316,6 +316,7 @@ pub fn sources(
         version: recipe.from.version.clone(),
         bundles: recipe.from.bundles.clone(),
         digest: None,
+        location: None,
         overlay: None,
         corpus_roots: Vec::new(),
         exclusions: Vec::new(),
