@@ -2,7 +2,7 @@
 id: HW-DR-0154
 status: current
 status_since: 2026-12-14
-summary: "Two pull requests that each add the next number of a shelf conflict on a stored list of its documents. The merge queue then ejects the second. Such a list is computed where it is read. The census and graph records read frozen fixture trees, and `corpus.json` and the lock record stay stored."
+summary: "Two pull requests that each add the next number of a shelf conflict on a stored list of its documents. Such a list is computed where it is read. The census and graph records read frozen fixture trees. This repository stores `corpus.json` and the lock record."
 last_verified: 2026-12-16
 title: "154 — A list with one row for each document is not stored where documents take consecutive numbers"
 provenance:

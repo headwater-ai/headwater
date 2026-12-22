@@ -15,8 +15,6 @@ relations:
   constrains:
     - HW-DR-0014
     - HW-DR-0154
-  governs:
-    - engine/crates/resolve/src/descriptor.rs
   traces_to:
     - engine/crates/cli/tests/descriptor_committed.rs
 ---
