@@ -68,7 +68,7 @@ The public Rust API of each crate is not in this spec ([HW-DR-0098](../decisions
 
 ### The taxonomy determines a value, or a person owes it
 
-`propose` in `scaffold/src/lib.rs` turns a `Request` and a set of `Sources` into a `Plan` or a `Refusal`. It writes nothing. A `Request` carries the kind, the title, an optional summary and the date. It also carries three inputs from the caller. `relates` holds the relations to write. `given` holds the facet values that the caller states. `place` names the directory and the file name where the shelf leaves them open. The date is injected, so the same request over the same corpus gives the same bytes.
+`propose` in `scaffold/src/lib.rs` turns a `Request` and a set of `Sources` into a `Plan` or a `Refusal`. It writes nothing. A `Request` carries the kind, the title, an optional summary and the date. It also carries three inputs from the caller. `relates` holds the relations to write. `given` holds the facet values that the caller states. `place` names the shelf where the kind sits on more than one, and the directory and the file name where that shelf leaves them open. The date is injected, so the same request over the same corpus gives the same bytes.
 
 The scaffolder writes what the taxonomy determines and asks for what it does not. Each `Field` of a plan carries an `Origin`. `Origin::Scaffolded` names the declaration that decided the value. `Origin::HandEntry` marks a prompt for a value that a person owes. No template file exists. [Authoring and lifecycle](../spec/authoring-and-lifecycle.md) makes the template a function of the kind declaration, and a file under a package would be prose that no census row covers.
 

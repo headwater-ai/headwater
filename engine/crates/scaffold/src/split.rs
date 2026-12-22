@@ -470,7 +470,7 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                 let value = match next {
                     Some(value) => value,
                     None => {
-                        let floor = mint(sources, ask.kind, shelf, &slug)
+                        let floor = mint(sources, ask.kind, &slug)
                             .ok()
                             .flatten()
                             .and_then(|minted| minted.sequence);

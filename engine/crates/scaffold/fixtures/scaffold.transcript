@@ -576,7 +576,7 @@ refused, DirectoryOffShelf
 
 wrote corpus/third/billing/on-the-third-shelf.md
 identifier SPEC-FIX-on-the-third-shelf under `spec_id`, allocation minted-once, reconciled from nothing
-no claim
+claim .headwater/ids/spec_id/SPEC-FIX-on-the-third-shelf
   status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
   status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
   summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
