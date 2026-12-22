@@ -423,3 +423,203 @@ fn a_claim_waits_for_a_link_that_a_path_filter_held_back() {
     let after = root.strict();
     assert_eq!(after.code, Some(0), "a strict run is green\n{}", after.out);
 }
+
+/// A claim waits for a link that got no patch (#2526). The query makes the
+/// rewrite a judgment, so `link.path.unresolved` offers nothing, and the claim
+/// is the one record of where the link should go. The claim stays, one line
+/// names the link, and the claim moves once a person has repaired the link.
+#[test]
+fn a_claim_waits_for_a_link_that_got_no_patch() {
+    let root = Root::new("no-patch");
+    let old = format!("{SHELF}/0001-one.md");
+    let new = format!("{SHELF}/old/0001-one.md");
+    root.write(&new, &record("0001", "Nothing here links."));
+    root.claim("HW-PD-0001", &old);
+    let citing = format!("{SHELF}/0003-three.md");
+    let queried = record("0003", "It cites [one](0001-one.md?plain=1).");
+    root.write(&citing, &queried);
+    root.claim("HW-PD-0003", &citing);
+
+    // Twice, because the evidence has to outlive the first run. The filter of
+    // the third run leaves the link outside it, and the claim still waits.
+    for more in [&[][..], &[], &["--path", new.as_str()]] {
+        let fixed = root.fix(more);
+        assert_eq!(
+            root.claimant("HW-PD-0001"),
+            format!("{old}\n"),
+            "the claim does not move while its link is dead\n{}",
+            fixed.err
+        );
+        let lines: Vec<&str> = fixed
+            .err
+            .lines()
+            .filter(|line| line.contains("0001-one.md?plain=1"))
+            .collect();
+        let [line] = lines[..] else {
+            panic!("one line names the link\n{}", fixed.err);
+        };
+        assert!(
+            line.contains(&format!("{citing}:21"))
+                && line.contains(".headwater/ids/process_decision_id/HW-PD-0001")
+                && line.contains("by hand")
+                && !line.contains("--path"),
+            "{line}"
+        );
+        assert_eq!(root.read(&citing), queried, "the link is not written");
+    }
+
+    root.write(
+        &citing,
+        &record("0003", "It cites [one](old/0001-one.md?plain=1)."),
+    );
+    let repaired = root.fix(&[]);
+    assert_eq!(
+        root.claimant("HW-PD-0001"),
+        format!("{new}\n"),
+        "{}",
+        repaired.err
+    );
+    let after = root.strict();
+    assert_eq!(after.code, Some(0), "a strict run is green\n{}", after.out);
+}
+
+/// The generated index of a shelf, as the census reads one.
+const INDEX: &str = "<!-- headwater:generated shelf_index. Do not edit. -->\n\n# Decisions\n";
+
+/// The process decisions after the shelf moved to `docs/process/adr/**`: two
+/// claimed records and the generated index at the new root, and both claims at
+/// the old one.
+fn moved_shelf(label: &str) -> Root {
+    let root = Root::new(label);
+    let overlay = root.read(".headwater/overlay.yml");
+    let edited = overlay.replace(
+        "    path: docs/process/decisions/**\n",
+        "    path: docs/process/adr/**\n",
+    );
+    assert_ne!(overlay, edited, "the shelf declares its path");
+    root.write(".headwater/overlay.yml", &edited);
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}{}", resolved.out, resolved.err);
+    root.write("docs/process/adr/README.md", INDEX);
+    for (seq, name) in [("0001", "0001-one.md"), ("0002", "0002-two.md")] {
+        root.write(
+            &format!("docs/process/adr/{name}"),
+            &record(seq, "Nothing here links."),
+        );
+        root.claim(&format!("HW-PD-{seq}"), &format!("{SHELF}/{name}"));
+    }
+    root
+}
+
+/// A document on another shelf, one level beside the moved one.
+const GUIDE: &str = "docs/process/how-to/a-guide.md";
+
+fn guide(body: &str) -> String {
+    format!(
+        "---\nid: HW-PHOW-a-guide\nstatus: current\nstatus_since: 2026-12-01\nsummary: \"A guide of the fixture.\"\nlast_verified: 2026-12-01\ntitle: \"A guide\"\n---\n\n# A guide\n\n{body}\n"
+    )
+}
+
+/// A shelf move takes the links to its generated index (#2526). The index has
+/// no claim, and every claimed record of the shelf went from one root to the
+/// shelf's root, so the index went with them.
+#[test]
+fn a_shelf_move_rewrites_a_link_to_the_generated_index() {
+    let root = moved_shelf("index");
+    root.write(
+        GUIDE,
+        &guide("See [all](../decisions/README.md#decisions) and [one](../decisions/0001-one.md)."),
+    );
+    let before = root.strict();
+    assert_eq!(before.of(UNRESOLVED).len(), 2, "{}", before.out);
+
+    let fixed = root.fix(&[]);
+    assert_eq!(
+        root.read(GUIDE),
+        guide("See [all](../adr/README.md#decisions) and [one](../adr/0001-one.md)."),
+        "{}",
+        fixed.err
+    );
+    assert_eq!(
+        root.claimant("HW-PD-0001"),
+        "docs/process/adr/0001-one.md\n"
+    );
+    assert_eq!(
+        root.claimant("HW-PD-0002"),
+        "docs/process/adr/0002-two.md\n"
+    );
+    assert_eq!(root.read("docs/process/adr/README.md"), INDEX);
+    let after = root.strict();
+    assert_eq!(after.of(UNRESOLVED).len(), 0, "{}", after.out);
+    let again = root.fix(&[]);
+    assert!(!again.err.contains("headwater: fixed"), "{}", again.err);
+}
+
+/// The proof of an index move is all the claims of the shelf, so a link to the
+/// index that did not land holds every one of them, and it holds the claim of
+/// a record that has none yet: a claim made at the new path reads as a record
+/// that did not move. One line says so, and not one line for each claim.
+#[test]
+fn a_link_to_the_index_that_did_not_land_holds_every_claim_of_the_shelf() {
+    let root = moved_shelf("index-waits");
+    root.write(
+        "docs/process/adr/0003-three.md",
+        &record("0003", "This one never had a claim."),
+    );
+    let held = |fixed: &Ran, named: &str| {
+        for (seq, name) in [("0001", "0001-one.md"), ("0002", "0002-two.md")] {
+            assert_eq!(
+                root.claimant(&format!("HW-PD-{seq}")),
+                format!("{SHELF}/{name}\n"),
+                "{}",
+                fixed.err
+            );
+        }
+        assert!(
+            !root
+                .at
+                .join(".headwater/ids/process_decision_id/HW-PD-0003")
+                .exists(),
+            "{}",
+            fixed.err
+        );
+        let waiting: Vec<&str> = fixed
+            .err
+            .lines()
+            .filter(|line| line.contains("3 claims"))
+            .collect();
+        assert_eq!(waiting.len(), 1, "one line for the link\n{}", fixed.err);
+        assert!(waiting[0].contains(named), "{}", waiting[0]);
+        assert!(waiting[0].contains(GUIDE), "{}", waiting[0]);
+    };
+
+    // The link gets no patch.
+    root.write(GUIDE, &guide("See [all](../decisions/README.md?plain=1)."));
+    held(&root.fix(&[]), "../decisions/README.md?plain=1");
+    // The link has a patch, and the filter holds it back.
+    root.write(GUIDE, &guide("See [all](../decisions/README.md)."));
+    held(
+        &root.fix(&["--path", "docs/process/adr/**"]),
+        "held back by `--path`",
+    );
+
+    let whole = root.fix(&[]);
+    assert_eq!(
+        root.read(GUIDE),
+        guide("See [all](../adr/README.md)."),
+        "{}",
+        whole.err
+    );
+    for (seq, name) in [
+        ("0001", "0001-one.md"),
+        ("0002", "0002-two.md"),
+        ("0003", "0003-three.md"),
+    ] {
+        assert_eq!(
+            root.claimant(&format!("HW-PD-{seq}")),
+            format!("docs/process/adr/{name}\n"),
+            "{}",
+            whole.err
+        );
+    }
+}
