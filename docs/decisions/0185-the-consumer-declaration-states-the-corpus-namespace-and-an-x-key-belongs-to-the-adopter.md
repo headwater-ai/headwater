@@ -53,7 +53,7 @@ The same adopter has a tool of its own, and that tool needs settings beside the 
 
 Compose and OpenAPI use the same prefix for the same purpose, so a reader can know the form already.
 
-**What opens this again.** The conflict rule opens when a corpus has a reason to state two different values. The `corpus_namespace:` line opens when the lock format changes for another reason, because the value can then go under the digest. The `x-` contract opens only before the first release that carries it. After that release, an adopter relies on it, and a change breaks that adopter. The `x-` prefix was chosen by the build that wrote this record, and no owner had confirmed it on 2026-12-22.
+**What opens this again.** The conflict rule opens when a corpus has a reason to state two different values. The `corpus_namespace:` line opens when the lock format changes for another reason, because the value can then go under the digest. The `x-` contract opens only before the first release that carries it. After that release, an adopter relies on it, and a change breaks that adopter. The owner ruled for the `x-` prefix on 2026-12-22 ([#2579](https://github.com/headwater-ai/headwater/issues/2579)).
 
 ## Consequences
 
