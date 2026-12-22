@@ -36,6 +36,8 @@
 #     sh tools/run/run-dir.sh usage <dir>            plan usage per closed issue, derived
 #     sh tools/run/run-dir.sh stage <dir> <issue> <stage> [key=value]...
 #                                               write the issue's checkpoint to handover/<issue>
+#     sh tools/run/run-dir.sh veto <dir> <issue> <file>
+#                                                    record the parent's veto of a PASS: the checkpoint and one line of vetoes.jsonl
 #     sh tools/run/run-dir.sh next <dir>             the next queue issue to dispatch, DRAIN or EMPTY
 #     sh tools/run/run-dir.sh session <dir>          append this resumed session to parent.session
 #     sh tools/run/run-dir.sh resume <dir>           what each open handover needs, one line per issue
@@ -107,6 +109,7 @@
 #         rulings.jsonl    one object per ruling the owner owes, written by the product owner through `owe`
 #         rulings.md       rendered from rulings.jsonl and decisions.md; nothing reads it
 #         integrate.jsonl  one object per merge ruling, appended by the parent through `integrate`
+#         vetoes.jsonl     one object per veto of a PASS, appended by the parent through `veto`
 #         queue-legacy.md, rulings-legacy.md
 #                          a run's hand-written file, kept whole when `convert` or the first `owe` replaces it
 #
@@ -115,8 +118,8 @@
 # writes only its `.md` view. `withdraw` rewrites one line of intake.md, and
 # nothing opens any of the three for anything but an append.
 #
-# A stage is one of `adjudicated`, `built`, `verified-fail`, `verified-pass`
-# and `ruled-merge`, and a field is one of `branch`, `pr`, `rounds`, `note`,
+# A stage is one of `adjudicated`, `built`, `verified-fail`, `verified-pass`,
+# `verified-blocked` and `ruled-merge`, and a field is one of `branch`, `pr`, `rounds`, `note`,
 # `build`, `verify`, `attacks` and `footprint` (comma-separated artifacts);
 # anything else is refused with exit 2.
 # While `drain` exists, `stage`, `claim` and `next` each print the line
@@ -755,11 +758,43 @@ end() {
     rm -rf "$dir/claims"
     sample "$dir" end
     printf 'ENDED: %s, %s claims dropped\n' "$dir" "${freed:-0}"
+    vetoes "$dir"
     # The parent's closing report quotes what `end` prints, so the figures a
     # run spent reach the owner without a second command in next-run.md.
     if [ -s "$dir/usage.jsonl" ] && [ -f "$dir/log.jsonl" ] && command -v jq >/dev/null 2>&1; then
         plan_usage "$dir"
     fi
+}
+
+# The parent's veto of a PASS, recorded where a count can read it. The veto
+# itself still travels by message to the `hw-iterate` that reported, or by the
+# checkpoint after a restart (HW-PD-0004). Before this verb nothing counted
+# one: the parent rules every PASS from the block that `hw-iterate` already
+# read, and no run could say how often that ruling changed an outcome. The
+# checkpoint is the one `stage <dir> <issue> verified-fail verify=<file>`
+# wrote by hand, so `resume` prints `iterate` for it, and the line appended to
+# vetoes.jsonl is what `vetoes` counts against the merge rulings of
+# integrate.jsonl. HW-PD-0031 holds the rate that reopens the question.
+veto() {
+    dir=$1 issue=$2 file=$3
+    need_dir "$dir"
+    need_jq
+    case $issue in ''|*[!0-9]*) refuse "\`$issue\` is not an issue number." ;; esac
+    [ -s "$file" ] || refuse "\`$file\` is not a file that holds a finding, and a veto names exact mutants or an exact defect."
+    case $file in *[[:space:]]*) refuse "the path \`$file\` holds whitespace, and a handover field is one word." ;; esac
+    stage "$dir" "$issue" verified-fail "verify=$file" || exit $?
+    jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson issue "$issue" --arg veto "$file" \
+        '{at: $at, issue: $issue, veto: $veto}' >> "$dir/vetoes.jsonl"
+}
+
+# `VETOES: <v> of <n> rulings on a PASS`, where n is the vetoes and the merge
+# rulings together. Printed by `end`, and nothing is stored.
+vetoes() {
+    dir=$1
+    v=0 m=0
+    [ -f "$dir/vetoes.jsonl" ] && v=$(grep -c . "$dir/vetoes.jsonl")
+    [ -f "$dir/integrate.jsonl" ] && m=$(grep -c . "$dir/integrate.jsonl")
+    printf 'VETOES: %s of %s rulings on a PASS\n' "$v" "$((v + m))"
 }
 
 # The checkpoint of one issue, written at the boundary of each stage by the
@@ -768,7 +803,7 @@ end() {
 # process and only the disk survives. Last write wins: one actor owns the
 # stage of an issue at a time. Temp file, then `mv`, so a reader never sees
 # half a checkpoint.
-stages='adjudicated built verified-fail verified-pass ruled-merge'
+stages='adjudicated built verified-fail verified-pass verified-blocked ruled-merge'
 fields='branch pr rounds note build verify attacks footprint'
 
 stage() {
@@ -1307,6 +1342,8 @@ pr_merged() {
 #     adjudicated, no claim   claim <artifacts>   claim the footprint, then dispatch hw-iterate
 #     adjudicated, claimed    iterate             dispatch hw-iterate with the note
 #     built, verified-fail    iterate             a fresh hw-iterate given the handover path
+#     verified-blocked        iterate             the same: a check that `main` failed held the branch, and
+#                                                 the fresh hw-iterate has its builder merge `origin/main`
 #     verified-pass           rule                the parent rules, from the notes it names
 #     ruled-merge, not queued integrate           append to the integrator queue with `integrate`
 #     ruled-merge, queued     queued              nothing: integrate.jsonl already holds its PR or issue
@@ -1342,7 +1379,7 @@ resume() {
                 else
                     action="claim $(printf '%s' "$footprint" | tr ',' ' ')"
                 fi ;;
-            built|verified-fail) action=iterate ;;
+            built|verified-fail|verified-blocked) action=iterate ;;
             verified-pass) action=rule ;;
             ruled-merge)
                 pr=$(sed -n 's/^pr //p' "$h")
@@ -1606,6 +1643,7 @@ run=${2:+$(resolve "$2")}
 case ${1:-} in
     start) shift; start "$@" ;;
     stage) [ $# -ge 4 ] || usage; shift 2; stage "$run" "$@" ;;
+    veto) [ $# -eq 4 ] || usage; veto "$run" "$3" "$4" ;;
     next) [ $# -eq 2 ] || usage; next "$run" ;;
     resume) [ $# -eq 2 ] || usage; resume "$run" ;;
     rule) [ $# -ge 5 ] || usage; shift 2; rule "$run" "$@" ;;

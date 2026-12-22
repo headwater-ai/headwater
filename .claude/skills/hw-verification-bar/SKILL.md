@@ -35,7 +35,7 @@ A correctness root's own suite cannot fail on a defect that lives one component 
 
 ## Regress with a different regression
 
-Revert the fix and watch a named test go red, with a regression the build agent did not use. This is how you learn that a fix is unheld: revert it and the whole suite stays green. Note when a regression will not compile, which is the strongest result available, because the wrong state is unrepresentable rather than tested for.
+Revert the fix and watch a named test go red, with a regression the build agent did not use. This is how you learn that a fix is unheld: revert it and the whole suite stays green. Note when a regression will not compile, which is the strongest result available, because the wrong state is unrepresentable rather than tested for. A regression that leaves the suite green while the branch still behaves is a gap in the tests and not a defect: the verifier names the case on its `CASES` line and does not fail the branch for it ([HW-PD-0031](../../../docs/process/decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
 
 ## Report cache-hit counts
 

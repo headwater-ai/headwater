@@ -19,7 +19,7 @@
 #     pool ... / worktrees ...          what disk-free.sh printed
 #
 # Exit 1, with `disk: <the reading>` as the first line, when the pool's
-# volume has less free space than the floor: the verifier reports `FAIL`
+# volume has less free space than the floor: the verifier reports `BLOCKED`
 # with that line and builds nothing, because its build would fill the volume
 # that holds the pool. The floor is 40G, and `HW_VERIFY_FLOOR` overrides it
 # for a fixture. Before it reads the floor it runs `tools/hw-cargo --trim`,

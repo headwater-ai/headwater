@@ -399,7 +399,7 @@ sh "$tool" claim "$ended" 41 issue-41 shared-artifact >/dev/null 2>&1
 still_waits=$(sh "$tool" claim "$ended" 42 issue-42 shared-artifact 2>&1)
 same 'before end, a fresh claimant on the abandoned artifact is made to wait' 'WAITS-ON: 41' "$(printf '%s\n' "$still_waits" | grep '^WAITS-ON:')"
 
-same 'end exits 0 and reports how many claims it dropped' 'ENDED: '"$ended"', 1 claims dropped' "$(sh "$tool" end "$ended" 2>&1)"
+same 'end exits 0 and reports how many claims it dropped' 'ENDED: '"$ended"', 1 claims dropped|VETOES: 0 of 0 rulings on a PASS' "$(sh "$tool" end "$ended" 2>&1 | paste -sd'|')"
 same '  and the claim file is gone' 0 "$(find "$ended/claims" -type f 2>/dev/null | wc -l | tr -d ' ')"
 after=$(sh "$tool" claim "$ended" 42 issue-42 shared-artifact 2>&1)
 same '  and a fresh claimant on the same artifact is no longer made to wait' 0 "$(printf '%s\n' "$after" | grep -c '^WAITS-ON:')"
@@ -407,7 +407,7 @@ same '  and takes the artifact outright' 'CLAIMED: shared-artifact' "$(printf '%
 same '  and lessons.md and decisions.md survive end, unlike claims' 0 "$([ -e "$ended/lessons.md" ] && [ -e "$ended/decisions.md" ]; echo $?)"
 
 bare=$(sh "$tool" start ended-bare 2>/dev/null)
-same 'end on a directory with no claims subtree at all reports zero and does not fail' 'ENDED: '"$bare"', 0 claims dropped' "$(sh "$tool" end "$bare" 2>&1)"
+same 'end on a directory with no claims subtree at all reports zero and does not fail' 'ENDED: '"$bare"', 0 claims dropped|VETOES: 0 of 0 rulings on a PASS' "$(sh "$tool" end "$bare" 2>&1 | paste -sd'|')"
 
 # This case is the reason the claim is a file and not a directory. On a host
 # whose `mkdir` is uutils coreutils, two racing `mkdir` calls on one path both
@@ -452,7 +452,8 @@ plant aaaa1111-parent 400 8 R2 52
 sh "$tool" log "$run" "$merged" >/dev/null
 sh "$tool" end "$run" > "$scratch/ended"
 same 'start, two logs and end leave four samples' 4 "$(wc -l < "$run/usage.jsonl" | tr -d ' ')"
-same '  and end prints the usage after its own line' 4 "$(wc -l < "$scratch/ended" | tr -d ' ')"
+same '  and end prints the veto count and then the usage after its own line' 5 "$(wc -l < "$scratch/ended" | tr -d ' ')"
+same '  and the veto count is the second line' 'VETOES: 0 of 0 rulings on a PASS' "$(sed -n 2p "$scratch/ended")"
 sh "$tool" usage "$run" > "$scratch/out"
 same '  the 5-hour rise counts across a reset as a floor' \
     '5-hour  spent 28+ (1 reset) points, now at 8%, 14 per closed issue, room for 6 more' \
@@ -1063,6 +1064,28 @@ sh "$tool" stage "$veto" 50 verified-fail verify=/s/veto-1.md >/dev/null 2>&1
 same 'a veto writes verified-fail with the veto as the finding, and resume sends it to hw-iterate' \
     '50 verified-fail iterate|verify /s/veto-1.md|pr 500|note /s/adj.md' \
     "$(sh "$tool" resume "$veto" 2>&1)|$(grep -E '^(verify|note|pr) ' "$veto/handover/50" | sort -r | paste -sd'|')"
+# The veto verb writes the same checkpoint and one line that a count reads
+# (HW-PD-0031): before it, no run could say how often the parent's ruling on a
+# PASS changed an outcome.
+printf 'mutant M4 of scope.rs survives\n' > "$scratch/veto-2.md"
+sh "$tool" stage "$veto" 50 verified-pass verify=/s/verify.md >/dev/null 2>&1
+sh "$tool" veto "$veto" 50 "$scratch/veto-2.md" >/dev/null 2>&1
+same 'the veto verb writes verified-fail with the veto as the finding, and the fields carry' \
+    "50 verified-fail iterate|verify $scratch/veto-2.md|pr 500" \
+    "$(sh "$tool" resume "$veto" 2>&1)|$(grep -E '^(verify|pr) ' "$veto/handover/50" | sort -r | paste -sd'|')"
+same '  and it appends one line to vetoes.jsonl, with the issue as a number' "50 $scratch/veto-2.md" \
+    "$(jq -r '"\(.issue + 0) \(.veto)"' "$veto/vetoes.jsonl" 2>&1)"
+sh "$tool" veto "$veto" 50 "$scratch/absent.md" >/dev/null 2>&1
+same 'a veto that names no file with a finding is refused, exit 2' "2|1" "$?|$(grep -c . "$veto/vetoes.jsonl")"
+: > "$scratch/empty-veto.md"
+sh "$tool" veto "$veto" 50 "$scratch/empty-veto.md" >/dev/null 2>&1
+same '  and so is an empty one' 2 "$?"
+sh "$tool" veto "$veto" fifty "$scratch/veto-2.md" >/dev/null 2>&1
+same '  and so is an issue that is not a number' "2|1" "$?|$(grep -c . "$veto/vetoes.jsonl")"
+# A branch that a check red on main holds is not a FAIL: its checkpoint has a
+# stage of its own, and a resumed parent hands it to a fresh hw-iterate.
+sh "$tool" stage "$veto" 50 verified-blocked verify=/s/verify-3.md >/dev/null 2>&1
+same 'resume, verified-blocked: iterate' '50 verified-blocked iterate' "$(sh "$tool" resume "$veto" 2>&1)"
 sh "$tool" stage "$veto" 50 ruled-merge >/dev/null 2>&1
 same 'resume, ruled-merge: integrate' '50 ruled-merge integrate' "$(sh "$tool" resume "$veto" 2>&1)"
 # Run 20261028-2310, #1874 and #1875: after a Refs slice merged, resume still
@@ -1072,6 +1095,8 @@ sh "$tool" integrate "$veto" 500 issue=50 branch=issue-50 sha=abc5000 ruling=MER
 printf '{"iter":1,"issue":50,"pr":500,"merge":"5000abcd","verdict":"merge","proved":"p","opened":[],"closed":[]}\n' >> "$veto/log.jsonl"
 same 'resume, ruled-merge whose pull request the log records merged by a Refs slice: adjudicate the next slice' \
     '50 ruled-merge adjudicate' "$(sh "$tool" resume "$veto" 2>&1 | grep '^50 ')"
+same 'the count is the vetoes over the vetoes and the merge rulings together' 'VETOES: 1 of 2 rulings on a PASS' \
+    "$(cp -r "$veto" "$scratch/veto-count" && sh "$tool" end "$scratch/veto-count" 2>&1 | grep '^VETOES')"
 # The next slice's adjudicated checkpoint carries nothing from the slice
 # before: handover/1874 after PR #1906 merged still named pr 1906, rounds 3.
 sh "$tool" stage "$veto" 50 adjudicated note=/s/adj-2.md footprint=f50b >/dev/null 2>&1

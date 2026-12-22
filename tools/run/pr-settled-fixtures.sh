@@ -31,6 +31,9 @@ cat > "$scratch/bin/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$LOG"
 case "$*" in
+    *"repos/headwater-ai/headwater/commits/main --jq"*)
+        [ "${MAIN_EMPTY:-}" = 1 ] && exit 1
+        printf '%s\n' fedcba9876543210fedcba9876543210fedcba98 ;;
     *"repos/headwater-ai/headwater/pulls/77 --jq"*)
         [ "${GH_EMPTY:-}" = 1 ] && exit 0
         printf '%s %s %s\n' "$MERGEABLE" "$STATE" "$HEAD" ;;
@@ -41,7 +44,12 @@ chmod +x "$scratch/bin/gh"
 cat > "$scratch/ci-done.sh" <<'EOF'
 #!/bin/sh
 printf 'ci-done %s\n' "$1" >> "$LOG"
-case ${HW_CI:-green} in
+answer=${HW_CI:-green}
+case $1 in fedcba98*) answer=${HW_CI_MAIN:-green} ;; esac
+case $answer in
+    main-unfinished) echo "ci-done: $(printf '%.8s' "$1") not finished" >&2; exit 1 ;;
+    red-two) echo "ci-done: $(printf '%.8s' "$1") red: fixtures, Engine tests" ;;
+    red-other) echo "ci-done: $(printf '%.8s' "$1") red: Lint" ;;
     green) echo "run 1 completed success"; echo "ci-done: $(printf '%.8s' "$1") green" ;;
     red) echo "ci-done: $(printf '%.8s' "$1") red: fixtures" ;;
     *) echo "ci-done: $(printf '%.8s' "$1") not finished: 1 of 2 workflow runs and 3 of 5 check runs complete." >&2; exit 1 ;;
@@ -54,7 +62,8 @@ sha=0123456789abcdef0123456789abcdef01234567
 run() {
     : > "$LOG"
     PATH="$scratch/bin:$PATH" MERGEABLE="${MERGEABLE:-true}" STATE="${STATE:-clean}" HEAD="${HEAD:-$sha}" \
-        HW_CI="${HW_CI:-green}" GH_EMPTY="${GH_EMPTY:-}" sh "$tool" "$@"
+        HW_CI="${HW_CI:-green}" HW_CI_MAIN="${HW_CI_MAIN:-green}" MAIN_EMPTY="${MAIN_EMPTY:-}" \
+        GH_EMPTY="${GH_EMPTY:-}" sh "$tool" "$@"
 }
 
 printf '# not settled while mergeable is null or the state is unknown, and CI is not asked\n'
@@ -81,6 +90,24 @@ same '  and the block' "mergeable: true (clean)|run 1 completed success|ci-done:
 out=$(MERGEABLE=false STATE=dirty HW_CI=red run 77 "$sha" 2>&1); status=$?
 same 'red CI and an unmergeable state still settle, with exit 0: the verdict is the verifier'"'"'s' 0 "$status"
 same '  and the lines carry both' 'mergeable: false (dirty)|ci-done: 01234567 red: fixtures' "$(printf '%s\n' "$out" | grep -E '^(mergeable|ci-done)' | paste -sd'|')"
+
+printf '\n# a red check that main fails too is named, and a reading that proves nothing prints no line\n'
+rom() { printf '%s\n' "$1" | grep '^red-on-main:'; }
+out=$(HW_CI=red HW_CI_MAIN=red run 77 "$sha" 2>&1)
+same 'red here and red on main: the line names the check and the commit of main' 'red-on-main: fixtures (main fedcba98)' "$(rom "$out")"
+same '  and it comes before the last line' "pr-settled: #77 at $sha settled" "$(printf '%s\n' "$out" | tail -n 1)"
+out=$(HW_CI=red-two HW_CI_MAIN=red run 77 "$sha" 2>&1)
+same 'two red here and one of them red on main: the line names that one alone' 'red-on-main: fixtures (main fedcba98)' "$(rom "$out")"
+out=$(HW_CI=red HW_CI_MAIN=red-other run 77 "$sha" 2>&1)
+same 'red here and main red on another check: no line' '' "$(rom "$out")"
+out=$(HW_CI=red HW_CI_MAIN=green run 77 "$sha" 2>&1)
+same 'red here and main green: no line' '' "$(rom "$out")"
+out=$(HW_CI=red HW_CI_MAIN=main-unfinished run 77 "$sha" 2>&1); status=$?
+same 'red here and main unfinished: no line, and the condition still settles' "0|" "$status|$(rom "$out")"
+out=$(HW_CI=red HW_CI_MAIN=red MAIN_EMPTY=1 run 77 "$sha" 2>&1); status=$?
+same 'red here and the tip of main unread: no line, and exit 0' "0|" "$status|$(rom "$out")"
+out=$(HW_CI=green HW_CI_MAIN=red run 77 "$sha" 2>&1)
+same 'green here: main is not asked' "0|0" "$(rom "$out" | grep -c .)|$(grep -c 'commits/main' "$LOG")"
 
 printf '\n# a head that moved past the commit is said\n'
 moved=fedcba9876543210fedcba9876543210fedcba98
