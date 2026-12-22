@@ -550,6 +550,64 @@ fn the_shipped_write_hook_refuses_a_raw_document_and_names_what_an_edit_affects(
     assert!(silent.stdout.is_empty(), "{}", text(&silent.stdout));
 }
 
+/// The payload of an edit whose `tool_input` is the text of a patch and not an
+/// object, which is what the Copilot CLI sends for a model that edits with a
+/// patch (#2576).
+fn patch_payload(root: &Path, session: &str, verb: &str, path: &str) -> String {
+    format!(
+        "{{\"session_id\":{},\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Edit\",\"cwd\":{},\"tool_input\":\"*** Begin Patch\\n*** {verb} File: {path}\\n+a line\\n*** End Patch\"}}",
+        quoted(session),
+        quoted(&root.display().to_string())
+    )
+}
+
+#[test]
+fn the_shipped_write_hook_reads_a_patch_that_is_the_whole_tool_input() {
+    let scratch = an_adopter("patch-write");
+    let root = &scratch.0;
+    let copilot = [("COPILOT_CLI", "1")];
+    let refused = run_hook_with(
+        root,
+        "write",
+        &patch_payload(root, "p1", "Add", "docs/answers/new.md"),
+        &[],
+        &copilot,
+    );
+    let out = text(&refused.stdout);
+    assert!(
+        out.contains("\"permissionDecision\":\"deny\"") && out.contains("docs/answers/new.md"),
+        "a patch that adds a document is refused: {out}"
+    );
+    let advised = run_hook_with(
+        root,
+        "write",
+        &patch_payload(root, "p1", "Update", "src/main.rs"),
+        &[],
+        &copilot,
+    );
+    let out = text(&advised.stdout);
+    assert!(
+        out.contains("docs/answers/main.md") && !out.contains("deny"),
+        "a patch of governed code gets the advisory: {out}"
+    );
+}
+
+#[test]
+fn the_shipped_touch_hook_records_the_path_of_a_patch_that_is_the_whole_tool_input() {
+    let scratch = an_adopter("patch-touch");
+    let root = &scratch.0;
+    let touched = run_hook_with(
+        root,
+        "touch",
+        &patch_payload(root, "p2", "Update", "docs/answers/main.md"),
+        &[],
+        &[("COPILOT_CLI", "1")],
+    );
+    succeeded(&touched, "the touch hook");
+    let record = std::fs::read_to_string(root.join(".git/headwater-session/p2/touched"));
+    assert_eq!(record.ok().as_deref(), Some("docs/answers/main.md\n"));
+}
+
 /// An edit to a source of the lock names the resolve and the skill, and
 /// counts the documents that govern the file rather than listing them, so the
 /// author reads what the edit needs and not a list of decisions (#1975).
