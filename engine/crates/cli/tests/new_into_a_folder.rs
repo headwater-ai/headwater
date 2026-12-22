@@ -92,6 +92,29 @@ const DECLARED: &str = "
     homogeneous: true
     kind: component_doc
 
+  identifier_schemes.note_doc_id: {pattern: \"{namespace}-NTE-{slug}\", namespace: HW, allocation: minted-once}
+
+  kinds.note_doc:
+    is_a: governed_document
+    purpose: rationale
+    voice: declarative
+    lifecycle: standard
+    language: ste_house
+    identifier: {scheme: note_doc_id}
+
+  shelves.named_notes:
+    title: The notes with a layout
+    path: docs/named-notes/**
+    homogeneous: true
+    kind: note_doc
+    layout: \"note-{slug}.md\"
+
+  shelves.plain_notes:
+    title: The notes with no layout
+    path: docs/plain-notes/**
+    homogeneous: true
+    kind: note_doc
+
   shelves.spec_docs:
     title: The specifications
     path: docs/specifications/*/*.md
@@ -479,4 +502,25 @@ fn a_shelf_left_open_or_not_of_the_kind_is_refused_and_nothing_is_written() {
         root.paths("docs/standards"),
         ["docs/standards/a-named-standard.md"]
     );
+}
+
+/// The store covers every document of a kind once one shelf of the kind
+/// declares a layout, so a `minted-once` document on the other shelf takes a
+/// claim too, and `identifier.claim.missing` has nothing to report.
+#[test]
+fn a_document_takes_a_claim_where_only_another_shelf_of_its_kind_has_a_layout() {
+    let root = Root::new("shelf-claim");
+    let ran = root.new_document("note_doc", "A plain note", &["--shelf", "plain_notes"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(
+        root.at.join("docs/plain-notes/a-plain-note.md").is_file(),
+        "{ran:?}"
+    );
+    assert_eq!(
+        root.paths(".headwater/ids/note_doc_id"),
+        [".headwater/ids/note_doc_id/HW-NTE-a-plain-note"],
+        "{ran:?}"
+    );
+    let strict = root.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
 }
