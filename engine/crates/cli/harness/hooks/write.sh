@@ -60,7 +60,8 @@
 #
 # Claude Code names the path `tool_input.file_path`, Copilot names it
 # `tool_input.path`, and Codex passes a patch under `tool_input.command`.
-# `hw_patch_path` in `lib.sh` reads the last one.
+# With some models the Copilot CLI passes a patch as `tool_input` itself.
+# `hw_patch_path` in `lib.sh` reads both forms of a patch.
 
 . "${0%/*}/lib.sh"
 

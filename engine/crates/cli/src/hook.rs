@@ -109,13 +109,20 @@ fn status_of(code: Option<i32>) -> u8 {
 
 /// The text runs with the three streams of this process. `$0` is the path the
 /// script of the moment had, because the library finds `lib.local.sh` beside
-/// `$0`.
+/// `$0`. For the plugin that path is in the folder of the plugin, and with no
+/// such folder nothing runs: a plugin loads in every repository of a person,
+/// so it never runs a file of the project.
 fn start(moment: &Moment, words: &[&str]) -> Option<ExitStatus> {
     let engine = std::env::current_exe().ok()?;
-    let mut script = std::env::var_os("CLAUDE_PROJECT_DIR")
-        .filter(|project| !project.is_empty())
-        .unwrap_or_else(|| OsString::from("."));
-    script.push(format!("/.claude/hooks/{}.sh", moment.name));
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    let (mut script, hooks) = match set(crate::harness_plugin::VARIABLE) {
+        Some(_) => (set("CLAUDE_PLUGIN_ROOT")?, "hooks"),
+        None => (
+            set("CLAUDE_PROJECT_DIR").unwrap_or_else(|| OsString::from(".")),
+            ".claude/hooks",
+        ),
+    };
+    script.push(format!("/{hooks}/{}.sh", moment.name));
     Command::new("sh")
         .args(["-c", BOOT])
         .arg(script)
