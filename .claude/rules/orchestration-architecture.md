@@ -7,6 +7,7 @@ paths:
   - '.claude/agents/hw-adjudicate.md'
   - '.claude/agents/hw-iterate.md'
   - '.claude/agents/hw-build.md'
+  - '.claude/agents/hw-explore.md'
   - '.claude/agents/hw-verify.md'
   - '.claude/agents/hw-integrate.md'
   - '.claude/skills/hw-run-policy/SKILL.md'
