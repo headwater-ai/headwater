@@ -70,7 +70,7 @@ add:
     layout: "{seq:04d}-{slug}.md"
 ```
 
-Keep the namespace line that your overlay already has, and do not write a second `add:` key. The kind is new because `headwater new` refuses a kind that sits on two shelves: it cannot know which shelf a new document joins.
+Keep the namespace line that your overlay already has, and do not write a second `add:` key. The recipe declares a new kind, so that `headwater new billing_decision` alone decides where a document goes. One kind can also sit on both shelves. Then each `headwater new` of that kind must name its shelf with `--shelf <name>` ([`headwater new`](../interfaces/headwater-new.md#preconditions)).
 
 Run `headwater taxonomy resolve`. Then `headwater new billing_decision --title "<the title>"` writes a document under `services/billing/docs/decisions/`.
 
