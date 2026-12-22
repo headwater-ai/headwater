@@ -672,7 +672,14 @@ fn emitted(plan: &Plan) -> BTreeMap<String, String> {
     let written = plan
         .outputs
         .iter()
-        .map(|output| (output.path.clone(), output.bytes.clone()));
+        .map(|output| (output.path.clone(), output.bytes.clone()))
+        // A region of an authored file under its `path#name`, so two regions
+        // of one file are two readings (HW-DR-0181).
+        .chain(
+            plan.regions
+                .iter()
+                .map(|region| (region.at(), region.bytes.clone())),
+        );
     let unwritten = plan.unwritten.iter().map(|unwritten| {
         (
             unwritten.at.clone(),

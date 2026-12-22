@@ -361,7 +361,7 @@ A [disposition](#disposition). No control discharges the obligation yet, it is w
 
 ### Generated-file marker
 
-The marker that a projection writes into its output. The engine refuses to overwrite a file that lacks it, so a projection can never silently destroy an authored document. See [the `headwater generate` contract](../interfaces/headwater-generate.md#the-generated-file-marker).
+The marker that a projection writes into its output. The engine refuses to overwrite a file that lacks it, so a projection can never silently destroy an authored document. The one exception writes no whole file: a `shelf_sections` that states `region` fills only the lines between two markers of an authored file ([A region of an authored document](../interfaces/headwater-generate.md#a-region-of-an-authored-document)). See [the `headwater generate` contract](../interfaces/headwater-generate.md#the-generated-file-marker).
 
 ### Heterogeneous shelf
 

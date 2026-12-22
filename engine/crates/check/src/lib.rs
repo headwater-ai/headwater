@@ -1885,13 +1885,24 @@ pub fn run(
     // `declared_payload` was read above, ahead of the findings list, so that
     // `adoption::expired` could contribute to it. It moves in by value here,
     // unchanged in shape.
+    // A region a projection fills is a copy of documents this run checks on
+    // their own, so a finding on its lines is the source's finding a second
+    // time and is dropped here, before every count, as a generated file's
+    // would be (HW-DR-0181). `--fix` applies the patches of what survives,
+    // so it writes nothing inside the region either.
+    let regions = suppression::region_lines(census, ctx.regions());
+    findings.retain(|finding| {
+        regions
+            .get(&finding.path)
+            .is_none_or(|lines| !lines.iter().any(|range| range.contains(&finding.line)))
+    });
     // Before both filters, because a suppressed finding still shows that its
     // pattern is live, and a count taken after them would undercount (#1492).
     let saturation = saturation::Saturation::project(pattern_sets.0, pattern_sets.1, &findings);
     let (findings, adoption) =
         adoption::apply(finding::sorted(findings), declared_payload, ctx.now());
 
-    let (mut declared_suppressions, mut refused) = suppression::declared(census, &RULES);
+    let (mut declared_suppressions, mut refused) = suppression::declared(census, &RULES, &regions);
     // The exceptions of the repository file, after every directive, so the
     // inventory lists them beside the directives and a check never reads one.
     let (entries, unread) = suppression::repository(
