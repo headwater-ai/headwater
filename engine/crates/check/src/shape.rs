@@ -406,13 +406,18 @@ pub struct Kind {
     /// none, and whose ancestors name none, has no declared state machine and
     /// no movement of its documents is illegal.
     pub lifecycle: Option<String>,
-    /// `sections.require`, as this kind declares it. [`Shape::required_sections`]
-    /// is the inherited set.
     /// `identifier.scheme`, the name of the scheme a document of this kind is
     /// minted under. A kind that names none, and whose ancestors name none,
     /// generates no identifier instance.
     pub identifier_scheme: Option<String>,
+    /// `sections.require`, as this kind declares it. [`Shape::required_sections`]
+    /// is the inherited set.
     pub sections: Vec<String>,
+    /// `sections.require_when`, as this kind declares it: each section the
+    /// kind owes only while a condition holds, and the condition, a facet and
+    /// the one value it must carry (HW-DR-0182). [`Shape::section_condition`]
+    /// is the inherited answer.
+    pub sections_when: Vec<(String, Vec<(String, String)>)>,
     /// `relations.expect`, which is where a windowed participation expectation
     /// is declared ([the taxonomy model](../../../../docs/spec/taxonomy-model.md#participation-expectations)).
     pub expectations: Vec<Expectation>,
@@ -791,16 +796,72 @@ impl Shape {
     /// a kind gains a parent. A section has no `forbid`, because the
     /// meta-schema declares none: a contract states `require` and `optional`,
     /// and what is neither is a heading the contract says nothing about.
+    ///
+    /// A section the chain owes under `sections.require_when` is listed too,
+    /// as [`Shape::required_facets`] lists a facet owed under a condition, so
+    /// that `explain`, `taxonomy kinds` and MCP name it.
+    /// [`Shape::section_condition`] says when it is owed, and
+    /// [`Shape::sections_owed`] is the list at the values of one document.
     pub fn required_sections(&self, kind: &str) -> Vec<String> {
         let mut required: Vec<String> = Vec::new();
         for step in self.ancestry(kind).iter().rev() {
-            for name in &step.sections {
-                if !required.iter().any(|known| known == name) {
+            let conditional = step.sections_when.iter().map(|(name, _)| name);
+            for name in step.sections.iter().chain(conditional) {
+                let key = section_key(name);
+                if !required.iter().any(|known| section_key(known) == key) {
                     required.push(name.clone());
                 }
             }
         }
         required
+    }
+
+    /// The condition under which a document of `kind` owes `section`, or
+    /// `None` when it owes the section whatever it states.
+    ///
+    /// The section half of [`Shape::requirement_condition`], on its terms: a
+    /// section that any kind in the chain names under `sections.require` is
+    /// owed outright, because a child that requires outright what a parent
+    /// requires conditionally only strengthens the contract. Otherwise the
+    /// nearest kind that names the section under `sections.require_when`
+    /// gives the condition, and `taxonomy validate` refuses a chain in which
+    /// two kinds name it. Names compare as a heading does: trimmed and in
+    /// lower case.
+    pub fn section_condition(&self, kind: &str, section: &str) -> Option<&[(String, String)]> {
+        let key = section_key(section);
+        let ancestry = self.ancestry(kind);
+        if ancestry
+            .iter()
+            .any(|step| step.sections.iter().any(|name| section_key(name) == key))
+        {
+            return None;
+        }
+        ancestry.into_iter().find_map(|step| {
+            step.sections_when
+                .iter()
+                .find(|(name, _)| section_key(name) == key)
+                .map(|(_, condition)| condition.as_slice())
+        })
+    }
+
+    /// The sections a document of `kind` owes at the values `front` states:
+    /// [`Shape::required_sections`] less each conditional section whose
+    /// condition does not hold on `front`.
+    ///
+    /// The one answer that `section.required.missing`,
+    /// `scaffold.placeholder.unwritten`, `headwater new` and `headwater split`
+    /// read, so the four never disagree about what a state owes. A reader
+    /// passes the mapping it holds the document to: a check passes
+    /// [`crate::scope::DocumentView::resolved`], so a value a bound folder
+    /// supplies counts (HW-DR-0139).
+    pub fn sections_owed(&self, kind: &str, front: &Mapping) -> Vec<String> {
+        self.required_sections(kind)
+            .into_iter()
+            .filter(|section| {
+                self.section_condition(kind, section)
+                    .is_none_or(|condition| condition_holds(condition, front))
+            })
+            .collect()
     }
 
     pub fn facet(&self, name: &str) -> Option<&Facet> {
@@ -1061,6 +1122,11 @@ fn read_kind(name: &str, value: &Value, span: Span) -> Result<Kind, DeclarationE
             .and_then(|node| node.value.as_map())
             .map(|sections| sequence(sections, "require"))
             .unwrap_or_default(),
+        sections_when: map
+            .get("sections")
+            .and_then(|node| node.value.as_map())
+            .map(conditional_requirements)
+            .unwrap_or_default(),
         expectations: read_expectations(map),
         span,
     })
@@ -1208,9 +1274,34 @@ fn sequence(map: &Mapping, key: &str) -> Vec<String> {
 /// guessed at, on the same terms as every other reader in this file: the
 /// meta-schema owns the shape of a declaration, and a narrowing this engine
 /// cannot read is a shape defect that `taxonomy validate` reports once.
-/// `facets.require_when` of one kind, as declared. A member whose value is
-/// not a mapping of scalars is dropped rather than guessed at, because the
-/// meta-schema owns the shape and `taxonomy validate` reports it.
+/// Whether a condition of `facets.require_when` or `sections.require_when`
+/// holds on `front`: every facet it names carries, as a scalar, the one value
+/// it names.
+///
+/// The one copy of the test. `facet.required.missing`,
+/// `section.required.missing`, `scaffold.placeholder.unwritten` and the
+/// scaffolder ask it, so a condition reads the same wherever it is read. A
+/// facet that is absent, or that holds a list or a mapping, does not carry the
+/// value, so the condition fails and nothing is owed under it.
+pub fn condition_holds(condition: &[(String, String)], front: &Mapping) -> bool {
+    condition.iter().all(|(facet, value)| {
+        front
+            .get(facet)
+            .and_then(|node| node.value.as_scalar())
+            .is_some_and(|scalar| &scalar.text == value)
+    })
+}
+
+/// A section name as a heading compares it: trimmed and in lower case, the
+/// reduction `section.required.missing` applies to a heading.
+fn section_key(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+/// `facets.require_when` of one kind, as declared, and `sections.require_when`
+/// on the same terms. A member whose value is not a mapping of scalars is
+/// dropped rather than guessed at, because the meta-schema owns the shape and
+/// `taxonomy validate` reports it.
 fn conditional_requirements(facets: &Mapping) -> Vec<(String, Vec<(String, String)>)> {
     let Some(owed) = facets
         .get("require_when")
