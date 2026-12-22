@@ -15,9 +15,10 @@
 # inputs reads. `tools/probe/dry-run-trees.sh` states the key, and the cases
 # of "The trees of a dry run" below hold that a changed input misses it.
 #
-# Its batch cases start sessions through the recorder's confinement, so CI
-# runs it through `tools/probe/ci-confine.sh` as it runs the recorder's suite.
-# It needs `jq`, exits 3 without it so CI can skip with a warning, and writes
+# `tools/probe/grader-check.sh` runs this suite before the first paid session
+# of a run, and nothing else runs it but `pre-pr.sh --only` (owner,
+# 2026-12-22). The check refuses a run that left a case out.
+# It needs `jq` and exits 3 without it, and it writes
 # only under a temporary directory.
 
 set -u
@@ -49,6 +50,18 @@ export HW_CAMPAIGN_TREE_CACHE
 mkdir -p "$scratch/plan-memo" || exit 1
 HW_PROBE_PLAN_MEMO=$scratch/plan-memo
 export HW_PROBE_PLAN_MEMO
+# Every paid session asks `tools/probe/grader-check.sh` first (owner,
+# 2026-12-22). No session of this suite is paid, so the check runs four
+# stub suites that pass, through the seam its header states.
+HW_GRADER_STUB=$scratch/grader-stub
+export HW_GRADER_STUB
+mkdir -p "$HW_GRADER_STUB" || exit 1
+for suite in oracle-fixtures probe-oracle-fixtures; do
+    printf 'echo "%s: all 1 cases hold."\n' "$suite" > "$HW_GRADER_STUB/$suite.sh"
+done
+for suite in probe-record-fixtures campaign-fixtures; do
+    printf 'echo "1 passed, 0 failed"\n' > "$HW_GRADER_STUB/$suite.sh"
+done
 # The number of times the engine has planned through the memo so far.
 plan_runs() {
     if [ -f "$HW_PROBE_PLAN_MEMO/calls" ]; then

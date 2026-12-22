@@ -23,6 +23,10 @@
 # case would take minutes, and `no-hook-warning.sh` against logs this script
 # writes.
 #
+# `tools/probe/grader-check.sh` runs this script before the first paid
+# session of a run, and nothing else runs it but `pre-pr.sh --only` (owner,
+# 2026-12-22).
+#
 # It needs a built engine, `sh`, `git`, `tar`, `python3`, `comm` and `sed`.
 # Exit 0 when every case holds, 1 when one does not, and 8 when no engine is
 # built.

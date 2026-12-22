@@ -17,14 +17,24 @@
 # block. Clippy is not here: `tools/engine/clippy.sh` runs CI's pinned
 # toolchain once per build, and the definition says when.
 #
-# The `suite` step is not in the default run (owner, 2026-12-22). CI runs the
-# suite on every push, so a run here was a second one, on a host that also
-# serves CI jobs, and it was 1,278 s of the 1,665 s run measured below. A default run that passes prints
-# `PRE-PR: ok, workspace suite not run`, and its `SUITE:` line leaves the suite
-# to CI, so a skip never reads as a pass. The suite step also re-blesses the
+# The `suite` step is not in the default run (owner, 2026-12-22). CI runs
+# the suite in `Engine tests`, on a hosted runner, so a run here repeats it,
+# and it was 1,278 s of the 1,665 s run measured below. A default run that
+# passes prints `PRE-PR: ok, workspace suite not run`, and its `SUITE:` line
+# leaves the suite to CI, so a skip never reads as a pass. The suite step also re-blesses the
 # recorded engine fixtures, so after a default run a stale one shows only in
 # CI. `.claude/agents/hw-build.md` says how a builder blesses the crates it
 # changed, and when it runs `--full`.
+#
+# Four suites under `tools/probe/` are in no default run and in no `--full`
+# run, and CI runs none of them (owner, 2026-12-22): `oracle-fixtures.sh`,
+# `probe-oracle-fixtures.sh`, `probe-record-fixtures.sh` and
+# `campaign-fixtures.sh`. They test the graders, the recorder and the campaign
+# tools, which matter when a paid run starts, so `tools/probe/grader-check.sh`
+# runs them before the first paid session and refuses to spend when one fails.
+# A change to `engine/`, `docs/` or `tools/probe/` can therefore break one
+# unseen until the next paid run. `--only <path>` still runs each one here,
+# and a default run never clears a failure of one that is on record.
 #
 # It stops at the first failed step, prints the block with that step named
 # and the log it wrote, and exits 1; the builder repairs and runs it again.
@@ -32,8 +42,8 @@
 #
 # A partial run reruns only what it names, so a builder that repairs one
 # failure does not wait on the steps that passed (#2248). A name is a step
-# (`merge`, `fmt`, `site`, `build`, `generate`, `suite`, `check`, `fixtures`) or a
-# path of the fixture list. `--failed` names what the previous run of the same
+# (`merge`, `fmt`, `site`, `build`, `generate`, `suite`, `check`, `fixtures`), a
+# path of the fixture list, or one of the four probe suites above. `--failed` names what the previous run of the same
 # issue failed, which each run records in `failed` under its logs directory:
 # a run with no selection writes that record new, and a partial run updates
 # the names it ran. Neither clears a failure of a step that it skipped: a
@@ -62,25 +72,15 @@
 #
 # The fixture suites run at once, at most `HW_PRE_PR_JOBS` of them (default
 # 4), each to its own log and in no fixed order; the block names the failures
-# in the order of the list. Two `bwrap` probe suites can run at once on this
-# host: eight sandboxes with the recorder's flags each bound one port in
-# their own network namespace in 3.03 s, and `probe-record-fixtures.sh` and
-# `campaign-fixtures.sh` started together passed 756 and 612 cases with a
-# clean tree (measured 2026-12-05). A suite that writes the tree runs alone,
+# in the order of the list. A suite that writes the tree runs alone,
 # after the batch has ended, and the `serial` variable names each one:
 #
 #   serial: tools/taxonomy/n8n-fixtures.sh  writes the n8n figures under `docs/taxonomies/` and `docs/evaluations/`, and `tools/repo/diataxis-facet-fixtures.sh` copies `docs/taxonomies` while it runs
-#   serial: .claude/hooks/fixtures.sh  plants `docs/obligations/9999-a-fixture-that-this-runner-removes.md` in this checkout and moves the engine and each `.claude/hooks/*.sh` aside and back; in the batch, `tools/probe/campaign-fixtures.sh` failed 2 cases on it twice, a plan of the tree refused with 5 and a kept plan missed, and passed alone (2026-12-05, #2249)
+#   serial: .claude/hooks/fixtures.sh  plants `docs/obligations/9999-a-fixture-that-this-runner-removes.md` in this checkout and moves the engine and each `.claude/hooks/*.sh` aside and back, so a suite that reads the tree beside it can fail (2026-12-05, #2249)
 #
 # A pre-pr.sh stopped by INT, TERM or HUP stops each suite it started, and
 # the direct children of each, before it exits.
-# Most take seconds. On clean clones of one host on 2026-12-05, run one at a
-# time and three times each, `tools/probe/probe-record-fixtures.sh` took a
-# median 140 s (204 to 229 s before #2249) and `tools/probe/campaign-fixtures.sh`
-# a median 140 s (276 to 279 s before #2249). Both need `bwrap`, and they
-# are here because PR #1894 printed `PRE-PR: ok` and failed in CI 9 cases
-# of the one suite they then were. The two oracle suites are here because #1902
-# printed `PRE-PR: ok` and went red in CI on two `oracle-fixtures.sh` cases.
+# Most take seconds.
 # `tools/engine/engine-readme-fixtures.sh` is here because #1959 (PR #1991)
 # printed `PRE-PR: ok` and failed it in CI, on a new crate with no row in
 # `engine/README.md`. The eleven suites from `tools/cite/check-citations-fixtures.sh`
@@ -91,8 +91,8 @@
 # re-records the n8n fixture figures the way the suite re-records the engine's
 # recorded fixtures, and a person no longer retypes them (#2165).
 #
-# These figures are of runs with the suite step, which is now `--full`. The
-# default run leaves out that step alone.
+# These figures are of runs with the suite step, which is now `--full`, and
+# with the four probe suites, which no run takes by default now.
 # A full run took 2,207 to 2,744 s (median 2,502 s) over 29 complete runs on
 # this host from 2026-11-25 to 2026-11-30, measured from the times of the step
 # logs (#2162). The bless and workspace suite step took a median 1,303 s, and
@@ -108,8 +108,8 @@
 # `.claude/agents/hw-build.md` says.
 #
 # Exit 0 when every selected step passed. Exit 2 on a refused argument, on
-# `--full` beside a selection, on a name that is neither a step nor a suite of the list, on `--failed` with
-# no failure recorded, on a job bound that is not a positive whole number,
+# `--full` beside a selection, on a name that is
+# neither a step nor a suite this script runs, on `--failed` with no failure recorded, on a job bound that is not a positive whole number,
 # on the main checkout, and on `main` itself.
 #
 # The default list is kept by hand, and it is not every suite CI runs: some
@@ -130,6 +130,7 @@
 #   not run here: tools/hw-cargo-fixtures.sh  tests the cargo slot wrapper against a stub cargo; reads no corpus content a build edits
 #   not run here: tools/hw-cargo-link-fixtures.sh  tests the cargo slot wrapper's ownership of a pooled target; reads no corpus content a build edits
 #   not run here: tools/probe/campaign-drive-fixtures.sh  tests the campaign driver on planted batches; reads no corpus content a build edits
+#   not run here: tools/probe/grader-check-fixtures.sh  tests the check before a paid run on stub suites; reads no corpus content a build edits
 #   not run here: tools/probe/try-fixtures.sh  tests the tuning round's verbs on planted trees; reads no corpus content a build edits
 #   not run here: tools/repo/fix-fixed-point-fixtures.sh  tests the fixed-point step against a stub engine; this script runs the commit gate itself
 #   not run here: tools/repo/id-store-fixtures.sh  tests the identifier claim store's merges in scratch repositories; reads no corpus content a build edits
@@ -193,7 +194,9 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cargo=${HW_CARGO:-$root/tools/hw-cargo}
 review=${HW_SITE_REVIEW:-$root/tools/site/review-site.py}
-fixtures=${HW_PRE_PR_FIXTURES:-".claude/agents/fixtures.sh .claude/skills/fixtures.sh .claude/hooks/fixtures.sh tools/repo/developing-fixtures.sh tools/repo/engine-resolver-fixtures.sh tools/repo/collation-fixtures.sh tools/repo/scratch-cleanup-fixtures.sh tools/engine/build-declaration-fixtures.sh tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh tools/engine/engine-readme-fixtures.sh tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh tools/repo/release-guide-fixtures.sh tools/taxonomy/n8n-fixtures.sh tools/ci/probe-gate-fixtures.sh tools/probe/ci-confine-fixtures.sh"}
+fixtures=${HW_PRE_PR_FIXTURES:-".claude/agents/fixtures.sh .claude/skills/fixtures.sh .claude/hooks/fixtures.sh tools/repo/developing-fixtures.sh tools/repo/engine-resolver-fixtures.sh tools/repo/collation-fixtures.sh tools/repo/scratch-cleanup-fixtures.sh tools/engine/build-declaration-fixtures.sh tools/engine/engine-readme-fixtures.sh tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh tools/repo/release-guide-fixtures.sh tools/taxonomy/n8n-fixtures.sh tools/ci/probe-gate-fixtures.sh"}
+# The suites that only `--only`, or a `--failed` after one, runs. The header says why.
+by_name='tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh'
 # The suites of the list that run alone, after the concurrent batch. The
 # header gives the reason for each.
 serial='.claude/hooks/fixtures.sh tools/taxonomy/n8n-fixtures.sh'
@@ -261,7 +264,7 @@ record="$logs/failed"
 # --- the selection -----------------------------------------------------------
 sel=''
 for name in $only; do
-    case " $steps $fixtures " in
+    case " $steps $fixtures $by_name " in
         *" $name "*) ;;
         *) echo "pre-pr: \`$name\` is neither a step ($steps) nor a suite of the fixture list." >&2; exit 2 ;;
     esac
@@ -285,9 +288,13 @@ want() {
     case " $sel " in *" $1 "*) return 0 ;; esac
     return 1
 }
-want_suite() { want fixtures || want "$1"; }
+want_suite() {
+    # A suite of `by_name` runs only when it is itself selected.
+    case " $by_name " in *" $1 "*) [ -n "$sel" ] && want "$1"; return ;; esac
+    want fixtures || want "$1"
+}
 want_fixtures() {
-    for f in $fixtures; do want_suite "$f" && return 0; done
+    for f in $fixtures $by_name; do want_suite "$f" && return 0; done
     return 1
 }
 # The engine is rebuilt whenever a selected step runs it: `generate`, the
@@ -324,7 +331,7 @@ write_record() {
             case "$name:$suite:$site" in
                 suite:'not run'*) ;;
                 site:*:skipped*) ;;
-                *) continue ;;
+                *) case " $by_name " in *" $name "*) ;; *) continue ;; esac ;;
             esac
         fi
         keep="$keep $name"
@@ -490,7 +497,7 @@ if want_fixtures; then
     rm -rf "$state"
     mkdir -p "$state" || exit 1
     batch='' alone=''
-    for f in $fixtures; do
+    for f in $fixtures $by_name; do
         [ -f "$tree/$f" ] && want_suite "$f" || continue
         case " $serial " in
             *" $f "*) alone="$alone $f" ;;
@@ -560,7 +567,7 @@ if want_fixtures; then
     if [ -n "$failed" ]; then
         # In the order of the list, the serial suites in their place.
         ordered=''
-        for f in $fixtures; do
+        for f in $fixtures $by_name; do
             case " $failed " in *" $f "*) ordered="$ordered $f" ;; esac
         done
         failed_names="$failed_names$ordered"
