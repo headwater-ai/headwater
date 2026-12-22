@@ -634,6 +634,34 @@ fn a_left_out_copy_goes_only_where_the_step_wrote_it_and_nobody_edited_it() {
     assert!(out(&checked).contains(edited), "{}", out(&checked));
 }
 
+/// A hook script that an earlier release wrote stays as a current one does,
+/// because the entry in `.claude/settings.json` still calls it.
+#[test]
+fn a_left_out_hook_script_of_an_earlier_release_stays() {
+    let scratch = Scratch::installed("left-out-earlier-hook");
+    let hook = ".claude/hooks/intent.sh";
+    let text = "#!/bin/sh\nexit 0\n";
+    scratch.write(
+        hook,
+        format!(
+            "{text}# installed by headwater init --harness, digest sha256:{}\n",
+            headwater_hash::hex(text.as_bytes())
+        ),
+    );
+    let before = scratch.read(hook);
+
+    let ran = scratch.run(&["init", "--harness", "--for", "codex"]);
+    succeeded(&ran, "the selection");
+    assert_eq!(scratch.read(hook), before);
+    assert!(
+        out(&ran).lines().any(|line| line.starts_with("kept ")
+            && line.contains(hook)
+            && line.contains("a hook entry can call it")),
+        "{}",
+        out(&ran)
+    );
+}
+
 /// Under `codex` the hook scripts and the two JSON files stay, because the
 /// entries of the adopter are in them and an entry calls a script. A JSON file
 /// that holds no entry of the step is the adopter's alone, and is not named.
