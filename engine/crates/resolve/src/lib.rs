@@ -73,6 +73,7 @@ pub mod assembly;
 pub mod confluence;
 pub mod containment;
 pub mod core;
+pub mod descriptor;
 pub mod error;
 pub mod first_run;
 pub mod flatten;

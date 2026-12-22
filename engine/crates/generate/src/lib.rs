@@ -653,6 +653,12 @@ pub struct Projections {
     /// writes outside the root (HW-DR-0128). [`agent_rules`] says what it
     /// moves.
     pub prefix: String,
+    /// Whether this repository states that it does not commit
+    /// [`descriptor::PATH`] (#2578). Not read from the lock: the caller that
+    /// opens the corpus fills it with
+    /// [`Projections::with_descriptor_committed`]. It names the departure, so
+    /// that the default value is the default of the engine.
+    pub descriptor_uncommitted: bool,
 }
 
 impl Projections {
@@ -660,6 +666,15 @@ impl Projections {
     /// `prefix`.
     pub fn under(self, prefix: String) -> Self {
         Projections { prefix, ..self }
+    }
+
+    /// These projections, for a repository that states whether it commits its
+    /// corpus descriptor.
+    pub fn with_descriptor_committed(self, committed: bool) -> Self {
+        Projections {
+            descriptor_uncommitted: !committed,
+            ..self
+        }
     }
 
     /// Whether any declaration is an `agent_rules`, which is the one kind
@@ -1816,9 +1831,13 @@ pub struct Output {
     /// The whole file, marker included.
     pub bytes: String,
     /// Whether the tree holds this file, from [`Declaration::committed`].
+    /// For the corpus descriptor, which no declaration names, it is what the
+    /// repository states ([`Projections::descriptor_uncommitted`]).
     /// An uncommitted output stays in the plan, so the orphan rule still sees
     /// its path as claimed. [`write`](fn@write) and [`check`] skip it, and [`publish`]
-    /// writes it.
+    /// writes it. An uncommitted descriptor is the exception: [`write`](fn@write)
+    /// writes it, because a reader opens it in the tree, and [`check`] reads it
+    /// and never fails for its absence or its content.
     pub committed: bool,
     /// The `output` of the declaration that produced this file, as the
     /// taxonomy wrote it, template and all. `None` for the corpus descriptor,
@@ -2369,6 +2388,11 @@ pub struct Plan {
     /// a write strips exactly this from such a path and holds the rest, so no
     /// other kind and no longer walk passes it. Empty at the top level.
     pub above: String,
+    /// [`Projections::descriptor_uncommitted`], which [`plan`] and
+    /// [`export_plan`] both carry here. [`check`] reads it before it reads an
+    /// output, because the plan of an export holds no descriptor and the
+    /// emitter set is compared there too.
+    pub descriptor_uncommitted: bool,
 }
 
 /// What the engine writes with no declaration at all.
@@ -2447,6 +2471,7 @@ pub fn plan(
     let mut plan = Plan {
         unreadable: UnreadableDocument::of(census),
         above: agent_rules::above(&projections.prefix),
+        descriptor_uncommitted: projections.descriptor_uncommitted,
         ..Plan::default()
     };
     // A `site_nav` reads the outputs of every other declaration, so it runs
@@ -2656,7 +2681,10 @@ pub fn export_plan(
             ));
         }
     }
-    let mut plan = Plan::default();
+    let mut plan = Plan {
+        descriptor_uncommitted: projections.descriptor_uncommitted,
+        ..Plan::default()
+    };
     for declaration in chosen {
         graph_export(
             surface,
@@ -2674,8 +2702,9 @@ pub fn export_plan(
 /// false` (HW-DR-0154).
 ///
 /// `full` is the plan `generate` builds, and its uncommitted outputs other
-/// than a graph export are taken from it: the full list of a shelf index and a
-/// site navigation. `exports` is what [`export_plan`] builds, and its
+/// than a graph export are taken from it: the full list of a shelf index, a
+/// site navigation, and the corpus descriptor of a repository that does not
+/// commit it (#2578). `exports` is what [`export_plan`] builds, and its
 /// uncommitted outputs are the graph exports, so `--profile` and `--at` reach
 /// them as they do without `--into`. A committed output of either plan is left
 /// out, because the tree holds it and `generate` writes it there. Nothing is
@@ -2849,6 +2878,15 @@ pub enum Verdict {
     /// false`, so `headwater export` builds the file at publish time and the
     /// tree does not hold it. A copy a local export left there is not read.
     Uncommitted,
+    /// `--check` only: the repository states that it does not commit its
+    /// corpus descriptor, and the tree does not hold one (#2578). Not an
+    /// error, because this is the state of every clean clone.
+    DescriptorAbsent,
+    /// `--check` only: the repository states that it does not commit its
+    /// corpus descriptor, and the copy in the tree is not current (#2578). Not
+    /// an error, because a failure on a file that no commit holds would fail
+    /// on one machine and pass on another for one commit.
+    DescriptorNotCurrent,
     /// Not written and not compared: the kind writes content whose marker the
     /// census does not read at this path's extension, so the census would not
     /// count the file as generated and the orphan rule could never report it.
@@ -2937,6 +2975,13 @@ impl Verdict {
             Verdict::Missing => "not committed, and this run would write it".to_string(),
             Verdict::Uncommitted => "built at publish time by `headwater export`, and not \
                  written or compared here"
+                .to_string(),
+            Verdict::DescriptorAbsent => "not committed, as this repository states in \
+                 `descriptor.committed`, and not in this tree. `headwater generate` writes it"
+                .to_string(),
+            Verdict::DescriptorNotCurrent => "not committed, as this repository states in \
+                 `descriptor.committed`, and the copy in this tree is not current. \
+                 `headwater generate` writes it again"
                 .to_string(),
             Verdict::MarkerUnread => "not written: this kind writes content whose marker the \
                  census does not read at this extension, so a copy left behind would be an \
@@ -3054,6 +3099,11 @@ pub struct Report {
     /// descriptor records none at all, because an absent member is a descriptor
     /// an earlier engine wrote rather than a disagreement.
     pub producer: Option<Producer>,
+    /// `--check` only: this run did not compare the emitter set, because the
+    /// repository states that it does not commit its corpus descriptor
+    /// (#2578). The number in an ignored file says nothing about which engine
+    /// wrote the committed projections.
+    pub producer_unread: bool,
     /// A write only: the number of passes [`write_settled`] ran, where every
     /// one of them wrote a file and the last therefore proves nothing. `None`
     /// for a run that settled and for every `--check`.
@@ -3257,6 +3307,14 @@ impl Report {
                 "  this engine: emitter set {}\n\n",
                 producer.current
             ));
+        }
+        if self.producer_unread {
+            out.push_str(&dim(
+                "emitter set: not compared, because this repository states in \
+                 `descriptor.committed` that it does not commit the file that records it",
+                mode,
+            ));
+            out.push_str("\n\n");
         }
         match self.checked {
             true => out.push_str(&paint(
@@ -3592,7 +3650,10 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     // Before any artifact's bytes are compared, and only under `--check`: a
     // write stamps the current emitter set, so the writing path can never
     // produce a tree it would then refuse to trust.
-    let producer = match checking {
+    // A repository that does not commit the descriptor has no committed record
+    // of the set, and the number in a local copy is not one.
+    let producer_unread = checking && plan.descriptor_uncommitted;
+    let producer = match checking && !producer_unread {
         false => None,
         true => committed_emitter_set(root).and_then(|recorded| {
             match recorded == emitters::EMITTER_SET {
@@ -3620,6 +3681,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             unserved
         },
         producer,
+        producer_unread,
         ..Report::default()
     };
     // Each output this run would write, by its line in the report. Nothing is
@@ -3629,8 +3691,11 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     for output in &plan.outputs {
         // Neither written nor compared, and the file is not read: a copy that
         // a local `headwater export` left there is the publish step's output,
-        // and neither `generate` nor its gate owns it.
-        if !output.committed && mode != Mode::Publish {
+        // and neither `generate` nor its gate owns it. The corpus descriptor is
+        // not one of these: `generate` writes it whether or not the repository
+        // commits it, because an agent opens it in the tree (#2578).
+        let descriptor = output.kind == Kind::CorpusDescriptor;
+        if !output.committed && !descriptor && mode != Mode::Publish {
             report.wrote.push(Wrote {
                 path: output.path.clone(),
                 kind: output.kind,
@@ -3693,6 +3758,16 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
                     declared: output.declared.clone(),
                 }
             }
+            (Some(_), true) if descriptor && !output.committed => Verdict::DescriptorNotCurrent,
+            // `generate` cannot write over a directory, so it is no copy that
+            // is only absent.
+            (None, true) if descriptor && !output.committed => match path.is_dir() {
+                true => Verdict::Failed(
+                    "a directory is there, and `headwater generate` cannot write the file"
+                        .to_string(),
+                ),
+                false => Verdict::DescriptorAbsent,
+            },
             (Some(_), true) => Verdict::Differs,
             (None, true) => Verdict::Missing,
             (Some(_), false) => Verdict::Rewritten,

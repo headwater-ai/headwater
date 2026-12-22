@@ -148,7 +148,11 @@ fn foreign_emitter_set(root: &Path) {
         .find(|line| line.contains("\"emitter_set\""))
         .expect("the descriptor records an emitter set")
         .to_string();
-    put(root, DESCRIPTOR, &text.replace(&line, "  \"emitter_set\": 2,"));
+    put(
+        root,
+        DESCRIPTOR,
+        &text.replace(&line, "  \"emitter_set\": 2,"),
+    );
 }
 
 /// The decisive case: the tree a clone gives, and not one a test emptied.
@@ -224,7 +228,12 @@ fn generate_writes_the_same_descriptor_with_and_without_the_statement() {
 /// phrase of the line under both declarations.
 #[test]
 fn generate_check_holds_each_state_of_the_descriptor() {
-    type State = (&'static str, fn(&Path), (i32, &'static str), (i32, &'static str));
+    type State = (
+        &'static str,
+        fn(&Path),
+        (i32, &'static str),
+        (i32, &'static str),
+    );
     let states: [State; 5] = [
         (
             "absent",
@@ -316,13 +325,33 @@ fn conformance_reads_projections_as_current_without_the_descriptor() {
     const GAP: &str = "not what this corpus and this lock produce: .headwater/corpus.json";
     for (block, gap) in [(STATEMENT, false), ("", true)] {
         let root = generated(block);
+        // The fixture package names no rule, so it takes the set of another
+        // fixture, which reads `projections.current`.
+        let package = ".headwater/packages/acme-answered-export";
+        std::fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(
+                "fixtures/printed/trees/base/.headwater/packages/acme-printed/conformance.yml",
+            ),
+            root.join(package).join("conformance.yml"),
+        )
+        .expect("the rule set copies");
+        edit(
+            &root,
+            &format!("{package}/package.yml"),
+            "  taxonomy: taxonomy.yml\n",
+            "  taxonomy: taxonomy.yml\n  conformance: conformance.yml\n",
+        );
+        exits(&root, &["taxonomy", "resolve"], 0);
+        exits(&root, &["generate"], 0);
         std::fs::remove_file(root.join(DESCRIPTOR)).expect("the file goes");
         let (_, said) = run(&root, &["conformance"]);
         assert!(
             said.contains("projections.current"),
             "the rule did not run:\n{said}"
         );
-        assert_eq!(said.contains(GAP), gap, "under {block:?}:\n{said}");
+        // The report wraps a gap over several lines.
+        let one_line = said.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(one_line.contains(GAP), gap, "under {block:?}:\n{said}");
     }
 }
 
@@ -336,11 +365,7 @@ fn export_into_writes_the_descriptor_only_where_it_is_not_committed() {
         std::fs::remove_file(root.join(DESCRIPTOR)).expect("the file goes");
         let into = root.join("site-src");
         exits(&root, &["export", "--into", &into.to_string_lossy()], 0);
-        assert_eq!(
-            into.join(DESCRIPTOR).exists(),
-            written,
-            "under {block:?}"
-        );
+        assert_eq!(into.join(DESCRIPTOR).exists(), written, "under {block:?}");
         if written {
             assert_eq!(read(&into, DESCRIPTOR), bytes);
         }
@@ -353,7 +378,12 @@ fn export_into_writes_the_descriptor_only_where_it_is_not_committed() {
 fn the_statement_covers_a_repository_of_two_corpus_roots() {
     let root = resolved(STATEMENT);
     std::fs::create_dir_all(root.join("notes")).expect("the second root is made");
-    edit(&root, DECLARATION, "  root: docs\n", "  roots: [docs, notes]\n");
+    edit(
+        &root,
+        DECLARATION,
+        "  root: docs\n",
+        "  roots: [docs, notes]\n",
+    );
     exits(&root, &["generate"], 0);
     std::fs::remove_file(root.join(DESCRIPTOR)).expect("the file goes");
     exits(&root, &["generate", "--check"], 0);
@@ -369,10 +399,7 @@ fn a_descriptor_block_this_engine_cannot_read_is_refused_and_named() {
         ("descriptor:", "`descriptor`"),
         ("descriptor: [committed]", "`descriptor`"),
         ("descriptor: {}", "`descriptor`"),
-        (
-            "descriptor: {commited: false}",
-            "`descriptor.commited`",
-        ),
+        ("descriptor: {commited: false}", "`descriptor.commited`"),
         (
             "descriptor: {committed: false, path: x.json}",
             "`descriptor.path`",
@@ -384,10 +411,7 @@ fn a_descriptor_block_this_engine_cannot_read_is_refused_and_named() {
             "`descriptor.committed`",
         ),
         ("descriptor: {committed: }", "`descriptor.committed`"),
-        (
-            "descriptor: {committed: [false]}",
-            "`descriptor.committed`",
-        ),
+        ("descriptor: {committed: [false]}", "`descriptor.committed`"),
     ] {
         let root = resolved(&format!("\n{block}\n"));
         for verb in ["check", "generate"] {

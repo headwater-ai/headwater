@@ -806,13 +806,18 @@ impl Session {
 
     /// The `projections` of the lock this session bound, for a root at
     /// [`Session::prefix`], which every plan and the claim set read so that
-    /// each places a rule file where `generate` writes it (HW-DR-0128).
+    /// each places a rule file where `generate` writes it (HW-DR-0128). They
+    /// also carry whether this repository commits its corpus descriptor, which
+    /// the consumer declaration states and the lock does not (#2578).
     pub fn projections(
         &self,
     ) -> Result<headwater_generate::Projections, Vec<headwater_census::shelves::DeclarationError>>
     {
-        headwater_generate::Projections::read(&self.bound.taxonomy)
-            .map(|projections| projections.under(self.prefix.clone()))
+        headwater_generate::Projections::read(&self.bound.taxonomy).map(|projections| {
+            projections
+                .under(self.prefix.clone())
+                .with_descriptor_committed(self.consumer.descriptor_committed)
+        })
     }
 
     pub fn identity(&self) -> headwater_generate::Identity {

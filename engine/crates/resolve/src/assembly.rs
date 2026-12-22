@@ -325,6 +325,7 @@ pub fn sources(
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        descriptor_committed: true,
     };
     package::sources_at(root, directory, manifest, &consumer)
 }

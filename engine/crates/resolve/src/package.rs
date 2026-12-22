@@ -211,6 +211,10 @@ pub struct Consumer {
     /// [`release::engine_range`] gives: an unreadable range read as no range is
     /// a dropped claim.
     pub engine: Option<String>,
+    /// Whether this repository commits `.headwater/corpus.json`, from the
+    /// top-level `descriptor:` block, and `true` where there is none. It is not
+    /// a source of the lock. See [`crate::descriptor`].
+    pub descriptor_committed: bool,
 }
 
 /// The top-level key of the consumer declaration that states the engine range.
@@ -478,6 +482,9 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         }
     }
 
+    let descriptor_committed =
+        crate::descriptor::committed(map).map_err(|why| refusal(name, &why))?;
+
     Ok(Consumer {
         package,
         version,
@@ -490,6 +497,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         exclusions,
         sites,
         engine,
+        descriptor_committed,
     })
 }
 
