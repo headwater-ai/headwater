@@ -75,10 +75,10 @@
 //!
 //! # A value outside the closed set supports nothing
 //!
-//! `proposed` is a warrant this corpus writes and [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md)'s closed set does not
+//! `proposed` is a warrant this corpus wrote and [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md)'s closed set does not
 //! name;
 //! [HW-OBL-0125](../../../../docs/obligations/0125-nine-documents-state-a-warrant-outside-the-closed-set-and-only-a-person-can-set-the-value.md)
-//! holds the nine documents that do. An earlier edition passed it, because it
+//! records the nine documents that did. An earlier edition passed it, because it
 //! is not `asserted` and the defect was the value, which another rule would
 //! report. No rule did, so a misspelling such as `acepted` read as support
 //! (#1438). [`crate::warrant`] now reports the value, and this rule reads a
