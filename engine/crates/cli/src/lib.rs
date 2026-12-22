@@ -74,6 +74,7 @@ pub mod attributes;
 pub mod corpus_root;
 pub mod export;
 pub mod harness;
+pub mod harness_plugin;
 pub mod harness_retired;
 pub mod harness_selection;
 pub mod hook;
@@ -1086,6 +1087,17 @@ pub enum Verb {
                     read, where nobody edited it"
         )]
         for_tool: Option<harness_selection::Tool>,
+        #[arg(
+            long,
+            value_name = "dir",
+            requires = "harness",
+            conflicts_with_all = ["for_tool", "git", "corpus", "package"],
+            help = "write the set as one agent plugin into this folder, for Claude Code and the \
+                    Copilot CLI, and do nothing else. A repository that enables the plugin commits \
+                    no harness file. A file that somebody edited is refused and never overwritten. \
+                    With `--check`, compare the folder with this release"
+        )]
+        plugin: Option<String>,
         #[arg(
             long,
             requires = "harness",

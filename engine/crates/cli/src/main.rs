@@ -578,7 +578,12 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             harness,
             for_tool: tool,
             check,
+            plugin,
         } => {
+            if let Some(dir) = plugin {
+                let done = headwater_cli::harness_plugin::run(&dir, check);
+                return printed(&done.out, &done.err, done.ok);
+            }
             let step = harness;
             let asked = headwater_cli::harness_selection::Asked { step, check, tool };
             init(root, corpus, package, git, git_config, asked)
@@ -5458,6 +5463,17 @@ fn export(
 /// this file runs, and there is no second composition of a scaffolder or a
 /// fixer behind the protocol.
 fn mcp(root: &Path, now: Option<Date>, writing: bool) -> ExitCode {
+    // The server of the plugin starts in every repository of a person (#2576).
+    let plugin = std::env::var_os(headwater_cli::harness_plugin::VARIABLE);
+    if plugin.is_some_and(|version| !version.is_empty())
+        && !root.join(headwater_resolve::package::CONSUMER).exists()
+    {
+        let (input, output) = (std::io::stdin().lock(), std::io::stdout().lock());
+        if let Err(error) = headwater_query::mcp::serve_no_tool(input, output) {
+            unwritten(&error);
+        }
+        return ExitCode::SUCCESS;
+    }
     // The clock, read once for the life of the server, by the two lines
     // `check` reads it with. A server that guessed the date would answer a
     // windowed expectation wrong for as long as it ran, so a host that cannot

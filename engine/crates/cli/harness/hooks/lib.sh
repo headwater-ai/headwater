@@ -153,12 +153,15 @@ hw_common_dir() {
 }
 
 # The first path an `apply_patch` call names. Codex passes the patch text
-# under `tool_input.command` and no `file_path`, and the header lines of the
-# patch name the files: `*** Add File: <path>`, `*** Update File: <path>` and
+# under `tool_input.command` and no `file_path`. The Copilot CLI passes the
+# text as `tool_input` itself, for a model that edits with a patch (#2576). The
+# header lines of the patch name the files: `*** Add File: <path>`, `*** Update File: <path>` and
 # `*** Delete File: <path>`. Only the first path reaches the hooks, and the
 # commit holds the rest.
 hw_patch_path() {
-    _patch=$(hw_field "$1" tool_input command) || return 1
+    _patch=$(hw_field "$1" tool_input command) \
+        || _patch=$(hw_field "$1" tool_input) \
+        || return 1
     _first=$(printf '%s\n' "$_patch" |
         sed -n -e 's/^\*\*\* Add File: *//p' \
             -e 's/^\*\*\* Update File: *//p' \

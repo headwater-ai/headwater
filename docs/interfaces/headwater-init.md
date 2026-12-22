@@ -20,8 +20,9 @@ relations:
 ## Synopsis
 
     headwater init [--corpus <dir>] [--package <name>] [--git [--git-config]] [--harness [--for <tool> | --check]] [--root <path>]
+    headwater init --harness --plugin <dir> [--check]
 
-The command writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml` for a repository with no consumer declaration. With `--git`, it also writes the `.gitattributes` lines that the merge driver needs. With `--harness`, it also writes the skills, the agent and the hook entries that Headwater ships for an agent harness. With `--for`, it writes only the files that one agent tool reads.
+The command writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml` for a repository with no consumer declaration. With `--git`, it also writes the `.gitattributes` lines that the merge driver needs. With `--harness`, it also writes the skills, the agent and the hook entries that Headwater ships for an agent harness. With `--for`, it writes only the files that one agent tool reads. With `--plugin`, it writes that set as an agent plugin into one folder, and it writes nothing else.
 
 ## Description
 
@@ -175,9 +176,73 @@ The value is `claude-code`, `copilot-cli` or `codex`. `init --harness` and `init
 
 A copy that stays does not change the exit status. `--check` removes nothing. It also names each left-out copy on one line, and it exits 0 when the selected files are right.
 
+### The agent plugin
+
+An agent plugin is one folder that an agent tool loads in each repository of a person. `--plugin <dir>` writes the harness set into `<dir>` as such a plugin ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). A repository that enables the plugin holds no harness file. Claude Code and the Copilot CLI read the same folder, so the option takes no tool name. A path that is not absolute starts at the current directory.
+
+The step reads and changes nothing outside `<dir>`. It does not bind a repository, and it needs no declaration. Without the option, the harness step does what the sections above say.
+
+| File of the plugin | Path under `<dir>` |
+|---|---|
+| the manifest | `.claude-plugin/plugin.json` |
+| the `headwater-orient` skill | `skills/headwater-orient/SKILL.md` |
+| the `headwater-authoring` skill | `skills/headwater-authoring/SKILL.md` |
+| the `headwater-taxonomy` skill | `skills/headwater-taxonomy/SKILL.md` |
+| the `headwater-sweep` skill | `skills/headwater-sweep/SKILL.md` |
+| the `headwater-maintainer` agent | `agents/headwater-maintainer.md` |
+| the hook entries | `hooks/hooks.json` |
+| the `headwater` MCP server | `.mcp.json` |
+
+The five Markdown files hold the same bytes as the copies of [the harness step](#the-harness-step). The manifest states the name `headwater`, and the version of the engine that wrote the folder. Its `metadata.headwater` member holds a digest of each other file and one digest of the manifest.
+
+**The hooks and the server are silent in a repository that does not use Headwater.** Each hook entry looks for `.headwater/taxonomy.yml` in the project. When the file is not there, the entry prints nothing and exits 0. [`headwater hook`](headwater-hook.md#the-entries-of-the-plugin) states the entries. [`headwater mcp`](headwater-mcp.md#environment) then answers with no tool. An engine older than this option ignores the variable, so its server still fails there. A session that starts in a directory below the repository root is in such a project.
+
+**One more hook compares versions.** A plugin moves for each repository of a person at one time, and a repository can ask for an earlier engine. At the start of a session, the plugin compares its version with the engine that its hooks run. When the two differ, it says so in one line and blocks nothing.
+
+#### How a repository enables the plugin
+
+Keep the folder in a repository that holds a marketplace file, `.claude-plugin/marketplace.json`. The step does not write that file. Both tools read it:
+
+    {"name": "<marketplace>", "owner": {"name": "<owner>"}, "plugins": [{"name": "headwater", "source": "./plugins/headwater"}]}
+
+Then commit these two members to `.claude/settings.json` of each repository that uses Headwater: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a file the adopter writes to enable the plugin -->
+
+    {"extraKnownMarketplaces": {"<marketplace>": {"source": {"source": "github", "repo": "<owner>/<repository>"}}}, "enabledPlugins": {"headwater@<marketplace>": true}}
+
+- **The Copilot CLI** needs nothing else. In a folder that the person trusts, it loads the plugin from that file, in that repository only.
+- **Claude Code** also needs one step for each person and machine. After the person trusts the folder, the person runs `claude plugin install headwater@<marketplace>`.
+
+Enable the plugin for each repository, and not for a person as a whole. Then no session in another repository starts its server.
+
+**A repository uses the committed files or the plugin.** To move to the plugin, delete the committed files by hand. They are the skills and the agent of [the table](#the-harness-step), the hook entries that call `headwater hook`, and the `headwater` server in `.mcp.json`. When the committed hook entries stay, the hooks of the plugin are silent, so that no hook runs twice. The skills and the agent are then there twice.
+
+**`init --harness --check` does not know the plugin.** In a repository that uses the plugin, it exits 1, because the repository holds no committed set. Run `headwater init --harness --check --plugin <dir>` where you keep the folder, and do not run the plain check in the other repositories.
+
+#### How the step writes the folder
+
+The step decides each path before it writes or deletes one:
+
+- When a path holds no file, the step writes the file.
+- When a path holds the bytes of this release, the step does not write it. So a second run writes nothing.
+- When another engine wrote the folder and nobody edited it, the step writes this release over it. It deletes each file that the manifest of the earlier set records and that this release does not have.
+- When somebody edited a file of the set, the step names the file, writes and deletes nothing, and exits 1. It does the same when the manifest names another plugin.
+- The step never writes or deletes through a symbolic link below `<dir>`. It names the link and exits 1.
+
+The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) does. It keeps each other file of the folder, such as a README or a copy of a skill that the manifest does not record, and names it. A `hooks/lib.local.sh` that you add to the folder [extends the hooks](headwater-hook.md#the-entries-of-the-plugin).
+
+**`--check --plugin <dir>` writes nothing.** It exits 0 when the folder holds the set of this engine. It exits 1 for each of these cases except the last, with one message for each:
+
+| What the folder holds | What `--check` says |
+|---|---|
+| A file of the set is absent | names the file |
+| A file of the set was edited | names the file |
+| The set of another engine | names the two versions one time, and not each file |
+| An edited file of an earlier set that this set does not have | names the file |
+| Any other file | names the file, and does not fail |
+
 ## Preconditions
 
-Without `--git` or `--harness`, the repository must not already contain `.headwater/taxonomy.yml`. Without `--corpus`, a top-level directory that the command may propose must contain Markdown. A directory that the command skips, such as `node_modules`, does not count. The selected package may be absent. The command then prints the `vendor` step that installs it, and the steps after it.
+Without `--git` or `--harness`, the repository must not already contain `.headwater/taxonomy.yml`. Without `--corpus`, a top-level directory that the command may propose must contain Markdown. Under `--plugin`, neither condition applies. A directory that the command skips, such as `node_modules`, does not count. The selected package may be absent. The command then prints the `vendor` step that installs it, and the steps after it.
 
 ## Options
 
@@ -187,18 +252,19 @@ Without `--git` or `--harness`, the repository must not already contain `.headwa
 | `--package <name>` | Names the package to consume. |
 | `--git` | Appends the `-merge` lines and the `.headwater/** eol=lf` line to `.gitattributes`. Prints the two `git config` lines that name the driver and the override lines that select it. On a bound repository, it does this and nothing else. |
 | `--git-config` | Also runs the two `git config` lines in this clone, and then appends the override lines to its `info/attributes`. It requires `--git`. |
-| `--harness` | Writes the skills, the agent and the JSON entries of the harness step, at each path that the recorded selection holds. Removes each unedited hook script of an earlier release. With no selection, that is each path of its table. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
+| `--harness` | With `--plugin`, writes [the plugin folder](#the-agent-plugin) and nothing else. Without it, writes the skills, the agent and the JSON entries of the harness step, at each path that the recorded selection holds. Removes each unedited hook script of an earlier release. With no selection, that is each path of its table. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
 | `--for <tool>` | Selects one agent tool: `claude-code`, `copilot-cli` or `codex`. Adds the line `harness: <tool>` to `.headwater/taxonomy.yml`, and writes only the files that the tool reads. Removes each unedited skill, agent file and hook entry that the tool does not read. It requires `--harness` and is refused with `--check`. |
 | `--check` | Writes no file of the harness step, and exits 1 when a path that the selection holds does not hold the bytes of this release, or when a hook script of an earlier release is there. It requires `--harness`. |
-| `--root <path>` | Selects the repository to initialize. |
+| `--plugin <dir>` | Writes the harness set into `<dir>` as [an agent plugin](#the-agent-plugin), and does nothing else. With `--check`, it compares the folder with this release and writes nothing. It requires `--harness`. It is refused with `--for`, `--git`, `--corpus` and `--package`. |
+| `--root <path>` | Selects the repository to initialize. Under `--plugin`, it does nothing. |
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
 | `--no-banner` | Suppress the masthead: the line naming this binary and its version, that the root help screen alone prints. It is accepted here and does nothing, since only the root screen prints one. |
 
 ## Exit status
 
-**0** means that the declaration and overlay were written. It also means that each step a flag asked for completed: the git step under `--git`, and the harness step under `--harness`. Under `--check`, it means that every path that the selection holds has the bytes of this release, and that no hook script of an earlier release is there.
+**0** means that the declaration and overlay were written. It also means that each step a flag asked for completed: the git step under `--git`, and the harness step under `--harness`. Under `--check`, it means that every path that the selection holds has the bytes of this release, and that no hook script of an earlier release is there. Under `--plugin`, it means that the folder holds the set of this release.
 
-**1** means one of ten failures. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. A hook script of an earlier release was edited, or another hook still uses one, and then the step writes and removes nothing. Under `--check`, a path that the selection holds does not have the bytes of this release, or such a script is there. The `harness` line of the declaration does not hold one of the three names, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
+**1** means one of eleven failures. Under `--plugin`, the step refused the folder or could not write it. With `--check`, the folder is not the set of this release. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. A hook script of an earlier release was edited, or another hook still uses one, and then the step writes and removes nothing. Under `--check`, a path that the selection holds does not have the bytes of this release, or such a script is there. The `harness` line of the declaration does not hold one of the three names, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
 
 **1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
 
@@ -218,6 +284,7 @@ The command reads no environment variable. Under `--git`, it runs `git` from the
 | `info/attributes` in the git directory | Under `--git-config`, read, and appended to with one `merge=headwater-regenerate` line for each derived file that it does not select. Git names the path. Without `--git-config`, not written. |
 | `.claude/skills/headwater-*/SKILL.md`, `.agents/skills/headwater-*/SKILL.md`, `.claude/agents/headwater-maintainer.md`, `.claude/settings.json` and `.mcp.json` | Under `--harness`, read, and written where [the harness step](#the-harness-step) permits. A skill, an agent file or a hook entry that [the selection](#one-agent-tool) leaves out can be removed. Under `--check`, read and not written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter --> |
 | the six hook scripts of an earlier release under `.claude/hooks/` | Under `--harness`, read, and removed where [the step wrote them](#the-hook-scripts-of-an-earlier-release). Under `--check`, read. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=files an earlier release wrote into the repository of the adopter --> |
+| the eight files of [the plugin](#the-agent-plugin) under `<dir>` | Under `--plugin`, read, written and deleted as that section permits. Each other file there is read and not changed. Under `--check`, all are read. |
 | `.claude/settings.local.json`, `.codex/hooks.json`, `.github/hooks/*.json` and each other script in `.claude/hooks/` | Under `--harness`, read only where the step would remove a hook script. Never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=files an earlier release wrote into the repository of the adopter --> |
 
 ## See also
