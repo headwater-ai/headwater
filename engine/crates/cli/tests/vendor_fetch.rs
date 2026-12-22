@@ -544,7 +544,7 @@ fn variables_that_vendor_cannot_use_are_refused_before_any_connection() {
 #[test]
 fn no_output_holds_the_credential_on_any_failure() {
     let root = scratch("leaks");
-    let (base, requests) = recording(|path| match path {
+    let (base, requests) = recording(|path| match path.split('?').next().unwrap_or(path) {
         "/401.zip" => answer("401 Unauthorized", "", "no"),
         "/403.zip" => answer("403 Forbidden", "", "no"),
         "/500.zip" => answer("500 Internal Server Error", "", "no"),
@@ -563,9 +563,10 @@ fn no_output_holds_the_credential_on_any_failure() {
         "401", "403", "500", "text", "loop", "nowhere", "off", "broken", "hangup",
     ] {
         let location = format!("{base}/{name}.zip");
+        let signed = format!("{location}?signature=MADE-UP");
         requests.lock().expect("the record is whole").clear();
         let (code, stdout, stderr) =
-            vendor_with(&root, &[&location, "--expect", ANY_DIGEST], &bound(&base));
+            vendor_with(&root, &[&signed, "--expect", ANY_DIGEST], &bound(&base));
         assert_eq!(code, Some(1), "{name}: {stderr}");
         let first = requests.lock().expect("the record is whole")[0].clone();
         assert_eq!(authorizations(&first), [VALUE], "{name}");
