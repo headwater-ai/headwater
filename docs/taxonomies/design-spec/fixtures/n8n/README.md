@@ -128,7 +128,7 @@ The design-spec entry declares five kinds and no identifier scheme for any of th
 
 **Not one finding is about n8n's writing.** The base package declares `language: default: {tag: en-US, controlled: none}`, so no admitted entry of this library holds prose to a controlled language, a source form, a sentence length or a retired term. `voice.forbidden_construction` ran four instances and reported nothing: no sentence in these four documents states a future intent, narrates a change, or announces a phase. `section.required.missing` never instantiated, because this entry's `design_spec` declares no required sections.
 
-Eight of the nine findings are about the metadata the typing added and the metadata it could not add, and the ninth is the broken link below. Through 4.x the counts in this table were 17, 17 and 13, and the four `sequence` findings were the difference. That is worth stating plainly, because a large finding count over somebody else's corpus is easy to mistake for a result.
+Five of the six errors are about the metadata the typing added and the metadata it could not add, and the sixth is the broken link below. Through 4.x the counts in this table were 17, 17 and 13, and the four `sequence` findings were the difference. That is worth stating plainly, because a large finding count over somebody else's corpus is easy to mistake for a result.
 
 ## What this repository's own house regime would have reported
 

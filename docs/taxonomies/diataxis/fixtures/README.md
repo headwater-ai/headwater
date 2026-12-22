@@ -42,7 +42,7 @@ The entry sits outside the corpus root on purpose. A run that walked it would co
 
 That is the whole decisive claim of this entry: a value inside the four passes, a value outside it is refused, and the refusal names the file and the value.
 
-**The other six are one defect repeated.** Every `specification` in the corpus reports `identifier.unusable`, because the base's `specification` kind mints under no identifier scheme and no edge can name a document of it. That is [HW-OBL-0107](../../../obligations/0107-the-base-package-ships-a-kind-that-the-scaffolder-refuses-to-write.md), already recorded against the base package, and this corpus reproduces it on a first run rather than discovering it.
+**The other six are one defect, which that engine repeated on each page.** Every `specification` in the corpus reported `identifier.unusable`, because the base's `specification` kind mints under no identifier scheme and no edge can name a document of it. That is [HW-OBL-0107](../../../obligations/0107-the-base-package-ships-a-kind-that-the-scaffolder-refuses-to-write.md), already recorded against the base package, and this corpus reproduces it on a first run rather than discovering it.
 
 ## The run against the same corpus with the bundle deselected
 
@@ -50,7 +50,7 @@ The comparison that shows the declaration is what refuses the value. Assemble th
 
 Two numbers deserve their reasons. **The finding count moves by exactly one**, which is the planted document and nothing else, so the declaration refuses one value and reclassifies nothing. **The instance count does not move at all**, and that is not an oversight. `facet.value.not_permitted` already generated one instance for each of the two kinds, because the base's `status` facet is enumerated too, so a second enumerated facet joins an instance that already existed.
 
-**The exit status is the same in both arms and it proves nothing here.** `headwater check --strict` exits 1 either way, because the six `identifier.unusable` findings are errors before this entry exists. The discriminator is the seventh finding and its message, never the exit code.
+**The exit status is the same in both arms and it proves nothing here.** `headwater check --strict` exits 1 either way, because `identifier.unusable` is an error before this entry exists. The discriminator is the `reader_mode` finding and its message, never the exit code.
 
 ## The two controls
 
@@ -91,7 +91,7 @@ Every run above is over this entry's own Beacon corpus. This one is not. It sele
     `reader_mode` admits tutorial, how-to, reference, explanation, and this document declares `cookbook`
     fix: change `reader_mode` in docs/evaluations/queue-durability.md to one of: tutorial, how-to, reference, explanation
 
-**The correctly labeled page reports nothing under `reader_mode`.** It is not a clean page and this file does not claim that it is: `docs/evaluations/naming-survey.md` carries four findings in both arms, for a missing `title`, an unusable identifier, a restated `doc_type` and a `doc_type` value its shelf refuses. All four predate this entry and none of them names the facet. The suite prints that count beside the case, because a page that reported nothing at all would read the same way as a page that reported and stayed silent about the facet.
+**The correctly labeled page reports nothing under `reader_mode`.** It is not a clean page and this file does not claim that it is: `docs/evaluations/naming-survey.md` carries four findings in both arms, for a missing `title`, a restated `doc_type`, a `doc_type` value its shelf refuses, and a claim of evidence that no edge supports. All four predate this entry and none of them names the facet. The suite prints that count beside the case, because a page that reported nothing at all would read the same way as a page that reported and stayed silent about the facet.
 
 **Two numbers deserve their reasons, and one of them is the same reason as the Beacon run above.** The instance count does not move, because `facet.value.not_permitted` already had one instance per kind from the base's own enumerated facets, and a second enumerated facet joins an instance that already existed. The finding count moves by exactly one, so the declaration refuses one value across another entry's corpus and reclassifies nothing else in it.
 
@@ -155,7 +155,7 @@ It also reports that **`reader_mode` fixes `status` over the five documents that
 
 ## What a run does not report, and cannot
 
-**`beacon-overview.md` mixes two modes and the run says nothing about the mixing.** The page argues for the model in prose and then lists the fields of the model in a table. It is the failure the method exists to name, and it is invisible to every rule in this engine. The run does report `identifier.unusable` against the file, along with every other `specification` here, and that finding is about the base package's identifier scheme rather than about this page's modes. `OB-DX-1` is declared with an `unverifiable` disposition for exactly this, and the [doctrine](../doctrine.md#a-document-that-mixes-modes) states the reasoning.
+**`beacon-overview.md` mixes two modes and the run says nothing about the mixing.** The page argues for the model in prose and then lists the fields of the model in a table. It is the failure the method exists to name, and it is invisible to every rule in this engine. The run does report `identifier.unusable` on the lock, for this file and every other `specification` here together, and that finding is about the base package's identifier scheme rather than about this page's modes. `OB-DX-1` is declared with an `unverifiable` disposition for exactly this, and the [doctrine](../doctrine.md#a-document-that-mixes-modes) states the reasoning.
 
 **`0001-sign-every-payload.md` carries no `reader_mode` and nothing asks it to.** The facet is optional, so an absent value is not a finding. That is the intended outcome for a kind that no mode fits, and it means the corpus cannot tell a considered omission from an author who never read the doctrine. No declaration in this language can, because "required, except where the author judged it inapplicable" is not a thing a facet contract can say.
 
