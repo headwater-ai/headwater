@@ -102,7 +102,7 @@ fn serve(count: usize) -> String {
 #[test]
 fn a_loopback_zip_unpacks_with_its_members_at_the_root() {
     let base = serve(1);
-    let fetched = headwater_fetch::fetch(&format!("{base}/x.zip")).unwrap();
+    let fetched = headwater_fetch::fetch(&format!("{base}/x.zip"), None).unwrap();
     let manifest = std::fs::read_to_string(fetched.path().join("headwater-package.yml")).unwrap();
     assert_eq!(manifest, "name: acme/example\n");
     assert!(fetched.path().join("schema/kinds.yml").is_file());
@@ -115,7 +115,7 @@ fn a_loopback_zip_unpacks_with_its_members_at_the_root() {
 #[test]
 fn a_redirect_is_followed() {
     let base = serve(2);
-    let fetched = headwater_fetch::fetch(&format!("{base}/moved")).unwrap();
+    let fetched = headwater_fetch::fetch(&format!("{base}/moved"), None).unwrap();
     assert!(fetched.path().join("headwater-package.yml").is_file());
 }
 
@@ -123,7 +123,7 @@ fn a_redirect_is_followed() {
 fn an_error_status_is_a_transport_error_that_names_the_location() {
     let base = serve(1);
     let location = format!("{base}/missing.zip");
-    let error = headwater_fetch::fetch(&location).unwrap_err();
+    let error = headwater_fetch::fetch(&location, None).unwrap_err();
     assert!(
         matches!(error, headwater_fetch::Error::Transport(_)),
         "{error}"
@@ -134,7 +134,7 @@ fn an_error_status_is_a_transport_error_that_names_the_location() {
 #[test]
 fn a_redirect_from_loopback_to_plain_http_elsewhere_is_refused_before_it_is_followed() {
     let base = serve(1);
-    let error = headwater_fetch::fetch(&format!("{base}/away")).unwrap_err();
+    let error = headwater_fetch::fetch(&format!("{base}/away"), None).unwrap_err();
     assert!(
         matches!(error, headwater_fetch::Error::Scheme(_)),
         "{error}"
@@ -149,7 +149,7 @@ fn a_redirect_from_loopback_to_plain_http_elsewhere_is_refused_before_it_is_foll
 fn a_served_zip_that_unpacks_past_the_bound_is_refused() {
     let base = serve(1);
     let location = format!("{base}/bomb.zip");
-    let error = headwater_fetch::fetch(&location).unwrap_err();
+    let error = headwater_fetch::fetch(&location, None).unwrap_err();
     assert!(
         matches!(error, headwater_fetch::Error::Archive(_)),
         "{error}"
@@ -162,7 +162,7 @@ fn a_served_zip_that_unpacks_past_the_bound_is_refused() {
 fn a_served_zip_of_more_members_than_the_count_is_refused() {
     let base = serve(1);
     let location = format!("{base}/many.zip");
-    let error = headwater_fetch::fetch(&location).unwrap_err();
+    let error = headwater_fetch::fetch(&location, None).unwrap_err();
     assert!(
         matches!(error, headwater_fetch::Error::Archive(_)),
         "{error}"
@@ -172,4 +172,217 @@ fn a_served_zip_of_more_members_than_the_count_is_refused() {
         error.to_string().contains("more than 4096 members"),
         "{error}"
     );
+}
+
+const VALUE: &str = "Bearer made-up-value";
+
+/// The path and the `Authorization` values of each request a server read.
+type Requests = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<String>)>>>;
+
+/// A server that records each request. The path `/to/<url>`
+/// answers 302 to `<url>`, `/x.zip` answers with the
+/// archive, and anything else answers 401.
+fn recording() -> (String, Requests) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let requests = Requests::default();
+    let seen = requests.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut head = Vec::new();
+            let mut byte = [0_u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                head.push(byte[0]);
+            }
+            let head = String::from_utf8_lossy(&head).into_owned();
+            let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+            let values = head
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .filter(|(name, _)| name.eq_ignore_ascii_case("authorization"))
+                .map(|(_, value)| value.trim().to_string())
+                .collect();
+            seen.lock().unwrap().push((path.clone(), values));
+            let (status, next, body) = if let Some(next) = path.strip_prefix("/to/") {
+                ("302 Found", format!("Location: {next}\r\n"), Vec::new())
+            } else if path == "/x.zip" {
+                ("200 OK", String::new(), archive())
+            } else {
+                ("401 Unauthorized", String::new(), Vec::new())
+            };
+            let _ = stream.write_all(
+                format!(
+                    "HTTP/1.1 {status}\r\n{next}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+            let _ = stream.write_all(&body);
+        }
+    });
+    (base, requests)
+}
+
+fn bound(origin: &str) -> headwater_fetch::Credential {
+    headwater_fetch::Credential::read(Some(VALUE.into()), Some(origin.into()))
+        .unwrap()
+        .unwrap()
+}
+
+/// What each request of `requests` carried, in order, and empty the record.
+fn carried(requests: &Requests) -> Vec<Vec<String>> {
+    requests
+        .lock()
+        .unwrap()
+        .drain(..)
+        .map(|(_, values)| values)
+        .collect()
+}
+
+/// Another host, another port, the same origin at another path, and away and
+/// back: the first request carries the value, and no later one does.
+#[test]
+fn no_redirected_request_carries_the_credential() {
+    let (ours, at_ours) = recording();
+    let (theirs, at_theirs) = recording();
+    let by_name = ours.replace("127.0.0.1", "localhost");
+    let sent = vec![VALUE.to_string()];
+    let none = Vec::<String>::new();
+    let credential = bound(&ours);
+
+    for (location, on_ours, on_theirs) in [
+        (format!("{ours}/x.zip"), vec![&sent], vec![]),
+        (
+            format!("{ours}/to/{by_name}/x.zip"),
+            vec![&sent, &none],
+            vec![],
+        ),
+        (
+            format!("{ours}/to/{theirs}/x.zip"),
+            vec![&sent],
+            vec![&none],
+        ),
+        (format!("{ours}/to//x.zip"), vec![&sent, &none], vec![]),
+        (
+            format!("{ours}/to/{ours}/x.zip"),
+            vec![&sent, &none],
+            vec![],
+        ),
+        (
+            format!("{ours}/to/{theirs}/to/{ours}/x.zip"),
+            vec![&sent, &none],
+            vec![&none],
+        ),
+        // The first request goes elsewhere, and comes back to the bound one.
+        (
+            format!("{theirs}/to/{ours}/x.zip"),
+            vec![&none],
+            vec![&none],
+        ),
+        (
+            format!("{by_name}/to/{ours}/x.zip"),
+            vec![&none, &none],
+            vec![],
+        ),
+    ] {
+        let fetched = headwater_fetch::fetch(&location, Some(&credential));
+        assert!(fetched.is_ok(), "{location}: {fetched:?}");
+        let (ours, theirs) = (carried(&at_ours), carried(&at_theirs));
+        assert_eq!(ours.iter().collect::<Vec<_>>(), on_ours, "{location}");
+        assert_eq!(theirs.iter().collect::<Vec<_>>(), on_theirs, "{location}");
+    }
+}
+
+/// An address that two parsers could read as two hosts. Whatever it is taken
+/// for, the server that is not the bound one never receives the value.
+#[test]
+fn an_address_that_reads_two_ways_gives_the_credential_to_no_other_server() {
+    let (ours, at_ours) = recording();
+    let (theirs, at_theirs) = recording();
+    let a = ours.trim_start_matches("http://");
+    let b = theirs.trim_start_matches("http://");
+    let credential = bound(&ours);
+    let mut reached = 0;
+    for location in [
+        format!("http://{a}@{b}/x.zip"),
+        format!("http://{a}\\@{b}/x.zip"),
+        format!("http://{a}#@{b}/x.zip"),
+        format!("http://{a}?@{b}/x.zip"),
+        format!("http://{a}/@{b}/x.zip"),
+        format!("http://{b}#@{a}/x.zip"),
+        format!("http://{b}?@{a}/x.zip"),
+        format!("http://{b}/@{a}/x.zip"),
+        format!("http://{b}\\@{a}/x.zip"),
+        format!("http://{a}%40{b}/x.zip"),
+        format!("http://{a}@{a}@{b}/x.zip"),
+    ] {
+        let _ = headwater_fetch::fetch(&location, Some(&credential));
+        for values in carried(&at_theirs) {
+            reached += 1;
+            assert!(
+                !values.contains(&VALUE.to_string()),
+                "{location}: {values:?}"
+            );
+        }
+    }
+    assert!(reached > 0, "no address reached the other server");
+
+    // The bound server receives it by a location in another case, once.
+    carried(&at_ours);
+    let upper = format!("HTTP://u:p@{a}/x.zip");
+    headwater_fetch::fetch(&upper, Some(&credential)).unwrap();
+    assert_eq!(carried(&at_ours), [[VALUE.to_string()]]);
+}
+
+/// A 401 says what the request carried, and it does not judge the value.
+#[test]
+fn a_401_names_both_variables_and_what_the_request_carried() {
+    let (ours, _) = recording();
+    let credential = bound(&ours);
+    for (location, credential, said) in [
+        (
+            format!("{ours}/no"),
+            Some(&credential),
+            "This request carried",
+        ),
+        (
+            format!("{ours}/to/{ours}/no"),
+            Some(&credential),
+            "This request did not carry",
+        ),
+        (format!("{ours}/no"), None, "This request did not carry"),
+    ] {
+        let error = headwater_fetch::fetch(&location, credential).unwrap_err();
+        let text = error.to_string();
+        assert!(matches!(error, headwater_fetch::Error::Transport(_)));
+        for part in [
+            said,
+            "401",
+            &format!("{ours}/no"),
+            headwater_fetch::AUTHORIZATION,
+            headwater_fetch::ORIGIN,
+        ] {
+            assert!(text.contains(part), "{location}: no {part}: {text}");
+        }
+        assert!(!text.contains("made-up"), "{text}");
+    }
+}
+
+/// A port that is not a number: the client would connect to the default one.
+#[test]
+fn an_address_whose_port_is_not_a_number_is_refused_and_prints_no_password() {
+    for location in [
+        "http://localhost:99999/x.zip",
+        "https://u:SEC/RET@localhost/x.zip",
+    ] {
+        let error = headwater_fetch::fetch(location, None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("not an address this verb can read"),
+            "{error}"
+        );
+        assert!(!error.contains("SEC") && !error.contains("RET"), "{error}");
+    }
 }
