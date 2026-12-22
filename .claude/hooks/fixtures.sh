@@ -18,8 +18,9 @@
 set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-hooks="$root/.claude/hooks"
-export HEADWATER_HOOK_ROOT="$root"
+local_hooks="$root/.claude/hooks"
+lib="$root/engine/crates/cli/harness/hooks/lib.sh"
+export HEADWATER_HOOK_ROOT="$root" CLAUDE_PROJECT_DIR="$root"
 
 # Every directory a case makes is under this one, and it goes on every exit, a
 # failure or an interrupt included. A case that sets a trap of its own names
@@ -34,6 +35,56 @@ hold_cases() {
 }
 hold_cases
 
+# The command text of the declaration at ordinal $1 in `.claude/settings.json`,
+# in file order, unescaped to the text `sh -c` receives once the harness has
+# parsed the JSON. Each `command` sits on its own line, because `headwater init
+# --harness` writes the file that way, so a line-oriented read gets the text a
+# JSON parser would. The two JSON escapes a command holds are `\"` and `\\`.
+hw_settings_command() {
+    sed -n 's/^[[:space:]]*"command": "\(.*\)",\{0,1\}$/\1/p' "$root/.claude/settings.json" |
+        sed -n "${1}p" |
+        sed 's/\\\(["\\]\)/\1/g'
+}
+
+# What a case below runs. This repository has no script for a moment of
+# `headwater hook`, so `write.sh` in a case names a file that holds the command
+# of that entry, as `.claude/settings.json` has it, and the case runs what a
+# session runs. The two hooks of this repository run from their own files.
+hooks="$cases/entries"
+mkdir -p "$hooks"
+while read -r ordinal moment; do
+    hw_settings_command "$ordinal" > "$hooks/$moment.sh"
+    grep -q " hook $moment " "$hooks/$moment.sh" || {
+        printf 'FAIL declaration %s of .claude/settings.json does not run `headwater hook %s`\n' "$ordinal" "$moment"
+        exit 1
+    }
+done <<'MOMENTS'
+1 intent
+2 write
+3 touch
+5 read
+8 review
+MOMENTS
+for own in wait derived; do
+    printf 'exec sh "%s/%s.sh"\n' "$local_hooks" "$own" > "$hooks/$own.sh"
+done
+
+# The text of each moment beside this repository's `lib.local.sh`, for a
+# stand-in engine. `headwater hook` pins the engine that was called, so a
+# stand-in that handed `hook` to the real engine would never be asked for its
+# own `route`. `stand_in_hook` is the first line of such a stand-in.
+texts="$cases/texts"
+mkdir -p "$texts"
+cp "${lib%/*}"/*.sh "$local_hooks/lib.local.sh" "$texts/"
+stand_in_hook='if [ "$1" = hook ]; then hw_engine_pin=$0; export hw_engine_pin; exec sh "'$texts'/$2.sh"; fi'
+
+# What a scratch project root needs for `hw_engine` of this repository.
+local_layer() {
+    mkdir -p "$1/.claude/hooks" "$1/tools/repo"
+    cp "$local_hooks/lib.local.sh" "$1/.claude/hooks/lib.local.sh"
+    cp "$root/tools/repo/resolve-engine.sh" "$1/tools/repo/resolve-engine.sh"
+}
+
 # The engine this suite runs and stages into its scratch roots, resolved the way
 # `hw_engine` resolves it: either profile counts and the newer answers. The rule
 # lives in `tools/repo/resolve-engine.sh`, `hw_engine` in `lib.sh` delegates to
@@ -44,7 +95,7 @@ hold_cases
 # It named the `release` path alone, which mattered once this repository started
 # telling a session to build `--profile dev-release`. A worktree with only that
 # binary skipped every case here and exited 0.
-. "$hooks/lib.sh"
+. "$lib"
 engine=$(hw_engine) || engine="$root/engine/target/release/headwater"
 
 passed=0
@@ -137,8 +188,8 @@ skip() {
 # It needs `$open_root`, so it is only callable inside the fail-open block.
 stub_route() {
     printf '%s\n' "$1" > "$open_root/document.json"
-    printf '#!/bin/sh\ncase ${1:-} in json) exec "%s" "$@" ;; esac\ncat "%s"\n' \
-        "$engine" "$open_root/document.json" \
+    printf '#!/bin/sh\n%s\ncase ${1:-} in json) exec "%s" "$@" ;; esac\ncat "%s"\n' \
+        "$stand_in_hook" "$engine" "$open_root/document.json" \
         > "$open_root/engine/target/release/headwater"
     chmod u+x "$open_root/engine/target/release/headwater"
 }
@@ -201,7 +252,7 @@ engine_pick() {
     (
         HEADWATER_HOOK_ROOT="$engine_root"
         export HEADWATER_HOOK_ROOT
-        . "$hooks/lib.sh"
+        . "$lib"
         hw_engine || printf '(none)'
     )
 }
@@ -286,7 +337,7 @@ engine_case 'an engine older than the workspace version, and the function report
 stale_line=$(
     HEADWATER_HOOK_ROOT="$engine_root"
     export HEADWATER_HOOK_ROOT
-    . "$hooks/lib.sh"
+    . "$lib"
     hw_engine >/dev/null
     hw_no_engine_line 'x'
 )
@@ -331,7 +382,7 @@ sed -i 's/^version = "0.2.0"$/version = "0.1.0"/' "$engine_root/engine/Cargo.tom
 fresh_line=$(
     HEADWATER_HOOK_ROOT="$engine_root"
     export HEADWATER_HOOK_ROOT
-    . "$hooks/lib.sh"
+    . "$lib"
     hw_engine >/dev/null
     hw_no_engine_line 'x'
 )
@@ -356,7 +407,7 @@ rm -rf "$engine_root"
 # copy does not change the answer.
 lone=$(mktemp -d "$cases/hwengine-lone-XXXXXX")
 mkdir -p "$lone/.claude/hooks" "$lone/engine/target/release"
-cp "$hooks/lib.sh" "$lone/.claude/hooks/lib.sh"
+cp "$lib" "$lone/.claude/hooks/lib.sh"
 : > "$lone/engine/target/release/headwater"
 chmod u+x "$lone/engine/target/release/headwater"
 printf '. "$(dirname "$0")/lib.sh"\nhw_engine || printf "(none)"\nprintf " and the hook runs on"\n' \
@@ -483,10 +534,10 @@ printf '\n# write.sh, on PreToolUse: impact detection, before the edit\n'
 if [ -x "$engine" ]; then
     expect 'an edit to a path a document governs names that document' \
         write.sh 0 'docs/spec/ai-integration.md' \
-        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/write.sh"}}'
+        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/lib.local.sh"}}'
     expect 'the advisory says it blocks nothing' \
         write.sh 0 'Nothing here blocks the edit' \
-        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/intent.sh"}}'
+        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/derived.sh"}}'
     # #953: a path the governed scope admits and nothing governs is not a
     # silence. The engine states the fact and the front-matter lines that
     # would declare the edge, and the hook writes neither. Both paths below
@@ -559,13 +610,13 @@ if [ -x "$engine" ]; then
     # set only after it had already changed the file.
     expect 'the advisory is worded for an edit that has not happened yet' \
         write.sh 0 'which you are about to change' \
-        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/write.sh"}}'
+        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/lib.local.sh"}}'
     expect 'the pre-edit advisory adds context and never decides the call' \
         write.sh 0 '"additionalContext"' \
-        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/write.sh"}}'
+        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/lib.local.sh"}}'
     refute 'the pre-edit advisory carries no permission decision' \
         write.sh 'permissionDecision' \
-        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/write.sh"}}'
+        '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/lib.local.sh"}}'
 
     # The refusal keeps its precedence. A new document under the corpus is
     # denied, and the advisory never takes the place of the denial.
@@ -721,10 +772,10 @@ if [ -x "$engine" ]; then
         : > "$reverse_root/argv.log"
         (
             hw_engine_pin="$reverse_root/argv-engine.sh"
-            . "$hooks/lib.sh"
+            . "$lib"
             hw_governed_by_document docs/process/decisions/0010-kappa.md > /dev/null
         )
-        hw_listed_bound=$(. "$hooks/lib.sh"; printf %s "$hw_governs_listed_at_most")
+        hw_listed_bound=$(. "$lib"; printf %s "$hw_governs_listed_at_most")
         if grep -q -- "^explain .*--paths-at-most $hw_listed_bound " "$reverse_root/argv.log"; then
             printf 'ok   %s\n' 'the hook asks explain for paths cut to the bound it lists up to'
             passed=$((passed + 1))
@@ -792,7 +843,7 @@ printf '\n# write.sh, on PostToolUse: one line for a suspect edge, and nothing e
 if [ -x "$engine" ]; then
     expect 'an edit to a path a document governs is silent after the edit' \
         write.sh 0 '' \
-        '{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/write.sh"}}'
+        '{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/lib.local.sh"}}'
     expect 'an edit to a crate a contract governs is silent after the edit' \
         write.sh 0 '' \
         '{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"engine/crates/check/src/lib.rs"}}'
@@ -819,7 +870,7 @@ if [ -x "$engine" ]; then
         '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"engine/crates/no-such-crate/src/unrelated.rs"}}'
     expect 'a read of an absolute path inside the root names what governs it' \
         read.sh 0 'docs/spec/ai-integration.md' \
-        "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$root/.claude/hooks/write.sh\"}}"
+        "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$root/.claude/hooks/lib.local.sh\"}}"
     expect 'a read of a path outside the root is silent' \
         read.sh 0 '' \
         '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"/etc/hostname"}}'
@@ -1346,6 +1397,7 @@ if [ -x "$engine" ]; then
     # lock read in `hw_shadow_log` once opened the missing file before its
     # `2>/dev/null` took effect.
     lockless_root=$(mktemp -d "$cases/shadow-lockless.XXXXXX")
+    local_layer "$lockless_root"
     mkdir -p "$lockless_root/engine/target/dev-release"
     ln -s "$engine" "$lockless_root/engine/target/dev-release/headwater"
     lockless_session="fixture-session-shadow-lockless-$$"
@@ -1374,9 +1426,10 @@ if [ -x "$engine" ]; then
     # so a stub stands in for `route` alone and hands every other verb to the
     # real engine. The prompt proceeds in silence and the line names the skip.
     stub_root=$(mktemp -d "$cases/shadow-stub.XXXXXX")
+    local_layer "$stub_root"
     mkdir -p "$stub_root/engine/target/dev-release" "$stub_root/.headwater"
     cp "$root/.headwater/taxonomy.lock" "$stub_root/.headwater/taxonomy.lock"
-    printf '#!/bin/sh\nif [ "$1" = route ]; then printf %s; exit 0; fi\nexec "%s" "$@"\n' "'{\"text\":\"\"}'" "$engine" > "$stub_root/engine/target/dev-release/headwater"
+    printf '#!/bin/sh\n%s\nif [ "$1" = route ]; then printf %s; exit 0; fi\nexec "%s" "$@"\n' "$stand_in_hook" "'{\"text\":\"\"}'" "$engine" > "$stub_root/engine/target/dev-release/headwater"
     chmod +x "$stub_root/engine/target/dev-release/headwater"
     stub_session="fixture-session-shadow-stub-$$"
     stub_file="$shadow_dir/$stub_session.jsonl"
@@ -1472,10 +1525,11 @@ if [ -x "$engine" ]; then
         printf 'FAIL %s\n  %s whole, %s empty, %s torn or merged:\n%s' 'the concurrent-writer classifier missed a torn line' "$race_whole" "$race_empty" "$race_other" "$race_bad"
         failed=$((failed + 1))
     fi
+    local_layer "$race_root"
     mkdir -p "$race_root/engine/target/dev-release" "$race_root/.headwater"
     cp "$root/.headwater/taxonomy.lock" "$race_root/.headwater/taxonomy.lock"
     head -c 40000 /dev/zero | tr '\0' x > "$race_root/pad"
-    printf '#!/bin/sh\nif [ "$1" = route ]; then printf %s "$(cat %s)"; exit 0; fi\nexec "%s" "$@"\n' "'{\"pointers\":[],\"text\":\"%s\"}'" "'$race_root/pad'" "$engine" > "$race_root/engine/target/dev-release/headwater"
+    printf '#!/bin/sh\n%s\nif [ "$1" = route ]; then printf %s "$(cat %s)"; exit 0; fi\nexec "%s" "$@"\n' "$stand_in_hook" "'{\"pointers\":[],\"text\":\"%s\"}'" "'$race_root/pad'" "$engine" > "$race_root/engine/target/dev-release/headwater"
     chmod +x "$race_root/engine/target/dev-release/headwater"
     race_session="fixture-session-shadow-race-$$"
     race_file="$shadow_dir/$race_session.jsonl"
@@ -1734,7 +1788,7 @@ if [ -x "$engine" ]; then
     printf '{"sessionId":"%s","state":"done"}' "$multi_session" > "$fixture_jobs/job-multi-1-done/state.json"
     printf '{"sessionId":"%s","state":"blocked"}' "$multi_session" > "$fixture_jobs/job-multi-2-blocked/state.json"
 
-    out=$(HEADWATER_JOBS_ROOT="$fixture_jobs" sh "$hooks/touch.sh" collect 2>&1)
+    out=$(HEADWATER_JOBS_ROOT="$fixture_jobs" "$engine" hook touch collect 2>&1)
     if [ -d "$common/headwater-session/$ended_session" ]; then
         printf 'FAIL %s\n  the marker is still there\n' 'collect removes a marker the harness reports done'
         failed=$((failed + 1))
@@ -2161,22 +2215,6 @@ printf '\n# .claude/settings.json: a hook declaration guards its own script (#97
 CLAUDE_PROJECT_DIR=$root
 export CLAUDE_PROJECT_DIR
 
-# The `command` string of the Nth hook declaration in `.claude/settings.json`,
-# in file order, unescaped to the text `sh -c` actually receives once the
-# harness has parsed the surrounding JSON. Each declaration's `command` sits
-# on its own line by convention, which the standing case just below checks
-# stays true, so a line-oriented extraction reads the same text a JSON parser
-# would without adding the interpreter dependency HW-DR-0055 refused for a
-# hook body — `hw_patch_path` in lib.sh already scrapes a different wire
-# shape the same way. The guard this issue writes into every declaration
-# carries no backslash of its own, so the only JSON escape left to undo is
-# `\"`.
-hw_settings_command() {
-    sed -n 's/^[[:space:]]*"command": "\(.*\)",\{0,1\}$/\1/p' "$root/.claude/settings.json" |
-        sed -n "${1}p" |
-        sed 's/\\"/"/g'
-}
-
 # Like `expect`, but holds standard output and standard error apart, for a
 # clause whose contract is which stream a line lands on. `expect` cannot make
 # this distinction: it reads both through one `2>&1` (line 66), which is
@@ -2230,29 +2268,22 @@ else
     passed=$((passed + 1))
 fi
 
-# The two directions of the eight declarations themselves, run through their
-# own command string exactly as `.claude/settings.json` holds it — not a
-# paraphrase of it — with the script it names moved aside and then replaced
-# by a stub that refuses on purpose. Mirrors the shape `review.sh`'s own
-# engine-absence case already uses above: move the dependency aside, prove
-# the fixture cleans up even on interrupt, restore it.
-#
-# The ordinal of each declaration is its position in `.claude/settings.json`
-# file order (`intent.sh`, `write.sh` PreToolUse, `touch.sh`, `wait.sh`,
-# `read.sh`, `write.sh` PostToolUse, `derived.sh`, `review.sh`); the bare-pattern scan just above is
-# the one of the two checks that does not depend on this list staying
-# up to date with that order.
+# The two directions of the two declarations that call a script of this
+# repository, run through their own command string exactly as
+# `.claude/settings.json` holds it — not a paraphrase of it — with the script
+# it names moved aside and then replaced by a stub that refuses on purpose.
+# Mirrors the shape the review position's own engine-absence case already uses
+# above: move the dependency aside, prove the fixture cleans up even on
+# interrupt, restore it. `hw_entry_case` below holds the other six.
 hw_settings_case() {
     ordinal=$1 script=$2
     command=$(hw_settings_command "$ordinal")
-    real="$hooks/$script"
+    real="$local_hooks/$script"
 
     # Direction one: the script file is absent. Every declaration must fail
     # open — exit 1, not the harness's one blocking code, 2 — say one line
     # on standard error naming the path, and stay silent on standard
-    # output, in every affected mode a session meets: a prompt submits
-    # (`intent.sh`), `Bash` runs (`wait.sh`), `Write`/`Edit` run (`write.sh`,
-    # `touch.sh`), and the session can `Stop` (`review.sh`).
+    # output, each time `Bash` runs.
     moved="$real.moved-by-fixtures-971"
     trap 'mv -f "$moved" "$real" 2>/dev/null; rm -rf "$cases"' EXIT
     mv "$real" "$moved"
@@ -2284,6 +2315,36 @@ hw_settings_case() {
     fi
     mv -f "$stub" "$real"
     hold_cases
+}
+
+# The two directions of a declaration that calls `headwater hook`: an engine
+# that refuses on purpose still blocks, and an engine with no such verb, or none
+# at all, never does. Exit 1 before an edit is a denial under the Copilot CLI,
+# so 0 is the only other status. `engine/crates/cli/tests/hook_verb.rs` holds
+# what each entry prints then, over the shipped set.
+hw_entry_case() {
+    ordinal=$1 moment=$2
+    command=$(hw_settings_command "$ordinal")
+    entry_root=$(mktemp -d "$cases/entry.XXXXXX")
+    local_layer "$entry_root"
+    mkdir -p "$entry_root/engine/target/dev-release"
+    for want in 2:2 0:0 1:0 127:0 none:0; do
+        stub="$entry_root/engine/target/dev-release/headwater"
+        printf '#!/bin/sh\n[ "$1 $2" = "hook %s" ] || exit 9\nexit %s\n' "$moment" "${want%:*}" > "$stub"
+        chmod u+x "$stub"
+        [ "${want%:*}" = none ] && rm -f "$stub"
+        out=$(HEADWATER_HOOK_ROOT= CLAUDE_PROJECT_DIR="$entry_root" sh -c "$command" 2>&1 </dev/null)
+        got=$?
+        label="hook $moment (declaration $ordinal): an engine that ends with ${want%:*} gives exit ${want#*:}"
+        if [ "$got" -eq "${want#*:}" ]; then
+            printf 'ok   %s\n' "$label"
+            passed=$((passed + 1))
+        else
+            printf 'FAIL %s\n  got %s, with:\n%s\n' "$label" "$got" "$out"
+            failed=$((failed + 1))
+        fi
+    done
+    rm -rf "$entry_root"
 }
 
 printf '\n# write.sh and derived.sh: the derived-artifact advisory (#1053)\n'
@@ -2497,14 +2558,14 @@ else
     skip 'the derived-artifact advisory cases' 'no built engine'
 fi
 
-hw_settings_case 1 intent.sh
-hw_settings_case 2 write.sh
-hw_settings_case 3 touch.sh
+hw_entry_case 1 intent
+hw_entry_case 2 write
+hw_entry_case 3 touch
 hw_settings_case 4 wait.sh
-hw_settings_case 5 read.sh
-hw_settings_case 6 write.sh
+hw_entry_case 5 read
+hw_entry_case 6 write
 hw_settings_case 7 derived.sh
-hw_settings_case 8 review.sh
+hw_entry_case 8 review
 
 printf '\n%s passed, %s failed, %s skipped\n' "$passed" "$failed" "$skipped"
 # A caller that knows an engine should be there says so, and this answers

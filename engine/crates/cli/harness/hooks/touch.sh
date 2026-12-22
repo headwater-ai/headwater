@@ -16,7 +16,7 @@
 # It fails open, silently: with no session id, no git common dir, or a
 # directory it cannot create, the tool call goes on and nothing is recorded.
 #
-#     sh .claude/hooks/touch.sh collect   remove the record of every session that has ended
+#     headwater hook touch collect   remove the record of every session that has ended
 #
 # `collect` is not a hook position, and nothing runs it automatically. A
 # session id is never used again, so the record of an ended session names

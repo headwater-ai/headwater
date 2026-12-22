@@ -3,7 +3,7 @@
 # `docs/process/how-to/mine-the-shadow-mode-routing-log.md` as one command.
 #
 # HW-DR-0064 collects one shadow-log line per prompt, written by
-# `.claude/hooks/intent.sh`, and asks whether the offline embedding path would
+# `headwater hook intent`, and asks whether the offline embedding path would
 # have offered what a session went on to read where the deterministic route
 # offered nothing. The how-to states the procedure as hand commands, and its
 # last paragraph names the failure it exists to prevent: one silence rate over

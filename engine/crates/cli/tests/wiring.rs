@@ -2387,12 +2387,12 @@ fn probe_plan_delta_prints_the_parsed_delta_of_each_arm() {
     let root = Root { at };
     let declared = std::fs::read_to_string(repository().join(".headwater/probe.yml"))
         .expect("this repository declares its probes");
-    let block = "    components:\n      no-hook: [.claude/hooks/intent.sh]\n      no-skills: [.claude/skills]\n      no-claude-md: [CLAUDE.md]\n      mcp: [.mcp.json]\n";
+    let block = "    components:\n      no-hook: [.claude/settings.json]\n      no-skills: [.claude/skills]\n      no-claude-md: [CLAUDE.md]\n      mcp: [.mcp.json]\n";
     assert!(
         declared.contains(block),
         "the campaign tier's components block moved, so this case no longer rewrites it"
     );
-    let awkward = "    components: # the component arms\n      \"no-hook\": [.claude/hooks/intent.sh, ]\n      no-skills: [\n        .claude/skills, # every skill\n        .claude/commands # and every command\n      ]\n      no-claude-md: [CLAUDE.md]\n      mcp: [.mcp.json]\n";
+    let awkward = "    components: # the component arms\n      \"no-hook\": [.claude/settings.json, ]\n      no-skills: [\n        .claude/skills, # every skill\n        .claude/commands # and every command\n      ]\n      no-claude-md: [CLAUDE.md]\n      mcp: [.mcp.json]\n";
     std::fs::write(
         root.path(".headwater/probe.yml"),
         declared.replace(block, awkward),
@@ -2407,11 +2407,7 @@ fn probe_plan_delta_prints_the_parsed_delta_of_each_arm() {
 
     let no_hook = delta("no-hook");
     assert_eq!(no_hook.code, Some(0), "{}{}", no_hook.out, no_hook.err);
-    assert_eq!(
-        no_hook.out, "- .claude/hooks/intent.sh\n",
-        "{}",
-        no_hook.err
-    );
+    assert_eq!(no_hook.out, "- .claude/settings.json\n", "{}", no_hook.err);
 
     let no_skills = delta("no-skills");
     assert_eq!(
@@ -2499,7 +2495,7 @@ fn probe_plan_scenario_delta_prints_what_a_scenario_holds() {
     let lines: Vec<&str> = four.out.lines().collect();
     for line in [
         "= docs docs",
-        "= hooks .claude/hooks/review.sh",
+        "= hooks engine/crates/cli/harness/hooks/review.sh",
         "+ hooks .claude/settings.json",
         "- mcp .mcp.json",
         "- tooling CLAUDE.md",

@@ -171,7 +171,7 @@
 #
 # `git`, `awk`, and a built engine. It builds none itself: it takes the newer of
 # `engine/target/release/headwater` and `engine/target/dev-release/headwater`,
-# which is the rule `.githooks/pre-commit` and `.claude/hooks/lib.sh` both
+# which is the rule `.githooks/pre-commit` and `.claude/hooks/lib.local.sh` both
 # implement, and it goes RED when neither is there. The CI step that runs this
 # suite sits in the job that builds the release binary, so one is present where
 # it runs. A skip would re-create the defect group 6 closes: a check that cannot
