@@ -33,8 +33,8 @@ pub struct SplitArgs {
         value_name = "level",
         help = "split headed sections rather than a table: one document per heading at this \
                 level, 2 for `##`. The body of each document is the section's text without its \
-                heading line, byte for byte apart from the relative links, which are rewritten \
-                to reach the same target"
+                heading line, byte for byte apart from the links the split writes again so \
+                that they reach the same target"
     )]
     pub heading: Option<usize>,
     #[arg(

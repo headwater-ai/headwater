@@ -145,7 +145,7 @@ A file can keep one entry under each heading, such as one decision under each `#
 headwater split docs/decisions.md --kind decision --heading 2 --heading-id
 ```
 
-With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section without the heading line. Only the relative links in it change, as they do for a table. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
+With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section without the heading line. Only links in it change, as they do for a table. A relative link gets a new path, and a reference link can become an inline link. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
 
 ### Exclude what is not a document
 
