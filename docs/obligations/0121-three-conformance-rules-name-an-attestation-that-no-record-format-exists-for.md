@@ -7,11 +7,10 @@ summary: "Three of the seven conformance rules can never be met, because the att
 last_verified: 2026-08-14
 title: "Three conformance rules name an attestation that no record format exists for"
 provenance:
-  warrant: proposed
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:

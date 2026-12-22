@@ -7,11 +7,10 @@ summary: "The read set of an edge instance holds the declaring document, so a ta
 last_verified: 2026-08-14
 title: "A cached verdict about an anchor survives the change that falsifies it"
 provenance:
-  warrant: proposed
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:

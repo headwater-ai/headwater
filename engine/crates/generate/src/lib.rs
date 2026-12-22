@@ -2553,7 +2553,9 @@ pub fn plan(
 /// would disagree by reporting a file as unwritten that the other never saw.
 ///
 /// The census rows are read, and so are the marked files the census kept in an
-/// agent harness's rule directories outside the corpus root (#2091). A path in
+/// agent harness's rule directories outside the corpus root (#2091). A leftover
+/// `AGENTS.md` is among them only where the caller asked for that walk, which
+/// `generate` and `conformance` do and `check` does not (#2524). A path in
 /// `pruned` is not an orphan, because a budget withholds it and the write
 /// removes it as [`Verdict::Pruned`].
 fn orphaned(
