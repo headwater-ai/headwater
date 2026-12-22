@@ -617,7 +617,7 @@ instances
   identifier.unusable corpus/spec/04-a-scaffolded-fourth-part.md
     passed
   identifier.unusable corpus/standards/a-standard.md
-    failed
+    passed
   identifier.claimed_twice corpus/decisions/a-scaffolded-successor.md + corpus/decisions/a-second-successor.md + corpus/decisions/an-earlier-decision.md + corpus/exhausted/the-last-one.md + corpus/spec/01-the-first-part.md + corpus/spec/02-the-second-part.md + corpus/spec/03-the-third-part.md + corpus/spec/04-a-scaffolded-fourth-part.md + corpus/standards/a-standard.md
     passed
   shelf.discriminator.unresolved corpus/decisions/a-scaffolded-successor.md + corpus/decisions/a-second-successor.md + corpus/decisions/an-earlier-decision.md + corpus/exhausted/the-last-one.md + corpus/spec/01-the-first-part.md + corpus/spec/02-the-second-part.md + corpus/spec/03-the-third-part.md + corpus/spec/04-a-scaffolded-fourth-part.md + corpus/standards/a-standard.md
@@ -774,6 +774,6 @@ corpus/spec/04-a-scaffolded-fourth-part.md:16:1 ▲ warn
 corpus/spec/04-a-scaffolded-fourth-part.md:20:1 ▲ warn
   scaffold.placeholder.unwritten: this section still reads `TODO write this section.`, the prompt the scaffolder wrote for a person to replace
   fix: write the section in corpus/spec/04-a-scaffolded-fourth-part.md, in place of the prompt
-corpus/standards/a-standard.md:1:1 ✗ error
-  identifier.unusable (OB-FIX-1): a typed `standard` that declares no identifier, so no edge can name it
-  fix: write one identifier of this document under the `id` key, because a relation names a document by its identifier and a document with none can stand at neither end of one
+engine/crates/scaffold/fixtures/scaffold.taxonomy.yml ✗ error
+  identifier.unusable (OB-FIX-1): the kind `standard` declares no identifier scheme, and 1 of the 1 documents of the kind writes no `id`, so no edge can name it
+  fix: make two edits: declare `kinds.standard.identifier: {scheme: <name>}` and resolve, and write an `id` in each of those documents. A scheme alone does not clear the documents, because the engine allocates no identifier for a document that exists. Once the kind has a scheme, this rule names each document that still writes none

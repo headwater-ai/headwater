@@ -890,7 +890,7 @@ read set
   version relation.participation.overdue 2
   version lifecycle.state.set_twice 2
   version relation.declaration.unusable 1
-  version identifier.unusable 1
+  version identifier.unusable 2
   version identifier.claimed_twice 3
   version shelf.discriminator.unresolved 1
   version census.document.untyped 1

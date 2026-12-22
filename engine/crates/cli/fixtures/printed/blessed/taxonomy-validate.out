@@ -7,6 +7,8 @@ shelves that print their key for want of a display name: 1
   shelves.answers
   Nothing here refuses. `shelves.<s>.title` is optional, and an emitter that prints a shelf falls through to the key when none is declared. Declare one wherever the key above is a name a reader would not have chosen.
 
+kinds that a relation admits and that declare no identifier scheme: 0
+
 rules
   structural conformance
     over one source: the declarations, their members, every scalar type and every closed set

@@ -596,13 +596,14 @@ fn findings_under(check: &str, rule: &str) -> Vec<(String, String)> {
 
 /// A proposed kind declares no identifier scheme, because a scheme names no
 /// document: only an `id` value does, and the engine allocates none. So a
-/// document of a proposed kind that writes no `id` fails `identifier.unusable`
-/// once the fragment resolves. The fragment says so on the block, with the
-/// count, and names the second `infer --write` run that records each such
-/// pair as adoption debt. Without the comment, an adopter who pastes the
-/// fragment meets one error per document that nothing told them about (#2062).
-/// An `id` that is a sequence names no document either, so the count reads
-/// it as none.
+/// proposed kind with a document that writes no `id` fails
+/// `identifier.unusable` once the fragment resolves, in one finding on the lock
+/// (#2352). The fragment says so on the block, with the count, and names the
+/// second `infer --write` run that records each such pair as adoption debt.
+/// Without the comment, an adopter who pastes the fragment meets an error that
+/// nothing told them about (#2062). An `id` that is a sequence names no
+/// document either, so the count reads it as none, and the check reports it on
+/// its own path.
 #[test]
 fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_them() {
     const GUIDE: &str = "---\nid: G-1\ntitle: A guide\n---\n\n# A guide\n";
@@ -664,24 +665,24 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
     );
 
     // The fragment goes in unchanged and resolves, and the check reports the
-    // gap the comment named: each runbook and the listed memo, and no guide.
+    // gap the comment named: the runbooks as one finding on the lock, the
+    // listed memo on its own path, and no guide.
     root.overlay(&proposed);
     root.resolve();
     let check = text(&root.run(&["check", "--format", "json"]).stdout);
     let unnamed = |escape: &str| {
-        [
-            "docs/memos/listed.md",
-            "docs/runbooks/a.md",
-            "docs/runbooks/b.md",
-            "docs/runbooks/c.md",
-        ]
-        .map(|path| (path.to_owned(), escape.to_owned()))
-        .to_vec()
+        [".headwater/taxonomy.lock", "docs/memos/listed.md"]
+            .map(|path| (path.to_owned(), escape.to_owned()))
+            .to_vec()
     };
     assert_eq!(
         findings_under(&check, "identifier.unusable"),
         unnamed("none"),
         "{check}"
+    );
+    assert!(
+        check.contains("3 of the 3 documents of the kind write no `id`"),
+        "the finding on the lock counts the runbooks:\n{check}"
     );
     // The finding names the key the fragment left the adopter to supply.
     assert!(
