@@ -182,10 +182,10 @@ headwater generate
 ```
 projections
   shelf_index docs/adr/README.md
-    unchanged
+    rewritten
 ```
 
-The shelf index lists documents by their own filename, not by the shelf's path, so the move changed nothing it writes. A shelf with a document that had never been indexed before this move would print `wrote docs/adr/README.md` here instead.
+The index of this shelf names its own path in one sentence, so the move changed that sentence. The command also rewrites each other generated file that names the old path, such as `.headwater/corpus.json`. Commit them with the move.
 
 ## How to know it worked
 
