@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the section-required-when tree is checked against (#2374). It
+# is the smallest shape the question needs: two sections owed only while a
+# facet holds one value, declared on an abstract parent.
+#
+# `motion` declares `sections.require_when` for `Review` and for the
+# two-word `Release criteria`, each while `status` is `accepted`, so a motion
+# owes both once it is accepted and not before. `proposal` descends from it
+# and declares no section contract of its own, so a reading that stops at the
+# kind's own declaration finds no condition and no requirement.
+#
+# `charter` descends from `motion` and requires `Review` outright, which makes
+# the parent's contract stronger. A reading that takes the parent's condition
+# and ignores the child's outright requirement misses
+# `charters/proposed-missing.md`.
+#
+# The `states` shelf binds `status` to a folder, so a proposal under
+# `states/accepted/` is accepted without stating it (HW-DR-0139).
+
+facets:
+  status:
+    values: [proposed, accepted]
+    volatility: mutable
+    guidance:
+      proposed: the motion is open
+      accepted: the motion is decided
+  summary:
+    role: scent
+    volatility: mutable
+
+identifier_schemes:
+  note_id: {pattern: "NOTE-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+kinds:
+  motion:
+    abstract: true
+    purpose: decide
+    identifier: {scheme: note_id}
+    sections:
+      require: [Context]
+      require_when:
+        Review: {status: accepted}
+        Release criteria: {status: accepted}
+  proposal:
+    is_a: motion
+    identifier: {scheme: note_id}
+  charter:
+    is_a: motion
+    identifier: {scheme: note_id}
+    sections:
+      require: [Review]
+
+purposes:
+  decide: {intent: record a choice and what it rests on}
+
+shelves:
+  proposals:
+    path: section-required-when/proposals/**
+    homogeneous: true
+    kind: proposal
+  charters:
+    path: section-required-when/charters/**
+    homogeneous: true
+    kind: charter
+  states:
+    path: section-required-when/states/{status}/**
+    homogeneous: true
+    kind: proposal

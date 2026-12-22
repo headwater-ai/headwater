@@ -28,12 +28,22 @@
 //! accepts the connection and never answers is refused with a sentence that
 //! names the location and the bound, and the verb exits 1.
 //!
+//! The caller can hand over a [`Credential`]. The first request carries it,
+//! where that request goes to the origin the credential is bound to, and no
+//! redirected request does. No message of this crate holds it, and each one
+//! prints an address as [`shown`] gives it.
+//!
 //! The temporary directory holds a `.lock` file that the fetch locks for as
 //! long as the directory lives. A process that a signal stops never removes
 //! its directory, but the operating system releases its lock. So each fetch
 //! first removes every `headwater-fetch-*` directory under the system
 //! temporary directory whose lock it can take, and leaves the rest.
 
+mod credential;
+
+pub use credential::{shown, Credential, AUTHORIZATION, ORIGIN};
+
+use credential::Origin;
 use std::fmt;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -155,14 +165,18 @@ pub enum Error {
     Archive(String),
     /// The temporary directory could not be made or written.
     Io(String),
+    /// The environment gives a credential that this crate cannot use.
+    Credential(String),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Scheme(text) | Self::Transport(text) | Self::Archive(text) | Self::Io(text) => {
-                f.write_str(text)
-            }
+            Self::Scheme(text)
+            | Self::Transport(text)
+            | Self::Archive(text)
+            | Self::Io(text)
+            | Self::Credential(text) => f.write_str(text),
         }
     }
 }
@@ -176,6 +190,7 @@ impl std::error::Error for Error {}
 pub struct Fetched {
     dir: PathBuf,
     artifact: PathBuf,
+    source: String,
     lock: Option<std::fs::File>,
 }
 
@@ -184,6 +199,12 @@ impl Fetched {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.artifact
+    }
+
+    /// The location the artifact came from, as [`shown`] gives it.
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
     }
 }
 
@@ -234,19 +255,21 @@ fn follow<T>(
     mut call: impl FnMut(&str) -> Result<Hop<T>, Error>,
 ) -> Result<T, Error> {
     let started_https = scheme(location) == Some("https");
+    let named = shown(location);
     let mut at = location.to_string();
     let mut hops = 0;
     loop {
         if !allowed(started_https, &at) {
             return Err(Error::Scheme(if at == location {
                 format!(
-                    "{location} is not an https:// location. This verb fetches over https only, \
+                    "{named} is not an https:// location. This verb fetches over https only, \
                      and plain http:// only from this machine"
                 )
             } else {
                 format!(
-                    "{location} redirected to {at}, which this verb does not fetch. A fetch that \
-                     began over https stays on https, and plain http:// reaches only this machine"
+                    "{named} redirected to {}, which this verb does not fetch. A fetch that \
+                     began over https stays on https, and plain http:// reaches only this machine",
+                    shown(&at)
                 )
             }));
         }
@@ -256,7 +279,7 @@ fn follow<T>(
                 hops += 1;
                 if hops > MAX_REDIRECTS {
                     return Err(Error::Transport(format!(
-                        "{location} redirected more than {MAX_REDIRECTS} times"
+                        "{named} redirected more than {MAX_REDIRECTS} times"
                     )));
                 }
                 at = resolve(&at, &next);
@@ -266,7 +289,8 @@ fn follow<T>(
 }
 
 /// Download the artifact zip at `location` and unpack it into a new temporary
-/// directory.
+/// directory. The first request carries `credential` where it goes to the
+/// origin that the credential is bound to, and no other request carries it.
 ///
 /// # Errors
 ///
@@ -274,28 +298,49 @@ fn follow<T>(
 /// to a loopback host, [`Error::Transport`] for a failed request or an error
 /// status, [`Error::Archive`] for a body that is not a readable zip, and
 /// [`Error::Io`] when the directory cannot be written.
-pub fn fetch(location: &str) -> Result<Fetched, Error> {
+pub fn fetch(location: &str, credential: Option<&Credential>) -> Result<Fetched, Error> {
     sweep(&std::env::temp_dir());
-    fetch_within(location, CONNECT_TIMEOUT, TOTAL_TIMEOUT)
+    fetch_within(location, credential, CONNECT_TIMEOUT, TOTAL_TIMEOUT)
 }
 
 /// The sentence for a request that `ureq` gave up on. A timeout names the
 /// bound it met, so that a person can tell a slow server from a refusal.
 fn transport(at: &str, error: &ureq::Error, connect: Duration, total: Duration) -> Error {
+    let named = shown(at);
     match error {
         ureq::Error::Timeout(ureq::Timeout::Connect | ureq::Timeout::Resolve) => {
             Error::Transport(format!(
-                "fetching {at} timed out: the connection did not open within {} s",
+                "fetching {named} timed out: the connection did not open within {} s",
                 connect.as_secs_f64()
             ))
         }
         ureq::Error::Timeout(_) => Error::Transport(format!(
-            "fetching {at} timed out after {} s, the most one fetch takes with its redirects \
+            "fetching {named} timed out after {} s, the most one fetch takes with its redirects \
              and its body",
             total.as_secs_f64()
         )),
-        other => Error::Transport(format!("fetching {at} failed: {other}")),
+        other => Error::Transport(format!("fetching {named} failed: {other}")),
     }
+}
+
+/// The sentence for an address that the client cannot connect to as written.
+fn unreadable(at: &str) -> Error {
+    Error::Transport(format!(
+        "{} is not an address this verb can read, so no request was sent to it",
+        shown(at)
+    ))
+}
+
+/// The sentence for a 401 or a 403. It says what the request carried, and not
+/// whether the value was right, because the status does not say that.
+fn denied(at: &str, status: u16, carried: bool) -> Error {
+    Error::Transport(format!(
+        "fetching {} failed: the server answered {status}. This request {} the credential of \
+         `{AUTHORIZATION}`. This verb sends it only with the first request, and only to the \
+         origin that `{ORIGIN}` names",
+        shown(at),
+        if carried { "carried" } else { "did not carry" }
+    ))
 }
 
 /// The two clients of a fetch: one that honors the proxy the environment
@@ -318,7 +363,13 @@ fn agents(connect: Duration) -> (ureq::Agent, ureq::Agent) {
 
 /// [`fetch`] with the two bounds as arguments, so that a test can hold them
 /// with a bound of a second rather than the shipped one.
-fn fetch_within(location: &str, connect: Duration, total: Duration) -> Result<Fetched, Error> {
+fn fetch_within(
+    location: &str,
+    credential: Option<&Credential>,
+    connect: Duration,
+    total: Duration,
+) -> Result<Fetched, Error> {
+    let named = shown(location);
     let deadline = Instant::now() + total;
     // The client follows no redirect itself. `follow` reads each hop and puts
     // it through the same gate as the first request.
@@ -331,8 +382,21 @@ fn fetch_within(location: &str, connect: Duration, total: Duration) -> Result<Fe
     // Each request gets the time left before `deadline` as its own global
     // bound, which in ureq 3 runs from the request to the last byte of its
     // body, so the last hop's bound also holds the body read below.
+    //
+    // The credential goes on the one request and never on an agent, and the
+    // first request takes it out of `unsent` whether it is sent or not. So no
+    // redirected request can carry it (HW-DR-0184).
     let (proxied, direct) = agents(connect);
+    let mut unsent = credential;
     let mut response = follow(location, |at| {
+        // Parsed once: the client connects with the same value whose origin
+        // is compared.
+        let address: ureq::http::Uri = at.parse().map_err(|_| unreadable(at))?;
+        let origin = Origin::of(&address).ok_or_else(|| unreadable(at))?;
+        let value = unsent
+            .take()
+            .and_then(|credential| credential.value_for(&origin));
+        let carried = value.is_some();
         let agent = if scheme(at) == Some("http") {
             &direct
         } else {
@@ -342,13 +406,19 @@ fn fetch_within(location: &str, connect: Duration, total: Duration) -> Result<Fe
         // the request, which `a_spent_bound_refuses_before_the_next_request`
         // holds.
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let response = agent
-            .get(at)
+        let mut request = agent.get(address);
+        if let Some(value) = value {
+            request = request.header(ureq::http::header::AUTHORIZATION, value);
+        }
+        let response = request
             .config()
             .timeout_global(Some(remaining))
             .build()
             .call()
-            .map_err(|error| transport(at, &error, connect, total))?;
+            .map_err(|error| match error {
+                ureq::Error::StatusCode(status @ (401 | 403)) => denied(at, status, carried),
+                error => transport(at, &error, connect, total),
+            })?;
         if !response.status().is_redirection() {
             return Ok(Hop::Done(response));
         }
@@ -357,7 +427,10 @@ fn fetch_within(location: &str, connect: Duration, total: Duration) -> Result<Fe
             .get("location")
             .and_then(|value| value.to_str().ok())
             .ok_or_else(|| {
-                Error::Transport(format!("{at} answered with a redirect and no location"))
+                Error::Transport(format!(
+                    "{} answered with a redirect and no location",
+                    shown(at)
+                ))
             })?;
         Ok(Hop::Redirect(next.to_string()))
     })?;
@@ -368,22 +441,23 @@ fn fetch_within(location: &str, connect: Duration, total: Duration) -> Result<Fe
         .read_to_vec()
         .map_err(|error| match error {
             ureq::Error::Timeout(_) => transport(location, &error, connect, total),
-            other => Error::Transport(format!("reading {location} failed: {other}")),
+            other => Error::Transport(format!("reading {named} failed: {other}")),
         })?;
 
     let mut archive = zip::ZipArchive::new(Cursor::new(body)).map_err(|error| {
         Error::Archive(format!(
-            "{location} did not answer with a zip archive: {error}"
+            "{named} did not answer with a zip archive: {error}"
         ))
     })?;
-    let fetched = scratch()?;
+    let mut fetched = scratch()?;
     unpack(
         &mut archive,
         &fetched.artifact,
         UNPACKED_LIMIT,
         UNPACKED_MEMBERS,
-        location,
+        &named,
     )?;
+    fetched.source = named;
     Ok(fetched)
 }
 
@@ -521,6 +595,7 @@ fn scratch() -> Result<Fetched, Error> {
     let mut fetched = Fetched {
         artifact: dir.join(ARTIFACT),
         dir,
+        source: String::new(),
         lock: None,
     };
     let path = fetched.dir.join(LOCK);
@@ -608,9 +683,9 @@ mod tests {
 
     #[test]
     fn plain_http_is_refused_unless_the_host_is_this_machine() {
-        let refused = fetch("http://example.org/x.zip").unwrap_err();
+        let refused = fetch("http://example.org/x.zip", None).unwrap_err();
         assert!(matches!(refused, Error::Scheme(_)), "{refused}");
-        let refused = fetch("ftp://127.0.0.1/x.zip").unwrap_err();
+        let refused = fetch("ftp://127.0.0.1/x.zip", None).unwrap_err();
         assert!(matches!(refused, Error::Scheme(_)), "{refused}");
         assert!(loopback("127.0.0.1") && loopback("::1") && !loopback("10.0.0.1"));
     }
@@ -1091,7 +1166,7 @@ mod tests {
     fn refused_within(location: String, connect: Duration, total: Duration) -> Error {
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = send.send(fetch_within(&location, connect, total).map(|_| ()));
+            let _ = send.send(fetch_within(&location, None, connect, total).map(|_| ()));
         });
         match receive.recv_timeout(Duration::from_secs(10)) {
             Ok(result) => result.expect_err("the fetch did not refuse"),

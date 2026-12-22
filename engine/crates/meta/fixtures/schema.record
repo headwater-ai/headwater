@@ -1,4 +1,4 @@
-headwater/taxonomy 0.26.0
+headwater/taxonomy 0.27.0
 
 declarations
   taxonomy (required) scalar:string
@@ -99,6 +99,7 @@ declarations
       sections members
         require seq of scalar:string
         optional seq of scalar:string
+        require_when map addressable:false of map of scalar:string
       relations members
         expect seq of members
             id (required) scalar:string

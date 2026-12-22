@@ -2403,6 +2403,8 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
     let from = fetched
         .as_ref()
         .map_or(Path::new(source), |fetched| fetched.path());
+    // A location is printed with no password and no query.
+    let named = fetched.as_ref().map_or(source, |fetched| fetched.source());
 
     let vendored = match headwater_resolve::package::vendor(root, from, &pinned) {
         Ok(vendored) => vendored,
@@ -2412,7 +2414,7 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
             // location they typed rather than that directory.
             let mut text = render_errors(&errors);
             if from != Path::new(source) {
-                text = headwater_resolve::spelling::replace_path(&text, from, source);
+                text = headwater_resolve::spelling::replace_path(&text, from, named);
             }
             eprintln!("headwater: {}", err("nothing was vendored"));
             eprint!("{}", indent(&err(&text)));
@@ -2429,7 +2431,7 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
     );
     println!(
         "  from {}",
-        headwater_cli::paint::paint(headwater_cli::paint::Role::Path, source, mode)
+        headwater_cli::paint::paint(headwater_cli::paint::Role::Path, named, mode)
     );
     println!(
         "  {} files, all of them the pinned bytes",
@@ -2532,12 +2534,29 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
 
 /// Resolve a location to a temporary directory, or pass a path through as
 /// `None`. The `Err` is the exit code of a refusal already printed.
+///
+/// This is the one place that reads the two credential variables, so a verb
+/// that fetches nothing does not read them (HW-DR-0184).
 #[cfg(feature = "fetch")]
 fn fetch_location(source: &str) -> Result<Option<headwater_fetch::Fetched>, ExitCode> {
     if !headwater_fetch::is_location(source) {
         return Ok(None);
     }
-    headwater_fetch::fetch(source).map(Some).map_err(|error| {
+    let credential = headwater_fetch::Credential::read(
+        std::env::var_os(headwater_fetch::AUTHORIZATION),
+        std::env::var_os(headwater_fetch::ORIGIN),
+    )
+    .map_err(|error| {
+        eprintln!("headwater: {}", err("nothing was vendored"));
+        eprint!("{}", indent(&err(&error.to_string())));
+        ExitCode::FAILURE
+    })?;
+    let credential = credential.as_ref();
+    if let Some(line) = credential.and_then(|credential| credential.withheld(source)) {
+        eprintln!("headwater: {line}");
+    }
+    let fetched = headwater_fetch::fetch(source, credential);
+    fetched.map(Some).map_err(|error| {
         eprintln!("headwater: {}", err("nothing was vendored"));
         eprint!("{}", indent(&err(&error.to_string())));
         eprint!("{}", indent(headwater_cli::setup::OFFLINE));
@@ -2552,6 +2571,10 @@ enum NoFetch {}
 #[cfg(not(feature = "fetch"))]
 impl NoFetch {
     fn path(&self) -> &Path {
+        match *self {}
+    }
+
+    fn source(&self) -> &str {
         match *self {}
     }
 }
