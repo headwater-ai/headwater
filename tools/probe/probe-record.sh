@@ -786,7 +786,7 @@ raw=${raw:-$(mktemp)}
 # person's.
 #
 # `HEADWATER_PROBE_SESSION` is the name this run already carries, and
-# `.claude/hooks/intent.sh` writes it into every line it logs.
+# the intent hook of `headwater hook` writes it into every line it logs.
 # HW-DR-0064 counts person prompts, so a line that names a probe session is a
 # line a count subtracts rather than one it reads.
 #

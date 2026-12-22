@@ -18,8 +18,8 @@ relations:
     - .githooks/pre-commit
     - .githooks/commit-msg
     - .githooks/pre-push
-    - .claude/hooks/lib.sh
-    - .claude/hooks/touch.sh
+    - engine/crates/cli/harness/hooks/lib.sh
+    - engine/crates/cli/harness/hooks/touch.sh
     - tools/hw-cargo
     - tools/cap-run
     - tools/repo/retire-worktree.sh
@@ -64,7 +64,7 @@ Coordination on that shared state is a file, and the file is created once. `tool
 
 A harness gives a hook two candidate roots, and they disagree for every session that works in a worktree. `CLAUDE_PROJECT_DIR` names the checkout the session started in and never moves. The payload's own `cwd` member follows the session. A hook that resolves a corpus from the first one checks the main checkout while the session edits a worktree. The report it prints is about somebody else's tree.
 
-`.claude/hooks/lib.sh` separates the two questions rather than picking a winner. `hw_root` locates a binary, which is not a question about a corpus, so any checkout's binary answers it. `hw_resolve_root` reads `cwd` for everything that is corpus-relative. The order is part of the rule. A hook takes its plain reads of the payload first, through the uncorrected root. A worktree with no engine of its own then loses only the corpus-relative answers.
+`engine/crates/cli/harness/hooks/lib.sh` separates the two questions rather than picking a winner. `hw_root` locates a binary, which is not a question about a corpus, so any checkout's binary answers it. `hw_resolve_root` reads `cwd` for everything that is corpus-relative. The order is part of the rule. A hook takes its plain reads of the payload first, through the uncorrected root. A worktree with no engine of its own then loses only the corpus-relative answers.
 
 Two corrections sit inside that function and both came from a live failure. A session that moves into `engine/` hands the hook a directory with no `.headwater/taxonomy.lock` under it. The function climbs to the top of the work tree. A fixture that points a hook at another corpus sets `HEADWATER_HOOK_ROOT`, and that value wins over everything. A session's own location is not grounds to override what a test asked for.
 
@@ -96,7 +96,7 @@ Every number here was taken on this repository, on an eight core host with 15GB 
 
 **A gate that woke the wrong session.** The review hook runs the commit gate at the end of a turn. The parent of a build-order run owns no checkout and edits nothing. Run against that parent, the hook read the integrator's half-finished rebuild as red nine times in one run. That cost 20 million input tokens over nine turns in run 20260911-1331. The parent's session id is written into the run directory, and a session named there ends its turn without the gate.
 
-**A gate that stopped a session for somebody else's work.** A session with zero mutating tool calls was stopped by a stale site figure and a stale taxonomy lock digest. An unrelated branch had left both on the checkout it ran against. `.claude/hooks/touch.sh` marks a session that writes a file, and the review hook passes a session that carries no mark.
+**A gate that stopped a session for somebody else's work.** A session with zero mutating tool calls was stopped by a stale site figure and a stale taxonomy lock digest. An unrelated branch had left both on the checkout it ran against. `headwater hook touch` marks a session that writes a file, and the review hook passes a session that carries no mark.
 
 ## What was rejected, and what the rejection cost to find
 

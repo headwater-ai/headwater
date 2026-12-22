@@ -127,6 +127,7 @@ const ROWS: &[Row] = &[
         args: &["json", "field", "a"],
         input: Some("{\"a\":1}\n"),
     },
+    row("hook", At::Nowhere, &["hook"]),
     row("help", At::Nowhere, &["help"]),
     row("help", At::Nowhere, &["help", "explain"]),
     row("completions", At::Nowhere, &["completions", "zsh"]),

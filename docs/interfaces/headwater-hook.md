@@ -1,0 +1,167 @@
+---
+id: HW-IFACE-headwater-hook
+status: current
+status_since: 2026-12-23
+summary: "What the engine answers when an agent harness calls it before a prompt, a read or an edit and at the end of a turn. It gives the input, the output for each harness and the exit status."
+last_verified: 2026-12-23
+title: "headwater hook"
+provenance:
+  warrant: asserted
+  agency: agent
+  drafted_by: claude-opus-5-6
+relations:
+  governs:
+    - engine/crates/cli/src/hook.rs
+    - engine/crates/cli/harness/hooks/**
+    - engine/crates/cli/tests/hook_verb.rs
+    - engine/crates/cli/tests/init_hooks.rs
+  traces_to:
+    - HW-DR-0077
+---
+
+# headwater hook
+
+## Synopsis
+
+    headwater hook intent
+    headwater hook read
+    headwater hook write
+    headwater hook touch [collect]
+    headwater hook review
+
+The command reads the JSON payload of an agent harness on standard input, and it answers one moment of the work. [`headwater init --harness`](headwater-init.md#the-harness-step) writes the entries that call it.
+
+## Description
+
+**A harness calls the verb, and a person does not.** The word after `hook` names the moment. The verb never takes the moment from the payload, so the entry alone decides which answer runs.
+
+**The verb has no answer of its own.** Each moment reads its facts from a verb that ships: `route`, `explain`, `derived`, `check` or `json`. So the verb is a second caller of one answer, and not a second answer. [HW-DR-0077](../decisions/0077-the-consumer-surface-is-what-an-adopter-receives-runs-and-must-have-installed-and-it-is-a-closed-and-declared-list.md) rules this in its amendment of 2026-12-23. Each of those calls uses the binary that the entry called.
+
+| Moment | Event that calls it | What it does |
+|---|---|---|
+| `intent` | `UserPromptSubmit` | Routes the prompt of a person, and gives the agent the pointers to the documents that govern the task. |
+| `read` | `PreToolUse` on `Read` | Names the documents that govern the path, before the agent reads it. |
+| `write` | `PreToolUse` on `Write` and `Edit` | Refuses a raw write of a new document, and names `headwater new`. On each other edit, it names the documents that the edit affects. |
+| `write` | `PostToolUse` on `Write` and `Edit` | Names each governing edge that the edit left suspect. |
+| `touch` | `PreToolUse` on `Write` and `Edit` | Records the path for the review at the end of the turn. |
+| `review` | `Stop` | Runs `headwater check --strict` and blocks the turn on a finding in a file that the session wrote. |
+
+**The intent moment** answers only a prompt that a person wrote. It is silent when the route has no pointer. When the engine is outside the range that `.headwater/taxonomy.yml` asks for, it prints the line of the engine about the range first.
+
+**The write moment** gives one advisory with up to three parts. On an edit to a source of the lock, it names `headwater taxonomy resolve` and gives the count of the documents that govern the path. For a path that a producer writes, it names the command that rebuilds the path.
+
+**The review moment** reads the paths that `touch` recorded. A session that wrote nothing ends its turn with no check. The moment prints each error on a recorded path, and each finding there that a `posture: blocking` control discharges. An engine outside the range that the corpus asks for blocks the turn too. When the payload says that the harness already blocked this stop, the moment does nothing.
+
+**`touch collect` is not a moment.** It removes the record of each session that ended, and nothing calls it automatically.
+
+### The input
+
+The payload is one JSON object. The verb reads these members and ignores each other member:
+
+| Member | Moments that read it |
+|---|---|
+| `user_input`, or `prompt` | `intent` |
+| `hook_event_name` | `read`, `write` |
+| `tool_input.file_path`, or `tool_input.path` | `read`, `write`, `touch` |
+| `tool_input.command`, the text of a patch | `write`, `touch` |
+| `session_id` | `touch`, `review` |
+| `stop_hook_active` | `review` |
+| `cwd` | all five, to find the work tree that the session is in |
+
+A payload that is empty, that is not JSON, or that lacks a member gives no output and exit status 0.
+
+### The output
+
+The Copilot CLI sets `COPILOT_CLI` in the environment of a hook, and the verb then uses the form of that tool. In each other environment it uses the form of Claude Code, which Codex also reads.
+
+| Moment | Claude Code and Codex | Copilot CLI |
+|---|---|---|
+| `intent` | plain text on standard output | `{"additionalContext": …}` |
+| `read` | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext": …}}` | the same |
+| `write`, an advisory | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext": …}}` | the same |
+| `write`, a refusal | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason": …}}` | the same |
+| `write`, after the edit | `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext": …}}` | the same |
+| `touch` | nothing | nothing |
+| `review`, a block | plain text on standard error, and exit status 2 | `{"decision":"block","reason": …}` on standard output, and exit status 0 |
+
+### The entry
+
+Each entry is one line of `sh` that a harness runs. The five entries differ only in the moment and in the line that they print when no engine answers. The entry does these steps in order:
+
+1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
+2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and there the option stays.
+3. It finds the engine. When `lib.local.sh` defines `hw_engine`, that function alone decides. Otherwise the entry uses the `headwater` on the `PATH`.
+4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output.
+5. When there is no engine, or the engine gives another status, it prints the output of the next section and exits 0.
+
+**An engine that is older than this verb stops nothing.** Release 0.16.1 and each earlier release answer `hook` with exit status 1. Under the Copilot CLI, a hook that fails before an edit denies the edit. So the entry never passes that status on.
+
+### The output with no engine
+
+The `write` and `review` entries say in one line that the engine did not run. The other three print nothing, because they run on each prompt or each read. With no engine, the entry uses only commands that are built into `sh`, so an empty `PATH` causes no error.
+
+| Moment | Harness | What the entry prints on standard output |
+|---|---|---|
+| `write` | Claude Code and Codex | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` |
+| `write` | Copilot CLI | `{"additionalContext":"<line>"}` |
+| `review` | Claude Code and Codex | `{"systemMessage":"<line>"}` |
+| `review` | Copilot CLI | `{"type":"progress","message":"<line>"}` |
+
+The model reads the line of `write`. The person reads the line of `review`, because each output that the model reads at a stop continues the turn. The entry cannot read the payload with no engine. So `write` prints the same object before and after an edit, and each harness drops one of the two.
+
+`<line>` names the engine that is missing, or the path of an engine that has no `hook` verb. It then says what did not happen, and what to do.
+
+### The extension of a repository
+
+`lib.local.sh` in `.claude/hooks/` can define three functions. No release writes, edits, removes or refuses that file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
+
+- `hw_engine` prints the path of the engine and returns 0, or returns another status when there is none. The entry calls it before the verb runs. So it can use `hw_hooks` and `hw_root`, and it cannot use another function that Headwater defines.
+- `hw_local_intent` runs after each route. It reads `input`, `task`, `route`, `skip` and `injected`. Its output and its status reach nobody.
+- `hw_local_review` runs in place of the check of the `review` moment. When it returns 2, the turn does not end. Each other status ends the turn.
+
+## Preconditions
+
+`sh`, `git`, `awk`, `sed` and `cat` are on the `PATH`. When one is absent, the moment that needs it gives no answer and the harness continues. On Windows, Git for Windows supplies all five.
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `intent`, `read`, `write`, `touch`, `review` | Names the moment. Exactly one is necessary. |
+| `collect` | After `touch`, removes the record of each session that ended, and reads no payload. |
+| `--root <path>` | Accepted for the global parser. The verb finds the repository from the payload and the environment. |
+| `--no-color` | Accepted and does nothing, because no moment prints color. |
+| `--no-banner` | Accepted and does nothing, since only the root help screen prints a masthead. |
+
+## Exit status
+
+**0** when the moment has an answer, when it has none, and when the verb fails by itself. A host with no `sh` is such a failure.
+
+**2** when the `review` moment blocks the turn under Claude Code or Codex. It is the one status of this binary other than 0 and 1, because the harness defines it.
+
+**1** when the word after `hook` is absent or names no moment, or when the word after `touch` is not `collect`. No payload causes this status.
+
+## Environment
+
+| Variable | What it does |
+|---|---|
+| `CLAUDE_PROJECT_DIR` | The project, where the verb looks for `.claude/hooks/lib.local.sh`. With no value, that is the current directory. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks --> |
+| `HEADWATER_HOOK_ROOT` | The repository to answer for, in place of the work tree that `cwd` names. |
+| `COPILOT_CLI` | With a value, selects the output form of the Copilot CLI. |
+| `HEADWATER_JOBS_ROOT` | For `touch collect`, the directory of the harness jobs. The default is `~/.claude/jobs`. |
+
+## Files
+
+| Path | How this verb treats it |
+|---|---|
+| `.claude/hooks/lib.local.sh` | Read as `sh`, when it is there. Never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a file the adopter writes to extend the hooks --> |
+| `.headwater/taxonomy.lock` | Read for the list of the sources of the lock. |
+| `headwater-session/<session>/touched` in the common git directory | Written by `touch`, read by `review`, removed by `touch collect`. |
+
+## See also
+
+[`headwater init`](headwater-init.md#the-harness-step) writes the entries, and removes the scripts that an earlier release wrote.
+
+[AI integration](../spec/ai-integration.md#the-hook-contract-and-what-a-hook-cannot-bind) states what a hook can and cannot hold.
+
+[`headwater json`](headwater-json.md) reads the members of the payload.

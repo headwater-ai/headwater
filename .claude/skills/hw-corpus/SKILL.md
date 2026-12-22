@@ -9,7 +9,7 @@ description: "The rulings, paths and kinds of this repository's own corpus that 
 
 ## Beside headwater-orient
 
-`.claude/hooks/intent.sh` runs `headwater route` on every prompt, and prints the documents it matched above the first tool call.
+`headwater hook intent` runs `headwater route` on every prompt, and prints the documents it matched above the first tool call.
 
 ## Beside headwater-authoring
 
@@ -64,7 +64,7 @@ When `hw-build` dispatches you, set `HW_CARGO_SLOT=maintainer-<N>` for the build
 
 For the `governs` half, run the write hook the way the harness does, once per changed path:
 
-    printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"<path>"}}' | sh .claude/hooks/write.sh
+    printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"<path>"}}' | headwater hook write
 
 It answers by string equality against the value on each edge, and a pattern edge answers for each entry it admits. A silent result is not evidence that no document governs the area — see HW-OBL-0104.
 

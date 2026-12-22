@@ -19,8 +19,8 @@ relations:
     - HW-OBL-0105
     - HW-OBL-0117
   governs:
-    - .claude/hooks/write.sh
-    - .claude/hooks/intent.sh
+    - engine/crates/cli/harness/hooks/write.sh
+    - engine/crates/cli/harness/hooks/intent.sh
 ---
 
 # Governs edges: what an anchor reaches, what covers it, when it ages, and where a session meets it

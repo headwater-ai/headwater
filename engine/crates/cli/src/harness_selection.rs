@@ -15,7 +15,9 @@
 //! `docs/interfaces/headwater-init.md` states all of this under "One agent
 //! tool", and `tests/init_harness_for.rs` reads the set of each tool there.
 
-use crate::harness::{classify_as, files_for, holds_an_entry, Config, Form, Found, CONFIGS};
+use crate::harness::{
+    classify, files_for, holds_the_server, without_hook_entries, Config, Found, CONFIGS,
+};
 use headwater_resolve::package::CONSUMER;
 use headwater_yaml::Value;
 use std::path::Path;
@@ -207,8 +209,20 @@ impl Selection {
 pub struct LeftOut {
     /// Relative to the repository root.
     pub path: String,
-    /// Why the step keeps it, or `None` where the step removes it.
-    pub kept: Option<String>,
+    /// What becomes of it.
+    pub fate: Fate,
+}
+
+/// What the step does with a copy that the selection leaves out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fate {
+    /// It stays, for this reason.
+    Kept(String),
+    /// The step removes the file.
+    Removed,
+    /// The step takes this many hook entries out of the settings file and
+    /// writes the rest, or removes the file where nothing is left.
+    Without(usize, Option<String>),
 }
 
 impl LeftOut {
@@ -216,13 +230,40 @@ impl LeftOut {
     /// or for a check, which removes nothing.
     pub fn line(&self, check: bool) -> String {
         let path = &self.path;
-        match &self.kept {
-            Some(why) => format!("kept {path}, which the selection leaves out: {why}"),
-            None if check => format!(
+        let entries = |count: &usize| match count {
+            1 => "the hook entry".to_string(),
+            count => format!("the {count} hook entries"),
+        };
+        match &self.fate {
+            Fate::Kept(why) => format!("kept {path}, which the selection leaves out: {why}"),
+            Fate::Removed if check => format!(
                 "{path} is there, and the selection leaves it out: `headwater init --harness` \
                  removes it"
             ),
-            None => format!("removed {path}, which the selection leaves out"),
+            Fate::Removed => format!("removed {path}, which the selection leaves out"),
+            Fate::Without(count, _) if check => format!(
+                "{path} holds {} of the step, and the selection leaves it out: `headwater init \
+                 --harness` removes what it wrote there",
+                entries(count)
+            ),
+            Fate::Without(count, _) => format!(
+                "removed {} of the step from {path}, which the selection leaves out",
+                entries(count)
+            ),
+        }
+    }
+
+    /// Do what [`LeftOut::fate`] says.
+    ///
+    /// # Errors
+    ///
+    /// A reason, where the file cannot be written or removed.
+    pub fn carry_out(&self, root: &Path) -> Result<(), String> {
+        match &self.fate {
+            Fate::Kept(_) => Ok(()),
+            Fate::Removed | Fate::Without(_, None) => remove(root, &self.path),
+            Fate::Without(_, Some(rest)) => std::fs::write(root.join(&self.path), rest)
+                .map_err(|error| format!("cannot write {}: {error}", self.path)),
         }
     }
 }
@@ -235,9 +276,9 @@ impl LeftOut {
 /// `.claude/skills`. The left-out copy is then the selected file under another
 /// name, and that is so from either end of the link.
 ///
-/// **A hook script and a JSON file stay.** The entries of the adopter are in
-/// the JSON files, and the step never removes an entry. An entry whose script
-/// is gone fails on every call.
+/// **The settings file loses the hook entries of the step and nothing else**,
+/// and an MCP server entry stays. [`crate::harness_retired`] decides the
+/// scripts of an earlier release, with a selection or without one.
 pub fn left_out(root: &Path, tool: Option<Tool>) -> Vec<LeftOut> {
     let Some(tool) = tool else {
         return Vec::new();
@@ -252,26 +293,25 @@ pub fn left_out(root: &Path, tool: Option<Tool>) -> Vec<LeftOut> {
         if selected.iter().any(|other| other.path == file.path) {
             continue;
         }
-        let kept = match crate::harness::read(root, &file.path) {
+        let fate = match crate::harness::read(root, &file.path) {
             Ok(None) => continue,
             // A regular file where a directory of the path goes holds no copy.
             Err(_) if crate::harness::blocked(root, &file.path).is_some() => continue,
-            Err(why) => Some(why),
+            Err(why) => Fate::Kept(why),
             Ok(Some(bytes)) => {
                 let aliased = root
                     .join(&file.path)
                     .canonicalize()
                     .is_ok_and(|at| real.contains(&at));
-                match classify_as(Some(&bytes), &file.bytes, file.form) {
+                match classify(Some(&bytes), &file.bytes) {
                     _ if through_a_link(root, &file.path) => {
-                        Some("the path goes through a symbolic link".to_string())
+                        Fate::Kept("the path goes through a symbolic link".to_string())
                     }
-                    _ if aliased => Some("a selected path leads to the same file".to_string()),
-                    Found::Current | Found::Earlier if file.form == Form::Hook => {
-                        Some("a hook entry can call it, and the step removes no entry".to_string())
+                    _ if aliased => {
+                        Fate::Kept("a selected path leads to the same file".to_string())
                     }
-                    Found::Current | Found::Earlier => None,
-                    Found::Foreign | Found::Absent => Some(
+                    Found::Current | Found::Earlier => Fate::Removed,
+                    Found::Foreign | Found::Absent => Fate::Kept(
                         "`headwater init --harness` did not write it, or somebody edited it"
                             .to_string(),
                     ),
@@ -280,20 +320,29 @@ pub fn left_out(root: &Path, tool: Option<Tool>) -> Vec<LeftOut> {
         };
         found.push(LeftOut {
             path: file.path,
-            kept,
+            fate,
         });
     }
     let configs = configs_for(Some(tool));
     for config in CONFIGS.iter().filter(|config| !configs.contains(config)) {
-        let bytes = crate::harness::read(root, config.path()).ok().flatten();
-        if bytes.is_some_and(|bytes| holds_an_entry(*config, &bytes)) {
-            found.push(LeftOut {
-                path: config.path().to_string(),
-                kept: Some(
-                    "it holds an entry of the step, and the step removes no entry".to_string(),
-                ),
-            });
-        }
+        let path = config.path().to_string();
+        let Some(bytes) = crate::harness::read(root, &path).ok().flatten() else {
+            continue;
+        };
+        let fate = match config {
+            Config::Settings => match without_hook_entries(&bytes) {
+                None => continue,
+                Some(_) if through_a_link(root, &path) => {
+                    Fate::Kept("the path goes through a symbolic link".to_string())
+                }
+                Some((rest, count)) => Fate::Without(count, rest),
+            },
+            Config::Mcp if holds_the_server(&bytes) => Fate::Kept(
+                "it holds the `headwater` server, and the step removes no server".to_string(),
+            ),
+            Config::Mcp => continue,
+        };
+        found.push(LeftOut { path, fate });
     }
     found
 }
@@ -310,7 +359,7 @@ pub fn configs_for(tool: Option<Tool>) -> &'static [Config] {
 /// Whether a component of `path` under `root` is a link, the last one too. A
 /// component that cannot be read counts as one, because the step then does not
 /// know what it would remove.
-fn through_a_link(root: &Path, path: &str) -> bool {
+pub fn through_a_link(root: &Path, path: &str) -> bool {
     let mut at = root.to_path_buf();
     path.split('/').any(|part| {
         at.push(part);

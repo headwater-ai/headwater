@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:da6feff1f88030be7c10e349d70831d9411a22f835a35970c4c57aa0f5ffa6a0
+  digest: sha256:d2c28ddc0b28e5bea39478131fd48b247707d5e09f7e8a4130c7ff4ca113ad65
   rules: 7
   package: headwater/standard
   version: 5.12.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:215f5d32322832b1323e12966e8d951f4d92c06ae25941cd2d008729656946cc
+      digest: sha256:4c115ffe74584b65ebbfc4b6cfe8e1d02ac2ca00a3380556b72e6bd36e18d6cd
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -202,7 +202,7 @@ resolved:
         absent: "the session ran against the declared ablation of it"
         mcp: "the session ran against the present tree with the project MCP server added (#1472)"
         no-claude-md: "the session ran against the present tree with the standing instructions removed (#1472)"
-        no-hook: "the session ran against the present tree with the intent hook script removed (#1472)"
+        no-hook: "the session ran against the present tree with every hook entry removed (#1648), and before 2026-12-23 with the intent hook script alone removed (#1472)"
         no-skills: "the session ran against the present tree with the skills removed (#1472)"
         present: "the session ran against the corpus"
         scenario-0: "the session ran against plain code with no layer added, the floor of the additive tier (#1774)"

@@ -30,7 +30,7 @@ The headings and the second column are the groups and the summaries that `headwa
 | `neighbors` | rank summaries by meaning against a task, for the shadow log | `headwater neighbors` | [headwater neighbors](headwater-neighbors.md) |
 | `explain` | why a document is the kind it is, and what it serves | `headwater explain` | [headwater explain](headwater-explain.md) |
 | `show` | print one document's own bytes, found the way `explain` finds it | `headwater show` | [headwater show](headwater-show.md) |
-| `query` | listed in the engine architecture, and no document says what an expression is | `headwater query` | [headwater query](headwater-query.md) |
+| `query` | not built: no document says what an expression is | `headwater query` | [headwater query](headwater-query.md) |
 | `capture` | read the capture-cost store back | `headwater capture` | [headwater capture](headwater-capture.md) |
 | `mcp` | serve the reads and one run of the checks to an agent | `headwater mcp` | [headwater mcp](headwater-mcp.md) |
 
@@ -64,6 +64,7 @@ The headings and the second column are the groups and the summaries that `headwa
 | Verb | What it does | What a caller types | Contract |
 |---|---|---|---|
 | `json` | read one member of the JSON object on standard input | `headwater json field`, `headwater json count`, `headwater json quote` | [headwater json](headwater-json.md) |
+| `hook` | what an agent harness calls at one moment of the work | `headwater hook intent`, `headwater hook read`, `headwater hook write`, `headwater hook touch`, `headwater hook review` | [headwater hook](headwater-hook.md) |
 
 ## Getting help
 

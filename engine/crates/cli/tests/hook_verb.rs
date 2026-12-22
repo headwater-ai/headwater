@@ -1,0 +1,716 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `headwater hook <moment>` against the six scripts it replaces (#1648).
+//!
+//! # What it holds
+//!
+//! `fixtures/hooks-0.16.1/` is what `headwater init --harness` of release
+//! 0.16.1 wrote: the six scripts and `.claude/settings.json`, byte for byte.
+//! The decisive case runs the command string of each old entry over the old
+//! scripts, and the command string of each new entry over the verb, in two
+//! repositories that differ in nothing else. The two runs give one standard
+//! output, one standard error, one exit status and one record of the paths the
+//! session wrote. So the change of form is no change of behavior.
+//!
+//! `docs/interfaces/headwater-hook.md` is the contract, and the case over its
+//! table of outputs reads that page.
+
+use std::path::Path;
+use std::process::Output;
+
+#[path = "common/hooked.rs"]
+mod hooked;
+use hooked::*;
+
+/// The five moments, in the order the contract lists them.
+const MOMENTS: [&str; 5] = ["intent", "read", "write", "touch", "review"];
+
+/// The settings that `init --harness` of this release wrote, whose every hook
+/// entry calls the verb and no script.
+fn new_settings(root: &Path) -> String {
+    let settings = std::fs::read_to_string(root.join(".claude/settings.json")).expect("reads");
+    for moment in MOMENTS {
+        let command = command_of(&settings, moment);
+        assert!(
+            command.contains(&format!("hook {moment}"))
+                && !command.contains(&format!("{moment}.sh")),
+            "the entry of `{moment}` calls the verb and no script: {command}"
+        );
+    }
+    settings
+}
+
+/// What one run shows: both streams with the root of the repository written as
+/// `ROOT`, the exit status, and the record of the paths the session wrote.
+#[derive(Debug, PartialEq, Eq)]
+struct Seen {
+    out: String,
+    err: String,
+    code: Option<i32>,
+    touched: Option<String>,
+}
+
+fn seen(root: &Path, session: &str, output: &Output) -> Seen {
+    let plain = |bytes: &[u8]| {
+        let raw = root.display().to_string();
+        text(bytes)
+            .replace(&raw.replace('\\', "\\\\"), "ROOT")
+            .replace(&raw, "ROOT")
+            .replace(&shell(root), "ROOT")
+    };
+    Seen {
+        out: plain(&output.stdout),
+        err: plain(&output.stderr),
+        code: output.status.code(),
+        touched: std::fs::read_to_string(
+            root.join(".git/headwater-session")
+                .join(session)
+                .join("touched"),
+        )
+        .ok(),
+    }
+}
+
+fn prompt(root: &Path, session: &str, words: &str) -> String {
+    format!(
+        "{{\"session_id\":{},\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+        quoted(session),
+        quoted(&root.display().to_string()),
+        quoted(words)
+    )
+}
+
+/// The eighteen pairs of a moment and a payload.
+fn pairs(root: &Path, session: &str) -> Vec<(&'static str, &'static str, String)> {
+    let tool = |event, tool, path| tool_payload(root, event, tool, session, path);
+    let no_path = format!(
+        "{{\"session_id\":{},\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"cwd\":{},\"tool_input\":{{}}}}",
+        quoted(session),
+        quoted(&root.display().to_string())
+    );
+    let garbage = "this is not JSON {".to_string();
+    vec![
+        (
+            "intent",
+            "a prompt",
+            prompt(root, session, "change src/main.rs"),
+        ),
+        ("intent", "not JSON", garbage.clone()),
+        ("intent", "empty", String::new()),
+        (
+            "write",
+            "a new document",
+            tool("PreToolUse", "Write", "docs/answers/new.md"),
+        ),
+        (
+            "write",
+            "an edit of governed code",
+            tool("PreToolUse", "Edit", "src/main.rs"),
+        ),
+        (
+            "write",
+            "an edit of a document",
+            tool("PreToolUse", "Edit", "docs/answers/main.md"),
+        ),
+        (
+            "write",
+            "after an edit",
+            tool("PostToolUse", "Edit", "src/main.rs"),
+        ),
+        ("write", "not JSON", garbage.clone()),
+        ("write", "empty", String::new()),
+        (
+            "touch",
+            "an edit of a document",
+            tool("PreToolUse", "Edit", "docs/answers/main.md"),
+        ),
+        ("touch", "not JSON", garbage.clone()),
+        ("touch", "empty", String::new()),
+        (
+            "read",
+            "a read of a document",
+            tool("PreToolUse", "Read", "docs/answers/main.md"),
+        ),
+        (
+            "read",
+            "a read of governed code",
+            tool("PreToolUse", "Read", "src/main.rs"),
+        ),
+        ("read", "a read with no path", no_path),
+        (
+            "review",
+            "the end of a turn",
+            stop_payload(root, session, false),
+        ),
+        ("review", "not JSON", garbage),
+        ("review", "empty", String::new()),
+    ]
+}
+
+/// The `PATH` with the engine, and the same `PATH` without it.
+fn paths() -> [(&'static str, String); 2] {
+    let with = path_with_the_binary();
+    let engine = posix(Path::new(binary()).parent().expect("a directory"));
+    let without = with
+        .strip_prefix(&format!("{engine}:"))
+        .expect("the PATH opens with the directory of the binary")
+        .to_string();
+    [("the engine on PATH", with), ("no engine", without)]
+}
+
+/// The decisive case: 144 runs = 18 pairs x engine or none x `COPILOT_CLI` or
+/// not x a clean tree or an edited document whose link is broken.
+#[test]
+fn the_verb_answers_every_payload_as_the_scripts_of_0_16_1_did() {
+    let old = an_old_adopter("parity-old");
+    let new = an_adopter("parity-new");
+    for script in SCRIPTS {
+        assert!(
+            !new.0.join(format!(".claude/hooks/{script}.sh")).exists(),
+            "this release writes no {script}.sh"
+        );
+    }
+    let old_settings = frozen("settings.json");
+    let new_settings = new_settings(&new.0);
+
+    let mut runs = 0;
+    let mut differ = Vec::new();
+    let (mut exit_two, mut decision_block) = (0, 0);
+    for tree in ["clean", "a broken link"] {
+        if tree != "clean" {
+            for root in [&old.0, &new.0] {
+                let at = root.join("docs/answers/main.md");
+                let body = std::fs::read_to_string(&at).expect("reads");
+                std::fs::write(&at, format!("{body}\nSee [the other](gone.md).\n"))
+                    .expect("writes");
+            }
+        }
+        for (reach, path) in paths() {
+            for copilot in [false, true] {
+                let environment: &[(&str, &str)] = if copilot {
+                    &[("COPILOT_CLI", "1")]
+                } else {
+                    &[]
+                };
+                for at in 0..pairs(&old.0, "x").len() {
+                    let session = format!("s{runs}");
+                    let run = |root: &Path, settings: &str| {
+                        let (moment, _, payload) = pairs(root, &session).swap_remove(at);
+                        if moment == "review" {
+                            // The session wrote the document, so the review
+                            // has a path to hold.
+                            let record = root.join(".git/headwater-session").join(&session);
+                            std::fs::create_dir_all(&record).expect("made");
+                            std::fs::write(record.join("touched"), "docs/answers/main.md\n")
+                                .expect("writes");
+                        }
+                        let command = command_of(settings, moment);
+                        let output = run_command(root, &command, &payload, &path, &[], environment);
+                        seen(root, &session, &output)
+                    };
+                    let before = run(&old.0, &old_settings);
+                    let after = run(&new.0, &new_settings);
+                    let (moment, what, _) = pairs(&old.0, &session).swap_remove(at);
+                    exit_two += u32::from(after.code == Some(2));
+                    decision_block += u32::from(after.out.contains("\"decision\":\"block\""));
+                    if before != after {
+                        differ.push(format!(
+                            "{moment} on {what}, {reach}, COPILOT_CLI {copilot}, {tree}:\n  \
+                             0.16.1 {before:?}\n  now    {after:?}"
+                        ));
+                    }
+                    runs += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        differ.is_empty(),
+        "{} of {runs} runs differ:\n{}",
+        differ.len(),
+        differ.join("\n")
+    );
+    assert_eq!(runs, 144);
+    // The comparison is no comparison of silence with silence.
+    assert!(exit_two >= 1, "no run blocks with exit 2");
+    assert!(decision_block >= 1, "no run blocks with a decision");
+}
+
+/// A `lib.local.sh` that defines the three functions of the extension. Each
+/// one leaves a file, so a function that never ran is not one that agreed.
+fn an_extension(root: &Path, engine: Option<&str>, review: &str) {
+    let engine = engine.map_or(String::new(), |body| {
+        format!("hw_engine() {{\n{body}\n}}\n")
+    });
+    std::fs::write(
+        root.join(".claude/hooks/lib.local.sh"),
+        format!(
+            "{engine}hw_local_intent() {{\n    printf '%s|%s' \"$task\" \"$injected\" > \"$hw_root/ran-intent\"\n}}\n\
+             hw_local_review() {{\n    printf ran > \"$hw_root/ran-review\"\n{review}\n}}\n"
+        ),
+    )
+    .expect("writes");
+}
+
+/// The `PATH` with `git` and the tools of `sh`, and no engine.
+fn no_engine() -> String {
+    let [_, (_, without)] = paths();
+    without
+}
+
+/// The three functions of `lib.local.sh` run through the verb as they ran
+/// through the scripts, with an engine that only `hw_engine` knows.
+#[test]
+fn a_repository_extends_the_verb_with_the_file_that_extended_the_scripts() {
+    let old = an_old_adopter("extension-old");
+    let new = an_adopter("extension-new");
+    std::fs::create_dir_all(new.0.join(".claude/hooks")).expect("made");
+    let engine = format!("    printf '%s' '{}'", shell(Path::new(binary())));
+    let settings = [frozen("settings.json"), new_settings(&new.0)];
+    for (status, now) in [(2, 2), (0, 0)] {
+        let mut answers = Vec::new();
+        for (root, settings) in [&old.0, &new.0].into_iter().zip(&settings) {
+            let review =
+                format!("    echo 'the review of the repository' >&2\n    return {status}");
+            an_extension(root, Some(&engine), &review);
+            let session = format!("e{status}");
+            let mut answer = Vec::new();
+            for (moment, payload) in [
+                ("intent", prompt(root, &session, "change src/main.rs")),
+                ("review", stop_payload(root, &session, false)),
+            ] {
+                let output = run_command(
+                    root,
+                    &command_of(settings, moment),
+                    &payload,
+                    &no_engine(),
+                    &[],
+                    &[],
+                );
+                let ran = std::fs::read_to_string(root.join(format!("ran-{moment}")))
+                    .unwrap_or_else(|error| panic!("hw_local_{moment} did not run: {error}"));
+                std::fs::remove_file(root.join(format!("ran-{moment}"))).expect("removes");
+                answer.push((seen(root, &session, &output), ran));
+            }
+            assert!(
+                !answer[0].0.out.is_empty(),
+                "the route has pointers: {answer:?}"
+            );
+            assert_eq!(answer[1].0.code, Some(now), "{answer:?}");
+            answers.push(answer);
+        }
+        assert_eq!(answers[0], answers[1], "a review that returns {status}");
+    }
+    // A status that is no block never leaves the verb.
+    an_extension(&new.0, Some(&engine), "    return 1");
+    let output = run_command(
+        &new.0,
+        &command_of(&settings[1], "review"),
+        &stop_payload(&new.0, "e1", false),
+        &no_engine(),
+        &[],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert!(new.0.join("ran-review").exists(), "hw_local_review ran");
+}
+
+/// `lib.local.sh` loads in the shell of the entry, so an option that it sets
+/// or a function that exits must not end the entry with a status of its own.
+#[test]
+fn an_option_that_the_layer_of_the_repository_sets_changes_no_answer() {
+    let new = an_adopter("options");
+    let root = &new.0;
+    let hooks = root.join(".claude/hooks");
+    std::fs::create_dir_all(&hooks).expect("made");
+    let settings = new_settings(root);
+    let older = hooks.join("older");
+    std::fs::write(&older, "#!/bin/sh\nexit 1\n").expect("writes");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&older, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    }
+    // JSON would have to escape the name of this one, so the line leaves it out.
+    let named = if cfg!(windows) {
+        "older $x"
+    } else {
+        "older \"x\""
+    };
+    let odd = hooks.join(named);
+    std::fs::copy(&older, &odd).expect("copies");
+    let odd_engine = format!("    printf '%s' '{}'", shell(&odd));
+    let old_engine = format!("    printf '%s' '{}'", shell(&older));
+    let engine = format!("    printf '%s' '{}'", shell(Path::new(binary())));
+    let layer = hooks.join("lib.local.sh");
+    let line = "hw_no_engine_line() { printf 'a line of ours'; }\n";
+    let run = |moment: &str, environment: &[(&str, &str)]| {
+        let payload = match moment {
+            "review" => stop_payload(root, "options", false),
+            _ => tool_payload(root, "PreToolUse", "Edit", "options", "src/main.rs"),
+        };
+        run_command(
+            root,
+            &command_of(&settings, moment),
+            &payload,
+            &no_engine(),
+            &[],
+            environment,
+        )
+    };
+    for option in ["", "set -e\n", "set -eu\n"] {
+        for (engine, own_line, said) in [
+            (&*old_engine, "", "has no hook verb"),
+            (
+                &*odd_engine,
+                "",
+                "engine that this hook found has no hook verb",
+            ),
+            ("    return 1", "", "no headwater engine was found"),
+            ("    return 1", line, "a line of ours"),
+            ("    exit 1", line, "no headwater engine was found"),
+        ] {
+            let text_of_layer = format!("hw_engine() {{\n{engine}\n}}\n{own_line}{option}");
+            std::fs::write(&layer, &text_of_layer).expect("writes");
+            for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                for moment in ["write", "review"] {
+                    let output = run(moment, copilot);
+                    let what = format!("{moment} {copilot:?}\n{text_of_layer}{output:?}");
+                    assert_eq!(output.status.code(), Some(0), "{what}");
+                    assert!(output.stderr.is_empty(), "{what}");
+                    let out = text(&output.stdout);
+                    assert_eq!(out.lines().count(), 1, "{what}");
+                    assert!(out.contains(said), "{what}");
+                }
+            }
+        }
+        // A review that blocks gives its reason.
+        std::fs::write(
+            &layer,
+            format!(
+                "hw_engine() {{\n{engine}\n}}\nhw_local_review() {{ echo 'the reason' >&2; return 2; }}\n{option}"
+            ),
+        )
+        .expect("writes");
+        let output = run("review", &[]);
+        assert_eq!(output.status.code(), Some(2), "{option}{output:?}");
+        assert!(
+            text(&output.stderr).contains("the reason"),
+            "{option}{output:?}"
+        );
+    }
+}
+
+/// A harness can start a hook from a directory below the project, and a
+/// program that a moment starts gets no variable that carries the text.
+#[test]
+fn a_moment_finds_the_layer_of_the_project_and_leaves_no_text_in_the_environment() {
+    let new = an_adopter("below");
+    std::fs::create_dir_all(new.0.join(".claude/hooks")).expect("made");
+    let engine = format!("    printf '%s' '{}'", shell(Path::new(binary())));
+    let review = "    env > \"$hw_root/ran-review\"\n    return 0";
+    an_extension(&new.0, Some(&engine), review);
+    let project = new.0.to_string_lossy().into_owned();
+    let output = run_command(
+        &new.0.join(".claude"),
+        &command_of(&new_settings(&new.0), "review"),
+        &stop_payload(&new.0, "below", false),
+        &no_engine(),
+        &[],
+        &[("CLAUDE_PROJECT_DIR", &project)],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let env = std::fs::read_to_string(new.0.join("ran-review")).expect("hw_local_review ran");
+    assert!(env.contains("CLAUDE_PROJECT_DIR="), "{env}");
+    for name in ["HEADWATER_HOOK_TEXT", "HEADWATER_HOOK_ENGINE"] {
+        assert!(!env.contains(name), "{name} is still set:\n{env}");
+    }
+}
+
+/// Where `lib.local.sh` defines `hw_engine`, that function alone decides. An
+/// engine on the `PATH` is not a second answer when it fails.
+#[test]
+fn a_repository_whose_own_lookup_finds_no_engine_gets_the_line_and_no_engine_from_the_path() {
+    let old = an_old_adopter("lookup-old");
+    let new = an_adopter("lookup-new");
+    std::fs::create_dir_all(new.0.join(".claude/hooks")).expect("made");
+    let settings = [frozen("settings.json"), new_settings(&new.0)];
+    for moment in MOMENTS {
+        let mut answers = Vec::new();
+        for (root, settings) in [&old.0, &new.0].into_iter().zip(&settings) {
+            an_extension(root, Some("    return 1"), "    return 2");
+            let payload = match moment {
+                "intent" => prompt(root, "l", "change src/main.rs"),
+                "review" => stop_payload(root, "l", false),
+                "read" => tool_payload(root, "PreToolUse", "Read", "l", "src/main.rs"),
+                _ => tool_payload(root, "PreToolUse", "Edit", "l", "src/main.rs"),
+            };
+            let output = run_command(
+                root,
+                &command_of(settings, moment),
+                &payload,
+                &path_with_the_binary(),
+                &[],
+                &[],
+            );
+            assert_eq!(output.status.code(), Some(0), "{moment}");
+            assert!(
+                output.stderr.is_empty(),
+                "{moment}: {}",
+                text(&output.stderr)
+            );
+            answers.push(text(&output.stdout));
+        }
+        assert_eq!(answers[0], answers[1], "{moment}");
+        assert_eq!(
+            answers[1].contains("no headwater engine was found"),
+            ["write", "review"].contains(&moment),
+            "{moment}: {}",
+            answers[1]
+        );
+        assert!(
+            !new.0.join(format!("ran-{moment}")).exists(),
+            "{moment} runs nothing"
+        );
+    }
+}
+
+/// Release 0.16.1 answers `hook` with exit 1, and the Copilot CLI denies an
+/// edit when a hook before it fails. So no entry passes that status on.
+#[test]
+fn an_engine_that_is_older_than_the_verb_blocks_nothing_and_is_named_once() {
+    let scratch = an_adopter("older");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let older = root.join("older engine");
+    std::fs::create_dir_all(&older).expect("made");
+    let stub = older.join("headwater");
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\necho 'unrecognized subcommand hook' >&2\nexit \"${HW_STUB_EXIT:-1}\"\n",
+    )
+    .expect("writes");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    }
+    let path = format!("{}:/usr/bin:/bin", posix(&older));
+    for status in ["1", "101", "127"] {
+        for copilot in [false, true] {
+            for moment in MOMENTS {
+                let mut environment = vec![("HW_STUB_EXIT", status)];
+                if copilot {
+                    environment.push(("COPILOT_CLI", "1"));
+                }
+                let payload = tool_payload(root, "PreToolUse", "Edit", "o", "src/main.rs");
+                let output = run_command(
+                    root,
+                    &command_of(&settings, moment),
+                    &payload,
+                    &path,
+                    &[],
+                    &environment,
+                );
+                let what = format!("{moment}, exit {status}, COPILOT_CLI {copilot}");
+                let out = text(&output.stdout);
+                assert_eq!(output.status.code(), Some(0), "{what}");
+                assert!(output.stderr.is_empty(), "{what}: {}", text(&output.stderr));
+                if ["write", "review"].contains(&moment) {
+                    assert_eq!(out.lines().count(), 1, "{what}: {out}");
+                    assert!(out.contains("older engine/headwater"), "{what}: {out}");
+                    assert!(
+                        !out.contains("no headwater engine was found"),
+                        "{what}: {out}"
+                    );
+                    assert_ne!(
+                        headwater_yaml::json::count(&out, &[]),
+                        None,
+                        "{what}: {out}"
+                    );
+                    assert!(
+                        !out.contains("deny") && !out.contains("block"),
+                        "{what}: {out}"
+                    );
+                } else {
+                    assert_eq!(out, "", "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// The argument names the moment. A payload that names another event moves
+/// nothing.
+#[test]
+fn the_word_picks_the_moment_and_the_payload_never_does() {
+    let scratch = an_adopter("dispatch");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let at = root.join("docs/answers/main.md");
+    let body = std::fs::read_to_string(&at).expect("reads");
+    std::fs::write(&at, format!("{body}\nSee [the other](gone.md).\n")).expect("writes");
+    let run = |moment: &str, payload: &str| {
+        run_command(
+            root,
+            &command_of(&settings, moment),
+            payload,
+            &path_with_the_binary(),
+            &[],
+            &[],
+        )
+    };
+    let edit = |event| tool_payload(root, event, "Edit", "d", "docs/answers/main.md");
+    succeeded(&run("touch", &edit("PreToolUse")), "touch");
+    // Every event a harness has, given to the review: each one is a stop.
+    for event in ["Stop", "PreToolUse", "UserPromptSubmit"] {
+        assert_eq!(
+            run("review", &edit(event)).status.code(),
+            Some(2),
+            "{event}"
+        );
+    }
+    // A stop given to each other moment blocks nothing and checks nothing.
+    let stop = stop_payload(root, "d", false);
+    for moment in ["intent", "read", "write", "touch"] {
+        let output = run(moment, &stop);
+        assert_eq!(output.status.code(), Some(0), "{moment}");
+        assert_eq!(text(&output.stdout) + &text(&output.stderr), "", "{moment}");
+    }
+    let asked = prompt(root, "d", "change src/main.rs");
+    let answer = run("intent", &asked).stdout;
+    assert!(!answer.is_empty());
+    assert_eq!(
+        answer,
+        run("intent", &asked.replace("UserPromptSubmit", "Stop")).stdout
+    );
+}
+
+/// `touch collect` is the one other thing a script did.
+#[test]
+fn touch_collect_removes_the_record_of_a_session_that_ended_as_the_script_did() {
+    let old = an_old_adopter("collect-old");
+    let new = an_adopter("collect-new");
+    let collect = |root: &Path, script: bool| {
+        let jobs = root.join("jobs");
+        for (job, session, state) in [("a", "ended", "done"), ("b", "live", "running")] {
+            std::fs::create_dir_all(jobs.join(job)).expect("made");
+            std::fs::write(
+                jobs.join(job).join("state.json"),
+                format!("{{\"sessionId\":\"{session}\",\"state\":\"{state}\"}}"),
+            )
+            .expect("writes");
+            let record = root.join(".git/headwater-session").join(session);
+            std::fs::create_dir_all(&record).expect("made");
+            std::fs::write(record.join("touched"), "a\n").expect("writes");
+        }
+        let command = if script {
+            "sh .claude/hooks/touch.sh collect"
+        } else {
+            "headwater hook touch collect"
+        };
+        let jobs = shell(&jobs);
+        let environment = [("HEADWATER_JOBS_ROOT", jobs.as_str())];
+        let output = run_command(
+            root,
+            command,
+            "",
+            &path_with_the_binary(),
+            &[],
+            &environment,
+        );
+        let left: Vec<bool> = ["ended", "live"]
+            .iter()
+            .map(|session| root.join(".git/headwater-session").join(session).exists())
+            .collect();
+        assert_eq!(left, [false, true]);
+        seen(root, "live", &output)
+    };
+    let answer = collect(&new.0, false);
+    assert_eq!(answer, collect(&old.0, true));
+    assert!(answer.out.contains("COLLECTED: ended"), "{answer:?}");
+}
+
+/// A word that names no moment is a mistake in an entry, and it is the one
+/// exit 1. The status 2 of `clap` would be a block.
+#[test]
+fn a_word_that_names_no_moment_exits_1_and_never_2() {
+    let scratch = Scratch::new("no-moment");
+    for words in [
+        &["hook"][..],
+        &["hook", "stop"],
+        &["hook", "Intent"],
+        &["hook", "touch", "all"],
+        &["hook", "read", "more"],
+        &["hook", "review", "--fast"],
+    ] {
+        let output = headwater(&scratch.0, words);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{words:?}: {}",
+            text(&output.stderr)
+        );
+        assert!(output.stdout.is_empty(), "{words:?}");
+        assert!(!output.stderr.is_empty(), "{words:?}");
+    }
+}
+
+/// The rows of the table under "The output with no engine" of the contract
+/// are what the entries print, with `<line>` for the sentence.
+#[test]
+fn the_entries_print_the_shapes_with_no_engine_that_the_contract_states() {
+    let page =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/interfaces/headwater-hook.md");
+    let page = std::fs::read_to_string(&page).expect("the contract reads");
+    let section = page
+        .split("### The output with no engine")
+        .nth(1)
+        .and_then(|rest| rest.split("\n### ").next())
+        .expect("the section is there");
+    let rows: Vec<Vec<&str>> = section
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .map(|line| {
+            line.trim_matches('|')
+                .split(" | ")
+                .map(|cell| cell.trim().trim_matches('`'))
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows.len(), 4, "two moments, two forms: {rows:?}");
+
+    let scratch = an_adopter("shapes");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let empty = root.join("empty");
+    std::fs::create_dir_all(&empty).expect("made");
+    for row in rows {
+        let [moment, harness, shape] = row[..] else {
+            panic!("{row:?} has three cells")
+        };
+        let environment: &[(&str, &str)] = if harness == "Copilot CLI" {
+            &[("COPILOT_CLI", "1")]
+        } else {
+            &[]
+        };
+        let output = run_command(
+            root,
+            &command_of(&settings, moment),
+            "",
+            &posix(&empty),
+            &[],
+            environment,
+        );
+        let out = text(&output.stdout);
+        let (open, close) = shape.split_once("<line>").expect("the shape holds <line>");
+        let line = out
+            .trim_end_matches('\n')
+            .strip_prefix(open)
+            .and_then(|rest| rest.strip_suffix(close))
+            .unwrap_or_else(|| {
+                panic!("{moment} for {harness} prints {out}, and the page states {shape}")
+            });
+        assert!(line.starts_with("Headwater: "), "{line}");
+        assert!(!line.contains('"') && !line.contains('\\'), "{line}");
+    }
+}
