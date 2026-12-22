@@ -2030,7 +2030,9 @@ fn publish_check(
         "{}",
         indent(&format!(
             "The vendored copy and a fresh publish of the source differ: either the source changed \
-             and nobody republished it, or somebody edited the vendored copy. These four steps, in \
+             and nobody republished it, or somebody edited the vendored copy. Where the source \
+             changed, give it a new version first, because `vendor` refuses different bytes under \
+             the version already installed. These four steps, in \
              this order, make the vendored copy a fresh publish again:\n  \
              headwater taxonomy publish --from {from} --out <scratch-dir>\n  \
              write the digest `publish` prints as `taxonomy.digest` in `.headwater/taxonomy.yml`\n  \
@@ -2470,33 +2472,6 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
         "{}",
         headwater_cli::setup::after_vendor(root, &record.package, expect)
     );
-
-    // The one fact this run can see that no other run of this engine can, so it
-    // is said last, where a reader who read nothing else still meets it.
-    // `package::vendor` decided it and carried it out; nothing here re-reads the
-    // record to re-derive it.
-    if let Some(divergence) = &vendored.divergence {
-        println!(
-            "\nVersion {} of {} now names two sets of bytes.",
-            divergence.version, record.package
-        );
-        println!(
-            "  the artifact that was installed  {}  {} files",
-            divergence.installed_digest, divergence.installed_members
-        );
-        println!(
-            "  the artifact installed just now  {}  {} files",
-            record.digest,
-            record.members.len()
-        );
-        println!(
-            "\nA pin names bytes and a version number does not name an artifact. Nothing refuses \
-             a second publication of different bytes under a version already published, so this \
-             run installed the artifact you pinned and reports the pair rather than refusing it. \
-             Hold the digest, not the version, wherever a consumer states which artifact it \
-             received."
-        );
-    }
     ExitCode::SUCCESS
 }
 
