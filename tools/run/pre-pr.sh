@@ -3,10 +3,12 @@
 # order `.claude/agents/hw-build.md` states: merge `origin/main`, check the format, review
 # the hand-built site pages, rebuild the engine, regenerate, the commit gate, and the
 # fixture suites CI runs over the tree. The workspace test suite is left to CI,
-# and `--full` re-blesses and runs it here too, between the regenerate and the gate.
+# and so are the four long probe suites on a branch that changes no probe path.
+# `--full` runs all of them here too, the workspace suite blessed and between
+# the regenerate and the gate.
 #
 #     sh tools/run/pre-pr.sh <issue|none>     in the builder's own worktree, on its branch
-#     sh tools/run/pre-pr.sh <issue|none> --full     the same, with the workspace suite
+#     sh tools/run/pre-pr.sh <issue|none> --full     the same, with the workspace suite and the probe suites
 #     sh tools/run/pre-pr.sh <issue|none> --only <name>[,<name>...]     rerun only the named steps and fixture suites
 #     sh tools/run/pre-pr.sh <issue|none> --failed     rerun only what the previous run recorded as failed
 #
@@ -18,13 +20,31 @@
 # toolchain once per build, and the definition says when.
 #
 # The `suite` step is not in the default run (owner, 2026-12-22). CI runs the
-# suite on every push, so a run here was a second one, on a host that also
-# serves CI jobs, and it was 1,278 s of the 1,665 s run measured below. A default run that passes prints
+# suite on every push, in `Engine tests` on a hosted runner, so a run here
+# repeats it, and it was 1,278 s of the 1,665 s run measured below. A default run that passes prints
 # `PRE-PR: ok, workspace suite not run`, and its `SUITE:` line leaves the suite
 # to CI, so a skip never reads as a pass. The suite step also re-blesses the
 # recorded engine fixtures, so after a default run a stale one shows only in
 # CI. `.claude/agents/hw-build.md` says how a builder blesses the crates it
 # changed, and when it runs `--full`.
+#
+# Four probe suites, which the `gated` variable names, follow the gate that CI
+# reads, `tools/ci/probe-gate.sh` (2026-12-22). The gate is asked once, after
+# the merge, as a push of this branch, and it alone knows the probe paths. A
+# default run skips the four only when the gate exits 0 and writes exactly
+# `run=false`. Every other answer runs them. So does an uncommitted change,
+# because the gate reads commits. `--full` and a selection never ask it.
+# Two of the four are suites that CI itself gates, and nothing runs those
+# before the merge once both have skipped them: `tools/probe/oracle-fixtures.sh`
+# and `tools/probe/probe-oracle-fixtures.sh` then run on the push to `main`.
+# They grade a copy of the whole checkout, so a change to `engine/` or `docs/`
+# alone can break one, as #1907 did. When yours could, name them with `--only`.
+# The other two, `tools/probe/campaign-fixtures.sh` and
+# `tools/probe/probe-record-fixtures.sh`, run in CI on every push, in the
+# required job `Recorder confinement (hosted)`, so no merge goes untested. In
+# the 100 failed push runs from 2026-12-07 to 2026-12-22, no probe suite failed
+# on a branch that the gate would have skipped. A default run that skips them
+# says `probe suites not run` on its first line, and names them on `PROBES:`.
 #
 # It stops at the first failed step, prints the block with that step named
 # and the log it wrote, and exits 1; the builder repairs and runs it again.
@@ -38,7 +58,8 @@
 # a run with no selection writes that record new, and a partial run updates
 # the names it ran. Neither clears a failure of a step that it skipped: a
 # recorded `suite` failure outlives a default run, and a recorded `site`
-# failure outlives a run with no browser. A log is not the record, because a
+# failure outlives a run with no browser, and a recorded failure of a probe
+# suite outlives every run that did not run it. A log is not the record, because a
 # step a later run did not reach keeps its older log. The selected steps run
 # in the order of the `--full` run and stop at the first failure. A partial run
 # merges `origin/main` only when `merge` is named, because a merge in the
@@ -166,7 +187,7 @@
 #   not run here: tools/site/site-redirects-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-review-fixtures.sh  tests a site review tool that needs a browser; a step of the site jobs
 #
-#     PRE-PR: ok, workspace suite not run | failed at <step>      a default run; `--full` prints `ok` alone; a partial run prints `partial ok (<names>)` or `partial, failed at <step> (<names>)`; `, site review skipped` follows when this host has no browser
+#     PRE-PR: ok, workspace suite not run | failed at <step>      a default run; `, probe suites not run` follows when the gate skipped them; `--full` prints `ok` alone; a partial run prints `partial ok (<names>)` or `partial, failed at <step> (<names>)`; `, site review skipped` follows when this host has no browser
 #     MERGED: origin/main at <sha>, <n> commits brought in | conflict on <files>
 #     BUILT: <engine>
 #     GENERATED: ok
@@ -175,6 +196,7 @@
 #     SITE: ok | fail | skipped, no browser
 #     CHECK: ok | fail
 #     FIXTURES: ok | failed: <names>
+#     PROBES: run, <why> | not run, left to CI: <names> (<why>)
 #     MOVED: <file>          one per line: what the regenerate, the n8n bless and, when it ran, the suite's bless changed, for the builder to read and commit
 #     LOGS: <dir>            one log per step and per suite, the record `--failed` reads, and `jobs/` with the exit status of each suite; the last line of every run that exits 0 or 1
 #     a step that a run did not get to reads `not reached`, and one that a partial run did not select reads `not selected`
@@ -186,17 +208,21 @@
 # policy requires, and the engine is resolved as every other consumer
 # resolves it, by `tools/repo/resolve-engine.sh`. For a fixture:
 # `HEADWATER_ENGINE` names the engine, `HW_CARGO` the wrapper,
-# `HW_SITE_REVIEW` the site review and `HW_PRE_PR_FIXTURES` the fixture list.
+# `HW_SITE_REVIEW` the site review, `HW_PROBE_GATE` the probe gate and `HW_PRE_PR_FIXTURES` the fixture list.
 
 set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cargo=${HW_CARGO:-$root/tools/hw-cargo}
 review=${HW_SITE_REVIEW:-$root/tools/site/review-site.py}
+gate=${HW_PROBE_GATE:-$root/tools/ci/probe-gate.sh}
 fixtures=${HW_PRE_PR_FIXTURES:-".claude/agents/fixtures.sh .claude/skills/fixtures.sh .claude/hooks/fixtures.sh tools/repo/developing-fixtures.sh tools/repo/engine-resolver-fixtures.sh tools/repo/collation-fixtures.sh tools/repo/scratch-cleanup-fixtures.sh tools/engine/build-declaration-fixtures.sh tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh tools/engine/engine-readme-fixtures.sh tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh tools/repo/release-guide-fixtures.sh tools/taxonomy/n8n-fixtures.sh tools/ci/probe-gate-fixtures.sh tools/probe/ci-confine-fixtures.sh"}
 # The suites of the list that run alone, after the concurrent batch. The
 # header gives the reason for each.
 serial='.claude/hooks/fixtures.sh tools/taxonomy/n8n-fixtures.sh'
+# The suites that a default run skips when the probe gate says so. The header
+# gives the reason for each.
+gated='tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh'
 jobs=${HW_PRE_PR_JOBS:-4}
 steps='merge fmt site build generate suite check fixtures'
 
@@ -255,7 +281,8 @@ else
 fi
 mkdir -p "$logs" || exit 1
 # What the last run failed, one step or suite per line, for `--failed`. The
-# header says which run writes what; a log is no record, because a step a later run did not reach keeps its old log.
+# header says which run writes what; a log is no record, because a step a
+# later run did not reach keeps its old log.
 record="$logs/failed"
 
 # --- the selection -----------------------------------------------------------
@@ -285,7 +312,12 @@ want() {
     case " $sel " in *" $1 "*) return 0 ;; esac
     return 1
 }
-want_suite() { want fixtures || want "$1"; }
+# The gated suites that this run leaves to CI, which the probe gate fills in.
+probes_left=''
+want_suite() {
+    case " $probes_left " in *" $1 "*) return 1 ;; esac
+    want fixtures || want "$1"
+}
 want_fixtures() {
     for f in $fixtures; do want_suite "$f" && return 0; done
     return 1
@@ -297,7 +329,7 @@ want_build() { want build || want generate || want check || want_fixtures; }
 
 skipped='not reached'
 [ -n "$sel" ] && skipped='not selected'
-merged=$skipped built=$skipped generated=$skipped suite=$skipped fmt=$skipped site=$skipped check=$skipped fixt=$skipped
+merged=$skipped built=$skipped generated=$skipped suite=$skipped fmt=$skipped site=$skipped check=$skipped fixt=$skipped probes=$skipped
 want merge && merged='not reached'
 want fmt && fmt='not reached'
 want site && site='not reached'
@@ -315,16 +347,22 @@ want_fixtures && fixt='not reached'
 passed_names='' failed_names=''
 # write_record: a partial run drops what it passed or failed from the old
 # record and adds what it failed. A run with no selection writes what it
-# failed, and keeps from the old record only a step it skipped.
+# failed, and keeps from the old record only a step it skipped and a gated
+# probe suite it did not run.
 write_record() {
     keep=''
     for name in $(cat "$record" 2>/dev/null); do
         case " $passed_names $failed_names " in *" $name "*) continue ;; esac
         if [ -z "$sel" ]; then
-            case "$name:$suite:$site" in
-                suite:'not run'*) ;;
-                site:*:skipped*) ;;
-                *) continue ;;
+            case " $gated " in
+                *" $name "*) ;;
+                *)
+                    case "$name:$suite:$site" in
+                        suite:'not run'*) ;;
+                        site:*:skipped*) ;;
+                        *) continue ;;
+                    esac
+                    ;;
             esac
         fi
         keep="$keep $name"
@@ -343,6 +381,7 @@ finish() {
     write_record
     ok=ok
     case $suite in 'not run'*) ok="$ok, workspace suite not run" ;; esac
+    [ -n "$probes_left" ] && ok="$ok, probe suites not run"
     case $site in skipped*) ok="$ok, site review skipped" ;; esac
     if [ -z "$sel" ]; then
         [ "$1" = ok ] && printf 'PRE-PR: %s\n' "$ok" || printf 'PRE-PR: %s\n' "$1"
@@ -351,8 +390,8 @@ finish() {
     else
         printf 'PRE-PR: partial, %s (%s)\n' "$1" "$sel"
     fi
-    printf 'MERGED: %s\nBUILT: %s\nGENERATED: %s\nSUITE: %s\nFMT: %s\nSITE: %s\nCHECK: %s\nFIXTURES: %s\n' \
-        "$merged" "$built" "$generated" "$suite" "$fmt" "$site" "$check" "$fixt"
+    printf 'MERGED: %s\nBUILT: %s\nGENERATED: %s\nSUITE: %s\nFMT: %s\nSITE: %s\nCHECK: %s\nFIXTURES: %s\nPROBES: %s\n' \
+        "$merged" "$built" "$generated" "$suite" "$fmt" "$site" "$check" "$fixt" "$probes"
     git status --porcelain 2>/dev/null | sed 's/^...//' | while IFS= read -r file; do
         printf 'MOVED: %s\n' "$file"
     done
@@ -403,9 +442,41 @@ if want merge; then
     passed_names="$passed_names merge"
 fi
 
+# --- the probe gate ----------------------------------------------------------
+# Asked here, before the regenerate can move a file, and only by a default
+# run. `probes_left` stays empty, so the suites run, on every answer but one.
+if [ -n "$full" ]; then
+    probes='run, --full'
+elif [ -z "$sel" ]; then
+    present=''
+    for f in $gated; do
+        case " $fixtures " in *" $f "*) [ -f "$tree/$f" ] && present="$present $f" ;; esac
+    done
+    present=${present# }
+    answer="$logs/probe-gate.out"
+    if [ -z "$present" ]; then
+        probes='none in this tree'
+    elif ! dirty=$(git status --porcelain 2>/dev/null) || [ -n "$dirty" ]; then
+        probes='run, the tree has a change that is not committed, which the gate does not read'
+    elif ! rm -f "$answer" || [ -e "$answer" ]; then
+        probes="run, $answer could not be cleared"
+    elif ! why=$(EVENT=push GITHUB_REF="refs/heads/$branch" GITHUB_OUTPUT="$answer" GITHUB_STEP_SUMMARY='' sh "$gate" 2>/dev/null); then
+        probes='run, the probe gate failed'
+    elif [ "$(cat "$answer" 2>/dev/null)" = run=false ]; then
+        probes_left=$present
+        probes="not run, left to CI: $present (${why#probe-gate: })"
+        for f in $present; do
+            grep -qxF "$f" "$record" 2>/dev/null && probes="$probes; an earlier run recorded $f as failed, and \`--failed\` reruns it"
+        done
+    else
+        probes="run, ${why#probe-gate: }"
+    fi
+fi
+
 # --- format ------------------------------------------------------------------
 # First after the merge, because it takes seconds and reads only the source:
-# when the suite ran by default, #2088's first pass waited 21 minutes on the suite to fail here in 2 seconds.
+# when the suite ran by default, #2088's first pass waited 21 minutes on the
+# suite to fail here in 2 seconds.
 if want fmt; then
     if ! sh "$cargo" fmt --manifest-path engine/Cargo.toml --all -- --check > "$logs/fmt.log" 2>&1; then
         fmt="fail ($logs/fmt.log)"
