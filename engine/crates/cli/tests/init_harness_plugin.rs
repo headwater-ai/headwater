@@ -262,6 +262,8 @@ fn every_entry_answers_a_declared_project_and_is_silent_in_every_other_one() {
     ] {
         put(&project.0, at, &format!("echo ran >> '{}'\n", shell(&mark)));
     }
+    // A directory with no declaration in it is not a declaration.
+    put(&bare.0, ".headwater/cache/checks", "");
     for project in [&bare, &stranger] {
         git(&project.0, &["init", "--quiet"]);
         put(&project.0, "src/main.rs", "fn main() {}\n");
@@ -482,6 +484,63 @@ fn a_moment_that_the_project_commits_is_not_run_a_second_time() {
     assert!(speaks("intent", &with));
 }
 
+/// `HEADWATER_HOOK_ROOT` names the repository to answer for, and it wins over
+/// the project in both directions.
+#[test]
+fn the_named_root_decides_whether_there_is_a_declaration() {
+    let plugin = a_plugin("plugin-root");
+    let declared = a_declared_project("plugin-root-declared");
+    let bare = Scratch::new("plugin-root-bare");
+    git(&bare.0, &["init", "--quiet"]);
+    let entries = entries(&plugin.0);
+    let entry = entries.iter().find(|entry| entry.moment == "read");
+    let entry = entry.expect("the read");
+    for (project, root, speaks) in [(&bare, &declared, true), (&declared, &bare, false)] {
+        let named = shell(&root.0);
+        let more = [("HEADWATER_HOOK_ROOT", named.as_str())];
+        let payload = payload_of(&root.0, entry, "n");
+        let path = path_with_the_binary();
+        let output = run_entry(&plugin.0, &project.0, entry, &payload, &path, &more);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            !output.stdout.is_empty(),
+            speaks,
+            "{}",
+            text(&output.stdout)
+        );
+    }
+}
+
+/// The verb gives no answer for a plugin whose folder it does not know.
+#[test]
+fn the_verb_is_silent_for_a_plugin_with_no_folder() {
+    let project = a_declared_project("plugin-no-folder");
+    let payload = tool_payload(
+        &project.0,
+        "PreToolUse",
+        "Write",
+        "f",
+        "docs/answers/new.md",
+    );
+    let command = format!("'{}' hook write", shell(Path::new(binary())));
+    let run = |more: &[(&str, &str)]| {
+        let output = run_command(
+            &project.0,
+            &command,
+            &payload,
+            &path_with_the_binary(),
+            &[],
+            more,
+        );
+        assert_eq!(output.status.code(), Some(0));
+        text(&output.stdout)
+    };
+    assert!(run(&[]).contains("deny"));
+    assert_eq!(run(&[("HEADWATER_PLUGIN", ENGINE)]), "");
+    let empty = [("HEADWATER_PLUGIN", ENGINE), ("CLAUDE_PLUGIN_ROOT", "")];
+    assert_eq!(run(&empty), "");
+}
+
 /// The extension of the plugin is in the folder of the plugin, and the verb
 /// reads it there too.
 #[test]
@@ -594,7 +653,7 @@ fn the_server_of_the_plugin_has_no_tool_where_there_is_no_declaration_and_does_n
     assert_eq!(lines.len(), 3, "{out}");
     assert!(lines[0].contains("\"protocolVersion\""), "{out}");
     assert!(lines[1].contains("\"result\":{\"tools\":[]}"), "{out}");
-    assert!(lines[2].contains("\"error\""), "{out}");
+    assert!(lines[2].contains("this server has no tool"), "{out}");
     for none in [None, Some("")] {
         let refused = mcp(&bare.0, none);
         assert_eq!(refused.status.code(), Some(1), "{none:?}");
@@ -809,7 +868,7 @@ fn a_folder_of_another_engine_is_named_once_and_then_written_over() {
         // The manifest is the record of the folder, so it changes last.
         let out = text(&written.stdout);
         let changes = |line: &&str| line.starts_with("wrote ") || line.starts_with("deleted ");
-        let last = out.lines().filter(changes).last().expect("a change");
+        let last = out.lines().rfind(changes).expect("a change");
         assert!(last.contains(MANIFEST), "{out}");
         succeeded(&step(&plugin.0, true), "--check after the step");
         assert!(plugin.0.join("README.md").exists());
@@ -851,28 +910,34 @@ fn an_edited_folder_of_another_engine_stops_every_write() {
     }
 }
 
-/// A Markdown file carries its own record, so a leftover that the manifest
-/// does not name is known too.
+/// `init --harness` puts the same record on the copies that a repository
+/// commits, and a folder can hold other plugins. So the record alone never lets
+/// the step delete a file.
 #[test]
-fn a_leftover_file_of_headwater_fails_the_check_and_the_step_deletes_it() {
-    let plugin = a_plugin("plugin-leftover");
-    let left = "skills/headwater-old/SKILL.md";
-    let bytes = headwater_cli::harness::installed("---\nname: headwater-old\n---\n");
-    put(&plugin.0, left, &bytes);
-    let said = refused(&step(&plugin.0, true));
-    assert!(
-        said.contains(left) && said.contains("does not have"),
-        "{said}"
-    );
-
-    put(&plugin.0, left, &bytes.replace("name:", "Name:"));
-    assert!(refused(&step(&plugin.0, false)).contains(left));
-    assert!(plugin.0.join(left).exists(), "an edited file stays");
-
-    put(&plugin.0, left, &bytes);
-    succeeded(&step(&plugin.0, false), "the step");
-    assert!(!plugin.0.join(left).exists());
-    succeeded(&step(&plugin.0, true), "--check");
+fn a_marked_file_that_the_manifest_does_not_record_is_named_and_kept() {
+    // The folder is a repository that commits the harness set.
+    let repository = an_adopter("plugin-in-a-repository");
+    std::fs::remove_file(repository.0.join(".mcp.json")).expect("removes");
+    // The folder holds the folder of a plugin.
+    let above = Scratch::new("plugin-above");
+    succeeded(&step(&above.0.join("headwater"), false), "the plugin below");
+    // The folder is a plugin, and somebody added a marked file.
+    let beside = a_plugin("plugin-beside");
+    let bytes = headwater_cli::harness::installed("---\nname: ours\n---\n");
+    put(&beside.0, "skills/ours/SKILL.md", &bytes);
+    for folder in [&repository.0, &above.0, &beside.0] {
+        let before = tree(folder);
+        let written = step(folder, false);
+        succeeded(&written, "the step");
+        assert!(!text(&written.stdout).contains("deleted "));
+        let after = tree(folder);
+        for file in &before {
+            assert!(after.contains(file), "{} is kept", file.0);
+        }
+        let checked = step(folder, true);
+        succeeded(&checked, "--check");
+        assert!(text(&checked.stdout).contains("SKILL.md, which is not"));
+    }
 }
 
 /// A digest is no signature. A manifest that names a file outside the folder
@@ -890,6 +955,14 @@ fn a_manifest_that_names_a_path_outside_the_folder_deletes_nothing() {
     let said = refused(&step(&plugin.0, false));
     assert!(said.contains(MANIFEST), "{said}");
     assert!(outside.0.join("kept").exists());
+
+    // On Windows, `C:kept` is a path of another drive.
+    #[cfg(unix)]
+    {
+        let plugin = a_plugin_of("plugin-drive", "0.0.9", &[("C:kept", "kept\n")]);
+        assert!(refused(&step(&plugin.0, false)).contains(MANIFEST));
+        assert!(plugin.0.join("C:kept").exists());
+    }
 }
 
 #[cfg(unix)]
