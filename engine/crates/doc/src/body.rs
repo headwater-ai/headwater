@@ -274,7 +274,7 @@ pub struct Link {
     pub image: bool,
     /// Whether it sits inside a block quote, and so belongs to another author.
     pub quoted: bool,
-    /// The reference definition a reference, collapsed or shortcut link takes
+    /// The reference definition a reference, collapsed or shortcut link or image takes
     /// its destination from, from its `[` to the end of its title, and nothing
     /// for any other form. The destination of such a link is written there and
     /// not inside [`Link::span`], so a writer that rewrites it edits this range
@@ -435,7 +435,13 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
         .iter()
         .map(|(label, definition)| (label.to_lowercase(), definition.span.clone()))
         .collect();
-    let definition_of = |label: &str| {
+    let definition_of = |form: LinkForm, label: &str| {
+        if !matches!(
+            form,
+            LinkForm::Reference | LinkForm::Collapsed | LinkForm::Shortcut
+        ) {
+            return None;
+        }
         let label = label.to_lowercase();
         definitions
             .iter()
@@ -477,16 +483,12 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     form: form_of(link_type),
                     image: false,
                     quoted: quote_depth > 0,
-                    definition: match form_of(link_type) {
-                        LinkForm::Reference | LinkForm::Collapsed | LinkForm::Shortcut => {
-                            definition_of(&id)
-                        }
-                        _ => None,
-                    },
+                    definition: definition_of(form_of(link_type), &id),
                 }),
                 Tag::Image {
                     link_type,
                     dest_url,
+                    id,
                     ..
                 } => links.push(Link {
                     destination: dest_url.to_string(),
@@ -495,7 +497,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     form: form_of(link_type),
                     image: true,
                     quoted: quote_depth > 0,
-                    definition: None,
+                    definition: definition_of(form_of(link_type), &id),
                 }),
                 _ => {}
             },

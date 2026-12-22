@@ -22,7 +22,9 @@
 #
 # THE POPULATION is not a list. It is every `*.sh` path named on a line that
 # is not a comment in `.github/workflows/*.yml`, together with every path in
-# the default fixture list of `tools/run/pre-pr.sh`, read fresh on every run.
+# the default fixture list of `tools/run/pre-pr.sh`, each suite that script
+# runs by name alone, and `tools/probe/grader-check.sh`, which runs those before
+# a paid session. It is read fresh on every run.
 # A suite that CI starts to run enters it with no edit to this file. A path
 # that is not a file in the tree (a generated script under `$RUNNER_TEMP`) is
 # not read.
@@ -101,7 +103,7 @@ more_than() {
 }
 
 # population: one path per line, relative to the root, of every shell script
-# a CI workflow or the default fixture list of `pre-pr.sh` runs.
+# a CI workflow, `pre-pr.sh` or the check before a paid run runs.
 population() {
     {
         for workflow in "$root"/.github/workflows/*.yml; do
@@ -109,6 +111,8 @@ population() {
         done
         sed -n 's/^fixtures=\${HW_PRE_PR_FIXTURES:-"\(.*\)"}$/\1/p' "$root/tools/run/pre-pr.sh" |
             tr ' ' '\n'
+        sed -n "s/^by_name='\\(.*\\)'\$/\\1/p" "$root/tools/run/pre-pr.sh" | tr ' ' '\n'
+        echo tools/probe/grader-check.sh
     } | sed 's#^\./##' | grep -v '^$' | LC_ALL=C sort -u | while read -r path; do
         [ -f "$root/$path" ] && printf '%s\n' "$path"
     done
@@ -265,6 +269,8 @@ for path in $(sed -n 's/^fixtures=\${HW_PRE_PR_FIXTURES:-"\(.*\)"}$/\1/p' "$root
     grep -qxF "$path" "$scratch/population" || missing="$missing $path"
 done
 same "every suite in the fixture list of pre-pr.sh is read" "" "$missing"
+same "and so are the four that run before a paid run" 4 \
+    "$(grep -cE '^tools/probe/(oracle|probe-oracle|probe-record|campaign)-fixtures\.sh$' "$scratch/population")"
 # Two that only one workflow names: the beside suite of ci.yml and the issue
 # script of install-routes.yml, so a reader of ci.yml alone fails here.
 same "a suite CI runs in the background, and a script another workflow runs, are read" \

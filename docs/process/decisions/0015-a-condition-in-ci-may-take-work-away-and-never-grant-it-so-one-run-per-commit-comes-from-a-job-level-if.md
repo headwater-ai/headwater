@@ -44,4 +44,6 @@ A push to a branch of this repository that has an open pull request starts two r
 
 A pull request from a branch of this repository shows two check runs of each required name on one commit. GitHub reads the pair together, so a skipped run never hides a failed one.
 
+**Amended 2026-12-22: `tools/ci/probe-gate.sh` decides one suite.** The gate skipped three probe suites on a branch that changes no probe path. The owner took two of them, `tools/probe/oracle-fixtures.sh` and `tools/probe/probe-oracle-fixtures.sh`, out of CI. They now run before a paid run, as [HW-DR-0112](../../decisions/0112-the-additive-campaign-measures-eleven-actions-by-five-layers-in-seven-scenarios.md) records. The gate still decides `tools/probe/try-fixtures.sh`.
+
 A new condition that grants work, a filter on a trigger, or an expression in a job name is a defect under this record.

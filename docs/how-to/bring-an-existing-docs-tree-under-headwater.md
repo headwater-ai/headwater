@@ -66,7 +66,7 @@ On a tree with no `.headwater/` directory, each verb that reads the lock refuses
 
 Read the fragment before you paste it. The purpose is a first draft, because a tree does not say what a page is for. The kind requires each front-matter key that every page of the directory writes, so remove a requirement that you do not mean. It also requires each heading that every page writes. A heading that ends in an explicit id, such as `## Setup {#install}` on a Docusaurus site, gives the section `Setup`. A link to `#install` also resolves ([HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md)).
 
-The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So each page of a proposed kind that writes no single `id` value gets one `identifier.unusable` finding after the resolve. A second `#` comment in the fragment gives that count. An `id` value that another tool wrote, such as `index`, can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). Do these four things in order:
+The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So after the resolve, a proposed kind that has pages with no `id` gets one `identifier.unusable` finding, on `.headwater/taxonomy.lock` ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). A page whose `id` is a list gets its own finding. A second `#` comment in the fragment gives the count of these pages. An `id` value that another tool wrote, such as `index`, can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). Do these four things in order:
 
 1. Put the fragment under `add:` in `.headwater/overlay.yml`.
 2. Run `headwater taxonomy resolve`.
@@ -121,7 +121,7 @@ last_verified: 2026-01-15
 # Install
 ```
 
-Give each facet that the line names. A facet with a closed set of values, such as `status`, takes a value from its set, and `headwater check` reports a value outside it. Once a page is typed, `headwater explain <path>` prints its kind, its required facets and its required sections. A page that writes no `id` gets one `identifier.unusable` finding, because no edge can name it. Write an `id`, or record the finding as adoption debt below. Run `headwater check` again after each page or each directory.
+Give each facet that the line names. A facet with a closed set of values, such as `status`, takes a value from its set, and `headwater check` reports a value outside it. Once a page is typed, `headwater explain <path>` prints its kind, its required facets and its required sections. A page that writes no `id` is an `identifier.unusable` error, because no edge can name it. Where the kind declares an identifier scheme, the finding is on the page. Where the kind declares none, one finding on `.headwater/taxonomy.lock` names the kind and counts its pages. Write an `id`, or record the finding as adoption debt below. Run `headwater check` again after each page or each directory.
 
 A kind can declare an identifier scheme, as `decision` in `headwater/standard` does. Where the scheme sets `allocation: reconcile-first`, or the shelf declares a `layout`, each identifier needs a claim file. With claim files, two branches that give one identifier to two pages get a merge conflict. A page of a kind with no scheme, such as `guides` above, needs no claim.
 
@@ -142,7 +142,7 @@ headwater split docs/register.md --kind requirement --id ID --title Title \
   --field Summary=summary --section Requirement --section Verification
 ```
 
-Map every column to the identifier, the title, a facet or a section. The command refuses a column that has no mapping. It also refuses a row that has more or fewer cells than the header, and a row with no identifier. It names each refusal as `docs/register.md:<line>`. Repair each named line, or give `--mint` to mint an identifier for a row that has none. When the plan has no refusal, run the same command with `--write`. It creates every document and its claim, or none. An identifier that the scheme does not admit stays as a former identifier, so `headwater explain <old id>` finds the new document. The command does not change the register. Replace each row with a link to its new document, or remove the register, in the same change.
+Map every column to the identifier, the title, a facet or a section. The command refuses a column that has no mapping. It also refuses a row that has more or fewer cells than the header, and a row with no identifier. It names each refusal as `docs/register.md:<line>`. Repair each named line, or give `--mint` to mint an identifier for a row that has none. When the plan has no refusal, run the same command with `--write`. It creates every document and its claim, or none. An identifier that the scheme does not admit stays as a former identifier, so `headwater explain <old id>` finds the new document. The command rewrites each relative link in a row, so that the link reaches the same file from the new document. The plan names each link that it leaves for you to repair, such as a link to a heading of the register. The command does not change the register. Replace each row with a link to its new document, or remove the register, in the same change.
 
 ### Split headed sections into one document per heading
 
@@ -152,7 +152,7 @@ A file can keep one entry under each heading, such as one decision under each `#
 headwater split docs/decisions.md --kind decision --heading 2 --heading-id
 ```
 
-With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section, byte for byte, without the heading line. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
+With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section without the heading line. Only links in it change, as they do for a table. A relative link gets a new path, and a reference link can become an inline link. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
 
 ### Exclude what is not a document
 

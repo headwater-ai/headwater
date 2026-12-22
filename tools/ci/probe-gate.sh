@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The probe gate: decides whether the `headwater` job of
-# `.github/workflows/ci.yml` runs its three probe suites (#2447).
+# `.github/workflows/ci.yml` runs its probe suite (#2447).
 #
 #     sh tools/ci/probe-gate.sh
 #
-# The three suites are `tools/probe/try-fixtures.sh`,
-# `tools/probe/oracle-fixtures.sh` and `tools/probe/probe-oracle-fixtures.sh`.
-# On a hosted runner they took a median of 2.0, 13.6 and 16.0 minutes of a
-# push run (n=58, 2026-12-15 to 2026-12-16), and a branch that changes no
-# probe path gains nothing from them before its merge group runs them.
+# The suite is `tools/probe/try-fixtures.sh`. On a hosted runner it took a
+# median of 2.0 minutes of a push run (n=58, 2026-12-15 to 2026-12-16), and a
+# branch that changes no probe path gains nothing from it. Until 2026-12-22
+# the gate also decided the two grader suites, which the owner then took out
+# of CI: `tools/probe/grader-check.sh` runs them before a paid run.
 #
 # It reads `EVENT`, `GITHUB_REF`, `GITHUB_OUTPUT` and `GITHUB_STEP_SUMMARY`
 # from the environment and the git repository of the current directory. It
@@ -25,7 +25,7 @@
 #
 # The merge base and not the previous push: a later push that changes only the
 # engine, on a branch whose earlier commit changed a probe path, still runs the
-# suites.
+# suite.
 #
 # Each path is read as git wrote it, with two settings. `--no-renames` prints
 # both sides of a rename, so a move out of a probe path names the old path.
@@ -40,19 +40,19 @@ say() {
     echo "run=$2" >> "$GITHUB_OUTPUT"
   fi
   if [ "$2" = false ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    echo "The three probe suites did not run: $1. A merge group runs them." >> "$GITHUB_STEP_SUMMARY"
+    echo "The suite \`tools/probe/try-fixtures.sh\` did not run: $1. The push run on \`main\` runs it." >> "$GITHUB_STEP_SUMMARY"
   fi
   exit 0
 }
 
 if [ "${EVENT:-}" != push ]; then
-  say "a ${EVENT:-unnamed} run runs every probe suite" true
+  say "a ${EVENT:-unnamed} run runs the probe suite" true
 fi
 if [ "${GITHUB_REF:-}" = refs/heads/main ]; then
-  say "a push to main runs every probe suite" true
+  say "a push to main runs the probe suite" true
 fi
-base=$(git merge-base origin/main HEAD 2>/dev/null) || say "no merge base with origin/main, so the suites run" true
-changed=$(git -c core.quotepath=off diff --no-renames --name-only "$base" HEAD 2>/dev/null) || say "git diff from $base failed, so the suites run" true
+base=$(git merge-base origin/main HEAD 2>/dev/null) || say "no merge base with origin/main, so the suite runs" true
+changed=$(git -c core.quotepath=off diff --no-renames --name-only "$base" HEAD 2>/dev/null) || say "git diff from $base failed, so the suite runs" true
 hit=$(printf '%s\n' "$changed" | grep -m 1 -e '^tools/probe/' -e '^\.headwater/probe\.yml$' -e '^\.github/workflows/ci\.yml$' -e '^"')
 if [ -n "$hit" ]; then
   say "this branch changes $hit since its merge base with origin/main" true

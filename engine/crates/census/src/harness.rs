@@ -22,13 +22,17 @@
 //! [HW-DR-0140](../../../../docs/decisions/0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md)
 //! adds a third form: one [`DIRECTORY_FILE`] in each directory that a source
 //! governs, which Codex reads by the working directory of a session. Such a
-//! file can be in any directory of the work tree, so [`take`] also walks the
-//! whole tree from the base, outside the corpus roots, and keeps each marked
-//! regular file with that name. The walk skips `.git` and every subdirectory
-//! that holds a consumer declaration of its own. HW-DR-0140 names the
-//! condition that reopens a walk of the tree in place of a list from git. A
-//! marked file with any other name elsewhere outside the root is not read,
-//! because no harness loads it.
+//! file can be in any directory of the work tree, so [`directory_files`] walks
+//! the whole tree from the base, outside the corpus roots, and keeps each
+//! marked regular file with that name. The walk skips `.git`, every
+//! subdirectory that holds a consumer declaration of its own, and every path
+//! its caller names. A marked file with any other name elsewhere outside the
+//! root is not read, because no harness loads it.
+//!
+//! That walk costs one listing for each directory of the tree, and only the
+//! orphan rule reads its answer. So [`take`], which every census runs, does
+//! not run it. A verb that reports orphans asks for it, and `headwater check`
+//! does not (#2524).
 //!
 //! # Roots in subfolders
 //!
@@ -68,8 +72,7 @@ pub struct MarkedOutside {
 }
 
 /// Every marked file under [`RULE_DIRECTORIES`] that is outside the corpus
-/// root, and every marked [`DIRECTORY_FILE`] outside it, in path order. A
-/// directory that does not exist gives nothing.
+/// root, in path order. A directory that does not exist gives nothing.
 pub fn take(corpus: &Corpus) -> Vec<MarkedOutside> {
     let mut found = Vec::new();
     for directory in RULE_DIRECTORIES {
@@ -83,17 +86,35 @@ pub fn take(corpus: &Corpus) -> Vec<MarkedOutside> {
         };
         scan.visit(directory, &mut found);
     }
-    directory_files(&corpus.base, "", &corpus.roots, &mut found);
     found.sort_by(|a, b| a.path.cmp(&b.path));
     found.dedup_by(|a, b| a.path == b.path);
     found
 }
 
-/// Every marked regular [`DIRECTORY_FILE`] at or below `relative` in the work
-/// tree at `top`, outside `roots` (HW-DR-0140). `.git` is skipped, and so is
-/// a subdirectory that holds a consumer declaration, because its files are
-/// another root's. A symlink is neither followed nor kept.
-fn directory_files(top: &Path, relative: &str, roots: &[String], found: &mut Vec<MarkedOutside>) {
+/// Every marked regular [`DIRECTORY_FILE`] in the work tree at the base of
+/// `corpus`, outside the corpus roots, in path order (HW-DR-0140). `.git` is
+/// skipped, and so is a subdirectory that holds a consumer declaration,
+/// because its files are another root's. A symlink is neither followed nor
+/// kept.
+///
+/// `skipped` answers for a path relative to the base, a directory or a file.
+/// The walk does not list a directory that it skips, so a large tree that git
+/// ignores costs one question and no read.
+pub fn directory_files(corpus: &Corpus, skipped: &dyn Fn(&str) -> bool) -> Vec<MarkedOutside> {
+    let mut found = Vec::new();
+    descend(&corpus.base, "", &corpus.roots, skipped, &mut found);
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+/// The files of [`directory_files`] at or below `relative`.
+fn descend(
+    top: &Path,
+    relative: &str,
+    roots: &[String],
+    skipped: &dyn Fn(&str) -> bool,
+    found: &mut Vec<MarkedOutside>,
+) {
     let Ok(entries) = std::fs::read_dir(top.join(relative)) else {
         return;
     };
@@ -114,12 +135,12 @@ fn directory_files(top: &Path, relative: &str, roots: &[String], found: &mut Vec
             continue;
         };
         if metadata.is_dir() {
-            if !top.join(&path).join(CONSUMER).is_file() {
-                directory_files(top, &path, roots, found);
+            if !skipped(&path) && !top.join(&path).join(CONSUMER).is_file() {
+                descend(top, &path, roots, skipped, found);
             }
             continue;
         }
-        if !metadata.is_file() || name != DIRECTORY_FILE {
+        if !metadata.is_file() || name != DIRECTORY_FILE || skipped(&path) {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(entry.path()) else {
@@ -399,14 +420,38 @@ mod tests {
         scratch.write("docs/AGENTS.md", &marked);
         scratch.write("ctx/.headwater/taxonomy.yml", "taxonomy: {}\n");
         scratch.write("ctx/AGENTS.md", &marked);
-        let found: Vec<String> = take(&Corpus::new(&scratch.0, "docs"))
-            .into_iter()
-            .map(|marked| marked.path)
-            .collect();
-        assert_eq!(
-            found,
-            vec!["AGENTS.md".to_string(), "src/api/AGENTS.md".to_string()]
-        );
+        let corpus = Corpus::new(&scratch.0, "docs");
+        let found = |skipped: &dyn Fn(&str) -> bool| -> Vec<String> {
+            directory_files(&corpus, skipped)
+                .into_iter()
+                .map(|marked| marked.path)
+                .collect()
+        };
+        assert_eq!(found(&|_| false), ["AGENTS.md", "src/api/AGENTS.md"]);
+        // A skipped file is not kept, and its folder is still walked.
+        assert_eq!(found(&|path| path == "AGENTS.md"), ["src/api/AGENTS.md"]);
+        // The census takes the rule directories alone (#2524).
+        assert!(take(&corpus).is_empty());
+    }
+
+    /// The walk asks about each directory before it lists it, and asks nothing
+    /// about what a skipped directory holds, because it never lists one
+    /// (#2524).
+    #[test]
+    fn a_skipped_directory_is_not_listed() {
+        let scratch = Scratch::new("skipped");
+        scratch.write("out/deep/AGENTS.md", &marked());
+        scratch.write("src/deep/AGENTS.md", &marked());
+        let asked = std::cell::RefCell::new(Vec::new());
+        let found = directory_files(&Corpus::new(&scratch.0, "docs"), &|path| {
+            asked.borrow_mut().push(path.to_string());
+            path == "out"
+        });
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, "src/deep/AGENTS.md");
+        let mut asked = asked.into_inner();
+        asked.sort();
+        assert_eq!(asked, ["out", "src", "src/deep", "src/deep/AGENTS.md"]);
     }
 
     #[cfg(unix)]
@@ -435,7 +480,9 @@ mod tests {
         .expect("linked");
         std::os::unix::fs::symlink(scratch.0.join("elsewhere"), scratch.0.join("linked"))
             .expect("linked");
-        let found: Vec<String> = take(&Corpus::new(&scratch.0, "docs"))
+        let corpus = Corpus::new(&scratch.0, "docs");
+        assert!(take(&corpus).is_empty());
+        let found: Vec<String> = directory_files(&corpus, &|_| false)
             .into_iter()
             .map(|marked| marked.path)
             .collect();

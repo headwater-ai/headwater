@@ -20,6 +20,9 @@ relations:
     - tools/probe/oracle-args/**
     - tools/probe/oracle-cases/**
     - tools/probe/probe-oracle-fixtures.sh
+    - tools/probe/grader-check.sh
+    - tools/probe/grader-check-fixtures.sh
+    - tools/probe/campaign-fixtures.sh
     - tools/probe/ablate.sh
     - tools/probe/additive-campaign.spec
     - tools/probe/additive-screening.spec
@@ -121,9 +124,15 @@ Changed on 2026-11-22 by #1978. A baseline of row 9 can name a concept that the 
 
 Row 11 has two conditions. The `oracle:` facet names the oracle over the tree. `no-hook-warning.sh` reads the harness log of the session from `HEADWATER_ORACLE_HARNESS_LOG`, because the stream holds no hook attachment. #1875 exports that variable and runs the script on each session of row 11.
 
-`tools/probe/oracle-fixtures.sh` runs each script over a tree that it must pass and a tree that it must fail. An oracle that passes both trees, or fails both, fails CI. The pilot of #1835 found probes of each kind.
+`tools/probe/oracle-fixtures.sh` runs each script over a tree that it must pass and a tree that it must fail. An oracle that passes both trees, or fails both, fails this script. The pilot of #1835 found probes of each kind.
 
 `tools/probe/probe-oracle-fixtures.sh` runs the oracle of each probe in a sealed grading tree, in three fresh copies. The tree as it stands must fail, the reference change must pass, and the wrong change must fail. The two changes for each oracle are in `tools/probe/oracle-cases/<name>.sh`, which names its probe, so the seal removes it.
+
+Amended on 2026-12-22 by the owner. The owner wrote of the two scripts above: "ref the grader tests, it sounds like they're only useful when running the grader, in which case we should tie it into that and stop them running otherwise". On the same day the owner added: "do the same for the other two probe suites". These are `tools/probe/probe-record-fixtures.sh` and `tools/probe/campaign-fixtures.sh`, which test the recorder and the campaign tools. So the four suites run before the first paid session of a run, and CI runs none of them.
+
+`tools/probe/grader-check.sh` runs the four suites. `probe-record.sh` calls it before each session, and `campaign.sh` calls it before its first job. A paid run spends nothing when a suite fails, when a suite leaves a case out, or when the host cannot confine a session. The script records a pass. It uses that pass again only for the same commit, the same untracked files, the same engine and the same tools of the host. A dry run does not run the suites, and it says that the paid run will.
+
+This ruling accepts a risk. A change to the engine, the corpus or the probe tools can break a grader or the recorder, and no check shows it. The next paid run finds the failure, and it stops before it spends.
 
 Added on 2026-11-22 by #1882. #1875 gave each session an oracle record. `tools/probe/campaign.sh` writes `sessions/<name>/oracles`, with one line for each command oracle of the declaration: the name, the verdict and one line of evidence. `tools/probe/try.sh result` reads that verdict as the pass of a probe that has an oracle.
 

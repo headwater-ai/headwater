@@ -48,7 +48,7 @@ The subsystem has five writers. Each writer puts bytes into a document that the 
 - `headwater check --fix` writes the patches that a run of the check layer offers.
 - `headwater taxonomy migrate --apply` writes the mechanical steps of a migration payload into front matter and into the overlay.
 - `headwater import --write` writes edges from a committed snapshot of an external system of record.
-- `headwater split --write` writes one new document for each entry of a register table or of a file of headed sections, and the claim of each identifier that the run keeps or mints.
+- `headwater split --write` writes one new document for each entry of a register table or of a file of headed sections, and the claim of each identifier that the run keeps or mints. It rewrites each relative link of an entry for the directory of the new document, with `relink.rs` of the `doc` crate.
 
 The inputs are the resolved taxonomy, the census, the graph index, the identifier claim store and, for an import, a pinned snapshot. `new` and `split` also read the claim stores of the local branches and remote-tracking refs. The outputs are files on the tree. `new` also writes one claim file for each identifier that it mints, and one capture-cost reading for each document.
 
