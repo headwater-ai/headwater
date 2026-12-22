@@ -657,8 +657,16 @@ One more file, and the version stays where it is.
         .collect::<Vec<_>>()
         .join(" ");
     for wanted in [
-        format!("{} ({} files)", first.digest, first.members.len()),
-        format!("{} ({} files)", second.digest, second.members.len()),
+        format!(
+            "The installed artifact is {} ({} files)",
+            first.digest,
+            first.members.len()
+        ),
+        format!(
+            "The artifact to install is {} ({} files)",
+            second.digest,
+            second.members.len()
+        ),
         "as a new version".to_string(),
     ] {
         assert!(message.contains(&wanted), "no `{wanted}` in: {message}");

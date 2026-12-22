@@ -3533,8 +3533,16 @@ fn a_second_artifact_of_the_installed_version_is_refused_and_the_tree_stands() {
         "nothing was vendored".to_string(),
         "acme/fixture".to_string(),
         "4.2.0".to_string(),
-        format!("{} ({} files)", first.digest, first.members.len()),
-        format!("{} ({} files)", second.digest, second.members.len()),
+        format!(
+            "The installed artifact is {} ({} files)",
+            first.digest,
+            first.members.len()
+        ),
+        format!(
+            "The artifact to install is {} ({} files)",
+            second.digest,
+            second.members.len()
+        ),
         "as a new version".to_string(),
     ] {
         assert!(
@@ -3542,6 +3550,56 @@ fn a_second_artifact_of_the_installed_version_is_refused_and_the_tree_stands() {
             "the refusal does not say `{wanted}`:\n{stderr}"
         );
     }
+}
+
+/// An edit in place, which leaves the member count where it was.
+///
+/// This is the usual shape of a republish: one line of one file moves, as a
+/// raise of the engine floor does. The case above adds a file, so a comparison
+/// of the two counts in place of the two digests satisfies it. That comparison
+/// installs the artifact here.
+#[test]
+fn an_edit_that_keeps_the_member_count_is_refused_at_the_installed_version() {
+    let root = Root::scratch("one-version-same-count");
+    let publisher = fixture_publisher(&root);
+    let first_out = root.path().join("artifact-1");
+    let first = publish_fixture(&publisher, &first_out);
+
+    let adopter = root.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &first_out, &first.digest);
+    assert_eq!(code, Some(0), "{stderr}");
+
+    write(
+        &publisher.join(".headwater/packages/acme-fixture/doctrine/method.md"),
+        "# Method\n\nWhy this taxonomy shelves what it shelves!\n",
+    );
+    let second_out = root.path().join("artifact-2");
+    let second = publish_fixture(&publisher, &second_out);
+    assert_eq!(first.version, second.version, "the version moved");
+    assert_eq!(
+        first.members.len(),
+        second.members.len(),
+        "the counts differ, so this is the case above again"
+    );
+    assert_ne!(first.digest, second.digest, "the edit reached no member");
+
+    let before = tree(&adopter);
+    let (code, stdout, stderr) = vendor_expecting(&adopter, &second_out, &second.digest);
+    assert_eq!(
+        code,
+        Some(1),
+        "different bytes were installed under a version already installed:\n{stdout}"
+    );
+    assert!(
+        tree(&adopter) == before,
+        "the refused run changed the adopter tree"
+    );
+    let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("is already installed here with different bytes"),
+        "the run refused for another reason:\n{stderr}"
+    );
 }
 
 /// The other half of the rule: the same bytes under the same version pass.
