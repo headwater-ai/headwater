@@ -64,7 +64,7 @@ Your tree and branch stay after the run, for the owner to clean up. Leave the tr
 
 **Report when the pull request is open, and do not wait for CI.** The verifier waits for CI on the commit you pushed, as its last step, and a red CI comes back to you as a `FAIL` with the failing checks named. In run `20260928-1109` the builder's wait for CI took a median 12 minutes on each of 99 pushes, and a verify takes longer than CI, so the wait now runs under the verify.
 
-**A `waits-on` line in your dispatch is the integrator's to honor, not yours to build around.** Build against `origin/main` as it stands; the integrator enqueues the awaited change first and yours after it. Do not rebase onto another agent's unmerged branch.
+**A `waits-on` line in your dispatch is the integrator's to honor, not yours to build around.** Build against `origin/main` as it stands; the integrator merges the awaited change first and yours after it. Do not rebase onto another agent's unmerged branch.
 
 **When you are resumed after a veto, your report goes into the note.** A resumed agent has already handed back once, and a second hand-back does not reach the agent that dispatched you: #1038's answer to its veto in run `20260923-0733` arrived only as the last text of a transcript. Append your answer to `build.md` under a heading `## Follow-up <date>`: what you changed for the finding, the commits, the fixture that now fails without your fix, the mutation table for the new fix, and the commit you pushed. End your turn with the same four lines and the block. That agent reads the heading.
 
