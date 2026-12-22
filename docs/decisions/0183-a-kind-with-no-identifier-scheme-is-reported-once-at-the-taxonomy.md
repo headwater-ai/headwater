@@ -59,6 +59,8 @@ An adopter who recorded one pair for each document sees those pairs close after 
 
 A control can spare `existing` findings of this rule. A finding on the lock stands where a change does not carry the lock. So under such a control, a change that adds a document with no `id` to a kind with no scheme does not fail the gate. The run still reports the kind.
 
+A run with `--path` over a documentation folder holds back the finding on the lock, because the lock is outside the filter. Such a strict run does not fail for it, and it prints the count of findings outside the filter. A run with no `--path` reports the kind.
+
 A stock adopter sees `specification` in the block of `validate` and of `resolve`, before a document of the kind exists. That is the defect of HW-OBL-0107, reported. The package still owes the repair.
 
 The edition of `identifier.unusable` is 2, so no cached verdict is served across the change. The rule keeps its name, and the control and the obligation that name it do not move.
