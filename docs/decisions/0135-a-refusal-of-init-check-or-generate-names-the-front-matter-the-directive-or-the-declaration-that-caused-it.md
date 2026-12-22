@@ -3,7 +3,7 @@ id: HW-DR-0135
 status: current
 status_since: 2026-12-07
 summary: "A message that stops an adopter names the thing that the adopter must change. That is the front matter of an untyped file, the directive form, the missing `init` step, or the `output` that owns a path. The author can act only on what a message names, and #1984 found two messages that named a step that failed."
-last_verified: 2026-12-07
+last_verified: 2026-12-22
 title: "135 — A refusal of init, check or generate names the front matter, the directive or the declaration that caused it"
 provenance:
   warrant: asserted
@@ -56,4 +56,4 @@ A new refusal in one of these verbs owes the same test. Does it name the front m
 
 ## Amendment (2026-12-15)
 
-**The "No corpus" clause now names every step, in one order.** [HW-DR-0170](0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md) replaces the two names with four numbered steps. They are `headwater init`, `headwater taxonomy vendor` with an address and a digest, one namespace line in the overlay, and `headwater taxonomy resolve`. [#2391](https://github.com/headwater-ai/headwater/issues/2391) found that the two names led a reader back to the start. Where a declaration is there and the lock is not, the refusal names the steps that are left. Where the resolve is all that is left, it keeps the old sentence. The `infer-no-headwater` fixture moved with the text.
+**The "No corpus" clause now names every step, in one order.** [HW-DR-0170](0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md) replaces the two names with four numbered steps. They are `headwater init`, `headwater taxonomy vendor` with an address and a digest, one namespace line in the declaration, and `headwater taxonomy resolve`. [#2391](https://github.com/headwater-ai/headwater/issues/2391) found that the two names led a reader back to the start. Where a declaration is there and the lock is not, the refusal names the steps that are left. Where the resolve is all that is left, it keeps the old sentence. The `infer-no-headwater` fixture moved with the text.

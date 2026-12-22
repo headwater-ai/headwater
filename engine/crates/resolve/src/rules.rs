@@ -511,8 +511,8 @@ pub fn referential(taxonomy: &Mapping) -> Vec<ResolveError> {
 /// [`check`] is the consumer's reading. One clause of the eighteen rules it
 /// runs is consumer-side by design: [`identifier_integrity`] refuses a scheme
 /// that declares no namespace, and its own message says why. A package leaves
-/// the namespace to the corpus that adopts it, so an overlay of that corpus
-/// has to declare one, and a publisher cannot answer it. So this reading runs
+/// the namespace to the corpus that adopts it, so that corpus has
+/// to declare one, and a publisher cannot answer it. So this reading runs
 /// the eighteen rules with that one clause deferred ([`AbsentNamespace`]), and
 /// reads the pattern of such a scheme under [`DEFERRED_NAMESPACE`]. A namespace
 /// that is the empty string is the package's own defect, and it is refused

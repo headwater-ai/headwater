@@ -14,6 +14,9 @@ provenance:
 relations:
   traces_to:
     - HW-DR-0025
+    - HW-DR-0145
+    - HW-DR-0146
+    - HW-DR-0170
   governs:
     - engine/crates/resolve/src/namespace.rs
 ---
