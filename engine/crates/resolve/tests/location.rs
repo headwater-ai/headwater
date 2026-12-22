@@ -55,6 +55,8 @@ fn a_location_is_read_as_written() {
         "http://[::1]:9/x.zip",
         // An `@` past the authority is a character of the path or the query.
         "https://example.invalid/pkg@1.0.0/x.zip?by=a@b",
+        "https://example.invalid?by=a@b",
+        "https://example.invalid#a@b",
     ] {
         tree.declares("acme/x", &format!("  location: \"{value}\"\n"));
         let consumer = package::consumer(&tree.0)
@@ -149,6 +151,11 @@ fn a_declared_location_gives_the_command_with_the_fewest_placeholders() {
             }
         }
     }
+    // With no location, a lookup of the package the engine knows still names
+    // the command of the engine, whatever the declaration pins.
+    tree.declares(first_run::STANDARD_PACKAGE, PIN);
+    let advice = first_run::install_advice(&tree.0, first_run::STANDARD_PACKAGE);
+    assert!(advice.contains(&first_run::vendor_command()), "{advice}");
     // The declaration speaks for its own package alone.
     tree.declares("acme/x", &format!("{PIN}{PLACE}"));
     let advice = first_run::install_advice(&tree.0, "acme/other");

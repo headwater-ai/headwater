@@ -4307,3 +4307,39 @@ fn a_declared_location_of_another_package_names_both_and_prints_no_step() {
     }
     assert!(!stdout.contains("headwater taxonomy vendor"), "{stdout}");
 }
+
+/// An argument names the artifact, so `vendor` installs it over a declaration
+/// that does not read, and it writes nothing there. With no argument the same
+/// declaration is refused.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_installs_over_a_declaration_that_does_not_read() {
+    let root = Root::scratch("vendor-unread-declaration");
+    let (artifact, record) = published_fixture(&root);
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let declaration = "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  location: file:///x.zip\ncorpus:\n  root: docs\n";
+    write(&at, declaration);
+    let expect = ["--expect", record.digest.as_str()];
+
+    let (code, _stdout, stderr) =
+        consumer_run(&adopter, &[&["taxonomy", "vendor"][..], &expect].concat());
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`taxonomy.location`"), "{stderr}");
+    assert!(!adopter.join(package::PACKAGES).exists());
+
+    let artifact = artifact.to_str().expect("the path is UTF-8");
+    let (code, stdout, stderr) = consumer_run(
+        &adopter,
+        &[&["taxonomy", "vendor", artifact][..], &expect].concat(),
+    );
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+}
