@@ -988,17 +988,47 @@ fn compose(
     }
     out.push_str("---\n");
     let required = sources.shape.required_sections(ask.kind);
+    // The sections owed at the values this document states: the entry's own
+    // fields first, because they are written over the plan's, then the plan's
+    // fields and the folders its path binds. A section owed only in another
+    // state gets no prompt, and one the entry supplies is written whatever the
+    // condition says, because the text is the author's (HW-DR-0182).
+    let owed = sources.shape.sections_owed_by(ask.kind, |facet| {
+        entry
+            .fields
+            .iter()
+            .find(|(name, _)| name == facet)
+            .map(|(_, value)| value.as_str())
+            .or_else(|| {
+                proposed
+                    .fields
+                    .iter()
+                    .find(|field| field.key == facet)
+                    .map(|field| field.value.as_str())
+            })
+            .or_else(|| {
+                proposed
+                    .folders
+                    .iter()
+                    .find(|(bound, _)| bound == facet)
+                    .map(|(_, value)| value.as_str())
+            })
+    });
     let prompt = headwater_check::placeholder::SECTION_PROMPT;
     match &entry.body {
         Body::Sections(sections) => {
             out.push_str(&format!("\n# {}\n", proposed.title));
             for heading in &required {
-                let text = sections
+                let supplied = sections
                     .iter()
                     .find(|(name, _)| name.eq_ignore_ascii_case(heading))
                     .map(|(_, text)| text.as_str())
-                    .filter(|text| !text.trim().is_empty())
-                    .unwrap_or(prompt);
+                    .filter(|text| !text.trim().is_empty());
+                let text = match supplied {
+                    Some(text) => text,
+                    None if owed.contains(heading) => prompt,
+                    None => continue,
+                };
                 out.push_str(&format!("\n## {heading}\n\n{text}\n"));
             }
             for (name, text) in sections {
@@ -1019,7 +1049,7 @@ fn compose(
             // The block's bytes, unchanged, and after them a prompt for each
             // required section it does not hold at the second level.
             out.push_str(text);
-            for heading in &required {
+            for heading in &owed {
                 let held = text
                     .lines()
                     .any(|line| line.strip_prefix("## ").map(str::trim) == Some(heading));

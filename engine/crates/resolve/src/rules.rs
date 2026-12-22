@@ -997,6 +997,18 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
                 }
             }
         }
+        if let Some(contract) = block(body, "sections") {
+            for (section, condition) in conditional_requirements(contract) {
+                for (named, _) in condition {
+                    reads(
+                        at(&format!("sections.require_when.{section}")),
+                        "facet",
+                        &named,
+                        &facets,
+                    );
+                }
+            }
+        }
     }
 
     for (shelf, body) in view.members("shelves") {
@@ -1466,6 +1478,7 @@ fn kind_inheritance(view: &View, out: &mut Vec<ResolveError>) {
     }
     narrowed_value_sets(view, out);
     conditional_requirements_hold(view, out);
+    conditional_sections_hold(view, out);
 }
 
 /// A conditional requirement names a facet the chain does not already require
@@ -1508,16 +1521,12 @@ fn conditional_requirements_hold(view: &View, out: &mut Vec<ResolveError>) {
 
         for (facet, condition) in conditional_requirements(contract) {
             let at = format!("kinds.{kind}.facets.require_when.{facet}");
-            if condition.is_empty() {
-                out.push(refusal(
-                    RULE,
-                    &at,
-                    format!(
-                        "requires `{facet}` under no condition at all. `facets.require` is \
-                         how a kind requires a facet on every document"
-                    ),
-                ));
-            }
+            condition_is_sound(&at, &condition, &declared, Some(&facet), out, || {
+                format!(
+                    "requires `{facet}` under no condition at all. `facets.require` is \
+                     how a kind requires a facet on every document"
+                )
+            });
             let outright = declared
                 .get(facet.as_str())
                 .is_some_and(|body| text(body, "required") == Some("true"));
@@ -1570,19 +1579,130 @@ fn conditional_requirements_hold(view: &View, out: &mut Vec<ResolveError>) {
                              condition no document that lacks the facet can meet"
                         ),
                     ));
-                    continue;
                 }
-                let Some(body) = declared.get(named.as_str()) else {
-                    continue; // referential integrity reported it
-                };
-                let values = value_set(body);
-                if !values.is_empty() && !values.contains(value) {
+            }
+        }
+    }
+}
+
+/// The half of a condition's soundness that does not depend on what it
+/// conditions: it names at least one facet, and each facet it names holds the
+/// value it names among its declared values. `facets.require_when` and
+/// `sections.require_when` both call it, so a condition is refused on the same
+/// terms whatever it owes. `empty` is the refusal of an empty condition, which
+/// names the unconditional member the caller has. A facet named `except` is
+/// skipped, because the caller refuses it on terms of its own, and a facet no
+/// declaration names is skipped, because referential integrity reports it.
+fn condition_is_sound(
+    at: &str,
+    condition: &[(String, String)],
+    declared: &BTreeMap<&str, &Mapping>,
+    except: Option<&str>,
+    out: &mut Vec<ResolveError>,
+    empty: impl FnOnce() -> String,
+) {
+    const RULE: &str = "kind inheritance";
+    if condition.is_empty() {
+        out.push(refusal(RULE, at, empty()));
+    }
+    for (named, value) in condition {
+        if Some(named.as_str()) == except {
+            continue;
+        }
+        let Some(body) = declared.get(named.as_str()) else {
+            continue; // referential integrity reported it
+        };
+        let values = value_set(body);
+        if !values.is_empty() && !values.contains(value) {
+            out.push(refusal(
+                RULE,
+                at,
+                format!("is owed while `{named}` is `{value}`, which is not one of its values"),
+            ));
+        }
+    }
+}
+
+/// A conditional section names a section the chain does not already require,
+/// one key of a map names one heading, only one kind in a chain names a given
+/// section under it, and its condition is sound on the terms
+/// [`condition_is_sound`] states.
+///
+/// The section half of [`conditional_requirements_hold`], and refused for the
+/// same reasons: a condition on a section the chain requires outright takes
+/// the requirement away wherever it misses, and two kinds that state when one
+/// section is owed leave a reader to guess which. A child may require outright
+/// what a parent requires under a condition. A name compares as a heading
+/// does, trimmed and in lower case, because `section.required.missing` reads
+/// `Review` and `review` as one heading.
+/// [HW-DR-0182](../../../../docs/decisions/0182-a-kind-requires-a-section-while-a-facet-holds-a-named-value.md)
+/// records the member.
+fn conditional_sections_hold(view: &View, out: &mut Vec<ResolveError>) {
+    const RULE: &str = "kind inheritance";
+    let declared: BTreeMap<&str, &Mapping> = view.members("facets").into_iter().collect();
+    let heading = |name: &str| name.trim().to_lowercase();
+
+    for (kind, body) in view.members("kinds") {
+        let Some(contract) = block(body, "sections") else {
+            continue;
+        };
+        let chain = view.ancestry(kind);
+        let contract_of = |step: &str| view.kind(step).and_then(|body| block(body, "sections"));
+        let required: BTreeSet<String> = chain
+            .iter()
+            .flat_map(|step| {
+                contract_of(step)
+                    .map(|contract| strings(contract, "require"))
+                    .unwrap_or_default()
+            })
+            .map(|name| heading(&name))
+            .collect();
+
+        let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        for (section, condition) in conditional_requirements(contract) {
+            let at = format!("kinds.{kind}.sections.require_when.{section}");
+            if let Some(first) = seen.insert(heading(&section), section.clone()) {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "names `{section}`, and `{first}` in the same map names the same \
+                         heading, because a heading matches in any case and with its \
+                         surrounding space trimmed"
+                    ),
+                ));
+            }
+            condition_is_sound(&at, &condition, &declared, None, out, || {
+                format!(
+                    "requires `{section}` under no condition at all. `sections.require` \
+                     is how a kind requires a section on every document"
+                )
+            });
+            if required.contains(&heading(&section)) {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "requires `{section}` under a condition, and this kind or a kind \
+                         above it already requires it on every document. A condition \
+                         there takes the requirement away wherever it misses"
+                    ),
+                ));
+            }
+            for step in chain.iter().skip(1) {
+                let names_it = contract_of(step).is_some_and(|above| {
+                    conditional_requirements(above)
+                        .iter()
+                        .any(|(name, _)| heading(name) == heading(&section))
+                });
+                if names_it {
                     out.push(refusal(
                         RULE,
                         &at,
                         format!(
-                            "is owed while `{named}` is `{value}`, which is not one of its \
-                             values"
+                            "requires `{section}` under a condition, and `{step}` above it \
+                             names the same section under one. One kind in a chain states \
+                             when a section is owed"
                         ),
                     ));
                 }
@@ -2811,6 +2931,11 @@ fn facets_read(view: &View) -> BTreeSet<String> {
             out.extend(strings(contract, "forbid"));
             out.extend(narrowings(contract).into_iter().map(|(facet, _)| facet));
         }
+        if let Some(contract) = view.kind(kind).and_then(|body| block(body, "sections")) {
+            for (_, condition) in conditional_requirements(contract) {
+                out.extend(condition.into_iter().map(|(facet, _)| facet));
+            }
+        }
     }
     for (_, body) in view.members("shelves") {
         if let Some(facet) = text(body, "discriminator") {
@@ -2856,6 +2981,14 @@ fn facets_read(view: &View) -> BTreeSet<String> {
 fn declared_reads(view: &View) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (kind, body) in view.members("kinds") {
+        if let Some(contract) = block(body, "sections") {
+            for (section, condition) in conditional_requirements(contract) {
+                let address = format!("kinds.{kind}.sections.require_when.{section}");
+                for (facet, _) in condition {
+                    out.push((address.clone(), facet));
+                }
+            }
+        }
         let Some(contract) = block(body, "facets") else {
             continue;
         };
@@ -3043,8 +3176,8 @@ fn conditions(expectation: &Mapping) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// `facets.require_when` on one kind, as declared: each facet the kind owes
-/// under a condition, and the condition as facet and value pairs. A member
+/// `facets.require_when` on one kind, as declared, and `sections.require_when`
+/// on the same terms: each facet or section the kind owes under a condition, and the condition as facet and value pairs. A member
 /// whose value is not a mapping is dropped, because structural conformance
 /// refuses it at the source.
 fn conditional_requirements(contract: &Mapping) -> Vec<(String, Vec<(String, String)>)> {

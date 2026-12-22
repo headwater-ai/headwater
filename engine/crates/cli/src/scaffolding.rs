@@ -178,6 +178,19 @@ pub fn report(
             section.heading
         );
     }
+    for section in &plan.deferred {
+        let when: Vec<String> = section
+            .condition
+            .iter()
+            .map(|(facet, value)| format!("`{facet}` is `{value}`"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "  section `{}` — owed while {}, so this run did not write it",
+            section.heading,
+            when.join(" and ")
+        );
+    }
 
     if !plan.edges.is_empty() {
         let _ = writeln!(
