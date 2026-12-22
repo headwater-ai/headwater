@@ -24,7 +24,7 @@
 //! [Authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md) also says "an absent value is a finding rather than a default". That
 //! is a separate defect with a separate remedy, and 134 documents of this
 //! repository declare no warrant on the day these rules landed.
-//! [HW-OBL-0125](../../../../docs/obligations/0125-nine-documents-state-a-warrant-outside-the-closed-set-and-only-a-person-can-set-the-value.md)
+//! [HW-OBL-0288](../../../../docs/obligations/0288-an-absent-warrant-is-a-finding-in-the-specification-and-in-no-rule-of-the-engine.md)
 //! holds it. So an absent warrant, and a `warrant:` key with no value, skip
 //! with a reason. A rule that reported them here would make one finding mean
 //! two things.
@@ -42,9 +42,9 @@
 //! A value outside the set makes a record look more trusted than it is, or
 //! less, and every reader downstream takes it as the author wrote it. An
 //! `accepted` warrant that names nobody claims a human act that the record
-//! does not show. Neither has a false positive on this repository's corpus
-//! except the nine documents at `proposed`, and those are adoption debt in
-//! `.headwater/taxonomy.lock` until their owner rules. The remedy is a choice
+//! does not show. Neither has a finding on this repository's corpus since
+//! 2026-12-22, when the owner ruled that the nine documents at `proposed` state
+//! `asserted`. The remedy is a choice
 //! between a typo and an intent, which only the author can make, so no
 //! finding carries a patch.
 //!

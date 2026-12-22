@@ -7,11 +7,10 @@ summary: "Of the six readings `taxonomy audit` takes, one has a number a taxonom
 last_verified: 2026-08-14
 title: "An audit reading carries no declared bar, so a distribution cannot become a finding"
 provenance:
-  warrant: proposed
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:
