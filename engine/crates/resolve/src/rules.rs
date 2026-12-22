@@ -28,6 +28,7 @@
 //! The address is also what an overlay writes, so a reader can go from a finding
 //! to the operation that caused it.
 
+use crate::package::CONSUMER;
 use crate::error::{ResolveError, ResolveErrorKind};
 use crate::shelf_path::{self, DEFERRED_NAMESPACE};
 use headwater_meta::identifier::Template;
@@ -446,9 +447,9 @@ pub fn check(taxonomy: &Mapping) -> Vec<ResolveError> {
 /// What [`identifier_integrity`] does with a scheme that declares no namespace.
 ///
 /// Two readers and not one rule with a filter on its messages. A consumer is
-/// refused for the absence, because its overlay is the one place the namespace
-/// can be declared, either for one scheme or once for every scheme through the
-/// corpus key that [`crate::resolve`] has already copied into each scheme that
+/// refused for the absence, because its declaration and its overlay are the
+/// places the namespace can be declared, for one scheme in the overlay or once
+/// for every scheme through the corpus key that [`crate::resolve`] has already copied into each scheme that
 /// states none ([`crate::namespace`], #2029). A publisher is not, because a package leaves the namespace
 /// to the corpus that adopts it, and so the publisher reads the scheme's
 /// pattern under [`DEFERRED_NAMESPACE`] instead. A filter over the consumer's
@@ -1250,11 +1251,12 @@ fn identifier_integrity(view: &View, absent: AbsentNamespace, out: &mut Vec<Reso
                     format!(
                         "carries no namespace after resolution. The namespace is the prefix of \
                          this corpus's own document numbers, as ACME is in ACME-DR-0001. A \
-                         package leaves it to the corpus that adopts it, so an overlay of this \
-                         corpus has to declare one. Write `namespace: <PREFIX>` once at the top of the overlay \
-                         to cover every scheme that states none, or \
-                         `identifier_schemes.{scheme}.namespace: <PREFIX>` under `add` to cover \
-                         this scheme alone"
+                         package leaves it to the corpus that adopts it, so this corpus has to \
+                         declare one. Write `namespace: <PREFIX>` under `corpus:` in `{CONSUMER}` \
+                         to cover every scheme that states none. The same line at the top of the \
+                         overlay also works. To cover this scheme alone, write \
+                         `identifier_schemes.{scheme}.namespace: <PREFIX>` under `add` in the \
+                         overlay"
                     ),
                 ));
                 continue;
@@ -1823,7 +1825,8 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
                     format!(
                         "cannot be read: `{written}` writes `{{{name}}}`, which stands for the \
                          corpus namespace, and this corpus declares none. Write \
-                         `namespace: <PREFIX>` once at the top of the overlay"
+                         `namespace: <PREFIX>` under `corpus:` in `{CONSUMER}`. The same line at \
+                         the top of the overlay also works"
                     ),
                 ));
             }

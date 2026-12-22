@@ -601,6 +601,7 @@ impl Session {
                 &lock.version,
                 &recorded,
                 &lock.corpus_roots,
+                lock.corpus_namespace.as_deref(),
             )
         });
         let mut session = Session {

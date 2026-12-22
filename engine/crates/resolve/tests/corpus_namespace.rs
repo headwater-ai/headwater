@@ -184,7 +184,10 @@ fn with_no_corpus_namespace_the_refusal_names_the_one_line_remedy() {
         .collect();
     assert_eq!(absent.len(), 1, "{refused:?}");
     assert!(
-        absent[0].contains("`namespace: <PREFIX>` once at the top of the overlay"),
+        absent[0].contains(
+            "Write `namespace: <PREFIX>` under `corpus:` in `.headwater/taxonomy.yml` to cover \
+             every scheme that states none. The same line at the top of the overlay also works"
+        ),
         "{refused:?}"
     );
     assert!(
@@ -423,7 +426,10 @@ fn a_shelf_that_writes_the_namespace_with_no_corpus_namespace_is_refused() {
             "{member}: {refused:?}"
         );
         assert!(
-            text.contains("`namespace: <PREFIX>` once at the top of the overlay"),
+            text.contains(
+                "Write `namespace: <PREFIX>` under `corpus:` in `.headwater/taxonomy.yml`. The \
+                 same line at the top of the overlay also works"
+            ),
             "{member}: {refused:?}"
         );
         assert!(

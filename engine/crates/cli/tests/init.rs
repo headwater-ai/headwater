@@ -126,6 +126,9 @@ fn engine_line() -> String {
 const DECLARATION_CORPUS: &str = r"corpus:
   # Written by `headwater init`. Edit it here to move the corpus root.
   root: docs
+  # The prefix of this corpus's own document numbers, as in ACME-DR-0001. Every
+  # identifier scheme that states no namespace of its own takes it.
+  # namespace: ACME
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
   # exclude:
@@ -159,15 +162,14 @@ const OVERLAY: &str = r#"# The adopter overlay, written by `headwater init`. It 
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# A package leaves each scheme's namespace to the corpus, and the top-level
-# `namespace` line below answers it once: every scheme that states none takes
-# it, in `headwater/standard` and in any bundle selected later. A scheme can still
-# state its own at `identifier_schemes.<scheme>.namespace`. `headwater/standard`
-# gives `decision` the scheme `decision_id`, so the kind below is an
-# `override`, because `add` over a value the package already states is
-# refused. Replace ACME with the prefix this corpus uses.
+# A package leaves each scheme's namespace to the corpus, and the `namespace`
+# line under `corpus:` in `.headwater/taxonomy.yml` answers it once: every
+# scheme that states none takes it, in `headwater/standard` and in any bundle
+# selected later. A scheme can still state its own at
+# `identifier_schemes.<scheme>.namespace`. `headwater/standard` gives `decision`
+# the scheme `decision_id`, so the kind below is an `override`, because `add`
+# over a value the package already states is refused.
 #
-#   namespace: ACME
 #   add:
 #     identifier_schemes.doc_id: {pattern: "{namespace}-DOC-{slug}", allocation: minted-once}
 #   override:
@@ -761,11 +763,12 @@ fn one_corpus_namespace_covers_every_scheme_of_two_selected_bundles() {
          each:\n{stderr}"
     );
     assert!(
-        stderr.contains("`namespace: <PREFIX>` once at the top of the overlay"),
+        stderr
+            .contains("Write `namespace: <PREFIX>` under `corpus:` in `.headwater/taxonomy.yml`"),
         "the refusal names the one-line remedy:\n{stderr}"
     );
 
-    // The remedy: one line, at the top of the overlay.
+    // The same line at the top of the overlay, which the refusal names second.
     root.write(
         ".headwater/overlay.yml",
         &format!("{}\nnamespace: ACME\n", overlay.trim_end_matches('\n')),
@@ -2077,7 +2080,8 @@ fn init_after_vendor_says_nothing_is_pinned_and_prints_the_line() {
         "`init` writes no digest itself, because the value is the reader's to compare"
     );
     assert!(
-        report.contains("  1. In `.headwater/overlay.yml`, add the line `namespace: ACME`")
+        report
+            .contains("  1. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below")
             && report.contains("  2. headwater taxonomy resolve\n"),
         "the steps left are the namespace and the resolve:\n{report}"
     );

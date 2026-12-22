@@ -28,7 +28,10 @@
 //! one into a shelf path (`corpus_roots`, HW-DR-0146). Where it does, roots
 //! that are not the recorded ones are a stale lock, because every `{root}`
 //! shelf still reads from the old root and the documents under the new one
-//! are untyped.
+//! are untyped. The corpus namespace that the declaration states is held the
+//! same way (`corpus_namespace`, #2579): the lock records the declared value,
+//! and a value that was added, removed or changed since is a stale lock,
+//! because every scheme still mints under the old prefix.
 //!
 //! **Why not the full resolve.** `headwater_conformance::lock_current`
 //! re-resolves and compares the result with the committed file, which is the
@@ -85,7 +88,10 @@ pub const SCOPE: Scope = Scope::taxonomy();
 ///
 /// 4: corpus roots that are not the ones a lock filled into a `{root}` shelf
 /// path are a stale lock (#2340, HW-DR-0146).
-pub const VERSION: u32 = 4;
+///
+/// 5: a `corpus.namespace` that is not the one the lock records from the
+/// declaration, in either direction, is a stale lock (#2579).
+pub const VERSION: u32 = 5;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -125,6 +131,10 @@ pub struct Stale {
     /// the lock filled into its `{root}` shelf paths, and `None` where they
     /// are or where the lock filled none.
     pub roots: Option<String>,
+    /// Why the `corpus.namespace` in `.headwater/taxonomy.yml` is not the one
+    /// the lock records from it, and `None` where the two agree, two absences
+    /// included.
+    pub namespace: Option<String>,
     /// Whether `.headwater/taxonomy.yml` declares a digest pin, so that a
     /// moved vendored file names the pin finding beside this one.
     pub pinned: bool,
@@ -138,6 +148,11 @@ impl Stale {
     /// `filled_roots` is the lock's `corpus_roots`: the roots its `{root}`
     /// shelf paths were filled with, and empty where it filled none.
     ///
+    /// `recorded_namespace` is the lock's `corpus_namespace`: the namespace the
+    /// declaration stated when the lock was written. A namespace that only the
+    /// overlay states is `None` on both sides, and the overlay's own digest
+    /// holds it.
+    ///
     /// `None` where the package is not on disk, for the reason the module doc
     /// gives.
     pub fn read(
@@ -147,6 +162,7 @@ impl Stale {
         version: &str,
         recorded: &[(String, String)],
         filled_roots: &[String],
+        recorded_namespace: Option<&str>,
     ) -> Option<Stale> {
         headwater_resolve::package::located(root, &consumer.package)?;
         let declaration =
@@ -227,11 +243,27 @@ impl Stale {
                 listed_roots(filled_roots)
             )
         });
+        let declared = consumer
+            .namespace
+            .as_ref()
+            .map(|scalar| scalar.value.text.as_str());
+        let namespace = (declared != recorded_namespace).then(|| {
+            let now = match declared {
+                Some(value) => format!("it states the corpus namespace `{value}`"),
+                None => "it states no corpus namespace".to_string(),
+            };
+            let then = match recorded_namespace {
+                Some(value) => format!("the lock was resolved with `{value}` from it"),
+                None => "the lock records none from it".to_string(),
+            };
+            format!("{now}, and {then}")
+        });
         Some(Stale {
             declaration,
             sources,
             selection,
             roots,
+            namespace,
             pinned: consumer.digest.is_some(),
         })
     }
@@ -362,7 +394,7 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
             ),
         ));
     }
-    if let Some(why) = &stale.roots {
+    for why in [&stale.roots, &stale.namespace].into_iter().flatten() {
         out.push(finding(
             CONSUMER.to_string(),
             format!("`{CONSUMER}` no longer matches `.headwater/taxonomy.lock`: {why}"),
@@ -413,6 +445,7 @@ mod tests {
             sources,
             selection: selection.map(str::to_string),
             roots: None,
+            namespace: None,
             pinned,
         }
     }
@@ -560,6 +593,7 @@ mod tests {
                 &lock.version,
                 &recorded,
                 &lock.corpus_roots,
+                lock.corpus_namespace.as_deref(),
             )
             .expect("the package is vendored");
             assert_eq!(reading.selection, None, "bundles {:?}", trial.bundles);

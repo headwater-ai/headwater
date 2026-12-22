@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The corpus namespace: one `namespace:` at the top of the adopter's overlay,
-//! copied into every identifier scheme that leaves its own unset (#2029).
+//! The corpus namespace: `corpus.namespace` in the consumer declaration, or one
+//! `namespace:` at the top of the adopter's overlay, copied into every
+//! identifier scheme that leaves its own unset (#2029, #2579).
 //!
 //! [HW-DR-0025] rules that a published source declares no namespace and that
-//! the corpus that adopts it declares one in its overlay. Before this key the
-//! overlay could only declare one scheme at a time, so an adopter who selected
-//! bundles met one refusal for each scheme they brought, each asking for the
-//! same value. The key answers every such scheme with one line, and it keeps
-//! the ruling: only the adopter's overlay may carry it.
+//! the corpus that adopts it declares one. Before this key the overlay could
+//! only declare one scheme at a time, so an adopter who selected bundles met
+//! one refusal for each scheme they brought, each asking for the same value.
+//! The key answers every such scheme with one line, and it keeps the ruling:
+//! of the sources, only the adopter's overlay may carry it.
+//!
+//! The two places are one fact about one corpus. Where both state it, equal
+//! values are accepted and different ones are refused, and neither file wins,
+//! because a silent winner would leave the other file stating a false prefix.
 //!
 //! The fill is not an overlay operation. It writes no address, takes no part in
 //! confluence and founds nothing, and it runs after the merge, so a scheme an
@@ -18,13 +23,20 @@
 //! [HW-DR-0025]: ../../../../docs/decisions/0025-q25-where-the-namespace-goes-in-an-identifier-and-who-declares-it.md
 
 use crate::error::{ResolveError, ResolveErrorKind};
+use crate::package::{CONSUMER, NAMESPACE};
 use crate::source::{Role, Source};
 use headwater_yaml::{Entry, Mapping, Scalar, Spanned, Value};
 
 /// The top-level overlay key this module reads.
 pub const KEY: &str = "namespace";
 
-/// The corpus namespace the adopter's overlay declares, or a refusal.
+/// The corpus namespace that the consumer declaration or the adopter's overlay
+/// states, or a refusal.
+///
+/// `declared` is [`crate::Consumer::namespace`], and `None` on a publisher's
+/// resolve, which reads no declaration. Where both files state one value, the
+/// overlay's spelling of it is the one that fills, so a lock does not move when
+/// the declaration states the value too.
 ///
 /// A source that is not the adopter's overlay is refused for carrying the key:
 /// a bundle, an assembly's glue overlay, and every source of a publisher's
@@ -32,7 +44,7 @@ pub const KEY: &str = "namespace";
 /// covered would then be refused one at a time for a value written once.
 pub fn corpus(
     sources: &[Source],
-    _declared: Option<&Spanned<Scalar>>,
+    declared: Option<&Spanned<Scalar>>,
 ) -> Result<Option<Spanned<Value>>, Vec<ResolveError>> {
     let mut found = None;
     let mut errors = Vec::new();
@@ -43,9 +55,10 @@ pub fn corpus(
         if !source.adopter {
             errors.push(ResolveError::new(
                 ResolveErrorKind::SourceRefused(
-                    "declares a corpus namespace, and only the overlay of the corpus that adopts \
-                     a package can declare one. HW-DR-0025: a published source declares no \
-                     namespace, and the corpus that adopts it declares one in its overlay"
+                    "declares a corpus namespace, and only the corpus that adopts a package can \
+                     declare one. HW-DR-0025: a published source declares no namespace, and the \
+                     corpus that adopts it declares one, as `corpus.namespace` in \
+                     `.headwater/taxonomy.yml` or at the top of its own overlay"
                         .to_string(),
                 ),
                 &source.name,
@@ -72,10 +85,28 @@ pub fn corpus(
             ));
             continue;
         }
+        if let (Some(scalar), Some(declared)) = (entry.value.value.as_scalar(), declared) {
+            if scalar.text != declared.value.text {
+                errors.push(ResolveError::new(
+                    ResolveErrorKind::SourceRefused(format!(
+                        "states `{}` in `{}`, and `{NAMESPACE}` in `{CONSUMER}` states `{}`. One \
+                         corpus has one namespace, so neither file wins. Give both the same \
+                         value, or remove one of the two lines",
+                        scalar.text, source.name, declared.value.text
+                    )),
+                    &source.name,
+                    KEY,
+                    entry.value.span,
+                ));
+                continue;
+            }
+        }
         found = Some(entry.value.clone());
     }
     if errors.is_empty() {
-        Ok(found)
+        Ok(found.or_else(|| {
+            declared.map(|scalar| Spanned::new(Value::Scalar(scalar.value.clone()), scalar.span))
+        }))
     } else {
         Err(errors)
     }
