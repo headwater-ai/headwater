@@ -806,6 +806,11 @@ fn a_folder_of_another_engine_is_named_once_and_then_written_over() {
         let written = step(&plugin.0, false);
         succeeded(&written, "the step over the folder of another engine");
         assert!(text(&written.stdout).contains("deleted "));
+        // The manifest is the record of the folder, so it changes last.
+        let out = text(&written.stdout);
+        let changes = |line: &&str| line.starts_with("wrote ") || line.starts_with("deleted ");
+        let last = out.lines().filter(changes).last().expect("a change");
+        assert!(last.contains(MANIFEST), "{out}");
         succeeded(&step(&plugin.0, true), "--check after the step");
         assert!(plugin.0.join("README.md").exists());
         std::fs::remove_file(plugin.0.join("README.md")).expect("removes");
