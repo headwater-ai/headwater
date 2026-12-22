@@ -167,9 +167,11 @@ fn with_line(text: &str, tool: Tool) -> Option<String> {
     } else {
         format!("{text}{end}{line}")
     };
-    let read_back = headwater_yaml::load(&edited).ok()?;
-    read_back.value.as_map()?.get(KEY)?;
-    Some(edited)
+    let holds = headwater_yaml::load(&edited).is_ok_and(|read_back| {
+        let map = read_back.value.as_map();
+        map.is_some_and(|map| map.get(KEY).is_some())
+    });
+    holds.then_some(edited)
 }
 
 impl Selection {

@@ -236,6 +236,10 @@ fn a_selection_over_a_full_install_leaves_the_set_of_that_tool_and_a_check_with_
         }
 
         succeeded(&scratch.check(), "the check with no flag");
+        // The run wrote no file of the set, and it did record and remove, so
+        // it does not say that nothing was written.
+        assert!(!out(&selected).contains("nothing was written"));
+
         // An empty directory is not left behind.
         assert_eq!(
             scratch.0.join(".agents").exists(),
@@ -249,7 +253,9 @@ fn a_selection_over_a_full_install_leaves_the_set_of_that_tool_and_a_check_with_
         );
         // A run with nothing left to do writes nothing and removes nothing.
         let before = scratch.tree();
-        succeeded(&scratch.run(&["init", "--harness"]), "the second run");
+        let second = scratch.run(&["init", "--harness"]);
+        succeeded(&second, "the second run");
+        assert!(out(&second).contains("nothing was written"));
         assert_eq!(scratch.tree(), before);
     }
 }
@@ -478,7 +484,10 @@ fn the_flag_refuses_a_second_tool_and_the_same_tool_writes_no_line() {
 
 #[test]
 fn the_flag_needs_the_harness_step_and_is_not_an_argument_of_the_check() {
-    let scratch = Scratch::installed("flags");
+    // Unbound, so that `init --for` with no `--harness` has a repository to
+    // bind if the parser lets it through.
+    let scratch = Scratch::empty("flags");
+    scratch.write("docs/one.md", "# a document\n");
     let before = scratch.tree();
     for arguments in [
         &["init", "--for", "codex"][..],
@@ -488,6 +497,13 @@ fn the_flag_needs_the_harness_step_and_is_not_an_argument_of_the_check() {
         refused(&scratch.run(arguments), &format!("{arguments:?}"));
         assert_eq!(scratch.tree(), before, "{arguments:?}");
     }
+    // Over a full set, where the check alone passes.
+    let full = Scratch::installed("flags-full");
+    succeeded(&full.check(), "the check alone");
+    refused(
+        &full.run(&["init", "--harness", "--check", "--for", "codex"]),
+        "`--check` with `--for`",
+    );
 }
 
 #[test]
@@ -600,6 +616,18 @@ fn a_left_out_copy_goes_only_where_the_step_wrote_it_and_nobody_edited_it() {
         "{}",
         out(&ran)
     );
+    // A run that only removes does not say that nothing was written, and a run
+    // that only records does not either.
+    let only = Scratch::installed("left-out-only");
+    only.select("claude-code");
+    let ran = only.run(&["init", "--harness"]);
+    succeeded(&ran, "a removal alone");
+    assert!(out(&ran).contains("removed ") && !out(&ran).contains("nothing was written"));
+    only.write(CONSUMER, DECLARATION);
+    let ran = only.run(&["init", "--harness", "--for", "claude-code"]);
+    succeeded(&ran, "a record alone");
+    assert!(!out(&ran).contains("nothing was written"), "{}", out(&ran));
+
     // The check names the kept copy too, and it passes.
     let checked = scratch.check();
     succeeded(&checked, "the check");
@@ -659,10 +687,9 @@ fn a_json_file_that_the_selection_leaves_out_is_named_only_where_it_holds_an_ent
 fn a_file_at_the_directory_of_a_left_out_copy_does_not_stop_the_step() {
     let scratch = Scratch::bound("blocked");
     scratch.write(".agents", "a file\n");
-    succeeded(
-        &scratch.run(&["init", "--harness", "--for", "claude-code"]),
-        "the selection",
-    );
+    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
+    succeeded(&ran, "the selection");
+    assert!(!out(&ran).contains(".agents"), "{}", out(&ran));
     succeeded(&scratch.check(), "the check");
     assert_eq!(scratch.read(".agents"), "a file\n");
 }
