@@ -1771,7 +1771,7 @@ fn audit(root: &Path, now: Option<Date>, record: bool, json: bool) -> ExitCode {
 /// waiver answers for the rule it covers. The level the report states is
 /// computed from met rules alone and no waiver reaches it.
 fn conformance(root: &Path, level: Option<&str>, now: Option<Date>, json: bool) -> ExitCode {
-    let loaded = match opened(root) {
+    let loaded = match opened_to_plan(root) {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
@@ -3473,6 +3473,13 @@ fn opened(root: &Path) -> Result<Session, ExitCode> {
     shown(Session::open(root))
 }
 
+/// [`opened`], with the leftover `AGENTS.md` files that the orphan rule of the
+/// projection plan reads. The verbs that report an orphan take this one:
+/// `generate` and `conformance`.
+fn opened_to_plan(root: &Path) -> Result<Session, ExitCode> {
+    opened(root).map(|session| session.with_directory_files(root))
+}
+
 /// [`Session::against`] through [`shown`].
 fn opened_against(root: &Path, bound: Bound) -> Result<Session, ExitCode> {
     shown(Session::against(root, bound))
@@ -5151,7 +5158,7 @@ fn import(root: &Path, name: Option<&str>, expect: Option<&str>, writing: bool) 
 /// could read.
 fn generate(root: &Path, check_only: bool) -> ExitCode {
     let planned = || -> Result<headwater_generate::Plan, ExitCode> {
-        let loaded = opened(root)?;
+        let loaded = opened_to_plan(root)?;
         let projections = loaded
             .projections()
             .map_err(|errors| refused("the projections", &errors))?;
