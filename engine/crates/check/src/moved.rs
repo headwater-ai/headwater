@@ -46,7 +46,8 @@
 //!    shelf the taxonomy still declares. No claimed record left D for any
 //!    other place, whether or not its move is proven. Such a D was split, and
 //!    a split proves nothing. A record that still stands under D did not
-//!    leave it.
+//!    leave it. A record that stands at neither path left it, whether a shelf
+//!    holds the place it went to, no shelf does, or it was deleted.
 //! 4. `R/<name>` is generated. A README somebody wrote is not proven, because
 //!    a shared name is not evidence.
 //! 5. Nothing stands at `D/<name>`, and no claim names it.
@@ -309,6 +310,11 @@ impl Moves {
 /// Whether a claimed document left the directory `old` for a path that is not
 /// the same one under `new`. The claims are read and not the proven moves, so
 /// a record that also changed its name counts.
+///
+/// The index gives a file on no shelf neither an identifier nor a kind, so a
+/// record archived there has no holder to find. What is left is the claim, and
+/// a file at neither of the two paths it could name. A deleted record reads the
+/// same, and it refuses too.
 fn went_elsewhere(
     old: &str,
     new: &str,
@@ -324,13 +330,15 @@ fn went_elsewhere(
         else {
             return false;
         };
-        index.paths.iter().any(|entry| {
+        let taken = format!("{new}{suffix}");
+        let gone = index.by_path(&claim.claimant).is_none() && index.by_path(&taken).is_none();
+        gone || index.paths.iter().any(|entry| {
             entry.id.as_deref() == Some(claim.id.as_str())
                 && schemes.iter().any(|(kind, scheme)| {
                     entry.kind.as_deref() == Some(kind) && *scheme == claim.scheme
                 })
                 && entry.path != claim.claimant
-                && entry.path.strip_prefix(new) != Some(suffix)
+                && entry.path != taken
         })
     })
 }
