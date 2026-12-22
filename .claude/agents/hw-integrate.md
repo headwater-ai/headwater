@@ -2,7 +2,7 @@
 name: hw-integrate
 description: Merges every ruled pull request of the Headwater build order once its head is ready, waits for each merge to land, and writes back to the board. Use as the last stage of an iteration, one in flight at a time, fresh per dispatch. It builds nothing after a merge, it never moves the shared checkout, it edits no file by hand, and it never rules.
 tools: Bash, Read, Grep, Glob, Skill
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: low
 ---
 

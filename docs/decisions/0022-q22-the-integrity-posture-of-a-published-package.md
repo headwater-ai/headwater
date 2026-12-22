@@ -6,11 +6,10 @@ summary: A package digest checks a fetched artifact against a pin that a person 
 last_verified: 2026-08-14
 title: "22 — The integrity posture of a published package"
 provenance:
-  warrant: proposed
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   governs:

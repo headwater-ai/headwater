@@ -35,7 +35,7 @@ On the night of 2026-12-16 to 2026-12-17, the queue ejected six times. It caught
 
 Nothing merged from 03:08 to 05:48 UTC+10. On 2026-12-17 the owner wrote, in reply to the question whether the merge queue is still necessary: "I'm happy to risk occasional breaks. Do it now, the current throughout is abysmal". The parent removed the `merge_queue` rule from the ruleset at about 05:55 UTC+10 on that day, and it then squash-merged six pull requests directly. [#2478](https://github.com/headwater-ai/headwater/issues/2478) records the ruling and the evidence. [HW-PD-0029](0029-engine-tests-always-runs-hosted-and-a-push-run-s-advisory-job-overflows-to-a-hosted-runner-only-on-a-full-pool.md) removed the `merge_group` trigger from CI and the merge group from the router.
 
-A direct merge has a gap that the queue did not have. A required job whose `if:` skips it reports a success to GitHub. For a branch of this repository, the `pull_request` run skips `Engine tests` and `headwater check (advisory)`, because the `push` run of the same commit gives the verdict. `tools/run/ci-done.sh` counts a skipped check as a pass. So a reading of `ci-done.sh` alone can be green before the `push` run has tested the head.
+A direct merge has a gap that the queue did not have. A required job whose `if:` skips it reports a success to GitHub. For a branch of this repository, the `pull_request` run skips `Engine tests` and `headwater check (advisory)`, because the `push` run of the same commit gives the verdict. On 2026-12-17, `tools/run/ci-done.sh` counted a skipped check as a pass. So a reading of `ci-done.sh` alone could be green before the `push` run had tested the head.
 
 ## Decision
 
@@ -64,7 +64,7 @@ A direct merge has a gap that the queue did not have. A required job whose `if:`
 
 ## Consequences
 
-`tools/run/queue-done.sh` and its fixtures are deleted. `integrate.sh` has a `ready` verb, and `settle` waits on the merge. `tools/run/integrate-fixtures.sh` holds the case that this record exists for. A head whose required jobs have only skipped runs is not ready, although `ci-done.sh` reads it green.
+`tools/run/queue-done.sh` and its fixtures are deleted. `integrate.sh` has a `ready` verb, and `settle` waits on the merge. `tools/run/integrate-fixtures.sh` holds the case that this record exists for. A head whose required jobs have only skipped runs is not ready. Since 2026-12-22, `ci-done.sh` also refuses to read such a head as finished, because the default run of `tools/run/pre-pr.sh` leaves the workspace suite to CI.
 
 The `if:` and `runs-on:` expressions in `ci.yml` keep the term `merge_group`. With no trigger they have no effect, and they keep the path back short. A fixture of the recorder job holds one of those expressions as an exact string.
 
