@@ -285,13 +285,13 @@ pub const HOOK_ENTRIES: [HookEntry; 6] = [
 ///
 /// `lib.local.sh` can define `hw_engine`, and it reads `hw_hooks` and
 /// `hw_root` while it loads. It loads in the shell of the entry, so the entry
-/// takes `set -e` and `set -u` back after it: either one would end the entry
-/// with a status that is no answer. Standard error is held back until the status is
+/// takes `set -e` back after it, which would end the entry with a status that
+/// is no answer. Standard error is held back until the status is
 /// known, because an engine with no such verb refuses it on that stream.
 const CALL: &str = concat!(
     r#"hw_hooks="${CLAUDE_PROJECT_DIR:-.}/.claude/hooks"; "#,
     r#"hw_root="${HEADWATER_HOOK_ROOT:-${CLAUDE_PROJECT_DIR:-.}}"; "#,
-    r#"if [ -r "$hw_hooks/lib.local.sh" ]; then . "$hw_hooks/lib.local.sh" >/dev/null; fi; set +e +u; "#,
+    r#"if [ -r "$hw_hooks/lib.local.sh" ]; then . "$hw_hooks/lib.local.sh" >/dev/null; fi; set +e; "#,
     r#"if command -v hw_engine >/dev/null 2>&1; then hw_e=$(hw_engine 2>/dev/null) || hw_e=; "#,
     r#"else hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; "#,
     r#"if [ -n "$hw_e" ]; then { hw_m=$("$hw_e" hook MOMENT 2>&1 >&3); hw_s=$?; } 3>&1; "#,
