@@ -25,6 +25,8 @@
 //! entries the adopter wrote. [`merge`] adds each entry the file lacks and
 //! never removes, reorders or changes one.
 
+use crate::harness_selection::Tool;
+
 /// What a member is, which decides where a harness looks for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
@@ -125,19 +127,29 @@ pub const HOOKS: [Member; 6] = [
 ];
 
 impl Member {
-    /// Every path, relative to the repository root, that a harness of [harness support](../../../../docs/spec/harness-support.md)
-    /// reads this member from.
+    /// Every path, relative to the repository root, that `tool` reads this
+    /// member from, and with no tool every path that a harness of [harness support](../../../../docs/spec/harness-support.md)
+    /// reads it from.
     ///
-    /// Claude Code reads `.claude/`, and Copilot reads it too. Codex reads
-    /// `.agents/skills/` and states no agent file, so an agent gets one path.
-    pub fn paths(&self) -> Vec<String> {
-        match self.form {
-            Form::Skill => vec![
-                format!(".claude/skills/{}/SKILL.md", self.name),
-                format!(".agents/skills/{}/SKILL.md", self.name),
-            ],
-            Form::Agent => vec![format!(".claude/agents/{}.md", self.name)],
-            Form::Hook => vec![format!(".claude/hooks/{}.sh", self.name)],
+    /// Claude Code reads `.claude/`. Codex reads `.agents/skills/` and neither
+    /// the agent file nor the hooks. The Copilot CLI reads all of these, and
+    /// it searches `.agents/skills/` before `.claude/skills/`. So its one copy
+    /// of a skill is the first it finds, and no older copy can win over it.
+    pub fn paths(&self, tool: Option<Tool>) -> Vec<String> {
+        match (self.form, tool) {
+            (Form::Skill, None) => [Tool::ClaudeCode, Tool::Codex]
+                .into_iter()
+                .flat_map(|tool| self.paths(Some(tool)))
+                .collect(),
+            (Form::Skill, Some(Tool::ClaudeCode)) => {
+                vec![format!(".claude/skills/{}/SKILL.md", self.name)]
+            }
+            (Form::Skill, Some(Tool::CopilotCli | Tool::Codex)) => {
+                vec![format!(".agents/skills/{}/SKILL.md", self.name)]
+            }
+            (Form::Agent | Form::Hook, Some(Tool::Codex)) => Vec::new(),
+            (Form::Agent, _) => vec![format!(".claude/agents/{}.md", self.name)],
+            (Form::Hook, _) => vec![format!(".claude/hooks/{}.sh", self.name)],
         }
     }
 }
@@ -175,12 +187,17 @@ pub struct File {
 
 /// Every file of the set, in the order of [`SET`] and then [`HOOKS`].
 pub fn files() -> Vec<File> {
+    files_for(None)
+}
+
+/// The files of the set that `tool` reads, and every one with no tool.
+pub fn files_for(tool: Option<Tool>) -> Vec<File> {
     SET.iter()
         .chain(HOOKS.iter())
         .flat_map(|member| {
             let bytes = installed_as(member.text, member.form);
             let form = member.form;
-            member.paths().into_iter().map(move |path| File {
+            member.paths(tool).into_iter().map(move |path| File {
                 path,
                 bytes: bytes.clone(),
                 form,
@@ -427,6 +444,30 @@ pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
             absent: existing.is_none(),
             added,
         },
+    }
+}
+
+/// Whether a JSON file holds an entry that the step adds, or a `headwater`
+/// server that somebody edited. A file that is not one JSON object holds none.
+pub fn holds_an_entry(config: Config, existing: &[u8]) -> bool {
+    let added = |existing| match merge(config, existing) {
+        Merged::Write { added, .. } => Some(added),
+        _ => None,
+    };
+    match (config, merge(config, Some(existing))) {
+        (_, Merged::Current) => true,
+        (_, Merged::Write { added: lacks, .. }) => added(None).is_some_and(|all| lacks < all),
+        (Config::Settings, Merged::Foreign(_)) => false,
+        (Config::Mcp, Merged::Foreign(_)) => std::str::from_utf8(existing)
+            .ok()
+            .and_then(|text| headwater_yaml::load(text).ok())
+            .is_some_and(|node| {
+                node.value
+                    .as_map()
+                    .and_then(|root| root.get("mcpServers"))
+                    .and_then(|servers| servers.value.as_map())
+                    .is_some_and(|servers| servers.get("headwater").is_some())
+            }),
     }
 }
 

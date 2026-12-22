@@ -350,10 +350,7 @@ fn a_check_under_a_selection_holds_each_selected_file_and_no_left_out_copy() {
             assert!(err(&edited).contains(&path), "{}", err(&edited));
             std::fs::write(&at, bytes).expect("restored");
         }
-        succeeded(
-            &scratch.check(),
-            "the set, with every left-out copy absent",
-        );
+        succeeded(&scratch.check(), "the set, with every left-out copy absent");
     }
 }
 
@@ -433,9 +430,13 @@ fn a_tool_that_the_step_does_not_know_is_refused_with_the_names_it_takes_and_not
 /// that read it as "no selection" would write the copies that it leaves out.
 #[test]
 fn a_declaration_that_does_not_load_is_refused_and_nothing_moves() {
-    for (at, text) in ["harness: [codex\n", "- a\n- b\n", "harness: codex\nharness: codex\n"]
-        .iter()
-        .enumerate()
+    for (at, text) in [
+        "harness: [codex\n",
+        "- a\n- b\n",
+        "harness: codex\nharness: codex\n",
+    ]
+    .iter()
+    .enumerate()
     {
         let scratch = Scratch::bound(&format!("unloadable-{at}"));
         scratch.write(CONSUMER, text);
@@ -508,6 +509,10 @@ fn the_line_keeps_every_other_byte_of_the_declaration() {
             format!("{unix}  # a last comment, `harness: x`"),
             format!("{unix}  # a last comment, `harness: x`\nharness: codex"),
         ),
+        (
+            format!("{unix}note: |\n  a block with no last newline"),
+            format!("{unix}note: |\n  a block with no last newline\nharness: codex"),
+        ),
     ];
     for (at, (original, expected)) in cases.iter().enumerate() {
         let scratch = Scratch::bound(&format!("bytes-{at}"));
@@ -520,12 +525,12 @@ fn the_line_keeps_every_other_byte_of_the_declaration() {
         succeeded(&scratch.check(), "the check reads the line back");
     }
 
-    // Where a line at the end would not be a key of the declaration, or would
-    // move another value, the step refuses and writes nothing.
+    // Where a line at the end would not be a key of the declaration, the step
+    // refuses and writes nothing.
     for (at, original) in [
         "{taxonomy: {package: acme/one, version: 1.0.0}, corpus: {root: docs}}\n".to_string(),
         format!("{unix}...\n"),
-        format!("{unix}note: |\n  a block with no last newline"),
+        DECLARATION.replace('\n', "\n  ").trim_end().to_string() + "\n",
     ]
     .iter()
     .enumerate()
@@ -736,7 +741,25 @@ fn the_line_leaves_the_lock_current() {
     assert_eq!(ran.code, Some(0), "{ran:?}");
     let text = std::fs::read_to_string(root.at.join(CONSUMER)).expect("reads");
     assert!(text.ends_with("\nharness: claude-code\n"));
-    let checked = root.run(&["check", "--strict", "--format", "json"]);
-    assert!(checked.out.contains("\"findings\""), "{checked:?}");
-    assert!(!checked.out.contains("taxonomy.lock.stale"), "{checked:?}");
+    // The report also lists every rule it holds, so the case reads the
+    // findings, and then shows that an edit of the bundles makes one.
+    let stale = || {
+        let ran = root.run(&["check", "--strict", "--format", "json"]);
+        let report = headwater_yaml::load(&ran.out).expect("the report is JSON");
+        let findings = report
+            .value
+            .as_map()
+            .and_then(|map| map.get("findings"))
+            .and_then(|node| node.value.as_seq())
+            .expect("the report lists findings");
+        findings
+            .iter()
+            .filter_map(|finding| finding.value.as_map()?.get("rule")?.value.as_scalar())
+            .any(|rule| rule.text == "taxonomy.lock.stale")
+    };
+    assert!(!stale(), "the line made the lock stale");
+    let edited = text.replacen(", requirement-verification]", "]", 1);
+    assert_ne!(edited, text, "the declaration selects the bundle");
+    std::fs::write(root.at.join(CONSUMER), edited).expect("writes");
+    assert!(stale(), "an edit of the bundles makes one finding");
 }
