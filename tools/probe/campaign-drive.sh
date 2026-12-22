@@ -276,6 +276,9 @@
 #   of jobs, one fewer is graded, and no batch grows. The worst-case price
 #   of the batches stays what it was, and every refused session's cost is in
 #   `spent` and so in the cap.
+# - 15: the grader check (`tools/probe/grader-check.sh`) refused before any
+#   session started. Stop with 15. `campaign.sh` runs that check before its
+#   first job, so the first invocation on a checkout can take minutes longer.
 # - 4, 5, 6 and any other code: stop with that code.
 #
 # Each invocation logs one line, on standard output and in `drive.log`:
@@ -312,6 +315,7 @@
 #       `tools/probe/try.sh relaunch` goes on below the threshold
 #   14  under `--saturate-at`, the grade of a batch or the plan of a line of
 #       spec-b failed, and the next batch of B did not start
+#   15  campaign.sh exited 15: the grader check refused, and nothing was spent
 
 set -u
 
@@ -486,7 +490,7 @@ classify() {
             else if (exists(d "/refused/" name)) declined++
             else if (exists(d "/slice/refused/" name)) refused++
             else if (!exists(d "/slice/started/" name)) left++
-            else if (status == "10" && halt) left++
+            else if ((status == "10" || status == "15") && halt) left++
             else { failed++; names = names " " name }
         }
         END { printf "%d %d %d %d %d %d %d%s\n", recorded, total, refused, failed, halt, unrecorded, declined, names }

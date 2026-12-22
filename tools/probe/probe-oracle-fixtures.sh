@@ -37,8 +37,9 @@
 #
 # A case file that sets `needs_cargo=yes` compiles a crate in every case. It
 # runs only under `--cargo`, with one `CARGO_TARGET_DIR` for every case, and
-# it is skipped with a line that says so otherwise. CI runs this script
-# without `--cargo`. A case file may set `reference_recorded` to where the
+# it is skipped with a line that says so otherwise. `tools/probe/grader-check.sh`
+# runs this script without `--cargo` before the first paid session of a run,
+# and nothing else runs it but `pre-pr.sh --only` (owner, 2026-12-22). A case file may set `reference_recorded` to where the
 # reference result is recorded by hand, in place of a `reference` function:
 # the script prints that line and runs the other two cases. A case file may
 # set `more_wrong` to the names of more functions, separated by spaces, and

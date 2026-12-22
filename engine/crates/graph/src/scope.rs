@@ -828,6 +828,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&at);
     }
 
+    /// Where git ignores the root itself, it answers with the one entry `./`,
+    /// and that covers no path of the tree. A scratch root under a build
+    /// output is the usual case, and a walk that read `./` as everything would
+    /// find nothing in it (#2524).
+    #[test]
+    fn a_root_that_git_ignores_ignores_no_path_of_its_own() {
+        let at = tree("ignored-root");
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&at)
+            .status()
+            .expect("git runs");
+        assert!(init.success());
+        std::fs::write(at.join(".gitignore"), "tools/\n").expect("the ignore file writes");
+        let ignored = Ignored::read(&at.join("tools"));
+        assert_eq!(ignored.entries, ["./"], "git names the root");
+        assert!(!ignored.covers("a.sh"), "{ignored:?}");
+        assert!(!ignored.covers("site"), "{ignored:?}");
+        let _ = std::fs::remove_dir_all(&at);
+    }
+
     /// A taxonomy with no tree beside it has nothing to count, so the scope
     /// says the tree is absent rather than calling every pattern unmatched
     /// (#951, owner ruling 2026-09-25). Whether a tree is there is asked of

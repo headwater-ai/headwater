@@ -663,6 +663,33 @@ impl Session {
         Ok(session)
     }
 
+    /// This session with each leftover `AGENTS.md` outside the corpus root in
+    /// its census, for a verb that reports the orphans of a projection plan
+    /// (HW-DR-0140, #2524).
+    ///
+    /// The walk lists every directory of the work tree, and no rule of the
+    /// check layer reads its answer. So [`Session::open`] does not run it, and
+    /// `headwater generate` and `headwater conformance` ask for it here. A plan
+    /// over a session that did not ask names no such file as an orphan.
+    ///
+    /// It asks git once for what it ignores, and it lists no ignored
+    /// directory. Outside a git work tree nothing is ignored. A load for the
+    /// checks must not call this, because [the check layer](../../../../docs/spec/check-layer.md)
+    /// keeps every version control command off the check loop.
+    pub fn with_directory_files(mut self, root: &Path) -> Session {
+        let corpus = Corpus::rooted(root, &self.consumer.corpus_roots);
+        let ignored = headwater_graph::scope::Ignored::read(&corpus.base);
+        let outside = &mut self.census.marked_outside;
+        outside.extend(headwater_census::harness::directory_files(
+            &corpus,
+            &|path| ignored.covers(path),
+        ));
+        outside.sort_by(|a, b| a.path.cmp(&b.path));
+        // An `AGENTS.md` in a rule directory is in both lists.
+        outside.dedup_by(|a, b| a.path == b.path);
+        self
+    }
+
     /// The engine range this corpus asks for, where this engine is outside it.
     ///
     /// Read off the consumer declaration this session holds, on every call.

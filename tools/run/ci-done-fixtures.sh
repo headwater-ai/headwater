@@ -22,7 +22,7 @@
 # and a check run as `status|conclusion|name|check_suite.id`, and `runs_json`
 # and `checks_json` turn the rows into the JSON body of the runs endpoint and
 # of the check-runs endpoint, with `null` for each `-`. The ruleset is a fixed
-# body that requires three checks, and `RULES` names another one.
+# body that requires two checks, and `RULES` names another one.
 
 set -u
 
@@ -76,7 +76,7 @@ empty="$scratch/empty.json"
 printf '{"sha": "%s", "commit": {"message": "a commit"}}\n' "$full" > "$commit"
 echo '{"total_count": 0, "workflow_runs": []}' > "$empty"
 rules="$scratch/rules.json"
-echo '[{"type": "deletion"}, {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Engine tests"}, {"context": "headwater check (advisory)"}, {"context": "Recorder confinement (hosted)"}]}}]' > "$rules"
+echo '[{"type": "deletion"}, {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Engine tests"}, {"context": "headwater check (advisory)"}]}}]' > "$rules"
 
 # Each argument is one workflow run row, with `|` between fields and `-` for
 # null. It writes the body of `actions/runs?head_sha=`.
@@ -213,7 +213,7 @@ if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 red: Workers Builds' "$scr
 # nothing has run it, and every entry GitHub lists is complete.
 echo "a required check whose only run was skipped is not finished"
 runs_json '11|completed|success|CI|9011|topic|pull_request'
-checks_json 'completed|success|Route|9011' 'completed|success|Recorder confinement (hosted)|9011' 'completed|skipped|Engine tests|9011' 'completed|skipped|headwater check (advisory)|9011' 'completed|skipped|Deploy the site|9011'
+checks_json 'completed|success|Route|9011' 'completed|skipped|Engine tests|9011' 'completed|skipped|headwater check (advisory)|9011' 'completed|skipped|Deploy the site|9011'
 run "$full"; status=$?
 if [ "$status" -eq 1 ] && [ ! -s "$scratch/out" ] && grep -q 'only skipped runs: Engine tests, headwater check (advisory)\. ' "$scratch/err"; then ok "no push run: exit 1, and both skipped required checks are named"; else bad "skipped only (exit $status)"; fi
 RULES="$scratch/no-such-ruleset"
