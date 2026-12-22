@@ -391,3 +391,25 @@ fn validate_and_resolve_name_the_kind_and_move_no_exit_status() {
     );
     assert!(root.at.join(LOCK).is_file(), "resolve wrote the lock");
 }
+
+/// A taxonomy with no such kind. `validate` prints the count at zero, so a
+/// reader can tell a quiet taxonomy from a reading nobody took, and `resolve`
+/// says nothing.
+#[test]
+fn a_taxonomy_with_no_such_kind_prints_a_zero_in_validate_and_nothing_in_resolve() {
+    const HEADING: &str = "kinds that a relation admits and that declare no identifier scheme";
+    let root = Root::new(
+        "zero",
+        "
+  kinds.specification.identifier: {scheme: decision_id}
+",
+        &[],
+    );
+    let validate = root.run(&["taxonomy", "validate"]);
+    let out = String::from_utf8_lossy(&validate.stdout).into_owned();
+    assert!(out.contains(&format!("{HEADING}: 0\n\n")), "{out}");
+    let resolve = root.run(&["taxonomy", "resolve"]);
+    let err = String::from_utf8_lossy(&resolve.stderr).into_owned();
+    assert_eq!(resolve.status.code(), Some(0), "{err}");
+    assert!(!err.contains(HEADING), "{err}");
+}
