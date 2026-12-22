@@ -29,13 +29,42 @@
 //!    literal file name, as `docs/modules/*/README.md` does, and no other
 //!    document of the scheme has that file name.
 //!
+//! # The generated index of a shelf
+//!
+//! A generated file mints nothing, so no claim names it, and a link to the
+//! index of a moved shelf had no evidence (#2526). The claims of the records
+//! beside it are that evidence, taken together. The lock holds only the path
+//! a shelf has now, so the path it had is read off the claims: `D/<suffix>`
+//! moved to `R/<suffix>`, where R is the literal root of the shelf's pattern.
+//! `D/<name>` moved to `R/<name>` only where all of these hold:
+//!
+//! 1. At least one claimed document that stands on a shelf rooted at R has a
+//!    proven move.
+//! 2. Every claimed document that stands there has one, and all of them give
+//!    one D. A record that did not move, or a second D, proves nothing.
+//! 3. D is not R, and D is neither the repository root nor the root of a
+//!    shelf the taxonomy still declares. No claimed record left D for any
+//!    other place, whether or not its move is proven. Such a D was split, and
+//!    a split proves nothing. A record that still stands under D did not
+//!    leave it. A record that stands at neither path left it, whether a shelf
+//!    holds the place it went to, no shelf does, or it was deleted.
+//! 4. `R/<name>` is generated. A README somebody wrote is not proven, because
+//!    a shared name is not evidence.
+//! 5. Nothing stands at `D/<name>`, and no claim names it.
+//!
+//! The move rests on every claim of condition 2, so [`Move::claims`] names
+//! them all, and `check --fix` holds all of them while a link that rests on
+//! the move is dead. A document that takes a claim and has none yet is named
+//! there too. Its claim, once made at the new path, would read as a record
+//! that did not move, and condition 2 would never hold again.
+//!
 //! The index is the whole of what condition 1 reads, and not the disk. A
 //! rule's key covers the census and the store, and a file the census did not
 //! walk would move a verdict that no key records.
 //!
 //! [`crate::claim::Stale`] reads [`Moves::moved`] to re-point a claim, and
-//! [`crate::link_path`] reads it and [`Moves::moved_from`] to rewrite a link.
-//! One reader, so a claim and a link can not disagree about a move.
+//! [`crate::link_path`] reads [`Moves::led`] and [`Moves::moved_from`] to
+//! rewrite a link. One reader, so a claim and a link can not disagree about a move.
 
 use crate::claim::{path_of, Claims};
 use headwater_census::shelves::Shelf;
@@ -49,6 +78,9 @@ pub struct Moves {
     forward: BTreeMap<String, Move>,
     /// From the path a holder stands at to the path its claim names.
     back: BTreeMap<String, String>,
+    /// From the path a shelf's generated file stood at to the path it stands
+    /// at. Apart from `forward`, because no claim follows such a move.
+    generated: BTreeMap<String, Move>,
 }
 
 /// One proven move.
@@ -56,8 +88,10 @@ pub struct Moves {
 pub struct Move {
     /// Where the document stands now.
     pub to: String,
-    /// The claim file that proves the move, relative to the repository root.
-    pub claim: String,
+    /// The claim files the move rests on, relative to the repository root:
+    /// one for a claimed document, and every one of the shelf for its
+    /// generated index.
+    pub claims: Vec<String>,
 }
 
 impl Moves {
@@ -137,18 +171,130 @@ impl Moves {
                 from.to_string(),
                 Move {
                     to: to.to_string(),
-                    claim: path_of(&claim.scheme, &claim.id),
+                    claims: vec![path_of(&claim.scheme, &claim.id)],
                 },
             );
             moves.back.insert(to.to_string(), from.to_string());
         }
+        let generated = moves.generated_files(claims, index, schemes, shelves);
+        moves.generated = generated;
         moves
     }
 
-    /// Where the document that stood at `path` stands now, and the claim that
-    /// proves it.
+    /// Every move of a shelf's generated file that the claimed documents
+    /// beside it prove. See the module comment for the five conditions.
+    fn generated_files(
+        &self,
+        claims: &Claims,
+        index: &Index,
+        schemes: &[(String, String)],
+        shelves: &[Shelf],
+    ) -> BTreeMap<String, Move> {
+        // The shelves by their root, so that two shelves over one directory
+        // are one body of evidence. A pattern with no literal root says
+        // nothing about where the shelf stands.
+        let mut roots: BTreeMap<String, Vec<&Shelf>> = BTreeMap::new();
+        for shelf in shelves {
+            let root = shelf.pattern.literal_prefix();
+            if !root.is_empty() {
+                roots.entry(root).or_default().push(shelf);
+            }
+        }
+        // Each root the claims give an old root for: (old, new, claims).
+        let proven: Vec<(&str, &str, Vec<String>)> = roots
+            .iter()
+            .filter_map(|(root, shelves)| {
+                let (old, rests) = self.old_root(root, shelves, claims, index, schemes)?;
+                Some((old, root.as_str(), rests))
+            })
+            .collect();
+        let mut out = BTreeMap::new();
+        for (old, new, rests) in &proven {
+            // Condition 3. `new` is a root of `roots`, so this also refuses a
+            // shelf that did not move.
+            if roots.contains_key(*old) || went_elsewhere(old, new, claims, index, schemes) {
+                continue;
+            }
+            for entry in &index.paths {
+                let (directory, name) = split(&entry.path);
+                // Condition 4.
+                if directory != *new || entry.class != "generated" {
+                    continue;
+                }
+                let from = format!("{old}/{name}");
+                // Condition 5.
+                if index.by_path(&from).is_some()
+                    || claims.entries().iter().any(|claim| claim.claimant == from)
+                {
+                    continue;
+                }
+                out.insert(
+                    from,
+                    Move {
+                        to: entry.path.clone(),
+                        claims: rests.clone(),
+                    },
+                );
+            }
+        }
+        out
+    }
+
+    /// The one directory every claimed document on `shelves` moved from, with
+    /// `root` as the directory it moved to, and the claims that say so.
+    /// Conditions 1 and 2.
+    fn old_root(
+        &self,
+        root: &str,
+        shelves: &[&Shelf],
+        claims: &Claims,
+        index: &Index,
+        schemes: &[(String, String)],
+    ) -> Option<(&str, Vec<String>)> {
+        let mut old: Option<&str> = None;
+        let mut rests = Vec::new();
+        for entry in &index.paths {
+            let (Some(id), Some(kind)) = (entry.id.as_deref(), entry.kind.as_deref()) else {
+                continue;
+            };
+            let stands = shelves
+                .iter()
+                .any(|shelf| shelf.carries(kind) && shelf.pattern.matches(&entry.path));
+            let scheme = schemes.iter().find(|(named, _)| named == kind);
+            let (true, Some((_, scheme))) = (stands, scheme) else {
+                continue;
+            };
+            let claim = path_of(scheme, id);
+            // No claim yet, so it says nothing about a move. It is held with
+            // the others, for the reason the module comment gives.
+            if claims.claimant(scheme, id).is_none() {
+                rests.push(claim);
+                continue;
+            }
+            let from = self.moved_from(&entry.path)?;
+            // It opens with a `/`, so a record that stood at the repository
+            // root gives no old root here.
+            let suffix = entry.path.strip_prefix(root)?;
+            let before = from.strip_suffix(suffix)?;
+            if old.is_some_and(|known| known != before) {
+                return None;
+            }
+            old = Some(before);
+            rests.push(claim);
+        }
+        Some((old?, rests))
+    }
+
+    /// Where the claimed document that stood at `path` stands now, and the
+    /// claim that proves it.
     pub fn moved(&self, path: &str) -> Option<&Move> {
         self.forward.get(path)
+    }
+
+    /// Where a link to `path` leads now: to the claimed document that stood
+    /// there, or to the generated file of a shelf that did.
+    pub fn led(&self, path: &str) -> Option<&Move> {
+        self.moved(path).or_else(|| self.generated.get(path))
     }
 
     /// Where the document that stands at `path` stood before it moved.
@@ -159,6 +305,42 @@ impl Moves {
     pub fn is_empty(&self) -> bool {
         self.forward.is_empty()
     }
+}
+
+/// Whether a claimed document left the directory `old` for a path that is not
+/// the same one under `new`. The claims are read and not the proven moves, so
+/// a record that also changed its name counts.
+///
+/// The index gives a file on no shelf neither an identifier nor a kind, so a
+/// record archived there has no holder to find. What is left is the claim, and
+/// a file at neither of the two paths it could name. A deleted record reads the
+/// same, and it refuses too.
+fn went_elsewhere(
+    old: &str,
+    new: &str,
+    claims: &Claims,
+    index: &Index,
+    schemes: &[(String, String)],
+) -> bool {
+    claims.entries().iter().any(|claim| {
+        let Some(suffix) = claim
+            .claimant
+            .strip_prefix(old)
+            .filter(|suffix| suffix.starts_with('/'))
+        else {
+            return false;
+        };
+        let taken = format!("{new}{suffix}");
+        let gone = index.by_path(&claim.claimant).is_none() && index.by_path(&taken).is_none();
+        gone || index.paths.iter().any(|entry| {
+            entry.id.as_deref() == Some(claim.id.as_str())
+                && schemes.iter().any(|(kind, scheme)| {
+                    entry.kind.as_deref() == Some(kind) && *scheme == claim.scheme
+                })
+                && entry.path != claim.claimant
+                && entry.path != taken
+        })
+    })
 }
 
 /// A repository path as its directory and its file name.
@@ -246,7 +428,7 @@ mod tests {
             held.moved("docs/a/0001-one.md"),
             Some(&Move {
                 to: "docs/a/b/0001-one.md".to_string(),
-                claim: ".headwater/ids/decision_id/DR-1".to_string(),
+                claims: vec![".headwater/ids/decision_id/DR-1".to_string()],
             })
         );
         assert_eq!(
@@ -348,5 +530,304 @@ mod tests {
             namesake.is_empty(),
             "another document of the scheme has the name"
         );
+    }
+
+    fn generated(path: &str) -> PathEntry {
+        PathEntry {
+            path: path.to_string(),
+            class: "generated",
+            id: None,
+            kind: None,
+            counts: false,
+        }
+    }
+
+    /// The five conditions of an index move, each broken once, against the one
+    /// case that holds them all.
+    #[test]
+    fn an_index_move_is_proven_only_where_all_five_conditions_hold() {
+        let old = || {
+            vec![
+                claim("DR-1", "docs/decisions/0001-one.md"),
+                claim("DR-2", "docs/decisions/sub/0002-two.md"),
+            ]
+        };
+        let new = |more: Vec<PathEntry>| {
+            let mut paths = vec![
+                entry("docs/adr/0001-one.md", "DR-1", "decision"),
+                entry("docs/adr/sub/0002-two.md", "DR-2", "decision"),
+            ];
+            paths.extend(more);
+            paths
+        };
+        let index = || generated("docs/adr/README.md");
+        let was = "docs/decisions/README.md";
+        let adr = [shelf("docs/adr/**")];
+
+        let held = moves(old(), new(vec![index()]), &adr);
+        assert_eq!(
+            held.led(was),
+            Some(&Move {
+                to: "docs/adr/README.md".to_string(),
+                claims: vec![
+                    ".headwater/ids/decision_id/DR-1".to_string(),
+                    ".headwater/ids/decision_id/DR-2".to_string(),
+                ],
+            })
+        );
+        assert_eq!(held.moved(was), None, "no claim follows an index move");
+        assert_eq!(
+            held.led("docs/decisions/0001-one.md"),
+            held.moved("docs/decisions/0001-one.md"),
+            "a claimed document is still led to"
+        );
+        // A record with no claim says nothing, and its claim is held.
+        let unclaimed = entry("docs/adr/0003-three.md", "DR-3", "decision");
+        let waits = moves(old(), new(vec![index(), unclaimed.clone()]), &adr);
+        assert_eq!(
+            waits.led(was).map(|held| held.claims.len()),
+            Some(3),
+            "the claim it will take is held with the others"
+        );
+
+        let refused = |claims, paths, shelves: &[Shelf], why: &str| {
+            assert_eq!(moves(claims, paths, shelves).led(was), None, "{why}");
+        };
+        // 1. No claimed document stands on the shelf.
+        refused(vec![], vec![index(), unclaimed], &adr, "nothing moved");
+        // 2. One claimed record did not move, one also changed its name, and
+        // two came from two roots.
+        let mut stayed = old();
+        stayed.push(claim("DR-3", "docs/adr/0003-three.md"));
+        let third = entry("docs/adr/0003-three.md", "DR-3", "decision");
+        refused(
+            stayed,
+            new(vec![index(), third.clone()]),
+            &adr,
+            "a claimed record did not move",
+        );
+        let mut renamed = old();
+        renamed.push(claim("DR-3", "docs/decisions/0003-drei.md"));
+        refused(
+            renamed,
+            new(vec![index(), third.clone()]),
+            &adr,
+            "a claimed record has no proven move",
+        );
+        let mut two_roots = old();
+        two_roots.push(claim("DR-3", "docs/rulings/0003-three.md"));
+        let two_roots = moves(two_roots, new(vec![index(), third]), &adr);
+        for root in ["docs/decisions", "docs/rulings"] {
+            assert_eq!(two_roots.led(&format!("{root}/README.md")), None, "{root}");
+        }
+        // 2. A claimed record that did not move and stands on no shelf of the
+        // root says nothing: one of the same kind elsewhere, and one of
+        // another kind on a shelf inside the root.
+        let mut elsewhere = old();
+        elsewhere.push(claim("DR-3", "docs/rulings/0003-three.md"));
+        elsewhere.push(Claim {
+            scheme: "evaluation_id".to_string(),
+            ..claim("EV-1", "docs/adr/evals/one.md")
+        });
+        let mut evaluations = shelf("docs/adr/evals/**");
+        evaluations.body = ShelfBody::Homogeneous {
+            kind: "evaluation".to_string(),
+        };
+        let mut two_kinds = schemes();
+        two_kinds.push(("evaluation".to_string(), "evaluation_id".to_string()));
+        let apart = Moves::over(
+            &Claims::of(elsewhere),
+            &Index {
+                paths: new(vec![
+                    index(),
+                    entry("docs/rulings/0003-three.md", "DR-3", "decision"),
+                    entry("docs/adr/evals/one.md", "EV-1", "evaluation"),
+                ]),
+                ..Index::default()
+            },
+            &two_kinds,
+            &[shelf("docs/adr/**"), shelf("docs/rulings/**"), evaluations],
+        );
+        assert_eq!(
+            apart.led(was).map(|moved| moved.claims.len()),
+            Some(2),
+            "a record of another shelf is no evidence"
+        );
+        // 2. Two shelves over one directory are one body of evidence, so a
+        // record of the second that did not move ends the proof of the first.
+        // Both orders, because neither shelf stands for the other.
+        let mut beside = shelf("docs/adr/*.txt.md");
+        beside.body = ShelfBody::Homogeneous {
+            kind: "evaluation".to_string(),
+        };
+        for shelves in [
+            [shelf("docs/adr/**"), beside.clone()],
+            [beside, shelf("docs/adr/**")],
+        ] {
+            let mut stayed = old();
+            stayed.push(Claim {
+                scheme: "evaluation_id".to_string(),
+                ..claim("EV-1", "docs/adr/one.txt.md")
+            });
+            let shared = Moves::over(
+                &Claims::of(stayed),
+                &Index {
+                    paths: new(vec![
+                        index(),
+                        entry("docs/adr/one.txt.md", "EV-1", "evaluation"),
+                    ]),
+                    ..Index::default()
+                },
+                &two_kinds,
+                &shelves,
+            );
+            assert_eq!(shared.led(was), None, "a shelf over the same root stayed");
+        }
+        // 3. A move inside a shelf that did not move.
+        let inside = moves(
+            vec![claim("DR-1", "docs/decisions/0001-one.md")],
+            vec![
+                entry("docs/decisions/old/0001-one.md", "DR-1", "decision"),
+                generated("docs/decisions/old/README.md"),
+            ],
+            &[shelf("docs/decisions/**")],
+        );
+        assert_eq!(inside.led(was), None, "a move into a subfolder");
+        // 3. The old root is still a shelf, so records left it and it stands.
+        refused(
+            old(),
+            new(vec![index()]),
+            &[shelf("docs/adr/**"), shelf("docs/decisions/**")],
+            "the old root is still a shelf",
+        );
+        // 3. The records of one root now stand under two.
+        refused(
+            old(),
+            vec![
+                entry("docs/adr/0001-one.md", "DR-1", "decision"),
+                entry("docs/rulings/sub/0002-two.md", "DR-2", "decision"),
+                index(),
+            ],
+            &[shelf("docs/adr/**"), shelf("docs/rulings/**")],
+            "a shelf that split in two",
+        );
+        // 3. A split whose second shelf already held a record of its own, so
+        // the claims give that shelf no old root. The record that went there
+        // kept its name in one case and changed it in the other.
+        for third in ["docs/archive/0003-three.md", "docs/archive/0003-drei.md"] {
+            let mut split = old();
+            split.push(claim("DR-3", "docs/decisions/0003-three.md"));
+            split.push(claim("DR-4", "docs/archive/0004-four.md"));
+            refused(
+                split,
+                new(vec![
+                    index(),
+                    entry(third, "DR-3", "decision"),
+                    entry("docs/archive/0004-four.md", "DR-4", "decision"),
+                ]),
+                &[shelf("docs/adr/**"), shelf("docs/archive/**")],
+                third,
+            );
+        }
+        // 3. A record that no document of its kind holds now, and that stands
+        // neither at its old path nor at the same path under the new root. It
+        // went to a folder on no shelf, to a shelf of another kind under a new
+        // name, or it was deleted. The tree does not tell these apart in each
+        // case, so each refuses.
+        let untyped = |path: &str| PathEntry {
+            class: "untyped",
+            ..generated(path)
+        };
+        for third in [
+            Some(untyped("docs/archive/0003-three.md")),
+            Some(untyped("docs/archive/0003-drei.md")),
+            Some(entry("docs/guides/three.md", "DR-3", "guide")),
+            None,
+        ] {
+            let mut split = old();
+            split.push(claim("DR-3", "docs/decisions/0003-three.md"));
+            let why = format!("{third:?}");
+            let mut more = vec![index()];
+            more.extend(third);
+            refused(split, new(more), &adr, &why);
+        }
+        // 3. The record went elsewhere, and another file took its old path.
+        let mut replaced = old();
+        replaced.push(claim("DR-3", "docs/decisions/0003-three.md"));
+        refused(
+            replaced,
+            new(vec![
+                index(),
+                untyped("docs/decisions/0003-three.md"),
+                entry("docs/archive/0003-three.md", "DR-3", "decision"),
+            ]),
+            &adr,
+            "another file took the old path",
+        );
+        // A file that lost its identifier stands where it stood, or where the
+        // shelf took it. It did not go to another place.
+        for third in ["docs/decisions/0003-three.md", "docs/adr/0003-three.md"] {
+            let mut bare = old();
+            bare.push(claim("DR-3", "docs/decisions/0003-three.md"));
+            let bare = moves(bare, new(vec![index(), untyped(third)]), &adr);
+            assert_eq!(
+                bare.led(was).map(|moved| moved.claims.len()),
+                Some(2),
+                "{third}"
+            );
+        }
+        // A record left behind in the old directory did not go elsewhere, and
+        // neither did one of a directory whose name only opens alike.
+        let mut left = old();
+        left.push(claim("DR-3", "docs/decisions/0003-three.md"));
+        left.push(claim("DR-4", "docs/decisions-old/0004-four.md"));
+        let left = moves(
+            left,
+            new(vec![
+                index(),
+                entry("docs/decisions/0003-three.md", "DR-3", "decision"),
+                entry("docs/archive/0004-four.md", "DR-4", "decision"),
+            ]),
+            &[shelf("docs/adr/**"), shelf("docs/archive/**")],
+        );
+        assert_eq!(left.led(was).map(|moved| moved.claims.len()), Some(2));
+        // 3. The records stood at the repository root.
+        let at_the_root = moves(
+            vec![claim("DR-1", "0001-one.md")],
+            vec![entry("docs/adr/0001-one.md", "DR-1", "decision"), index()],
+            &adr,
+        );
+        assert_eq!(at_the_root.led("README.md"), None);
+        assert_eq!(at_the_root.led("/README.md"), None);
+        // 4. A README somebody wrote.
+        let mut written = index();
+        written.class = "untyped";
+        refused(old(), new(vec![written]), &adr, "a README written by hand");
+        // 4. A generated file below the root is not the shelf's own.
+        refused(
+            old(),
+            new(vec![generated("docs/adr/sub/README.md")]),
+            &adr,
+            "a generated file in a subfolder",
+        );
+        // 5. Something stands at the old path, or a claim names it.
+        refused(
+            old(),
+            new(vec![index(), generated(was)]),
+            &adr,
+            "a file stands at the old path",
+        );
+        let mut named = old();
+        named.push(claim("DR-9", was));
+        refused(
+            named,
+            new(vec![index()]),
+            &adr,
+            "a claim names the old path",
+        );
+        // A shelf whose pattern has no literal root, or names every file alike.
+        for pattern in ["**", "docs/adr/README.md"] {
+            refused(old(), new(vec![index()]), &[shelf(pattern)], pattern);
+        }
     }
 }

@@ -100,13 +100,16 @@
 //!
 //! The readings are the ones [`headwater_graph::links::readings`] gives, the
 //! paths the bind looked for a file at, so no path is computed a second way.
-//! One distinct target gives a patch. Two, or none, give nothing. A link to a
-//! file that no claim names, such as a shelf's README, has no evidence, and it
-//! keeps its finding with no patch.
+//! One distinct target gives a patch. Two, or none, give nothing. The
+//! generated index of a shelf has no claim, and the claims of every record
+//! beside it prove its move together (#2526). A link to any other file that no
+//! claim names, such as a README somebody wrote, has no evidence, and it keeps
+//! its finding with no patch.
 //!
 //! **What is written.** [`headwater_graph::links::redirected`] changes the
-//! directory part of the destination and keeps the last segment, a query and
-//! the fragment byte for byte, in the author's form. The new destination is
+//! directory part of the destination and keeps the last segment and the
+//! fragment byte for byte, in the author's form. It offers nothing for a
+//! destination with a query. The new destination is
 //! then bound with [`headwater_graph::links::binding`], and the patch is
 //! offered only where it binds to exactly the target. A link in a generated
 //! file, an autolink and a mail address carry no patch. A quoted link and an
@@ -117,8 +120,11 @@
 //! Each patch names the claims its new destination rests on, so that
 //! `check --fix` does not re-point a claim while a link that rests on it is
 //! refused or held back by `--path`. After a claim names Q, nothing says where
-//! P went.
+//! P went. A dead link can rest on a move and still get no patch: two targets,
+//! a query, or a rewrite that fails the self-check. [`Paths::unpatched`] names
+//! those links and their claims, and the claims wait for them too (#2526).
 
+use crate::claim::Claims;
 use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
 use crate::moved::Moves;
@@ -130,6 +136,7 @@ use headwater_doc::LinkForm;
 use headwater_graph::index::Index;
 use headwater_graph::links::{binding, readings, redirected, Binding, Link};
 use headwater_resolve::sites::Site;
+use std::collections::HashSet;
 use std::path::Path;
 
 pub const RULE: &str = "link.path.unresolved";
@@ -158,6 +165,19 @@ pub struct Paths<'a> {
     sites: &'a [Site],
 }
 
+/// A dead link that rests on a proven move and carries no patch, so that only
+/// a person can repair it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unpatched {
+    /// The document that writes the link, and the line it writes it on.
+    pub path: String,
+    pub line: usize,
+    /// The destination, as the author wrote it.
+    pub destination: String,
+    /// The claim files whose moves say where the link should lead, sorted.
+    pub claims: Vec<String>,
+}
+
 impl<'a> Paths<'a> {
     pub fn over(
         shape: &Shape,
@@ -184,6 +204,53 @@ impl<'a> Paths<'a> {
         }
     }
 
+    /// Each link of `links` that a finding of this rule names with no patch
+    /// and that rests on a move the store proves.
+    ///
+    /// `check --fix` asks, because a claim that moves past such a link takes
+    /// the one record of where the link should lead with it. `findings` are
+    /// the ones the report carries, so a suppressed link and one an adoption
+    /// task holds are not here: their author asked for the text to stand.
+    pub fn unpatched(
+        &self,
+        links: &[Link],
+        claims: &Claims,
+        findings: &[Finding],
+    ) -> Vec<Unpatched> {
+        let dead: HashSet<(&str, usize, usize)> = findings
+            .iter()
+            .filter(|finding| finding.rule == self::RULE && finding.patch.is_none())
+            .map(|finding| (finding.path.as_str(), finding.line, finding.column))
+            .collect();
+        if dead.is_empty() {
+            return Vec::new();
+        }
+        let moves = Moves::over(claims, self.index, &self.schemes, &self.shelves);
+        links
+            .iter()
+            .filter(|link| {
+                let at = link.span.start;
+                link.binding.is_broken()
+                    && dead.contains(&(link.source_path.as_str(), at.line, at.col))
+            })
+            .filter_map(|link| {
+                let mut claims: Vec<String> = self
+                    .targets(link, &moves)
+                    .into_iter()
+                    .flat_map(|(_, claims)| claims)
+                    .collect();
+                claims.sort();
+                claims.dedup();
+                (!claims.is_empty()).then(|| Unpatched {
+                    path: link.source_path.clone(),
+                    line: link.span.start.line,
+                    destination: link.destination.clone(),
+                    claims,
+                })
+            })
+            .collect()
+    }
+
     /// The patch for one dead link, and nothing where the store proves no
     /// move or the rewrite needs a judgment. See the module comment.
     fn patch(&self, link: &Link, moves: &Moves) -> Option<Patch> {
@@ -206,6 +273,29 @@ impl<'a> Paths<'a> {
         {
             return None;
         }
+        let [(target, mut claims)] = <[_; 1]>::try_from(self.targets(link, moves)).ok()?;
+        let to = redirected(source, &link.destination, &target, self.sites)?;
+        // The self-check: the new destination binds to the target, read as
+        // the bind reads every link.
+        match binding(source, &to, link.form, self.index, self.base, self.sites) {
+            Binding::Corpus { path, .. } | Binding::Repository { path } if path == target => {}
+            _ => return None,
+        }
+        claims.sort();
+        Some(Patch::Destination {
+            path: source.to_string(),
+            start,
+            end,
+            from: link.destination.clone(),
+            to,
+            claims,
+        })
+    }
+
+    /// Each file a reading of one dead link reaches through a proven move,
+    /// with the claims that move rests on.
+    fn targets(&self, link: &Link, moves: &Moves) -> Vec<(String, Vec<String>)> {
+        let source = link.source_path.as_str();
         // Each target a reading gives, with the claims it rests on.
         let mut targets: Vec<(String, Vec<String>)> = Vec::new();
         let mut take = |target: &str, claims: Vec<String>| match targets
@@ -223,14 +313,17 @@ impl<'a> Paths<'a> {
         };
         // The target moved.
         for reading in readings(source, &link.destination, link.form, self.sites) {
-            if let Some(moved) = moves.moved(&reading) {
-                take(&moved.to, vec![moved.claim.clone()]);
+            if let Some(moved) = moves.led(&reading) {
+                take(&moved.to, moved.claims.clone());
             }
         }
         // The citing document moved, and the destination is read from where
         // it stood.
         if let Some(before) = moves.moved_from(source) {
-            let own = moves.moved(before).map(|moved| moved.claim.clone());
+            let own = moves
+                .moved(before)
+                .map(|moved| moved.claims.clone())
+                .unwrap_or_default();
             // Under a site with a page extension a reading has a page form and
             // the path as written, and both can stand: `guide.md` beside a
             // directory `guide/`. The bind took the first that stood, so the
@@ -243,10 +336,10 @@ impl<'a> Paths<'a> {
                 let stands =
                     self.index.by_path(&reading).is_some() || self.base.join(&reading).exists();
                 if stands {
-                    take(&reading, own.iter().cloned().collect());
-                } else if let Some(moved) = moves.moved(&reading) {
-                    let mut claims: Vec<String> = own.iter().cloned().collect();
-                    claims.push(moved.claim.clone());
+                    take(&reading, own.clone());
+                } else if let Some(moved) = moves.led(&reading) {
+                    let mut claims = own.clone();
+                    claims.extend(moved.claims.iter().cloned());
                     take(&moved.to, claims);
                 } else {
                     continue;
@@ -256,23 +349,7 @@ impl<'a> Paths<'a> {
                 }
             }
         }
-        let [(target, mut claims)] = <[_; 1]>::try_from(targets).ok()?;
-        let to = redirected(source, &link.destination, &target, self.sites)?;
-        // The self-check: the new destination binds to the target, read as
-        // the bind reads every link.
-        match binding(source, &to, link.form, self.index, self.base, self.sites) {
-            Binding::Corpus { path, .. } | Binding::Repository { path } if path == target => {}
-            _ => return None,
-        }
-        claims.sort();
-        Some(Patch::Destination {
-            path: source.to_string(),
-            start,
-            end,
-            from: link.destination.clone(),
-            to,
-            claims,
-        })
+        targets
     }
 }
 
@@ -292,8 +369,12 @@ impl CorpusCheck for Paths<'_> {
     /// file with front matter, so an edition-3 verdict in a warm cache would
     /// serve that finding forever.
     ///
+    /// The fifth edition patches a link to the generated index of a moved
+    /// shelf (#2526). An edition-4 verdict in a warm cache would carry that
+    /// finding with no patch forever.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     const NEEDS_LINKS: bool = true;
     const NEEDS_CLAIMS: bool = true;
 
@@ -719,6 +800,150 @@ mod tests {
         assert_eq!(
             patched(&index, &store, &base, "docs/d/index.md", "x.md").as_deref(),
             Some("old/x.md")
+        );
+    }
+
+    /// The links [`Paths::unpatched`] names, by destination and claims. Each
+    /// rests on a move and gets no patch, for its own reason, and a dead link
+    /// that rests on no move is not among them.
+    #[test]
+    fn a_dead_link_with_no_patch_names_the_claims_it_rests_on() {
+        let base = scratch("unpatched");
+        let store = claims(&[
+            ("D-1", "docs/d/old/x.md"),
+            ("D-3", "docs/d/a/b/c.md"),
+            ("D-4", "docs/d/four.md"),
+        ]);
+        let index = Index {
+            paths: vec![
+                typed("docs/d/old/sub/x.md", "D-1"),
+                typed("docs/d/old/c.md", "D-3"),
+                typed("docs/d/four.md", "D-4"),
+                untyped("docs/d/a/b/x.md"),
+                untyped("README.md"),
+            ],
+            ..Index::default()
+        };
+        let paths = Paths {
+            schemes: vec![("decision".to_string(), "decision_id".to_string())],
+            base: &base,
+            ..bare(&index)
+        };
+        let at = |source: &str, destination: &str, line: usize, broken: Binding| {
+            let mut dead = link(destination, broken);
+            dead.source_path = source.to_string();
+            dead.span = span(line, 5);
+            dead
+        };
+        let missing = || Binding::Missing {
+            path: "unused".to_string(),
+        };
+        let links = vec![
+            // Two targets: one through each move.
+            at("docs/d/old/c.md", "x.md", 1, missing()),
+            // The citing record moved up, so the destination climbs out.
+            at(
+                "docs/d/old/c.md",
+                "../../../../README.md",
+                2,
+                Binding::Unnormalizable {
+                    why: "climbs above the repository root".to_string(),
+                },
+            ),
+            // A query, from a record that did not move.
+            at("docs/d/four.md", "old/x.md?plain=1", 3, missing()),
+            // No reading of it reaches a move.
+            at("docs/d/four.md", "gone.md", 4, missing()),
+            // It gets a patch, so the patch carries its claims.
+            at("docs/d/four.md", "old/x.md", 5, missing()),
+            // The report does not carry it.
+            at("docs/d/four.md", "old/x.md?plain=2", 6, missing()),
+        ];
+        let moves = Moves::over(&store, &index, &paths.schemes, &paths.shelves);
+        let mut findings: Vec<Finding> = links
+            .iter()
+            .filter(|link| link.span.start.line != 6)
+            .filter_map(|link| finding(link, paths.patch(link, &moves)))
+            .collect();
+        // A finding of another rule at the place of the patched link.
+        findings.push(Finding {
+            rule: "link.identifier.mismatch",
+            patch: None,
+            ..findings
+                .iter()
+                .find(|finding| finding.line == 5)
+                .expect("the patched link has a finding")
+                .clone()
+        });
+        let claim = |id: &str| format!(".headwater/ids/decision_id/{id}");
+        let found: Vec<(usize, Vec<String>)> = paths
+            .unpatched(&links, &store, &findings)
+            .into_iter()
+            .map(|link| (link.line, link.claims))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (1, vec![claim("D-1"), claim("D-3")]),
+                (2, vec![claim("D-3")]),
+                (3, vec![claim("D-1")]),
+            ]
+        );
+    }
+
+    /// A citing record that moved on its own shelf reads the index of the
+    /// other moved shelf from where it stood, and the patch rests on its own
+    /// claim beside the claims of that shelf.
+    #[test]
+    fn a_moved_record_follows_the_index_of_a_moved_shelf() {
+        let base = scratch("moved-index");
+        let mut readme = untyped("docs/adr/README.md");
+        readme.class = "generated";
+        let index = Index {
+            paths: vec![
+                typed("docs/adr/x.md", "D-1"),
+                typed("docs/r/deep/c.md", "D-3"),
+                readme,
+            ],
+            ..Index::default()
+        };
+        let shelf = |path: &str| Shelf {
+            name: path.to_string(),
+            title: None,
+            pattern: headwater_meta::pattern::Pattern::shelf(path),
+            layout: None,
+            overridable: Vec::new(),
+            comment: None,
+            body: headwater_census::shelves::ShelfBody::Homogeneous {
+                kind: "decision".to_string(),
+            },
+            span: Span::default(),
+        };
+        let paths = Paths {
+            schemes: vec![("decision".to_string(), "decision_id".to_string())],
+            shelves: vec![shelf("docs/adr/**"), shelf("docs/r/**")],
+            base: &base,
+            ..bare(&index)
+        };
+        let store = claims(&[("D-1", "docs/decisions/x.md"), ("D-3", "docs/r/c.md")]);
+        let moves = Moves::over(&store, &index, &paths.schemes, &paths.shelves);
+        let mut dead = link(
+            "../decisions/README.md",
+            Binding::Missing {
+                path: "unused".to_string(),
+            },
+        );
+        dead.source_path = "docs/r/deep/c.md".to_string();
+        let Some(Patch::Destination { to, claims, .. }) = paths.patch(&dead, &moves) else {
+            panic!("the store proves the index moved");
+        };
+        assert_eq!(to, "../../adr/README.md");
+        assert_eq!(
+            claims,
+            vec![
+                ".headwater/ids/decision_id/D-1".to_string(),
+                ".headwater/ids/decision_id/D-3".to_string(),
+            ]
         );
     }
 }
