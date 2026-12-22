@@ -1,20 +1,30 @@
 #!/bin/sh
 # What a build owes before it opens its pull request, in one call and in the
 # order `.claude/agents/hw-build.md` states: merge `origin/main`, check the format, review
-# the hand-built site pages, rebuild the engine, regenerate, re-bless and run the workspace suite,
-# the commit gate, and the fixture suites CI runs over the tree.
+# the hand-built site pages, rebuild the engine, regenerate, the commit gate, and the
+# fixture suites CI runs over the tree. The workspace test suite is left to CI,
+# and `--full` re-blesses and runs it here too, between the regenerate and the gate.
 #
 #     sh tools/run/pre-pr.sh <issue|none>     in the builder's own worktree, on its branch
+#     sh tools/run/pre-pr.sh <issue|none> --full     the same, with the workspace suite
 #     sh tools/run/pre-pr.sh <issue|none> --only <name>[,<name>...]     rerun only the named steps and fixture suites
 #     sh tools/run/pre-pr.sh <issue|none> --failed     rerun only what the previous run recorded as failed
 #
 # The sequence was eight commands in the definition, and each builder typed
 # them in its own order and skipped the one it forgot: seven of ten vetoes in
-# one run were a Format, Lint or unblessed-fixture failure, and the one
-# workspace-wide run a build owes was the step most often left to the
-# verifier. The order never varies, so it is a script, and a step cannot be
-# skipped. Clippy is not here: `tools/engine/clippy.sh` runs CI's pinned
+# one run were a Format, Lint or unblessed-fixture failure. The order never
+# varies, so it is a script, and a step it does not run is named in the
+# block. Clippy is not here: `tools/engine/clippy.sh` runs CI's pinned
 # toolchain once per build, and the definition says when.
+#
+# The `suite` step is not in the default run (owner, 2026-12-22). CI runs the
+# suite on every push, so a run here was a second one, on a host that also
+# serves CI jobs, and it was 1,278 s of the 1,665 s run measured below. A default run that passes prints
+# `PRE-PR: ok, workspace suite not run`, and its `SUITE:` line leaves the suite
+# to CI, so a skip never reads as a pass. The suite step also re-blesses the
+# recorded engine fixtures, so after a default run a stale one shows only in
+# CI. `.claude/agents/hw-build.md` says how a builder blesses the crates it
+# changed, and when it runs `--full`.
 #
 # It stops at the first failed step, prints the block with that step named
 # and the log it wrote, and exits 1; the builder repairs and runs it again.
@@ -25,18 +35,20 @@
 # (`merge`, `fmt`, `site`, `build`, `generate`, `suite`, `check`, `fixtures`) or a
 # path of the fixture list. `--failed` names what the previous run of the same
 # issue failed, which each run records in `failed` under its logs directory:
-# a full run writes that record whole and clears it when it passes, and a
-# partial run updates the names it ran. A log is not the record, because a
+# a run with no selection writes that record new, and a partial run updates
+# the names it ran. Neither clears a failure of a step that it skipped: a
+# recorded `suite` failure outlives a default run, and a recorded `site`
+# failure outlives a run with no browser. A log is not the record, because a
 # step a later run did not reach keeps its older log. The selected steps run
-# in the order of the full run and stop at the first failure. A partial run
+# in the order of the `--full` run and stop at the first failure. A partial run
 # merges `origin/main` only when `merge` is named, because a merge in the
 # middle of a repair can bring in a failure of its own. It rebuilds the engine
 # whenever a selected step runs it (`generate`, `check` and every fixture
 # suite), because a binary built before the edit gives a false result. A
 # partial run never prints `PRE-PR: ok`, whatever its result: it prints
 # `PRE-PR: partial ok (<names>)` or `PRE-PR: partial, failed at <step>
-# (<names>)`. The `PRE-PR: ok` that a pull request cites comes from one full
-# run on its final head.
+# (<names>)`. The `PRE-PR: ok` that a pull request cites comes from one run
+# with no selection on its final head. `--full` takes no selection beside it.
 #
 # The `site` step runs `python3 tools/site/review-site.py site`, the reading
 # that CI takes of the hand-built pages: a page that scrolls sideways at phone
@@ -44,8 +56,8 @@
 # #2369 each met that finding in CI, after this script had passed. It runs on
 # every branch and not only on one that touches `site/`, because it took 2.6 s
 # on this host on 2026-12-14. Its exit 3 is a host with no browser, where it
-# read no page: the run goes on, and the first line then reads `PRE-PR: ok,
-# site review skipped`, so a skip never reads as a pass. Every other exit
+# read no page: the run goes on, and the first line then ends in `, site
+# review skipped`, so a skip never reads as a pass. Every other exit
 # that is not 0 fails the step, its exit 2 of an unmet assumption included.
 #
 # The fixture suites run at once, at most `HW_PRE_PR_JOBS` of them (default
@@ -79,6 +91,8 @@
 # re-records the n8n fixture figures the way the suite re-records the engine's
 # recorded fixtures, and a person no longer retypes them (#2165).
 #
+# These figures are of runs with the suite step, which is now `--full`. The
+# default run leaves out that step alone.
 # A full run took 2,207 to 2,744 s (median 2,502 s) over 29 complete runs on
 # this host from 2026-11-25 to 2026-11-30, measured from the times of the step
 # logs (#2162). The bless and workspace suite step took a median 1,303 s, and
@@ -88,13 +102,13 @@
 # full run on this host on 2026-12-05 took 1,665 s: 1,278 s for the suite step
 # and 314 s for all 24 fixture suites. On the same tree and engine that day,
 # the 24 suites one at a time took 943 s. So the batch saves about 630 s of
-# a full run here, and the suite step is now most of what is left. So no
-# caller finishes this script inside one Bash call, which ends at 600,000 ms:
-# start it in the background and wait on its last line, as
+# a full run here, and the suite step was most of what was left. A build
+# on a busy host can still outlast one Bash call, which ends at 600,000 ms:
+# start either run in the background and wait on its last line, as
 # `.claude/agents/hw-build.md` says.
 #
 # Exit 0 when every selected step passed. Exit 2 on a refused argument, on
-# a name that is neither a step nor a suite of the list, on `--failed` with
+# `--full` beside a selection, on a name that is neither a step nor a suite of the list, on `--failed` with
 # no failure recorded, on a job bound that is not a positive whole number,
 # on the main checkout, and on `main` itself.
 #
@@ -152,16 +166,16 @@
 #   not run here: tools/site/site-redirects-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-review-fixtures.sh  tests a site review tool that needs a browser; a step of the site jobs
 #
-#     PRE-PR: ok | failed at <step>      a full run; a partial run prints `partial ok (<names>)` or `partial, failed at <step> (<names>)`; `, site review skipped` follows `ok` when this host has no browser
+#     PRE-PR: ok, workspace suite not run | failed at <step>      a default run; `--full` prints `ok` alone; a partial run prints `partial ok (<names>)` or `partial, failed at <step> (<names>)`; `, site review skipped` follows when this host has no browser
 #     MERGED: origin/main at <sha>, <n> commits brought in | conflict on <files>
 #     BUILT: <engine>
 #     GENERATED: ok
-#     SUITE: pass | fail
+#     SUITE: pass | fail | not run, left to CI
 #     FMT: ok | fail
 #     SITE: ok | fail | skipped, no browser
 #     CHECK: ok | fail
 #     FIXTURES: ok | failed: <names>
-#     MOVED: <file>          one per line: what the regenerate and the two blesses changed, the n8n figures included, for the builder to read and commit
+#     MOVED: <file>          one per line: what the regenerate, the n8n bless and, when it ran, the suite's bless changed, for the builder to read and commit
 #     LOGS: <dir>            one log per step and per suite, the record `--failed` reads, and `jobs/` with the exit status of each suite; the last line of every run that exits 0 or 1
 #     a step that a run did not get to reads `not reached`, and one that a partial run did not select reads `not selected`
 #
@@ -198,7 +212,7 @@ case $1 in
     *) tag="issue-$1" ;;
 esac
 shift
-only='' rerun_failed=''
+only='' rerun_failed='' full=''
 while [ $# -gt 0 ]; do
     case $1 in
         --only)
@@ -207,9 +221,13 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --failed) rerun_failed=yes; shift ;;
-        *) echo "pre-pr: \`$1\` is neither \`--only <name>[,<name>...]\` nor \`--failed\`." >&2; exit 2 ;;
+        --full) full=yes; shift ;;
+        *) echo "pre-pr: \`$1\` is none of \`--full\`, \`--only <name>[,<name>...]\` and \`--failed\`." >&2; exit 2 ;;
     esac
 done
+if [ -n "$full" ] && [ -n "$only$rerun_failed" ]; then
+    echo "pre-pr: \`--full\` runs every step, so it takes no \`--only\` or \`--failed\` beside it." >&2; exit 2
+fi
 case $jobs in
     '' | *[!0-9]* | 0) echo "pre-pr: HW_PRE_PR_JOBS is \`$jobs\`, and the job bound is a positive whole number." >&2; exit 2 ;;
 esac
@@ -236,9 +254,8 @@ else
     logs=$(mktemp -d) || exit 1
 fi
 mkdir -p "$logs" || exit 1
-# What the last run failed, one step or suite per line, for `--failed`. A
-# full run writes it whole and a partial run updates what it ran; a log is
-# no record, because a step a later run did not reach keeps its old log.
+# What the last run failed, one step or suite per line, for `--failed`. The
+# header says which run writes what; a log is no record, because a step a later run did not reach keeps its old log.
 record="$logs/failed"
 
 # --- the selection -----------------------------------------------------------
@@ -252,15 +269,19 @@ for name in $only; do
 done
 if [ -n "$rerun_failed" ]; then
     recorded=$(cat "$record" 2>/dev/null)
-    [ -n "$recorded" ] || { echo "pre-pr: no failure is recorded in $record, so nothing is left to rerun; run the full gate." >&2; exit 2; }
+    [ -n "$recorded" ] || { echo "pre-pr: no failure is recorded in $record, so nothing is left to rerun; run the gate with no selection." >&2; exit 2; }
     for name in $recorded; do
         case " $sel " in *" $name "*) ;; *) sel="$sel $name" ;; esac
     done
 fi
 sel=${sel# }
-# want NAME: the step or suite is in this run. A full run selects everything.
+# want NAME: the step or suite is in this run. A run with no selection takes
+# everything, except that only `--full` takes the workspace suite.
 want() {
-    [ -z "$sel" ] && return 0
+    if [ -z "$sel" ]; then
+        [ "$1" != suite ] || [ -n "$full" ]
+        return
+    fi
     case " $sel " in *" $1 "*) return 0 ;; esac
     return 1
 }
@@ -282,23 +303,33 @@ want fmt && fmt='not reached'
 want site && site='not reached'
 want_build && built='not reached'
 want generate && generated='not reached'
-want suite && suite='not reached'
+if want suite; then
+    suite='not reached'
+elif [ -z "$sel" ]; then
+    suite='not run, left to CI (`--full` runs it here)'
+    grep -qx suite "$record" 2>/dev/null && suite="$suite; an earlier run recorded it as failed, and \`--failed\` reruns it"
+fi
 want check && check='not reached'
 want_fixtures && fixt='not reached'
 
 passed_names='' failed_names=''
-# write_record: a full run writes what it failed; a partial run drops what it
-# passed or failed from the old record and adds what it failed.
+# write_record: a partial run drops what it passed or failed from the old
+# record and adds what it failed. A run with no selection writes what it
+# failed, and keeps from the old record only a step it skipped.
 write_record() {
-    if [ -n "$sel" ]; then
-        keep=''
-        for name in $(cat "$record" 2>/dev/null); do
-            case " $passed_names $failed_names " in *" $name "*) ;; *) keep="$keep $name" ;; esac
-        done
-        new="$keep $failed_names"
-    else
-        new=$failed_names
-    fi
+    keep=''
+    for name in $(cat "$record" 2>/dev/null); do
+        case " $passed_names $failed_names " in *" $name "*) continue ;; esac
+        if [ -z "$sel" ]; then
+            case "$name:$suite:$site" in
+                suite:'not run'*) ;;
+                site:*:skipped*) ;;
+                *) continue ;;
+            esac
+        fi
+        keep="$keep $name"
+    done
+    new="$keep $failed_names"
     if [ -n "$(printf '%s' "$new" | tr -d ' ')" ]; then
         printf '%s\n' $new > "$record"
     else
@@ -306,12 +337,13 @@ write_record() {
     fi
 }
 
-# finish <ok|failed at step>: the block, then the exit. Only a full run
-# prints `PRE-PR: ok`, because a pull request cites that line as the gate.
+# finish <ok|failed at step>: the block, then the exit. Only a run with no
+# selection prints `PRE-PR: ok`, because a pull request cites that line as the gate.
 finish() {
     write_record
     ok=ok
-    case $site in skipped*) ok='ok, site review skipped' ;; esac
+    case $suite in 'not run'*) ok="$ok, workspace suite not run" ;; esac
+    case $site in skipped*) ok="$ok, site review skipped" ;; esac
     if [ -z "$sel" ]; then
         [ "$1" = ok ] && printf 'PRE-PR: %s\n' "$ok" || printf 'PRE-PR: %s\n' "$1"
     elif [ "$1" = ok ]; then
@@ -373,7 +405,7 @@ fi
 
 # --- format ------------------------------------------------------------------
 # First after the merge, because it takes seconds and reads only the source:
-# #2088's first pass waited 21 minutes on the suite to fail here in 2 seconds.
+# when the suite ran by default, #2088's first pass waited 21 minutes on the suite to fail here in 2 seconds.
 if want fmt; then
     if ! sh "$cargo" fmt --manifest-path engine/Cargo.toml --all -- --check > "$logs/fmt.log" 2>&1; then
         fmt="fail ($logs/fmt.log)"
@@ -424,7 +456,7 @@ if want generate; then
     passed_names="$passed_names generate"
 fi
 
-# --- the suite, blessing the recorded fixtures it moves ----------------------
+# --- the suite, blessing the recorded fixtures it moves: `--full` or by name --
 if want suite; then
     if ! HEADWATER_BLESS=1 sh "$cargo" test --workspace --no-fail-fast --manifest-path engine/Cargo.toml > "$logs/suite.log" 2>&1; then
         suite="fail ($logs/suite.log)"

@@ -286,6 +286,30 @@ same '  and prices the turns at the undated model'"'"'s rate' \
     'growth  turns 4  context at 10% 100100  at 90% 200100  first quarter $0.13  last quarter $0.08  0.6x' \
     "$(printf '%s\n' "$dout" | grep '^growth')"
 
+# Each model that `.claude/agents/` pins has a rate, so no stage of a run
+# reads as unpriced.
+for m in $(sed -n 's/^model: //p' "$root"/.claude/agents/*.md | sort -u); do
+    head -5 "$scratch/growth.jsonl" | sed "s/\"claude-sonnet-5\"/\"$m\"/" > "$scratch/pin.jsonl"
+    same "the pinned model $m has a rate" 0 "$(sh "$tool" "$scratch/pin.jsonl" 2>&1 | grep -c '^growth.*unpriced')"
+done
+
+# Haiku 5.5 has a second rate card past a prompt of 100,000 tokens. Turns g1 to
+# g4 hold 100100 to 200100, so at $0.50 input, $0.05 read, $0.625 write and
+# $2.50 output they give a first quarter (g1) of $0.0651 and a last quarter
+# (g4) of $0.0413. The first card would give $0.01 for each. The second
+# transcript holds g1 four times with a prompt of 99100, each $0.0129 on the
+# first card and $0.0644 on the second.
+head -5 "$scratch/growth.jsonl" | sed 's/"claude-sonnet-5"/"claude-haiku-5-5"/' > "$scratch/long.jsonl"
+same 'a Haiku 5.5 prompt over 100,000 tokens is priced on the second rate card' \
+    'growth  turns 4  context at 10% 100100  at 90% 200100  first quarter $0.07  last quarter $0.04  0.6x' \
+    "$(sh "$tool" "$scratch/long.jsonl" 2>&1 | grep '^growth')"
+for g in g1 g2 g3 g4; do
+    head -1 "$scratch/long.jsonl" | sed "s/\"g1\"/\"$g\"/; s/_input_tokens\":100000/_input_tokens\":99000/"
+done > "$scratch/under.jsonl"
+same '  and a prompt under it on the first' \
+    'growth  turns 4  context at 10% 99100  at 90% 99100  first quarter $0.01  last quarter $0.01  1.0x' \
+    "$(sh "$tool" "$scratch/under.jsonl" 2>&1 | grep '^growth')"
+
 # A turn with tokens and no rate for its model is not priced as zero. The
 # first transcript above names no model at all, and its line gives the turns
 # and the context and says what it could not price.

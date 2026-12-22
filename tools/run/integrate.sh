@@ -42,9 +42,10 @@
 #     RED: <sha>: <checks>                          CI on <sha> finished red, as `ci-done.sh` names it
 #     CONFLICTING: #<PR>                            GitHub reads the pull request as not mergeable
 #
-# Ready is stricter than `ci-done.sh` green. `ci-done.sh` counts a skipped
-# check as passing, and the `pull_request` run of a same-repository branch
-# skips the required jobs that its `push` run runs. So `ready-once` also
+# Ready is stricter than `ci-done.sh` green. The `pull_request` run of a
+# same-repository branch skips the required jobs that its `push` run runs.
+# `ci-done.sh` refuses a required check that has only skipped runs, and says
+# nothing of one that has no run at all. So `ready-once` also
 # reads the required contexts from the `Protect main` ruleset, never from a
 # list in this file, and wants a completed check run concluded `success` on
 # <sha> for each one. A required context that is pending, that has only
@@ -162,8 +163,8 @@ ready_once() {
         *' red: '*) printf 'RED: %s: %s\n' "$sha" "${last##* red: }"; return 0 ;;
         *) printf 'ready: %s\n' "$last" >&2; exit 1 ;;
     esac
-    # Green above counts a skipped check as passing. A required context is
-    # met only by a completed run concluded success on this commit.
+    # Green above passes a required check that has no run. A required context
+    # is met only by a completed run concluded success on this commit.
     required=$(gh api "repos/$repo/rules/branches/main" \
         --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null) || {
         echo 'ready: the required checks of main could not be read from the ruleset.' >&2

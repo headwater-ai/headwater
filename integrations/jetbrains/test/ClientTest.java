@@ -112,9 +112,14 @@ public class ClientTest {
         }
     }
 
+    // A new directory under the one `RunTests` removes when the suite ends.
+    static Path scratch(String prefix) throws IOException {
+        return Files.createTempDirectory(Path.of(System.getProperty("hw.scratch")), prefix);
+    }
+
     // A client aimed at the fake server: `java -cp <classes> FakeServer mcp --root <root>`.
     static Fake fake(String fixture, Map<String, String> env) throws IOException {
-        Path record = Files.createTempDirectory("hw-jetbrains-").resolve("record.jsonl");
+        Path record = scratch("record-").resolve("record.jsonl");
         Map<String, String> all = new LinkedHashMap<>();
         all.put("FAKE_FIXTURE", FIXTURES.resolve(fixture).toString());
         all.put("FAKE_RECORD", record.toString());
@@ -285,7 +290,7 @@ public class ClientTest {
                 equal(Client.emptyText(heard), "No document governs this file");
             }
             equal(Client.route("zzqx", fake("route-no-purpose.jsonl").options()).heard(), true);
-            Options missing = fake("route-pointers.jsonl").options().withRoot(Files.createTempDirectory("hw-jetbrains-empty-"));
+            Options missing = fake("route-pointers.jsonl").options().withRoot(scratch("empty-"));
             List<Answer> failures = List.of(
                     Client.governingAnswer("a/b.rs", fake("is-error.jsonl").options()),
                     Client.governingAnswer("a/b.rs", fake("garbage.jsonl").options()),
@@ -338,7 +343,7 @@ public class ClientTest {
         });
 
         test("a project with no .headwater/ starts nothing and answers nothing", () -> {
-            Path empty = Files.createTempDirectory("hw-jetbrains-empty-");
+            Path empty = scratch("empty-");
             Fake f = fake("route-pointers.jsonl");
             equal(Client.route("x", f.options().withRoot(empty)), Answer.NONE);
             equal(f.asked(), List.of());

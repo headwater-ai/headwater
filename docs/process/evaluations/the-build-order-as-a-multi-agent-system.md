@@ -169,7 +169,7 @@ Four more measurements spend the same unit of cost, a turn at full context. Each
 
 **A builder that sleeps and checks is a poll with a delay.** One builder in run `20260920-2058` issued 21 separate turns in the shape `sleep 5 && echo ok` while it waited on its own CI run. Those turns read 5.9M tokens from the cache. One blocking call to `tools/run/wait-for.sh` does the same wait in one turn, and the run policy names that form.
 
-**A builder that runs the whole suite on each edit pays for the workspace on each turn.** In the same run, one builder ran `cargo test --workspace` eleven times over its own build. Another builder ran `cargo` directly thirteen times, outside the slots of `tools/hw-cargo`. `.claude/agents/hw-build.md` now scopes a test run to one crate while the builder iterates, and it keeps one workspace run before the pull request.
+**A builder that runs the whole suite on each edit pays for the workspace on each turn.** In the same run, one builder ran `cargo test --workspace` eleven times over its own build. Another builder ran `cargo` directly thirteen times, outside the slots of `tools/hw-cargo`. `.claude/agents/hw-build.md` now scopes a test run to one crate while the builder iterates. It also kept one workspace run before the pull request until 2026-12-22, when the owner left that run to CI. A builder now runs it only for a wide change, with `tools/run/pre-pr.sh --full`.
 
 **A long report costs the parent on every later turn.** In one run, forty of forty-one stage reports were two to four times the 400-token limit. The parent read each one again on every later turn. Each stage now writes its narrative to a file and returns only the fixed block that its definition names.
 

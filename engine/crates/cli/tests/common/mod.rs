@@ -36,6 +36,7 @@ pub(crate) fn repository() -> PathBuf {
 /// because cargo shares the process environment between the cases of one
 /// target, and the census and `headwater-vcs` suites take the same base.
 pub(crate) fn outside_base() -> Option<PathBuf> {
+    sweep_once();
     clean_base(&base_candidates())
         .map_err(|refused| eprintln!("skipped, no scratch base outside git: {refused}"))
         .ok()
@@ -77,7 +78,99 @@ pub(crate) fn clean_base(candidates: &[PathBuf]) -> Result<PathBuf, String> {
 /// nothing printed where there is none, for a scratch tree whose cases do
 /// not all need it outside git.
 pub(crate) fn scratch_base() -> PathBuf {
+    sweep_once();
     clean_base(&base_candidates()).unwrap_or_else(|_| std::env::temp_dir())
+}
+
+/// The prefixes of the scratch directories that the test targets of this
+/// crate and of `headwater-resolve` make, each followed by the identifier of
+/// the process that made it: `headwater-cli-root-<pid>-<label>`.
+const SWEPT_PREFIXES: [&str; 2] = ["headwater-cli-", "headwater-first-run-"];
+
+/// How long a scratch directory stays after its last change before
+/// [`sweep_once`] removes it, whatever its process is.
+const SWEEP_FLOOR: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// The process a scratch directory names: the first segment of `name`, after
+/// one of [`SWEPT_PREFIXES`], that is all digits. `None` for every other name,
+/// so nothing a test target did not make is ever a candidate.
+pub(crate) fn owner(name: &str) -> Option<u32> {
+    let rest = SWEPT_PREFIXES
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))?;
+    rest.split('-')
+        .find(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))?
+        .parse()
+        .ok()
+}
+
+/// The scratch directories in `base` that no process holds: each one names a
+/// process for which `alive` is false, and `settled` is true of it.
+///
+/// A scratch root removes itself when it is dropped, and a test process that
+/// is killed drops nothing. A run that timed out or was canceled left every
+/// root it held, and on a host whose temporary directory is memory those
+/// roots filled the swap file (1.5 GB under one test name in December 2026).
+/// The directory of a live process is never returned, and neither is a link
+/// or a file.
+pub(crate) fn orphans(
+    base: &Path,
+    alive: &dyn Fn(u32) -> bool,
+    settled: &dyn Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(owner)
+                .is_some_and(|pid| !alive(pid))
+        })
+        .map(|entry| entry.path())
+        .filter(|path| settled(path))
+        .collect();
+    found.sort();
+    found
+}
+
+/// Remove, once for each test process, the scratch directories that a killed
+/// run left in every base a root can sit under.
+///
+/// It reads `/proc` to tell whether a process is alive, so it does nothing on
+/// a host without one. A process in another process namespace that shares
+/// this directory reads as dead here, and [`SWEEP_FLOOR`] is what keeps its
+/// directory: no case of this crate runs for an hour.
+fn sweep_once() {
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| {
+        if !Path::new("/proc/self").exists() {
+            return;
+        }
+        let alive = |pid: u32| Path::new("/proc").join(pid.to_string()).exists();
+        let settled = |path: &Path| {
+            std::fs::symlink_metadata(path)
+                .and_then(|data| data.modified())
+                .ok()
+                .and_then(|at| at.elapsed().ok())
+                .is_some_and(|age| age >= SWEEP_FLOOR)
+        };
+        let mut bases: Vec<PathBuf> = base_candidates()
+            .iter()
+            .filter_map(|base| base.canonicalize().ok())
+            .collect();
+        bases.sort();
+        bases.dedup();
+        for base in bases {
+            for path in orphans(&base, &alive, &settled) {
+                let _ = std::fs::remove_dir_all(path);
+            }
+        }
+    });
 }
 
 /// Name the parent of `root` as git's ceiling for one command, so neither git
