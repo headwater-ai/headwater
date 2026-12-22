@@ -17,7 +17,7 @@
 # no seal ran over. Nothing else is restored. Unsealing the whole tree would
 # change what `headwater check` reports over a document artifact, and so
 # change what a document probe measures. The grading tree sits beside the
-# sealed tree under `<out>/trees/`, which `ci-confine.sh` keeps from a session.
+# sealed tree under `<out>/trees/`, which the recorder's confinement keeps from a session.
 #
 # `--holds` prints each `holds` path, one per line, and touches nothing.
 # `campaign.sh` reads it to know which paths to take out of `git archive`.

@@ -1097,6 +1097,17 @@ fn validate(root: &Path) -> ExitCode {
         headwater_resolve::rules::display_names(&repository.resolution.taxonomy, mode)
     );
 
+    // Beside it, and refusing nothing for the same reason: a kind with no
+    // identifier scheme is legitimate where another tool writes the `id` of its
+    // documents, and a page corpus that never meant it meets the kind here
+    // before `check` counts its documents (#2352, HW-DR-0183).
+    if let Some((_, block)) =
+        headwater_cli::schemeless::block(&repository.resolution.taxonomy, mode)
+    {
+        println!();
+        print!("{block}");
+    }
+
     let findings = repository.resolution.validate();
     println!(
         "\n{}",
@@ -1334,6 +1345,14 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
     // say and `taxonomy validate` is where the accounting always prints.
     if !repository.resolution.founded.is_empty() {
         eprint!("{}", repository.resolution.foundings());
+    }
+    // The same stream and the same condition, for the kinds that a relation
+    // admits and that name no identifier scheme (#2352).
+    if let Some((1.., block)) = headwater_cli::schemeless::block(
+        &repository.resolution.taxonomy,
+        headwater_cli::paint::stderr_color(),
+    ) {
+        eprint!("{block}");
     }
     report_engine(headwater_api::engine_unmet(&repository.consumer));
     let sources = match headwater_resolve::package::sources(root, &repository.consumer) {

@@ -2,7 +2,7 @@
 # What holds `tools/run/pre-pr.sh`: the steps run in the order the build
 # definition states, a default run leaves the workspace suite to CI and says
 # so on its first line, `--full` runs it, a recorded suite failure outlives a
-# default run, the first failure stops the rest and is named, a
+# default run, the four probe suites run only by name, the first failure stops the rest and is named, a
 # conflict with `origin/main` is aborted and named, what the regenerate
 # moved is listed, the n8n fixture suite alone runs blessed and what it wrote
 # is listed, and the main checkout and `main` are refused. It holds the
@@ -580,13 +580,12 @@ cat "$tool" >> "$scratch/twice.sh"
 same 'an exclusion named twice is named' 'excluded twice: tools/run/wait-for-fixtures.sh' "$(judge "$scratch/wf" "$scratch/twice.sh" | grep '^excluded twice:')"
 
 printf '\n# the default list holds the suites CI runs that a green pre-pr once missed\n'
-# PR #1894 and #1902 each printed PRE-PR: ok and failed one of the probe
-# suites in CI, and #1959 (PR #1991) the engine README suite. The eleven
+# #1959 (PR #1991) printed PRE-PR: ok and failed the engine README suite in CI. The eleven
 # corpus suites after it read the corpus, run offline and take seconds, and the
 # product owner ruled them in during run 20261122-0114, because #1959 also broke
 # the README one in CI after PRE-PR: ok.
 defaults=$(sed -n 's/^fixtures=\${HW_PRE_PR_FIXTURES:-"\(.*\)"}$/\1/p' "$tool")
-for suite in tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh tools/engine/engine-readme-fixtures.sh \
+for suite in tools/engine/engine-readme-fixtures.sh \
     tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh \
     tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh \
     tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh \
@@ -596,6 +595,48 @@ for suite in tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.
         *) fail "the default fixture list runs $suite" "it is not in \`$defaults\`" ;;
     esac
 done
+
+printf '\n# the four probe suites run by name alone, here and before a paid run\n'
+# The owner took them out of CI and out of this script's default run on
+# 2026-12-22: `tools/probe/grader-check.sh` runs them before a paid session.
+by_name=$(sed -n "s/^by_name='\(.*\)'\$/\1/p" "$tool")
+same 'the suites pre-pr.sh runs by name are the ones the check before a paid run runs' \
+    "$(sed -n "s/^suites='\(.*\)'\$/\1/p" "$root/tools/probe/grader-check.sh" | tr ' ' '\n' | sed 's|.*|tools/probe/&.sh|' | LC_ALL=C sort | paste -sd' ' -)" \
+    "$(printf '%s\n' "$by_name" | tr ' ' '\n' | LC_ALL=C sort | paste -sd' ' -)"
+same '  and there are four' 4 "$(printf '%s\n' "$by_name" | wc -w | tr -d ' ')"
+for suite in $by_name; do
+    case " $defaults " in *" $suite "*) fail "the default list leaves out $suite" 'it is in the list' ;; *) pass "the default list leaves out $suite" ;; esac
+    same '  and no workflow runs it' '' "$(ci_suites "$root/.github/workflows" | grep -xF "$suite")"
+done
+mkdir -p "$wt/tools/probe"
+for suite in $by_name; do
+    cat > "$wt/$suite" <<'EOF'
+printf 'probe %s\n' "$(basename "$0")" >> "$LOG"
+[ "${FAIL_AT:-}" != probe ]
+EOF
+done
+probes() { grep '^probe ' "$LOG" | sed 's/^probe //' | LC_ALL=C sort | paste -sd'|'; }
+undo() { git -C "$wt" checkout -q -- docs/derived.md; }
+one=tools/probe/oracle-fixtures.sh
+rm -rf "$scratch/jobtmp/issue-7"
+out=$(run 7 2>&1); status=$?; undo
+same 'a default run starts none of them' '0|' "$status|$(probes)"
+out=$(run 7 --full 2>&1); status=$?; undo
+same '  and neither does --full' '0|' "$status|$(probes)"
+out=$(run 7 --only fixtures 2>&1); status=$?
+same '  nor --only fixtures' '0|' "$status|$(probes)"
+for suite in $by_name; do
+    out=$(run 7 --only "$suite" 2>&1); status=$?
+    same "--only $suite runs it alone" "0 PRE-PR: partial ok ($suite)|${suite##*/}" "$status $(printf '%s\n' "$out" | head -n 1)|$(probes)"
+done
+out=$(FAIL_AT=probe run 7 --only "$one" 2>&1); status=$?
+same 'one that fails by name fails the run' "1 PRE-PR: partial, failed at fixtures ($one)" "$status $(printf '%s\n' "$out" | head -n 1)"
+out=$(run 7 2>&1); undo
+out=$(run 7 --full 2>&1); undo
+same '  and no run that skipped it clears the record' "$one" "$(cat "$scratch/jobtmp/issue-7/pre-pr/failed" 2>/dev/null)"
+out=$(run 7 --failed 2>&1); status=$?
+same '  and --failed reruns it' "0|${one##*/}" "$status|$(probes)"
+rm -rf "$wt/tools"
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
