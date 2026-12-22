@@ -182,6 +182,7 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> Printed {
         now,
         drafted_by: args.drafted_by.as_deref(),
         directory: args.directory.as_deref(),
+        sites: &loaded.graph.sites,
     };
     let split = match headwater_scaffold::split::plan(&sources, &ask) {
         Ok(split) => split,
