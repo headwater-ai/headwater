@@ -7,11 +7,10 @@ summary: A consumer that vendors a package for the first time takes the publishe
 last_verified: 2026-08-14
 title: "A pinned digest authenticates the pin and never the publisher"
 provenance:
-  warrant: proposed
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:
