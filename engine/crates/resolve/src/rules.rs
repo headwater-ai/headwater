@@ -28,8 +28,8 @@
 //! The address is also what an overlay writes, so a reader can go from a finding
 //! to the operation that caused it.
 
-use crate::package::CONSUMER;
 use crate::error::{ResolveError, ResolveErrorKind};
+use crate::package::CONSUMER;
 use crate::shelf_path::{self, DEFERRED_NAMESPACE};
 use headwater_meta::identifier::Template;
 use headwater_meta::Pattern;

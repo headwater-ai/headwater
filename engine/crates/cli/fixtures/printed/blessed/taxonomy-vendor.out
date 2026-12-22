@@ -7,5 +7,5 @@ The digest says these are the bytes the pin was written for. It is not a signatu
 
 .headwater/taxonomy.yml is not there yet, so nothing was pinned. Three steps are left:
   1. headwater init --package acme/printed
-  2. If the package leaves its namespace to you: in `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
+  2. If the package leaves its namespace to you: in `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
   3. headwater taxonomy resolve

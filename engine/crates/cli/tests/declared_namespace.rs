@@ -195,3 +195,429 @@ fn a_declared_namespace_with_no_overlay_resolves_and_a_change_of_it_makes_the_lo
     corpus.passes(&["taxonomy", "resolve"]);
     corpus.passes(&["check", "--strict"]);
 }
+
+/// The lock record is compared in both directions: a namespace that the
+/// declaration gained and one that it lost are each a stale lock, and a
+/// resolve clears each.
+#[test]
+fn a_declared_namespace_that_was_added_or_removed_makes_the_lock_stale() {
+    let corpus = Corpus::new("both-directions", None, Some("namespace: ACME\nadd: {}\n"));
+    corpus.passes(&["taxonomy", "resolve"]);
+    let plain = corpus.read(LOCK);
+    assert!(!plain.contains("corpus_namespace"), "{plain}");
+    corpus.passes(&["check", "--strict"]);
+
+    corpus.declare(Some("ACME"), true);
+    let text = corpus.is_stale();
+    assert!(text.contains("the lock records none from it"), "{text}");
+    corpus.passes(&["taxonomy", "resolve"]);
+    corpus.passes(&["check", "--strict"]);
+    let both = corpus.read(LOCK);
+    assert!(both.contains("\ncorpus_namespace: \"ACME\"\n"), "{both}");
+    assert_eq!(
+        digest_of(&plain),
+        digest_of(&both),
+        "one taxonomy digest whichever file states the value"
+    );
+
+    corpus.declare(None, true);
+    let text = corpus.is_stale();
+    assert!(text.contains("states no corpus namespace"), "{text}");
+    corpus.passes(&["taxonomy", "resolve"]);
+    assert_eq!(corpus.read(LOCK), plain, "the lock is the first one again");
+}
+
+fn digest_of(lock: &str) -> &str {
+    lock.lines()
+        .find_map(|line| line.strip_prefix("  digest: "))
+        .expect("the lock states its digest")
+}
+
+/// An overlay alone resolves to the lock it gave before the declaration could
+/// state a namespace. The recorded file was written by the engine of commit
+/// `a087c0f39`, before the first engine edit of #2579. `HEADWATER_BLESS=1`
+/// records it again, for a change of the lock that is about something else.
+#[test]
+fn an_overlay_alone_writes_the_lock_it_wrote_before() {
+    let corpus = Corpus::scratch("recorded");
+    let package = ".headwater/packages/acme-small";
+    corpus.write("docs/a.md", "# A page\n");
+    corpus.write(
+        &format!("{package}/package.yml"),
+        "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+    );
+    corpus.write(
+        &format!("{package}/taxonomy.yml"),
+        include_str!("../../resolve/fixtures/validate/a-scheme-that-names-nobody/base.yml"),
+    );
+    corpus.write(
+        DECLARATION,
+        &format!(
+            "taxonomy:\n  package: acme/fixture\n  version: 1.0.0\n  overlay: {OVERLAY}\ncorpus:\n  root: docs\n"
+        ),
+    );
+    corpus.write(
+        OVERLAY,
+        "namespace: ACME\noverride:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n  shelves.decisions.path: \"docs/{namespace_lower}/**\"\n",
+    );
+    corpus.passes(&["taxonomy", "resolve"]);
+    let written = corpus.read(LOCK);
+    let recorded = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures/declared-namespace/overlay-alone.lock");
+    if std::env::var_os("HEADWATER_BLESS").is_some() {
+        std::fs::write(&recorded, &written).expect("the record writes");
+    }
+    let recorded = std::fs::read_to_string(&recorded)
+        .expect("the record reads")
+        .replace("\r\n", "\n");
+    assert_eq!(written, recorded);
+}
+
+/// The declaration and the overlay state one value: accepted. Two values: each
+/// verb that resolves refuses, names both values and both files, and no lock is
+/// written.
+#[test]
+fn two_different_namespaces_are_refused_and_no_lock_is_written() {
+    let corpus = Corpus::new("conflict", Some("ACME"), Some("namespace: ACME\nadd: {}\n"));
+    let equal = corpus.passes(&["taxonomy", "resolve"]);
+    assert!(!equal.flat().contains("corpus.namespace"), "{}", equal.err);
+    let before = corpus.read(LOCK);
+
+    corpus.declare(Some("BETA"), true);
+    for verb in [
+        &["taxonomy", "resolve"][..],
+        &["taxonomy", "resolve", "--check"][..],
+        &["taxonomy", "validate"][..],
+    ] {
+        let ran = corpus.run(verb);
+        let text = ran.flat();
+        assert_eq!(ran.code, Some(1), "{verb:?}: {text}");
+        for named in ["`ACME`", "`BETA`", DECLARATION, OVERLAY] {
+            assert!(
+                text.contains(named),
+                "{verb:?}: the refusal names {named}: {text}"
+            );
+        }
+    }
+    assert_eq!(corpus.read(LOCK), before, "the lock did not move");
+    std::fs::remove_file(corpus.0.join(LOCK)).expect("the lock goes");
+    corpus.run(&["taxonomy", "resolve"]);
+    assert!(!corpus.0.join(LOCK).exists(), "no lock is written");
+}
+
+/// With an `overlay:` line, the file has to be there: a corpus whose overlay
+/// was deleted would otherwise lose every override with no message. The refusal
+/// names both ways out, and the second one works.
+#[test]
+fn a_named_overlay_that_is_gone_is_refused_with_both_remedies() {
+    let corpus = Corpus::new("gone", Some("ACME"), Some("add: {}\n"));
+    std::fs::remove_file(corpus.0.join(OVERLAY)).expect("the overlay goes");
+    let ran = corpus.run(&["taxonomy", "resolve"]);
+    let text = ran.flat();
+    assert_eq!(ran.code, Some(1), "{text}");
+    assert!(
+        text.contains(
+            "`taxonomy.overlay` names `.headwater/overlay.yml`, and that file is not there"
+        ) && text.contains("Restore the file, or remove the `overlay:` line"),
+        "{text}"
+    );
+    corpus.declare(Some("ACME"), false);
+    corpus.passes(&["taxonomy", "resolve"]);
+}
+
+/// The declaration passes no meta-schema, so its reader refuses each value that
+/// is not one prefix, by the name of the key.
+#[test]
+fn a_declared_namespace_that_is_not_one_value_is_refused_by_name() {
+    for (label, value, why) in [
+        ("empty", "\"\"", "names nobody"),
+        ("bare", "", "is missing"),
+        ("null", "null", "is missing"),
+        ("tilde", "~", "is missing"),
+        ("list", "[ACME]", "is a list or a mapping"),
+        ("mapping", "{prefix: ACME}", "is a list or a mapping"),
+    ] {
+        let corpus = Corpus::new(&format!("value-{label}"), Some(value), None);
+        let ran = corpus.run(&["taxonomy", "resolve"]);
+        let text = ran.flat();
+        assert_eq!(ran.code, Some(1), "{label}: {text}");
+        assert!(
+            text.contains("`corpus.namespace` is one value") && text.contains(why),
+            "{label}: {text}"
+        );
+    }
+}
+
+/// `new` mints under the declared prefix, and the document it wrote passes.
+#[test]
+fn a_document_is_minted_under_the_declared_namespace() {
+    let corpus = Corpus::new("mint", Some("ACME"), None);
+    corpus.passes(&["taxonomy", "resolve"]);
+    let ran = corpus.passes(&["new", "decision", "--title", "One runner"]);
+    assert!(ran.flat().contains("ACME-DR-0001"), "{}", ran.out);
+}
+
+/// A declaration with CRLF line endings and a byte order mark states the same
+/// namespace, and the carriage return is no part of it.
+#[test]
+fn a_crlf_declaration_with_a_byte_order_mark_states_the_same_namespace() {
+    let corpus = Corpus::new("crlf", Some("ACME"), None);
+    corpus.passes(&["taxonomy", "resolve"]);
+    let lock = corpus.read(LOCK);
+    let text = corpus.read(DECLARATION).replace('\n', "\r\n");
+    corpus.write(DECLARATION, &format!("\u{feff}{text}"));
+    corpus.passes(&["check", "--strict"]);
+    corpus.passes(&["taxonomy", "resolve"]);
+    assert_eq!(corpus.read(LOCK), lock);
+}
+
+/// `taxonomy diff` and `taxonomy migrate` resolve a candidate of their own, and
+/// each drops the error of that resolve. So a call that did not pass the
+/// declared namespace would be silent. `diff` reads a shelf that writes
+/// `{namespace_lower}`: a candidate that did not fill it is a moved base.
+/// `migrate` reads a declaration that disagrees with the overlay: a candidate
+/// that did not see the declaration would resolve.
+#[test]
+fn diff_and_migrate_resolve_the_candidate_under_the_declared_namespace() {
+    let overlay = "override:\n  shelves.decisions.path: \"docs/{namespace_lower}/**\"\n";
+    let corpus = Corpus::new("candidate", Some("ACME"), Some(overlay));
+    corpus.passes(&["taxonomy", "resolve"]);
+    assert!(corpus.read(LOCK).contains("docs/acme/**"));
+    let artifact = Corpus::scratch("candidate-artifact");
+    copy(&repository().join(STANDARD), &artifact.0);
+    let from = artifact.0.to_str().expect("the path is UTF-8").to_string();
+    let ran = corpus.run(&["taxonomy", "diff", &from, "--now", "2026-12-23"]);
+    assert!(
+        ran.out.contains("the base resolved to the same text"),
+        "{}{}",
+        ran.out,
+        ran.err
+    );
+
+    // The shipped payload covers a step from 4 to 5, so this corpus takes the
+    // same content at 4.9.9.
+    let package = corpus.read(&format!("{STANDARD}/package.yml"));
+    let version = package
+        .lines()
+        .find_map(|line| line.strip_prefix("version: "))
+        .expect("the manifest declares a version")
+        .to_string();
+    for file in ["package.yml", "taxonomy.yml"] {
+        let path = format!("{STANDARD}/{file}");
+        let text = corpus.read(&path).replacen(
+            &format!("\nversion: {version}\n"),
+            "\nversion: 4.9.9\n",
+            1,
+        );
+        corpus.write(&path, &text);
+    }
+    corpus.declare(Some("ACME"), true);
+    corpus.passes(&["taxonomy", "resolve"]);
+    let unresolved = "the candidate did not resolve under this repository's overlays";
+    let agreed = corpus.run(&["taxonomy", "migrate", &from]);
+    assert!(
+        agreed.out.contains("4.9.9") && !agreed.flat().contains(unresolved),
+        "{}{}",
+        agreed.out,
+        agreed.err
+    );
+    corpus.write(OVERLAY, &format!("namespace: BETA\n{overlay}"));
+    let refused = corpus.run(&["taxonomy", "migrate", &from]);
+    assert!(
+        refused.flat().contains(unresolved),
+        "{}{}",
+        refused.out,
+        refused.err
+    );
+}
+
+/// The step that `check` prints before a lock is there asks for the namespace
+/// where neither file states one, and for nothing where one does. A corpus with
+/// no overlay gets the step too, and so does one whose overlay file is on disk
+/// and is not named, because no resolve reads that file.
+#[test]
+fn the_namespace_step_is_printed_until_a_file_that_is_read_states_one() {
+    // `flat` folds the two spaces that open the line.
+    let step = "add the line ` namespace: ACME` below `corpus:`";
+    let stated = Some("namespace: ACME\nadd: {}\n");
+    for (label, declared, overlay, named, asks) in [
+        ("neither", None, None, false, true),
+        ("declared", Some("ACME"), None, false, false),
+        ("overlay-silent", None, Some("add: {}\n"), true, true),
+        ("overlay-states", None, stated, true, false),
+        ("overlay-unnamed", None, stated, false, true),
+        (
+            "declared-and-silent",
+            Some("ACME"),
+            Some("add: {}\n"),
+            true,
+            false,
+        ),
+    ] {
+        let corpus = Corpus::new(&format!("step-{label}"), declared, overlay);
+        corpus.declare(declared, named);
+        let ran = corpus.run(&["check"]);
+        assert_ne!(ran.code, Some(0), "{label}: no lock is there");
+        assert_eq!(ran.flat().contains(step), asks, "{label}: {}", ran.flat());
+    }
+}
+
+/// Every file under `at`, by relative path, with its bytes.
+fn files(at: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut pending = vec![at.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the directory reads") {
+            let path = entry.expect("the entry reads").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let name = path.strip_prefix(at).expect("under the root").to_path_buf();
+                out.insert(name, std::fs::read(&path).expect("the file reads"));
+            }
+        }
+    }
+    out
+}
+
+/// HW-DR-0025: a publisher whose own declaration states a namespace publishes
+/// the bytes that it publishes without one, as a plain package and as an
+/// assembly. An assembly lists the schemes that it leaves to the adopter, so a
+/// leaked value would show there first.
+#[test]
+fn a_publishers_own_namespace_reaches_no_artifact() {
+    let mut published = Vec::new();
+    for (label, declared) in [("stated", Some("ACME")), ("silent", None)] {
+        let corpus = Corpus::new(&format!("publisher-{label}"), declared, None);
+        // A maintained source carries no release record.
+        std::fs::remove_file(corpus.0.join(STANDARD).join("release.yml"))
+            .expect("the release record goes");
+        let plain = corpus.0.join("out/plain");
+        let assembly = corpus.0.join("out/assembly");
+        corpus.passes(&[
+            "taxonomy",
+            "publish",
+            "--out",
+            plain.to_str().expect("the path is UTF-8"),
+        ]);
+        corpus.passes(&[
+            "taxonomy",
+            "publish",
+            "--assembly",
+            "starter",
+            "--out",
+            assembly.to_str().expect("the path is UTF-8"),
+        ]);
+        published.push((files(&plain), files(&assembly)));
+    }
+    assert!(!published[0].0.is_empty() && !published[0].1.is_empty());
+    assert!(published[0] == published[1], "the artifacts are byte-equal");
+}
+
+// --- the adopter's own top-level keys ---------------------------------------
+
+/// An `x-` block that writes the engine's own key names, each with a value that
+/// the engine would act on or refuse if it read one.
+const OWN_KEYS: &str = "\
+x-acme:
+  corpus: {root: nowhere, namespace: WRONG, roots: 3}
+  engine: \">=9\"
+  taxonomy: {package: acme/other, version: 9.9.9}
+  imports: [1, two, null]
+  harvests: {a: [b, {c: d}]}
+  conformance: ~
+  harness: {tools: [none]}
+x-acme-text: |
+  anything: [that: is, not YAML
+x-: null
+x-1: [1, 2]
+";
+
+/// **The contract of a top-level `x-` key**: the engine never reads its
+/// content, warns about it or refuses it. The four verbs exit 0 and name it
+/// nowhere, and what they write is byte-equal to what they write without it.
+#[test]
+fn a_top_level_x_key_is_read_by_nothing() {
+    const VERBS: &[&[&str]] = &[
+        &["taxonomy", "validate"],
+        &["taxonomy", "resolve", "--check"],
+        &["check", "--strict"],
+        &["generate", "--check"],
+    ];
+    const DESCRIPTOR: &str = ".headwater/corpus.json";
+    let corpus = Corpus::new("own-keys", Some("ACME"), None);
+    corpus.passes(&["taxonomy", "resolve"]);
+    corpus.passes(&["generate"]);
+    let written = (corpus.read(LOCK), corpus.read(DESCRIPTOR));
+    let silent: Vec<String> = VERBS.iter().map(|verb| corpus.passes(verb).out).collect();
+
+    let declaration = corpus.read(DECLARATION);
+    // Before the engine's keys and after them.
+    for text in [
+        format!("{OWN_KEYS}{declaration}"),
+        format!("{declaration}{OWN_KEYS}"),
+    ] {
+        corpus.write(DECLARATION, &text);
+        for (verb, before) in VERBS.iter().zip(&silent) {
+            let ran = corpus.passes(verb);
+            let report = ran.flat();
+            assert!(
+                !report.contains("x-") && !report.contains("acme/other"),
+                "{verb:?} names the block: {report}"
+            );
+            if verb[0] == "taxonomy" {
+                assert_eq!(&ran.out, before, "{verb:?} prints what it printed");
+            }
+        }
+        corpus.passes(&["taxonomy", "resolve"]);
+        corpus.passes(&["generate"]);
+        assert_eq!(
+            (corpus.read(LOCK), corpus.read(DESCRIPTOR)),
+            written,
+            "neither the lock nor the descriptor moves"
+        );
+    }
+}
+
+/// `vendor --expect` edits the declaration as text. A block scalar of an `x-`
+/// key that holds the same two lines above the `taxonomy:` block stays as it is.
+#[test]
+fn vendor_edits_the_taxonomy_block_and_no_x_key() {
+    let publisher = Corpus::new("x-vendor-source", None, None);
+    std::fs::remove_file(publisher.0.join(STANDARD).join("release.yml"))
+        .expect("the release record goes");
+    let artifact = publisher.0.join("out");
+    let report = publisher.passes(&[
+        "taxonomy",
+        "publish",
+        "--out",
+        artifact.to_str().expect("the path is UTF-8"),
+    ]);
+    let digest = report
+        .out
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("digest "))
+        .expect("the publish prints a digest")
+        .to_string();
+
+    let corpus = Corpus::scratch("x-vendor");
+    corpus.write("docs/a.md", "# A page\n\nOne page of prose.\n");
+    corpus.passes(&["init"]);
+    let block = "x-acme: |\n  taxonomy:\n    # digest: sha256:<the digest the publisher printed>\n    version: 0.0.0\n";
+    let written = corpus.read(DECLARATION);
+    corpus.write(DECLARATION, &format!("{block}{written}"));
+    corpus.passes(&[
+        "taxonomy",
+        "vendor",
+        artifact.to_str().expect("the path is UTF-8"),
+        "--expect",
+        &digest,
+    ]);
+    let after = corpus.read(DECLARATION);
+    assert!(after.starts_with(block), "the block stands: {after}");
+    let rest = &after[block.len()..];
+    assert!(
+        rest.contains(&format!("\n  digest: {digest}\n")) && !rest.contains("version: 0.0.0"),
+        "the `taxonomy:` block holds both edits: {rest}"
+    );
+}

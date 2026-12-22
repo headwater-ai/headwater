@@ -662,6 +662,24 @@ fn the_overlay_example_the_interview_prints_reaches_a_lock() {
     );
     root.write(".headwater/overlay.yml", &patched);
 
+    // The other half of the instruction: the overlay sends the reader to the
+    // `namespace` line of the declaration, which `init` writes as a comment.
+    assert!(
+        overlay.contains("# line under `corpus:` in `.headwater/taxonomy.yml` answers it once"),
+        "the interview says where the namespace goes:\n{overlay}"
+    );
+    let declaration = root.read(".headwater/taxonomy.yml");
+    let commented = "  # namespace: ACME\n";
+    assert_eq!(
+        declaration.matches(commented).count(),
+        1,
+        "the declaration holds the line, commented:\n{declaration}"
+    );
+    root.write(
+        ".headwater/taxonomy.yml",
+        &declaration.replace(commented, "  namespace: ACME\n"),
+    );
+
     let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
     assert_eq!(
         code,
@@ -763,8 +781,7 @@ fn one_corpus_namespace_covers_every_scheme_of_two_selected_bundles() {
          each:\n{stderr}"
     );
     assert!(
-        stderr
-            .contains("Write `namespace: <PREFIX>` under `corpus:` in `.headwater/taxonomy.yml`"),
+        stderr.contains("Write `namespace: <PREFIX>` under `corpus:` in `.headwater/taxonomy.yml`"),
         "the refusal names the one-line remedy:\n{stderr}"
     );
 
