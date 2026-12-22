@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: Apache-2.0
+//! [#2350](https://github.com/headwater-ai/headwater/issues/2350): a document
+//! whose `id` a person wrote by hand owes a claim file, and
+//! `headwater check --fix` writes it.
+//!
+//! # What this target holds
+//!
+//! The guide for an existing tree tells an adopter what the first check
+//! reports after an `id` goes into each page, which command writes the claims,
+//! and that the command runs before `headwater infer --write`. The first case
+//! reads those statements in the guide. The others hold each statement at the
+//! binary, over the shipped package as `headwater init` leaves it, so a change
+//! to the engine that makes the guide false fails here.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const GUIDE: &str = "docs/how-to/bring-an-existing-docs-tree-under-headwater.md";
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .expect("the repository root resolves")
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("the directory is there");
+    for entry in std::fs::read_dir(from).expect("the directory reads") {
+        let entry = entry.expect("the entry reads");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("the file type reads").is_dir() {
+            copy(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("the file copies");
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Ran {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
+
+impl Ran {
+    /// How many findings of `rule` the report prints. A finding opens with the
+    /// rule and its obligation in parentheses, and the count of instances
+    /// earlier in the report names the rule with no parenthesis.
+    fn findings(&self, rule: &str) -> usize {
+        self.out.matches(&format!("{rule} (")).count()
+    }
+}
+
+/// A scratch corpus over the shipped package, with a namespace and a lock. It
+/// holds none of this repository's own overlay.
+struct Adopter {
+    at: PathBuf,
+}
+
+impl Adopter {
+    fn new(label: &str) -> Adopter {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-cli-hand-written-id-{}-{label}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(at.join("docs/decisions")).expect("the root is made");
+        copy(
+            &repository().join(".headwater/packages/headwater-standard"),
+            &at.join(".headwater/packages/headwater-standard"),
+        );
+        let adopter = Adopter { at };
+        let init = adopter.run(&["init", "--corpus", "docs"]);
+        assert_eq!(init.code, Some(0), "init writes: {init:?}");
+        let overlay = adopter.at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        assert!(text.contains("\nadd: {}"), "init writes `add: {{}}`");
+        std::fs::write(
+            &overlay,
+            text.replace("\nadd: {}", "\nnamespace: ACME\nadd: {}"),
+        )
+        .expect("the overlay writes");
+        let resolved = adopter.run(&["taxonomy", "resolve"]);
+        assert_eq!(resolved.code, Some(0), "the overlay resolves: {resolved:?}");
+        adopter
+    }
+
+    /// Three decisions, each with an `id` of its own and no claim.
+    fn with_three_decisions(label: &str) -> Adopter {
+        let adopter = Adopter::new(label);
+        for number in 1..=3 {
+            adopter.decision(&format!("000{number}-a"), &format!("ACME-DR-000{number}"));
+        }
+        adopter
+    }
+
+    fn decision(&self, name: &str, id: &str) {
+        std::fs::write(
+            self.at.join(format!("docs/decisions/{name}.md")),
+            format!(
+                "---\nid: {id}\ntitle: Decision {name}\nstatus: current\nstatus_since: 2026-12-15\nlast_verified: 2026-12-15\nsummary: A fixture decision whose id a person wrote.\n---\n\n# Decision {name}\n\n## Context\n\nA fixture.\n\n## Decision\n\nA fixture.\n\n## Consequences\n\nA fixture.\n"
+            ),
+        )
+        .expect("the decision writes");
+    }
+
+    fn run(&self, arguments: &[&str]) -> Ran {
+        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .args(arguments)
+            .arg("--root")
+            .arg(&self.at)
+            .output()
+            .expect("the binary runs");
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
+    /// Every file of the claim store, as its name and its text, in name order.
+    fn claims(&self) -> Vec<(String, String)> {
+        let store = self.at.join(".headwater/ids");
+        if !store.exists() {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        for scheme in std::fs::read_dir(&store).expect("the store reads") {
+            let scheme = scheme.expect("the scheme reads").path();
+            for claim in std::fs::read_dir(&scheme).expect("the scheme reads") {
+                let claim = claim.expect("the claim reads");
+                found.push((
+                    claim.file_name().to_string_lossy().into_owned(),
+                    std::fs::read_to_string(claim.path()).expect("the claim reads"),
+                ));
+            }
+        }
+        found.sort();
+        found
+    }
+}
+
+impl Drop for Adopter {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.at);
+    }
+}
+
+/// The three claims that `--fix` writes for `with_three_decisions`.
+fn three_claims() -> Vec<(String, String)> {
+    (1..=3)
+        .map(|number| {
+            (
+                format!("ACME-DR-000{number}"),
+                format!("docs/decisions/000{number}-a.md\n"),
+            )
+        })
+        .collect()
+}
+
+/// The text of the `### ` section of the guide that `heading` opens.
+fn section(guide: &str, heading: &str) -> String {
+    let opening = format!("\n### {heading}\n");
+    let start = guide
+        .find(&opening)
+        .unwrap_or_else(|| panic!("the guide holds `### {heading}`"))
+        + opening.len();
+    let rest = &guide[start..];
+    rest[..rest.find("\n### ").unwrap_or(rest.len())].to_string()
+}
+
+/// Where `needle` first stands in `text`, or a panic that names it.
+fn place(text: &str, needle: &str) -> usize {
+    text.find(needle)
+        .unwrap_or_else(|| panic!("the section of the guide says `{needle}`\n{text}"))
+}
+
+#[test]
+fn the_guide_names_the_missing_claim_and_the_command_that_writes_it() {
+    let guide = std::fs::read_to_string(repository().join(GUIDE)).expect("the guide reads");
+
+    // After the step that writes an `id`, and in one paragraph, because the
+    // finding with no remedy beside it is what stopped the adopter.
+    let pages = section(&guide, "Add front matter to each existing page");
+    let written = place(&pages, "Write an `id`");
+    let paragraph = pages[written..]
+        .split("\n\n")
+        .find(|paragraph| paragraph.contains("`identifier.claim.missing`"))
+        .unwrap_or_else(|| panic!("the guide names the finding after the `id` step\n{pages}"));
+    place(paragraph, "identifier scheme");
+    place(paragraph, "`headwater check --fix`");
+    place(paragraph, "`.headwater/ids/`");
+    place(paragraph, "`identifier.claimed_twice`");
+
+    // The order is the fact: a reader who runs `infer --write` first ends
+    // with no claim, as the last case shows.
+    let debt = section(&guide, "Record the rest as adoption debt");
+    assert!(
+        place(&debt, "Run `headwater check --fix` before")
+            < place(&debt, "`headwater infer --write --owner <name>`"),
+        "the guide puts the fix before the command that records debt\n{debt}"
+    );
+}
+
+#[test]
+fn fix_writes_one_claim_for_each_hand_written_id_and_the_next_check_is_clean() {
+    let adopter = Adopter::with_three_decisions("each");
+    let first = adopter.run(&["check"]);
+    assert_eq!(first.findings("identifier.claim.missing"), 3, "{first:?}");
+    assert_eq!(
+        adopter.claims(),
+        [],
+        "a check with no `--fix` writes nothing"
+    );
+
+    let fixed = adopter.run(&["check", "--fix"]);
+    assert!(
+        fixed.err.contains("made 3 files under `.headwater/ids`"),
+        "{fixed:?}"
+    );
+    assert_eq!(adopter.claims(), three_claims());
+
+    let next = adopter.run(&["check", "--strict"]);
+    assert_eq!(next.findings("identifier.claim.missing"), 0, "{next:?}");
+    assert_eq!(next.code, Some(0), "{next:?}");
+}
+
+#[test]
+fn an_id_that_two_pages_share_gets_no_claim_until_one_of_them_changes() {
+    let adopter = Adopter::with_three_decisions("shared");
+    adopter.decision("0004-a", "ACME-DR-0004");
+    adopter.decision("0005-a", "ACME-DR-0004");
+
+    let first = adopter.run(&["check"]);
+    assert_eq!(first.findings("identifier.claim.missing"), 3, "{first:?}");
+    adopter.run(&["check", "--fix"]);
+    assert_eq!(adopter.claims(), three_claims());
+    let held = adopter.run(&["check", "--strict"]);
+    assert_eq!(held.findings("identifier.claimed_twice"), 2, "{held:?}");
+    assert_eq!(held.code, Some(1), "{held:?}");
+
+    // The remedy the guide gives: correct one of the two, and run it again.
+    adopter.decision("0005-a", "ACME-DR-0005");
+    adopter.run(&["check", "--fix"]);
+    let mut every = three_claims();
+    for number in 4..=5 {
+        every.push((
+            format!("ACME-DR-000{number}"),
+            format!("docs/decisions/000{number}-a.md\n"),
+        ));
+    }
+    assert_eq!(adopter.claims(), every);
+    let next = adopter.run(&["check", "--strict"]);
+    assert_eq!(next.code, Some(0), "{next:?}");
+}
+
+/// The guide tells the reader to run `check --fix` before `infer --write`,
+/// because the second records a missing claim as debt and the first then
+/// writes nothing for it. A change that makes `--fix` write a held claim fails
+/// this case, and the sentence in the guide under "Record the rest as adoption
+/// debt" is then stale: change both together.
+#[test]
+fn a_missing_claim_that_infer_recorded_as_debt_is_not_written_by_fix() {
+    let adopter = Adopter::with_three_decisions("debt");
+    let recorded = adopter.run(&["infer", "--write", "--owner", "docs-team"]);
+    assert_eq!(recorded.code, Some(0), "{recorded:?}");
+    assert!(recorded.out.contains("3 pairs of debt"), "{recorded:?}");
+
+    let fixed = adopter.run(&["check", "--fix"]);
+    assert_eq!(fixed.findings("identifier.claim.missing"), 0, "{fixed:?}");
+    assert_eq!(adopter.claims(), [], "{fixed:?}");
+    assert_eq!(adopter.run(&["check", "--strict"]).code, Some(0));
+}
