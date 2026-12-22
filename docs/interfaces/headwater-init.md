@@ -11,17 +11,19 @@ relations:
     - engine/crates/cli/src/corpus_root.rs
     - engine/crates/cli/tests/init.rs
     - engine/crates/cli/src/harness.rs
+    - engine/crates/cli/src/harness_selection.rs
     - engine/crates/cli/harness/**
     - engine/crates/cli/tests/init_harness.rs
+    - engine/crates/cli/tests/init_harness_for.rs
 ---
 
 # headwater init
 
 ## Synopsis
 
-    headwater init [--corpus <dir>] [--package <name>] [--git [--git-config]] [--harness [--check]] [--root <path>]
+    headwater init [--corpus <dir>] [--package <name>] [--git [--git-config]] [--harness [--for <tool> | --check]] [--root <path>]
 
-The command writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml` for a repository with no consumer declaration. With `--git`, it also writes the `.gitattributes` lines that the merge driver needs. With `--harness`, it also writes the skills and the agent that Headwater ships for an agent harness.
+The command writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml` for a repository with no consumer declaration. With `--git`, it also writes the `.gitattributes` lines that the merge driver needs. With `--harness`, it also writes the skills and the agent that Headwater ships for an agent harness. With `--for`, it writes only the files that one agent tool reads.
 
 ## Description
 
@@ -80,27 +82,27 @@ The override is one line of the form `<path> merge=headwater-regenerate` for eac
 
 `--harness` writes the agent support that Headwater ships: four skills, one agent, six hooks, the hook entries that call them and one MCP server entry. An agent harness reads these files from the repository. Each file tells an agent which verb to run at one moment of the work. The text of each file is compiled into the binary, so a release of the binary and its set are one version. No file of the set names a kind, an identifier, a path or a decision of the corpus that maintains this engine. A file reads what it needs from the lock of the repository or from a verb.
 
-The step writes each skill at two paths and the agent at one. Claude Code reads `.claude/skills/` and `.claude/agents/`. Copilot reads both directories too. Codex reads `.agents/skills/`. Codex states no agent file, so the step writes no agent file for it. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=these are paths headwater init --harness writes into the repository of the adopter -->
+With no selection, the step writes each skill at two paths and the agent at one. A repository that uses one agent tool can [select it](#one-agent-tool), and the step then writes only the files that this tool reads. Claude Code reads `.claude/skills/` and `.claude/agents/`. Copilot reads both directories too. Codex reads `.agents/skills/`. Codex states no agent file, so the step writes no agent file for it. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=these are paths headwater init --harness writes into the repository of the adopter -->
 
-| File | Path the step writes |
-|---|---|
-| the `headwater-orient` skill | `.claude/skills/headwater-orient/SKILL.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the `headwater-orient` skill | `.agents/skills/headwater-orient/SKILL.md` |
-| the `headwater-authoring` skill | `.claude/skills/headwater-authoring/SKILL.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the `headwater-authoring` skill | `.agents/skills/headwater-authoring/SKILL.md` |
-| the `headwater-taxonomy` skill | `.claude/skills/headwater-taxonomy/SKILL.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the `headwater-taxonomy` skill | `.agents/skills/headwater-taxonomy/SKILL.md` |
-| the `headwater-sweep` skill | `.claude/skills/headwater-sweep/SKILL.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the `headwater-sweep` skill | `.agents/skills/headwater-sweep/SKILL.md` |
-| the `headwater-maintainer` agent | `.claude/agents/headwater-maintainer.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the intent hook | `.claude/hooks/intent.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the read hook | `.claude/hooks/read.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the write hook | `.claude/hooks/write.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the review hook | `.claude/hooks/review.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| what the hooks share | `.claude/hooks/lib.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the touch hook | `.claude/hooks/touch.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the hook entries of Claude Code | `.claude/settings.json` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
-| the `headwater` MCP server | `.mcp.json` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| File | Selections that hold it | Path the step writes |
+|---|---|---|
+| the `headwater-orient` skill | `claude-code` | `.claude/skills/headwater-orient/SKILL.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the `headwater-orient` skill | `copilot-cli`, `codex` | `.agents/skills/headwater-orient/SKILL.md` |
+| the `headwater-authoring` skill | `claude-code` | `.claude/skills/headwater-authoring/SKILL.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the `headwater-authoring` skill | `copilot-cli`, `codex` | `.agents/skills/headwater-authoring/SKILL.md` |
+| the `headwater-taxonomy` skill | `claude-code` | `.claude/skills/headwater-taxonomy/SKILL.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the `headwater-taxonomy` skill | `copilot-cli`, `codex` | `.agents/skills/headwater-taxonomy/SKILL.md` |
+| the `headwater-sweep` skill | `claude-code` | `.claude/skills/headwater-sweep/SKILL.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the `headwater-sweep` skill | `copilot-cli`, `codex` | `.agents/skills/headwater-sweep/SKILL.md` |
+| the `headwater-maintainer` agent | `claude-code`, `copilot-cli` | `.claude/agents/headwater-maintainer.md` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the intent hook | `claude-code`, `copilot-cli` | `.claude/hooks/intent.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the read hook | `claude-code`, `copilot-cli` | `.claude/hooks/read.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the write hook | `claude-code`, `copilot-cli` | `.claude/hooks/write.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the review hook | `claude-code`, `copilot-cli` | `.claude/hooks/review.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| what the hooks share | `claude-code`, `copilot-cli` | `.claude/hooks/lib.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the touch hook | `claude-code`, `copilot-cli` | `.claude/hooks/touch.sh` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the hook entries of Claude Code | `claude-code`, `copilot-cli` | `.claude/settings.json` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
+| the `headwater` MCP server | `claude-code`, `copilot-cli` | `.mcp.json` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
 
 **The hooks are `sh` scripts, and each one calls `headwater` verbs only.** The intent hook routes the prompt of a person with `headwater route`. When the engine is outside the range that `.headwater/taxonomy.yml` asks for, the intent hook prints the line of the engine about it first. The hook parses no range itself. The read hook names the documents that govern a path before a read. The write hook refuses a raw write of a new document and names `headwater new`, and it names the documents that an edit affects. On an edit to a source of the lock, the write hook names `headwater taxonomy resolve`. It then gives the count of the documents that govern the path, and not each document. The touch hook records each path that a session writes. At the end of a turn, the review hook runs `headwater check --strict`. It prints each error on the paths that the session wrote, and each finding on those paths that a `posture: blocking` control discharges. It blocks the turn when there is one. When the engine is outside the range that `.headwater/taxonomy.yml` asks for, the strict run fails with no finding. The review hook then blocks the turn in the same way as for a finding. It prints the line of the engine about the range before any finding. This hook also parses no range itself. Each hook finds the binary on the `PATH`. With no binary, no hook denies an edit or blocks a turn. The intent, read and touch hooks then print nothing, because they run on each prompt or each read. The write hook prints one line for the model, which says that the hook did not check the edit. Claude Code reads that line as `additionalContext` in `hookSpecificOutput`, and the Copilot CLI reads it as a top-level `additionalContext`. The review hook prints one line for the person, which says that the review did not run, and the turn ends. Claude Code shows that line as a `systemMessage`, and the Copilot CLI shows it as a `progress` object. The line is not for the model, because each output that the model reads at a stop continues the turn. Only the binary reads `stop_hook_active`, so a line for the model would come back at each stop of that turn. Beyond the binary, the hooks need `sh`, `git`, `awk`, `sed` and `cat`. The step writes the hook entries of Claude Code alone, and [HW-OBL-0232](../obligations/0232-headwater-init-harness-ships-no-hook-and-no-hook-configuration-for-any-harness.md) holds the configuration that Copilot and Codex still need. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the hooks headwater init --harness writes into the repository of the adopter -->
 
@@ -126,9 +128,43 @@ So a second run writes nothing. A later release that changes the `command` of a 
 
 **A copy whose only difference is its line endings is the step's own.** Git can check out a file with `\r\n` in place of each `\n`, for example under `core.autocrlf=true` on Windows. Before the step decides a path, it reads each `\r\n` of the file as `\n`. So the step reads such a copy of this release as this release, in the cases above and under `--check`. A second run over it writes nothing. A `\r` that ends no line is a changed byte. The step always writes `\n`.
 
-**`--check` writes nothing and reports.** It does not bind the repository and does no other step. It exits 0 when each path of the table holds the bytes of this release, and each JSON file holds every entry of this release. Otherwise it names each path that differs, is absent or lacks an entry, and it exits 1. A repository that commits the set can run `headwater init --harness --check` in CI, as it runs `headwater generate --check`.
+**`--check` writes nothing and reports.** It does not bind the repository and does no other step. It reads the paths of the table that [the selection](#one-agent-tool) holds, or all of them with no selection. It exits 0 when each of these files holds the bytes of this release, and each JSON file holds every entry of this release. Otherwise it names each path that differs, is absent or lacks an entry, and it exits 1. A repository that commits the set can run `headwater init --harness --check` in CI, as it runs `headwater generate --check`.
 
 On a repository that is already bound, `--harness` skips the declaration and the overlay and does the harness step alone. With `--git` too, it does the git step and then the harness step.
+
+### One agent tool
+
+A repository can name the one agent tool that it uses. The step then writes the files of that tool and no other, and `--check` holds those files and no other ([#2575](https://github.com/headwater-ai/headwater/issues/2575)). The selection is one top-level line of `.headwater/taxonomy.yml`:
+
+    harness: copilot-cli
+
+The value is `claude-code`, `copilot-cli` or `codex`. `init --harness` and `init --harness --check` both read the line, so a lint job repeats no flag. Without the line, the step writes and holds every path of [the table](#the-harness-step). The second column of that table gives the selections that hold each path:
+
+| Selection | Files | What they are |
+|---|---|---|
+| none | 17 | every path of the table |
+| `claude-code` | 13 | the four skills under `.claude/skills/`, the agent, the six hook scripts and the two JSON files <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter --> |
+| `copilot-cli` | 13 | the four skills under `.agents/skills/`, and the same other nine files |
+| `codex` | 4 | the four skills under `.agents/skills/` |
+
+**Codex reads no other file of the set.** Its agents are `.codex/agents/*.toml`, its hooks are in `.codex/hooks.json`, and its MCP servers are in `.codex/config.toml`. The step writes none of them, and [HW-OBL-0232](../obligations/0232-headwater-init-harness-ships-no-hook-and-no-hook-configuration-for-any-harness.md) holds the hook configuration that is owed.
+
+**The Copilot CLI takes the copies under `.agents/skills/`.** It searches `.agents/skills/` before `.claude/skills/`, and the first skill of a name wins. So the selected copy is the one that it reads, also when another copy stays on disk. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
+
+**A repository that uses Claude Code and the Copilot CLI selects `claude-code`.** The Copilot CLI reads all 13 of those files. The line takes one name and no list. A repository that uses the Copilot CLI and Codex selects `copilot-cli`, which holds the four files that Codex reads. A repository that uses Claude Code and Codex makes no selection.
+
+**`--for <tool>` writes the line.** Where the declaration has no `harness` key, the step adds the line at the end of the file and keeps every other byte. Where the key already holds the same tool, the step leaves the declaration as it is. Where the key holds another tool, the step names both tools, writes nothing and exits 1. To change the tool, edit the line and run `headwater init --harness`. On a repository that is not bound yet, the step runs after the declaration is written.
+
+**A selection that the step cannot read is refused, and never read as no selection.** That is a value that is not one of the three names, an empty value, a list, or a declaration that does not load. The message names the value and the three names. The run then writes nothing, removes nothing and exits 1. The line selects nothing of the taxonomy, so it makes no lock stale. [`headwater check`](headwater-check.md) does not read the line, so it does not report a wrong value.
+
+**The step removes a copy that the selection leaves out, when the step wrote it and nobody edited it.** Such a copy comes from an earlier run that wrote more files. The step first decides every path. When a selected path holds a file that the step did not write, it writes, removes and records nothing. Otherwise it writes the line of `--for`, then the files, and then it removes. It prints one line for each left-out copy that it found:
+
+- A skill or an agent file that holds the bytes of this release, or that an earlier release wrote, is removed. A directory above it goes too when it is empty.
+- A file that somebody edited, or that another tool wrote, stays. The Copilot CLI continues to read an edited skill under `.agents/skills/` before the copy of `claude-code`. Delete the file when nobody needs it.
+- A file whose path goes through a symbolic link stays, and so does a file that a selected path also leads to. In a repository where `.agents/skills` links to `.claude/skills`, the two copies are one file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
+- A hook script and a JSON file stay, which occurs under `codex` alone. The JSON files hold entries of the adopter, and the step never removes an entry. An entry whose script is gone fails on every call. Remove the entries and the scripts together by hand. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
+
+A copy that stays does not change the exit status. `--check` removes nothing. It also names each left-out copy on one line, and it exits 0 when the selected files are right.
 
 ## Preconditions
 
@@ -142,17 +178,18 @@ Without `--git` or `--harness`, the repository must not already contain `.headwa
 | `--package <name>` | Names the package to consume. |
 | `--git` | Appends the `-merge` lines and the `.headwater/** eol=lf` line to `.gitattributes`. Prints the two `git config` lines that name the driver and the override lines that select it. On a bound repository, it does this and nothing else. |
 | `--git-config` | Also runs the two `git config` lines in this clone, and then appends the override lines to its `info/attributes`. It requires `--git`. |
-| `--harness` | Writes the skills, the agent, the hooks and the JSON entries of the harness step, at each path its table names. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
-| `--check` | Writes no file of the harness step, and exits 1 when a path of its table does not hold the bytes of this release. It requires `--harness`. |
+| `--harness` | Writes the skills, the agent, the hooks and the JSON entries of the harness step, at each path that the recorded selection holds. With no selection, that is each path of its table. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
+| `--for <tool>` | Selects one agent tool: `claude-code`, `copilot-cli` or `codex`. Adds the line `harness: <tool>` to `.headwater/taxonomy.yml`, and writes only the files that the tool reads. Removes each unedited skill and agent file that the tool does not read. It requires `--harness` and is refused with `--check`. |
+| `--check` | Writes no file of the harness step, and exits 1 when a path that the selection holds does not hold the bytes of this release. It requires `--harness`. |
 | `--root <path>` | Selects the repository to initialize. |
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
 | `--no-banner` | Suppress the masthead: the line naming this binary and its version, that the root help screen alone prints. It is accepted here and does nothing, since only the root screen prints one. |
 
 ## Exit status
 
-**0** means that the declaration and overlay were written. It also means that each step a flag asked for completed: the git step under `--git`, and the harness step under `--harness`. Under `--check`, it means that every path of the harness table holds the bytes of this release.
+**0** means that the declaration and overlay were written. It also means that each step a flag asked for completed: the git step under `--git`, and the harness step under `--harness`. Under `--check`, it means that every path that the selection holds has the bytes of this release.
 
-**1** means one of seven failures. The repository is already bound and neither `--git` nor `--harness` is present. A path of the harness table holds a file that the step did not write, and then the step writes no file of the set. Under `--check`, a path of the harness table does not hold the bytes of this release. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
+**1** means one of nine failures. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. Under `--check`, a path that the selection holds does not have the bytes of this release. The `harness` line of the declaration does not hold one of the three names, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
 
 **1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
 
@@ -164,13 +201,13 @@ The command reads no environment variable. Under `--git`, it runs `git` from the
 
 | Path | How this verb treats it |
 |---|---|
-| `.headwater/taxonomy.yml` | Written as the consumer declaration, with the `engine` range of the engine that ran the verb. |
+| `.headwater/taxonomy.yml` | Written as the consumer declaration, with the `engine` range of the engine that ran the verb. Under `--harness`, read for the `harness` line, which `--for` adds. |
 | `.headwater/overlay.yml` | Written with interview prompts. |
 | Repository directories | Read to propose the corpus root and package location. Under `--git`, read to find each file that carries the generated-file marker. |
 | `.gitattributes` | Under `--git`, read, and appended to with one line for each derived file that it does not declare. It also gets `.headwater/** eol=lf` where no line sets `eol` under `.headwater/`. |
 | `.git/config` | Under `--git-config`, written by the two `git config` lines. |
 | `info/attributes` in the git directory | Under `--git-config`, read, and appended to with one `merge=headwater-regenerate` line for each derived file that it does not select. Git names the path. Without `--git-config`, not written. |
-| `.claude/skills/headwater-*/SKILL.md`, `.agents/skills/headwater-*/SKILL.md`, `.claude/agents/headwater-maintainer.md`, the six scripts under `.claude/hooks/`, `.claude/settings.json` and `.mcp.json` | Under `--harness`, read, and written where [the harness step](#the-harness-step) permits. Under `--check`, read and not written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter --> |
+| `.claude/skills/headwater-*/SKILL.md`, `.agents/skills/headwater-*/SKILL.md`, `.claude/agents/headwater-maintainer.md`, the six scripts under `.claude/hooks/`, `.claude/settings.json` and `.mcp.json` | Under `--harness`, read, and written where [the harness step](#the-harness-step) permits. A skill or agent file that [the selection](#one-agent-tool) leaves out can be removed. Under `--check`, read and not written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter --> |
 
 ## See also
 

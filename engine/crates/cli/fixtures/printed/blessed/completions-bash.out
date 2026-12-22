@@ -511,7 +511,7 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__init)
-            opts="-V -h --corpus --package --git --git-config --harness --check --root --version --wide --no-color --no-banner --help"
+            opts="-V -h --corpus --package --git --git-config --harness --for --check --root --version --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -523,6 +523,10 @@ _headwater() {
                     ;;
                 --package)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --for)
+                    COMPREPLY=($(compgen -W "claude-code copilot-cli codex" -- "${cur}"))
                     return 0
                     ;;
                 --root)

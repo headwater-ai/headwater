@@ -74,6 +74,7 @@ pub mod attributes;
 pub mod corpus_root;
 pub mod export;
 pub mod harness;
+pub mod harness_selection;
 pub mod moving;
 pub mod paint;
 pub mod propose;
@@ -1061,12 +1062,26 @@ pub enum Verb {
             help = "write the agent support Headwater ships for an agent harness: four skills \
                     under `.claude/skills/` and `.agents/skills/`, one agent under \
                     `.claude/agents/`, six hook scripts under `.claude/hooks/`, their entries in \
-                    `.claude/settings.json`, and the `headwater` MCP server in `.mcp.json`. A file \
+                    `.claude/settings.json`, and the `headwater` MCP server in `.mcp.json`. Where \
+                    the line `harness: <tool>` of `.headwater/taxonomy.yml` names one tool, only \
+                    the files that tool reads are written. A file \
                     the step did not write is refused and never overwritten, a JSON file gains \
                     each entry it lacks and keeps every other, and a second run writes nothing. On \
                     a repository that is already bound it does this and nothing else"
         )]
         harness: bool,
+        #[arg(
+            long = "for",
+            value_name = "tool",
+            requires = "harness",
+            conflicts_with = "check",
+            help = "write the files that one agent tool reads, and no other. The run records the \
+                    tool as the line `harness: <tool>` of `.headwater/taxonomy.yml`, which every \
+                    later run and `--check` read, so no later command repeats this flag. It \
+                    removes each skill and agent file of an earlier run that the tool does not \
+                    read, where nobody edited it"
+        )]
+        for_tool: Option<harness_selection::Tool>,
         #[arg(
             long,
             requires = "harness",

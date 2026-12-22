@@ -1,0 +1,792 @@
+// SPDX-License-Identifier: Apache-2.0
+//! What `headwater init --harness` writes, checks and removes when the
+//! repository names the one agent tool it uses (#2575).
+//!
+//! # The defect this target exists for
+//!
+//! The step wrote every skill twice, one copy for each directory a tool reads,
+//! and `--check` held both copies. A team that uses one tool could not leave
+//! the second copy out.
+//!
+//! # What it holds
+//!
+//! The set of each tool is read out of the column "Selections that hold it" of
+//! the table in `docs/interfaces/headwater-init.md`, so the contract and the
+//! binary cannot disagree. One case holds the three counts as numbers.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const TOOLS: [&str; 3] = ["claude-code", "copilot-cli", "codex"];
+const CONSUMER: &str = ".headwater/taxonomy.yml";
+const DECLARATION: &str = "# A declaration.\ntaxonomy:\n  package: acme/one\n  version: 1.0.0\n\
+                           \ncorpus:\n  root: docs\n";
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .expect("the repository root resolves")
+}
+
+/// A scratch directory, removed when dropped. `label` names the case, because
+/// cargo runs the cases of one target as threads of one process.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn empty(label: &str) -> Scratch {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-cli-init-harness-for-{}-{label}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).expect("the scratch directory is made");
+        Scratch(at)
+    }
+
+    /// A repository with a declaration that names no tool.
+    fn bound(label: &str) -> Scratch {
+        let scratch = Scratch::empty(label);
+        scratch.write(CONSUMER, DECLARATION);
+        scratch
+    }
+
+    /// The same, with every file of the set installed.
+    fn installed(label: &str) -> Scratch {
+        let scratch = Scratch::bound(label);
+        succeeded(&scratch.run(&["init", "--harness"]), "a full install");
+        assert_eq!(scratch.harness_files(), every_path());
+        scratch
+    }
+
+    fn write(&self, path: &str, text: impl AsRef<[u8]>) {
+        let at = self.0.join(path);
+        std::fs::create_dir_all(at.parent().expect("a parent")).expect("made");
+        std::fs::write(at, text).expect("writes");
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.0.join(path)).expect("reads")
+    }
+
+    fn select(&self, value: &str) {
+        self.write(CONSUMER, format!("{DECLARATION}harness: {value}\n"));
+    }
+
+    fn run(&self, arguments: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .args(arguments)
+            .arg("--root")
+            .arg(&self.0)
+            .output()
+            .expect("the binary runs")
+    }
+
+    fn check(&self) -> Output {
+        self.run(&["init", "--harness", "--check"])
+    }
+
+    /// Every file of the tree and its bytes. A link is an entry of its own.
+    fn tree(&self) -> BTreeMap<String, Vec<u8>> {
+        fn walk(base: &Path, at: &Path, into: &mut BTreeMap<String, Vec<u8>>) {
+            for entry in std::fs::read_dir(at).expect("lists").flatten() {
+                let path = entry.path();
+                let kind = entry.file_type().expect("a type");
+                if kind.is_dir() {
+                    walk(base, &path, into);
+                    continue;
+                }
+                let bytes = match kind.is_symlink() {
+                    true => b"a link".to_vec(),
+                    false => std::fs::read(&path).expect("reads"),
+                };
+                let name = path.strip_prefix(base).expect("under the base");
+                into.insert(name.to_string_lossy().replace('\\', "/"), bytes);
+            }
+        }
+        let mut found = BTreeMap::new();
+        walk(&self.0, &self.0, &mut found);
+        found
+    }
+
+    fn harness_files(&self) -> BTreeSet<String> {
+        self.tree()
+            .into_keys()
+            .filter(|path| {
+                path.starts_with(".claude/") || path.starts_with(".agents/") || path == ".mcp.json"
+            })
+            .collect()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn out(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn err(output: &Output) -> String {
+    // The refusals are folded to the width of the page.
+    String::from_utf8_lossy(&output.stderr)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn succeeded(output: &Output, what: &str) {
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{what} exits 0:\n{}\n{}",
+        out(output),
+        err(output)
+    );
+}
+
+fn refused(output: &Output, what: &str) {
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{what} exits 1:\n{}\n{}",
+        out(output),
+        err(output)
+    );
+}
+
+/// Each row of the contract's table: the path, and the tools whose selection
+/// holds it.
+fn contract() -> Vec<(String, BTreeSet<String>)> {
+    let text = std::fs::read_to_string(repository().join("docs/interfaces/headwater-init.md"))
+        .expect("the contract reads");
+    let spans = |cell: &str| -> Vec<String> {
+        cell.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect()
+    };
+    let rows: Vec<(String, BTreeSet<String>)> = text
+        .lines()
+        .skip_while(|line| !line.starts_with("| File | Selections that hold it |"))
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+        .map(|line| {
+            let cells: Vec<&str> = line.trim_matches('|').split('|').collect();
+            assert_eq!(cells.len(), 3, "{line}");
+            let path = spans(cells[2]).first().expect("a path").clone();
+            (path, spans(cells[1]).into_iter().collect())
+        })
+        .collect();
+    assert!(!rows.is_empty(), "the contract's table reads");
+    rows
+}
+
+fn every_path() -> BTreeSet<String> {
+    contract().into_iter().map(|(path, _)| path).collect()
+}
+
+fn set_of(tool: &str) -> BTreeSet<String> {
+    contract()
+        .into_iter()
+        .filter(|(_, tools)| tools.contains(tool))
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// A left-out path that the step never removes: a hook script or a JSON file.
+fn stays(path: &str) -> bool {
+    path.starts_with(".claude/hooks/") || path.ends_with(".json")
+}
+
+/// The decisive case: a full install, one selection, and a check that names no
+/// tool. The copies the selection leaves out are gone, and the check passes.
+#[test]
+fn a_selection_over_a_full_install_leaves_the_set_of_that_tool_and_a_check_with_no_flag_passes() {
+    for tool in TOOLS {
+        let scratch = Scratch::installed(&format!("over-{tool}"));
+        let selected = scratch.run(&["init", "--harness", "--for", tool]);
+        succeeded(&selected, tool);
+        assert_eq!(
+            scratch.read(CONSUMER),
+            format!("{DECLARATION}harness: {tool}\n")
+        );
+
+        let expected: BTreeSet<String> = contract()
+            .into_iter()
+            .filter(|(path, tools)| tools.contains(tool) || stays(path))
+            .map(|(path, _)| path)
+            .collect();
+        assert_eq!(scratch.harness_files(), expected, "{tool}");
+
+        // One line for each left-out path, removed or kept.
+        for path in every_path().difference(&set_of(tool)) {
+            let naming: Vec<String> = out(&selected)
+                .lines()
+                .filter(|line| line.contains(path.as_str()))
+                .map(str::to_string)
+                .collect();
+            assert_eq!(naming.len(), 1, "{tool}: {path}: {naming:?}");
+            let verb = if stays(path) { "kept " } else { "removed " };
+            assert!(naming[0].starts_with(verb), "{}", naming[0]);
+        }
+
+        succeeded(&scratch.check(), "the check with no flag");
+        // The run wrote no file of the set, and it did record and remove, so
+        // it does not say that nothing was written.
+        assert!(!out(&selected).contains("nothing was written"));
+
+        // An empty directory is not left behind.
+        assert_eq!(
+            scratch.0.join(".agents").exists(),
+            tool != "claude-code",
+            "{tool}"
+        );
+        assert_eq!(
+            scratch.0.join(".claude/skills").exists(),
+            tool == "claude-code",
+            "{tool}"
+        );
+        // A run with nothing left to do writes nothing and removes nothing.
+        let before = scratch.tree();
+        let second = scratch.run(&["init", "--harness"]);
+        succeeded(&second, "the second run");
+        assert!(out(&second).contains("nothing was written"));
+        assert_eq!(scratch.tree(), before);
+    }
+}
+
+#[test]
+fn each_selection_writes_the_set_of_that_tool_only_into_a_fresh_repository() {
+    for (tool, count) in [("claude-code", 13), ("copilot-cli", 13), ("codex", 4)] {
+        // By the flag, and by the line alone.
+        for by_flag in [true, false] {
+            let scratch = Scratch::bound(&format!("fresh-{tool}-{by_flag}"));
+            let ran = if by_flag {
+                scratch.run(&["init", "--harness", "--for", tool])
+            } else {
+                scratch.select(tool);
+                scratch.run(&["init", "--harness"])
+            };
+            succeeded(&ran, tool);
+            assert_eq!(scratch.harness_files(), set_of(tool), "{tool}");
+            assert_eq!(scratch.harness_files().len(), count, "{tool}");
+            let checked = scratch.check();
+            succeeded(&checked, "the check");
+            assert!(
+                out(&checked).contains(&format!("the {count} files"))
+                    && out(&checked).contains(tool),
+                "{}",
+                out(&checked)
+            );
+            // Each file holds the bytes the full install writes there.
+            for path in set_of(tool) {
+                if !path.ends_with(".json") {
+                    assert_eq!(
+                        std::fs::read(scratch.0.join(&path)).expect("reads"),
+                        std::fs::read(repository().join(&path)).expect("reads"),
+                        "{path}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(every_path().len(), 17);
+}
+
+#[test]
+fn no_selection_writes_every_file_and_the_check_holds_each_one() {
+    let scratch = Scratch::installed("none");
+    assert_eq!(scratch.read(CONSUMER), DECLARATION);
+    for path in every_path() {
+        let at = scratch.0.join(&path);
+        let bytes = std::fs::read(&at).expect("reads");
+        if !path.ends_with(".json") {
+            assert_eq!(
+                bytes,
+                std::fs::read(repository().join(&path)).expect("reads"),
+                "{path}"
+            );
+        }
+        std::fs::remove_file(&at).expect("removed");
+        let checked = scratch.check();
+        refused(&checked, &path);
+        assert!(
+            err(&checked).contains(&format!("{path} is absent")),
+            "{}",
+            err(&checked)
+        );
+        std::fs::write(&at, bytes).expect("restored");
+    }
+    let checked = scratch.check();
+    succeeded(&checked, "the restored set");
+    assert_eq!(
+        out(&checked),
+        "the 17 files of the harness set hold the bytes of this release\n"
+    );
+}
+
+#[test]
+fn a_check_under_a_selection_holds_each_selected_file_and_no_left_out_copy() {
+    for tool in TOOLS {
+        let scratch = Scratch::bound(&format!("check-{tool}"));
+        succeeded(
+            &scratch.run(&["init", "--harness", "--for", tool]),
+            "the selection",
+        );
+        for path in set_of(tool) {
+            let at = scratch.0.join(&path);
+            let bytes = std::fs::read(&at).expect("reads");
+            std::fs::remove_file(&at).expect("removed");
+            let absent = scratch.check();
+            refused(&absent, &format!("{tool} without {path}"));
+            assert!(err(&absent).contains(&path), "{}", err(&absent));
+            // An edit: one byte of a text file, or a JSON file with no entry.
+            let edited = match path.ends_with(".json") {
+                true => b"{}\n".to_vec(),
+                false => [b"x", bytes.as_slice()].concat(),
+            };
+            std::fs::write(&at, edited).expect("edited");
+            let edited = scratch.check();
+            refused(&edited, &format!("{tool} with an edited {path}"));
+            assert!(err(&edited).contains(&path), "{}", err(&edited));
+            std::fs::write(&at, bytes).expect("restored");
+        }
+        succeeded(&scratch.check(), "the set, with every left-out copy absent");
+    }
+}
+
+/// A left-out copy that is still there is one line of the check, and it does
+/// not fail it. The check removes nothing.
+#[test]
+fn a_check_names_a_left_out_copy_that_is_there_and_passes() {
+    let scratch = Scratch::installed("named");
+    scratch.select("claude-code");
+    let before = scratch.tree();
+    let checked = scratch.check();
+    succeeded(&checked, "the check over a full install");
+    for path in every_path().difference(&set_of("claude-code")) {
+        assert_eq!(
+            out(&checked)
+                .lines()
+                .filter(|line| line.contains(path.as_str()))
+                .count(),
+            1,
+            "{path}: {}",
+            out(&checked)
+        );
+    }
+    assert_eq!(scratch.tree(), before, "the check wrote or removed a file");
+}
+
+#[test]
+fn a_tool_that_the_step_does_not_know_is_refused_with_the_names_it_takes_and_nothing_moves() {
+    let scratch = Scratch::installed("unknown");
+    let before = scratch.tree();
+    let flag = scratch.run(&["init", "--harness", "--for", "cursor"]);
+    refused(&flag, "an unknown name");
+    for tool in TOOLS {
+        assert!(err(&flag).contains(tool), "{}", err(&flag));
+    }
+    assert_eq!(scratch.tree(), before);
+
+    for value in [
+        "cursor",
+        "Claude-Code",
+        "[claude-code]",
+        "[claude-code, codex]",
+        "{tool: codex}",
+        "",
+        "\"\"",
+        "null",
+        "~",
+    ] {
+        scratch.select(value);
+        let before = scratch.tree();
+        for arguments in [
+            &["init", "--harness"][..],
+            &["init", "--harness", "--check"],
+            &["init", "--harness", "--for", "codex"],
+            &["init", "--git", "--harness"],
+        ] {
+            let ran = scratch.run(arguments);
+            refused(&ran, &format!("`harness: {value}` under {arguments:?}"));
+            for tool in TOOLS {
+                assert!(err(&ran).contains(tool), "{value}: {}", err(&ran));
+            }
+            assert!(err(&ran).contains("`harness`"), "{}", err(&ran));
+            assert_eq!(scratch.tree(), before, "{value}: {arguments:?}");
+        }
+    }
+    scratch.select("cursor");
+    assert!(err(&scratch.check()).contains("`cursor`"));
+
+    // The key is one key of the top level, and a quoted value is a value.
+    scratch.write(CONSUMER, format!("{DECLARATION}  harness: cursor\n"));
+    assert!(out(&scratch.check()).contains("the 17 files"));
+    scratch.select("\"codex\"");
+    assert!(out(&scratch.check()).contains("the 4 files"));
+}
+
+/// Where the declaration does not load, the selection is unknown, and a step
+/// that read it as "no selection" would write the copies that it leaves out.
+#[test]
+fn a_declaration_that_does_not_load_is_refused_and_nothing_moves() {
+    for (at, text) in [
+        "harness: [codex\n",
+        "- a\n- b\n",
+        "harness: codex\nharness: codex\n",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let scratch = Scratch::bound(&format!("unloadable-{at}"));
+        scratch.write(CONSUMER, text);
+        let before = scratch.tree();
+        for arguments in [
+            &["init", "--harness"][..],
+            &["init", "--harness", "--check"],
+            &["init", "--harness", "--for", "codex"],
+        ] {
+            let ran = scratch.run(arguments);
+            refused(&ran, text);
+            assert!(err(&ran).contains(CONSUMER), "{}", err(&ran));
+            assert_eq!(scratch.tree(), before, "{text}");
+        }
+    }
+}
+
+#[test]
+fn the_flag_refuses_a_second_tool_and_the_same_tool_writes_no_line() {
+    let scratch = Scratch::installed("second");
+    scratch.select("codex  # the one we use");
+    let before = scratch.tree();
+    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
+    refused(&ran, "a second tool");
+    assert!(
+        err(&ran).contains("`codex`") && err(&ran).contains("`claude-code`"),
+        "{}",
+        err(&ran)
+    );
+    assert_eq!(scratch.tree(), before);
+
+    let declared = scratch.read(CONSUMER);
+    succeeded(
+        &scratch.run(&["init", "--harness", "--for", "codex"]),
+        "the same tool",
+    );
+    assert_eq!(scratch.read(CONSUMER), declared);
+}
+
+#[test]
+fn the_flag_needs_the_harness_step_and_is_not_an_argument_of_the_check() {
+    // Unbound, so that `init --for` with no `--harness` has a repository to
+    // bind if the parser lets it through.
+    let scratch = Scratch::empty("flags");
+    scratch.write("docs/one.md", "# a document\n");
+    let before = scratch.tree();
+    for arguments in [
+        &["init", "--for", "codex"][..],
+        &["init", "--harness", "--check", "--for", "codex"],
+        &["init", "--harness", "--for"],
+    ] {
+        refused(&scratch.run(arguments), &format!("{arguments:?}"));
+        assert_eq!(scratch.tree(), before, "{arguments:?}");
+    }
+    // Over a full set, where the check alone passes.
+    let full = Scratch::installed("flags-full");
+    succeeded(&full.check(), "the check alone");
+    refused(
+        &full.run(&["init", "--harness", "--check", "--for", "codex"]),
+        "`--check` with `--for`",
+    );
+}
+
+#[test]
+fn the_line_keeps_every_other_byte_of_the_declaration() {
+    let unix = DECLARATION.to_string();
+    let crlf = DECLARATION.replace('\n', "\r\n");
+    let cases = [
+        (unix.clone(), format!("{unix}harness: codex\n")),
+        (crlf.clone(), format!("{crlf}harness: codex\r\n")),
+        (
+            unix.trim_end().to_string(),
+            format!("{}\nharness: codex", unix.trim_end()),
+        ),
+        (
+            crlf.trim_end().to_string(),
+            format!("{}\r\nharness: codex", crlf.trim_end()),
+        ),
+        (
+            format!("{unix}  # a last comment, `harness: x`"),
+            format!("{unix}  # a last comment, `harness: x`\nharness: codex"),
+        ),
+        (
+            format!("{unix}note: |\n  a block with no last newline"),
+            format!("{unix}note: |\n  a block with no last newline\nharness: codex"),
+        ),
+    ];
+    for (at, (original, expected)) in cases.iter().enumerate() {
+        let scratch = Scratch::bound(&format!("bytes-{at}"));
+        scratch.write(CONSUMER, original);
+        succeeded(
+            &scratch.run(&["init", "--harness", "--for", "codex"]),
+            "the selection",
+        );
+        assert_eq!(&scratch.read(CONSUMER), expected, "case {at}");
+        succeeded(&scratch.check(), "the check reads the line back");
+    }
+
+    // Where a line at the end would not be a key of the declaration, the step
+    // refuses and writes nothing.
+    for (at, original) in [
+        "{taxonomy: {package: acme/one, version: 1.0.0}, corpus: {root: docs}}\n".to_string(),
+        format!("{unix}...\n"),
+        DECLARATION.replace('\n', "\n  ").trim_end().to_string() + "\n",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let scratch = Scratch::bound(&format!("no-line-{at}"));
+        scratch.write(CONSUMER, original);
+        let before = scratch.tree();
+        let ran = scratch.run(&["init", "--harness", "--for", "codex"]);
+        refused(&ran, original);
+        assert!(err(&ran).contains("`harness: codex`"), "{}", err(&ran));
+        assert_eq!(scratch.tree(), before, "{original}");
+    }
+}
+
+#[test]
+fn a_foreign_selected_file_stops_the_step_before_it_writes_removes_or_records() {
+    for (tool, path) in [
+        ("claude-code", ".claude/skills/headwater-orient/SKILL.md"),
+        ("copilot-cli", ".agents/skills/headwater-orient/SKILL.md"),
+        ("codex", ".agents/skills/headwater-orient/SKILL.md"),
+        ("copilot-cli", ".mcp.json"),
+    ] {
+        let scratch = Scratch::installed(&format!("foreign-{tool}-{}", path.len()));
+        scratch.write(path, "[\"somebody else's file\"]\n");
+        std::fs::remove_file(scratch.0.join(".agents/skills/headwater-sweep/SKILL.md"))
+            .expect("one selected file is absent");
+        let before = scratch.tree();
+        let ran = scratch.run(&["init", "--harness", "--for", tool]);
+        refused(&ran, tool);
+        assert!(err(&ran).contains(path), "{}", err(&ran));
+        assert_eq!(scratch.tree(), before, "{tool}: {path}");
+    }
+}
+
+#[test]
+fn a_left_out_copy_goes_only_where_the_step_wrote_it_and_nobody_edited_it() {
+    let scratch = Scratch::installed("left-out");
+    // An edited copy, a copy of an earlier release, a copy with CRLF line
+    // ends, and a file of the adopter beside a copy the step wrote.
+    let edited = ".agents/skills/headwater-orient/SKILL.md";
+    scratch.write(edited, format!("mine\n{}", scratch.read(edited)));
+    let kept = scratch.read(edited);
+    let earlier = ".agents/skills/headwater-sweep/SKILL.md";
+    let text = "an earlier text\n";
+    scratch.write(
+        earlier,
+        format!(
+            "{text}<!-- installed by headwater init --harness, digest sha256:{} -->\n",
+            headwater_hash::hex(text.as_bytes())
+        ),
+    );
+    let crlf = ".agents/skills/headwater-taxonomy/SKILL.md";
+    scratch.write(crlf, scratch.read(crlf).replace('\n', "\r\n"));
+    let beside = ".agents/skills/headwater-authoring/notes.md";
+    scratch.write(beside, "a note\n");
+
+    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
+    succeeded(&ran, "the selection");
+    assert_eq!(scratch.read(edited), kept);
+    let mut expected = set_of("claude-code");
+    expected.extend([edited.to_string(), beside.to_string()]);
+    assert_eq!(scratch.harness_files(), expected);
+    assert!(
+        out(&ran)
+            .lines()
+            .any(|line| line.starts_with("kept ") && line.contains(edited)),
+        "{}",
+        out(&ran)
+    );
+    // A run that only removes does not say that nothing was written, and a run
+    // that only records does not either.
+    let only = Scratch::installed("left-out-only");
+    only.select("claude-code");
+    let ran = only.run(&["init", "--harness"]);
+    succeeded(&ran, "a removal alone");
+    assert!(out(&ran).contains("removed ") && !out(&ran).contains("nothing was written"));
+    only.write(CONSUMER, DECLARATION);
+    let ran = only.run(&["init", "--harness", "--for", "claude-code"]);
+    succeeded(&ran, "a record alone");
+    assert!(!out(&ran).contains("nothing was written"), "{}", out(&ran));
+
+    // The check names the kept copy too, and it passes.
+    let checked = scratch.check();
+    succeeded(&checked, "the check");
+    assert!(out(&checked).contains(edited), "{}", out(&checked));
+}
+
+/// Under `codex` the hook scripts and the two JSON files stay, because the
+/// entries of the adopter are in them and an entry calls a script. A JSON file
+/// that holds no entry of the step is the adopter's alone, and is not named.
+#[test]
+fn a_json_file_that_the_selection_leaves_out_is_named_only_where_it_holds_an_entry_of_the_step() {
+    let scratch = Scratch::bound("json");
+    scratch.write(".mcp.json", "{\"mcpServers\": {\"other\": {}}}\n");
+    scratch.write(".claude/settings.json", "not json, {\n");
+    let before = (
+        scratch.read(".mcp.json"),
+        scratch.read(".claude/settings.json"),
+    );
+    let ran = scratch.run(&["init", "--harness", "--for", "codex"]);
+    succeeded(&ran, "the selection");
+    assert!(!out(&ran).contains(".json"), "{}", out(&ran));
+    assert_eq!(
+        (
+            scratch.read(".mcp.json"),
+            scratch.read(".claude/settings.json")
+        ),
+        before
+    );
+
+    // One entry of the six is enough, and so is an edited server.
+    let full = Scratch::installed("json-part");
+    let settings = full.read(".claude/settings.json");
+    full.write(
+        ".claude/settings.json",
+        settings.replace("hooks/intent.sh", "hooks/mine.sh"),
+    );
+    full.write(
+        ".mcp.json",
+        "{\"mcpServers\": {\"headwater\": {\"command\": \"mine\"}}}\n",
+    );
+    let ran = full.run(&["init", "--harness", "--for", "codex"]);
+    succeeded(&ran, "the selection");
+    for path in [".claude/settings.json", ".mcp.json"] {
+        assert!(
+            out(&ran)
+                .lines()
+                .any(|line| line.starts_with(&format!("kept {path}"))),
+            "{path}: {}",
+            out(&ran)
+        );
+    }
+}
+
+/// A regular file where the directory of a left-out copy goes holds no copy,
+/// so it is no reason to stop.
+#[test]
+fn a_file_at_the_directory_of_a_left_out_copy_does_not_stop_the_step() {
+    let scratch = Scratch::bound("blocked");
+    scratch.write(".agents", "a file\n");
+    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
+    succeeded(&ran, "the selection");
+    assert!(!out(&ran).contains(".agents"), "{}", out(&ran));
+    succeeded(&scratch.check(), "the check");
+    assert_eq!(scratch.read(".agents"), "a file\n");
+}
+
+/// A left-out copy that is reached through a link is another file, which can
+/// be the selected one or a file of another repository.
+#[cfg(unix)]
+#[test]
+fn nothing_is_removed_through_a_symbolic_link() {
+    use std::os::unix::fs::symlink;
+    // The left-out directory links to the selected one, and the other way
+    // round, where the path of the left-out copy itself holds no link.
+    for (tool, link, target) in [
+        ("claude-code", ".agents/skills", "../.claude/skills"),
+        ("claude-code", ".agents", ".claude"),
+        ("copilot-cli", ".agents/skills", "../.claude/skills"),
+        ("codex", ".agents", ".claude"),
+        ("copilot-cli", ".claude/skills", "../.agents/skills"),
+        ("claude-code", ".claude/skills", "../.agents/skills"),
+    ] {
+        let scratch = Scratch::installed(&format!("link-{tool}-{}", link.replace('/', "-")));
+        std::fs::remove_dir_all(scratch.0.join(link)).expect("removed");
+        symlink(target, scratch.0.join(link)).expect("linked");
+        let ran = scratch.run(&["init", "--harness", "--for", tool]);
+        succeeded(&ran, tool);
+        assert!(out(&ran).contains("kept "), "{}", out(&ran));
+        for path in set_of(tool) {
+            assert!(scratch.0.join(&path).is_file(), "{tool}: {link}: {path}");
+        }
+        succeeded(&scratch.check(), "the check");
+    }
+
+    // A link out of the tree, at the directory of one skill and at one file.
+    let other = Scratch::installed("link-other");
+    let before = other.tree();
+    let scratch = Scratch::installed("link-out");
+    let directory = ".agents/skills/headwater-orient";
+    std::fs::remove_dir_all(scratch.0.join(directory)).expect("removed");
+    symlink(other.0.join(directory), scratch.0.join(directory)).expect("linked");
+    let file = ".agents/skills/headwater-sweep/SKILL.md";
+    std::fs::remove_file(scratch.0.join(file)).expect("removed");
+    symlink(other.0.join(file), scratch.0.join(file)).expect("linked");
+    succeeded(
+        &scratch.run(&["init", "--harness", "--for", "claude-code"]),
+        "the selection",
+    );
+    assert_eq!(other.tree(), before, "a file of another tree moved");
+    assert!(scratch.0.join(directory).is_symlink());
+    assert!(scratch.0.join(file).is_symlink());
+}
+
+/// On an unbound repository the step runs after the declaration is written.
+#[test]
+fn a_selection_on_an_unbound_repository_binds_it_and_then_writes_the_line() {
+    let scratch = Scratch::empty("unbound");
+    scratch.write("docs/one.md", "# a document\n");
+    succeeded(
+        &scratch.run(&["init", "--harness", "--for", "copilot-cli"]),
+        "the selection",
+    );
+    let declared = scratch.read(CONSUMER);
+    assert!(declared.contains("\ntaxonomy:\n"), "{declared}");
+    assert!(declared.ends_with("\nharness: copilot-cli\n"), "{declared}");
+    assert_eq!(scratch.harness_files(), set_of("copilot-cli"));
+    succeeded(&scratch.check(), "the check");
+}
+
+mod common;
+
+/// The lock holds what the declaration selects, and the line selects nothing
+/// of the taxonomy. So no resolve is owed after it.
+#[test]
+fn the_line_leaves_the_lock_current() {
+    let root = common::Root::new("harness-for-lock");
+    let ran = root.run(&["init", "--harness", "--for", "claude-code"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let text = std::fs::read_to_string(root.at.join(CONSUMER)).expect("reads");
+    assert!(text.ends_with("\nharness: claude-code\n"));
+    // The report also lists every rule it holds, so the case reads the
+    // findings, and then shows that an edit of the bundles makes one.
+    let stale = || {
+        let ran = root.run(&["check", "--strict", "--format", "json"]);
+        let report = headwater_yaml::load(&ran.out).expect("the report is JSON");
+        let findings = report
+            .value
+            .as_map()
+            .and_then(|map| map.get("findings"))
+            .and_then(|node| node.value.as_seq())
+            .expect("the report lists findings");
+        findings
+            .iter()
+            .filter_map(|finding| finding.value.as_map()?.get("rule")?.value.as_scalar())
+            .any(|rule| rule.text == "taxonomy.lock.stale")
+    };
+    assert!(!stale(), "the line made the lock stale");
+    let edited = text.replacen(", requirement-verification]", "]", 1);
+    assert_ne!(edited, text, "the declaration selects the bundle");
+    std::fs::write(root.at.join(CONSUMER), edited).expect("writes");
+    assert!(stale(), "an edit of the bundles makes one finding");
+}
