@@ -122,6 +122,26 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 - `hw_local_intent` runs after each route. It reads `input`, `task`, `route`, `skip` and `injected`. Its output and its status reach nobody.
 - `hw_local_review` runs in place of the check of the `review` moment. When it returns 2, the turn does not end. Each other status ends the turn.
 
+### The entries of the plugin
+
+[The agent plugin](headwater-init.md#the-agent-plugin) holds the same entries in `hooks/hooks.json`, and one source makes both forms. Each entry of the plugin does these steps before the steps of [the entry](#the-entry):
+
+1. It finds the project in `HEADWATER_HOOK_ROOT` or `CLAUDE_PROJECT_DIR`, and never in the current directory. The Copilot CLI starts a hook of a plugin in the folder of the plugin.
+2. When the project has no `.headwater/taxonomy.yml`, it prints nothing and exits 0. The result is the same with an engine, with no engine, and with an engine that has no `hook` verb.
+3. When a hook entry in `.claude/settings.json` of the project calls the same moment, it prints nothing and exits 0. So a repository that also commits the harness runs each hook one time. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
+4. It sets `HEADWATER_PLUGIN` to the version of the engine that wrote the plugin.
+
+**The plugin never runs a file of the repository.** A plugin loads in each folder that a person opens, so a script of that folder can come from anybody. So the entry and the verb read `lib.local.sh` in the `hooks` directory of the plugin, and not the one of the project. The three functions of [the extension](#the-extension-of-a-repository) work there as they do in a repository.
+
+**The plugin has one more entry, on `SessionStart`.** It compares the version of the plugin with the answer of `headwater --version`, so it also works with an engine that has no `hook` verb. When the two are the same text, it prints nothing. When there is no engine, it prints nothing, because the `write` entry says that. When the versions differ, it prints one object and exits 0:
+
+| Harness | What the entry prints on standard output |
+|---|---|
+| Claude Code | `{"systemMessage":"<line>","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<line>"}}` |
+| Copilot CLI | `{"additionalContext":"<line>"}` |
+
+`<line>` names both versions and says what to do: install the engine of the plugin, or use the plugin that the engine wrote.
+
 ## Preconditions
 
 `sh`, `git`, `awk`, `sed` and `cat` are on the `PATH`. When one is absent, the moment that needs it gives no answer and the harness continues. On Windows, Git for Windows supplies all five.
@@ -150,6 +170,8 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 |---|---|
 | `CLAUDE_PROJECT_DIR` | The project, where the verb looks for `.claude/hooks/lib.local.sh`. With no value, that is the current directory. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks --> |
 | `HEADWATER_HOOK_ROOT` | The repository to answer for, in place of the work tree that `cwd` names. |
+| `HEADWATER_PLUGIN` | With a value, the verb runs for [the agent plugin](#the-entries-of-the-plugin). It looks for `lib.local.sh` in the `hooks` directory of `CLAUDE_PLUGIN_ROOT`, and never in the project. Without `CLAUDE_PLUGIN_ROOT`, it gives no answer. |
+| `CLAUDE_PLUGIN_ROOT` | The folder of the plugin. The verb reads it only when `HEADWATER_PLUGIN` has a value. |
 | `COPILOT_CLI` | With a value, selects the output form of the Copilot CLI. |
 | `HEADWATER_JOBS_ROOT` | For `touch collect`, the directory of the harness jobs. The default is `~/.claude/jobs`. |
 

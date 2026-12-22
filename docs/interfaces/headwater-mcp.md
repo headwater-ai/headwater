@@ -54,7 +54,7 @@ The transport uses one JSON object per line. Notifications produce no response. 
 
 ## Preconditions
 
-The repository must carry a readable `.headwater/taxonomy.lock`, consumer declaration and corpus. The server loads these before it accepts a message.
+The repository must carry a readable `.headwater/taxonomy.lock`, consumer declaration and corpus. The server loads these before it accepts a message. One case is different, and [Environment](#environment) states it.
 
 The host must provide a date, or `--now` must provide one in `YYYY-MM-DD` form. The server uses that date for its whole session.
 
@@ -82,7 +82,11 @@ The process must have readable standard input and writable standard output. The 
 
 ## Environment
 
-No environment variable reaches this verb. The date, write consent and repository come from the command line, and all other inputs come from the loaded tree and protocol messages.
+| Variable | What it does |
+|---|---|
+| `HEADWATER_PLUGIN` | With a value, and with no `.headwater/taxonomy.yml` under the root, the server starts with an empty tool list. It answers the handshake, loads nothing, and exits 0 when standard input closes. |
+
+[The agent plugin](headwater-init.md#the-agent-plugin) sets this variable, because its server starts in each repository of a person ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). Claude Code keeps the failure of a plugin server for some minutes. So a server that failed in one repository was absent in the next one. Where the declaration is there, the variable changes nothing, and a taxonomy that does not load still gives exit status 1. No other environment variable reaches this verb. The date, write consent and repository come from the command line, and all other inputs come from the loaded tree and protocol messages.
 
 ## Files
 
