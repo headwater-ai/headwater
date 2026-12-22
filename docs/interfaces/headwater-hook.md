@@ -12,11 +12,9 @@ provenance:
 relations:
   governs:
     - engine/crates/cli/src/hook.rs
-    - engine/crates/cli/src/harness_plugin.rs
     - engine/crates/cli/harness/hooks/**
     - engine/crates/cli/tests/hook_verb.rs
     - engine/crates/cli/tests/init_hooks.rs
-    - engine/crates/cli/tests/init_harness_plugin.rs
   traces_to:
     - HW-DR-0077
 ---

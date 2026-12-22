@@ -10,15 +10,9 @@ relations:
     - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
     - engine/crates/cli/src/corpus_root.rs
     - engine/crates/cli/tests/init.rs
-    - engine/crates/cli/src/harness.rs
-    - engine/crates/cli/src/harness_selection.rs
-    - engine/crates/cli/src/harness_retired.rs
-    - engine/crates/cli/src/harness_plugin.rs
+    - engine/crates/cli/src/harness*.rs
     - engine/crates/cli/harness/**
-    - engine/crates/cli/tests/init_harness.rs
-    - engine/crates/cli/tests/init_harness_for.rs
-    - engine/crates/cli/tests/init_harness_retired.rs
-    - engine/crates/cli/tests/init_harness_plugin.rs
+    - engine/crates/cli/tests/init_harness*.rs
 ---
 
 # headwater init
@@ -201,7 +195,7 @@ The step reads and changes nothing outside `<dir>`. It does not bind a repositor
 
 The five Markdown files hold the same bytes as the copies of [the harness step](#the-harness-step). The manifest states the name `headwater`, and the version of the engine that wrote the folder. Its `metadata.headwater` member holds a digest of each other file and one digest of the manifest.
 
-**The hooks and the server are silent in a repository that does not use Headwater.** Each hook entry looks for `.headwater/taxonomy.yml` in the project. When the file is not there, the entry prints nothing and exits 0. [`headwater hook`](headwater-hook.md#the-entries-of-the-plugin) states the entries. [`headwater mcp`](headwater-mcp.md#environment) then answers with no tool. A session that starts in a directory below the repository root is in such a project.
+**The hooks and the server are silent in a repository that does not use Headwater.** Each hook entry looks for `.headwater/taxonomy.yml` in the project. When the file is not there, the entry prints nothing and exits 0. [`headwater hook`](headwater-hook.md#the-entries-of-the-plugin) states the entries. [`headwater mcp`](headwater-mcp.md#environment) then answers with no tool. An engine older than this option ignores the variable, so its server still fails there. A session that starts in a directory below the repository root is in such a project.
 
 **One more hook compares versions.** A plugin moves for each repository of a person at one time, and a repository can ask for an earlier engine. At the start of a session, the plugin compares its version with the engine that its hooks run. When the two differ, it says so in one line and blocks nothing.
 
@@ -230,11 +224,11 @@ The step decides each path before it writes or deletes one:
 
 - When a path holds no file, the step writes the file.
 - When a path holds the bytes of this release, the step does not write it. So a second run writes nothing.
-- When another engine wrote the folder and nobody edited it, the step writes this release over it. It deletes each file of the earlier set that this release does not have.
+- When another engine wrote the folder and nobody edited it, the step writes this release over it. It deletes each file that the manifest of the earlier set records and that this release does not have.
 - When somebody edited a file of the set, the step names the file, writes and deletes nothing, and exits 1. It does the same when the manifest names another plugin.
 - The step never writes or deletes through a symbolic link below `<dir>`. It names the link and exits 1.
 
-The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) does. It keeps each other file of the folder, such as a README, and names it. A `hooks/lib.local.sh` that you add to the folder [extends the hooks](headwater-hook.md#the-entries-of-the-plugin).
+The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) does. It keeps each other file of the folder, such as a README or a copy of a skill that the manifest does not record, and names it. A `hooks/lib.local.sh` that you add to the folder [extends the hooks](headwater-hook.md#the-entries-of-the-plugin).
 
 **`--check --plugin <dir>` writes nothing.** It exits 0 when the folder holds the set of this engine. It exits 1 for each of these cases except the last, with one message for each:
 
@@ -243,7 +237,7 @@ The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) doe
 | A file of the set is absent | names the file |
 | A file of the set was edited | names the file |
 | The set of another engine | names the two versions one time, and not each file |
-| A file that Headwater wrote and that this set does not have | names the file |
+| An edited file of an earlier set that this set does not have | names the file |
 | Any other file | names the file, and does not fail |
 
 ## Preconditions
