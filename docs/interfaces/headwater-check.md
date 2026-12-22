@@ -213,6 +213,8 @@ The id has one or more characters and no white space. A comment form gives the f
 
 `section.required.missing` reads the whole heading text and also the text without the marker. So `## Setup {#install}` satisfies a kind that requires the section `Setup`. `headwater infer` proposes the text without the marker.
 
+`scaffold.placeholder.unwritten` also names a required section that has nothing under its heading. It finds the heading with the same match that `section.required.missing` uses. The section runs from that heading to the next heading of the same level or a higher level, or to the end of the body. The section is empty when it holds only headings and HTML comments, such as a `headwater allow` directive. So a section that holds only sub-headings, each with text below it, gives no finding, and a section that holds only sub-headings with no text gives one. A section that still holds the prompt of the scaffolder has a paragraph, so the rule names it once, at the prompt. The finding is a warning at the line of the heading, and it has no patch, because only a person can write the section.
+
 ## Options
 
 | Option | What it does |

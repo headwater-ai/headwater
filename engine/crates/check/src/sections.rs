@@ -131,27 +131,56 @@ impl DocumentCheck for Sections {
 /// two copies of this comparison would let the two readers disagree about what
 /// a heading satisfies.
 pub fn absent_from_body(body: &Body, required: &[String]) -> Vec<String> {
-    // A heading names its section by its whole text or by the text without an
-    // explicit id at its end. The whole text too, because a contract that
-    // `headwater infer` wrote before HW-DR-0167 can name the braces.
     let headings: Vec<String> = body
         .headings()
         .filter(|heading| heading.quote_depth == 0)
-        .flat_map(|heading| {
-            let mut names = vec![normalized(&heading.text())];
-            names.extend(
-                heading
-                    .explicit_id()
-                    .map(|explicit| normalized(&explicit.text)),
-            );
-            names
-        })
+        .flat_map(names_of)
         .collect();
     required
         .iter()
         .filter(|section| !headings.contains(&normalized(section)))
         .cloned()
         .collect()
+}
+
+/// Each heading of a body that names a section a contract requires: the index
+/// of its block in `body.blocks`, and the section it names, in document order.
+///
+/// The other side of [`absent_from_body`], and the same comparison:
+/// [`crate::placeholder`] asks it for the range under each required heading,
+/// and a heading that satisfies `section.required.missing` is the one whose
+/// content that rule reads.
+pub fn required_headings<'a>(body: &Body, required: &'a [String]) -> Vec<(usize, &'a str)> {
+    body.blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| {
+            matches!(block.kind, headwater_doc::body::BlockKind::Heading(_))
+                && block.quote_depth == 0
+        })
+        .filter_map(|(index, heading)| {
+            let names = names_of(heading);
+            required
+                .iter()
+                .find(|section| names.contains(&normalized(section)))
+                .map(|section| (index, section.as_str()))
+        })
+        .collect()
+}
+
+/// The names a heading answers to.
+///
+/// A heading names its section by its whole text or by the text without an
+/// explicit id at its end. The whole text too, because a contract that
+/// `headwater infer` wrote before HW-DR-0167 can name the braces.
+fn names_of(heading: &headwater_doc::body::Block) -> Vec<String> {
+    let mut names = vec![normalized(&heading.text())];
+    names.extend(
+        heading
+            .explicit_id()
+            .map(|explicit| normalized(&explicit.text)),
+    );
+    names
 }
 
 /// The same question, asked of the whole text of a Markdown file.

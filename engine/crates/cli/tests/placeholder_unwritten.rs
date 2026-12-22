@@ -221,3 +221,61 @@ fn a_written_document_is_not_named() {
     let checked = root.run(&["check", "--no-cache", "--now", NOW, "--format", "json"]);
     assert_eq!(named(&checked.out), Vec::<String>::new(), "{checked:?}");
 }
+
+/// The adopter's path of #2373: every section written except one, whose
+/// prompt the author deleted and replaced with nothing. The report names that
+/// heading once, and a strict run still passes, because the finding is a
+/// warning.
+#[test]
+fn a_section_emptied_by_hand_is_named_once_and_strict_still_passes() {
+    let root = Root::new("emptied");
+    let made = root.run(&[
+        "new",
+        "decision",
+        "--title",
+        "Every check may be disabled by an operator",
+        "--summary",
+        "An operator may disable any check, and the report says which",
+    ]);
+    assert_eq!(made.code, Some(0), "the decision scaffolds\n{made:?}");
+    let path = &root.decisions()[0];
+    let text = std::fs::read_to_string(path).expect("the document reads");
+    let prompt = headwater_check::placeholder::SECTION_PROMPT;
+    assert!(
+        text.matches(prompt).count() > 1,
+        "the case needs a written section beside the emptied one:\n{text}"
+    );
+    let emptied = text
+        .replacen(prompt, "", 1)
+        .replace(prompt, "An operator disables a check by name.");
+    std::fs::write(path, &emptied).expect("the document writes");
+    let relative = path
+        .strip_prefix(&root.at)
+        .expect("under the root")
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    let checked = root.run(&["check", "--no-cache", "--now", NOW, "--format", "json"]);
+    assert_eq!(
+        named(&checked.out),
+        vec![relative.clone()],
+        "one finding, for the emptied section\n{emptied}\n{checked:?}"
+    );
+
+    let strict = root.run(&[
+        "check",
+        "--no-cache",
+        "--now",
+        NOW,
+        "--strict",
+        "--path",
+        &relative,
+    ]);
+    assert_eq!(
+        strict.code,
+        Some(0),
+        "an empty section is a warning, so a strict run passes it\n{}{}",
+        strict.out,
+        strict.err
+    );
+}
