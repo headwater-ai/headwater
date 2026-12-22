@@ -17,6 +17,8 @@ relations:
     - HW-DR-0145
     - HW-DR-0146
     - HW-DR-0170
+  governs:
+    - engine/crates/resolve/src/namespace.rs
 ---
 
 # The consumer declaration states the corpus namespace, and an x- key belongs to the adopter

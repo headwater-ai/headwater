@@ -1487,8 +1487,11 @@ add_to:
     # edge, so an agent that reads a governed file loads a pointer at the
     # document that governs it (#2198).
     #
-    # **The budget is the owner's figure, RULING 2 option A on #2198
-    # (2026-12-04).** `per_file: 2048` and `aggregate: 163840`. At a46ad9a5c
+    # **The budget is the owner's figure.** `per_file: 2048` is RULING 2
+    # option A on #2198 (2026-12-04), which also set `aggregate: 163840`. The
+    # owner raised the aggregate to 196608 on #2579 (2026-12-22): "Yes raise
+    # the limit." At 7725b4c1a the rules left 169 B of the old figure, and one
+    # more rule costs about 870 B. At a46ad9a5c
     # this wrote 158 rules in 125,350 B with no `projection.budget.exceeded`.
     # The package default of 600 / 8192 would withhold about 145 of them,
     # because the body of a rule is mostly the label, the link and the summary
@@ -1504,7 +1507,7 @@ add_to:
     # not on what one agent pays.
     - kind: agent_rules
       output: ".claude/rules/{name}.md"
-      budget: {per_file: 2048, aggregate: 163840}
+      budget: {per_file: 2048, aggregate: 196608}
 
     # An index at the root of each shelf this corpus holds that no other
     # declaration covers. `{shelf}` is the shelf's directory, so one entry
