@@ -1,9 +1,9 @@
 ---
 id: HW-OBL-0125
-status: current
-status_since: 2026-08-15
+status: discharged
+status_since: 2026-12-22
 waiting_on: ruling
-summary: "Authoring and lifecycle closes the warrant at four values. Nine documents here state a fifth, and an adoption task holds them until a human sets each value."
+summary: "Nine documents here stated `proposed`, a fifth warrant outside the closed set of four. The owner ruled on 2026-12-22 that they state `asserted`, and a check reads the value."
 last_verified: 2026-09-30
 title: "Nine documents state a warrant outside the closed set, and only a person can set the value"
 provenance:
@@ -56,6 +56,12 @@ The first half closes when a check reads the value against the closed set and a 
 - `warrant.evidence.unsupported` reads a target warrant outside the set as no support, so two more claims that rest on a `proposed` document are reported.
 - A pointer reads no acceptance from a value outside the set. It names the value as written and does not call it `asserted`. The flag in the MCP contract is unchanged.
 
-**The second half stays open, and so does this record.** The nine documents keep `warrant: proposed`. Task `AD-2` in the adoption block of `.headwater/taxonomy.lock` holds their nine findings, so a strict run passes. A human sets each value, or rules that `proposed` joins the closed set. Either act closes the task and this record.
+**The second half closed on 2026-12-22, and this record is discharged.** Until that day, task `AD-2` in the adoption block of `.headwater/taxonomy.lock` held the findings, so a strict run passed. The task had an end date of 2026-12-29. The owner ruled on 2026-12-22:
 
-An absent warrant is still a finding nowhere. [Authoring and lifecycle](../spec/authoring-and-lifecycle.md) calls it a finding, and 134 documents under `docs/` declare no warrant. The new rule skips such a document and says why, because a missing value and a wrong value are two defects with two remedies.
+> don't extend AD-2 - change them to asserted
+
+- Each of the nine documents now states `warrant: asserted`. [HW-OBL-0118](0118-the-published-read-set-names-no-anchor-so-a-gate-decides-nothing-about-one.md) and [HW-OBL-0120](0120-no-reader-takes-a-waiver-against-a-check-finding-so-one-arm-of-the-escape-partition-is-empty.md) stated it since 2026-10-15, when [#1765](https://github.com/headwater-ai/headwater/pull/1765) rewrote them. The change that carries this ruling set the other seven.
+- Those seven carry no `accepted_by` now, because [authoring and lifecycle](../spec/authoring-and-lifecycle.md#the-warrant-and-what-each-value-requires) forbids an acceptor beside `asserted`. A person who reads one of them can still accept it.
+- `proposed` does not join the closed set, and task `AD-2` is not in the adoption block.
+
+**An absent warrant is a separate gap, and [HW-OBL-0288](0288-an-absent-warrant-is-a-finding-in-the-specification-and-in-no-rule-of-the-engine.md) holds it.** This record named that gap and never held it as one of its three halves.
