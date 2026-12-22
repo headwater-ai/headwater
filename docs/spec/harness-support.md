@@ -106,6 +106,23 @@ A live run against copilot-cli 1.0.83 confirmed every Copilot case in `fixtures-
 
 The binary writes the files of the C8 cells, and of the C9 cell of Claude Code. [`headwater init --harness`](../interfaces/headwater-init.md#the-harness-step) writes four skills and the maintainer agent into any repository, from text in the binary. It writes them at the C8 paths of all three columns and at the C9 path of Claude Code. It also writes the hook entries in `.claude/settings.json`, which call `headwater hook`, and the `headwater mcp` server in `.mcp.json` ([#1871](https://github.com/headwater-ai/headwater/issues/1871), [#1648](https://github.com/headwater-ai/headwater/issues/1648)). The Copilot CLI reads the same entries. This repository installs them the same way. A repository that uses one tool can name it, and the step then writes only the files that this tool reads ([one agent tool](../interfaces/headwater-init.md#one-agent-tool)). The hook registration of Codex is not in that set yet ([HW-OBL-0232](../obligations/0232-headwater-init-harness-ships-no-hook-and-no-hook-configuration-for-any-harness.md)).
 
+**Claude Code and the Copilot CLI also load the set as one agent plugin.** [`headwater init --harness --plugin`](../interfaces/headwater-init.md#the-agent-plugin) writes one folder that both tools read ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). A repository that enables it holds no harness file. The sessions below ran on Linux on 2026-12-23, in scratch repositories. The folder was the one that the step of engine 0.16.1 wrote. One repository of each tool had a declaration, and the other had none.
+
+| What the session showed | Claude Code 2.1.355 | Copilot CLI 1.0.86 |
+|---|---|---|
+| How the plugin loaded | `--plugin-dir` | `enabledPlugins` in the settings file of the repository, in a trusted folder |
+| Declared: the hooks that ran | version, intent, read, touch, write and review | version, intent and review |
+| Declared: the version line | the agent quoted it | the agent quoted it |
+| Declared: a new document | the write hook refused it | the agent did not try to write one |
+| Declared: the MCP server | connected, and `kinds` answered | connected |
+| The maintainer agent | started, and it answered | offered |
+| No declaration: the hooks | six runs, and each printed nothing | no run of the engine by a hook |
+| No declaration: the MCP server | connected, with no tool | connected, with no tool |
+
+A trial on 2026-12-22 used a folder that a person built by hand with the same entries. In it, the Copilot CLI also ran the read, touch and write hooks, and the write hook refused a new document. No live session of either tool showed a finding of the review hook. `engine/crates/cli/tests/init_harness_plugin.rs` holds that case, and it runs the entries with no agent tool.
+
+These uses of the plugin are not tested: Codex, the Copilot IDE, the Copilot cloud agent, and each tool on Windows. In Claude Code, the route through `claude plugin install` is not tested in a session either.
+
 Every Claude Code cell except C2 is bound. The Codex and Copilot rows for C3 through C6 are bound the same way, each held by `.claude/hooks/fixtures.sh`. C11 is bound for Claude Code alone, and its row states why for the other two. `.claude/hooks/fixtures-live.sh` is the live confirmation behind that, and it reruns against a real install rather than resting on one session. Every other cell of both columns is a file this repository ships or a claim vendor documentation makes, and no fixture holds either kind.
 
 **The shape converged, and it is the shape this repository already ships.** All three harnesses read a `SKILL.md` under a per-skill directory. All three name the same four positions, and all three read a standing file from the checkout. Two of them read this repository's own files: Copilot's IDE discovers hooks in `.claude/settings.json`, and its skill loader reads `.claude/skills/`. So part of the Claude Code binding is loaded by a second harness through that harness's own choice, which nothing here has measured. A binding for either other column is registration of the same verb, not a port of any logic. An entry finds the engine and says when there is none, and it carries nothing else.

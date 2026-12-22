@@ -214,6 +214,12 @@ pub fn classify(existing: Option<&[u8]>, current: &str) -> Found {
     }
 }
 
+/// Whether nobody edited a file that [`installed`] made, and `None` where the
+/// file is not one. It reads each `\r\n` as `\n`.
+pub fn installed_as(existing: &[u8]) -> Option<bool> {
+    recorded(&headwater_hash::lf(existing), RECORD_OPEN, RECORD_CLOSE)
+}
+
 /// Whether the last line of `bytes`, which hold `\n` line endings, is a record
 /// between `open` and `close` that agrees with every byte before it. `None`
 /// where the last line is no record.
@@ -279,19 +285,67 @@ pub const HOOK_ENTRIES: [HookEntry; 6] = [
     },
 ];
 
-/// How an entry finds the engine and calls the verb, with `MOMENT` for the
-/// moment. It passes on 0 and 2, each with the output of the verb, and goes on
-/// for each other end.
+/// Where an entry runs, which decides the directory that can hold
+/// `lib.local.sh` and what comes before the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// An entry that a repository commits.
+    Repository,
+    /// An entry of the agent plugin that the engine of this version writes.
+    Plugin(&'a str),
+}
+
+impl Place<'_> {
+    /// The directory that can hold `lib.local.sh`, as `sh` spells it in double
+    /// quotes. The plugin never names the project, whose files can come from
+    /// anybody.
+    fn hooks(self) -> &'static str {
+        match self {
+            Place::Repository => "${CLAUDE_PROJECT_DIR:-.}/.claude/hooks",
+            Place::Plugin(_) => "$CLAUDE_PLUGIN_ROOT/hooks",
+        }
+    }
+}
+
+/// What an entry of the plugin does first, with `VERSION` for its engine. It
+/// calls nothing but builtins of `sh`, and it ends the entry where the project
+/// has no declaration. It does not read the current directory, because the
+/// Copilot CLI starts a hook of a plugin in the folder of the plugin.
+const IN_A_PROJECT: &str = concat!(
+    r#"hw_p="${HEADWATER_HOOK_ROOT:-${CLAUDE_PROJECT_DIR:-}}"; "#,
+    r#"[ -n "$hw_p" ] && [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "#,
+    r#"[ -f "$hw_p/.headwater/taxonomy.yml" ] || exit 0; "#,
+    "HEADWATER_PLUGIN='VERSION'; export HEADWATER_PLUGIN; ",
+);
+
+/// What an entry of the plugin that calls a moment does next. It ends the
+/// entry where the settings file of the project calls the same moment, by the
+/// verb or by the script of an earlier release. The step writes one entry on
+/// one line, and `sh` reads a line with no other program.
+const NOT_COMMITTED: &str = concat!(
+    r#"hw_c="${CLAUDE_PROJECT_DIR:-}/.claude/settings.json"; "#,
+    r#"if [ -f "$hw_c" ] && [ -r "$hw_c" ]; then while IFS= read -r hw_x || [ -n "$hw_x" ]; do "#,
+    r#"case $hw_x in *'"command"'*headwater*' hook MOMENT '*|"#,
+    r#"*'"command"'*'/.claude/hooks/MOMENT.sh'*) exit 0;; esac; done < "$hw_c"; fi; "#,
+);
+
+/// How an entry finds the engine, as `hw_e`, with `HOOKS` for
+/// [`Place::hooks`].
 ///
 /// `lib.local.sh` can define `hw_engine`, and it reads `hw_hooks` and
 /// `hw_root` while it loads. Standard error is held back until the status is
 /// known, because an engine with no such verb refuses it on that stream.
-const CALL: &str = concat!(
-    r#"hw_hooks="${CLAUDE_PROJECT_DIR:-.}/.claude/hooks"; "#,
+const FIND: &str = concat!(
+    r#"hw_hooks="HOOKS"; "#,
     r#"hw_root="${HEADWATER_HOOK_ROOT:-${CLAUDE_PROJECT_DIR:-.}}"; "#,
     r#"if [ -r "$hw_hooks/lib.local.sh" ]; then . "$hw_hooks/lib.local.sh" >/dev/null; fi; "#,
     r#"if command -v hw_engine >/dev/null 2>&1; then hw_e=$(hw_engine 2>/dev/null) || hw_e=; "#,
     r#"else hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; "#,
+);
+
+/// How an entry calls the verb, with `MOMENT` for the moment. It passes on 0
+/// and 2, each with the output of the verb, and goes on for each other end.
+const CALL: &str = concat!(
     r#"if [ -n "$hw_e" ]; then { hw_m=$("$hw_e" hook MOMENT 2>&1 >&3); hw_s=$?; } 3>&1; "#,
     r#"case $hw_s in 0|2) [ -z "$hw_m" ] || printf '%s\n' "$hw_m" >&2; exit "$hw_s";; esac; fi; "#,
 );
@@ -316,6 +370,35 @@ const SAY: &str = concat!(
     r#"else printf '<other>\n' "$hw_l"; fi; "#,
 );
 
+/// The `sh` that leaves the path of the engine in `hw_e`, or nothing there. For
+/// the plugin it opens with [`IN_A_PROJECT`] and then `before`.
+fn finding(place: Place, before: &str) -> String {
+    let first = match place {
+        Place::Repository => String::new(),
+        Place::Plugin(version) => IN_A_PROJECT.replace("VERSION", version),
+    };
+    format!("{first}{before}{}", FIND.replace("HOOKS", place.hooks()))
+}
+
+/// The entry of the plugin on `SessionStart`, which says when the engine that
+/// its hooks run is not `version`, the engine that wrote it. The version of
+/// the engine goes into a JSON string as it is, so any other text than a
+/// version is left out of the line.
+pub fn version_command(version: &str) -> String {
+    let compare = concat!(
+        r#"[ -n "$hw_e" ] || exit 0; hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#,
+        r#"[ "$hw_v" = 'VERSION' ] && exit 0; "#,
+        r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version'; hw_o='the engine of this host';; "#,
+        r#"*) hw_o="engine $hw_v";; esac; "#,
+        r#"hw_l="Headwater: the plugin is of engine VERSION, and the headwater that its hooks run is $hw_v. "#,
+        r#"The hooks can differ from the ones this repository expects. "#,
+        r#"Install engine VERSION, or use the plugin that $hw_o wrote."; "#,
+        r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '{"additionalContext":"%s"}\n' "$hw_l"; "#,
+        r#"else printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$hw_l" "$hw_l"; fi; exit 0"#,
+    );
+    finding(Place::Plugin(version), "") + &compare.replace("VERSION", version)
+}
+
 impl HookEntry {
     /// The command of the entry, one line of `sh`.
     /// `docs/interfaces/headwater-hook.md` states each step of it under "The
@@ -324,6 +407,16 @@ impl HookEntry {
     /// The line names no release, because a line that moved at each release
     /// would move the settings file of each adopter with it.
     pub fn command(&self) -> String {
+        self.command_in(Place::Repository)
+    }
+
+    /// The command of the entry in `place`.
+    pub fn command_in(&self, place: Place) -> String {
+        let before = match place {
+            Place::Repository => String::new(),
+            Place::Plugin(_) => NOT_COMMITTED.replace("MOMENT", self.hook),
+        };
+        let find = finding(place, &before);
         let call = CALL.replace("MOMENT", self.hook);
         let say = match self.hook {
             "write" => SAY
@@ -342,7 +435,7 @@ impl HookEntry {
                 .replace("<other>", r#"{"systemMessage":"%s"}"#),
             _ => String::new(),
         };
-        format!("{call}{say}exit 0")
+        format!("{find}{call}{say}exit 0")
     }
 
     /// The command that each release from 0.7.0 to 0.16.1 wrote for this

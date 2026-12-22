@@ -13,6 +13,7 @@ relations:
     - engine/crates/cli/src/harness.rs
     - engine/crates/cli/src/harness_selection.rs
     - engine/crates/cli/src/harness_retired.rs
+    - engine/crates/cli/src/harness_plugin.rs
     - engine/crates/cli/harness/**
     - engine/crates/cli/tests/init_harness.rs
     - engine/crates/cli/tests/init_harness_for.rs
@@ -230,7 +231,7 @@ The step decides each path before it writes or deletes one:
 - When a path holds no file, the step writes the file.
 - When a path holds the bytes of this release, the step does not write it. So a second run writes nothing.
 - When another engine wrote the folder and nobody edited it, the step writes this release over it. It deletes each file of the earlier set that this release does not have.
-- When somebody edited a file of the set, or when the manifest names another plugin, the step names the file, writes and deletes nothing, and exits 1.
+- When somebody edited a file of the set, the step names the file, writes and deletes nothing, and exits 1. It does the same when the manifest names another plugin.
 - The step never writes or deletes through a symbolic link below `<dir>`. It names the link and exits 1.
 
 The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) does. It keeps each other file of the folder, such as a README, and names it. A `hooks/lib.local.sh` that you add to the folder [extends the hooks](headwater-hook.md#the-entries-of-the-plugin).
@@ -269,7 +270,7 @@ Without `--git` or `--harness`, the repository must not already contain `.headwa
 
 **0** means that the declaration and overlay were written. It also means that each step a flag asked for completed: the git step under `--git`, and the harness step under `--harness`. Under `--check`, it means that every path that the selection holds has the bytes of this release, and that no hook script of an earlier release is there. Under `--plugin`, it means that the folder holds the set of this release.
 
-**1** means one of eleven failures. Under `--plugin`, the step refused the folder or could not write it, or `--check` found that it is not the set of this release. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. A hook script of an earlier release was edited, or another hook still uses one, and then the step writes and removes nothing. Under `--check`, a path that the selection holds does not have the bytes of this release, or such a script is there. The `harness` line of the declaration does not hold one of the three names, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
+**1** means one of eleven failures. Under `--plugin`, the step refused the folder or could not write it. With `--check`, the folder is not the set of this release. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. A hook script of an earlier release was edited, or another hook still uses one, and then the step writes and removes nothing. Under `--check`, a path that the selection holds does not have the bytes of this release, or such a script is there. The `harness` line of the declaration does not hold one of the three names, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
 
 **1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
 

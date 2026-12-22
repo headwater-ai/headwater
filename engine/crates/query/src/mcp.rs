@@ -884,6 +884,21 @@ fn listed(writes: bool) -> Vec<&'static Tool> {
 /// rule and not a shortcut: a server that answered one would put a message on
 /// the wire that no client is reading.
 pub fn respond(session: &mut Session<'_>, request: &str) -> Option<String> {
+    replied(request, |method, message| match method {
+        // The table is a fact about the registration and not about the tree, so
+        // a server with no walk still answers it. What it may not do is call one.
+        "tools/list" => Some(Ok(Json::object([("tools", tools(session.writes))]))),
+        "tools/call" => Some(called(session, message)),
+        _ => None,
+    })
+}
+
+/// The answer to one request, with `tool` for the methods about tools. The
+/// handshake and the unknown method are the same for each server.
+fn replied(
+    request: &str,
+    tool: impl FnOnce(&str, &Mapping) -> Option<Result<Json, Failure>>,
+) -> Option<String> {
     let parsed = headwater_yaml::load(request).ok()?;
     let message = parsed.value.as_map()?;
     let method = scalar(message, "method").unwrap_or_default();
@@ -907,16 +922,14 @@ pub fn respond(session: &mut Session<'_>, request: &str) -> Option<String> {
                 ]),
             ),
         ])),
-        // The table is a fact about the registration and not about the tree, so
-        // a server with no walk still answers it. What it may not do is call one.
-        "tools/list" => Ok(Json::object([("tools", tools(session.writes))])),
-        "tools/call" => called(session, message),
         // The protocol's own code for a method a server does not implement.
         // Every tool of AI integration's (docs/spec/ai-integration.md) landed-write class arrives here or at the tool
         // refusal below, because no handler for one exists to reach.
-        other => Err(Failure {
-            code: -32601,
-            message: format!("`{other}` is not a method this server implements"),
+        other => tool(other, message).unwrap_or_else(|| {
+            Err(Failure {
+                code: -32601,
+                message: format!("`{other}` is not a method this server implements"),
+            })
         }),
     };
 
@@ -1846,14 +1859,47 @@ fn raw(value: &Value) -> String {
 pub fn serve(
     mut session: Session<'_>,
     input: impl std::io::BufRead,
+    output: impl std::io::Write,
+) -> std::io::Result<()> {
+    exchange(input, output, |line| respond(&mut session, line))
+}
+
+/// Serve a directory that holds no corpus: the handshake, an empty list of
+/// tools, and a refusal of each call.
+///
+/// The server of an agent plugin starts in every repository of a person.
+/// Claude Code keeps the failure of such a server for some minutes and then
+/// gives no tool in the next repository, so this server does not fail (#2576).
+pub fn serve_no_tool(
+    input: impl std::io::BufRead,
+    output: impl std::io::Write,
+) -> std::io::Result<()> {
+    exchange(input, output, |line| {
+        replied(line, |method, _| match method {
+            "tools/list" => Some(Ok(Json::object([("tools", Json::Array(Vec::new()))]))),
+            "tools/call" => Some(Err(Failure {
+                code: -32000,
+                message: "this directory has no `.headwater/taxonomy.yml`, so this server has no \
+                          tool"
+                    .to_string(),
+            })),
+            _ => None,
+        })
+    })
+}
+
+/// Answer each line of `input` on `output`, until the client closes it.
+fn exchange(
+    input: impl std::io::BufRead,
     mut output: impl std::io::Write,
+    mut answer: impl FnMut(&str) -> Option<String>,
 ) -> std::io::Result<()> {
     for line in input.lines() {
         let Ok(line) = line else { return Ok(()) };
         if line.trim().is_empty() {
             continue;
         }
-        let Some(response) = respond(&mut session, &line) else {
+        let Some(response) = answer(&line) else {
             continue;
         };
         writeln!(output, "{response}")?;

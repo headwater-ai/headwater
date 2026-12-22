@@ -22,7 +22,7 @@ use std::process::{Command, Output, Stdio};
 mod hooked;
 use hooked::*;
 
-const ENGINE: &str = env!("CARGO_PKG_VERSION");
+const ENGINE: &str = headwater_resolve::release::ENGINE;
 const MANIFEST: &str = ".claude-plugin/plugin.json";
 
 fn repository() -> PathBuf {
@@ -40,7 +40,7 @@ fn step(folder: &Path, check: bool) -> Output {
         command.arg("--check");
     }
     command
-        .current_dir(std::env::temp_dir())
+        .current_dir(folder.parent().expect("a parent"))
         .output()
         .expect("the binary runs")
 }
@@ -286,7 +286,11 @@ fn every_entry_answers_a_declared_project_and_is_silent_in_every_other_one() {
     let mut silent = 0;
     for (engine, path) in &engines {
         for copilot in [false, true] {
-            let more: &[(&str, &str)] = if copilot { &[("COPILOT_CLI", "1")] } else { &[] };
+            let more: &[(&str, &str)] = if copilot {
+                &[("COPILOT_CLI", "1")]
+            } else {
+                &[]
+            };
             for entry in &entries {
                 let what = format!(
                     "{} on {}, {engine}, COPILOT_CLI {copilot}",
@@ -405,7 +409,10 @@ fn the_version_line_compares_the_whole_version_and_names_both() {
         (ENGINE, None),
         (longer.as_str(), Some(format!("is {longer}."))),
         (shorter, Some(format!("is {shorter}."))),
-        ("a \"quoted\" \\ answer", Some("of an unknown version".into())),
+        (
+            "a \"quoted\" \\ answer",
+            Some("of an unknown version".into()),
+        ),
     ];
     for (at, (version, said)) in cases.iter().enumerate() {
         let path = of_version(&stubs.0.join(at.to_string()), version);
@@ -488,7 +495,11 @@ fn a_layer_in_the_plugin_extends_the_hooks_and_a_layer_in_the_project_does_not()
             shell(Path::new(binary()))
         )
     };
-    put(&project.0, ".claude/hooks/lib.local.sh", &review("of the project"));
+    put(
+        &project.0,
+        ".claude/hooks/lib.local.sh",
+        &review("of the project"),
+    );
     let entries = entries(&plugin.0);
     let entry = entries.iter().find(|entry| entry.moment == "review");
     let entry = entry.expect("the review");
@@ -548,7 +559,10 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
 /// Start `headwater mcp` in `at`, send three requests, and close the input.
 fn mcp(at: &Path, plugin: Option<&str>) -> Output {
     let mut command = Command::new(binary());
-    command.arg("mcp").current_dir(at).env_remove("HEADWATER_PLUGIN");
+    command
+        .arg("mcp")
+        .current_dir(at)
+        .env_remove("HEADWATER_PLUGIN");
     if let Some(version) = plugin {
         command.env("HEADWATER_PLUGIN", version);
     }
@@ -740,8 +754,166 @@ fn nothing_is_written_through_a_symbolic_link() {
         let scratch = Scratch::new(&format!("plugin-link-{}", link.trim_start_matches('.')));
         symlink(target, scratch.0.join(link)).expect("links");
         let said = refused(&step(&scratch.0, false));
-        assert!(said.contains(&format!("{link} is a symbolic link")), "{label}: {said}");
+        assert!(
+            said.contains(&format!("{link} is a symbolic link")),
+            "{label}: {said}"
+        );
         assert_eq!(tree(&elsewhere.0), before, "{label}");
         assert_eq!(paths_of(&scratch.0).len(), 1, "{label}");
     }
+}
+
+/// The folder that the engine of `version` wrote, with `more` in its set.
+fn a_plugin_of(label: &str, version: &str, more: &[(&str, &str)]) -> Scratch {
+    use headwater_cli::harness::File;
+    let scratch = Scratch::new(label);
+    let mut files = headwater_cli::harness_plugin::files(version);
+    assert_eq!(files.pop().map(|file| file.path).as_deref(), Some(MANIFEST));
+    files.extend(more.iter().map(|(path, bytes)| File {
+        path: (*path).to_string(),
+        bytes: (*bytes).to_string(),
+    }));
+    for file in headwater_cli::harness_plugin::recorded(version, files) {
+        // A recorded path that leaves the folder is not written here.
+        if !file.path.contains("..") {
+            put(&scratch.0, &file.path, &file.bytes);
+        }
+    }
+    scratch
+}
+
+#[test]
+fn a_folder_of_another_engine_is_named_once_and_then_written_over() {
+    let fresh = a_plugin("plugin-fresh");
+    let gone = [
+        ("commands/old.json", "{}\n"),
+        ("skills/old/SKILL.md", "old\n"),
+    ];
+    // An older engine, a newer one, and another build of this one.
+    for (at, version) in ["0.0.9", "99.0.0", ENGINE].into_iter().enumerate() {
+        let plugin = a_plugin_of(&format!("plugin-other-{at}"), version, &gone);
+        put(&plugin.0, "README.md", "# Ours\n");
+        let before = tree(&plugin.0);
+        let said = refused(&step(&plugin.0, true));
+        assert_eq!(said.lines().count(), 2, "{said}");
+        let names = match version == ENGINE {
+            true => format!("is the plugin that another build of engine {ENGINE} wrote"),
+            false => format!("is the plugin of engine {version}, and this engine is {ENGINE}"),
+        };
+        assert!(said.contains(&names), "{said}");
+        assert_eq!(tree(&plugin.0), before, "a check writes nothing");
+
+        let written = step(&plugin.0, false);
+        succeeded(&written, "the step over the folder of another engine");
+        assert!(text(&written.stdout).contains("deleted "));
+        succeeded(&step(&plugin.0, true), "--check after the step");
+        assert!(plugin.0.join("README.md").exists());
+        std::fs::remove_file(plugin.0.join("README.md")).expect("removes");
+        assert_eq!(
+            tree(&plugin.0),
+            tree(&fresh.0),
+            "the bytes of a fresh folder"
+        );
+        assert!(
+            !plugin.0.join("commands").exists(),
+            "an empty directory goes"
+        );
+    }
+}
+
+/// A folder of another engine that somebody edited: one file of its set, one
+/// file that this engine does not have, or the manifest.
+#[test]
+fn an_edited_folder_of_another_engine_stops_every_write() {
+    for (at, path) in ["hooks/hooks.json", "commands/old.json", MANIFEST]
+        .into_iter()
+        .enumerate()
+    {
+        let plugin = a_plugin_of(
+            &format!("plugin-other-edited-{at}"),
+            "0.0.9",
+            &[("commands/old.json", "{\"name\": \"x\"}\n")],
+        );
+        let file = plugin.0.join(path);
+        let bytes = std::fs::read_to_string(&file).expect("reads");
+        std::fs::write(&file, bytes.replacen(": ", ":  ", 1)).expect("writes");
+        let before = tree(&plugin.0);
+        for check in [true, false] {
+            let said = refused(&step(&plugin.0, check));
+            assert!(said.contains(path), "{said}");
+        }
+        assert_eq!(tree(&plugin.0), before, "{path}");
+    }
+}
+
+/// A Markdown file carries its own record, so a leftover that the manifest
+/// does not name is known too.
+#[test]
+fn a_leftover_file_of_headwater_fails_the_check_and_the_step_deletes_it() {
+    let plugin = a_plugin("plugin-leftover");
+    let left = "skills/headwater-old/SKILL.md";
+    let bytes = headwater_cli::harness::installed("---\nname: headwater-old\n---\n");
+    put(&plugin.0, left, &bytes);
+    let said = refused(&step(&plugin.0, true));
+    assert!(
+        said.contains(left) && said.contains("does not have"),
+        "{said}"
+    );
+
+    put(&plugin.0, left, &bytes.replace("name:", "Name:"));
+    assert!(refused(&step(&plugin.0, false)).contains(left));
+    assert!(plugin.0.join(left).exists(), "an edited file stays");
+
+    put(&plugin.0, left, &bytes);
+    succeeded(&step(&plugin.0, false), "the step");
+    assert!(!plugin.0.join(left).exists());
+    succeeded(&step(&plugin.0, true), "--check");
+}
+
+/// A digest is no signature. A manifest that names a file outside the folder
+/// deletes nothing there.
+#[test]
+fn a_manifest_that_names_a_path_outside_the_folder_deletes_nothing() {
+    let outside = Scratch::new("plugin-outside");
+    put(&outside.0, "kept", "kept\n");
+    let path = format!(
+        "../{}/kept",
+        outside.0.file_name().expect("a name").to_string_lossy()
+    );
+    let plugin = a_plugin_of("plugin-leaves", "0.0.9", &[(&path, "kept\n")]);
+    assert!(plugin.0.join(&path).exists(), "the path leads to the file");
+    let said = refused(&step(&plugin.0, false));
+    assert!(said.contains(MANIFEST), "{said}");
+    assert!(outside.0.join("kept").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_deleted_through_a_symbolic_link() {
+    let elsewhere = Scratch::new("plugin-delete-elsewhere");
+    put(&elsewhere.0, "old.json", "{}\n");
+    let plugin = a_plugin_of(
+        "plugin-delete-link",
+        "0.0.9",
+        &[("commands/old.json", "{}\n")],
+    );
+    std::fs::remove_dir_all(plugin.0.join("commands")).expect("removes");
+    std::os::unix::fs::symlink(&elsewhere.0, plugin.0.join("commands")).expect("links");
+    let said = refused(&step(&plugin.0, false));
+    assert!(said.contains("commands is a symbolic link"), "{said}");
+    assert!(elsewhere.0.join("old.json").exists());
+}
+
+/// A run that stopped after some files leaves the manifest of the earlier
+/// engine, and the next run ends the work.
+#[test]
+fn a_run_that_stopped_early_is_completed_by_the_next_run() {
+    let fresh = a_plugin("plugin-stopped-fresh");
+    let plugin = a_plugin_of("plugin-stopped", "0.0.9", &[("commands/old.json", "{}\n")]);
+    let hooks = std::fs::read_to_string(fresh.0.join("hooks/hooks.json")).expect("reads");
+    put(&plugin.0, "hooks/hooks.json", &hooks);
+    std::fs::remove_file(plugin.0.join("commands/old.json")).expect("removes");
+    succeeded(&step(&plugin.0, false), "the next run");
+    std::fs::remove_dir(plugin.0.join("commands")).expect("removes");
+    assert_eq!(tree(&plugin.0), tree(&fresh.0));
 }
