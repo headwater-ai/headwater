@@ -20,7 +20,7 @@ relations:
 
 ## Synopsis
 
-    headwater new <kind> --title <text> [--summary <text>] [--relates <relation=identifier>] [--facet <facet=value>] [--directory <path>] [--file-name <name>] [--drafted-by <who>] [--now <date>] [--root <path>]
+    headwater new <kind> --title <text> [--summary <text>] [--relates <relation=identifier>] [--facet <facet=value>] [--shelf <name>] [--directory <path>] [--file-name <name>] [--drafted-by <who>] [--now <date>] [--root <path>]
 
 The command proposes and writes one document whose kind, shelf, facets, sections and identifier come from the resolved taxonomy.
 
@@ -60,6 +60,8 @@ The repository must have a readable consumer declaration, resolved taxonomy lock
 
 The title is required. A supplied relation must declare `created_by: scaffold` or `created_by: agent`, connect permitted kinds and resolve at its target. An anchor target binds through the resolvers that `headwater check` uses, so a `governs` pattern that matches no entry is refused. A review of the pull request that carries an `agent` edge accepts it ([HW-DR-0104](../decisions/0104-an-agent-writes-governs-traces-to-and-cited-in-through-the-verb-and-the-review-of-its-pull-request-is-the-acceptance.md)). A supplied facet must be required by the kind or bound by the shelf path. It must not be one that a declaration decides, and it must use a permitted value. A facet holds one value, so give `--facet` once for each facet. When `--facet` names one facet twice, the command refuses, names the facet and both values, and writes nothing, not even a claim. It refuses two equal values too. The identifier the run mints must be claimed by no document and by no file of the claim store.
 
+A kind can sit on more than one shelf. For such a kind, `--shelf <name>` is required, because nothing else states which shelf the new document joins. Without it, the command refuses, names `--shelf <name>` and each shelf of the kind, and writes nothing, not even a claim. The shelf that the caller names then decides the folder, the layout, the bound facets and the discriminator. `--directory`, `--file-name` and `--facet` apply to that shelf. For a kind on one shelf, `--shelf` is optional and can name only that shelf. When `--shelf` names a shelf that the kind does not sit on, the command refuses and writes nothing. The refusal names the value and each shelf of the kind.
+
 A shelf whose path puts a glob before a fixed file name, such as `docs/modules/*/README.md`, does not decide the directory. For a kind on such a shelf, `--directory` is required. A shelf such as `docs/specifications/*/*.md` puts a glob before a last segment that is also a glob. That shelf does not decide the directory either, so `--directory` is required there too. Without it, the command refuses, names `--directory <path>`, and writes nothing.
 
 A shelf whose last segment is a glob and whose other segments are literal, such as `docs/standards/**`, names a folder. Without `--directory`, the command writes into that folder. With `--directory`, the command writes into the directory that the caller names. That directory must be the folder of the shelf or a directory under it, compared segment by segment, so `docs/standardsx` is not under `docs/standards`. A segment that a facet binds takes its value first, so `docs/contexts/{context}/contracts/**` with `context=billing` names the folder `docs/contexts/billing/contracts`.
@@ -88,6 +90,7 @@ The document must be under one of the corpus roots that `corpus.root` or `corpus
 | `--relates <relation=identifier>` | Adds a repeatable relation that a scaffold or an agent creates. The value is an identifier, or a path or pattern where the relation admits an anchor. |
 | `--summary <text>` | Supplies the value of the facet in the `scent` role. |
 | `--facet <facet=value>` | Supplies a hand-entered facet value, or the folder of a facet that the shelf path binds. Give it once for each facet. |
+| `--shelf <name>` | Names the shelf that the document joins, by its name in the taxonomy. Required for a kind that sits on more than one shelf, and optional for a kind on one shelf. |
 | `--directory <path>` | Names the directory where the shelf leaves it open. That is a shelf with a glob before its last segment, or a folder under a shelf whose last segment is a glob. |
 | `--file-name <name>` | Names the file, in place of the slug of the title, on a shelf whose last segment is a glob and that declares no `layout`. |
 | `--drafted-by <who>` | Writes `<who>` as `drafted_by` under `provenance`, in place of the git identity. The command refuses an empty value and a value with a control character, and writes nothing. |

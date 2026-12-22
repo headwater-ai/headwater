@@ -66,11 +66,12 @@ On a tree with no `.headwater/` directory, each verb that reads the lock refuses
 
 Read the fragment before you paste it. The purpose is a first draft, because a tree does not say what a page is for. The kind requires each front-matter key that every page of the directory writes, so remove a requirement that you do not mean. It also requires each heading that every page writes. A heading that ends in an explicit id, such as `## Setup {#install}` on a Docusaurus site, gives the section `Setup`. A link to `#install` also resolves ([HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md)).
 
-The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So after the resolve, a proposed kind that has pages with no `id` gets one `identifier.unusable` finding, on `.headwater/taxonomy.lock` ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). A page whose `id` is a list gets its own finding. A second `#` comment in the fragment gives the count of these pages. An `id` value that another tool wrote, such as `index`, can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). Do these three things in order:
+The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So after the resolve, a proposed kind that has pages with no `id` gets one `identifier.unusable` finding, on `.headwater/taxonomy.lock` ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). A page whose `id` is a list gets its own finding. A second `#` comment in the fragment gives the count of these pages. An `id` value that another tool wrote, such as `index`, can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). Do these four things in order:
 
 1. Put the fragment under `add:` in `.headwater/overlay.yml`.
 2. Run `headwater taxonomy resolve`.
-3. Run `headwater infer --write --owner <name>` again. That run reads the resolved taxonomy. So it records, as an adoption task, each finding that the fragment causes and that would fail a strict run.
+3. Run `headwater check --fix`, and read the diff. The next step records a missing claim file as debt, and `--fix` then does not write that file.
+4. Run `headwater infer --write --owner <name>` again. That run reads the resolved taxonomy. So it records, as an adoption task, each finding that the fragment causes and that would fail a strict run.
 
 **A directory of pages with no front matter gets no fragment.** The fragment reads front matter as its evidence, and such a directory has none. `infer` names each of its pages with the reason `no front matter`. Declare a purpose, a kind and a shelf for it yourself, in the shape that the fragment writes. Keep the shelf homogeneous, so that the path alone names the kind. These lines declare a `guides` shelf for `docs/guides/`:
 
@@ -121,6 +122,12 @@ last_verified: 2026-01-15
 ```
 
 Give each facet that the line names. A facet with a closed set of values, such as `status`, takes a value from its set, and `headwater check` reports a value outside it. Once a page is typed, `headwater explain <path>` prints its kind, its required facets and its required sections. A page that writes no `id` is an `identifier.unusable` error, because no edge can name it. Where the kind declares an identifier scheme, the finding is on the page. Where the kind declares none, one finding on `.headwater/taxonomy.lock` names the kind and counts its pages. Write an `id`, or record the finding as adoption debt below. Run `headwater check` again after each page or each directory.
+
+A kind can declare an identifier scheme, as `decision` in `headwater/standard` does. Where the scheme sets `allocation: reconcile-first`, or the shelf declares a `layout`, each identifier needs a claim file. With claim files, two branches that give one identifier to two pages get a merge conflict. A page of a kind with no scheme, such as `guides` above, needs no claim.
+
+A page that you typed by hand has no claim file. So the first check after you write the `id` values reports one `identifier.claim.missing` error for each page that needs one. Run `headwater check --fix`, which writes the claim files, one for each identifier, under `.headwater/ids/`. The command also makes the other corrections that need no judgment, so read the diff. Then commit the claim files with the pages.
+
+An `id` that two pages share gets no claim and no `identifier.claim.missing` error. Each of the two pages keeps an `identifier.claimed_twice` error. Correct the `id` of one page, and run `headwater check --fix` again.
 
 A shelf that admits more than one kind names a discriminator facet instead. The line then names that facet and the kinds that the shelf admits. Write the facet with the kind that the page is, and then the facets of that kind.
 
@@ -184,7 +191,7 @@ Then run `headwater check` again. A link that the site serves passes, and a link
 
 ### Record the rest as adoption debt
 
-A tree that has run for years has more findings than one change can fix. `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
+A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, and `--fix` then writes no claim for that page. `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
 
 `infer` does not record an advisory finding. Such a finding does not fail a strict run. The next `headwater check` still reports it as a live finding, and the total of findings counts it. `infer` prints the count of the advisory findings that it left live. Under the total, the report gives the held findings by severity, for example `12 held as debt: 12 errors, 0 warnings`. `headwater check --verbose` lists each held finding under `not reported`. Read the tasks that a run wrote before you commit them, and fix the ones that are cheap now. When you move a document that the block holds, run `headwater infer --move <old path> <new path>` after `git mv`. The pair then follows the document and keeps its owner and its end date. A second `infer --write` gives it a new task with a new end date.
 

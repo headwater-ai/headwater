@@ -58,7 +58,7 @@ use std::path::Path;
 /// shelf declares no `layout` under a scheme that does not reconcile: there the
 /// file name is the slug the identifier already patterns, so a collision
 /// renames a document and git reports it.
-/// [`headwater_check::claim::takes_a_claim`] is the predicate,
+/// [`headwater_check::claim::kind_takes_a_claim`] is the predicate,
 /// [`crate::propose`] is the one caller of it, and the answer reaches here on
 /// the plan.
 pub fn write(root: &Path, plan: &Plan) -> Result<Option<String>, Refusal> {
@@ -217,7 +217,7 @@ pub fn kept(claim: &str, document: &str) -> String {
 ///
 /// It reads the plan and decides nothing. The decision was made once, against
 /// the shelf and the scheme, by the predicate
-/// [`headwater_check::claim::takes_a_claim`] that `identifier.claim.missing`
+/// [`headwater_check::claim::kind_takes_a_claim`] that `identifier.claim.missing`
 /// reads too.
 pub fn claimed(plan: &Plan) -> Option<String> {
     plan.minting.as_ref()?.claim.clone()

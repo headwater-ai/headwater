@@ -992,6 +992,60 @@ fn a_split_into_a_second_directory_is_not_a_second_run() {
     );
 }
 
+/// One kind on two shelves.
+const TWO_SHELVES: &str = "
+  identifier_schemes.component_doc_id: {pattern: \"{namespace}-CMP-{seq:04d}\", namespace: HW, allocation: reconcile-first}
+
+  kinds.component_doc:
+    is_a: governed_document
+    purpose: rationale
+    voice: declarative
+    lifecycle: standard
+    language: ste_house
+    identifier: {scheme: component_doc_id}
+
+  shelves.component_a:
+    title: The first component
+    path: docs/component-a/**
+    homogeneous: true
+    kind: component_doc
+
+  shelves.component_b:
+    title: The second component
+    path: docs/component-b/**
+    homogeneous: true
+    kind: component_doc
+";
+
+/// `split` has no `--shelf`, so its refusal of a kind on two shelves names the
+/// shelves and gives the flag only as part of a `headwater new` command
+/// (#2349).
+#[test]
+fn a_kind_on_two_shelves_is_refused_without_offering_a_flag_split_does_not_take() {
+    let root = shelf_root("two-shelves", TWO_SHELVES);
+    let before = root.tree();
+    let mut flags = SPEC_FLAGS.to_vec();
+    flags[1] = "component_doc";
+    let refused = root.split("spec.md", &flags, &["--write"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    let stderr = String::from_utf8_lossy(&refused.stderr).to_string();
+    for named in [
+        "`component_a`",
+        "`component_b`",
+        "`headwater split` takes a kind with one shelf",
+        "`headwater new component_doc --shelf <name>`",
+    ] {
+        assert!(stderr.contains(named), "{named}: {}", text(&refused));
+    }
+    assert_eq!(
+        stderr.matches("--shelf").count(),
+        1,
+        "the flag is named only in the `headwater new` command: {}",
+        text(&refused)
+    );
+    assert_eq!(root.tree(), before, "a refused split writes nothing");
+}
+
 /// Three shelves besides the specification shelf: a glob last, a fixed file
 /// name after a glob, and one file. Each has a kind of its own, because a
 /// kind on two shelves is refused before any placement is read.
