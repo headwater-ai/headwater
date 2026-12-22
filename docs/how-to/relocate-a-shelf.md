@@ -143,7 +143,7 @@ Trimmed to three of 377 lines. On 2026-12-22, this step ran against a scratch co
 **A link to the shelf index moves with the shelf.** Four of the 732 links named `docs/decisions/README.md`, the generated index. The index mints no identifier and has no claim. The claims of the records beside it prove where it went. The fix writes such a link when each of these is true.
 
 - Every claimed record on the shelf moved from one old root to the root of the shelf's new path.
-- No shelf stands at the old root now, and its records did not go to two shelves.
+- No shelf stands at the old root now, and no claimed record went from it to another place.
 - The index stands at the new root, and `headwater generate` wrote it.
 - Nothing stands at the old path of the index.
 

@@ -366,19 +366,19 @@ pub fn compose_holding(
         };
         held.iter()
             .filter(rests)
-            .map(|patch| (patch.path(), "held back by `--path`"))
+            .map(|patch| (patch.path(), written(patch), "held back by `--path`"))
             .chain(
                 patches
                     .iter()
                     .filter(rests)
                     .filter(|patch| refused.iter().any(|path| path == patch.path()))
-                    .map(|patch| (patch.path(), "refused")),
+                    .map(|patch| (patch.path(), written(patch), "refused")),
             )
             .next()
     };
     // What waits, by the link it waits for, so that one link is one line
     // however many claims rest on it.
-    let mut behind_a_patch: BTreeMap<(&str, &str), Vec<Waits<'_>>> = BTreeMap::new();
+    let mut behind_a_patch: BTreeMap<(&str, &str, &str), Vec<Waits<'_>>> = BTreeMap::new();
     let mut behind_a_person: BTreeMap<usize, Vec<Waits<'_>>> = BTreeMap::new();
     let mut waits = |claim, from| {
         let link = behind(claim);
@@ -396,9 +396,9 @@ pub fn compose_holding(
     };
     making.retain(|path, _| !waits(path, None));
     repointing.retain(|path, (from, _)| !waits(path, Some(from)));
-    for ((link, why), claims) in behind_a_patch {
+    for ((path, link, why), claims) in behind_a_patch {
         out.waiting.push(format!(
-            "headwater: {}: a link in {link} that rests on {} move was {why}, so {}. Run \
+            "headwater: {}: the link `{link}` in {path} rests on {} move and was {why}, so {}. Run \
              `headwater check --fix` again with no `--path`",
             still(&claims),
             its(&claims, "its", "their"),
@@ -437,6 +437,14 @@ pub fn compose_holding(
         });
     }
     out
+}
+
+/// The destination a link patch replaces, as the author wrote it.
+fn written(patch: &Patch) -> &str {
+    match patch {
+        Patch::Destination { from, .. } => from,
+        _ => "",
+    }
 }
 
 /// A claim that waits for a link: its file, and the path it names, which is
@@ -2434,7 +2442,8 @@ mod tests {
         assert!(held.files.is_empty(), "{:?}", held.files);
         assert_eq!(held.waiting.len(), 1);
         assert!(
-            held.waiting[0].contains("held back by `--path`"),
+            held.waiting[0].contains("the link `0001-one.md` in a.md")
+                && held.waiting[0].contains("held back by `--path`"),
             "{:?}",
             held.waiting
         );

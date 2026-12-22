@@ -43,8 +43,10 @@
 //! 2. Every claimed document that stands there has one, and all of them give
 //!    one D. A record that did not move, or a second D, proves nothing.
 //! 3. D is not R, and D is neither the repository root nor the root of a
-//!    shelf the taxonomy still declares. Records of one D that now stand under
-//!    two roots are a split, and a split proves nothing.
+//!    shelf the taxonomy still declares. No claimed record left D for any
+//!    other place, whether or not its move is proven. Such a D was split, and
+//!    a split proves nothing. A record that still stands under D did not
+//!    leave it.
 //! 4. `R/<name>` is generated. A README somebody wrote is not proven, because
 //!    a shared name is not evidence.
 //! 5. Nothing stands at `D/<name>`, and no claim names it.
@@ -209,8 +211,7 @@ impl Moves {
         for (old, new, rests) in &proven {
             // Condition 3. `new` is a root of `roots`, so this also refuses a
             // shelf that did not move.
-            let split_in_two = proven.iter().filter(|(other, ..)| other == old).count() > 1;
-            if roots.contains_key(*old) || split_in_two {
+            if roots.contains_key(*old) || went_elsewhere(old, new, claims, index, schemes) {
                 continue;
             }
             for entry in &index.paths {
@@ -303,6 +304,35 @@ impl Moves {
     pub fn is_empty(&self) -> bool {
         self.forward.is_empty()
     }
+}
+
+/// Whether a claimed document left the directory `old` for a path that is not
+/// the same one under `new`. The claims are read and not the proven moves, so
+/// a record that also changed its name counts.
+fn went_elsewhere(
+    old: &str,
+    new: &str,
+    claims: &Claims,
+    index: &Index,
+    schemes: &[(String, String)],
+) -> bool {
+    claims.entries().iter().any(|claim| {
+        let Some(suffix) = claim
+            .claimant
+            .strip_prefix(old)
+            .filter(|suffix| suffix.starts_with('/'))
+        else {
+            return false;
+        };
+        index.paths.iter().any(|entry| {
+            entry.id.as_deref() == Some(claim.id.as_str())
+                && schemes.iter().any(|(kind, scheme)| {
+                    entry.kind.as_deref() == Some(kind) && *scheme == claim.scheme
+                })
+                && entry.path != claim.claimant
+                && entry.path.strip_prefix(new) != Some(suffix)
+        })
+    })
 }
 
 /// A repository path as its directory and its file name.
@@ -673,6 +703,39 @@ mod tests {
             &[shelf("docs/adr/**"), shelf("docs/rulings/**")],
             "a shelf that split in two",
         );
+        // 3. A split whose second shelf already held a record of its own, so
+        // the claims give that shelf no old root. The record that went there
+        // kept its name in one case and changed it in the other.
+        for third in ["docs/archive/0003-three.md", "docs/archive/0003-drei.md"] {
+            let mut split = old();
+            split.push(claim("DR-3", "docs/decisions/0003-three.md"));
+            split.push(claim("DR-4", "docs/archive/0004-four.md"));
+            refused(
+                split,
+                new(vec![
+                    index(),
+                    entry(third, "DR-3", "decision"),
+                    entry("docs/archive/0004-four.md", "DR-4", "decision"),
+                ]),
+                &[shelf("docs/adr/**"), shelf("docs/archive/**")],
+                third,
+            );
+        }
+        // A record left behind in the old directory did not go elsewhere, and
+        // neither did one of a directory whose name only opens alike.
+        let mut left = old();
+        left.push(claim("DR-3", "docs/decisions/0003-three.md"));
+        left.push(claim("DR-4", "docs/decisions-old/0004-four.md"));
+        let left = moves(
+            left,
+            new(vec![
+                index(),
+                entry("docs/decisions/0003-three.md", "DR-3", "decision"),
+                entry("docs/archive/0004-four.md", "DR-4", "decision"),
+            ]),
+            &[shelf("docs/adr/**"), shelf("docs/archive/**")],
+        );
+        assert_eq!(left.led(was).map(|moved| moved.claims.len()), Some(2));
         // 3. The records stood at the repository root.
         let at_the_root = moves(
             vec![claim("DR-1", "0001-one.md")],
