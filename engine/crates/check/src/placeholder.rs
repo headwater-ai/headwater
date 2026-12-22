@@ -38,6 +38,40 @@
 //! `TODO`". An authored `TODO: pick the pool size before launch.` is an
 //! author's note, and this rule does not read it.
 //!
+//! # A required section with nothing under its heading
+//!
+//! A person who deletes the prompt and writes nothing in its place leaves a
+//! section that is as unwritten as one that still holds the prompt, and before
+//! the second edition of this rule that document passed with no finding (#2373).
+//! So the rule also names each top-level heading that names a section the kind
+//! requires, matched by [`crate::sections::required_headings`], the one copy of
+//! the comparison that `section.required.missing` makes, when its range holds
+//! nothing:
+//!
+//! - The range runs from the heading to the next top-level heading of the same
+//!   level or a higher one, or to the end of the body.
+//! - It holds nothing when every block in it is a top-level heading or raw HTML
+//!   whose whole text is HTML comments, such as a `headwater allow` directive.
+//!   Any other block is content: a paragraph, a list item, a table cell, a code
+//!   block, and a quotation, whose remedy is not "write the section". A link or
+//!   an image outside the headings is content too, such as an image with no
+//!   alternative text.
+//! - So a section that holds only sub-headings, each with text below it, has
+//!   content and gives no finding. A section that holds only sub-headings and
+//!   no text anywhere in its range is empty, and gives one finding at the
+//!   required heading.
+//! - A section that still holds the prompt has a paragraph, so only the prompt
+//!   finding names it, and nothing is reported twice.
+//!
+//! The finding is the same warning with no patch, for the reason the next
+//! section gives. An authored `TODO` under a heading is still content.
+//!
+//! The empty section is a finding of this rule, not of a rule of its own,
+//! because the defect is the one this rule names: the section is unwritten,
+//! and the remedy is to write it. Reopen that question when an adopter needs
+//! an empty section at a different posture from a leftover prompt, because the
+//! two would then need separate rules and separate controls.
+//!
 //! # Every lifecycle state, `draft` included
 //!
 //! The measured case in HW-OBL-0113 is a draft that the MCP `new` tool wrote.
@@ -58,7 +92,7 @@ use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{DocumentCheck, DocumentView};
 use crate::shape::Shape;
-use headwater_doc::body::{BlockKind, Ownership};
+use headwater_doc::body::{BlockKind, Body, Ownership};
 
 pub const RULE: &str = "scaffold.placeholder.unwritten";
 
@@ -86,7 +120,9 @@ pub fn facet_prompt(facet: &str) -> String {
 /// a prompt an author copied into a facet the kind does not require is still
 /// a prompt.
 pub struct Placeholder {
-    kinds: Vec<String>,
+    /// Each kind the rule instantiates, and the sections it requires, which
+    /// are the headings whose range the empty-section reading reads.
+    kinds: Vec<(String, Vec<String>)>,
 }
 
 impl Placeholder {
@@ -100,7 +136,7 @@ impl Placeholder {
                     !shape.required_sections(&kind.name).is_empty()
                         || !shape.required_facets(&kind.name).is_empty()
                 })
-                .map(|kind| kind.name.clone())
+                .map(|kind| (kind.name.clone(), shape.required_sections(&kind.name)))
                 .collect(),
         }
     }
@@ -108,15 +144,17 @@ impl Placeholder {
 
 impl DocumentCheck for Placeholder {
     const RULE: &'static str = self::RULE;
-    /// The first edition of this rule.
+    /// The second edition, and this one also names a required section with
+    /// nothing under its heading (#2373), so it reports a document that the
+    /// first edition passed.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     /// The section prompt is in the body.
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
-        self.kinds.iter().any(|known| known == kind)
+        self.kinds.iter().any(|(known, _)| known == kind)
     }
 
     fn evaluate(&self, view: &DocumentView<'_>) -> Outcome {
@@ -181,7 +219,94 @@ impl DocumentCheck for Placeholder {
                         }
                     }),
             );
+            let kind = view.kind();
+            let required = self
+                .kinds
+                .iter()
+                .find(|(known, _)| known == kind)
+                .map(|(_, sections)| sections.as_slice())
+                .unwrap_or_default();
+            findings.extend(empty_sections(body, required).into_iter().map(
+                |(index, section)| {
+                    let (line, column) = at(Some(body.blocks[index].span));
+                    Finding {
+                        rule: self::RULE,
+                        severity: Severity::Warn,
+                        obligation: None,
+                        path: path.to_string(),
+                        line,
+                        column,
+                        message: format!(
+                            "the section `{section}` that `{kind}` requires has nothing under its heading"
+                        ),
+                        remediation: format!(
+                            "write the section `{section}` in {path}, under its heading"
+                        ),
+                        patch: None,
+                    }
+                },
+            ));
         }
         Outcome::failed(findings)
     }
+}
+
+/// Each required heading whose range holds nothing, as the module doc states
+/// it: the index of the heading's block, and the section it names.
+///
+/// The scanner keeps no block that holds no text, so an image with no
+/// alternative text reaches `body.links` and not `body.blocks`. A link or an
+/// image in the range, outside every heading in it, is content too.
+fn empty_sections<'a>(body: &Body, required: &'a [String]) -> Vec<(usize, &'a str)> {
+    crate::sections::required_headings(body, required)
+        .into_iter()
+        .filter(|(index, _)| {
+            let heading = &body.blocks[*index];
+            let Some(level) = heading.level() else {
+                return false;
+            };
+            let mut html = String::new();
+            let mut headings = vec![heading.span];
+            let mut end = usize::MAX;
+            for block in &body.blocks[index + 1..] {
+                match block.kind {
+                    BlockKind::Heading(next) if block.quote_depth == 0 => {
+                        if next <= level {
+                            end = block.span.start.offset;
+                            break;
+                        }
+                        headings.push(block.span);
+                    }
+                    BlockKind::Html => html.push_str(&block.text()),
+                    _ => return false,
+                }
+            }
+            let linked = body.links.iter().any(|link| {
+                let at = link.span.start.offset;
+                at > heading.span.start.offset
+                    && at < end
+                    && !headings
+                        .iter()
+                        .any(|span| span.start.offset <= at && at < span.end.offset)
+            });
+            !linked && comments_only(&html)
+        })
+        .collect()
+}
+
+/// Whether raw HTML is nothing but comments and white space. An unclosed
+/// comment counts as content, because the parser hides everything after it,
+/// so the rule cannot tell what the section holds.
+fn comments_only(html: &str) -> bool {
+    let mut rest = html.trim_start();
+    while !rest.is_empty() {
+        let Some(open) = rest.strip_prefix("<!--") else {
+            return false;
+        };
+        let Some(close) = open.find("-->") else {
+            return false;
+        };
+        rest = open[close + 3..].trim_start();
+    }
+    true
 }
