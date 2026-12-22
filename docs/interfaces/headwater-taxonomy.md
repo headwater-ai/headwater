@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-taxonomy
 status: current
 status_since: 2026-09-06
 summary: "How to validate, resolve, audit, publish, vendor, compare, migrate, draw and list the kinds of taxonomy packages."
-last_verified: 2026-12-18
+last_verified: 2026-12-22
 title: "headwater taxonomy"
 relations:
   governs:
@@ -84,6 +84,30 @@ The promotion rate of [Q15](../spec/decisions.md#q15--a-synthesized-content-tier
 
 **`vendor` takes a directory or a location, and one crate keeps the network out of the checking loop.** A location is the URL of a published artifact zip. The run fetches it through `headwater-fetch` and unpacks it into a temporary directory. Then it checks those bytes in the same way as a directory that the caller fetched by other means. `headwater-fetch` is the one crate with a client, and only `headwater-cli` links it ([HW-DR-0075](../decisions/0075-the-vendor-verb-may-take-a-location-and-the-fetch-lives-only-in-a-crate-the-checking-loop-never-links.md)). `engine/crates/cli/tests/network_boundary.rs` reads the lock file and fails when any other crate reaches the client. That test holds the crate graph, so no library crate can call the client. It does not hold the binary, where `check` and `vendor` share one crate. So inside `headwater-cli`, the [non-negotiable](../spec/vision-and-scope.md#non-negotiables) rests on one call site, the `vendor` arm, and a reviewer reads it. A binary built without the `fetch` feature opens no socket. `publish` writes the artifact that `vendor` reads.
 
+**`.headwater/taxonomy.yml` can state the location, and then `vendor` takes no argument** ([#2577](https://github.com/headwater-ai/headwater/issues/2577)). The key is `taxonomy.location`, beside `package`, `version` and `digest`:
+
+```yaml
+taxonomy:
+  package: acme/headwater-taxonomy
+  version: 3.2.0
+  digest: sha256:6c2f…
+  location: https://artifacts.example.com/headwater-taxonomy-3.2.0.zip
+```
+
+`headwater taxonomy vendor` with no argument fetches that location and holds the artifact to `taxonomy.digest`. An argument on the command line takes the place of the declared location, and `--expect` keeps its meaning. A package that is not the pinned one is refused with both digests, and the run installs nothing. The run also exits 1 where the pinned artifact is not of the package that `taxonomy.package` names. That artifact is installed, because its bytes are the pinned ones, and the message names both packages. With no argument and no `taxonomy.location`, the verb exits 1 before any fetch and names the key. With a location and no digest, it exits 1 before any fetch, as it does for an argument with no digest.
+
+The value is one `https://` URL, or an `http://` URL of this machine. Every verb that reads the declaration refuses a value that is not one scalar, a value with another scheme, and a path. It also refuses a URL with no host, with a space or a control character, or with user information, such as `user:password@`. The refusal names the key and never repeats the value, because the value can hold a secret. `vendor` alone refuses an `http://` URL of another machine, when it fetches. `resolve` holds the text of the key and opens no connection. The location is not a source of the lock, so a change to it alone does not make the lock stale. An engine before the release that added this key ignores it and says nothing. A corpus that depends on the key states an `engine` range that begins at that release ([distribution and federation](../spec/distribution-and-federation.md#consuming)).
+
+**Where the package is absent and the declaration states both values, the printed command is `headwater taxonomy vendor`.** That is the full command, and it holds no placeholder. The message does not repeat the location, because a pull request can edit the declaration, and a reader pastes the command into a shell. `validate`, `resolve`, `resolve --check`, the steps before a lock and the remedy of `taxonomy.pin.diverged` print this command. A declared location wins over the address of `headwater/standard` that the engine holds. Where the declaration states a location and no digest, the command is `headwater taxonomy vendor --expect <digest>`. The digest is the publisher's to give, so no complete command exists there.
+
+**A repository can keep the package folder out of git.** Three files make the setup:
+
+1. State `package`, `version`, `digest` and `location` in `.headwater/taxonomy.yml`, and commit the file.
+2. Add the line `/.headwater/packages/` to `.gitignore`. Commit `.headwater/taxonomy.lock`, and never ignore it.
+3. In CI, run `headwater taxonomy vendor` before `headwater check --strict`.
+
+A clone then has no package folder. `check` names the one command that installs it, and it opens no connection itself. A person runs the same command once after a clone, and again after a change to the pin.
+
 `diff` and `migrate` refuse an artifact of another package, in both directions, before they measure or write anything ([distribution and federation](../spec/distribution-and-federation.md#upgrading)).
 
 A selected bundle of the candidate can add a leaf that an `add` in the overlay also writes. That pair is an `add` collision, as a collision with the base is ([HW-DR-0147](../decisions/0147-an-overlay-add-that-writes-a-leaf-a-bundle-adds-is-a-collision-and-taxonomy-diff-reports-it-under-addressability.md)). It breaks `addressability`, and `diff` prints it as a judgment task with both declarations. Where both declarations are lists, the task also names the `add_to` repair.
@@ -128,7 +152,7 @@ The consumer declaration and package sources must be readable for source operati
 | `resolve [--check]` | Writes or checks `.headwater/taxonomy.lock`. |
 | `audit [--now <date>] [--record] [--json]` | Measures the taxonomy against the corpus. `--record` appends one adoption reading to `.headwater/adoption.jsonl`, and refuses a reading the store already holds at this lock and this date. `--json` writes the subject and the governed scope as one JSON document on standard output. |
 | `publish [--package <name>] [--from <dir>] [--assembly <name-or-dir>] [--out <dir>] [--clear-killed] [--check] [--json]` | Writes a package artifact and release record, or a flattened artifact from an assembly. `--assembly` takes the name of a recipe inside the package, or the path of a recipe directory outside it. `--clear-killed` removes the files a killed publish left at the output directory, and publishes in the same run. `--json` writes the record as one JSON document on standard output. `--check` takes `--from` and no other option. It writes nothing in the tree, and it compares the vendored copy with a fresh publish of the source. |
-| `vendor <dir-or-location> [--expect <digest>]` | Installs an artifact after digest validation, from a directory somebody already fetched or from an `https://` location this verb fetches. It reports a second artifact installed under the version already there, with both digests and both member counts. Where `--expect` supplied the digest, the artifact matched it and `.headwater/taxonomy.yml` declares no `taxonomy.digest`, it writes that digest there. It never replaces a declared pin. Where the declaration names the package it installed at the placeholder version `0.0.0`, it writes the installed version over that value, and it touches no other version. It then prints the steps that are left before a lock. Where a fetch fails, it names the directory form. |
+| `vendor [<dir-or-location>] [--expect <digest>]` | Installs an artifact after digest validation, from a directory somebody already fetched or from an `https://` location this verb fetches. With no argument, it fetches the `taxonomy.location` of `.headwater/taxonomy.yml`. It reports a second artifact installed under the version already there, with both digests and both member counts. Where `--expect` supplied the digest, the artifact matched it and `.headwater/taxonomy.yml` declares no `taxonomy.digest`, it writes that digest there. It never replaces a declared pin. Where the declaration names the package it installed at the placeholder version `0.0.0`, it writes the installed version over that value, and it touches no other version. It then prints the steps that are left before a lock. Where a fetch fails, it names the directory form. |
 | `diff <dir> [--to <version>] [--now <date>] [--json]` | Compares a fetched artifact with the current taxonomy. `--to` takes a version or a range and refuses an artifact outside it. A range takes a pre-release only when it names one of the same three numbers ([HW-DR-0157](../decisions/0157-a-package-version-is-read-as-semver-2-0-0-and-a-pre-release-satisfies-only-a-range-that-names-one.md)). `--json` writes the measurement as one JSON document on standard output. |
 | `migrate <dir> [--to <version>] [--apply] [--now <date>] [--json]` | Reports or applies migration steps. `--to` reads as it does for `diff`. It reads the version it migrates from out of the lock header against no pin, and it refuses a transition that is not forward. `--json` writes the plan as one JSON document on standard output. |
 | `graph [--view concrete\|abstract] [--legend]` | Prints the resolved taxonomy as a Mermaid flowchart on standard output, and writes no file. `--view abstract` draws the abstract kinds and the kinds under them. `--legend` adds a key. |
@@ -151,7 +175,7 @@ The command reads the system date when a subcommand has `--now` and no date is s
 
 | Path | How this verb treats it |
 |---|---|
-| `.headwater/taxonomy.yml`, package sources and overlay | Read by validation and resolution. |
+| `.headwater/taxonomy.yml`, package sources and overlay | Read by validation and resolution. `vendor` reads the declaration for `taxonomy.digest`, and for `taxonomy.location` where it has no argument. |
 | `.headwater/taxonomy.lock` | Written by `resolve` without `--check`. Read by `diff`, which also re-hashes the source files it records. Read by `graph` and `kinds`, which read nothing else. |
 | `.headwater/adoption.jsonl` | Read by `audit`, and appended to by `audit --record`. |
 | `.headwater/imports/` | Read by `audit`, `diff` and `migrate` where `.headwater/taxonomy.yml` declares an import, for the anchors that an imported snapshot supplies. An `imports` entry that does not read stops the verb with exit 1, and so does an `at` path outside the repository root. |

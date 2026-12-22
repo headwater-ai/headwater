@@ -3,7 +3,7 @@ id: HW-DR-0170
 status: current
 status_since: 2026-12-15
 summary: "The engine names the address and the digest of the last released `headwater/standard`. `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor --expect`, one namespace line, `resolve`. `vendor` writes the installed version over `0.0.0`, and `init` never writes a digest."
-last_verified: 2026-12-15
+last_verified: 2026-12-22
 title: "The engine names the last released standard package and its digest, and its setup advice is one order"
 provenance:
   warrant: asserted
@@ -52,6 +52,8 @@ No message gave the address or the digest of a package. So no text in the loop l
 A line after the steps is for a reader with no network. It says to get the zip another way, unpack it outside the repository, and give `vendor` the directory.
 
 **The engine names the last released `headwater/standard`.** The version, the address of its zip and its digest are constants in `engine/crates/resolve/src/first_run.rs`. They are text. A verb that prints them opens no socket, so HW-DR-0075 and HW-REQ-0001 hold. For another package, the steps print `<location>` and `<digest>` and say that the publisher prints both.
+
+**A declaration that states its own location gets one command with no placeholder (2026-12-22, [#2577](https://github.com/headwater-ai/headwater/issues/2577)).** Where `.headwater/taxonomy.yml` states `taxonomy.location` and `taxonomy.digest`, the step is `headwater taxonomy vendor`, for `headwater/standard` too. The verb reads both values from the declaration. The step does not print the location, because a pull request can edit that value and a reader pastes the command into a shell. Where the declaration states a location and no digest, the step is `headwater taxonomy vendor --expect <digest>`. The pin stays the reader's to give ([HW-DR-0022](0022-q22-the-integrity-posture-of-a-published-package.md)). The paragraph above holds where the declaration states no location.
 
 **`vendor` writes the version.** Where the declaration names the package that `vendor` installed, and its version is the placeholder `0.0.0`, `vendor` writes the installed version over it. It touches no other version. The digest that the reader gave already fixes the version, so this asks for no new trust.
 
