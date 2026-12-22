@@ -314,6 +314,32 @@ fn a_repository_extends_the_verb_with_the_file_that_extended_the_scripts() {
     assert!(new.0.join("ran-review").exists(), "hw_local_review ran");
 }
 
+/// A harness can start a hook from a directory below the project, and a
+/// program that a moment starts gets no variable that carries the text.
+#[test]
+fn a_moment_finds_the_layer_of_the_project_and_leaves_no_text_in_the_environment() {
+    let new = an_adopter("below");
+    std::fs::create_dir_all(new.0.join(".claude/hooks")).expect("made");
+    let engine = format!("    printf '%s' '{}'", shell(Path::new(binary())));
+    let review = "    env > \"$hw_root/ran-review\"\n    return 0";
+    an_extension(&new.0, Some(&engine), review);
+    let project = new.0.to_string_lossy().into_owned();
+    let output = run_command(
+        &new.0.join(".claude"),
+        &command_of(&new_settings(&new.0), "review"),
+        &stop_payload(&new.0, "below", false),
+        &no_engine(),
+        &[],
+        &[("CLAUDE_PROJECT_DIR", &project)],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let env = std::fs::read_to_string(new.0.join("ran-review")).expect("hw_local_review ran");
+    assert!(env.contains("CLAUDE_PROJECT_DIR="), "{env}");
+    for name in ["HEADWATER_HOOK_TEXT", "HEADWATER_HOOK_ENGINE"] {
+        assert!(!env.contains(name), "{name} is still set:\n{env}");
+    }
+}
+
 /// Where `lib.local.sh` defines `hw_engine`, that function alone decides. An
 /// engine on the `PATH` is not a second answer when it fails.
 #[test]
