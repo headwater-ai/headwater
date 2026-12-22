@@ -42,12 +42,14 @@ No message gave the address or the digest of a package. So no text in the loop l
 
 ## Decision
 
-**The order is `init`, then `vendor`, then one edit, then `resolve`.** Every verb that gives setup advice prints the steps that are left for the tree, from one function. That function reads four facts off the tree. Is `.headwater/` there? Does the declaration read? Is the package installed? Does the overlay state a top-level `namespace`? On a tree with no `.headwater/`, `check` prints four steps:
+**The order is `init`, then `vendor`, then one edit, then `resolve`.** Every verb that gives setup advice prints the steps that are left for the tree, from one function. That function reads four facts off the tree. Is `.headwater/` there? Does the declaration read? Is the package installed? Does the declaration or its overlay state the corpus namespace? On a tree with no `.headwater/`, `check` prints four steps:
 
 1. `headwater init`
 2. `headwater taxonomy vendor <the address> --expect <the digest>`
-3. In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`.
+3. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`.
 4. `headwater taxonomy resolve`
+
+Step 3 edited the overlay until 2026-12-22. It edits the declaration now, because a corpus can have no overlay and every bound corpus has a declaration ([#2579](https://github.com/headwater-ai/headwater/issues/2579)). A tree whose overlay states the namespace gets no such step.
 
 A line after the steps is for a reader with no network. It says to get the zip another way, unpack it outside the repository, and give `vendor` the directory.
 

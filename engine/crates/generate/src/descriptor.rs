@@ -31,8 +31,9 @@
 //! therefore cannot disagree about which document a reader opens first.
 //!
 //! **An entry point carries no summary, and the grain is the reason.** A
-//! descriptor is committed and `generate --check` compares its bytes, so every
-//! member of it is a thing that a contributor must regenerate after changing.
+//! descriptor is committed unless the repository states that it is not (#2578),
+//! and `generate --check` compares its bytes, so every member of it is a thing
+//! that a contributor must regenerate after changing.
 //! A summary is prose in front matter. Carrying one here would make an ordinary
 //! wording edit fail the gate over a corpus whose structure nobody touched,
 //! and a gate that fires on prose teaches everyone to bypass it. A path and an
@@ -188,7 +189,9 @@ pub(crate) fn emit(
     plan.outputs.push(Output {
         path: PATH.to_string(),
         kind: Kind::CorpusDescriptor,
-        committed: true,
+        // A statement of the repository and not a member of the file: the bytes
+        // are the same whether or not it commits them (#2578).
+        committed: !projections.descriptor_uncommitted,
         bytes: value.render_pretty(),
         declared: None,
     });

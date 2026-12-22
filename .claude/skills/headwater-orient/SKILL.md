@@ -56,7 +56,7 @@ So one `explain` on a wrong guess still names the right document, and a second `
 
 ## Where a cold session starts
 
-`.headwater/corpus.json` names the entry points of this corpus: the document to open first on each shelf. It is written by `headwater generate` and held by `headwater generate --check`, so it is never stale in a way a run would not report.
+`.headwater/corpus.json` names the entry points of this corpus: the document to open first on each shelf. It is written by `headwater generate` and held by `headwater generate --check`, so it is never stale in a way a run would not report. Where the file is absent, run `headwater generate`, which writes it.
 
 Open an entry point when the subject is unknown. Use `explain` when a document is already named, even loosely, because a near miss is cheaper than a browse.
 
@@ -69,4 +69,4 @@ The test is whether you could name the file the answer is in. If yes, `explain` 
 ## What orientation does not settle
 
 `explain` reports the warrant of a document and never whether it is right. Contradictions between documents that each pass every rule are what a coherence sweep is for, and the `headwater-sweep` skill carries it. Whether the corpus owes something that nobody has written is a question for the same sweep, and for `headwater check` when a rule already reads it.
-<!-- installed by headwater init --harness, digest sha256:73864a3d09682fe3fe03d83b8da7c9ab7f9fa19e1a24d70b04ab9c89347f8805 -->
+<!-- installed by headwater init --harness, digest sha256:3f28d9c35f575be6d61b0c7d1a0e4c54f74db91f00e783f50f0153132dc9412a -->

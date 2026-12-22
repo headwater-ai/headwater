@@ -1599,7 +1599,7 @@
     {
       "rule": "taxonomy.lock.stale",
       "scope": "taxonomy",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {

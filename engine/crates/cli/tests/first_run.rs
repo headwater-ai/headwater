@@ -222,10 +222,10 @@ impl Walk<'_> {
             assert_eq!(code, Some(0), "the printed step `{step}` exits 0:\n{text}");
             return Some(text);
         }
-        // An edit: "In `<file>`, add the line `<line>` above `<anchor>`".
+        // An edit: "In `<file>`, add the line `<line>` below `<anchor>`".
         let quoted: Vec<&str> = step.split('`').skip(1).step_by(2).collect();
         assert!(
-            step.starts_with("In `") && step.contains("add the line") && quoted.len() >= 3,
+            step.starts_with("In `") && step.contains("` below `") && quoted.len() >= 3,
             "a step is a command or an edit this target can carry out as printed: {step}"
         );
         let (file, line, anchor) = (quoted[0], quoted[1], quoted[2]);
@@ -236,7 +236,7 @@ impl Walk<'_> {
             .position(|existing| existing.starts_with(anchor))
             .unwrap_or_else(|| panic!("{file} holds a line that opens `{anchor}`:\n{text}"));
         let mut lines: Vec<&str> = text.lines().collect();
-        lines.insert(at, line);
+        lines.insert(at + 1, line);
         std::fs::write(&path, format!("{}\n", lines.join("\n"))).expect("the edit writes");
         None
     }
