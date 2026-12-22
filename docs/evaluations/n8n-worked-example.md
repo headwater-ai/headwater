@@ -69,17 +69,17 @@ The entry assumed that a design specification belongs to a numbered series. A mo
 
 The [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/design-spec/fixtures/n8n/README.md#what-a-run-reports) carries the run in full, with the assembly that reproduces it. The summary:
 
-**4 files under the corpus root, 4 typed, 0 excluded, 4 checked, 13 findings, 9 of them errors and 4 warnings.** `headwater check --strict` exits 1. Each warning is `warrant.evidence.absent`: the front matter that this fixture adds states `evidence_basis: evidenced` on each document, and no document declares an evidence edge (#2376). This page does not give the count of check instances, because each rule that a release adds changes it. The fixture README states that count, and the n8n fixture job compares it with each run. The first and third read 42 and 38 until [HW-DR-0067](../decisions/0067-the-vendored-package-root-moves-under-headwater-and-the-old-root-is-named-in-a-refusal.md). The 38 were the vendored taxonomy package, which sat inside this corpus root and had to be excluded from it.
+**4 files under the corpus root, 4 typed, 0 excluded, 4 checked, 10 findings, 6 of them errors and 4 warnings.** `headwater check --strict` exits 1. Each warning is `warrant.evidence.absent`: the front matter that this fixture adds states `evidence_basis: evidenced` on each document, and no document declares an evidence edge (#2376). This page does not give the count of check instances, because each rule that a release adds changes it. The fixture README states that count, and the n8n fixture job compares it with each run. The first and third read 42 and 38 until [HW-DR-0067](../decisions/0067-the-vendored-package-root-moves-under-headwater-and-the-old-root-is-named-in-a-refusal.md). The 38 were the vendored taxonomy package, which sat inside this corpus root and had to be excluded from it.
 
-Three findings per document, and the same three on each one.
+Two findings per document, the same two on each one, and one finding on the lock for the four of them. The tenth finding is [the broken link](#the-broken-link-that-no-rule-reported-until-430).
 
 | Document | Rule | Severity |
 |---|---|---|
 | all four | `facet.required.missing` (`OB-FACET-1`), `title` not declared | error |
-| all four | `identifier.unusable` (`OB-ID-2`), a typed `design_spec` that declares no identifier | error |
+| the lock, once | `identifier.unusable` (`OB-ID-2`), the kind `design_spec` declares no identifier scheme and 4 of its 4 documents write no `id` | error |
 | all four | `warrant.evidence.absent` (`OB-WARRANT-7`), `evidence_basis: evidenced` and no evidence edge | warn |
 
-The run reported 8 findings until headwater/standard 4.0.0, which requires `title` on `design_spec`, 13 from 4.3.0, and 9 from 5.0.0, which requires no `sequence`. None of these four upstream files declares one. This repository will not write four titles into somebody else's documents to make the number go down.
+The run reported 8 findings until headwater/standard 4.0.0, which requires `title` on `design_spec`, 13 from 4.3.0, and 9 from 5.0.0, which requires no `sequence`. It reports 6 errors since [HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md), which reports a kind with no identifier scheme once. None of these four upstream files declares one. This repository will not write four titles into somebody else's documents to make the number go down.
 
 `identifier.unusable` is a third finding about the entry rather than about n8n. The design-spec entry declares five kinds and no identifier scheme for any of them. This repository mints `spec_id` in its own overlay, and an overlay is not an admitted library entry. So a corpus that takes the entry alone gets documents that can stand at neither end of a relation. The [diataxis fixture](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/diataxis/fixtures/README.md) reported the same rule six times for the same reason.
 
@@ -123,6 +123,8 @@ Three properties, and each one was measured rather than assumed.
 | `homogeneous: true`, with `doc_type` removed | 13, adding `facet.required.missing` for `doc_type` on all four |
 | `homogeneous: false`, `discriminator: doc_type`, `kinds: [design_spec]` | 9 |
 
+The three rows count errors, before HW-DR-0183 made the four `identifier.unusable` errors one. Since then they read 10, 10 and 6.
+
 The third row is what the fixture commits. A one-kind heterogeneous shelf makes the discriminator carry no information at all. Every document writes the one value the shelf admits, and the key exists to satisfy a facet requirement rather than to tell two kinds apart.
 
 **The answer to the bullet.** A shelf declared as a path pattern does resolve against a scattered corpus, and it costs three things that no collected corpus pays. An exclusion the collected shape never needed. A pattern so broad that it selects a whole source tree. A heterogeneous shelf with one kind on it. None of the three is a defect of the engine. All three are the shelf model meeting a corpus whose placement carries no information about kind.
@@ -139,7 +141,7 @@ The issue states that `lefthook.yml` runs `prettier --write` on every staged `.m
 
 That was verified rather than reasoned. A scratch directory with a `.prettierignore` of `**/*.md` and one badly formatted Markdown file: `prettier --check` reports `All matched files use Prettier code style` and exits 0. Remove the ignore file and change nothing else, and the same command reports a style issue on the same file.
 
-**So prettier catches 0 of the 13 findings, and 0 of anything else in these four files.**
+**So prettier catches 0 of the 10 findings, and 0 of anything else in these four files.**
 
 The counterfactual is worth one line, because it bounds the overlap. Run prettier over the four files with the ignore lifted and it rewrites three of them. Every change is blank lines around fenced blocks, table column alignment, and indentation inside a fenced block. None of it touches a heading, a facet, a link, a spelling or a sentence. **Even with the ignore lifted the overlap would be zero.**
 
@@ -157,18 +159,18 @@ The counterfactual is worth one line, because it bounds the overlap. Run prettie
 
 Not one pattern reaches `packages/@n8n/instance-ai/`, `packages/@n8n/expression-runtime/` or `packages/@n8n/local-gateway/`. Two further facts point the same way. Cubic reviews only the lines a pull request adds or modifies, and its `custom_instructions` block states the bar in terms of code rather than prose.
 
-**So cubic catches 0 of the 13.**
+**So cubic catches 0 of the 10.**
 
 ### The count itself
 
 | | Under the entry alone |
 |---|---|
-| Findings raised | 13 |
+| Findings raised | 10 |
 | Already caught by `prettier` | 0 |
 | Already caught by `cubic` | 0 |
-| Caught by neither | 13 |
+| Caught by neither | 10 |
 | Of those, written by `headwater check --fix` | 0 |
-| Of those, needing a declaration change or a human edit upstream | 13 |
+| Of those, needing a declaration change or a human edit upstream | 10 |
 
 The n8n fixture job holds the rows `Findings raised`, `Caught by neither` and the last row against the [fixture README](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/design-spec/fixtures/n8n/README.md#what-a-run-reports), and it holds the README against a run. The README states nothing about `prettier`, `cubic` or `--fix`. So the job holds those three rows by two sums. Raised less the two tools is neither. The `--fix` row plus the last row is raised.
 
@@ -186,7 +188,7 @@ This page states no count for the probe. The probe reads this repository's own h
 
 **Exactly one finding that the probe adds is mechanically fixable.** `headwater check --fix` writes a British spelling, a contraction whose expansion is one word, a retired term that names a replacement, and a missing reciprocal link. One contraction, `doesn't`, is the whole of the intersection, and the report marks it as the only `fix (mechanical)` line. The hard wraps are mechanical to a reader and carry no patch, and `engine/crates/check/src/source_form.rs` states why in its own comment. `headwater check --fix` was never run over this corpus.
 
-**What the count says.** Under the canonical library alone the honest total is 13. Eight of the 9 errors are about a declaration rather than about n8n. The ninth is the broken link in `expression-runtime/ARCHITECTURE.md`, which is a real defect in n8n. The 4 warnings are about the front matter that this fixture adds, and not about n8n. All 13 are invisible to both of n8n's tools. Under a house language regime the total grows, almost all of it from one editor's line-wrapping habit, and one added finding is mechanically fixable. So Headwater found one problem in n8n's four documents under the entry alone. The other 12 findings are what a taxonomy learns about itself by meeting a corpus it did not author.
+**What the count says.** Under the canonical library alone the honest total is 10. Five of the 6 errors are about a declaration rather than about n8n. The sixth is the broken link in `expression-runtime/ARCHITECTURE.md`, which is a real defect in n8n. The 4 warnings are about the front matter that this fixture adds, and not about n8n. All 10 are invisible to both of n8n's tools. Under a house language regime the total grows, almost all of it from one editor's line-wrapping habit, and one added finding is mechanically fixable. So Headwater found one problem in n8n's four documents under the entry alone. The other 9 findings are what a taxonomy learns about itself by meeting a corpus it did not author.
 
 ## The review rules, a second corpus of the same repository
 

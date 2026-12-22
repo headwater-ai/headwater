@@ -34,6 +34,8 @@ The entry sits outside the corpus root on purpose. A run that walked it would co
 
 `headwater check --no-cache --now 2026-08-24` over the assembled root: **7 files under the corpus root, 7 typed, 7 checked, 80 check instances, 7 findings.** One of the seven is planted.
 
+**These are the figures of an earlier engine.** Measured again on 2026-12-22, on this repository's build after engine 0.16.0 with `headwater/standard` 5.12.0, the run reports **7 files, 7 typed, 7 checked, 153 check instances, 3 findings**. The planted one stands. The six `identifier.unusable` findings below are one finding on `.headwater/taxonomy.lock`, which counts 6 of the 6 documents of `specification` ([HW-DR-0183](../../../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). The third is `identifier.claim.missing` on the decision, from a rule that the first engine did not have. With the bundle deselected, the run reports 2 findings, so the finding count still moves by exactly one.
+
 **The planted one.** `docs/specifications/publish-a-release.md` reports `facet.value.not_permitted`, an error, under `OB-FACET-2`:
 
     `reader_mode` admits tutorial, how-to, reference, explanation, and this document declares `cookbook`

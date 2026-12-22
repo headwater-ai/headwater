@@ -78,17 +78,19 @@ It holds the fourteen figures of *What a run reports* on all three n8n corpora, 
 | `homogeneous: true`, `doc_type` removed | 13: `facet.required.missing` for `doc_type` on all four, plus the nine below |
 | `homogeneous: false`, `discriminator: doc_type`, `kinds: [design_spec]` | 9 |
 
+The three rows count errors, before [HW-DR-0183](../../../../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md) made the four `identifier.unusable` errors one. Measured on 2026-12-22, on this repository's build after engine 0.16.0, the rows read 10, 10 and 6.
+
 The third row is what this fixture commits. A one-kind heterogeneous shelf makes the discriminator carry no information: every document writes the one value the shelf admits, and the front-matter key exists to satisfy a facet requirement rather than to tell two kinds apart.
 
 ## What a run reports
 
-`headwater taxonomy resolve` then `headwater check --no-cache --now 2026-09-01` over the assembled root, with the committed `.headwater/`: **4 files under the corpus root, 4 typed, 0 excluded, 4 checked, 88 check instances, 13 findings, 9 of them errors and 4 warnings.** Each warning is `warrant.evidence.absent`: the front matter added here states `evidence_basis: evidenced` on each document, and no document declares an evidence edge (#2376). The census reads 4 `design_spec`. The graph reads 0 nodes, 0 declared edge halves, and 1 prose link that did not resolve. `headwater check --strict` exits 1.
+`headwater taxonomy resolve` then `headwater check --no-cache --now 2026-09-01` over the assembled root, with the committed `.headwater/`: **4 files under the corpus root, 4 typed, 0 excluded, 4 checked, 88 check instances, 10 findings, 6 of them errors and 4 warnings.** Each warning is `warrant.evidence.absent`: the front matter added here states `evidence_basis: evidenced` on each document, and no document declares an evidence edge (#2376). The census reads 4 `design_spec`. The graph reads 0 nodes, 0 declared edge halves, and 1 prose link that did not resolve. `headwater check --strict` exits 1.
 
 **Nothing is excluded now, and the zero is this fixture's own finding closing.** The corpus root is `packages` and the vendored taxonomy package used to sit under `packages/` too, so this run had to be told that the package it resolves is not corpus content. The excluded count was the size of that package rather than anything about n8n: 101 files at `headwater/standard` 4.0.0, and 38 at 4.3.0. [HW-DR-0067](../../../../decisions/0067-the-vendored-package-root-moves-under-headwater-and-the-old-root-is-named-in-a-refusal.md) moved the package root to `.headwater/packages/`, which no corpus root an adopter can name reaches, so the exclusion is gone and the files under the corpus root are the four this page is about. The other counts move only when this corpus moves.
 
-**This run reported 8 findings until headwater/standard 4.0.0 and 12 from it, 13 at 4.3.0, and 9 at 5.0.0. Each move is the fixture doing its job.** 4.0.0 requires the facet `title` on `design_spec`, and none of these four upstream files declares one. Giving them titles would falsify the corpus, because the value of this fixture is that nobody here wrote a word of it, so the four errors stand and the number moved. 5.0.0 deletes the `sequence` facet ([HW-DR-0117](../../../../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md)), so the four findings that named it went.
+**This run reported 8 findings until headwater/standard 4.0.0 and 12 from it, 13 at 4.3.0, and 9 at 5.0.0. It reports 6 errors since [HW-DR-0183](../../../../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md). Each move is the fixture doing its job.** 4.0.0 requires the facet `title` on `design_spec`, and none of these four upstream files declares one. Giving them titles would falsify the corpus, because the value of this fixture is that nobody here wrote a word of it, so the four errors stand and the number moved. 5.0.0 deletes the `sequence` facet ([HW-DR-0117](../../../../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md)), so the four findings that named it went. HW-DR-0183 reports a kind with no identifier scheme once and not once for each document, so four `identifier.unusable` errors became one.
 
-Two findings on every document, and a third on one of them.
+Two findings on every document, a third on one of them, and one on the lock.
 
 **The finding that 5.0.0 removed, four times until then.** `facet.required.missing`, an error, under `OB-FACET-1`:
 
@@ -102,9 +104,11 @@ Two findings on every document, and a third on one of them.
 
 `title` carries the `name` role, and headwater/standard requires it on this kind from 4.0.0. Every one of these four files opens with a first heading, and a heading is body text that no facet reads. The four documents were copied in byte for byte and no front-matter key was added to them beyond the block the modification notice names, so the requirement meets a corpus that answers it nowhere. **The remedy here would be to write four titles, and writing them would end the property that makes this fixture worth keeping.** A worked instance is evidence about somebody else's corpus, and a corpus that this repository edits until it passes is evidence about this repository.
 
-**Finding 2, four times.** `identifier.unusable`, an error, under `OB-ID-2`:
+**Finding 2, once, on `.headwater/taxonomy.lock`.** `identifier.unusable`, an error, under `OB-ID-2`:
 
-    a typed `design_spec` that declares no identifier, so no edge can name it
+    the kind `design_spec` declares no identifier scheme, and 4 of the 4 documents of the kind write no `id`, so no edge can name them
+
+Until [HW-DR-0183](../../../../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md) the rule reported it four times, once on each document.
 
 The design-spec entry declares five kinds and no identifier scheme for any of them. This repository's own overlay mints `spec_id` for its own use, and an overlay is not an admitted library entry. So a corpus that takes the entry alone gets four documents that cannot stand at either end of a relation. The `diataxis` fixture reported the same rule six times for the same reason, and the two together are one finding about the library rather than two about two corpora.
 
@@ -155,4 +159,4 @@ This page states no count for this probe. The probe reads this repository's own 
 
 **The excluded count used to move with the vendored package, and there is none to move.** It was 101 at 4.0.0 and 38 at 4.3.0, and every one of those files was the package rather than anything this corpus describes. The move of the package root took the whole count to 0, and the four typed rows are now the whole census.
 
-**Two of the three findings are about declarations rather than about documents.** `facet.required.missing` on `sequence` stopped at 5.0.0, the day the entry stopped requiring it, and that was no change to n8n. The same rule on `title` stops the day the entry stops requiring it or the day somebody writes a title, and the second is the one this fixture refuses. `identifier.unusable` stops the day the entry mints a scheme. All of them are recorded in [the evaluation](../../../../evaluations/n8n-worked-example.md) as findings against the library. The third, `link.path.unresolved`, is about the document and moves the day somebody fixes the link upstream.
+**Two of the three findings are about declarations rather than about documents.** `facet.required.missing` on `sequence` stopped at 5.0.0, the day the entry stopped requiring it, and that was no change to n8n. The same rule on `title` stops the day the entry stops requiring it or the day somebody writes a title, and the second is the one this fixture refuses. `identifier.unusable` stops the day each document writes an `id`. A scheme alone moves it from the lock to the four documents. All of them are recorded in [the evaluation](../../../../evaluations/n8n-worked-example.md) as findings against the library. The third, `link.path.unresolved`, is about the document and moves the day somebody fixes the link upstream.

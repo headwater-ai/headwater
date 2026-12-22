@@ -4,14 +4,13 @@ title: "The base package ships a kind that the scaffolder refuses to write"
 status: current
 status_since: 2026-08-14
 waiting_on: build
-last_verified: 2026-09-29
-summary: "`kinds.specification` names no identifier scheme and four relations may name a document of it, so `headwater new specification` refuses on the stock package and no check reports the cause."
+last_verified: 2026-12-22
+summary: "`kinds.specification` names no identifier scheme and four relations may name a document of it, so `headwater new specification` refuses on the stock package. `taxonomy validate` and `taxonomy resolve` name the kind, and the package still owes the scheme."
 provenance:
-  warrant: accepted
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:
@@ -39,9 +38,9 @@ The overlay of this repository observes half of the fact. It says that the base 
 
 ## Obligation
 
-The check layer cannot report this. `identifier.unusable` is a rule over documents, and the specifications shelf holds none. A kind with no document of it is invisible to every rule in this engine. Only the constructor reaches it. Since #1264, one engine test runs the constructor over every concrete kind of the stock package. Nothing runs it over the taxonomy of an adopter.
+The check layer reports this only after a document of the kind exists. `identifier.unusable` then gives one error for the kind, on the lock, and the specifications shelf holds no document. Two verbs report it before that. Since [HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md), `taxonomy validate` and `taxonomy resolve` name each kind that a relation admits and that has no identifier scheme, and they refuse none. So a stock adopter reads `kinds.specification` at the first resolve. Since #1264, one engine test runs the constructor over every concrete kind of the stock package. Nothing runs it over the taxonomy of an adopter.
 
-So the defect that a first adopter meets is a defect that a green run of this repository asserts is absent. An adopter takes the package alone and writes a specification. The verb refuses, and it names a declaration inside the package that the adopter has just installed.
+A green `headwater check` of this repository still says nothing about the defect that a first adopter meets. An adopter takes the package alone and writes a specification. The verb refuses, and it names a declaration inside the package that the adopter has just installed.
 
 The base package is the layer that owes the repair, rather than this overlay. An overlay that minted a scheme here would leave every other adopter in the same position. The second entry of the taxonomy library would then meet it again.
 
