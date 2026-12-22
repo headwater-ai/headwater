@@ -2,7 +2,7 @@
 id: HW-DR-0170
 status: current
 status_since: 2026-12-15
-summary: "The engine names the address and the digest of the last released `headwater/standard`. `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor --expect`, one namespace line, `resolve`. `vendor` writes the installed version over `0.0.0`, and `init` never writes a digest."
+summary: "The engine names the address and the digest of the last released `headwater/standard`. `check`, `init`, `vendor` and `resolve` print the steps left in one order: `init`, `vendor`, one namespace line, `resolve`. A declared `taxonomy.location` makes the `vendor` step one command with no argument. `vendor` writes the installed version over `0.0.0`, and `init` never writes a digest."
 last_verified: 2026-12-22
 title: "The engine names the last released standard package and its digest, and its setup advice is one order"
 provenance:
