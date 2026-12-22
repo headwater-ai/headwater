@@ -16,11 +16,14 @@
 //!
 //! # Who moves the constants
 //!
-//! A release of the taxonomy moves the pins in every file of
-//! `standard_pin_files` in `tools/repo/readme-fixtures.sh`, and CI is red until
-//! they move. This file is on that list, so it moves with the tutorial. A
-//! released engine keeps the package of its day, and that asset stays
-//! published.
+//! The engine release that follows a release of the taxonomy. The taxonomy tag
+//! is pushed first, because the address and the digest exist only after it, and
+//! the engine tag goes on a commit whose constants name that release. The
+//! tutorial moves later: it shows the output of a published engine, so it
+//! cannot name the new package before this engine is out. Group 8 of
+//! `tools/repo/readme-fixtures.sh` holds the constants to the record that their
+//! own tag committed, and lets them lead the pages. A released engine keeps the
+//! package of its day, and that asset stays published.
 //!
 //! # The one order
 //!
@@ -39,14 +42,14 @@ use crate::package;
 pub const STANDARD_PACKAGE: &str = "headwater/standard";
 
 /// The last released version of [`STANDARD_PACKAGE`].
-pub const STANDARD_VERSION: &str = "5.11.0";
+pub const STANDARD_VERSION: &str = "5.12.0";
 
 /// The address of the zip of [`STANDARD_VERSION`].
-pub const STANDARD_LOCATION: &str = "https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.11.0/headwater-standard-5.11.0.zip";
+pub const STANDARD_LOCATION: &str = "https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip";
 
 /// The digest the publisher printed for [`STANDARD_LOCATION`].
 pub const STANDARD_DIGEST: &str =
-    "sha256:b631c0b3fa2e242f5f9a0b0403358425578be73250c628493798b3c69d859596";
+    "sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2";
 
 /// The version `headwater init` writes where no package is installed yet.
 pub const PLACEHOLDER_VERSION: &str = "0.0.0";
@@ -300,32 +303,22 @@ mod tests {
         assert!(numbered(&steps).contains("Step 2 downloads the package"));
     }
 
-    /// The constants are the pins the tutorial gives a reader, and HW-DR-0170
-    /// rules that a unit test holds them equal to the `vendor` line of the
-    /// tutorial. The tutorial is held to the newest tag by
-    /// `standard_pin_files`, and this file is on the same list, so the two
-    /// move together.
+    /// The version, the address and the digest name one release, in the shape
+    /// a reader can paste (HW-DR-0170).
     ///
-    /// The vendored copy is not the comparison. A change to the package source
-    /// vendors a fresh publish of it at once, because
-    /// `this_repository_passes_publish_check_on_its_own_source` holds the
-    /// vendored copy to the source, and the version it vendors is not released
-    /// until the tag. Until #2376 this case read the vendored release record,
-    /// so no change to the source could pass both cases.
+    /// This case does not read the tutorial. The page shows the output of a
+    /// published engine, so it stays one release behind between the engine tag
+    /// and the pull request that moves the install text. It does not read the
+    /// vendored copy either, which can be a release that nobody has tagged yet
+    /// (#2376). Whether the digest is the one that the tag committed is a
+    /// question for git, and group 8 of `tools/repo/readme-fixtures.sh` asks it.
     #[test]
-    fn the_constants_are_the_release_the_tutorial_vendors() {
-        let tutorial = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../docs/tutorials/your-first-governed-corpus.md");
-        let text = std::fs::read_to_string(&tutorial).expect("the tutorial reads");
-        let lines: Vec<&str> = text
-            .lines()
-            .map(str::trim)
-            .filter(|line| line.starts_with("headwater taxonomy vendor https://"))
-            .collect();
-        assert!(!lines.is_empty(), "the tutorial gives a `vendor` line");
-        for line in lines {
-            assert_eq!(line, vendor_command());
-        }
+    fn the_constants_name_one_release() {
+        let digest = STANDARD_DIGEST
+            .strip_prefix("sha256:")
+            .expect("the digest names its algorithm");
+        assert_eq!(digest.len(), 64);
+        assert!(digest.bytes().all(|b| b.is_ascii_hexdigit()));
         assert!(STANDARD_LOCATION.contains("/headwater-standard/"));
         assert_eq!(STANDARD_PACKAGE, "headwater/standard");
         assert!(STANDARD_LOCATION.contains(&format!("/v{STANDARD_VERSION}/")));
