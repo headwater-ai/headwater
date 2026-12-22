@@ -119,7 +119,13 @@ fn serve(body: Vec<u8>) -> String {
     base
 }
 
-fn vendor(root: &Path, location: &str, tmpdir: Option<&Path>) -> Child {
+/// `variables` stand in for what CI holds, and no other test gives one.
+fn vendor(
+    root: &Path,
+    location: &str,
+    tmpdir: Option<&Path>,
+    variables: &[(&str, &std::ffi::OsStr)],
+) -> Child {
     let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
     command
         .current_dir(root)
@@ -137,6 +143,9 @@ fn vendor(root: &Path, location: &str, tmpdir: Option<&Path>) -> Child {
         .stderr(Stdio::piped());
     if let Some(tmpdir) = tmpdir {
         command.env("TMPDIR", tmpdir);
+    }
+    for (name, value) in variables {
+        command.env(name, value);
     }
     command.spawn().expect("the binary starts")
 }
@@ -172,8 +181,9 @@ fn wait_within(mut child: Child, limit: Duration) -> (Option<i32>, String, Durat
 #[test]
 fn a_vendor_from_a_server_that_never_answers_exits_1_within_the_bound_and_names_the_host() {
     let root = scratch("silent");
-    let location = format!("{}/x.zip", serve_silence());
-    let child = vendor(&root, &location, None);
+    let base = serve_silence();
+    let location = format!("{base}/x.zip");
+    let child = vendor(&root, &location, None, &bound(&base));
     let (code, stderr, elapsed) = wait_within(child, TOTAL_TIMEOUT + Duration::from_secs(10));
     assert_eq!(code, Some(1), "{stderr}");
     assert!(
@@ -184,6 +194,7 @@ fn a_vendor_from_a_server_that_never_answers_exits_1_within_the_bound_and_names_
         stderr.contains("127.0.0.1") && stderr.contains("timed out"),
         "the refusal does not name the host and the timeout:\n{stderr}"
     );
+    assert!(!stderr.contains(HALF), "{stderr}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -234,7 +245,7 @@ fn zeros_zip(size: usize) -> Vec<u8> {
 /// vendor finished before the kill landed.
 #[cfg(unix)]
 fn kill_mid_unpack(root: &Path, location: &str, tmpdir: &Path) -> Option<PathBuf> {
-    let mut child = vendor(root, location, Some(tmpdir));
+    let mut child = vendor(root, location, Some(tmpdir), &[]);
     let started = Instant::now();
     loop {
         // Kill once the member file exists, so that the kill lands inside
@@ -288,7 +299,7 @@ fn a_vendor_killed_mid_unpack_leaves_nothing_once_the_next_vendor_starts() {
     let lock = std::fs::File::create(live.join(".lock")).expect("the lock file is made");
     lock.lock().expect("the lock is taken");
 
-    let child = vendor(&root, &format!("{base}/missing.zip"), Some(&tmpdir));
+    let child = vendor(&root, &format!("{base}/missing.zip"), Some(&tmpdir), &[]);
     let (code, stderr, _elapsed) = wait_within(child, TOTAL_TIMEOUT + Duration::from_secs(10));
     assert_eq!(code, Some(1), "a 404 was accepted:\n{stderr}");
     assert!(

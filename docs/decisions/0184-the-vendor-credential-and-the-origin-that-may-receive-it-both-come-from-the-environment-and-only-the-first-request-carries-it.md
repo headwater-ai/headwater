@@ -12,6 +12,8 @@ provenance:
   activity: draft
   evidence_basis: unevidenced
 relations:
+  governs:
+    - engine/crates/fetch/src/credential.rs
   constrains:
     - HW-DR-0075
   traces_to:

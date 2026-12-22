@@ -4249,8 +4249,10 @@ fn a_private_location_installs_with_one_command() {
             let _ = stream.write_all(payload);
         }
     });
+    // A signed address is a credential in itself, so its query is not printed.
     let location = format!("{base}/x.zip");
-    let clone = cloned_adopter(&root, &artifact, &record.digest, &location);
+    let signed = format!("{location}?signature=made-up-value");
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &signed);
     let run = |words: &[&str], variables: &[(&str, &str)]| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
         command
@@ -4285,11 +4287,21 @@ fn a_private_location_installs_with_one_command() {
     );
     assert!(!clone.join(package::PACKAGES).exists(), "something landed");
 
+    // With it, another digest is still refused, and nothing lands.
+    let other = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    let (code, text) = run(&["taxonomy", "vendor", "--expect", other], &both);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains(&location) && text.contains(&record.digest) && text.contains(other),
+        "{text}"
+    );
+    assert!(!clone.join(package::PACKAGES).exists(), "something landed");
+
     let (code, text) = run(&["taxonomy", "vendor"], &both);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains(&location), "{text}");
     let fetches = requests.lock().expect("the record is whole").len();
-    assert_eq!(fetches, 2);
+    assert_eq!(fetches, 3);
 
     for words in [
         &["check", "--strict"][..],
