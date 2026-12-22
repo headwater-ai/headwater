@@ -158,17 +158,23 @@ fn a_leftover_agents_file_in_an_ignored_folder_is_no_orphan() {
 #[test]
 fn a_leftover_agents_file_in_a_rule_directory_is_named_once() {
     let root = Root::new("ignored-rule-directory");
-    let path = ".claude/rules/AGENTS.md";
-    write(
-        &root.at.join(path),
-        &format!(
-            "---\n{}\n---\n\nbody\n",
-            headwater_mark::marker_member("agent_rules")
-        ),
+    let marked = format!(
+        "---\n{}\n---\n\nbody\n",
+        headwater_mark::marker_member("agent_rules")
     );
+    // One in each rule directory, so the two lists interleave.
+    let paths = [".claude/rules/AGENTS.md", ".github/instructions/AGENTS.md"];
+    for path in paths {
+        write(&root.at.join(path), &marked);
+    }
     let checked = root.run(&["generate", "--check"]);
-    let times = checked.out.lines().filter(|line| line.trim() == path);
-    assert_eq!(times.count(), 1, "{checked:?}");
+    let named: Vec<&str> = checked
+        .out
+        .lines()
+        .map(str::trim)
+        .filter(|line| paths.contains(line))
+        .collect();
+    assert_eq!(named, paths, "{checked:?}");
 }
 
 /// Outside git no ignore rule binds, so the whole tree is read and each
