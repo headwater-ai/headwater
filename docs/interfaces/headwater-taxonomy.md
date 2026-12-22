@@ -102,6 +102,8 @@ The value is one `https://` URL, or an `http://` URL of this machine. Every verb
 
 **Where the package is absent and the declaration states both values, the printed command is `headwater taxonomy vendor`.** That is the full command, and it holds no placeholder. The message does not repeat the location, because a pull request can edit the declaration, and a reader pastes the command into a shell. `validate`, `resolve`, `resolve --check`, the steps before a lock and the remedy of `taxonomy.pin.diverged` print this command. A declared location wins over the address of `headwater/standard` that the engine holds. Where the declaration states a location and no digest, the command is `headwater taxonomy vendor --expect <digest>`. The digest is the publisher's to give, so no complete command exists there.
 
+**`corpus.namespace` in `.headwater/taxonomy.yml` states the corpus namespace** ([#2579](https://github.com/headwater-ai/headwater/issues/2579)). `resolve`, `resolve --check` and `validate` refuse a value that is not one scalar with text in it. They also refuse a value that differs from the top-level `namespace` of the overlay, and that refusal names both values and both files. [Consuming](../spec/distribution-and-federation.md#consuming) states the key. It also states the contract for a top-level key that starts with `x-`, which belongs to the adopter and which no engine reads.
+
 **A repository can keep the package folder out of git.** Three files make the setup:
 
 1. State `package`, `version`, `digest` and `location` in `.headwater/taxonomy.yml`, and commit the file.
