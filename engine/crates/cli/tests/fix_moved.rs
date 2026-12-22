@@ -459,7 +459,7 @@ fn a_claim_waits_for_a_link_that_got_no_patch() {
             panic!("one line names the link\n{}", fixed.err);
         };
         assert!(
-            line.contains(&format!("{citing}:21"))
+            line.contains(&format!("{citing}:20"))
                 && line.contains(".headwater/ids/process_decision_id/HW-PD-0001")
                 && line.contains("by hand")
                 && !line.contains("--path"),
@@ -622,4 +622,32 @@ fn a_link_to_the_index_that_did_not_land_holds_every_claim_of_the_shelf() {
             whole.err
         );
     }
+}
+
+/// A suppressed link holds no claim. Its author asked for the text to stand,
+/// so a claim that waited for it would wait for ever.
+#[test]
+fn a_suppressed_link_holds_no_claim() {
+    let root = Root::new("suppressed");
+    let new = format!("{SHELF}/old/0001-one.md");
+    root.write(&new, &record("0001", "Nothing here links."));
+    root.claim("HW-PD-0001", &format!("{SHELF}/0001-one.md"));
+    let citing = format!("{SHELF}/0003-three.md");
+    root.write(
+        &citing,
+        &record(
+            "0003",
+            "It cites [one](0001-one.md?plain=1). <!-- headwater allow=link.path.unresolved scope=block until=2030-12-31 reason=accepted_deviation note=a fixture -->",
+        ),
+    );
+    root.claim("HW-PD-0003", &citing);
+
+    let fixed = root.fix(&[]);
+    assert_eq!(
+        root.claimant("HW-PD-0001"),
+        format!("{new}\n"),
+        "{}",
+        fixed.err
+    );
+    assert!(!fixed.err.contains("by hand"), "{}", fixed.err);
 }
