@@ -2912,7 +2912,13 @@ fn migrate(
     // is the second taxonomy a step's source is held against.
     // `headwater_compat::migrate::Plan::build` states why there are two.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
-        .and_then(|sources| headwater_resolve::resolve_corpus(&sources, &consumer.corpus_roots));
+        .and_then(|sources| {
+            headwater_resolve::resolve_corpus(
+                &sources,
+                &consumer.corpus_roots,
+                consumer.namespace.as_ref(),
+            )
+        });
     let plan = match headwater_compat::migrate::Plan::build(
         &record.package,
         &from,
@@ -3220,7 +3226,13 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>, json: 
     // that names an overlay address is the `addressability` dimension, and it
     // is the one dimension whose subject is the schema rather than the corpus.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
-        .and_then(|sources| headwater_resolve::resolve_corpus(&sources, &consumer.corpus_roots));
+        .and_then(|sources| {
+            headwater_resolve::resolve_corpus(
+                &sources,
+                &consumer.corpus_roots,
+                consumer.namespace.as_ref(),
+            )
+        });
     // The third element is the judgment task an `add` collision owes a
     // consumer, empty where no refusal is one. See `headwater_resolve::error`.
     // The founding record of the release the lock names, which is the previous
@@ -7482,6 +7494,9 @@ engine: \"{engine}\"
 corpus:
   # Written by `headwater init`. Edit it here to move the corpus root.
   root: {corpus_root}
+  # The prefix of this corpus's own document numbers, as in ACME-DR-0001. Every
+  # identifier scheme that states no namespace of its own takes it.
+  # namespace: ACME
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
   # exclude:
@@ -7516,15 +7531,14 @@ corpus:
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# A package leaves each scheme's namespace to the corpus, and the top-level
-# `namespace` line below answers it once: every scheme that states none takes
-# it, in `{package}` and in any bundle selected later. A scheme can still
-# state its own at `identifier_schemes.<scheme>.namespace`. `{package}`
-# gives `decision` the scheme `decision_id`, so the kind below is an
-# `override`, because `add` over a value the package already states is
-# refused. Replace ACME with the prefix this corpus uses.
+# A package leaves each scheme's namespace to the corpus, and the `namespace`
+# line under `corpus:` in `.headwater/taxonomy.yml` answers it once: every
+# scheme that states none takes it, in `{package}` and in any bundle
+# selected later. A scheme can still state its own at
+# `identifier_schemes.<scheme>.namespace`. `{package}` gives `decision`
+# the scheme `decision_id`, so the kind below is an `override`, because `add`
+# over a value the package already states is refused.
 #
-#   namespace: ACME
 #   add:
 #     identifier_schemes.doc_id: {{pattern: \"{{namespace}}-DOC-{{slug}}\", allocation: minted-once}}
 #   override:

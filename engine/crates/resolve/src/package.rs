@@ -40,7 +40,7 @@ use crate::error::{ResolveError, ResolveErrorKind};
 use crate::operation::{self, Operation};
 use crate::release::{self, Release, ReleaseError};
 use crate::source::{Role, Source};
-use headwater_yaml::Mapping;
+use headwater_yaml::{Mapping, Scalar, Spanned};
 use std::path::{Path, PathBuf};
 
 /// The directory a package is looked up in, relative to the repository root.
@@ -184,6 +184,14 @@ pub struct Consumer {
     /// order the declaration lists them. One root is a list of one, whichever
     /// key declared it, and no two of them overlap (#2105).
     pub corpus_roots: Vec<String>,
+    /// The namespace this corpus gives to every identifier scheme that states
+    /// none, from [`NAMESPACE`], where the declaration states it (#2579).
+    ///
+    /// It keeps the style it was written in, so the resolved taxonomy has one
+    /// digest whichever file states the value. The declaration is not a source
+    /// of the lock, so the lock records this value on its own
+    /// ([`crate::Resolution::declared_namespace`]).
+    pub namespace: Option<Spanned<Scalar>>,
     /// Each declared exclusion, with the reason it states. A reason is not
     /// optional: an exclusion with none is a silent pass with a configuration
     /// file in front of it.
@@ -203,6 +211,10 @@ pub struct Consumer {
     /// [`release::engine_range`] gives: an unreadable range read as no range is
     /// a dropped claim.
     pub engine: Option<String>,
+    /// Whether this repository commits `.headwater/corpus.json`, from the
+    /// top-level `descriptor:` block, and `true` where there is none. It is not
+    /// a source of the lock. See [`crate::descriptor`].
+    pub descriptor_committed: bool,
 }
 
 /// The top-level key of the consumer declaration that states the engine range.
@@ -210,6 +222,9 @@ pub const ENGINE: &str = "engine";
 
 /// The key of the consumer declaration that states where the pinned package is.
 pub const LOCATION: &str = "taxonomy.location";
+
+/// The key of the declaration that states the corpus namespace (HW-DR-0025).
+pub const NAMESPACE: &str = "corpus.namespace";
 
 /// The file that carries it.
 pub const CONSUMER: &str = ".headwater/taxonomy.yml";
@@ -311,6 +326,28 @@ fn location(taxonomy: &Mapping) -> Result<Option<String>, String> {
     Ok(Some(written.to_string()))
 }
 
+/// The `namespace` key of the `corpus:` block, or why its value is not one
+/// this engine takes.
+///
+/// The declaration passes no meta-schema, so this holds the value to the type
+/// the meta-schema gives the same key in an overlay, and to the refusal of the
+/// empty string that [`crate::namespace::corpus`] holds there.
+fn namespace(corpus: &Mapping) -> Result<Option<Spanned<Scalar>>, String> {
+    let Some(node) = corpus.get("namespace") else {
+        return Ok(None);
+    };
+    let why = match node.value.as_scalar() {
+        Some(scalar) if !headwater_meta::ScalarType::String.admits(scalar) => "is missing",
+        Some(scalar) if scalar.text.is_empty() => "is the empty string, which names nobody",
+        Some(scalar) => return Ok(Some(Spanned::new(scalar.clone(), node.span))),
+        None => "is a list or a mapping",
+    };
+    Err(format!(
+        "`{NAMESPACE}` is one value, the prefix of this corpus's own document numbers, as in \
+         `namespace: ACME`, and this value {why}. Write the prefix, or remove the line"
+    ))
+}
+
 /// Read the consumer declaration of a repository.
 pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     let path = root.join(CONSUMER);
@@ -386,6 +423,8 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         }
     }
 
+    let namespace = namespace(corpus).map_err(|why| refusal(name, &why))?;
+
     // The sites are read after the roots, because a site is refused where it
     // lies outside every root, and each one is judged through its symbolic
     // links as a root is (HW-DR-0141, HW-DR-0179).
@@ -443,6 +482,9 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         }
     }
 
+    let descriptor_committed =
+        crate::descriptor::committed(map).map_err(|why| refusal(name, &why))?;
+
     Ok(Consumer {
         package,
         version,
@@ -451,9 +493,11 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         location,
         overlay: text(taxonomy, "overlay"),
         corpus_roots,
+        namespace,
         exclusions,
         sites,
         engine,
+        descriptor_committed,
     })
 }
 
@@ -817,6 +861,17 @@ fn selected(
 
     if let Some(overlay) = &consumer.overlay {
         let path = root.join(overlay);
+        // A declared file that is gone stays refused, because every override
+        // it held would otherwise drop out of the lock with no message.
+        if matches!(path.try_exists(), Ok(false)) {
+            return Err(refusal(
+                CONSUMER,
+                &format!(
+                    "`taxonomy.overlay` names `{overlay}`, and that file is not there. Restore \
+                     the file, or remove the `overlay:` line if this corpus has no overlay"
+                ),
+            ));
+        }
         out.push(Source::read(&path, overlay, Role::Overlay)?.adopter());
     }
 

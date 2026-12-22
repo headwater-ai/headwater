@@ -57,7 +57,7 @@ fn roots(list: &[&str]) -> Vec<String> {
 #[test]
 fn a_consumer_resolve_fills_the_root_and_records_it() {
     let sources = [base(), adopter(&shelf("shared", "{root}/proposals/**"))];
-    let resolution = resolve_corpus(&sources, &roots(&["./docs/planner/"]))
+    let resolution = resolve_corpus(&sources, &roots(&["./docs/planner/"]), None)
         .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
     assert_eq!(
         path_of(&resolution.taxonomy, "shared"),
@@ -67,7 +67,7 @@ fn a_consumer_resolve_fills_the_root_and_records_it() {
     assert_eq!(texts(&resolution.validate()), Vec::<String>::new());
 
     // A resolution that fills nothing records no roots.
-    let plain = resolve_corpus(&[base(), adopter("")], &roots(&["docs"]))
+    let plain = resolve_corpus(&[base(), adopter("")], &roots(&["docs"]), None)
         .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
     assert!(plain.filled_roots.is_empty(), "{:?}", plain.filled_roots);
 }
@@ -148,7 +148,7 @@ fn a_tie_between_two_root_shelves_is_found_at_publish() {
 #[test]
 fn a_facet_named_root_is_refused_as_the_reserved_placeholder() {
     let facet = "  facets.root:\n    type: string\n    values: [shared]\n    required: false\n    volatility: stable\n    guidance:\n      shared: every team reads it\n";
-    let resolution = resolve_corpus(&[base(), adopter(facet)], &roots(&["docs"]))
+    let resolution = resolve_corpus(&[base(), adopter(facet)], &roots(&["docs"]), None)
         .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
     for refused in [
         resolution.validate(),

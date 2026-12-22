@@ -1359,7 +1359,7 @@ projections:
     output: ".claude/rules/{name}.md"
     budget:
       per_file: 2048
-      aggregate: 163840
+      aggregate: 196608
   - kind: shelf_index
     for:
       - spec_series

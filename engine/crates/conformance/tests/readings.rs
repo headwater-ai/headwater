@@ -69,9 +69,11 @@ fn consumer(version: &str, digest: Option<&str>) -> Consumer {
         location: None,
         overlay: None,
         corpus_roots: vec!["docs".to_string()],
+        namespace: None,
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        descriptor_committed: true,
     }
 }
 

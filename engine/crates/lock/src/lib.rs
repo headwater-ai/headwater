@@ -220,6 +220,16 @@ pub struct Lock {
     /// `taxonomy.lock.stale` reads it: a lock whose roots are not the roots
     /// the consumer declares now types documents under the old root.
     pub corpus_roots: Vec<String>,
+    /// The corpus namespace that `corpus.namespace` of the consumer declaration
+    /// stated, and `None` where it stated none (#2579).
+    ///
+    /// It is written only where the declaration states one, and kept outside
+    /// the digest, on the terms of [`Lock::corpus_roots`]. So the lock of a
+    /// corpus whose overlay states its namespace is the file it always was.
+    /// The declaration is no source of the lock, so without this record an edit
+    /// of the value would reach no check until somebody resolved.
+    /// `taxonomy.lock.stale` compares the two in both directions.
+    pub corpus_namespace: Option<String>,
     /// The resolved taxonomy itself.
     pub taxonomy: Mapping,
     /// The adoption payload, as it was written, or `None` where the file
@@ -435,6 +445,7 @@ pub fn write(
         rules: headwater_resolve::rules::RULE_SET,
         founded: resolution.founding_records(),
         corpus_roots: resolution.filled_roots.clone(),
+        corpus_namespace: resolution.declared_namespace.clone(),
         taxonomy: resolution.taxonomy.clone(),
         adoption: adoption.cloned(),
     };
@@ -583,6 +594,8 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         })
         .unwrap_or_default();
 
+    let corpus_namespace = text_of(map, "corpus_namespace").map(str::to_string);
+
     // A block that is present and is not a mapping is malformed rather than
     // absent. The two read the same downstream and mean opposite things: one
     // adopter declared no debt, the other wrote a payload this cannot see.
@@ -607,6 +620,7 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         rules,
         founded,
         corpus_roots,
+        corpus_namespace,
         taxonomy,
         adoption,
     })
@@ -887,6 +901,21 @@ corpus_roots:
             let escaped = root.replace('\\', "\\\\").replace('"', "\\\"");
             out.push_str(&format!("    - \"{escaped}\"\n"));
         }
+    }
+
+    if let Some(namespace) = &lock.corpus_namespace {
+        out.push_str(
+            "
+# The namespace that `corpus.namespace` in `.headwater/taxonomy.yml` stated.
+# Every identifier scheme that states none of its own takes it. `headwater check`
+# reports this lock as stale when the declaration states another one, or none.
+
+",
+        );
+        out.push_str(&format!(
+            "corpus_namespace: {}\n",
+            headwater_resolve::render::quoted(namespace)
+        ));
     }
 
     if let Some(adoption) = &lock.adoption {
@@ -1785,6 +1814,7 @@ core:
             rules: stale,
             founded: resolution.founding_records(),
             corpus_roots: Vec::new(),
+            corpus_namespace: None,
             taxonomy: resolution.taxonomy.clone(),
             adoption: None,
         };

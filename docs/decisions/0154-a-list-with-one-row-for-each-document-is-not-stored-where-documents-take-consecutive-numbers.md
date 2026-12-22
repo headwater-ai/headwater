@@ -2,7 +2,7 @@
 id: HW-DR-0154
 status: current
 status_since: 2026-12-14
-summary: "Two pull requests that each add the next number of a shelf conflict on a stored list of its documents. The merge queue then ejects the second. Such a list is computed where it is read. The census and graph records read frozen fixture trees, and `corpus.json` and the lock record stay stored."
+summary: "Two pull requests that each add the next number of a shelf conflict on a stored list of its documents. Such a list is computed where it is read. The census and graph records read frozen fixture trees. This repository stores `corpus.json` and the lock record."
 last_verified: 2026-12-16
 title: "154 — A list with one row for each document is not stored where documents take consecutive numbers"
 provenance:
@@ -83,3 +83,9 @@ The issue gave the owner three options: do not store the lists, store one file f
 - `.headwater/capture-cost.jsonl`, where git honors `merge=union` and GitHub may not. #2328 measures that in the queue.
 
 **The default of the shipped packages still does not change.** An adopter who changes nothing keeps a stored index and a stored navigation. The member is an opt-in, and `docs/process/how-to/keep-derived-files-from-conflicting-in-parallel-pull-requests.md` names it. The overlay needs an engine that reads the member on these two kinds. So the next release of the engine is the first release that reads this repository's lock.
+
+## Amendment of 2026-12-22: the corpus descriptor
+
+**A repository may state that `.headwater/corpus.json` is not committed.** The engine fixes the path of the descriptor, so no `projections` entry can carry the member. The statement is `descriptor: {committed: false}` in `.headwater/taxonomy.yml` instead, and [HW-DR-0186](0186-a-repository-may-state-that-its-corpus-descriptor-is-not-committed.md) rules on it. In one point it departs from the three kinds above: `headwater generate` still writes the file in the tree. `headwater export --into <dir>` writes it under `<dir>`, as it writes every projection that states `committed: false`.
+
+The row of the table above stands. This repository stores its own descriptor.

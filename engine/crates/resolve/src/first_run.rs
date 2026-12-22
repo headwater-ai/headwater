@@ -27,7 +27,7 @@
 //!
 //! # The one order
 //!
-//! `init`, then `vendor`, then one edit of the overlay, then `resolve`.
+//! `init`, then `vendor`, then one edit of the declaration, then `resolve`.
 //! `vendor --expect` writes the digest into the declaration `init` wrote, and
 //! the version over the placeholder `0.0.0`. The digest comes from the
 //! reader's command, never from the artifact (HW-DR-0022).
@@ -54,9 +54,6 @@ pub const STANDARD_DIGEST: &str =
 /// The version `headwater init` writes where no package is installed yet.
 pub const PLACEHOLDER_VERSION: &str = "0.0.0";
 
-/// The overlay `headwater init` writes, where the declaration names no other.
-pub const OVERLAY: &str = ".headwater/overlay.yml";
-
 /// One step that is left between a tree and a lock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -68,12 +65,10 @@ pub enum Step {
     Vendor { package: String, values: Values },
     /// Write the version of the installed package over the one declared.
     Version { declared: String, installed: String },
-    /// Give the corpus the namespace that the package leaves open.
-    Namespace {
-        overlay: String,
-        standard: bool,
-        anchored: bool,
-    },
+    /// Give the corpus the namespace that the package leaves open. The step
+    /// edits the declaration, because every bound corpus has one and a corpus
+    /// can have no overlay (#2579).
+    Namespace { standard: bool },
     /// Write the lock.
     Resolve,
 }
@@ -147,24 +142,16 @@ impl Step {
                  the installed package",
                 package::CONSUMER
             ),
-            Step::Namespace {
-                overlay,
-                standard,
-                anchored,
-            } => {
-                let place = if *anchored {
-                    "above `add:`"
-                } else {
-                    "at the top level"
-                };
-                let edit = format!(
-                    "add the line `namespace: ACME` {place}. Replace ACME with the prefix of your \
-                     own document numbers, as in ACME-DR-0001"
-                );
+            Step::Namespace { standard } => {
+                // The two spaces are part of the line: they put the key inside
+                // the block that `init` writes.
+                let edit = "add the line `  namespace: ACME` below `corpus:`. Replace ACME with \
+                            the prefix of your own document numbers, as in ACME-DR-0001";
+                let file = package::CONSUMER;
                 if *standard {
-                    format!("In `{overlay}`, {edit}")
+                    format!("In `{file}`, {edit}")
                 } else {
-                    format!("If the package leaves its namespace to you: in `{overlay}`, {edit}")
+                    format!("If the package leaves its namespace to you: in `{file}`, {edit}")
                 }
             }
             Step::Resolve => "headwater taxonomy resolve".to_string(),
@@ -219,11 +206,7 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
                 package: STANDARD_PACKAGE.to_string(),
                 values: Values::Known,
             },
-            Step::Namespace {
-                overlay: OVERLAY.to_string(),
-                standard: true,
-                anchored: true,
-            },
+            Step::Namespace { standard: true },
             Step::Resolve,
         ]);
     }
@@ -250,9 +233,10 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
             }
         }
     }
-    let overlay = consumer.overlay.unwrap_or_else(|| OVERLAY.to_string());
-    if let Some(step) = namespace(root, &overlay, consumer.package == STANDARD_PACKAGE) {
-        steps.push(step);
+    if namespace_open(root, &consumer) {
+        steps.push(Step::Namespace {
+            standard: consumer.package == STANDARD_PACKAGE,
+        });
     }
     steps.push(Step::Resolve);
     Some(steps)
@@ -274,30 +258,33 @@ pub fn before_init(root: &Path, package: &str) -> Vec<Step> {
             },
         });
     }
-    // `init` writes the overlay afresh, with no namespace and `add:` last.
+    // `init` writes both files afresh, and neither states a namespace.
     steps.push(Step::Namespace {
-        overlay: OVERLAY.to_string(),
         standard: package == STANDARD_PACKAGE,
-        anchored: true,
     });
     steps.push(Step::Resolve);
     steps
 }
 
-/// The namespace step, where the overlay reads and states no top-level
-/// `namespace`. An overlay that does not read is left to the resolve, which
-/// names the defect.
-fn namespace(root: &Path, overlay: &str, standard: bool) -> Option<Step> {
-    let loaded = crate::source::load(&root.join(overlay)).ok()?;
-    let map = loaded.value.as_map()?;
-    if map.get("namespace").is_some() {
-        return None;
+/// Whether neither file states the corpus namespace: not the declaration, and
+/// not the overlay it names, where it names one. An overlay file that the
+/// declaration does not name is read by no resolve, so its line answers
+/// nothing. An overlay that is named and does not read is left to the resolve,
+/// which names the defect: the namespace may be in it.
+fn namespace_open(root: &Path, consumer: &Consumer) -> bool {
+    if consumer.namespace.is_some() {
+        return false;
     }
-    Some(Step::Namespace {
-        overlay: overlay.to_string(),
-        standard,
-        anchored: map.get("add").is_some(),
-    })
+    let Some(overlay) = &consumer.overlay else {
+        return true;
+    };
+    crate::source::load(&root.join(overlay))
+        .ok()
+        .and_then(|loaded| {
+            let map = loaded.value.as_map()?;
+            Some(map.get(crate::namespace::KEY).is_none())
+        })
+        .unwrap_or(false)
 }
 
 /// The steps as numbered lines, two spaces in, each ending in a newline. Where
@@ -370,7 +357,7 @@ mod tests {
         assert_eq!(lines[0], "headwater init");
         assert_eq!(lines[1], vendor_command());
         assert!(lines[2].starts_with(
-            "In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`"
+            "In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`"
         ));
         assert_eq!(lines[3], "headwater taxonomy resolve");
         assert!(numbered(&steps).contains("Step 2 downloads the package"));

@@ -371,9 +371,13 @@ fn held(
         location: None,
         overlay: None,
         corpus_roots: Vec::new(),
+        // A published source declares no namespace (HW-DR-0025), so the one
+        // that the publisher's own declaration states never reaches it.
+        namespace: None,
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        descriptor_committed: true,
     };
     let at = crate::spelling::slash(recipe.at.strip_prefix(root).unwrap_or(&recipe.at));
     derive(

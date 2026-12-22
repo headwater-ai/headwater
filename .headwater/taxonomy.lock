@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:d2c28ddc0b28e5bea39478131fd48b247707d5e09f7e8a4130c7ff4ca113ad65
+  digest: sha256:a2d0e77289a9ddc7ea535cc22ee23de86f93a0990d19415b7ed9d9bf70e6aef9
   rules: 7
   package: headwater/standard
   version: 5.12.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:4c115ffe74584b65ebbfc4b6cfe8e1d02ac2ca00a3380556b72e6bd36e18d6cd
+      digest: sha256:c0f8dde1f3dcdee4cad21df0ca718b74683d3a03f1635506bedf81b4e1961270
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -1435,7 +1435,7 @@ resolved:
       output: ".claude/rules/{name}.md"
       budget:
         per_file: 2048
-        aggregate: 163840
+        aggregate: 196608
     - kind: shelf_index
       for:
         - spec_series
