@@ -1092,6 +1092,17 @@ fn validate(root: &Path) -> ExitCode {
         headwater_resolve::rules::display_names(&repository.resolution.taxonomy, mode)
     );
 
+    // Beside it, and refusing nothing for the same reason: a kind with no
+    // identifier scheme is legitimate where another tool writes the `id` of its
+    // documents, and a page corpus that never meant it meets the kind here
+    // before `check` counts its documents (#2352, HW-DR-0183).
+    if let Some((_, block)) =
+        headwater_cli::schemeless::block(&repository.resolution.taxonomy, mode)
+    {
+        println!();
+        print!("{block}");
+    }
+
     let findings = repository.resolution.validate();
     println!(
         "\n{}",
@@ -1329,6 +1340,14 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
     // say and `taxonomy validate` is where the accounting always prints.
     if !repository.resolution.founded.is_empty() {
         eprint!("{}", repository.resolution.foundings());
+    }
+    // The same stream and the same condition, for the kinds that a relation
+    // admits and that name no identifier scheme (#2352).
+    if let Some((1.., block)) = headwater_cli::schemeless::block(
+        &repository.resolution.taxonomy,
+        headwater_cli::paint::stderr_color(),
+    ) {
+        eprint!("{block}");
     }
     report_engine(headwater_api::engine_unmet(&repository.consumer));
     let sources = match headwater_resolve::package::sources(root, &repository.consumer) {
@@ -2011,7 +2030,9 @@ fn publish_check(
         "{}",
         indent(&format!(
             "The vendored copy and a fresh publish of the source differ: either the source changed \
-             and nobody republished it, or somebody edited the vendored copy. These four steps, in \
+             and nobody republished it, or somebody edited the vendored copy. Where the source \
+             changed, give it a new version first, because `vendor` refuses different bytes under \
+             the version already installed. These four steps, in \
              this order, make the vendored copy a fresh publish again:\n  \
              headwater taxonomy publish --from {from} --out <scratch-dir>\n  \
              write the digest `publish` prints as `taxonomy.digest` in `.headwater/taxonomy.yml`\n  \
@@ -2451,33 +2472,6 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
         "{}",
         headwater_cli::setup::after_vendor(root, &record.package, expect)
     );
-
-    // The one fact this run can see that no other run of this engine can, so it
-    // is said last, where a reader who read nothing else still meets it.
-    // `package::vendor` decided it and carried it out; nothing here re-reads the
-    // record to re-derive it.
-    if let Some(divergence) = &vendored.divergence {
-        println!(
-            "\nVersion {} of {} now names two sets of bytes.",
-            divergence.version, record.package
-        );
-        println!(
-            "  the artifact that was installed  {}  {} files",
-            divergence.installed_digest, divergence.installed_members
-        );
-        println!(
-            "  the artifact installed just now  {}  {} files",
-            record.digest,
-            record.members.len()
-        );
-        println!(
-            "\nA pin names bytes and a version number does not name an artifact. Nothing refuses \
-             a second publication of different bytes under a version already published, so this \
-             run installed the artifact you pinned and reports the pair rather than refusing it. \
-             Hold the digest, not the version, wherever a consumer states which artifact it \
-             received."
-        );
-    }
     ExitCode::SUCCESS
 }
 
@@ -5665,7 +5659,18 @@ fn fix(
     let patches = headwater_check::filter::patches(&run.findings, filter);
     // A claim waits for the links that rest on its move (#2383).
     let held = headwater_check::filter::held_back(&run.findings, filter);
-    let composed = headwater_scaffold::fix::compose_holding(root, &patches, &held);
+    // And for the dead links that rest on it and have no patch, inside the
+    // filter or outside it, because a claim that moves past one takes the
+    // record of where it should lead (#2526).
+    let unpatched = headwater_check::link_path::Paths::over(
+        &loaded.shape,
+        &loaded.taxonomy,
+        &loaded.graph.index,
+        &loaded.graph.base,
+        &loaded.graph.sites,
+    )
+    .unpatched(&loaded.graph.links, &loaded.claims, &run.findings);
+    let composed = headwater_scaffold::fix::compose_holding(root, &patches, &held, &unpatched);
     if let Err(refusal) = headwater_scaffold::fix::apply(root, &composed.files) {
         say(&format!("headwater: {}\n", err(&format!("{refusal}"))))?;
         return Err(ExitCode::FAILURE);

@@ -29,7 +29,11 @@
 #
 #     sh tools/probe/probe-record-fixtures.sh
 #
-# It needs `jq`, exits 3 without it so CI can skip with a warning, and writes
+# `tools/probe/grader-check.sh` runs this suite before the first paid session
+# of a run, and nothing else runs it but `pre-pr.sh --only` (owner,
+# 2026-12-22). The check refuses a run that left a case out.
+#
+# It needs `jq` and exits 3 without it, and it writes
 # only under a temporary directory.
 
 set -u
@@ -72,6 +76,18 @@ export TMPDIR
 mkdir -p "$scratch/plan-memo" || exit 1
 HW_PROBE_PLAN_MEMO=$scratch/plan-memo
 export HW_PROBE_PLAN_MEMO
+# Every paid session asks `tools/probe/grader-check.sh` first (owner,
+# 2026-12-22). No session of this suite is paid, so the check runs four
+# stub suites that pass, through the seam its header states.
+HW_GRADER_STUB=$scratch/grader-stub
+export HW_GRADER_STUB
+mkdir -p "$HW_GRADER_STUB" || exit 1
+for suite in oracle-fixtures probe-oracle-fixtures; do
+    printf 'echo "%s: all 1 cases hold."\n' "$suite" > "$HW_GRADER_STUB/$suite.sh"
+done
+for suite in probe-record-fixtures campaign-fixtures; do
+    printf 'echo "1 passed, 0 failed"\n' > "$HW_GRADER_STUB/$suite.sh"
+done
 
 passed=0
 failed=0
@@ -3897,7 +3913,7 @@ STUB
     # A batch over a tier that declares no turn cap, with no `--max-turns`,
     # refuses with 2 before it builds a tree (#1384). The regression tier
     # declares none. The batch needs a clean checkout first, so the case runs
-    # only on one, which is what CI checks out. `cargo` is a stub, because the
+    # only on one, which is what the check before a paid run requires. `cargo` is a stub, because the
     # engine this suite reads is already built. The batch copies the binary
     # its build wrote, at `dev-release/` under `CARGO_TARGET_DIR`, and CI
     # builds only `release`. So the stub's build is a scratch target that
@@ -4000,6 +4016,26 @@ STUB
         stagger_batch "$stagger"
         rm -f "$outer/probe-log/stagger.calls"
         stagger_stub ok
+        # A failing grader suite stops the batch before any session starts, and
+        # stops a session that a person starts by hand (owner, 2026-12-22).
+        # The stub harness would have logged a session.
+        mkdir -p "$scratch/grader-red"
+        cp "$HW_GRADER_STUB"/*.sh "$scratch/grader-red/"
+        printf 'echo "FAIL a planted grader"\nexit 1\n' > "$scratch/grader-red/probe-oracle-fixtures.sh"
+        green=$HW_GRADER_STUB
+        HW_GRADER_STUB=$scratch/grader-red
+        stagger_run "$stagger" "$scratch/stagger-red.err"
+        same "a batch whose grader suite fails exits 15" "15" "$?"
+        same "and starts no session" "no 0" \
+            "$([ -e "$outer/probe-log/stagger.calls" ] && echo yes || echo no) $(stagger_recorded "$stagger")"
+        present "and names the failed case" "FAIL a planted grader" "$scratch/stagger-red.err"
+        HEADWATER_PROBE_LOG_DIR="$outer/probe-log" PATH="$scratch/bin:$PATH" \
+            sh "$driver" --probe "HW-PROBE-$tombstone" --session fixture-red \
+            --task-file "$scratch/task.md" --workspace "$scratch/ws" >/dev/null 2>"$scratch/red-run.err"
+        same "a session started by hand is refused with 15 too" "15" "$?"
+        same "and its harness did not run" "no" "$([ -e "$outer/probe-log/stagger.calls" ] && echo yes || echo no)"
+        present "and it says that nothing was spent" "nothing was spent" "$scratch/red-run.err"
+        HW_GRADER_STUB=$green
         stagger_run "$stagger" "$scratch/stagger-1.err"
         same "a slice of --max-sessions 2 over 3 jobs exits 9, jobs remain" "9" "$?"
         same "and records exactly 2 sessions" "2" "$(stagger_recorded "$stagger")"

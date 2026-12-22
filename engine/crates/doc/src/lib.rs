@@ -34,6 +34,7 @@ pub mod body;
 pub mod comment;
 pub mod error;
 pub mod lines;
+pub mod relink;
 pub mod sentences;
 pub mod split;
 

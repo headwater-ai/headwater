@@ -63,7 +63,7 @@ Each rule has an origin and a grain. The origin is what the rule reads a declara
 
 Most rules are generated. They name no facet, kind, relation or identifier scheme, and they read each one from the resolved taxonomy. A new facet in the taxonomy therefore gives new instances with no new code. `fragment` and `duplicate` read no declaration, because the language has no member that turns them on or off.
 
-The Graph-origin rules span all four grains. `declaration` and `identity` are document-grained, because they report the phase-A defects that stop an edge from existing. An edge-grained instance exists for each edge, so it cannot reach a block that made no edge. `duplicate` is corpus-grained, because two documents that claim one identifier need not share an edge.
+The Graph-origin rules span all four grains. `declaration` and `identity` are document-grained, because they report the phase-A defects that stop an edge from existing. An edge-grained instance exists for each edge, so it cannot reach a block that made no edge. `identity` also reports one finding on the lock for each kind that declares no identifier scheme and that has documents with no `id`. That half reads the taxonomy against the census, so it creates no instance ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). `duplicate` is corpus-grained, because two documents that claim one identifier need not share an edge.
 
 The Document-origin rules `voice` and `language` read a regime that names categories or a language and states no set of them. The engine holds a closed set of each. An instance that meets a name outside that set skips, and the reason names the value.
 

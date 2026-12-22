@@ -1246,9 +1246,11 @@ pub fn run(
     // relations that declare `on_target.set_state`. See [`state_set_twice`].
     let set_twice = state_set_twice::StateSetTwice::over(declared.relations, declared.shape);
     let declarations = declaration::Unusable::over(declared.relations, declared.shape);
+    let schemeless = identity::schemeless(declared.relations, declared.shape, declared.taxonomy);
     let identities = identity::Identity::over(
         declared.relations,
         declared.shape,
+        &schemeless,
         &declared.config.identifier_facet,
     );
     let duplicates = duplicate::Duplicate::over(&declared.config.identifier_facet)
@@ -1763,6 +1765,17 @@ pub fn run(
     findings.extend(outside_root::findings(
         census,
         declared.scope_coverage,
+        declared.source,
+    ));
+    // A kind with no identifier scheme whose documents write no `id`, as one
+    // error for the kind, for the same reason: the defect is the declaration,
+    // and the count is over every document of the kind (#2352, HW-DR-0183).
+    // The rest of the rule is document-scoped and ran above.
+    findings.extend(identity::findings(
+        &schemeless,
+        census,
+        &graph.index,
+        &declared.config.identifier_facet,
         declared.source,
     ));
     // A digest pin the vendored bytes no longer hash to, as an error, for the

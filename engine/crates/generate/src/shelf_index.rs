@@ -659,39 +659,8 @@ pub(crate) fn file_name(path: &str) -> String {
 }
 
 /// A link from the output to a document, relative to the output's own
-/// directory.
-///
-/// Both arguments are repository-relative and both are known, so the `../` hops
-/// are counted rather than guessed. That matters to
-/// [`crate::shelf_sections`] and not to this module: a shelf index lands on the
-/// shelf it indexes, so every document is under the base and the walk up never
-/// runs. A projection whose output path a declaration chooses is under no such
-/// rule, and this repository would declare one that sits two directories from
-/// the shelf.
-///
-/// A leading `/` was the earlier answer and it is not one. Markdown has no
-/// repository root, so a renderer reads `/docs/x.md` as a path on the host and
-/// leaves the corpus entirely.
-pub(crate) fn relative(base: &str, path: &str) -> String {
-    if base.is_empty() {
-        return path.to_string();
-    }
-    let from: Vec<&str> = base.split('/').collect();
-    let to: Vec<&str> = path.split('/').collect();
-    // The file name is never part of the common directory prefix, so the walk
-    // stops one short of the end of `to`.
-    let shared = from
-        .iter()
-        .zip(&to[..to.len() - 1])
-        .take_while(|(a, b)| a == b)
-        .count();
-    let mut out = String::new();
-    for _ in shared..from.len() {
-        out.push_str("../");
-    }
-    out.push_str(&to[shared..].join("/"));
-    out
-}
+/// directory. [`headwater_doc::relink::relative`] is the one copy of it.
+pub(crate) use headwater_doc::relink::relative;
 
 #[cfg(test)]
 mod tests {
