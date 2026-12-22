@@ -2,7 +2,7 @@
 id: HW-DR-0185
 status: current
 status_since: 2026-12-22
-summary: "`corpus.namespace` in `.headwater/taxonomy.yml` states the corpus namespace, so a corpus with no local change needs no overlay. A different value in the overlay is refused. The lock records the declared value outside the digest. A top-level key that starts with `x-` belongs to the adopter, and the engine never reads it."
+summary: "`corpus.namespace` in `.headwater/taxonomy.yml` states the corpus namespace, with no overlay. A different value in the overlay is refused. The lock records the declared value. The engine never reads a top-level `x-` key."
 last_verified: 2026-12-22
 title: "The consumer declaration states the corpus namespace, and an x- key belongs to the adopter"
 provenance:
