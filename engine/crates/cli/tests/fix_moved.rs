@@ -555,6 +555,46 @@ fn a_shelf_move_rewrites_a_link_to_the_generated_index() {
     assert!(!again.err.contains("headwater: fixed"), "{}", again.err);
 }
 
+/// A split into a folder that no shelf holds (#2526). The archived record is
+/// no typed document there, so only its claim says that it left the old root.
+/// The link to the index stays as its author wrote it, and so does that claim.
+/// The records that went to the shelf each prove their own move, so their
+/// claims and the links to them follow.
+#[test]
+fn a_split_into_a_folder_on_no_shelf_leaves_the_link_to_the_index() {
+    let root = moved_shelf("index-split");
+    root.write(
+        "docs/process/old-decisions/0003-three.md",
+        &record("0003", "This one was archived."),
+    );
+    root.claim("HW-PD-0003", &format!("{SHELF}/0003-three.md"));
+    root.write(
+        GUIDE,
+        &guide("See [all](../decisions/README.md) and [one](../decisions/0001-one.md)."),
+    );
+
+    // Twice, because the first run moves the claims that it can prove.
+    for _ in 0..2 {
+        let fixed = root.fix(&[]);
+        assert_eq!(
+            root.read(GUIDE),
+            guide("See [all](../decisions/README.md) and [one](../adr/0001-one.md)."),
+            "{}",
+            fixed.err
+        );
+        assert_eq!(
+            root.claimant("HW-PD-0003"),
+            format!("{SHELF}/0003-three.md\n")
+        );
+        assert_eq!(
+            root.claimant("HW-PD-0001"),
+            "docs/process/adr/0001-one.md\n"
+        );
+    }
+    let after = root.strict();
+    assert_eq!(after.of(UNRESOLVED).len(), 1, "{}", after.out);
+}
+
 /// The proof of an index move is all the claims of the shelf, so a link to the
 /// index that did not land holds every one of them, and it holds the claim of
 /// a record that has none yet: a claim made at the new path reads as a record

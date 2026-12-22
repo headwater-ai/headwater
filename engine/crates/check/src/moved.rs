@@ -721,6 +721,53 @@ mod tests {
                 third,
             );
         }
+        // 3. A record that no document of its kind holds now, and that stands
+        // neither at its old path nor at the same path under the new root. It
+        // went to a folder on no shelf, to a shelf of another kind under a new
+        // name, or it was deleted. The tree does not tell these apart in each
+        // case, so each refuses.
+        let untyped = |path: &str| PathEntry {
+            class: "untyped",
+            ..generated(path)
+        };
+        for third in [
+            Some(untyped("docs/archive/0003-three.md")),
+            Some(untyped("docs/archive/0003-drei.md")),
+            Some(entry("docs/guides/three.md", "DR-3", "guide")),
+            None,
+        ] {
+            let mut split = old();
+            split.push(claim("DR-3", "docs/decisions/0003-three.md"));
+            let why = format!("{third:?}");
+            let mut more = vec![index()];
+            more.extend(third);
+            refused(split, new(more), &adr, &why);
+        }
+        // 3. The record went elsewhere, and another file took its old path.
+        let mut replaced = old();
+        replaced.push(claim("DR-3", "docs/decisions/0003-three.md"));
+        refused(
+            replaced,
+            new(vec![
+                index(),
+                untyped("docs/decisions/0003-three.md"),
+                entry("docs/archive/0003-three.md", "DR-3", "decision"),
+            ]),
+            &adr,
+            "another file took the old path",
+        );
+        // A file that lost its identifier stands where it stood, or where the
+        // shelf took it. It did not go to another place.
+        for third in ["docs/decisions/0003-three.md", "docs/adr/0003-three.md"] {
+            let mut bare = old();
+            bare.push(claim("DR-3", "docs/decisions/0003-three.md"));
+            let bare = moves(bare, new(vec![index(), untyped(third)]), &adr);
+            assert_eq!(
+                bare.led(was).map(|moved| moved.claims.len()),
+                Some(2),
+                "{third}"
+            );
+        }
         // A record left behind in the old directory did not go elsewhere, and
         // neither did one of a directory whose name only opens alike.
         let mut left = old();
