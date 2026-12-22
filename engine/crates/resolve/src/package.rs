@@ -4689,8 +4689,8 @@ pub struct Vendored {
 /// different bytes.
 ///
 /// **One version names one set of bytes.** The owner ruled "Refuse different
-/// bytes" on 2026-12-07
-/// ([#2306](https://github.com/headwater-ai/headwater/issues/2306)), and
+/// bytes" on 2026-12-07 (HW-DR-0130,
+/// [#2306](https://github.com/headwater-ai/headwater/issues/2306)), and
 /// [distribution and federation](../../../../docs/spec/distribution-and-federation.md)
 /// states the invariant. [`publish`] cannot hold it: it calls `found::observe`,
 /// which refuses a non-empty `--out`, so every publish writes into a directory
