@@ -862,6 +862,59 @@ outcome = refuse
 stdin = "%FF%FE"
 run = json quote
 
+# ---------------------------------------------------------------- hook
+
+[hook-bare]
+row = headwater hook
+outcome = refuse
+only = `dispatch` gives a verb with no second word no arm that returns success
+run = hook
+
+[hook-other]
+row = headwater hook <other>
+outcome = refuse
+only = `dispatch` gives a second word this verb does not carry no arm that returns success
+run = hook nosuch
+
+# Each payload names no path, no prompt and no session, so a moment has nothing
+# to say and the line prints nothing. `tests/hook_verb.rs` holds what each one
+# answers to a real payload.
+
+[hook-intent]
+row = headwater hook intent
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook intent
+
+[hook-read]
+row = headwater hook read
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook read
+
+[hook-write]
+row = headwater hook write
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook write
+
+[hook-touch]
+row = headwater hook touch
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook touch
+
+[hook-review]
+row = headwater hook review
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook review
+
 # ---------------------------------------------------------------- help
 
 [help-one-verb]

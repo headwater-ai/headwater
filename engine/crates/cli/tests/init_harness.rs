@@ -205,15 +205,14 @@ fn internal_names() -> BTreeSet<String> {
     names
 }
 
-/// The name of the skill or the agent a harness path addresses. A hook script
-/// and a JSON file are named by their file name, extension and all, so that
-/// no name of an internal command or agent can be one of them.
+/// The name of the skill or the agent a harness path addresses. A JSON
+/// file is named by its file name, extension and all, so that no name of an
+/// internal command or agent can be one of them.
 fn shipped_name(path: &str) -> Option<String> {
     let segments: Vec<&str> = path.split('/').collect();
     match segments.as_slice() {
         [_, "skills", name, "SKILL.md"] => Some((*name).to_string()),
         [".claude", "agents", file] => file.strip_suffix(".md").map(str::to_string),
-        [".claude", "hooks", file] if file.ends_with(".sh") => Some((*file).to_string()),
         [".claude", "settings.json"] => Some("settings.json".to_string()),
         [".mcp.json"] => Some(".mcp.json".to_string()),
         _ => None,
@@ -560,7 +559,7 @@ fn a_set_git_checked_out_with_crlf_line_endings_passes_the_check_and_a_rerun_wri
     let root = &scratch.0;
     succeeded(&headwater(root, &["init", "--harness"]), "the first run");
     let paths = harness_files(root);
-    assert_eq!(paths.len(), 17, "the step wrote the set");
+    assert_eq!(paths.len(), 11, "the step wrote the set");
 
     // Commit the set as the step wrote it, and clone it with autocrlf.
     let origin = Scratch::new("crlf-origin");

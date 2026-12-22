@@ -64,7 +64,7 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 [ -n "$root" ] || exit 0
 
 # Either profile builds an engine this gate can run, and the newer of the two
-# answers. This is the rule `.githooks/pre-commit` and `.claude/hooks/lib.sh`
+# answers. This is the rule `.githooks/pre-commit` and `.claude/hooks/lib.local.sh`
 # both state, written out a third time rather than sourced: a git hook that
 # reached into `.claude/` would make the git side of this repository depend on
 # the harness side. `sh .githooks/fixtures.sh` and `sh .claude/hooks/fixtures.sh`

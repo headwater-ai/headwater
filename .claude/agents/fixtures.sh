@@ -965,6 +965,26 @@ case $(boundary "$root/engine/crates/cli/harness" "$scratch/skilldot") in
     *'adopter-tips is neither shipped nor named as internal'*) pass 'and a skill in neither list is reported' ;;
     *) fail 'a skill in neither list is reported' 'the boundary passed it' ;;
 esac
+# The shipped text of the hook verb (#1648) is compiled out of
+# `engine/crates/cli/harness/hooks/`. `derived.sh` and `wait.sh` serve this
+# repository alone, and an adopter must receive neither one.
+internal_hooks() {
+    for name in derived.sh wait.sh lib.local.sh; do
+        [ -e "$1/hooks/$name" ] && printf ' %s is internal and in the shipped hook text' "$name"
+    done
+}
+why=$(internal_hooks "$root/engine/crates/cli/harness")
+if [ -z "$why" ]; then
+    pass 'no internal hook of this repository is in the shipped hook text'
+else
+    fail 'no internal hook of this repository is in the shipped hook text' "$why"
+fi
+mkdir -p "$scratch/harness/hooks"
+cp "$root/.claude/hooks/wait.sh" "$scratch/harness/hooks/wait.sh"
+case $(internal_hooks "$scratch/harness") in
+    *'wait.sh is internal and in the shipped hook text'*) pass 'and an internal hook placed in the shipped hook text is reported' ;;
+    *) fail 'an internal hook placed in the shipped hook text is reported' 'the check passed it' ;;
+esac
 # A name that is part of a shipped name is not that name.
 mkdir -p "$scratch/partdot/skills/orient"
 printf -- '---\nname: orient\n---\n' > "$scratch/partdot/skills/orient/SKILL.md"

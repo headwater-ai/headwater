@@ -199,7 +199,7 @@ esac
 # The newer one wins rather than `release` by name: a stale `release` binary
 # beside a `dev-release` one built after it would check the commit through an
 # engine older than the change in front of it, which is a quieter failure than
-# the cost. `.claude/hooks/lib.sh` resolves the same two paths the same way, and
+# the cost. `.claude/hooks/lib.local.sh` resolves the same two paths the same way, and
 # `sh .githooks/fixtures.sh` and `sh .claude/hooks/fixtures.sh` hold each copy.
 release="$root/engine/target/release/headwater"
 dev_release="$root/engine/target/dev-release/headwater"

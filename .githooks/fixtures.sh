@@ -33,7 +33,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 # Either profile builds the engine this suite stages into its scratch
 # repository, and the newer answers. That is the rule the gate beside this file
 # states for itself, and it is written out here rather than sourced from
-# `.claude/hooks/lib.sh`: this suite drives a git hook, which is the half of
+# `.claude/hooks/lib.local.sh`: this suite drives a git hook, which is the half of
 # this repository that answers to no harness, and reaching into `.claude/` for
 # it would make the git side depend on the harness side.
 #

@@ -2,11 +2,10 @@
 # What this repository adds to the hooks that `headwater init --harness`
 # writes, and nothing an adopter receives.
 #
-# The six scripts beside this file are the shipped bytes (#1871): this
-# repository runs the copy it ships, and `headwater init --harness --check`
-# holds them. The shipped `lib.sh` reads this file last, when it exists, so
-# that this repository keeps three behaviors the shipped layer drops without an
-# edit to a shipped script:
+# `headwater hook` runs the shipped moments from the binary (#1648), and
+# `headwater init --harness --check` holds the entries that call it. The verb
+# reads this file last, when it exists, so that this repository keeps three
+# behaviors the shipped layer drops:
 #
 # - `hw_engine` finds the engine this checkout built, under `engine/target/`,
 #   because no `headwater` is on the `PATH` of a session here.
@@ -15,7 +14,7 @@
 # - `hw_local_review` runs `.githooks/pre-commit` at the end of a turn in place
 #   of the shipped check, with the exemption of a build-order parent.
 #
-# `.claude/hooks/fixtures.sh` holds all three, through the shipped scripts.
+# `.claude/hooks/fixtures.sh` holds all three, through `headwater hook`.
 
 # The built engine, or empty when there is none.
 #
@@ -25,8 +24,8 @@
 # carried its own copy of the comparison, one of thirteen such copies.
 #
 # The resolver is found beside this file, at
-# `$(dirname "$0")/../../tools/repo/resolve-engine.sh`, because every hook
-# sources this file as `$(dirname "$0")/lib.sh`. It is not found under
+# `$hw_hooks/../../tools/repo/resolve-engine.sh`, because the verb and each
+# script that sources this file set `hw_hooks` to this directory. It is not found under
 # `$hw_root` first, because `hw_root` names the corpus a hook answers for, and a
 # fixture points it at a scratch tree that has no `tools/` at all. `$hw_root` is
 # the fallback for a caller that sources this file from somewhere else. A `.`
@@ -39,7 +38,7 @@
 #
 # A hook that has already found its engine can pin it in `hw_engine_pin`, and
 # every read below then uses that binary whatever `hw_root` names afterwards.
-# `intent.sh` does, because it corrects `hw_root` to the payload's `cwd` after
+# The intent moment does, because it corrects `hw_root` to the payload's `cwd` after
 # the engine is found, and a worktree with no build of its own then made every
 # later read fail and the hook exit before its shadow-log line (#917).
 for _hw_resolver in "$hw_hooks/../../tools/repo/resolve-engine.sh" "$hw_root/tools/repo/resolve-engine.sh"; do
@@ -151,7 +150,7 @@ hw_no_engine_line() {
 # The record is staged in a file beside the log, named `.<pid>.part`, so a
 # reader that counts `*.jsonl` files never counts it. Any failure returns 1
 # and writes nothing on either stream: the brace groups carry the redirect
-# for the reason `intent.sh`'s header gives.
+# for the reason the header of the shipped `intent.sh` gives.
 hw_append_line() {
     if command -v flock >/dev/null 2>&1; then
         { flock -w 2 9 || :; _hw_append_now "$1" "$2"; } 2>/dev/null 9>>"$1" || return 1
@@ -212,7 +211,7 @@ $_hal_record"
 # other non-zero status is shown as an error (HW-OBL-0203).
 #
 # The file lives at `<git common dir>/headwater-shadow-log/<session>.jsonl`,
-# beside the marks `touch.sh` and `review.sh` already keep under the common
+# beside the marks `hook touch` and `hook review` already keep under the common
 # dir rather than under the tree: every worktree of one clone answers the same
 # path for it, `repo-cleanup` removing one worktree never touches it, and
 # `headwater generate` and `headwater check` never read it because it sits
@@ -224,7 +223,7 @@ $_hal_record"
 # `hw_append_line` in `lib.sh` is where that is done and why `printf` is not.
 #
 # A session with no `session_id` on its payload logs nothing at all, the same
-# posture `touch.sh` already takes: nobody has yet named a file to hold a line
+# posture `hook touch` already takes: nobody has yet named a file to hold a line
 # for. Every case at the top of this suite predates the shadow log and carries
 # no `session_id`, so none of them gains a write; the log-writing cases live
 # in their own block, further down, with a session id of their own.
@@ -239,7 +238,7 @@ $_hal_record"
 # decisive fixture in `fixtures.sh` is what would catch a return to the
 # broken form.
 #
-# The shipped `intent.sh` calls `hw_local_intent` once on every exit after the
+# The shipped intent moment calls `hw_local_intent` once on every exit after the
 # route is asked, with `input`, `engine`, `task`, `route`, `skip`, `injected`
 # and `hw_root` set, and discards both of its streams.
 
@@ -356,7 +355,7 @@ hw_local_intent() {
 # `headwater check --strict` with a second opinion about which findings block
 # would be two live paths over one question. So what blocks a commit here is
 # what blocks a turn, by construction rather than by agreement. The shipped
-# `review.sh` has already read `stop_hook_active` and ended a turn it blocked
+# The review moment has already read `stop_hook_active` and ended a turn it blocked
 # once, and it exits with the status this returns.
 hw_local_review() {
     # The parent of a build-order run edits nothing on this tree and owns no
@@ -392,7 +391,7 @@ hw_local_review() {
                 done < "$marker"
             done
 
-            # A session that never called a tool `.claude/hooks/touch.sh` marks
+            # A session that never called a tool `headwater hook touch` marks
             # could not have introduced whatever this tree already fails. Gating
             # its Stop anyway reports somebody else's unfinished work: every
             # session that has not fixed `core.hooksPath` back to a relative
@@ -404,7 +403,7 @@ hw_local_review() {
             # `taxonomy.lock` hash that a different, unrelated branch's edits had
             # left on the checkout it ran against.
             #
-            # `touch.sh` marks `Write`, `Edit` and Codex's `apply_patch`, and not
+            # `hook touch` marks `Write`, `Edit` and Codex's `apply_patch`, and not
             # `Bash`, so a session whose only mutation ran through a shell command
             # is not exempted here and still gates normally — the safe direction,
             # since the alternative is skipping a session that did change the

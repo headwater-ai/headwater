@@ -68,7 +68,12 @@
 # any shape below, and that string test answers for almost all of them without starting
 # anything.
 
-. "$(dirname "$0")/lib.sh"
+# The library is the text that the engine carries for `headwater hook`. A `.` of
+# a missing file ends this shell with 2, which blocks the call, so the read is
+# guarded and a tree without it goes on.
+lib="${0%/*}/../../engine/crates/cli/harness/hooks/lib.sh"
+[ -r "$lib" ] || exit 0
+. "$lib"
 
 input=$(cat)
 

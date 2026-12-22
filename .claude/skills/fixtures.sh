@@ -806,10 +806,10 @@ $out" ;;
             'the agent no longer names the PreToolUse position'
     else
         export HEADWATER_HOOK_ROOT="$root"
-        out=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/hooks/write.sh"}}' |
-            sh "$root/.claude/hooks/write.sh" 2>&1)
+        out=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":".claude/settings.json"}}' |
+            "$engine" hook write 2>&1)
         case $out in
-            *docs/spec/ai-integration.md*)
+            *docs/spec/harness-support.md*)
                 pass 'the impact invocation the agent prints answers' ;;
             *)
                 fail 'the impact invocation the agent prints answers' \
@@ -847,7 +847,7 @@ $out" ;;
     else
         export HEADWATER_HOOK_ROOT="$root"
         out=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"engine/crates/check/src/lib.rs"}}' |
-            sh "$root/.claude/hooks/write.sh" 2>/dev/null)
+            "$engine" hook write 2>/dev/null)
         if [ -z "$out" ]; then
             fail "$name" 'the hook said nothing at all'
         else
@@ -901,8 +901,8 @@ $out" ;;
     name='no gate and no CI job names the sweep'
     callers=''
     for file in "$root/.githooks/pre-commit" "$root/.github/workflows/ci.yml" \
-        "$root/.claude/hooks/review.sh" "$root/.claude/hooks/write.sh" \
-        "$root/.claude/hooks/intent.sh"; do
+        "$root/.claude/settings.json" "$root/.claude/hooks/lib.local.sh" \
+        "$root"/engine/crates/cli/harness/hooks/*.sh; do
         grep -q 'headwater sweep\|sweep report\|sweep plan' "$file" 2>/dev/null &&
             callers="$callers $(basename "$file")"
     done
@@ -959,8 +959,8 @@ $out" ;;
     name='no gate and no CI job runs a probe'
     callers=''
     for file in "$root/.githooks/pre-commit" "$root/.github/workflows/ci.yml" \
-        "$root/.claude/hooks/review.sh" "$root/.claude/hooks/write.sh" \
-        "$root/.claude/hooks/intent.sh"; do
+        "$root/.claude/settings.json" "$root/.claude/hooks/lib.local.sh" \
+        "$root"/engine/crates/cli/harness/hooks/*.sh; do
         grep -q 'headwater probe\|probe plan\|probe record\|probe grade' "$file" 2>/dev/null &&
             callers="$callers $(basename "$file")"
     done

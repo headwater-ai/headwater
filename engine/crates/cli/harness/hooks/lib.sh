@@ -1,5 +1,9 @@
 #!/bin/sh
-# What the Headwater hooks share, and no rule of any kind: where the binary
+# What the moments of `headwater hook` share. The binary carries this text and
+# the text of each moment, and it runs the two together, so none of these files
+# is in the repository that a hook answers for.
+#
+# It holds no rule of any kind: where the binary
 # is, how to read one field of the JSON object the harness puts on standard
 # input, and the reads of `headwater route`, `explain` and `derived` that more
 # than one hook makes.
@@ -21,14 +25,14 @@
 # No interpreter is needed. The hooks call `sh`, `git`, `awk`, `sed`, `cat`
 # and the `headwater` binary, and the binary is what reads JSON.
 #
-# A repository can extend the hooks without an edit to them, because an edit
-# makes `headwater init --harness` refuse the file. When `lib.local.sh` sits
-# beside this file, it is read last. It can define `hw_engine` to find a
-# binary that is not on the `PATH`, `hw_local_intent` to run after each route,
-# and `hw_local_review` to replace the review at the end of a turn.
+# A repository can extend the hooks. When `.claude/hooks/lib.local.sh` is
+# there, it is read last. It can define `hw_engine` to find a binary that is
+# not on the `PATH`, which the hook entry also calls, `hw_local_intent` to run
+# after each route, and `hw_local_review` to replace the review at the end of a
+# turn.
 
-# The directory that holds the hooks. Every hook reads this file as
-# `${0%/*}/lib.sh`, so `$0` names the hook.
+# The directory that can hold `lib.local.sh`. The binary sets `$0` to a path
+# in `.claude/hooks/`, and a script that reads this file by its path is there.
 case $0 in
     */*) hw_hooks=${0%/*} ;;
     *) hw_hooks=. ;;
