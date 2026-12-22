@@ -7,6 +7,10 @@
 //! set no timeout, and a vendor against a silent server waited forever. The
 //! second holds the sweep: a vendor killed while it unpacks leaves its
 //! temporary directory behind, and the next vendor removes it.
+//!
+//! #2577: the credential that the environment gives `vendor`. A server here
+//! records the bytes of each request, so a case reads what was on the wire and
+//! not what the client says it sent. Every value is made up.
 //! Every server here listens on 127.0.0.1, and the suite reaches no other host.
 #![cfg(feature = "fetch")]
 
@@ -20,6 +24,9 @@ use std::time::{Duration, Instant};
 /// `TOTAL_TIMEOUT`. A test crate cannot read a private constant, so the
 /// number is written twice, and this case fails if the two disagree upward.
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(30);
+
+const AUTHORIZATION: &str = "HEADWATER_VENDOR_AUTHORIZATION";
+const ORIGIN: &str = "HEADWATER_VENDOR_ORIGIN";
 
 const ANY_DIGEST: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -112,7 +119,13 @@ fn serve(body: Vec<u8>) -> String {
     base
 }
 
-fn vendor(root: &Path, location: &str, tmpdir: Option<&Path>) -> Child {
+/// `variables` stand in for what CI holds, and no other test gives one.
+fn vendor(
+    root: &Path,
+    location: &str,
+    tmpdir: Option<&Path>,
+    variables: &[(&str, &std::ffi::OsStr)],
+) -> Child {
     let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
     command
         .current_dir(root)
@@ -123,11 +136,16 @@ fn vendor(root: &Path, location: &str, tmpdir: Option<&Path>) -> Child {
         .env_remove("http_proxy")
         .env_remove("https_proxy")
         .env_remove("all_proxy")
+        .env_remove(AUTHORIZATION)
+        .env_remove(ORIGIN)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if let Some(tmpdir) = tmpdir {
         command.env("TMPDIR", tmpdir);
+    }
+    for (name, value) in variables {
+        command.env(name, value);
     }
     command.spawn().expect("the binary starts")
 }
@@ -163,8 +181,9 @@ fn wait_within(mut child: Child, limit: Duration) -> (Option<i32>, String, Durat
 #[test]
 fn a_vendor_from_a_server_that_never_answers_exits_1_within_the_bound_and_names_the_host() {
     let root = scratch("silent");
-    let location = format!("{}/x.zip", serve_silence());
-    let child = vendor(&root, &location, None);
+    let base = serve_silence();
+    let location = format!("{base}/x.zip");
+    let child = vendor(&root, &location, None, &bound(&base));
     let (code, stderr, elapsed) = wait_within(child, TOTAL_TIMEOUT + Duration::from_secs(10));
     assert_eq!(code, Some(1), "{stderr}");
     assert!(
@@ -175,6 +194,7 @@ fn a_vendor_from_a_server_that_never_answers_exits_1_within_the_bound_and_names_
         stderr.contains("127.0.0.1") && stderr.contains("timed out"),
         "the refusal does not name the host and the timeout:\n{stderr}"
     );
+    assert!(!stderr.contains(HALF), "{stderr}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -225,7 +245,7 @@ fn zeros_zip(size: usize) -> Vec<u8> {
 /// vendor finished before the kill landed.
 #[cfg(unix)]
 fn kill_mid_unpack(root: &Path, location: &str, tmpdir: &Path) -> Option<PathBuf> {
-    let mut child = vendor(root, location, Some(tmpdir));
+    let mut child = vendor(root, location, Some(tmpdir), &[]);
     let started = Instant::now();
     loop {
         // Kill once the member file exists, so that the kill lands inside
@@ -279,7 +299,7 @@ fn a_vendor_killed_mid_unpack_leaves_nothing_once_the_next_vendor_starts() {
     let lock = std::fs::File::create(live.join(".lock")).expect("the lock file is made");
     lock.lock().expect("the lock is taken");
 
-    let child = vendor(&root, &format!("{base}/missing.zip"), Some(&tmpdir));
+    let child = vendor(&root, &format!("{base}/missing.zip"), Some(&tmpdir), &[]);
     let (code, stderr, _elapsed) = wait_within(child, TOTAL_TIMEOUT + Duration::from_secs(10));
     assert_eq!(code, Some(1), "a 404 was accepted:\n{stderr}");
     assert!(
@@ -295,4 +315,325 @@ fn a_vendor_killed_mid_unpack_leaves_nothing_once_the_next_vendor_starts() {
     drop(lock);
     let _ = std::fs::remove_dir_all(&tmpdir);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The credential of every case below, and the half of it that a log would
+/// give away without its scheme word.
+const VALUE: &str = "Basic aHc6TUFERS1VUC1WQUxVRQ==";
+const HALF: &str = "aHc6TUFERS1VUC1WQUxVRQ";
+
+/// The requests a server read, each as the bytes of its head.
+type Requests = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+/// A server on 127.0.0.1 that records the head of each request and answers
+/// with what `answer` gives for its path.
+fn recording(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Requests) {
+    use std::io::{Read, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
+    let base = format!("http://{}", listener.local_addr().expect("the port reads"));
+    let requests = Requests::default();
+    let seen = requests.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut head = Vec::new();
+            let mut byte = [0_u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                match stream.read(&mut byte) {
+                    Ok(1) => head.push(byte[0]),
+                    _ => break,
+                }
+            }
+            let head = String::from_utf8_lossy(&head).into_owned();
+            let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+            seen.lock().expect("the record is whole").push(head);
+            let _ = stream.write_all(answer(&path).as_bytes());
+        }
+    });
+    (base, requests)
+}
+
+/// An answer with `status`, the extra header lines `headers` and `body`.
+fn answer(status: &str, headers: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// The values of the `Authorization` headers of one recorded request.
+fn authorizations(request: &str) -> Vec<String> {
+    request
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("authorization"))
+        .map(|(_, value)| value.trim().to_string())
+        .collect()
+}
+
+/// Run `headwater taxonomy vendor` at `root` with `arguments` and the given
+/// variables. The exit code, standard output and standard error.
+fn vendor_with(
+    root: &Path,
+    arguments: &[&str],
+    variables: &[(&str, &std::ffi::OsStr)],
+) -> (Option<i32>, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+    command
+        .current_dir(root)
+        .args(["taxonomy", "vendor"])
+        .args(arguments)
+        .env_remove(AUTHORIZATION)
+        .env_remove(ORIGIN)
+        .env("RUST_BACKTRACE", "1")
+        .env("RUST_LOG", "trace")
+        .stdin(Stdio::null());
+    for (name, value) in variables {
+        command.env(name, value);
+    }
+    let output = command.output().expect("the binary runs");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// The two variables: the made-up credential, bound to `origin`.
+fn bound(origin: &str) -> [(&'static str, &std::ffi::OsStr); 2] {
+    [(AUTHORIZATION, VALUE.as_ref()), (ORIGIN, origin.as_ref())]
+}
+
+/// A declaration at `root` that states `location` and a digest.
+fn declare(root: &Path, location: &str, digest: &str) {
+    std::fs::create_dir_all(root.join(".headwater")).expect("the directory is made");
+    std::fs::write(
+        root.join(".headwater/taxonomy.yml"),
+        format!(
+            "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  digest: {digest}\n  location: {location}\ncorpus:\n  root: docs\n"
+        ),
+    )
+    .expect("the declaration is written");
+}
+
+/// A pull request can edit the declaration while CI holds the credential. So
+/// the location it names decides nothing about who receives the value: the
+/// origin comes from the environment, and a server at another one, another
+/// port included, gets a request with no credential. The digest is edited
+/// too, because the same pull request can edit it.
+///
+/// The first half is the control: the bound server does receive the value,
+/// once, so a client that never sends it fails here.
+#[test]
+fn a_location_edited_to_another_origin_receives_no_credential() {
+    let root = scratch("edited");
+    let (ours, at_ours) = recording(|_| answer("404 Not Found", "", ""));
+    let (theirs, at_theirs) = recording(|_| answer("404 Not Found", "", ""));
+
+    declare(&root, &format!("{ours}/x.zip"), ANY_DIGEST);
+    let (code, stdout, stderr) = vendor_with(&root, &[], &bound(&ours));
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(!stderr.contains("was not sent"), "{stderr}");
+    assert!(!format!("{stdout}{stderr}").contains(HALF), "{stderr}");
+    let requests = at_ours.lock().expect("the record is whole").clone();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(authorizations(&requests[0]), [VALUE]);
+
+    for digest in [ANY_DIGEST.to_string(), ANY_DIGEST.replace('0', "1")] {
+        declare(&root, &format!("{theirs}/x.zip"), &digest);
+        let (code, stdout, stderr) = vendor_with(&root, &[], &bound(&ours));
+        assert_eq!(code, Some(1), "{stderr}");
+        assert!(
+            stderr.contains("was not sent") && stderr.contains(&ours) && stderr.contains(&theirs),
+            "no line names both origins:\n{stderr}"
+        );
+        assert!(!format!("{stdout}{stderr}").contains(HALF), "{stderr}");
+    }
+    let requests = at_theirs.lock().expect("the record is whole").clone();
+    assert_eq!(requests.len(), 2, "the fetch goes on without the value");
+    for request in &requests {
+        assert_eq!(authorizations(request), Vec::<String>::new(), "{request}");
+        assert!(!request.contains(HALF), "{request}");
+    }
+    assert_eq!(at_ours.lock().expect("the record is whole").len(), 1);
+}
+
+/// A pair of variables that `vendor` cannot use stops it before it opens a
+/// connection. The message names the variable and repeats neither value.
+#[test]
+fn variables_that_vendor_cannot_use_are_refused_before_any_connection() {
+    let root = scratch("unusable");
+    let (base, requests) = recording(|_| answer("404 Not Found", "", ""));
+    let location = format!("{base}/x.zip");
+    let arguments = [location.as_str(), "--expect", ANY_DIGEST];
+    let refused = |variables: &[(&str, &std::ffi::OsStr)], names: &[&str]| {
+        let (code, stdout, stderr) = vendor_with(&root, &arguments, variables);
+        assert_eq!(code, Some(1), "{variables:?}: {stderr}");
+        for name in names {
+            assert!(stderr.contains(name), "{variables:?}: no {name}: {stderr}");
+        }
+        for part in [HALF, "evil", "MADE-UP"] {
+            assert!(
+                !format!("{stdout}{stderr}").contains(part),
+                "{variables:?} printed {part}: {stderr}"
+            );
+        }
+    };
+
+    refused(&[(AUTHORIZATION, VALUE.as_ref())], &[AUTHORIZATION, ORIGIN]);
+    refused(&bound(""), &[AUTHORIZATION, ORIGIN]);
+
+    for value in [
+        format!("{VALUE}\n"),
+        format!("{VALUE}\r\nHost: evil"),
+        format!("{VALUE}\nX-Evil: evil"),
+        format!("\n{VALUE}"),
+        format!("{VALUE}\t"),
+        format!("{VALUE}\u{7f}"),
+        format!("{VALUE}\u{e9}"),
+    ] {
+        refused(
+            &[(AUTHORIZATION, value.as_ref()), (ORIGIN, base.as_ref())],
+            &[AUTHORIZATION],
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let raw = std::ffi::OsStr::from_bytes(b"Basic \xff\xfeMADE-UP");
+        refused(
+            &[(AUTHORIZATION, raw), (ORIGIN, base.as_ref())],
+            &[AUTHORIZATION],
+        );
+        refused(&[(AUTHORIZATION, VALUE.as_ref()), (ORIGIN, raw)], &[ORIGIN]);
+    }
+
+    for origin in [
+        format!("{base}/"),
+        format!("{base}/x.zip"),
+        format!("{base}?a=b"),
+        format!("{base}#a"),
+        base.replace("http://", "http://u:MADE-UP@"),
+        base.replace("http://", "ftp://"),
+        base.replace("http://", ""),
+        "http://artifacts.example.invalid".to_string(),
+        VALUE.to_string(),
+    ] {
+        refused(&bound(&origin), &[ORIGIN]);
+    }
+    assert_eq!(
+        requests.lock().expect("the record is whole").len(),
+        0,
+        "a refusal opened a connection"
+    );
+
+    // An empty credential is no credential, as an unset secret is in CI.
+    let (_code, _stdout, stderr) = vendor_with(
+        &root,
+        &arguments,
+        &[(AUTHORIZATION, "".as_ref()), (ORIGIN, base.as_ref())],
+    );
+    let requests = requests.lock().expect("the record is whole").clone();
+    assert_eq!(requests.len(), 1, "{stderr}");
+    assert_eq!(authorizations(&requests[0]), Vec::<String>::new());
+}
+
+/// Each way a fetch ends, with the credential on its first request, prints
+/// neither the value nor its base64 half. A 401 and a 403 name the status,
+/// the address and the two variables, and do not judge the value.
+#[test]
+fn no_output_holds_the_credential_on_any_failure() {
+    let root = scratch("leaks");
+    let (base, requests) = recording(|path| match path.split('?').next().unwrap_or(path) {
+        "/401.zip" => answer("401 Unauthorized", "", "no"),
+        "/403.zip" => answer("403 Forbidden", "", "no"),
+        "/500.zip" => answer("500 Internal Server Error", "", "no"),
+        "/text.zip" => answer("200 OK", "", "not an archive"),
+        "/loop.zip" => answer("302 Found", "Location: /loop.zip\r\n", ""),
+        "/nowhere.zip" => answer("302 Found", "", ""),
+        "/off.zip" => answer(
+            "302 Found",
+            "Location: http://u:MADE-UP@example.invalid/x.zip?signature=MADE-UP#MADE-UP\r\n",
+            "",
+        ),
+        "/broken.zip" => "nonsense\r\n\r\n".to_string(),
+        _ => String::new(),
+    });
+    for name in [
+        "401", "403", "500", "text", "loop", "nowhere", "off", "broken", "hangup",
+    ] {
+        let location = format!("{base}/{name}.zip");
+        let signed = format!("{location}?signature=MADE-UP");
+        requests.lock().expect("the record is whole").clear();
+        let (code, stdout, stderr) =
+            vendor_with(&root, &[&signed, "--expect", ANY_DIGEST], &bound(&base));
+        assert_eq!(code, Some(1), "{name}: {stderr}");
+        let first = requests.lock().expect("the record is whole")[0].clone();
+        assert_eq!(authorizations(&first), [VALUE], "{name}");
+        assert!(stderr.contains(&location), "{name}: {stderr}");
+        for part in [HALF, "MADE-UP"] {
+            assert!(
+                !format!("{stdout}{stderr}").contains(part),
+                "{name} printed {part}:\n{stdout}{stderr}"
+            );
+        }
+        if name == "401" || name == "403" {
+            for named in [name, AUTHORIZATION, ORIGIN] {
+                assert!(stderr.contains(named), "{name}: no {named}: {stderr}");
+            }
+        }
+    }
+
+    // A port that nothing listens on.
+    let free = TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
+    let closed = format!("http://{}", free.local_addr().expect("the port reads"));
+    drop(free);
+    let (code, stdout, stderr) = vendor_with(
+        &root,
+        &[&format!("{closed}/x.zip"), "--expect", ANY_DIGEST],
+        &bound(&closed),
+    );
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(!format!("{stdout}{stderr}").contains(HALF), "{stderr}");
+}
+
+/// A password in the address is on neither stream, in the forms where a `/`,
+/// a `?` or a `#` in it ends the host early included. At the bound origin the
+/// variable takes the place of the user information, and one header is sent.
+#[test]
+fn a_password_in_the_location_is_never_printed_and_the_variable_replaces_it() {
+    let root = scratch("userinfo");
+    let (base, requests) = recording(|_| answer("401 Unauthorized", "", ""));
+    let authority = base.trim_start_matches("http://");
+    let https = authority.replace("127.0.0.1", "u:SECRET/PW@127.0.0.1");
+    for location in [
+        format!("http://u:SECRETPW@{authority}/x.zip"),
+        format!("http://{authority}/x.zip?signature=SECRETPW"),
+        format!("http://{authority}/x.zip?signature=SECRET@PW"),
+        format!("https://{https}/x.zip"),
+        "https://u:SECRET/PW@127.0.0.1:9/x".to_string(),
+        "https://u:SECRET#PW@127.0.0.1:9/x".to_string(),
+        "https://u:SECRET?PW@127.0.0.1:9/x".to_string(),
+        "http://127.0.0.1:9/SECRET@PW:x@127.0.0.1/".to_string(),
+        "http://u:SECRET/PW@127.0.0.1:9/x".to_string(),
+        "http://127.0.0.1:SECRET\\@127.0.0.1:9/x".to_string(),
+    ] {
+        for variables in [&bound(&base)[..], &[]] {
+            let (code, stdout, stderr) =
+                vendor_with(&root, &[&location, "--expect", ANY_DIGEST], variables);
+            assert_eq!(code, Some(1), "{location}: {stderr}");
+            assert!(
+                !format!("{stdout}{stderr}").contains("SECRET")
+                    && !stderr.contains("dTpTRUNSRVRQVw"),
+                "{location}: {stderr}"
+            );
+        }
+    }
+
+    requests.lock().expect("the record is whole").clear();
+    let location = format!("http://u:SECRETPW@{authority}/x.zip");
+    vendor_with(&root, &[&location, "--expect", ANY_DIGEST], &bound(&base));
+    let requests = requests.lock().expect("the record is whole").clone();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(authorizations(&requests[0]), [VALUE]);
 }
