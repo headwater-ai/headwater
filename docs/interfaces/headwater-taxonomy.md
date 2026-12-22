@@ -106,7 +106,7 @@ The value is one `https://` URL, or an `http://` URL of this machine. Every verb
 
 1. State `package`, `version`, `digest` and `location` in `.headwater/taxonomy.yml`, and commit the file.
 2. Add the line `/.headwater/packages/` to `.gitignore`. Commit `.headwater/taxonomy.lock`, and never ignore it.
-3. In CI, run `headwater taxonomy vendor` before `headwater check --strict`.
+3. In CI, run `headwater taxonomy vendor` before `headwater check --strict`. Where the server needs a credential, give the two variables of [Environment](#environment) to that one step.
 
 A clone then has no package folder. `check` names the one command that installs it, and it opens no connection itself. A person runs the same command once after a clone, and again after a change to the pin.
 
@@ -171,7 +171,28 @@ The consumer declaration and package sources must be readable for source operati
 
 ## Environment
 
-The command reads the system date when a subcommand has `--now` and no date is supplied. `vendor` also reads the proxy variables for an `https://` request, whether the location is its argument or the declared one. The first of `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` that is set names the proxy, in upper or lower case. `NO_PROXY` names the hosts that the proxy does not serve. A plain `http://` request goes only to a loopback host, and never through a proxy. So no proxy can send it to another machine. The command reads no other environment variable.
+The command reads the system date when a subcommand has `--now` and no date is supplied. `vendor` also reads the proxy variables for an `https://` request, whether the location is its argument or the declared one. The first of `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` that is set names the proxy, in upper or lower case. `NO_PROXY` names the hosts that the proxy does not serve. A plain `http://` request goes only to a loopback host, and never through a proxy. So no proxy can send it to another machine. The command reads two other environment variables, and no more.
+
+**Two variables let `vendor` fetch from a server that needs a credential.** `vendor` reads them only when it fetches a location. `vendor <dir>`, `check`, `resolve` and `validate` do not read them. An empty value counts as not set.
+
+| Variable | Value |
+|---|---|
+| `HEADWATER_VENDOR_AUTHORIZATION` | The whole value of the `Authorization` header, such as `Bearer <token>` or `Basic <base64>`. |
+| `HEADWATER_VENDOR_ORIGIN` | The one origin that may receive it, such as `https://artifacts.example.com` or `https://artifacts.example.com:8443`. |
+
+`vendor` sends the credential when the scheme, the host and the port of the location are equal to those of the origin. The case of the host makes no difference, and an absent port is the default port of the scheme. For any other location, the fetch goes on without the credential. One line on standard error then says that it was not sent, and it names both origins. Where the address holds an `@` after its host, the line shows only the part that cannot hold a password. The declaration cannot name the origin, because a pull request can edit the declaration ([HW-DR-0184](../decisions/0184-the-vendor-credential-and-the-origin-that-may-receive-it-both-come-from-the-environment-and-only-the-first-request-carries-it.md)).
+
+Only the first request carries the credential. No redirected request carries it, and that includes a redirect to the same origin. If the server needs the credential after a redirect, state the final address as the location. If the location also holds `user:password@`, the variable takes its place at the bound origin.
+
+`vendor` exits 1 before any connection in each of these cases, and the message names the variable and never its value:
+
+- `HEADWATER_VENDOR_AUTHORIZATION` is set and `HEADWATER_VENDOR_ORIGIN` is not.
+- The credential holds a control character, such as a line feed at its end, or a character that is not ASCII. `vendor` does not trim the value.
+- The origin is not `https://<host>` or `https://<host>:<port>`. A path, a final `/`, a query and user information are all refused. An `http://` origin is accepted for a loopback host only.
+
+No output of `vendor` holds the credential. Its messages also leave out the user information, the query and the fragment of each address, because a signed address is a credential. Where an address holds an `@` after its host, `[not shown]` takes the place of all the text before the last `@`. The answers 401 and 403 are reported with the status, the address and the names of the two variables.
+
+**The engine cannot keep the variables from code that runs in the same job.** A pull request that edits the CI workflow can read them, and so can one that runs its own script in that job. Give the secret only to a job that an untrusted change cannot edit. A location at the bound origin receives the credential at any path.
 
 ## Files
 

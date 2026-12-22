@@ -4204,6 +4204,119 @@ fn a_clone_with_no_package_folder_installs_from_the_location_and_pin_of_its_decl
     assert_eq!(git(&clone, &["status", "--porcelain"]), "");
 }
 
+/// #2577: the server refuses a request with no credential. A clone with no
+/// package folder installs with the one command, and `check --strict` passes.
+///
+/// `check`, `resolve` and `validate` with both variables set open no
+/// connection and say nothing about them, and `vendor <dir>` does not read
+/// them, so a credential with no origin does not stop it.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_private_location_installs_with_one_command() {
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+    const VALUE: &str = "Bearer made-up-value";
+
+    let root = Root::scratch("vendor-private");
+    let (artifact, record) = published_fixture(&root);
+    let body = zipped(&artifact);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
+    let base = format!("http://{}", listener.local_addr().expect("the port reads"));
+    let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let text = String::from_utf8_lossy(&request[..read]).to_string();
+            let admitted = text
+                .to_lowercase()
+                .contains(&format!("authorization: {VALUE}\r\n").to_lowercase());
+            seen.lock().expect("the record is whole").push(text);
+            let (status, payload): (&str, &[u8]) = if admitted {
+                ("200 OK", &body)
+            } else {
+                ("401 Unauthorized", &[])
+            };
+            let _ = stream.write_all(
+                format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                )
+                .as_bytes(),
+            );
+            let _ = stream.write_all(payload);
+        }
+    });
+    let location = format!("{base}/x.zip");
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &location);
+    let run = |words: &[&str], variables: &[(&str, &str)]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+        command
+            .args(words)
+            .arg("--root")
+            .arg(&clone)
+            .env_remove("HEADWATER_VENDOR_AUTHORIZATION")
+            .env_remove("HEADWATER_VENDOR_ORIGIN");
+        for (name, value) in variables {
+            command.env(name, value);
+        }
+        let output = command.output().expect("the binary runs");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!text.contains("made-up-value"), "{words:?}: {text}");
+        (output.status.code(), text)
+    };
+    let both = [
+        ("HEADWATER_VENDOR_AUTHORIZATION", VALUE),
+        ("HEADWATER_VENDOR_ORIGIN", base.as_str()),
+    ];
+
+    // Without the credential the server refuses, and nothing lands.
+    let (code, text) = run(&["taxonomy", "vendor"], &[]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("401") && text.contains("HEADWATER_VENDOR_AUTHORIZATION"),
+        "{text}"
+    );
+    assert!(!clone.join(package::PACKAGES).exists(), "something landed");
+
+    let (code, text) = run(&["taxonomy", "vendor"], &both);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(&location), "{text}");
+    let fetches = requests.lock().expect("the record is whole").len();
+    assert_eq!(fetches, 2);
+
+    for words in [
+        &["check", "--strict"][..],
+        &["taxonomy", "resolve", "--check"],
+        &["taxonomy", "validate"],
+    ] {
+        let (code, text) = run(words, &both);
+        assert_eq!(code, Some(0), "{words:?}: {text}");
+        assert!(!text.contains("HEADWATER_VENDOR"), "{words:?}: {text}");
+    }
+    assert_eq!(git(&clone, &["status", "--porcelain"]), "");
+    let (code, text) = run(
+        &[
+            "taxonomy",
+            "vendor",
+            artifact.to_str().expect("the path is UTF-8"),
+        ],
+        &both[..1],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        requests.lock().expect("the record is whole").len(),
+        fetches,
+        "a verb that fetches nothing opened a connection"
+    );
+}
+
 /// The other half: one character of the pin moved, so the package at the
 /// declared location is not the pinned one. Both digests are named, and
 /// neither the package area nor the declaration moves.
