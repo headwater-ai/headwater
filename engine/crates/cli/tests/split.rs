@@ -1202,6 +1202,18 @@ fn a_relative_link_in_a_cell_reaches_the_same_file_from_the_new_document() {
         "every link was rewritten or is right as it stands\n{}",
         text(&written)
     );
+    // An entry whose links are rewritten is still named by its own row.
+    let plan = String::from_utf8_lossy(&written.stdout).to_string();
+    for expected in [
+        format!(
+            "  {REGISTER}:7 -> docs/requirements/0001-the-pump-starts-on-demand.md (HW-REQ-0001)\n"
+        ),
+        format!(
+            "  {REGISTER}:8 -> docs/requirements/0002-pump-two-sibling-md-stops.md (HW-REQ-0002)\n"
+        ),
+    ] {
+        assert!(plan.contains(&expected), "{expected}\n{plan}");
+    }
 
     let first = root.read("docs/requirements/0001-the-pump-starts-on-demand.md");
     for expected in [
@@ -1340,6 +1352,12 @@ fn a_headed_section_keeps_its_bytes_apart_from_its_relative_links() {
     assert!(
         stdout.contains(&format!(
             "    {REGISTER}:6: [g](#block-two) is left as written: the new document has no heading for it\n"
+        )),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!(
+            "  {REGISTER}:3 -> docs/requirements/0001-one-t-sibling-md.md (HW-REQ-0001)\n"
         )),
         "{stdout}"
     );
