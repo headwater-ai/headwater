@@ -406,11 +406,19 @@ pub fn reconciled(minting: &headwater_scaffold::Minting) -> Option<String> {
     })
 }
 
-/// Where `headwater new` writes, where the shelf leaves it open: the two flags
-/// [`headwater_scaffold::Place`] reads (#2457). They are held here, flattened
+/// Where `headwater new` writes, where the taxonomy leaves it open: the three flags
+/// [`headwater_scaffold::Place`] reads (#2457, #2349). They are held here, flattened
 /// into the verb, so that the shell passes one value and does not grow.
 #[derive(clap::Args, Debug, Default, Clone)]
 pub struct Placing {
+    #[arg(
+        long,
+        value_name = "name",
+        help = "the shelf the document joins, by its name in the taxonomy. Required for a kind \
+                that sits on more than one shelf, where a run without it is refused and names \
+                each shelf. Refused where the kind does not sit on the shelf named"
+    )]
+    shelf: Option<String>,
     #[arg(
         long,
         value_name = "path",
@@ -434,9 +442,10 @@ pub struct Placing {
 }
 
 impl Placing {
-    /// The two flags as the scaffolder reads them.
+    /// The three flags as the scaffolder reads them.
     pub fn place(&self) -> headwater_scaffold::Place<'_> {
         headwater_scaffold::Place {
+            shelf: self.shelf.as_deref(),
             directory: self.directory.as_deref(),
             file_name: self.file_name.as_deref(),
         }

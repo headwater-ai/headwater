@@ -521,6 +521,115 @@ TODO write this section.
 
 TODO write this section.
 
+=== new ambiguous --title "On the second shelf" --shelf second_claim
+
+wrote corpus/second/second-on-the-second-shelf.md
+identifier SPEC-FIX-on-the-second-shelf under `spec_id`, allocation minted-once, reconciled from nothing
+claim .headwater/ids/spec_id/SPEC-FIX-on-the-second-shelf
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+  doc_type = ambiguous [scaffolded: the shelf `second_claim` is heterogeneous, and `doc_type` is its discriminator]
+assisted 4 of 5 — fields 3/4, sections 0/0, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: SPEC-FIX-on-the-second-shelf
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+doc_type: ambiguous
+provenance:
+  warrant: asserted
+---
+
+# On the second shelf
+
+=== new ambiguous --title "Under the second shelf" --shelf second_claim --directory corpus/second/deeper
+
+wrote corpus/second/deeper/second-under-the-second-shelf.md
+identifier SPEC-FIX-under-the-second-shelf under `spec_id`, allocation minted-once, reconciled from nothing
+claim .headwater/ids/spec_id/SPEC-FIX-under-the-second-shelf
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+  doc_type = ambiguous [scaffolded: the shelf `second_claim` is heterogeneous, and `doc_type` is its discriminator]
+assisted 4 of 5 — fields 3/4, sections 0/0, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: SPEC-FIX-under-the-second-shelf
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+doc_type: ambiguous
+provenance:
+  warrant: asserted
+---
+
+# Under the second shelf
+
+=== new ambiguous --title "In the folder of the first shelf" --shelf second_claim --directory corpus/first
+
+refused, DirectoryOffShelf
+  `--directory corpus/first` does not place a document on the shelf `second_claim`, which declares `corpus/second/**`: corpus/first is not `corpus/second` or a directory under it
+
+=== new ambiguous --title "On the third shelf" --facet area=billing --facet doc_type=ambiguous --shelf third_claim
+
+wrote corpus/third/billing/on-the-third-shelf.md
+identifier SPEC-FIX-on-the-third-shelf under `spec_id`, allocation minted-once, reconciled from nothing
+no claim
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+  doc_type = ambiguous [hand entry: no declaration determines it, and the caller stated it on the command line]
+assisted 3 of 5 — fields 2/4, sections 0/0, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: SPEC-FIX-on-the-third-shelf
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+doc_type: ambiguous
+provenance:
+  warrant: asserted
+---
+
+# On the third shelf
+
+=== new decision_record --title "On the only shelf" --shelf decisions
+
+wrote corpus/decisions/on-the-only-shelf.md
+identifier DR-FIX-0008 under `decision_id`, allocation reconcile-first, reconciled from 7
+claim .headwater/ids/decision_id/DR-FIX-0008
+  status = draft [scaffolded: `regimes.lifecycle.standard` opens at `draft`]
+  status_since = 2026-08-14 [scaffolded: the facet is in the `state_entered` role, and the run's clock is the date]
+  summary = TODO one sentence: what a reader learns here, which is what routing reads [hand entry: no declaration determines it, and this run states the question instead]
+  title = On the only shelf [scaffolded: the facet is in the `name` role, and `--title` is the name]
+assisted 7 of 8 — fields 3/4, sections 3/3, identifier 1/1, halves 0/0
+--- the document ---
+---
+id: DR-FIX-0008
+status: draft
+status_since: 2026-08-14
+summary: "TODO one sentence: what a reader learns here, which is what routing reads"
+title: "On the only shelf"
+provenance:
+  warrant: asserted
+---
+
+# On the only shelf
+
+## Context
+
+TODO write this section.
+
+## Decision
+
+TODO write this section.
+
+## Consequences
+
+TODO write this section.
+
 === new nonesuch --title "A kind nobody declared"
 
 refused, KindUnknown
@@ -536,10 +645,30 @@ refused, KindAbstract
 refused, KindUnshelved
   no shelf claims `orphan`, so a document of it would land where the census reads it back as something else. Declare a shelf for the kind first
 
-=== new ambiguous --title "A kind on two shelves"
+=== new ambiguous --title "A kind on three shelves"
 
 refused, KindOnManyShelves
-  `ambiguous` sits on `first_claim`, `second_claim`, and nothing states which one a new document joins
+  `ambiguous` sits on `first_claim`, `second_claim`, `third_claim`, and nothing states which one a new document joins. Name one with `--shelf <name>`
+
+=== new ambiguous --title "A shelf of another kind" --shelf decisions
+
+refused, KindNotOnShelf
+  `--shelf decisions` names no shelf that `ambiguous` sits on. It sits on `first_claim`, `second_claim`, `third_claim`
+
+=== new ambiguous --title "A shelf nobody declared" --shelf nonesuch
+
+refused, KindNotOnShelf
+  `--shelf nonesuch` names no shelf that `ambiguous` sits on. It sits on `first_claim`, `second_claim`, `third_claim`
+
+=== new decision_record --title "The wrong shelf of a kind on one" --shelf first_claim
+
+refused, KindNotOnShelf
+  `--shelf first_claim` names no shelf that `decision_record` sits on. It sits on `decisions`
+
+=== new orphan --title "A shelf named for a kind on none" --shelf decisions
+
+refused, KindUnshelved
+  no shelf claims `orphan`, so a document of it would land where the census reads it back as something else. Declare a shelf for the kind first
 
 === new misplaced --title "A shelf that globs early"
 

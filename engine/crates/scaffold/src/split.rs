@@ -50,7 +50,7 @@
 
 use crate::tree::{create_all, Composed, Unmade};
 use crate::{
-    mint, one_shelf, place, placement, propose, slugify, Place, Refusal, Request, Sources,
+    list, mint, one_shelf, place, placement, propose, slugify, Place, Refusal, Request, Sources,
 };
 use headwater_check::Date;
 use headwater_meta::identifier::Template;
@@ -100,6 +100,7 @@ impl Ask<'_> {
     /// the entry's title as its file name.
     fn place(&self) -> Place<'_> {
         Place {
+            shelf: None,
             directory: self.directory,
             file_name: None,
         }
@@ -259,8 +260,19 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
     };
     let mut refused = Vec::new();
 
-    let shelf =
-        one_shelf(sources.shelves, ask.kind).map_err(|why| vec![refuse(None, why.to_string())])?;
+    // `split` takes no `--shelf`, so it does not print the sentence that offers
+    // one (#2349).
+    let shelf = one_shelf(sources.shelves, ask.kind, None).map_err(|why| {
+        let why = match &why {
+            Refusal::KindOnManyShelves { kind, shelves } => format!(
+                "`{kind}` sits on {}, and `headwater split` takes a kind with one shelf. \
+                 `headwater new {kind} --shelf <name>` writes one document on the shelf it names",
+                list(shelves)
+            ),
+            other => other.to_string(),
+        };
+        vec![refuse(None, why)]
+    })?;
     let scheme = sources.shape.identifier_scheme_of(ask.kind);
     let template = match scheme {
         Some(scheme) => Some(

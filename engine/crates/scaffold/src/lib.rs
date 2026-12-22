@@ -134,11 +134,12 @@ pub use headwater_meta::layout::{render_layout, segments, slugify, Segment};
 use headwater_meta::pattern::bound_name;
 use headwater_yaml::Mapping;
 
-/// The directory and the file name a caller names, `--directory` and
-/// `--file-name` on the command line (#2457).
+/// The shelf, the directory and the file name a caller names: `--shelf`,
+/// `--directory` and `--file-name` on the command line (#2457, #2349).
 ///
 /// The taxonomy decides each of them where it can, and the scaffolder asks
-/// where it cannot. So each one is accepted only where the shelf leaves it
+/// where it cannot. The shelf is chosen first, among the shelves the kind sits
+/// on, and the other two are read against it. Each of those is accepted only where the shelf leaves it
 /// open, and refused rather than dropped elsewhere, for the reason
 /// [`Refusal::FacetNotAsked`] gives:
 ///
@@ -154,6 +155,9 @@ use headwater_yaml::Mapping;
 /// where a document goes and not what it replaces.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Place<'a> {
+    /// The shelf the document joins, by name. A kind on several shelves needs
+    /// it, and it must name a shelf the kind sits on.
+    pub shelf: Option<&'a str>,
     /// A directory relative to the corpus root.
     pub directory: Option<&'a str>,
     /// One path segment that ends in `.md`, in place of the slug of the title.
@@ -161,7 +165,8 @@ pub struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// The flags as the caller typed them, for a refusal to quote.
+    /// The flags that make the path, as the caller typed them, for a refusal of
+    /// that path to quote. The shelf is not one of them.
     fn flags(&self) -> String {
         let mut flags = Vec::new();
         if let Some(directory) = self.directory {
@@ -641,9 +646,16 @@ pub enum Refusal {
     KindUnshelved {
         kind: String,
     },
-    /// Two shelves claim it, and nothing says which one a new document joins.
+    /// Several shelves claim it, and the caller named none of them.
     KindOnManyShelves {
         kind: String,
+        shelves: Vec<String>,
+    },
+    /// The caller named a shelf that does not claim the kind, whether or not
+    /// the taxonomy declares it. `shelves` are the ones that do.
+    KindNotOnShelf {
+        kind: String,
+        given: String,
         shelves: Vec<String>,
     },
     /// The shelf's path is a lone glob, or binds a facet the caller gave no
@@ -959,7 +971,17 @@ impl std::fmt::Display for Refusal {
             ),
             Refusal::KindOnManyShelves { kind, shelves } => write!(
                 f,
-                "`{kind}` sits on {}, and nothing states which one a new document joins",
+                "`{kind}` sits on {}, and nothing states which one a new document joins. Name one \
+                 with `--shelf <name>`",
+                list(shelves)
+            ),
+            Refusal::KindNotOnShelf {
+                kind,
+                given,
+                shelves,
+            } => write!(
+                f,
+                "`--shelf {given}` names no shelf that `{kind}` sits on. It sits on {}",
                 list(shelves)
             ),
             Refusal::ShelfPathNotLiteral { shelf, pattern } => write!(
@@ -1348,7 +1370,7 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
 
     given_once(request.given)?;
 
-    let shelf = one_shelf(sources.shelves, kind)?;
+    let shelf = one_shelf(sources.shelves, kind, request.place.shelf)?;
     let folders = folders(sources, kind, shelf, request.given)?;
     folder_agrees_with_title(sources, shelf, title, &slug, &folders)?;
     let placement = placement(shelf, request.place, &folders)?;
@@ -1523,8 +1545,13 @@ fn language_hint(sources: &Sources<'_>, kind: &str) -> Option<LanguageHint> {
     })
 }
 
-/// The one shelf that claims a kind.
-fn one_shelf<'a>(shelves: &'a Taxonomy, kind: &str) -> Result<&'a Shelf, Refusal> {
+/// The one shelf a new document of a kind joins: the shelf the caller names,
+/// where it claims the kind, or the only shelf that does.
+fn one_shelf<'a>(
+    shelves: &'a Taxonomy,
+    kind: &str,
+    named: Option<&str>,
+) -> Result<&'a Shelf, Refusal> {
     let claiming: Vec<&Shelf> = shelves
         .shelves
         .iter()
@@ -1533,14 +1560,24 @@ fn one_shelf<'a>(shelves: &'a Taxonomy, kind: &str) -> Result<&'a Shelf, Refusal
             ShelfBody::Heterogeneous { kinds, .. } => kinds.iter().any(|on| on == kind),
         })
         .collect();
-    match claiming.as_slice() {
-        [] => Err(Refusal::KindUnshelved {
+    let names = || claiming.iter().map(|shelf| shelf.name.clone()).collect();
+    match (claiming.as_slice(), named) {
+        ([], _) => Err(Refusal::KindUnshelved {
             kind: kind.to_string(),
         }),
-        [shelf] => Ok(shelf),
-        many => Err(Refusal::KindOnManyShelves {
+        (_, Some(given)) => claiming
+            .iter()
+            .copied()
+            .find(|shelf| shelf.name == given)
+            .ok_or_else(|| Refusal::KindNotOnShelf {
+                kind: kind.to_string(),
+                given: given.to_string(),
+                shelves: names(),
+            }),
+        ([shelf], None) => Ok(shelf),
+        (_, None) => Err(Refusal::KindOnManyShelves {
             kind: kind.to_string(),
-            shelves: many.iter().map(|shelf| shelf.name.clone()).collect(),
+            shelves: names(),
         }),
     }
 }

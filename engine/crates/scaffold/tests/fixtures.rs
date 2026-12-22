@@ -280,6 +280,9 @@ struct Case {
     relates: Vec<(String, String)>,
     /// What the caller stated with `--facet`, in the order they named it.
     given: Vec<(String, String)>,
+    /// What the caller stated with `--shelf`, absent when the case does not
+    /// pass the flag.
+    shelf: Option<&'static str>,
     /// What the caller stated with `--directory`, absent when the case does
     /// not pass the flag.
     directory: Option<&'static str>,
@@ -295,6 +298,7 @@ fn case(kind: &'static str, title: &'static str) -> Case {
         summary: None,
         relates: Vec::new(),
         given: Vec::new(),
+        shelf: None,
         directory: None,
         file_name: None,
     }
@@ -316,6 +320,12 @@ impl Case {
     /// A `--summary <text>` the caller states on the command line.
     fn summarizing(mut self, text: &'static str) -> Self {
         self.summary = Some(text);
+        self
+    }
+
+    /// A `--shelf <name>` the caller states on the command line.
+    fn on(mut self, shelf: &'static str) -> Self {
+        self.shelf = Some(shelf);
         self
     }
 
@@ -346,6 +356,9 @@ fn invocation(case: &Case) -> String {
     for (facet, value) in &case.given {
         line.push_str(&format!(" --facet {facet}={value}"));
     }
+    if let Some(shelf) = case.shelf {
+        line.push_str(&format!(" --shelf {shelf}"));
+    }
     if let Some(directory) = case.directory {
         line.push_str(&format!(" --directory {directory}"));
     }
@@ -364,6 +377,7 @@ fn request<'a>(case: &'a Case) -> Request<'a> {
         relates: &case.relates,
         given: &case.given,
         place: Place {
+            shelf: case.shelf,
             directory: case.directory,
             file_name: case.file_name,
         },
@@ -411,11 +425,31 @@ fn cases() -> Vec<Case> {
         case("decision_record", TWO_PATTERNS)
             .relating("governs", "corpus/code/*.txt")
             .relating("governs", "@scoped/widget.txt"),
+        // A kind on three shelves, on the second. The folder, the layout and the
+        // discriminator are that shelf's, and so is the folder that
+        // `--directory` is held to.
+        case("ambiguous", "On the second shelf").on("second_claim"),
+        case("ambiguous", "Under the second shelf")
+            .on("second_claim")
+            .within("corpus/second/deeper"),
+        case("ambiguous", "In the folder of the first shelf")
+            .on("second_claim")
+            .within("corpus/first"),
+        // The third binds a folder, and `--facet` supplies it there.
+        case("ambiguous", "On the third shelf")
+            .on("third_claim")
+            .stating("area", "billing")
+            .stating("doc_type", "ambiguous"),
+        case("decision_record", "On the only shelf").on("decisions"),
         // What it refuses. One case per branch of `Refusal`.
         case("nonesuch", "A kind nobody declared"),
         case("governed_document", "An abstract kind"),
         case("orphan", "A kind on no shelf"),
-        case("ambiguous", "A kind on two shelves"),
+        case("ambiguous", "A kind on three shelves"),
+        case("ambiguous", "A shelf of another kind").on("decisions"),
+        case("ambiguous", "A shelf nobody declared").on("nonesuch"),
+        case("decision_record", "The wrong shelf of a kind on one").on("first_claim"),
+        case("orphan", "A shelf named for a kind on none").on("decisions"),
         case("misplaced", "A shelf that globs early"),
         case("contexted", "A shelf that binds a folder"),
         case("holed", "A layout with nothing to fill it"),
@@ -945,6 +979,7 @@ branches![
     KindAbstract,
     KindUnshelved,
     KindOnManyShelves,
+    KindNotOnShelf,
     ShelfPathNotLiteral,
     FolderFacetNeeded,
     FolderValueNotASegment,
