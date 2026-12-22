@@ -191,7 +191,7 @@ impl Moves {
         // are one body of evidence. A pattern with no literal root says
         // nothing about where the shelf stands.
         let mut roots: BTreeMap<String, Vec<&Shelf>> = BTreeMap::new();
-        for shelf in shelves.iter().filter(|shelf| !ends_in_a_name(shelf)) {
+        for shelf in shelves {
             let root = shelf.pattern.literal_prefix();
             if !root.is_empty() {
                 roots.entry(root).or_default().push(shelf);
@@ -207,9 +207,10 @@ impl Moves {
             .collect();
         let mut out = BTreeMap::new();
         for (old, new, rests) in &proven {
-            // Condition 3.
+            // Condition 3. `new` is a root of `roots`, so this also refuses a
+            // shelf that did not move.
             let split_in_two = proven.iter().filter(|(other, ..)| other == old).count() > 1;
-            if old.is_empty() || old == new || roots.contains_key(*old) || split_in_two {
+            if roots.contains_key(*old) || split_in_two {
                 continue;
             }
             for entry in &index.paths {
@@ -269,9 +270,8 @@ impl Moves {
                 continue;
             }
             let from = self.moved_from(&entry.path)?;
-            if !self.moved(from)?.claims.contains(&claim) {
-                return None;
-            }
+            // It opens with a `/`, so a record that stood at the repository
+            // root gives no old root here.
             let suffix = entry.path.strip_prefix(root)?;
             let before = from.strip_suffix(suffix)?;
             if old.is_some_and(|known| known != before) {
@@ -578,7 +578,43 @@ mod tests {
         );
         let mut two_roots = old();
         two_roots.push(claim("DR-3", "docs/rulings/0003-three.md"));
-        refused(two_roots, new(vec![index(), third]), &adr, "two old roots");
+        let two_roots = moves(two_roots, new(vec![index(), third]), &adr);
+        for root in ["docs/decisions", "docs/rulings"] {
+            assert_eq!(two_roots.led(&format!("{root}/README.md")), None, "{root}");
+        }
+        // 2. A claimed record that did not move and stands on no shelf of the
+        // root says nothing: one of the same kind elsewhere, and one of
+        // another kind on a shelf inside the root.
+        let mut elsewhere = old();
+        elsewhere.push(claim("DR-3", "docs/rulings/0003-three.md"));
+        elsewhere.push(Claim {
+            scheme: "evaluation_id".to_string(),
+            ..claim("EV-1", "docs/adr/evals/one.md")
+        });
+        let mut evaluations = shelf("docs/adr/evals/**");
+        evaluations.body = ShelfBody::Homogeneous {
+            kind: "evaluation".to_string(),
+        };
+        let mut two_kinds = schemes();
+        two_kinds.push(("evaluation".to_string(), "evaluation_id".to_string()));
+        let apart = Moves::over(
+            &Claims::of(elsewhere),
+            &Index {
+                paths: new(vec![
+                    index(),
+                    entry("docs/rulings/0003-three.md", "DR-3", "decision"),
+                    entry("docs/adr/evals/one.md", "EV-1", "evaluation"),
+                ]),
+                ..Index::default()
+            },
+            &two_kinds,
+            &[shelf("docs/adr/**"), shelf("docs/rulings/**"), evaluations],
+        );
+        assert_eq!(
+            apart.led(was).map(|moved| moved.claims.len()),
+            Some(2),
+            "a record of another shelf is no evidence"
+        );
         // 3. A move inside a shelf that did not move.
         let inside = moves(
             vec![claim("DR-1", "docs/decisions/0001-one.md")],

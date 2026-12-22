@@ -281,7 +281,6 @@ impl<'a> Paths<'a> {
             _ => return None,
         }
         claims.sort();
-        claims.dedup();
         Some(Patch::Destination {
             path: source.to_string(),
             start,
@@ -860,11 +859,21 @@ mod tests {
             at("docs/d/four.md", "old/x.md?plain=2", 6, missing()),
         ];
         let moves = Moves::over(&store, &index, &paths.schemes, &paths.shelves);
-        let findings: Vec<Finding> = links
+        let mut findings: Vec<Finding> = links
             .iter()
             .filter(|link| link.span.start.line != 6)
             .filter_map(|link| finding(link, paths.patch(link, &moves)))
             .collect();
+        // A finding of another rule at the place of the patched link.
+        findings.push(Finding {
+            rule: "link.identifier.mismatch",
+            patch: None,
+            ..findings
+                .iter()
+                .find(|finding| finding.line == 5)
+                .expect("the patched link has a finding")
+                .clone()
+        });
         let claim = |id: &str| format!(".headwater/ids/decision_id/{id}");
         let found: Vec<(usize, Vec<String>)> = paths
             .unpatched(&links, &store, &findings)
@@ -877,6 +886,62 @@ mod tests {
                 (1, vec![claim("D-1"), claim("D-3")]),
                 (2, vec![claim("D-3")]),
                 (3, vec![claim("D-1")]),
+            ]
+        );
+    }
+
+    /// A citing record that moved on its own shelf reads the index of the
+    /// other moved shelf from where it stood, and the patch rests on its own
+    /// claim beside the claims of that shelf.
+    #[test]
+    fn a_moved_record_follows_the_index_of_a_moved_shelf() {
+        let base = scratch("moved-index");
+        let mut readme = untyped("docs/adr/README.md");
+        readme.class = "generated";
+        let index = Index {
+            paths: vec![
+                typed("docs/adr/x.md", "D-1"),
+                typed("docs/r/deep/c.md", "D-3"),
+                readme,
+            ],
+            ..Index::default()
+        };
+        let shelf = |path: &str| Shelf {
+            name: path.to_string(),
+            title: None,
+            pattern: headwater_meta::pattern::Pattern::shelf(path),
+            layout: None,
+            overridable: Vec::new(),
+            comment: None,
+            body: headwater_census::shelves::ShelfBody::Homogeneous {
+                kind: "decision".to_string(),
+            },
+            span: Span::default(),
+        };
+        let paths = Paths {
+            schemes: vec![("decision".to_string(), "decision_id".to_string())],
+            shelves: vec![shelf("docs/adr/**"), shelf("docs/r/**")],
+            base: &base,
+            ..bare(&index)
+        };
+        let store = claims(&[("D-1", "docs/decisions/x.md"), ("D-3", "docs/r/c.md")]);
+        let moves = Moves::over(&store, &index, &paths.schemes, &paths.shelves);
+        let mut dead = link(
+            "../decisions/README.md",
+            Binding::Missing {
+                path: "unused".to_string(),
+            },
+        );
+        dead.source_path = "docs/r/deep/c.md".to_string();
+        let Some(Patch::Destination { to, claims, .. }) = paths.patch(&dead, &moves) else {
+            panic!("the store proves the index moved");
+        };
+        assert_eq!(to, "../../adr/README.md");
+        assert_eq!(
+            claims,
+            vec![
+                ".headwater/ids/decision_id/D-1".to_string(),
+                ".headwater/ids/decision_id/D-3".to_string(),
             ]
         );
     }
