@@ -32,6 +32,12 @@ The command decides the complete artifact before it writes any file. It derives 
 
 The command writes `provenance: {warrant: asserted}` into each document, because nobody has accepted the document yet. It also writes `drafted_by` when it can name who drafted the document. The value is `--drafted-by` when the caller gives it. Otherwise, when the root is inside a git work tree, the value is the name that `git config user.name` prints. Outside a work tree, or with no name set, the command writes no `drafted_by` and still exits 0. The report prints `drafted_by —` and the origin of the value, beside the origin of each field. An agent passes its own identifier, because the git default names the person whose checkout the agent runs in. The command writes no other member of the provenance block ([HW-DR-0118](../decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md)). A person who accepts the document sets `warrant: accepted` and adds their name in `accepted_by`.
 
+The command writes a heading, with a prompt under it, for each section that the document owes at the values it writes. A section that the kind owes under `sections.require_when` is owed only while its condition holds on those values. The values are the facets that the command writes and the folders that the path binds. The command leaves out a section that is not owed yet, and its report names the section and its condition:
+
+    section `Review` — owed while `status` is `accepted`, so this run did not write it
+
+Add the heading when the document reaches that state. `headwater check` then reports `section.required.missing` until the section is there ([HW-DR-0182](../decisions/0182-a-kind-requires-a-section-while-a-facet-holds-a-named-value.md)).
+
 A relation that declares `reciprocal: required` needs one half on each of its two documents. When the new document opens at a state whose role is `initial`, such as `draft`, the command writes nothing into the target document. The target document owes its half only when the new document leaves that state ([HW-DR-0086](../decisions/0086-a-reciprocal-half-is-owed-once-its-writer-leaves-its-initial-state.md)). For each owed half, the report prints one line in this form:
 
     the far half `<relation>` is owed by <target path> once this document leaves `<state>`, and `headwater check --fix` writes it then

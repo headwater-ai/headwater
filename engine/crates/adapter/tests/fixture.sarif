@@ -655,7 +655,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [
                     "OB-FIX-9"
                   ],
@@ -671,7 +671,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [],
                   "exportable_as": []
                 }
