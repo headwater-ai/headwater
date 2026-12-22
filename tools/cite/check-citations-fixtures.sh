@@ -86,8 +86,8 @@ plant() {
     cp "$fixtures/$1" "$corpus/$2"
 }
 
-plant governed.sh .claude/hooks/write.sh
-plant asserted.sh .claude/hooks/lib.sh
+plant governed.sh .claude/hooks/wait.sh
+plant asserted.sh engine/crates/cli/harness/hooks/lib.sh
 plant stale.rs engine/crates/query/src/mcp.rs
 plant invented.py tools/cite/invented.py
 plant orphan.py tools/cite/orphan.py
@@ -167,7 +167,7 @@ echo "one citation at a time, each against the corpus that licensed it"
 
 # 1. A citation that is true. AI integration (docs/spec/ai-integration.md) declares a `governs` edge onto exactly
 #    this path, and its warrant is `accepted`, so no class fires at all.
-status=$(run text .claude/hooks/write.sh)
+status=$(run text .claude/hooks/wait.sh)
 same "a true citation reports nothing" 0 "$status"
 holds "  and the report says so in words" "every citation resolves" "$scratch/out"
 holds "  and counts one citation" \
@@ -194,7 +194,7 @@ holds "  and the report states the limit of the class it just reported" \
 
 # 4. THE SECOND DECISIVE CASE. An asserted document is reported and the exit
 #    status does not move, which is what makes the class usable.
-status=$(run text .claude/hooks/lib.sh)
+status=$(run text engine/crates/cli/harness/hooks/lib.sh)
 same "an asserted citation leaves the exit status at 0" 0 "$status"
 holds "  and is still reported" "citation.warrant.asserted" "$scratch/out"
 holds "  and says the exit status did not move" \
@@ -260,7 +260,7 @@ same "  and are reported under two different rules" \
 
 # 7. Every fixture at once. Four findings over six planted files, and the one
 #    true citation contributes none.
-status=$(run sarif .claude/hooks/write.sh .claude/hooks/lib.sh \
+status=$(run sarif .claude/hooks/wait.sh engine/crates/cli/harness/hooks/lib.sh \
     engine/crates/query/src/mcp.rs tools/cite/invented.py tools/cite/orphan.py)
 same "the whole fixture tree fails the run" 1 "$status"
 same "  with one finding per defective file and none for the true one" 4 \
@@ -343,7 +343,7 @@ echo "the format a forge annotates a diff with"
 # 9. SARIF, as a forge ingests it. The three rules are declared whether or not
 #    a run found one, because a rule a consumer cannot look up is a finding
 #    with no explanation.
-status=$(run sarif .claude/hooks/lib.sh)
+status=$(run sarif engine/crates/cli/harness/hooks/lib.sh)
 same "an advisory-only sarif run still exits 0" 0 "$status"
 same "  the document states the version a forge reads" 2.1.0 \
     "$(field . 'd["version"]')"

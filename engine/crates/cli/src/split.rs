@@ -32,8 +32,9 @@ pub struct SplitArgs {
         long,
         value_name = "level",
         help = "split headed sections rather than a table: one document per heading at this \
-                level, 2 for `##`. The body of each document is the section's text, byte for \
-                byte, without its heading line"
+                level, 2 for `##`. The body of each document is the section's text without its \
+                heading line, byte for byte apart from the links the split writes again so \
+                that they reach the same target"
     )]
     pub heading: Option<usize>,
     #[arg(
@@ -181,6 +182,7 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> Printed {
         now,
         drafted_by: args.drafted_by.as_deref(),
         directory: args.directory.as_deref(),
+        sites: &loaded.graph.sites,
     };
     let split = match headwater_scaffold::split::plan(&sources, &ask) {
         Ok(split) => split,

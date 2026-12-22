@@ -55,7 +55,7 @@ facets:
 
   # The discriminator of the heterogeneous shelf.
   doc_type:
-    values: [design_spec, note]
+    values: [design_spec, note, ambiguous]
     required: false
     volatility: stable
 
@@ -146,10 +146,12 @@ kinds:
     is_a: governed_document
     lifecycle: standard
 
-  # Two shelves claim it. `Refusal::KindOnManyShelves`.
+  # Three shelves claim it. `Refusal::KindOnManyShelves` without `--shelf`.
   ambiguous:
     is_a: governed_document
+    identifier: {scheme: spec_id}
     lifecycle: standard
+    facets: {require: [doc_type]}
 
   # Its lifecycle regime declares no initial state.
   unopened_record:
@@ -301,8 +303,18 @@ shelves:
     homogeneous: true
     kind: ambiguous
 
+  # Heterogeneous and with a layout, so that a document on it differs from one
+  # on `first_claim` in more than its folder.
   second_claim:
     path: corpus/second/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [ambiguous]
+    layout: "second-{slug}.md"
+
+  # Its path binds a facet, so `--facet` is read against the shelf named.
+  third_claim:
+    path: corpus/third/{area}/**
     homogeneous: true
     kind: ambiguous
 

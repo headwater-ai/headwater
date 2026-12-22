@@ -74,12 +74,17 @@ pub mod attributes;
 pub mod corpus_root;
 pub mod export;
 pub mod harness;
+pub mod harness_plugin;
+pub mod harness_retired;
+pub mod harness_selection;
+pub mod hook;
 pub mod moving;
 pub mod paint;
 pub mod propose;
 pub mod refusals;
 pub mod route;
 pub mod scaffolding;
+pub mod schemeless;
 pub mod setup;
 pub mod split;
 pub mod survey;
@@ -1059,18 +1064,46 @@ pub enum Verb {
             long,
             help = "write the agent support Headwater ships for an agent harness: four skills \
                     under `.claude/skills/` and `.agents/skills/`, one agent under \
-                    `.claude/agents/`, six hook scripts under `.claude/hooks/`, their entries in \
-                    `.claude/settings.json`, and the `headwater` MCP server in `.mcp.json`. A file \
+                    `.claude/agents/`, the hook entries in `.claude/settings.json` that call \
+                    `headwater hook`, and the `headwater` MCP server in `.mcp.json`. Where \
+                    the line `harness: <tool>` of `.headwater/taxonomy.yml` names one tool, only \
+                    the files that tool reads are written. A file \
                     the step did not write is refused and never overwritten, a JSON file gains \
-                    each entry it lacks and keeps every other, and a second run writes nothing. On \
+                    each entry it lacks and keeps every entry of yours, and a second run writes \
+                    nothing. It removes each hook script that an earlier release wrote and nobody \
+                    edited. On \
                     a repository that is already bound it does this and nothing else"
         )]
         harness: bool,
         #[arg(
+            long = "for",
+            value_name = "tool",
+            requires = "harness",
+            conflicts_with = "check",
+            help = "write the files that one agent tool reads, and no other. The run records the \
+                    tool as the line `harness: <tool>` of `.headwater/taxonomy.yml`, which every \
+                    later run and `--check` read, so no later command repeats this flag. It \
+                    removes each skill and agent file of an earlier run that the tool does not \
+                    read, where nobody edited it"
+        )]
+        for_tool: Option<harness_selection::Tool>,
+        #[arg(
+            long,
+            value_name = "dir",
+            requires = "harness",
+            conflicts_with_all = ["for_tool", "git", "corpus", "package"],
+            help = "write the set as one agent plugin into this folder, for Claude Code and the \
+                    Copilot CLI, and do nothing else. A repository that enables the plugin commits \
+                    no harness file. A file that somebody edited is refused and never overwritten. \
+                    With `--check`, compare the folder with this release"
+        )]
+        plugin: Option<String>,
+        #[arg(
             long,
             requires = "harness",
             help = "write nothing, and exit 1 when a path of the harness set does not hold the \
-                    bytes of this release, or a JSON file of it lacks an entry"
+                    bytes of this release, a JSON file of it lacks an entry, or a hook \
+                    script of an earlier release is there"
         )]
         check: bool,
     },
@@ -1084,6 +1117,12 @@ pub enum Verb {
     Json {
         #[command(subcommand)]
         word: Option<JsonWord>,
+    },
+    // What a harness calls, and the one verb that can exit 2. `hook.rs` states
+    // both.
+    Hook {
+        #[command(subcommand)]
+        word: Option<HookWord>,
     },
     // `headwater help <verb>`, which is a variant here rather than the
     // subcommand `clap` injects during `build()`.
@@ -1202,6 +1241,32 @@ pub enum JsonWord {
     Quote,
     #[command(external_subcommand)]
     Other(Vec<String>),
+}
+
+// The second word of `hook`: the moment. The payload of the harness is on
+// standard input and never picks it.
+#[derive(Subcommand, Debug)]
+pub enum HookWord {
+    Intent,
+    Read,
+    Write,
+    Touch {
+        #[arg(
+            value_name = "collect",
+            help = "`collect` removes the record of each session that ended, and reads no \
+                    payload. Without it, the path in the payload is recorded"
+        )]
+        collect: Option<Collect>,
+    },
+    Review,
+    #[command(external_subcommand)]
+    Other(Vec<String>),
+}
+
+/// The one word `headwater hook touch` takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Collect {
+    Collect,
 }
 
 // The second word of `sweep`.
@@ -1576,6 +1641,8 @@ pub enum TaxonomyWord {
             help = "the directory of an artifact somebody already fetched, or the https:// \
                     location of a published artifact zip, which this verb fetches through \
                     `headwater-fetch`, a crate nothing in the checking loop links (HW-DR-0075). \
+                    With no argument, it fetches the `taxonomy.location` of \
+                    `.headwater/taxonomy.yml`. \
                     A fetch waits at most 10 s for a connection to open and at most 30 s for the \
                     whole download, redirects included, and exits 1 past either bound"
         )]

@@ -4,9 +4,9 @@ paths:
   - 'engine/crates/cli/src/main.rs'
   - 'engine/crates/cli/src/corpus_root.rs'
   - 'engine/crates/cli/tests/init.rs'
-  - 'engine/crates/cli/src/harness.rs'
+  - 'engine/crates/cli/src/harness*.rs'
   - 'engine/crates/cli/harness/**'
-  - 'engine/crates/cli/tests/init_harness.rs'
+  - 'engine/crates/cli/tests/init_harness*.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

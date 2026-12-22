@@ -1,0 +1,2 @@
+headwater: `hook` takes a second word: `intent`, `read`, `write`, `touch` and `review`
+headwater: run `headwater --help` for the grammar

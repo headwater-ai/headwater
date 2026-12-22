@@ -117,6 +117,7 @@
 
 use crate::write::splice;
 use crate::{Half, Refusal};
+use headwater_check::link_path::Unpatched;
 use headwater_check::Patch;
 use headwater_doc::body::{Block, Body, Ownership, Run};
 use std::collections::BTreeMap;
@@ -284,9 +285,9 @@ pub struct Composed {
     /// tree first and these are not there. In path order, on the same terms.
     pub created: Vec<Fixed>,
     pub refused: Vec<Refused>,
-    /// Each claim this run did not re-point because a link that rests on its
-    /// move was refused or held back, as one line for standard error. See
-    /// [`compose_holding`].
+    /// Each link that kept a claim where it is, because it rests on the
+    /// claim's move and was refused, held back or offered no patch, as one
+    /// line for standard error. See [`compose_holding`].
     pub waiting: Vec<String>,
 }
 
@@ -302,19 +303,31 @@ impl Composed {
 /// rather than by a second composer. That is [`crate::write::compose`]'s rule,
 /// and it holds here for the same reason.
 pub fn compose(root: &Path, patches: &[Patch]) -> Composed {
-    compose_holding(root, patches, &[])
+    compose_holding(root, patches, &[], &[])
 }
 
-/// [`compose`], with the patches a `--path` filter held back.
+/// [`compose`], with the patches a `--path` filter held back and the dead
+/// links that rest on a move and carry no patch.
 ///
 /// **A claim waits for its links.** After a claim names the new path of a
 /// moved document, nothing says where the old one went, so the next run can
 /// not rewrite a link that still names it. So a [`Patch::Repoint`] is dropped
 /// where a [`Patch::Destination`] that names its claim was refused here or is
 /// in `held`, and [`Composed::waiting`] says so. A run with no filter then
-/// completes the work. A suppressed finding is in neither list, because its
-/// author asked for the text to stand.
-pub fn compose_holding(root: &Path, patches: &[Patch], held: &[Patch]) -> Composed {
+/// completes the work. A link in `unpatched` holds its claims too, and only a
+/// person can release them, by repairing the link (#2526). A suppressed
+/// finding is in none of the lists, because its author asked for the text to
+/// stand.
+///
+/// **A claim not made yet waits as well**, where a link to a shelf's generated
+/// index names it. [`headwater_check::moved`] proves that move by every claim
+/// of the shelf, and a claim made at the new path would end the proof.
+pub fn compose_holding(
+    root: &Path,
+    patches: &[Patch],
+    held: &[Patch],
+    unpatched: &[Unpatched],
+) -> Composed {
     let mut grouped: BTreeMap<&str, Vec<&Patch>> = BTreeMap::new();
     let mut making: BTreeMap<&str, &str> = BTreeMap::new();
     let mut repointing: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
@@ -353,25 +366,59 @@ pub fn compose_holding(root: &Path, patches: &[Patch], held: &[Patch]) -> Compos
         };
         held.iter()
             .filter(rests)
-            .map(|patch| (patch.path(), "held back by `--path`"))
+            .map(|patch| (patch.path(), written(patch), "held back by `--path`"))
             .chain(
                 patches
                     .iter()
                     .filter(rests)
                     .filter(|patch| refused.iter().any(|path| path == patch.path()))
-                    .map(|patch| (patch.path(), "refused")),
+                    .map(|patch| (patch.path(), written(patch), "refused")),
             )
             .next()
     };
-    for (path, (from, to)) in repointing {
-        if let Some((link, why)) = behind(path) {
-            out.waiting.push(format!(
-                "headwater: {path} still names {from}: a link in {link} that rests on its move \
-                 was {why}, so the claim waits for it. Run `headwater check --fix` again with no \
-                 `--path`"
-            ));
-            continue;
+    // What waits, by the link it waits for, so that one link is one line
+    // however many claims rest on it.
+    let mut behind_a_patch: BTreeMap<(&str, &str, &str), Vec<Waits<'_>>> = BTreeMap::new();
+    let mut behind_a_person: BTreeMap<usize, Vec<Waits<'_>>> = BTreeMap::new();
+    let mut waits = |claim, from| {
+        let link = behind(claim);
+        if let Some(link) = link {
+            behind_a_patch.entry(link).or_default().push((claim, from));
         }
+        let mut dead = false;
+        for (at, link) in unpatched.iter().enumerate() {
+            if link.claims.iter().any(|named| named == claim) {
+                behind_a_person.entry(at).or_default().push((claim, from));
+                dead = true;
+            }
+        }
+        link.is_some() || dead
+    };
+    making.retain(|path, _| !waits(path, None));
+    repointing.retain(|path, (from, _)| !waits(path, Some(from)));
+    for ((path, link, why), claims) in behind_a_patch {
+        out.waiting.push(format!(
+            "headwater: {}: the link `{link}` in {path} rests on {} move and was {why}, so {}. Run \
+             `headwater check --fix` again with no `--path`",
+            still(&claims),
+            its(&claims, "its", "their"),
+            its(&claims, "the claim waits for it", "the claims wait for it"),
+        ));
+    }
+    for (at, claims) in behind_a_person {
+        let link = &unpatched[at];
+        out.waiting.push(format!(
+            "headwater: {}: the link `{}` at {}:{} rests on {} move and has no patch, so {}. \
+             Repair the link by hand, then run `headwater check --fix` again",
+            still(&claims),
+            link.destination,
+            link.path,
+            link.line,
+            its(&claims, "its", "their"),
+            its(&claims, "the claim waits for it", "the claims wait for it"),
+        ));
+    }
+    for (path, (from, to)) in repointing {
         match repoint(root, path, from, to) {
             Ok(fixed) => out.files.push(fixed),
             Err(refused) => out.refused.push(refused),
@@ -390,6 +437,40 @@ pub fn compose_holding(root: &Path, patches: &[Patch], held: &[Patch]) -> Compos
         });
     }
     out
+}
+
+/// The destination a link patch replaces, as the author wrote it.
+fn written(patch: &Patch) -> &str {
+    match patch {
+        Patch::Destination { from, .. } => from,
+        _ => "",
+    }
+}
+
+/// A claim that waits for a link: its file, and the path it names, which is
+/// absent for a claim that is not made yet.
+type Waits<'a> = (&'a str, Option<&'a str>);
+
+/// What one waiting link keeps as it is: one claim by its path, and several
+/// by their count and the first of them.
+fn still(claims: &[Waits<'_>]) -> String {
+    match claims {
+        [(path, Some(from))] => format!("{path} still names {from}"),
+        [(path, None)] => format!("{path} is not made"),
+        _ => format!(
+            "{} claims are not written, {} the first",
+            claims.len(),
+            claims.first().map(|(path, _)| *path).unwrap_or_default()
+        ),
+    }
+}
+
+/// `one` for a single claim and `several` for more.
+fn its<'a>(claims: &[Waits<'_>], one: &'a str, several: &'a str) -> &'a str {
+    match claims.len() {
+        1 => one,
+        _ => several,
+    }
 }
 
 /// One claim, re-pointed from the path the check read to the path its holder
@@ -2356,14 +2437,61 @@ mod tests {
             dir.path(),
             std::slice::from_ref(&repoint),
             std::slice::from_ref(&link),
+            &[],
         );
         assert!(held.files.is_empty(), "{:?}", held.files);
         assert_eq!(held.waiting.len(), 1);
         assert!(
-            held.waiting[0].contains("held back by `--path`"),
+            held.waiting[0].contains("the link `0001-one.md` in a.md")
+                && held.waiting[0].contains("held back by `--path`"),
             "{:?}",
             held.waiting
         );
+
+        // A link with no patch at all, which names its claim and no other.
+        let dead = |claim: &str| Unpatched {
+            path: "a.md".to_string(),
+            line: 7,
+            destination: "0001-one.md?plain=1".to_string(),
+            claims: vec![claim.to_string()],
+        };
+        let person = compose_holding(
+            dir.path(),
+            std::slice::from_ref(&repoint),
+            &[],
+            &[dead(CLAIM)],
+        );
+        assert!(person.files.is_empty(), "{:?}", person.files);
+        let [line] = &person.waiting[..] else {
+            panic!("one line for the link: {:?}", person.waiting);
+        };
+        assert!(
+            line.contains("`0001-one.md?plain=1` at a.md:7")
+                && line.contains(CLAIM)
+                && line.contains("by hand"),
+            "{line}"
+        );
+        // Two such links are two lines, because a person repairs each one.
+        let mut second = dead(CLAIM);
+        second.line = 9;
+        let both = compose_holding(
+            dir.path(),
+            std::slice::from_ref(&repoint),
+            &[],
+            &[dead(CLAIM), second],
+        );
+        let [one, two] = &both.waiting[..] else {
+            panic!("one line for each link: {:?}", both.waiting);
+        };
+        assert!(one.contains("a.md:7") && two.contains("a.md:9"), "{both:?}");
+        let other = compose_holding(
+            dir.path(),
+            std::slice::from_ref(&repoint),
+            &[],
+            &[dead(".headwater/ids/decision_id/DR-9")],
+        );
+        assert_eq!(other.files.len(), 1, "{other:?}");
+        assert!(other.waiting.is_empty(), "{:?}", other.waiting);
 
         let dir = tree(&[(
             "a.md",

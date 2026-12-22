@@ -1,0 +1,2 @@
+headwater: `hook nosuch` is not a verb this binary carries. It carries `intent`, `read`, `write`, `touch` and `review`
+headwater: run `headwater --help` for the grammar

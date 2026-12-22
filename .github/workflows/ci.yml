@@ -654,18 +654,6 @@ jobs:
         # It needs nothing but git. It builds its own repository under a
         # temporary directory and writes nothing inside this checkout.
         run: sh tools/repo/retire-worktree-fixtures.sh
-      - name: The recorder's confinement gate runs, skips or fails where it should
-        # `tools/probe/ci-confine.sh` decides, in the `recorder` job, whether a case of the
-        # recorder runs at all, and its first version turned `main` red by
-        # calling `sudo` on the self-hosted runner (#1467). Its fixtures run
-        # it with stub `bwrap`, `sudo` and suite on a `PATH` without the real
-        # two, and hold every branch: install, `sysctl`, skip, fail, and the
-        # suite's own status. They also read this file and hold where the two
-        # suites run: in the `recorder` job alone, which runs on every `push`
-        # and every `pull_request`, needs no other job, and has
-        # nothing that lets a suite pass without passing (#2447). It needs
-        # only `sh` and `awk`.
-        run: sh tools/probe/ci-confine-fixtures.sh
       - name: The campaign's driver loop holds one cap over both batches and reads each exit from the files
         # `tools/probe/campaign-drive.sh` runs a staggered campaign detached
         # for about a day (#1659): the canary, batch A and batch B, each in
@@ -677,6 +665,29 @@ jobs:
         # phase B (#1875) with `tools/probe/cell-passes.sh` behind a stub
         # engine. It needs `sh`, `git`, `jq` and `python3`.
         run: sh tools/probe/campaign-drive-fixtures.sh
+      - name: No paid session starts on a grader or a recorder that was not tested
+        # This job does not run the four long probe suites, which are
+        # `oracle-fixtures.sh`, `probe-oracle-fixtures.sh`,
+        # `probe-record-fixtures.sh` and `campaign-fixtures.sh` under
+        # `tools/probe/`. The owner ruled on 2026-12-22 that they run before a
+        # paid run and at no other time, and `tools/probe/grader-check.sh`
+        # runs them there. The risk that this accepts: a change to `engine/`,
+        # `docs/` or `tools/probe/` can break a grader or the recorder unseen
+        # until the next paid run, which then stops before it spends. So this
+        # job holds the check itself, with stub suites and a stub `bwrap`: a
+        # failing suite, a missing prerequisite and a case left out each
+        # refuse, a recorded pass is reused only on an exact match, and
+        # `probe-record.sh` and `campaign.sh` stop on its refusal. It needs
+        # `sh`, `git`, `jq`, `flock` and `python3` with the PyYAML installed
+        # above, and it skips with a warning when a tool is missing.
+        run: |
+          status=0
+          sh tools/probe/grader-check-fixtures.sh || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::warning title=Grader check fixtures skipped::A tool is missing on this runner, so none of these cases ran."
+            exit 0
+          fi
+          exit "$status"
       - name: A suite that runs beside other steps cannot pass without its own exit status
         # `tools/ci/beside.sh` puts a suite in the background, and a later
         # step of this job reads its verdict. That later step is then the only
@@ -707,7 +718,7 @@ jobs:
             exit 0
           fi
           exit "$status"
-      - name: The probe gate skips the probe suites only on a branch push that changes no probe path
+      - name: The probe gate skips the tuning suite only on a branch push that changes no probe path
         # `tools/ci/probe-gate.sh` is the next step's script. It takes work
         # away and never grants it (HW-PD-0015): it says skip only on a `push`
         # to a branch other than `main`, and only when nothing from the merge
@@ -717,49 +728,44 @@ jobs:
         # The suite holds that case, each event that must run, and each error,
         # which says run. It writes only under a temporary directory.
         run: sh tools/ci/probe-gate-fixtures.sh
-      - name: The probe gate decides whether the three probe suites run
-        # The three probe suites took a median of 2.0, 13.6 and 16.0 minutes
-        # of a hosted push run (n=58, 2026-12-15 to 2026-12-16), and a branch
-        # that changes no probe path gains little from them. The risk this
-        # accepts: the oracles grade a sealed copy of the whole checkout with
-        # the built engine, so a change to `engine/` or `docs/` alone can
-        # break one. The push run on `main` runs every suite and catches that
-        # after the merge, and the fix goes forward by a pull request
-        # (HW-PD-0030). Measured: no
-        # probe suite failed in 205 runs from 2026-12-15 to 2026-12-16, nor in
-        # 53 older runs of this job. The start step and the three waits below
-        # skip only on the literal output `false`, so a gate that wrote nothing
-        # runs them. The full history the checkout above fetches holds
+      - name: The probe gate decides whether the tuning suite runs
+        # `tools/probe/try-fixtures.sh` took a median of 2.0 minutes of a
+        # hosted push run (n=58, 2026-12-15 to 2026-12-16), and it reads
+        # nothing outside the probe paths that a branch would change. The
+        # gate also skipped two grader suites until the owner took them out
+        # of CI on 2026-12-22. The start step and the wait below skip only on
+        # the literal output `false`, so a gate that wrote nothing runs the
+        # suite. The full history the checkout above fetches holds
         # `origin/main`.
         id: probe_gate
         env:
           EVENT: ${{ github.event_name }}
         run: sh tools/ci/probe-gate.sh
-      - name: Four suites start here and run at the same time
-        # These four suites took 387 seconds of this job, one after another
-        # (medians of 143, 32, 82 and 130 seconds over 55 self-hosted runs,
+      - name: Two suites start here and run at the same time
+        # These two suites took 175 seconds of this job, one after another
+        # (medians of 143 and 32 seconds over 55 self-hosted runs,
         # 2026-11-02 to 2026-11-19), and this job is the longer of the two
-        # that every merge waits on. They now run at the same time as each
-        # other, and the four steps below read their verdicts in turn. Each
+        # that every merge waits on. They run at the same time as each
+        # other, and the two steps below read their verdicts in turn. Each
         # keeps the step that carries its name, and that step fails when the
         # suite fails: `tools/ci/beside.sh wait` exits with the status of the
         # suite, and exits nonzero when it has none. So no gate moved and none
         # is weaker.
         #
-        # What makes these four safe to run this way. Each reads the tracked
+        # What makes these two safe to run this way. Each reads the tracked
         # files of this checkout, through `git ls-files`, `git archive` or the
-        # engine, and writes only under a temporary directory. None of the
-        # four holds a deadline that a busy runner would break.
+        # engine, and writes only under a temporary directory. Neither
+        # holds a deadline that a busy runner would break.
         #
-        # No other step runs between this one and the four waits, and that is
+        # No other step runs between this one and the two waits, and that is
         # on purpose. The driver-loop suite above times a backoff and a wait. A
         # suite that plants a file in
         # the checkout, as the harness-hook suite does under
         # `docs/obligations/`, must never start here.
         #
         # The step before this one is the probe gate. When it writes `false`,
-        # the three probe suites do not start here, and their three waits
-        # below skip on the same output, because a wait on a name that nothing
+        # the tuning suite does not start here, and its wait
+        # below skips on the same output, because a wait on a name that nothing
         # started fails.
         env:
           PROBE_RUN: ${{ steps.probe_gate.outputs.run }}
@@ -767,8 +773,6 @@ jobs:
           sh tools/ci/beside.sh start color-fixtures sh tools/engine/color-fixtures.sh
           if [ "$PROBE_RUN" != false ]; then
             sh tools/ci/beside.sh start try-fixtures sh tools/probe/try-fixtures.sh
-            sh tools/ci/beside.sh start oracle-fixtures sh tools/probe/oracle-fixtures.sh
-            sh tools/ci/beside.sh start probe-oracle-fixtures sh tools/probe/probe-oracle-fixtures.sh
           fi
       - name: A try of the tuning round launches only inside the round's approval and on a base that is not stale
         # `tools/probe/try.sh` starts a try of the additive campaign's tuning
@@ -788,41 +792,10 @@ jobs:
         # accepted. It needs `sh`, `git`, `python3` with the PyYAML installed
         # above, `diff`, `sha256sum` and `setsid`.
         #
-        # The step "Four suites start here and run at the same time" started
+        # The step "Two suites start here and run at the same time" started
         # it, and this step reads its verdict.
         if: steps.probe_gate.outputs.run != 'false'
         run: sh tools/ci/beside.sh wait try-fixtures
-      - name: Each probe oracle passes the tree it must pass and fails the tree it must fail
-        # `tools/probe/oracles/` holds the generic oracle scripts of the
-        # 44-probe set (#1874, HW-DR-0112 "The form of an oracle"). Each
-        # case copies this checkout, changes the copy the way a session
-        # would, and holds the exact exit status and the one line of
-        # evidence. An oracle that passes both trees, or fails both, fails
-        # here: the #1835 pilot found probes that passed every session or
-        # failed every session. It needs the engine built above, `git`,
-        # `tar` and `python3`.
-        #
-        # The step "Four suites start here and run at the same time" started
-        # it, and this step reads its verdict.
-        if: steps.probe_gate.outputs.run != 'false'
-        run: sh tools/ci/beside.sh wait oracle-fixtures
-      - name: Each probe's own oracle fails the sealed tree, passes the reference change and fails the wrong one
-        # `tools/probe/probe-oracle-fixtures.sh` (#1874) seals a copy of this
-        # checkout over every current probe and builds the grading tree, the
-        # way a campaign does. For each probe of a mechanical row it runs the
-        # command `.headwater/probe.yml` declares three times, each in a
-        # fresh copy: as the tree stands, which must fail; after the
-        # reference change of `tools/probe/oracle-cases/<oracle>.sh`, which
-        # must pass; and after its wrong change, which must fail. A case
-        # file that does not name its probe, or that survives the seal,
-        # fails here. A case that compiles a crate runs only under --cargo,
-        # which this step does not pass. It needs the engine built above,
-        # `git`, `tar`, `jq` and `python3`.
-        #
-        # The step "Four suites start here and run at the same time" started
-        # it, and this step reads its verdict.
-        if: steps.probe_gate.outputs.run != 'false'
-        run: sh tools/ci/beside.sh wait probe-oracle-fixtures
       - name: A verb that promises to sense a terminal does sense one
         # `docs/interfaces/` states on seventeen pages that the default senses
         # whether each stream is a terminal and colors only there. Nothing else
@@ -839,7 +812,7 @@ jobs:
         # the step's output rather than its status when the question is whether
         # the cases ran.
         #
-        # The step "Four suites start here and run at the same time" started
+        # The step "Two suites start here and run at the same time" started
         # it, and this step reads its verdict.
         run: sh tools/ci/beside.sh wait color-fixtures
       - name: The run census counts a turn once per message and a call by what it is for
@@ -2558,116 +2531,12 @@ jobs:
           STARTED_AT: ${{ env.HW_JOB_STARTED_AT }}
         run: sh tools/ci/route.sh report
 
-  recorder:
-    # The recorder's and the campaign's fixtures, and since #2447 the one job
-    # of this file that runs them. They need `bwrap` and a user namespace
-    # (#1467), which the self-hosted runner's container does not have, so
-    # this job is always hosted. On a hosted `headwater` job the two suites
-    # ran in line for about 14 minutes of its critical path (push medians
-    # 4.8 and 9.2 minutes, 2026-12-15 to 2026-12-16), and here they run
-    # beside it.
-    #
-    # A context the `Protect main` ruleset requires (owner, 2026-12-16), so
-    # it stays a literal (header rule 4). With no merge queue (HW-PD-0030),
-    # the ruleset reads its required checks from the pull request's head, so this job runs, and reports
-    # success or failure, on every `pull_request` run of any origin, and on
-    # every `push`. It does not skip a same-repo `pull_request` as the
-    # `engine` job does, because a skipped check is not a run of the cases.
-    # That costs one more hosted run of about 17.5 minutes per pull request
-    # (push median, n=24), beside the `headwater` job and never inside it.
-    # `merge_group` stays in the `if:`, where no trigger starts it, so that
-    # a queue gets the check too if the owner turns one on again under the
-    # steps HW-PD-0030 states. The `if:` reads no job output and no repository
-    # variable, so nothing a run varies can skip it.
-    #
-    # It reads no output of `route`, so it has no `needs:`. It starts when
-    # the run starts, and no other job's failure or skip can skip it.
-    name: Recorder confinement (hosted)
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # The `headwater` job's checkout, for the same reasons: the suite
-          # reads this checkout as a corpus, as that job does.
-          fetch-depth: 0
-          fetch-tags: true
-      - name: The cargo cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            engine/target
-          key: cargo-${{ runner.os }}-recorder-${{ hashFiles('engine/Cargo.lock') }}
-          restore-keys: |
-            cargo-${{ runner.os }}-recorder-
-            cargo-${{ runner.os }}-headwater-
-      - name: The toolchain this build needs
-        run: sh tools/ci/toolchain.sh
-      - name: Build the engine
-        # The recorder's driver refuses a session with no engine, so the
-        # confinement cases need the one the `headwater` job builds.
-        run: cargo build --release -p headwater-cli --locked
-        working-directory: engine
-      - name: A recorder keeps only the calls the harness tagged, and confines every session it drives
-        # `tools/probe/probe-transform.sh` is the half of a recorder that decides
-        # what reaches `docs/probe-runs/`, and the failure it exists to
-        # prevent is silent: a model's account of its own process arriving as
-        # an observation. This suite feeds it a harness log whose `thinking`
-        # and `text` blocks carry content shaped like transcript fields and
-        # asserts that no byte of any of them survives, which is the one case
-        # a filter by position, by index or by the tags in a sample fails. It
-        # also holds the recorder contract's (docs/spec/the-recorder-contract.md) three-state rule, where `calls: []` for a
-        # stream nobody watched turns an unobserved run into a clean result.
-        # It needs `jq` and skips with a warning without it. The suite holds
-        # the driver and the batch driver too, which start every session
-        # through the same confinement. The campaign's own tools are the
-        # next step's suite.
-        #
-        # It also needs `bwrap` with unprivileged user namespaces, because the
-        # recorder confines every session to its workspace and refuses to run
-        # one it cannot confine (#1467). The cases run the real confinement
-        # with a stub harness. `tools/probe/ci-confine.sh` gets `bwrap` and the
-        # namespace where `sudo` can, never calls `sudo` where there is none,
-        # and then runs the cases, or skips them with one warning on a
-        # self-hosted runner that cannot confine, or fails on any other.
-        #
-        # This job is hosted, so a runner that cannot confine fails this step
-        # rather than skipping it.
-        env:
-          RUNNER_KIND: ${{ runner.environment }}
-        run: sh tools/probe/ci-confine.sh
-      - name: A campaign's trees, leak check and dry runs are what its declaration says
-        # `tools/probe/campaign-fixtures.sh` holds what a campaign builds and
-        # checks before it spends: `ablate.sh`'s arm and scenario trees, the
-        # leak check of `seal.sh`, the reader of the raw recordings, both dry
-        # runs, the layer gate of the tuning round and `phrasing.sh`. It was
-        # the second half of the recorder's suite until 2026-11-22, when that
-        # suite took 22 minutes on `ubuntu-latest` and 82% of it went to
-        # these cases rebuilding the same trees.
-        #
-        # Its dry runs share their trees. The suite sets
-        # `HW_CAMPAIGN_TREE_CACHE`, so the first dry run of a set of inputs
-        # builds the present tree and each scenario's tree, and every later
-        # one with the same inputs runs only its leak check over them.
-        # `tools/probe/dry-run-trees.sh` states the key.
-        #
-        # Its batch cases start sessions through the recorder's confinement,
-        # so it runs behind the same gate as the step above, and fails where
-        # the runner cannot confine, as that step does.
-        env:
-          RUNNER_KIND: ${{ runner.environment }}
-        run: sh tools/probe/ci-confine.sh tools/probe/campaign-fixtures.sh
-
   deploy:
     # The one deploy path of https://headwater.tools/ since #1273. The job
     # lives in `deploy-site.yml`, which this job and a job of `release.yml`
     # call, so both callers run one job definition in one concurrency group.
     # This call is not a required check (the `Protect main` ruleset requires
-    # `Engine tests`, `headwater check (advisory)` and `Recorder confinement
-    # (hosted)`), it runs on a push to `main` and on no other event of this
+    # `Engine tests` and `headwater check (advisory)`), it runs on a push to `main` and on no other event of this
     # workflow, and it waits for both gating jobs of that push. So a pull
     # request never runs it, and a failure here turns this job red and nothing else.
     #

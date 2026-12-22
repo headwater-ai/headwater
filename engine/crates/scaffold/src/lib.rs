@@ -134,11 +134,12 @@ pub use headwater_meta::layout::{render_layout, segments, slugify, Segment};
 use headwater_meta::pattern::bound_name;
 use headwater_yaml::Mapping;
 
-/// The directory and the file name a caller names, `--directory` and
-/// `--file-name` on the command line (#2457).
+/// The shelf, the directory and the file name a caller names: `--shelf`,
+/// `--directory` and `--file-name` on the command line (#2457, #2349).
 ///
 /// The taxonomy decides each of them where it can, and the scaffolder asks
-/// where it cannot. So each one is accepted only where the shelf leaves it
+/// where it cannot. The shelf is chosen first, among the shelves the kind sits
+/// on, and the other two are read against it. Each of those is accepted only where the shelf leaves it
 /// open, and refused rather than dropped elsewhere, for the reason
 /// [`Refusal::FacetNotAsked`] gives:
 ///
@@ -154,6 +155,9 @@ use headwater_yaml::Mapping;
 /// where a document goes and not what it replaces.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Place<'a> {
+    /// The shelf the document joins, by name. A kind on several shelves needs
+    /// it, and it must name a shelf the kind sits on.
+    pub shelf: Option<&'a str>,
     /// A directory relative to the corpus root.
     pub directory: Option<&'a str>,
     /// One path segment that ends in `.md`, in place of the slug of the title.
@@ -161,7 +165,8 @@ pub struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// The flags as the caller typed them, for a refusal to quote.
+    /// The flags that make the path, as the caller typed them, for a refusal of
+    /// that path to quote. The shelf is not one of them.
     fn flags(&self) -> String {
         let mut flags = Vec::new();
         if let Some(directory) = self.directory {
@@ -353,6 +358,17 @@ pub struct Section {
     pub heading: String,
 }
 
+/// One section the kind owes only while a condition holds, which this run did
+/// not write because the values it writes do not meet the condition
+/// (HW-DR-0182). The report names it, so the author knows the heading is owed
+/// later and why it is not there now.
+#[derive(Clone, Debug)]
+pub struct Deferred {
+    pub heading: String,
+    /// The condition, as facet and value pairs, in declaration order.
+    pub condition: Vec<(String, String)>,
+}
+
 /// One edge this run proposes, with the half at each end.
 #[derive(Clone, Debug)]
 pub struct Proposed {
@@ -478,7 +494,7 @@ pub struct Minting {
     /// The claim file this mint owes, and nothing where it owes none.
     ///
     /// The predicate that decides it is
-    /// [`headwater_check::claim::takes_a_claim`], asked here at plan time and
+    /// [`headwater_check::claim::kind_takes_a_claim`], asked here at plan time and
     /// nowhere else in this crate. The answer rides on the plan so that
     /// [`crate::claim::write`] carries no copy of it: a writer and a rule with
     /// two readings of one declaration would cover two different sets of
@@ -528,7 +544,15 @@ pub struct Plan {
     pub path: String,
     pub minting: Option<Minting>,
     pub fields: Vec<Field>,
+    /// The sections the document owes at the values this run writes, each
+    /// written as a heading with a prompt under it.
     pub sections: Vec<Section>,
+    /// The sections the kind owes only in another state, which this run left
+    /// out ([`Shape::sections_owed_by`](headwater_check::Shape::sections_owed_by)).
+    pub deferred: Vec<Deferred>,
+    /// The value of each facet the shelf path binds to a folder, as the
+    /// folder this document joins supplies it (HW-DR-0139).
+    pub folders: Vec<(String, String)>,
     pub edges: Vec<Proposed>,
     pub expected: Vec<Expected>,
     pub title: String,
@@ -641,9 +665,16 @@ pub enum Refusal {
     KindUnshelved {
         kind: String,
     },
-    /// Two shelves claim it, and nothing says which one a new document joins.
+    /// Several shelves claim it, and the caller named none of them.
     KindOnManyShelves {
         kind: String,
+        shelves: Vec<String>,
+    },
+    /// The caller named a shelf that does not claim the kind, whether or not
+    /// the taxonomy declares it. `shelves` are the ones that do.
+    KindNotOnShelf {
+        kind: String,
+        given: String,
         shelves: Vec<String>,
     },
     /// The shelf's path is a lone glob, or binds a facet the caller gave no
@@ -959,7 +990,17 @@ impl std::fmt::Display for Refusal {
             ),
             Refusal::KindOnManyShelves { kind, shelves } => write!(
                 f,
-                "`{kind}` sits on {}, and nothing states which one a new document joins",
+                "`{kind}` sits on {}, and nothing states which one a new document joins. Name one \
+                 with `--shelf <name>`",
+                list(shelves)
+            ),
+            Refusal::KindNotOnShelf {
+                kind,
+                given,
+                shelves,
+            } => write!(
+                f,
+                "`--shelf {given}` names no shelf that `{kind}` sits on. It sits on {}",
                 list(shelves)
             ),
             Refusal::ShelfPathNotLiteral { shelf, pattern } => write!(
@@ -1348,7 +1389,7 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
 
     given_once(request.given)?;
 
-    let shelf = one_shelf(sources.shelves, kind)?;
+    let shelf = one_shelf(sources.shelves, kind, request.place.shelf)?;
     let folders = folders(sources, kind, shelf, request.given)?;
     folder_agrees_with_title(sources, shelf, title, &slug, &folders)?;
     let placement = placement(shelf, request.place, &folders)?;
@@ -1367,7 +1408,7 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     // name the sequence the identifier carries. Nothing is written either way,
     // so the only thing this ordering decides is which refusal a request that
     // trips two of them reports first.
-    let minting = mint(sources, kind, shelf, &slug)?;
+    let minting = mint(sources, kind, &slug)?;
     let path = place(
         &placement,
         shelf,
@@ -1460,12 +1501,40 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         }
     }
 
-    let sections = sources
-        .shape
-        .required_sections(kind)
-        .into_iter()
-        .map(|heading| Section { heading })
-        .collect();
+    // A section the kind owes only while a facet holds a value is written
+    // only when the values this run writes meet the condition: the fields, and
+    // the folders the path binds, which the document does not restate. A
+    // heading written early would carry the section prompt, and
+    // `scaffold.placeholder.unwritten` would warn about a section nothing owes
+    // yet (HW-DR-0182).
+    let value_of = |facet: &str| {
+        fields
+            .iter()
+            .find(|field| field.key == facet)
+            .map(|field| field.value.as_str())
+            .or_else(|| {
+                folders
+                    .iter()
+                    .find(|(bound, _)| bound == facet)
+                    .map(|(_, value)| value.as_str())
+            })
+    };
+    let owed = sources.shape.sections_owed_by(kind, value_of);
+    let mut sections = Vec::new();
+    let mut deferred = Vec::new();
+    for heading in sources.shape.required_sections(kind) {
+        match owed.contains(&heading) {
+            true => sections.push(Section { heading }),
+            false => {
+                let condition = sources
+                    .shape
+                    .section_condition(kind, &heading)
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                deferred.push(Deferred { heading, condition });
+            }
+        }
+    }
 
     // The state the new document opens at, read from the field this run built
     // for the facet in the `state` role. It decides whether a required far half
@@ -1486,6 +1555,8 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         minting,
         fields,
         sections,
+        deferred,
+        folders,
         edges,
         expected,
         title: title.to_string(),
@@ -1523,8 +1594,13 @@ fn language_hint(sources: &Sources<'_>, kind: &str) -> Option<LanguageHint> {
     })
 }
 
-/// The one shelf that claims a kind.
-fn one_shelf<'a>(shelves: &'a Taxonomy, kind: &str) -> Result<&'a Shelf, Refusal> {
+/// The one shelf a new document of a kind joins: the shelf the caller names,
+/// where it claims the kind, or the only shelf that does.
+fn one_shelf<'a>(
+    shelves: &'a Taxonomy,
+    kind: &str,
+    named: Option<&str>,
+) -> Result<&'a Shelf, Refusal> {
     let claiming: Vec<&Shelf> = shelves
         .shelves
         .iter()
@@ -1533,14 +1609,24 @@ fn one_shelf<'a>(shelves: &'a Taxonomy, kind: &str) -> Result<&'a Shelf, Refusal
             ShelfBody::Heterogeneous { kinds, .. } => kinds.iter().any(|on| on == kind),
         })
         .collect();
-    match claiming.as_slice() {
-        [] => Err(Refusal::KindUnshelved {
+    let names = || claiming.iter().map(|shelf| shelf.name.clone()).collect();
+    match (claiming.as_slice(), named) {
+        ([], _) => Err(Refusal::KindUnshelved {
             kind: kind.to_string(),
         }),
-        [shelf] => Ok(shelf),
-        many => Err(Refusal::KindOnManyShelves {
+        (_, Some(given)) => claiming
+            .iter()
+            .copied()
+            .find(|shelf| shelf.name == given)
+            .ok_or_else(|| Refusal::KindNotOnShelf {
+                kind: kind.to_string(),
+                given: given.to_string(),
+                shelves: names(),
+            }),
+        ([shelf], None) => Ok(shelf),
+        (_, None) => Err(Refusal::KindOnManyShelves {
             kind: kind.to_string(),
-            shelves: many.iter().map(|shelf| shelf.name.clone()).collect(),
+            shelves: names(),
         }),
     }
 }
@@ -2336,12 +2422,7 @@ pub fn propose_scheme(shape: &Shape, kind: &str) -> Option<SchemeProposal> {
 }
 
 /// The identifier, minted under the scheme the kind names.
-fn mint(
-    sources: &Sources<'_>,
-    kind: &str,
-    shelf: &Shelf,
-    slug: &str,
-) -> Result<Option<Minting>, Refusal> {
+fn mint(sources: &Sources<'_>, kind: &str, slug: &str) -> Result<Option<Minting>, Refusal> {
     let Some(scheme) = sources.shape.identifier_scheme_of(kind) else {
         // A kind that no relation may name needs no identifier, and that is a
         // true statement about a corpus with no edge to it. A kind a relation
@@ -2462,7 +2543,7 @@ fn mint(
 
     // The one call to the predicate, and the only place this crate decides
     // whether a mint owes a claim. See [`Minting::claim`].
-    let claim = headwater_check::claim::takes_a_claim(shelf, scheme)
+    let claim = headwater_check::claim::kind_takes_a_claim(kind, scheme, sources.shelves)
         .then(|| headwater_check::claim::path_of(&scheme.name, &id));
 
     Ok(Some(Minting {

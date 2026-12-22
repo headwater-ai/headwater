@@ -129,12 +129,30 @@ pub const RECONCILE_FIRST: &str = "reconcile-first";
 /// [HW-DR-0057](../../../../docs/decisions/0057-a-shelf-layout-is-the-second-half-of-what-the-identifier-claim-store-covers.md)
 /// adds the first, which is a widening and takes nothing away.
 ///
-/// This is the one reader of that predicate. `headwater_scaffold` asks it once,
-/// at plan time, and carries the answer on the plan, so the writer of a claim
-/// and the rule that reports a missing one can not disagree about what the
-/// store covers.
+/// This reads one shelf. [`kind_takes_a_claim`] is the answer for a document,
+/// because its kind can sit on several.
 pub fn takes_a_claim(shelf: &Shelf, scheme: &IdentifierScheme) -> bool {
     shelf.layout.is_some() || scheme.allocation.as_deref() == Some(RECONCILE_FIRST)
+}
+
+/// Whether a document of `kind`, which mints under `scheme`, takes a claim.
+///
+/// A kind on several shelves takes a claim where any one of them admits it: the
+/// store covers an identifier the moment one placement of it can be renamed
+/// away from a collision. So the shelf a document stands on does not decide it
+/// alone. A kind on no shelf at all still reaches the allocation half, because
+/// a scheme that reconciles over a tree collides wherever its documents stand.
+///
+/// `headwater_scaffold` asks this once, at plan time, and carries the answer on
+/// the plan, and [`MISSING`] asks it of each kind. So the writer of a claim and
+/// the rule that reports a missing one can not disagree about what the store
+/// covers. They did when the writer read only the shelf it wrote on (#2349).
+pub fn kind_takes_a_claim(kind: &str, scheme: &IdentifierScheme, taxonomy: &Taxonomy) -> bool {
+    scheme.allocation.as_deref() == Some(RECONCILE_FIRST)
+        || taxonomy
+            .shelves
+            .iter()
+            .any(|shelf| shelf.carries(kind) && takes_a_claim(shelf, scheme))
 }
 
 pub const MISSING: &str = "identifier.claim.missing";
@@ -414,30 +432,16 @@ impl<'a> Missing<'a> {
     }
 }
 
-/// Each kind [`takes_a_claim`] admits, with the name of the scheme it mints
-/// under.
-///
-/// A kind on several shelves takes a claim where any one of them admits it: the
-/// store covers an identifier the moment one placement of it can be renamed
-/// away from a collision. A kind on no shelf at all still reaches the
-/// allocation half, because a scheme that reconciles over a tree collides
-/// wherever its documents stand.
+/// Each kind [`kind_takes_a_claim`] admits, with the name of the scheme it
+/// mints under.
 fn claiming(shape: &Shape, taxonomy: &Taxonomy) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = shape
         .kinds
         .iter()
         .filter_map(|kind| {
             let scheme = shape.identifier_scheme_of(&kind.name)?;
-            let shelves: Vec<&Shelf> = taxonomy
-                .shelves
-                .iter()
-                .filter(|shelf| shelf.carries(&kind.name))
-                .collect();
-            let claims = match shelves.is_empty() {
-                true => scheme.allocation.as_deref() == Some(RECONCILE_FIRST),
-                false => shelves.iter().any(|shelf| takes_a_claim(shelf, scheme)),
-            };
-            claims.then(|| (kind.name.clone(), scheme.name.clone()))
+            kind_takes_a_claim(&kind.name, scheme, taxonomy)
+                .then(|| (kind.name.clone(), scheme.name.clone()))
         })
         .collect();
     out.sort();
@@ -770,6 +774,27 @@ mod tests {
             former: former.iter().map(|id| (id.to_string(), None)).collect(),
             counts,
         }
+    }
+
+    /// A kind on no shelf takes a claim from its scheme alone: a sequence read
+    /// off the tree collides wherever its documents stand, and a value minted
+    /// once has no layout here to be renamed under.
+    #[test]
+    fn a_kind_on_no_shelf_takes_a_claim_only_where_its_scheme_reconciles() {
+        let scheme = |allocation: &str| IdentifierScheme {
+            name: "record_id".to_string(),
+            pattern: "{namespace}-{seq:04d}".to_string(),
+            namespace: "FIX".to_string(),
+            allocation: Some(allocation.to_string()),
+            span: Default::default(),
+        };
+        let none = Taxonomy::default();
+        assert!(kind_takes_a_claim(
+            "record",
+            &scheme(RECONCILE_FIRST),
+            &none
+        ));
+        assert!(!kind_takes_a_claim("record", &scheme("minted-once"), &none));
     }
 
     /// HW-DR-0166: a live holder whose `id` no scheme covers is not a second

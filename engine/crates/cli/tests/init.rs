@@ -126,6 +126,9 @@ fn engine_line() -> String {
 const DECLARATION_CORPUS: &str = r"corpus:
   # Written by `headwater init`. Edit it here to move the corpus root.
   root: docs
+  # The prefix of this corpus's own document numbers, as in ACME-DR-0001. Every
+  # identifier scheme that states no namespace of its own takes it.
+  # namespace: ACME
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
   # exclude:
@@ -159,15 +162,14 @@ const OVERLAY: &str = r#"# The adopter overlay, written by `headwater init`. It 
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# A package leaves each scheme's namespace to the corpus, and the top-level
-# `namespace` line below answers it once: every scheme that states none takes
-# it, in `headwater/standard` and in any bundle selected later. A scheme can still
-# state its own at `identifier_schemes.<scheme>.namespace`. `headwater/standard`
-# gives `decision` the scheme `decision_id`, so the kind below is an
-# `override`, because `add` over a value the package already states is
-# refused. Replace ACME with the prefix this corpus uses.
+# A package leaves each scheme's namespace to the corpus, and the `namespace`
+# line under `corpus:` in `.headwater/taxonomy.yml` answers it once: every
+# scheme that states none takes it, in `headwater/standard` and in any bundle
+# selected later. A scheme can still state its own at
+# `identifier_schemes.<scheme>.namespace`. `headwater/standard` gives `decision`
+# the scheme `decision_id`, so the kind below is an `override`, because `add`
+# over a value the package already states is refused.
 #
-#   namespace: ACME
 #   add:
 #     identifier_schemes.doc_id: {pattern: "{namespace}-DOC-{slug}", allocation: minted-once}
 #   override:
@@ -660,6 +662,24 @@ fn the_overlay_example_the_interview_prints_reaches_a_lock() {
     );
     root.write(".headwater/overlay.yml", &patched);
 
+    // The other half of the instruction: the overlay sends the reader to the
+    // `namespace` line of the declaration, which `init` writes as a comment.
+    assert!(
+        overlay.contains("# line under `corpus:` in `.headwater/taxonomy.yml` answers it once"),
+        "the interview says where the namespace goes:\n{overlay}"
+    );
+    let declaration = root.read(".headwater/taxonomy.yml");
+    let commented = "  # namespace: ACME\n";
+    assert_eq!(
+        declaration.matches(commented).count(),
+        1,
+        "the declaration holds the line, commented:\n{declaration}"
+    );
+    root.write(
+        ".headwater/taxonomy.yml",
+        &declaration.replace(commented, "  namespace: ACME\n"),
+    );
+
     let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
     assert_eq!(
         code,
@@ -761,11 +781,11 @@ fn one_corpus_namespace_covers_every_scheme_of_two_selected_bundles() {
          each:\n{stderr}"
     );
     assert!(
-        stderr.contains("`namespace: <PREFIX>` once at the top of the overlay"),
+        stderr.contains("Write `namespace: <PREFIX>` under `corpus:` in `.headwater/taxonomy.yml`"),
         "the refusal names the one-line remedy:\n{stderr}"
     );
 
-    // The remedy: one line, at the top of the overlay.
+    // The same line at the top of the overlay, which the refusal names second.
     root.write(
         ".headwater/overlay.yml",
         &format!("{}\nnamespace: ACME\n", overlay.trim_end_matches('\n')),
@@ -1086,7 +1106,7 @@ fn the_vendor_argument_the_contract_states() -> String {
             .expect("the interface contract reads");
     let rows: Vec<String> = contract
         .lines()
-        .filter_map(|line| line.strip_prefix("| `vendor <"))
+        .filter_map(|line| line.strip_prefix("| `vendor [<"))
         .filter_map(|rest| {
             rest.split_once('>')
                 .map(|(argument, _)| argument.to_string())
@@ -2077,7 +2097,8 @@ fn init_after_vendor_says_nothing_is_pinned_and_prints_the_line() {
         "`init` writes no digest itself, because the value is the reader's to compare"
     );
     assert!(
-        report.contains("  1. In `.headwater/overlay.yml`, add the line `namespace: ACME`")
+        report
+            .contains("  1. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below")
             && report.contains("  2. headwater taxonomy resolve\n"),
         "the steps left are the namespace and the resolve:\n{report}"
     );

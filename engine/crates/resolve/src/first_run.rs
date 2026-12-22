@@ -27,7 +27,7 @@
 //!
 //! # The one order
 //!
-//! `init`, then `vendor`, then one edit of the overlay, then `resolve`.
+//! `init`, then `vendor`, then one edit of the declaration, then `resolve`.
 //! `vendor --expect` writes the digest into the declaration `init` wrote, and
 //! the version over the placeholder `0.0.0`. The digest comes from the
 //! reader's command, never from the artifact (HW-DR-0022).
@@ -36,7 +36,7 @@
 
 use std::path::Path;
 
-use crate::package;
+use crate::package::{self, Consumer};
 
 /// The package `headwater init` binds a tree to when no `--package` is given.
 pub const STANDARD_PACKAGE: &str = "headwater/standard";
@@ -54,30 +54,76 @@ pub const STANDARD_DIGEST: &str =
 /// The version `headwater init` writes where no package is installed yet.
 pub const PLACEHOLDER_VERSION: &str = "0.0.0";
 
-/// The overlay `headwater init` writes, where the declaration names no other.
-pub const OVERLAY: &str = ".headwater/overlay.yml";
-
 /// One step that is left between a tree and a lock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     /// Write the consumer declaration and the overlay. `Some` names a package
     /// other than [`STANDARD_PACKAGE`].
     Init { package: Option<String> },
-    /// Install the package. `known` is true where the step can name the
-    /// address and the digest of [`STANDARD_PACKAGE`], because nothing the
-    /// declaration states disagrees with them.
-    Vendor { package: String, known: bool },
+    /// Install the package. `values` says where the address and the digest of
+    /// the command come from.
+    Vendor { package: String, values: Values },
     /// Write the version of the installed package over the one declared.
     Version { declared: String, installed: String },
-    /// Give the corpus the namespace that the package leaves open.
-    Namespace {
-        overlay: String,
-        standard: bool,
-        anchored: bool,
-    },
+    /// Give the corpus the namespace that the package leaves open. The step
+    /// edits the declaration, because every bound corpus has one and a corpus
+    /// can have no overlay (#2579).
+    Namespace { standard: bool },
     /// Write the lock.
     Resolve,
 }
+
+/// Where the address and the digest of a `vendor` command come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Values {
+    /// The declaration states both, so the command takes no argument (#2577).
+    Declared,
+    /// The declaration states the location and pins no digest. The digest is
+    /// the publisher's to give, so the command holds one placeholder.
+    Unpinned,
+    /// The engine names both, for [`STANDARD_PACKAGE`], because nothing the
+    /// declaration states disagrees with them.
+    Known,
+    /// Neither names an address, so the publisher gives both.
+    Absent,
+}
+
+impl Values {
+    /// The reading of one declaration. A stated location wins over the
+    /// constants of this module.
+    fn of(consumer: &Consumer) -> Values {
+        match (&consumer.location, &consumer.digest) {
+            (Some(_), Some(_)) => Values::Declared,
+            (Some(_), None) => Values::Unpinned,
+            (None, digest)
+                if consumer.package == STANDARD_PACKAGE
+                    && [PLACEHOLDER_VERSION, STANDARD_VERSION]
+                        .contains(&consumer.version.as_str())
+                    && digest
+                        .as_deref()
+                        .is_none_or(|digest| digest == STANDARD_DIGEST) =>
+            {
+                Values::Known
+            }
+            (None, _) => Values::Absent,
+        }
+    }
+
+    /// The command. It never prints a declared location: a pull request can
+    /// edit that value, and a reader pastes this line into a shell.
+    fn command(self) -> String {
+        match self {
+            Values::Declared => VENDOR.to_string(),
+            Values::Unpinned => format!("{VENDOR} --expect <digest>"),
+            Values::Known => vendor_command(),
+            Values::Absent => format!("{VENDOR} <location> --expect <digest>"),
+        }
+    }
+}
+
+/// The verb with no argument, which reads the location and the digest from
+/// the declaration.
+pub const VENDOR: &str = "headwater taxonomy vendor";
 
 impl Step {
     /// The step as one line a person can type or carry out.
@@ -87,10 +133,7 @@ impl Step {
             Step::Init {
                 package: Some(package),
             } => format!("headwater init --package {package}"),
-            Step::Vendor { known: true, .. } => vendor_command(),
-            Step::Vendor { known: false, .. } => {
-                "headwater taxonomy vendor <location> --expect <digest>".to_string()
-            }
+            Step::Vendor { values, .. } => values.command(),
             Step::Version {
                 declared,
                 installed,
@@ -99,24 +142,16 @@ impl Step {
                  the installed package",
                 package::CONSUMER
             ),
-            Step::Namespace {
-                overlay,
-                standard,
-                anchored,
-            } => {
-                let place = if *anchored {
-                    "above `add:`"
-                } else {
-                    "at the top level"
-                };
-                let edit = format!(
-                    "add the line `namespace: ACME` {place}. Replace ACME with the prefix of your \
-                     own document numbers, as in ACME-DR-0001"
-                );
+            Step::Namespace { standard } => {
+                // The two spaces are part of the line: they put the key inside
+                // the block that `init` writes.
+                let edit = "add the line `  namespace: ACME` below `corpus:`. Replace ACME with \
+                            the prefix of your own document numbers, as in ACME-DR-0001";
+                let file = package::CONSUMER;
                 if *standard {
-                    format!("In `{overlay}`, {edit}")
+                    format!("In `{file}`, {edit}")
                 } else {
-                    format!("If the package leaves its namespace to you: in `{overlay}`, {edit}")
+                    format!("If the package leaves its namespace to you: in `{file}`, {edit}")
                 }
             }
             Step::Resolve => "headwater taxonomy resolve".to_string(),
@@ -126,21 +161,38 @@ impl Step {
 
 /// The `vendor` command for the last released [`STANDARD_PACKAGE`].
 pub fn vendor_command() -> String {
-    format!("headwater taxonomy vendor {STANDARD_LOCATION} --expect {STANDARD_DIGEST}")
+    format!("{VENDOR} {STANDARD_LOCATION} --expect {STANDARD_DIGEST}")
 }
 
-/// One sentence that tells a reader how to install `name`: the command where
-/// the engine knows the package, and where the two values come from where it
-/// does not.
-pub fn install_advice(name: &str) -> String {
-    if name == STANDARD_PACKAGE {
-        format!("Install it with `{}`", vendor_command())
-    } else {
-        format!(
-            "Install it with `headwater taxonomy vendor <location> --expect <digest>`. The \
-             publisher of {name} prints both"
-        )
-    }
+/// One sentence that tells a reader how to install `name` in the tree at
+/// `root`: the command where the declaration or the engine holds its values,
+/// and where the values come from where neither does.
+///
+/// The declaration speaks for the package it takes and for no other, so a
+/// lookup of another name reads nothing from it.
+pub fn install_advice(root: &Path, name: &str) -> String {
+    let declared = package::consumer(root)
+        .ok()
+        .filter(|consumer| consumer.package == name && consumer.location.is_some());
+    let values = match &declared {
+        Some(consumer) => Values::of(consumer),
+        None if name == STANDARD_PACKAGE => Values::Known,
+        None => Values::Absent,
+    };
+    let command = values.command();
+    let from = match values {
+        Values::Declared => format!(
+            ". `{}` states its location and its digest",
+            package::CONSUMER
+        ),
+        Values::Unpinned => format!(
+            ". `{}` states its location, and the publisher of {name} prints the digest",
+            package::CONSUMER
+        ),
+        Values::Known => String::new(),
+        Values::Absent => format!(". The publisher of {name} prints both"),
+    };
+    format!("Install it with `{command}`{from}")
 }
 
 /// The steps left between the tree at `root` and a lock, in order, or `None`
@@ -152,13 +204,9 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
             Step::Init { package: None },
             Step::Vendor {
                 package: STANDARD_PACKAGE.to_string(),
-                known: true,
+                values: Values::Known,
             },
-            Step::Namespace {
-                overlay: OVERLAY.to_string(),
-                standard: true,
-                anchored: true,
-            },
+            Step::Namespace { standard: true },
             Step::Resolve,
         ]);
     }
@@ -170,12 +218,7 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
     match package::located(root, &consumer.package) {
         None => steps.push(Step::Vendor {
             package: consumer.package.clone(),
-            known: consumer.package == STANDARD_PACKAGE
-                && [PLACEHOLDER_VERSION, STANDARD_VERSION].contains(&consumer.version.as_str())
-                && consumer
-                    .digest
-                    .as_deref()
-                    .is_none_or(|digest| digest == STANDARD_DIGEST),
+            values: Values::of(&consumer),
         }),
         Some((_, manifest)) => {
             let installed = manifest
@@ -190,9 +233,10 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
             }
         }
     }
-    let overlay = consumer.overlay.unwrap_or_else(|| OVERLAY.to_string());
-    if let Some(step) = namespace(root, &overlay, consumer.package == STANDARD_PACKAGE) {
-        steps.push(step);
+    if namespace_open(root, &consumer) {
+        steps.push(Step::Namespace {
+            standard: consumer.package == STANDARD_PACKAGE,
+        });
     }
     steps.push(Step::Resolve);
     Some(steps)
@@ -208,33 +252,39 @@ pub fn before_init(root: &Path, package: &str) -> Vec<Step> {
     if package::located(root, package).is_none() {
         steps.push(Step::Vendor {
             package: package.to_string(),
-            known: package == STANDARD_PACKAGE,
+            values: match package {
+                STANDARD_PACKAGE => Values::Known,
+                _ => Values::Absent,
+            },
         });
     }
-    // `init` writes the overlay afresh, with no namespace and `add:` last.
+    // `init` writes both files afresh, and neither states a namespace.
     steps.push(Step::Namespace {
-        overlay: OVERLAY.to_string(),
         standard: package == STANDARD_PACKAGE,
-        anchored: true,
     });
     steps.push(Step::Resolve);
     steps
 }
 
-/// The namespace step, where the overlay reads and states no top-level
-/// `namespace`. An overlay that does not read is left to the resolve, which
-/// names the defect.
-fn namespace(root: &Path, overlay: &str, standard: bool) -> Option<Step> {
-    let loaded = crate::source::load(&root.join(overlay)).ok()?;
-    let map = loaded.value.as_map()?;
-    if map.get("namespace").is_some() {
-        return None;
+/// Whether neither file states the corpus namespace: not the declaration, and
+/// not the overlay it names, where it names one. An overlay file that the
+/// declaration does not name is read by no resolve, so its line answers
+/// nothing. An overlay that is named and does not read is left to the resolve,
+/// which names the defect: the namespace may be in it.
+fn namespace_open(root: &Path, consumer: &Consumer) -> bool {
+    if consumer.namespace.is_some() {
+        return false;
     }
-    Some(Step::Namespace {
-        overlay: overlay.to_string(),
-        standard,
-        anchored: map.get("add").is_some(),
-    })
+    let Some(overlay) = &consumer.overlay else {
+        return true;
+    };
+    crate::source::load(&root.join(overlay))
+        .ok()
+        .and_then(|loaded| {
+            let map = loaded.value.as_map()?;
+            Some(map.get(crate::namespace::KEY).is_none())
+        })
+        .unwrap_or(false)
 }
 
 /// The steps as numbered lines, two spaces in, each ending in a newline. Where
@@ -245,15 +295,25 @@ pub fn numbered(steps: &[Step]) -> String {
     for (index, step) in steps.iter().enumerate() {
         out.push_str(&format!("  {}. {}\n", index + 1, step.line()));
     }
-    if let Some(index) = steps
-        .iter()
-        .position(|step| matches!(step, Step::Vendor { known: true, .. }))
-    {
+    let download = steps.iter().enumerate().find_map(|(index, step)| {
+        let form = match step {
+            Step::Vendor {
+                values: Values::Known,
+                ..
+            } => "in place of the address",
+            // The command holds no address that a directory could replace.
+            Step::Vendor {
+                values: Values::Declared | Values::Unpinned,
+                ..
+            } => "as its argument",
+            _ => return None,
+        };
+        Some((index + 1, form))
+    });
+    if let Some((number, form)) = download {
         out.push_str(&format!(
-            "Step {} downloads the package. With no network, get that zip another way, unpack \
-             it outside this repository, and give `vendor` the directory in place of the \
-             address\n",
-            index + 1
+            "Step {number} downloads the package. With no network, get that zip another way, \
+             unpack it outside this repository, and give `vendor` the directory {form}\n"
         ));
     }
     out
@@ -297,7 +357,7 @@ mod tests {
         assert_eq!(lines[0], "headwater init");
         assert_eq!(lines[1], vendor_command());
         assert!(lines[2].starts_with(
-            "In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`"
+            "In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`"
         ));
         assert_eq!(lines[3], "headwater taxonomy resolve");
         assert!(numbered(&steps).contains("Step 2 downloads the package"));

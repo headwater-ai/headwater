@@ -64,7 +64,7 @@ case "$*" in
     *"/pulls/"*"--jq .head.sha") printf '%s\n' "${HEAD:-0123456789abcdef0123456789abcdef01234567}" ;;
     *"/pulls/"*"--jq .mergeable") printf '%s\n' "${MERGEABLE:-true}" ;;
     *"/pulls/"*".merged"*) printf '%s\t%s\t%s\n' "${MERGED:-true}" "${STATE:-closed}" 1234567890abcdef1234567890abcdef12345678 ;;
-    *"rules/branches/main"*) [ "${REQUIRED-x}" = unreadable ] && exit 1; [ "${REQUIRED-x}" = none ] && exit 0; printf '%s' "${REQUIRED:-Engine tests;headwater check (advisory);Recorder confinement (hosted)}" | tr ';' '\n'; echo ;;
+    *"rules/branches/main"*) [ "${REQUIRED-x}" = unreadable ] && exit 1; [ "${REQUIRED-x}" = none ] && exit 0; printf '%s' "${REQUIRED:-Engine tests;headwater check (advisory)}" | tr ';' '\n'; echo ;;
     *"/check-runs"*) printf '%s' "${RUNS:-}" | tr ';|' '\n\t'; echo ;;
     *"api graphql"*) printf '%s\n' "${CLOSES:-[]}" ;;
     *"-X PATCH"*"-f state=closed"*) : ;;
@@ -92,7 +92,7 @@ export HW_SETTLE_CAP=30 HW_SETTLE_POLL=1
 sha=0123456789abcdef0123456789abcdef01234567
 # Every required context with a push success, beside the pull_request run's
 # skipped copies of the two jobs that run skips for a same-repository branch.
-all_green='Engine tests|completed|success;Engine tests|completed|skipped;headwater check (advisory)|completed|success;headwater check (advisory)|completed|skipped;Recorder confinement (hosted)|completed|success'
+all_green='Engine tests|completed|success;Engine tests|completed|skipped;headwater check (advisory)|completed|success;headwater check (advisory)|completed|skipped'
 
 run() {
     : > "$LOG"
@@ -142,20 +142,22 @@ printf '\n# ready: a skipped or pending required check is never green (HW-PD-003
 # skips for a same-repository branch, and the push run has not registered
 # yet. ci-done.sh counts skipped as passing and says green, and a merge on
 # that reading lands a head no required job has tested.
-skipped_only='Engine tests|completed|skipped;headwater check (advisory)|completed|skipped;Recorder confinement (hosted)|completed|success'
+skipped_only='Engine tests|completed|skipped;headwater check (advisory)|completed|skipped'
 out=$(HW_SETTLE_CAP=1; RUNS=$skipped_only run ready 77 "$sha" 2>&1); status=$?
 same 'skipped-only required checks under a green ci-done: not ready, RE-ISSUE exit 2' "2 0" "$status $(printf '%s\n' "$out" | grep -c '^READY')"
 out=$(RUNS=$skipped_only run ready-once 77 "$sha" 2>&1); status=$?
 same '  and ready-once exits 1 and names both skipped contexts' "1 ready: 01234567 waiting on: Engine tests (skipped only), headwater check (advisory) (skipped only)" "$status $out"
-pending='Engine tests|in_progress|-;Engine tests|completed|skipped;headwater check (advisory)|completed|success;Recorder confinement (hosted)|completed|success'
+pending='Engine tests|in_progress|-;Engine tests|completed|skipped;headwater check (advisory)|completed|success'
 out=$(RUNS=$pending run ready-once 77 "$sha" 2>&1); status=$?
 same 'a required check still in progress: not ready' "1 ready: 01234567 waiting on: Engine tests (in_progress)" "$status $out"
-absent='Engine tests|completed|success;headwater check (advisory)|completed|success'
+absent='Engine tests|completed|success'
 out=$(RUNS=$absent run ready-once 77 "$sha" 2>&1); status=$?
-same 'a required check with no run at all: not ready' "1 ready: 01234567 waiting on: Recorder confinement (hosted) (no run)" "$status $out"
+same 'a required check with no run at all: not ready' "1 ready: 01234567 waiting on: headwater check (advisory) (no run)" "$status $out"
 out=$(run ready 77 "$sha" 2>&1); status=$?
 same 'push success beside a pull_request skip: READY, exit 0' "0 READY: $sha" "$status $out"
 same '  and the required contexts came from the ruleset' 1 "$(grep -c 'rules/branches/main' "$LOG")"
+out=$(REQUIRED='Engine tests;headwater check (advisory);A third check' run ready-once 77 "$sha" 2>&1); status=$?
+same 'a check that the ruleset still requires and no job reports: not ready' "1 ready: 01234567 waiting on: A third check (no run)" "$status $out"
 out=$(REQUIRED='Engine tests' RUNS='Engine tests|completed|success' run ready-once 77 "$sha" 2>&1); status=$?
 same 'the contexts are what the ruleset names, not a list in the script' "0 READY: $sha" "$status $out"
 out=$(REQUIRED=unreadable run ready-once 77 "$sha" 2>&1); status=$?

@@ -191,12 +191,17 @@ meta_schema: headwater/taxonomy
 # wrote none declares none, and its file is the bytes it was. HW-DR-0181
 # records why.
 #
+# 0.27.0 adds `section_contract.require_when`, the sections a kind owes only
+# while a facet holds a named value (#2374). It is a minor, because a source
+# that wrote none declares none, and every section it requires stays
+# unconditional. HW-DR-0182 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.26.0
+version: 0.27.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -646,6 +651,13 @@ definitions:
     members:
       require: {seq: {scalar: string}}
       optional: {seq: {scalar: string}}
+      # Optional. One key per section this kind owes only while a condition
+      # holds, and the condition: a map from a facet to the one value it must
+      # carry, read as `facet_contract.require_when` is read (HW-DR-0182). The
+      # key is a heading, and a heading can hold a space (`Release criteria`),
+      # which no address can name, so an overlay changes the clause by
+      # `override` of the whole map, as with `facet_values`.
+      require_when: {map: {map: {scalar: string}}, addressable: false}
 
   kind_relations:
     members:

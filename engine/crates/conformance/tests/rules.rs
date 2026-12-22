@@ -777,11 +777,14 @@ fn taxonomy_consumer() -> headwater_resolve::package::Consumer {
         version: "1.0.0".to_string(),
         bundles: Vec::new(),
         digest: None,
+        location: None,
         overlay: None,
         corpus_roots: vec!["docs".to_string()],
+        namespace: None,
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        descriptor_committed: true,
     }
 }
 

@@ -320,10 +320,12 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
     // the evidence would end the comment and start a line that is not YAML.
     .replace(|c: char| c.is_control(), " ")];
     // The fragment declares no identifier scheme, because a scheme names no
-    // document: only an `id` value does, and the engine allocates none. So a
-    // document fails `identifier.unusable` once the fragment resolves where
-    // it writes no `id`, or writes one that is a sequence or a mapping, which
-    // the index reads as no identifier either (`headwater_graph::index`). The
+    // document: only an `id` value does, and the engine allocates none. So the
+    // kind fails `identifier.unusable` once the fragment resolves, in one
+    // finding on the lock, where a document of it writes no `id` (#2352). A
+    // document whose `id` is a sequence or a mapping, which the index reads as
+    // no identifier either (`headwater_graph::index`), fails it on its own
+    // path, and so does one that writes none and has a `relations:` block. The
     // block says so before the adopter meets it.
     let unnamed = documents
         .iter()
@@ -339,9 +341,10 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
         lines.push(
             format!(
                 "  # {unnamed} of the {} documents {} no `{id}` that is one value, and \
-                 `identifier.unusable` reports each one until it writes one. After `headwater \
-                 taxonomy resolve`, `headwater infer --write --owner <name>` records them as \
-                 adoption debt.",
+                 `identifier.unusable` reports the kind once for those that write none, and each \
+                 one whose `id` is not one value or whose `relations:` are lost. After `headwater \
+                 taxonomy resolve`, `headwater infer --write --owner <name>` records the findings \
+                 as adoption debt.",
                 documents.len(),
                 match unnamed {
                     1 => "writes",

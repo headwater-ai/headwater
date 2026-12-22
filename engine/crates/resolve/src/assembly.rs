@@ -316,11 +316,16 @@ pub fn sources(
         version: recipe.from.version.clone(),
         bundles: recipe.from.bundles.clone(),
         digest: None,
+        location: None,
         overlay: None,
         corpus_roots: Vec::new(),
+        // A published source declares no namespace (HW-DR-0025), so the one
+        // that the publisher's own declaration states never reaches it.
+        namespace: None,
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        descriptor_committed: true,
     };
     package::sources_at(root, directory, manifest, &consumer)
 }

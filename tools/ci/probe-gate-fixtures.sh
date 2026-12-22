@@ -1,16 +1,16 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# What holds `tools/ci/probe-gate.sh`, the gate that skips the three probe
-# suites of the `headwater` job on a branch push that changes no probe path.
+# What holds `tools/ci/probe-gate.sh`, the gate that skips the probe
+# suite of the `headwater` job on a branch push that changes no probe path.
 #
 #     sh tools/ci/probe-gate-fixtures.sh
 #
 # The gate takes work away, so what has to be held is mostly when it must not.
 # The decisive case is a branch whose first commit changes a probe path and
 # whose head commit does not: a gate that diffs against the previous push, or
-# against `HEAD~1`, skips the suites there, and the change that the suites
-# exist to catch merges with them unrun. So the gate diffs from the merge base
+# against `HEAD~1`, skips the suite there, and the change that the suite
+# exists to catch merges with it unrun. So the gate diffs from the merge base
 # with `origin/main`. Each event that must always run, a push to `main` and each
 # error the gate can see, is provoked below, and so is the skip, because a gate
 # that always said run would be a comment.
@@ -94,7 +94,7 @@ commit .github/workflows/ci.yml 'a step'
 
 # Paths that only look like a probe path. Each pattern is anchored at both
 # ends where the path is one file, and at the start where it is a directory,
-# so none of these runs the suites.
+# so none of these runs the suite.
 for path in docs/tools/probe/x.md .headwater/probe.yml.bak x.headwater/probe.yml .github/workflows/other.yml .github/workflows/ci.yml.bak; do
   git checkout --quiet -b "lookalike-$(echo "$path" | tr '/.' '--')" origin/main
   commit "$path" 'a look-alike'
@@ -115,7 +115,7 @@ git checkout --quiet -b quoted-path origin/main
 commit "tools/probe/$(printf '\303\251') b.sh" 'a probe script with a non-ASCII name'
 
 # A name git quotes whatever `core.quotepath` says, because it holds a double
-# quote. The gate cannot read it, so it runs the suites. And a non-ASCII name
+# quote. The gate cannot read it, so it runs the suite. And a non-ASCII name
 # outside every probe path, which the gate can read, so it skips.
 git checkout --quiet -b always-quoted origin/main
 commit 'docs/a"b.md' 'a name git always quotes'
@@ -136,12 +136,12 @@ git merge --quiet --no-edit origin/main >/dev/null
 printf '# the decisive case\n'
 git checkout --quiet probe-then-engine
 gate "$repo" push refs/heads/probe-then-engine
-same 'a probe path in an earlier commit of the branch runs the suites' true "$got"
+same 'a probe path in an earlier commit of the branch runs the suite' true "$got"
 
 printf '# the skip\n'
 git checkout --quiet engine-only
 gate "$repo" push refs/heads/engine-only
-same 'an engine-only branch on push skips the suites' false "$got"
+same 'an engine-only branch on push skips the suite' false "$got"
 same 'the skip exits 0' 0 "$status"
 case $log in *'no probe path'*) said=yes ;; *) said=no ;; esac
 same 'the skip prints why' yes "$said"
@@ -150,7 +150,7 @@ same 'the skip writes its reason to the step summary' yes "$said"
 
 git checkout --quiet merged-main
 gate "$repo" push refs/heads/merged-main
-same 'a probe change that came in with a merge of main skips the suites' false "$got"
+same 'a probe change that came in with a merge of main skips the suite' false "$got"
 
 printf '# each probe path\n'
 git checkout --quiet probe-then-engine
@@ -160,40 +160,40 @@ same 'a run names the probe path that made it' yes "$said"
 same 'a run writes nothing to the step summary' '' "$summary"
 git checkout --quiet manifest-only
 gate "$repo" push refs/heads/manifest-only
-same 'a change to .headwater/probe.yml runs the suites' true "$got"
+same 'a change to .headwater/probe.yml runs the suite' true "$got"
 git checkout --quiet workflow-only
 gate "$repo" push refs/heads/workflow-only
-same 'a change to the workflow runs the suites' true "$got"
+same 'a change to the workflow runs the suite' true "$got"
 for path in docs/tools/probe/x.md .headwater/probe.yml.bak x.headwater/probe.yml .github/workflows/other.yml .github/workflows/ci.yml.bak; do
   git checkout --quiet "lookalike-$(echo "$path" | tr '/.' '--')"
   gate "$repo" push refs/heads/lookalike
-  same "a change to $path alone skips the suites" false "$got"
+  same "a change to $path alone skips the suite" false "$got"
 done
 git checkout --quiet rename-out
 gate "$repo" push refs/heads/rename-out
-same 'a rename out of tools/probe/ runs the suites' true "$got"
+same 'a rename out of tools/probe/ runs the suite' true "$got"
 git checkout --quiet quoted-path
 gate "$repo" push refs/heads/quoted-path
-same 'a probe path with a non-ASCII name runs the suites' true "$got"
+same 'a probe path with a non-ASCII name runs the suite' true "$got"
 git checkout --quiet always-quoted
 gate "$repo" push refs/heads/always-quoted
-same 'a name git must quote runs the suites' true "$got"
+same 'a name git must quote runs the suite' true "$got"
 git checkout --quiet plain-non-ascii
 gate "$repo" push refs/heads/plain-non-ascii
-same 'a non-ASCII name outside the probe paths skips the suites' false "$got"
+same 'a non-ASCII name outside the probe paths skips the suite' false "$got"
 
 printf '# the events that always run\n'
 git checkout --quiet engine-only
 gate "$repo" merge_group refs/heads/gh-readonly-queue/main/pr-1
-same 'the engine-only branch in a merge group runs the suites' true "$got"
+same 'the engine-only branch in a merge group runs the suite' true "$got"
 gate "$repo" pull_request refs/pull/1/merge
-same 'the engine-only branch on a pull request runs the suites' true "$got"
+same 'the engine-only branch on a pull request runs the suite' true "$got"
 gate "$repo" '' refs/heads/engine-only
-same 'an unset event runs the suites' true "$got"
+same 'an unset event runs the suite' true "$got"
 gate "$repo" push refs/heads/main
-same 'a push to main runs the suites' true "$got"
+same 'a push to main runs the suite' true "$got"
 
-printf '# each error runs the suites\n'
+printf '# each error runs the suite\n'
 bare="$scratch/no-origin"
 git init --quiet --initial-branch=main "$bare"
 cd "$bare" || exit 1
@@ -202,7 +202,7 @@ git config user.name 'Probe Gate Fixture'
 git config commit.gpgsign false
 commit engine/y.rs base
 gate "$bare" push refs/heads/feature
-same 'a repository with no origin/main runs the suites' true "$got"
+same 'a repository with no origin/main runs the suite' true "$got"
 same 'the error exits 0' 0 "$status"
 
 unrelated="$scratch/unrelated"
@@ -217,13 +217,13 @@ git checkout --quiet --orphan stranger
 git rm --quiet -r --cached . >/dev/null
 commit engine/z.rs 'no shared history'
 gate "$unrelated" push refs/heads/stranger
-same 'a branch with no merge base runs the suites' true "$got"
+same 'a branch with no merge base runs the suite' true "$got"
 
 mkdir "$scratch/not-a-repo"
 GIT_CEILING_DIRECTORIES=$scratch
 export GIT_CEILING_DIRECTORIES
 gate "$scratch/not-a-repo" push refs/heads/feature
-same 'a directory that is no repository runs the suites' true "$got"
+same 'a directory that is no repository runs the suite' true "$got"
 unset GIT_CEILING_DIRECTORIES
 
 # A `git` that finds the merge base and then fails the diff, which no real
@@ -235,7 +235,7 @@ chmod +x "$scratch/bin/git"
 cd "$repo" || exit 1
 git checkout --quiet engine-only
 PATH="$scratch/bin:$PATH" gate "$repo" push refs/heads/engine-only
-same 'a diff that fails runs the suites' true "$got"
+same 'a diff that fails runs the suite' true "$got"
 
 printf '# no output file\n'
 cd "$repo" || exit 1
@@ -247,8 +247,8 @@ same 'with no GITHUB_OUTPUT the gate prints its one line and no error' 1 "$(prin
 printf '# the workflow reads the gate where it skips\n'
 # A skip the workflow did not honor fails in the other direction: a wait on a
 # name that nothing started fails the job (`tools/ci/beside.sh`), and a start
-# with no gate runs the suites the gate said to skip. A branch that changes the
-# workflow always runs the suites, so CI on that branch never takes the skip
+# with no gate runs the suite the gate said to skip. A branch that changes the
+# workflow always runs the suite, so CI on that branch never takes the skip
 # path, and these lines read the workflow instead.
 workflow="$root/.github/workflows/ci.yml"
 gate_line=$(grep -n 'run: sh tools/ci/probe-gate.sh$' "$workflow" | cut -d: -f1)
@@ -256,7 +256,7 @@ id_line=$(grep -n '^        id: probe_gate$' "$workflow" | cut -d: -f1)
 guard_line=$(grep -n '^          if \[ "\$PROBE_RUN" != false \]; then$' "$workflow" | cut -d: -f1)
 same 'one step runs the gate, under the id the steps below read' yes "$([ -n "$gate_line" ] && [ -n "$id_line" ] && [ "$id_line" -lt "$gate_line" ] && echo yes)"
 same 'the start step reads the gate output' 1 "$(grep -c 'PROBE_RUN: \${{ steps.probe_gate.outputs.run }}' "$workflow")"
-for name in try-fixtures oracle-fixtures probe-oracle-fixtures; do
+for name in try-fixtures; do
   start_line=$(grep -n "^            sh tools/ci/beside.sh start $name " "$workflow" | cut -d: -f1)
   same "the start of $name sits inside the gate" yes "$([ -n "$guard_line" ] && [ -n "$start_line" ] && [ "$guard_line" -lt "$start_line" ] && [ "$gate_line" -lt "$guard_line" ] && echo yes)"
   wait_if=$(grep -B1 "^        run: sh tools/ci/beside.sh wait $name\$" "$workflow" | head -1)

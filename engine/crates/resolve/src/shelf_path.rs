@@ -4,7 +4,7 @@
 //! the corpus root ([HW-DR-0146](../../../../docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md), #2340).
 //!
 //! **The namespace.** `{namespace}` writes the corpus namespace as the
-//! adopter's overlay declares it, and `{namespace_lower}` writes its ASCII
+//! adopter's declaration or overlay states it, and `{namespace_lower}` writes its ASCII
 //! lower case. One overlay text can then name the files of each corpus that
 //! adopts it by that corpus's own prefix: `docs/decisions/{namespace_lower}-*.md`
 //! is `docs/decisions/acme-*.md` under `namespace: ACME` and
@@ -96,7 +96,7 @@ pub fn is_namespace(name: &str) -> bool {
 /// The values the reserved placeholders take.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Placeholders<'a> {
-    /// The corpus namespace, or `None` where the adopter's overlay declares
+    /// The corpus namespace, or `None` where the adopter declares
     /// none: a publisher, or a consumer that the rules then refuse.
     pub namespace: Option<&'a str>,
     /// The corpus roots, or `None` where no consumer declaration was read,

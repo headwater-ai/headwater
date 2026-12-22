@@ -6,7 +6,9 @@
 //! and this one is generated the way a Shape check is. Nothing here names a
 //! kind or a heading: the set comes from
 //! [`crate::shape::Shape::required_sections`], which reads `sections.require`
-//! along the `is_a` chain.
+//! and `sections.require_when` along the `is_a` chain, and a section owed
+//! under a condition is held only where
+//! [`crate::shape::Shape::sections_owed`] says the document's values owe it.
 //!
 //! # Why a mis-parsed heading is the failure this rule is measured by
 //!
@@ -46,8 +48,42 @@ pub const RULE: &str = "section.required.missing";
 
 /// The check, generated from the section contracts.
 pub struct Sections {
-    /// Each kind, and every section a document of it owes.
-    owed: Vec<(String, Vec<String>)>,
+    /// Each kind, and every section a document of it can owe.
+    owed: Vec<(String, Vec<Owed>)>,
+}
+
+/// One section of a kind's contract, and the condition under which it is
+/// owed: `None` when it is owed whatever the document states.
+pub(crate) type Owed = (String, Option<Vec<(String, String)>>);
+
+/// Each section of `kind`'s contract, with the condition
+/// [`Shape::section_condition`] gives it. What [`Sections`] and
+/// [`crate::placeholder`] store at generation, so each document is held to
+/// [`Shape::sections_owed`] without the shape in hand.
+pub(crate) fn contract_of(shape: &Shape, kind: &str) -> Vec<Owed> {
+    shape
+        .required_sections(kind)
+        .into_iter()
+        .map(|section| {
+            let condition = shape.section_condition(kind, &section).map(<[_]>::to_vec);
+            (section, condition)
+        })
+        .collect()
+}
+
+/// The sections of a contract that a document with `front` owes: each one
+/// with no condition, and each one whose condition holds on `front`. The same
+/// answer as [`Shape::sections_owed`], over what [`contract_of`] stored.
+pub(crate) fn owed_at(contract: &[Owed], front: &headwater_yaml::Mapping) -> Vec<String> {
+    contract
+        .iter()
+        .filter(|(_, condition)| {
+            condition
+                .as_deref()
+                .is_none_or(|condition| crate::shape::condition_holds(condition, front))
+        })
+        .map(|(section, _)| section.clone())
+        .collect()
 }
 
 impl Sections {
@@ -57,13 +93,13 @@ impl Sections {
             owed: shape
                 .kinds
                 .iter()
-                .map(|kind| (kind.name.clone(), shape.required_sections(&kind.name)))
+                .map(|kind| (kind.name.clone(), contract_of(shape, &kind.name)))
                 .filter(|(_, sections)| !sections.is_empty())
                 .collect(),
         }
     }
 
-    fn owed_by(&self, kind: &str) -> &[String] {
+    fn owed_by(&self, kind: &str) -> &[Owed] {
         self.owed
             .iter()
             .find(|(known, _)| known == kind)
@@ -76,10 +112,13 @@ impl DocumentCheck for Sections {
     const RULE: &'static str = self::RULE;
     /// The second edition, and this one reads a heading that ends in an
     /// explicit id by its text without the marker as well (HW-DR-0167), so it
-    /// passes a document that the first edition reported.
+    /// passes a document that the first edition reported. Edition 3 reads
+    /// `sections.require_when`: a section owed under a condition is reported
+    /// only where the condition holds on [`DocumentView::resolved`], so a
+    /// value a bound folder supplies counts (#2374, HW-DR-0182).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     /// The headings are in the body, so the body is declared.
     const NEEDS_BODY: bool = true;
 
@@ -94,7 +133,7 @@ impl DocumentCheck for Sections {
             return Outcome::Passed;
         };
         let kind = view.kind();
-        let owed = self.owed_by(kind).to_vec();
+        let owed = owed_at(self.owed_by(kind), view.resolved());
         let findings = absent_from_body(body, &owed)
             .into_iter()
             .map(|section| Finding {

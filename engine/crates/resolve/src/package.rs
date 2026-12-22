@@ -40,7 +40,7 @@ use crate::error::{ResolveError, ResolveErrorKind};
 use crate::operation::{self, Operation};
 use crate::release::{self, Release, ReleaseError};
 use crate::source::{Role, Source};
-use headwater_yaml::Mapping;
+use headwater_yaml::{Mapping, Scalar, Spanned};
 use std::path::{Path, PathBuf};
 
 /// The directory a package is looked up in, relative to the repository root.
@@ -170,11 +170,28 @@ pub struct Consumer {
     /// records the value the caller supplied, after the artifact matched it and
     /// only where no pin is declared (#1063). See [`crate::release`].
     pub digest: Option<String>,
+    /// Where the published artifact is, from [`LOCATION`], where the
+    /// declaration states it (#2577).
+    ///
+    /// It is text here and in every crate of the checking loop: `taxonomy
+    /// vendor` fetches it, through the binary, and nothing else opens it
+    /// (HW-DR-0075). It is not a source of the lock, because the bytes that
+    /// the lock is resolved from are named by the digest and not by the place
+    /// they came from.
+    pub location: Option<String>,
     pub overlay: Option<String>,
     /// The corpus roots, as written, relative to the repository root, in the
     /// order the declaration lists them. One root is a list of one, whichever
     /// key declared it, and no two of them overlap (#2105).
     pub corpus_roots: Vec<String>,
+    /// The namespace this corpus gives to every identifier scheme that states
+    /// none, from [`NAMESPACE`], where the declaration states it (#2579).
+    ///
+    /// It keeps the style it was written in, so the resolved taxonomy has one
+    /// digest whichever file states the value. The declaration is not a source
+    /// of the lock, so the lock records this value on its own
+    /// ([`crate::Resolution::declared_namespace`]).
+    pub namespace: Option<Spanned<Scalar>>,
     /// Each declared exclusion, with the reason it states. A reason is not
     /// optional: an exclusion with none is a silent pass with a configuration
     /// file in front of it.
@@ -194,10 +211,20 @@ pub struct Consumer {
     /// [`release::engine_range`] gives: an unreadable range read as no range is
     /// a dropped claim.
     pub engine: Option<String>,
+    /// Whether this repository commits `.headwater/corpus.json`, from the
+    /// top-level `descriptor:` block, and `true` where there is none. It is not
+    /// a source of the lock. See [`crate::descriptor`].
+    pub descriptor_committed: bool,
 }
 
 /// The top-level key of the consumer declaration that states the engine range.
 pub const ENGINE: &str = "engine";
+
+/// The key of the consumer declaration that states where the pinned package is.
+pub const LOCATION: &str = "taxonomy.location";
+
+/// The key of the declaration that states the corpus namespace (HW-DR-0025).
+pub const NAMESPACE: &str = "corpus.namespace";
 
 /// The file that carries it.
 pub const CONSUMER: &str = ".headwater/taxonomy.yml";
@@ -252,6 +279,75 @@ fn is_block_header(rest: &str) -> bool {
     true
 }
 
+/// The `location` key of the `taxonomy:` block, or why its value is not one
+/// this engine takes.
+///
+/// No refusal repeats the value, because a location can carry a password and
+/// a refusal goes to a CI log. Whether a plain `http://` URL reaches this
+/// machine alone is not judged here: `headwater-fetch` holds that rule for
+/// each hop, and this crate cannot reach it (HW-DR-0075).
+fn location(taxonomy: &Mapping) -> Result<Option<String>, String> {
+    let Some(node) = taxonomy.get("location") else {
+        return Ok(None);
+    };
+    let refused = |why: &str| {
+        Err(format!(
+            "`{LOCATION}` is one `https://` URL of the published artifact zip, and this value {why}"
+        ))
+    };
+    let Some(scalar) = node.value.as_scalar() else {
+        return refused("is not one value");
+    };
+    let written = scalar.text.as_str();
+    if written
+        .chars()
+        .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return refused("holds a space or a control character");
+    }
+    let rest = match written.split_once("://") {
+        Some((scheme, rest))
+            if scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http") =>
+        {
+            rest
+        }
+        _ => return refused("does not begin with `https://`"),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if authority.contains('@') {
+        return refused(
+            "holds user information before the host. Remove it, because the declaration is \
+             committed and each reader of the repository can read it",
+        );
+    }
+    if authority.is_empty() || authority.starts_with(':') {
+        return refused("names no host");
+    }
+    Ok(Some(written.to_string()))
+}
+
+/// The `namespace` key of the `corpus:` block, or why its value is not one
+/// this engine takes.
+///
+/// The declaration passes no meta-schema, so this holds the value to the type
+/// the meta-schema gives the same key in an overlay, and to the refusal of the
+/// empty string that [`crate::namespace::corpus`] holds there.
+fn namespace(corpus: &Mapping) -> Result<Option<Spanned<Scalar>>, String> {
+    let Some(node) = corpus.get("namespace") else {
+        return Ok(None);
+    };
+    let why = match node.value.as_scalar() {
+        Some(scalar) if !headwater_meta::ScalarType::String.admits(scalar) => "is missing",
+        Some(scalar) if scalar.text.is_empty() => "is the empty string, which names nobody",
+        Some(scalar) => return Ok(Some(Spanned::new(scalar.clone(), node.span))),
+        None => "is a list or a mapping",
+    };
+    Err(format!(
+        "`{NAMESPACE}` is one value, the prefix of this corpus's own document numbers, as in \
+         `namespace: ACME`, and this value {why}. Write the prefix, or remove the line"
+    ))
+}
+
 /// Read the consumer declaration of a repository.
 pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     let path = root.join(CONSUMER);
@@ -299,6 +395,8 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         })
         .unwrap_or_default();
 
+    let location = location(taxonomy).map_err(|why| refusal(name, &why))?;
+
     let corpus = map
         .get("corpus")
         .and_then(|node| node.value.as_map())
@@ -324,6 +422,8 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
             ));
         }
     }
+
+    let namespace = namespace(corpus).map_err(|why| refusal(name, &why))?;
 
     // The sites are read after the roots, because a site is refused where it
     // lies outside every root, and each one is judged through its symbolic
@@ -382,16 +482,22 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         }
     }
 
+    let descriptor_committed =
+        crate::descriptor::committed(map).map_err(|why| refusal(name, &why))?;
+
     Ok(Consumer {
         package,
         version,
         bundles,
         digest: text(taxonomy, "digest"),
+        location,
         overlay: text(taxonomy, "overlay"),
         corpus_roots,
+        namespace,
         exclusions,
         sites,
         engine,
+        descriptor_committed,
     })
 }
 
@@ -755,6 +861,17 @@ fn selected(
 
     if let Some(overlay) = &consumer.overlay {
         let path = root.join(overlay);
+        // A declared file that is gone stays refused, because every override
+        // it held would otherwise drop out of the lock with no message.
+        if matches!(path.try_exists(), Ok(false)) {
+            return Err(refusal(
+                CONSUMER,
+                &format!(
+                    "`taxonomy.overlay` names `{overlay}`, and that file is not there. Restore \
+                     the file, or remove the `overlay:` line if this corpus has no overlay"
+                ),
+            ));
+        }
         out.push(Source::read(&path, overlay, Role::Overlay)?.adopter());
     }
 
@@ -1221,7 +1338,7 @@ pub(crate) fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<Re
             let said = if error.kind() == std::io::ErrorKind::NotFound {
                 format!(
                     "no package is installed: `{PACKAGES}/` is not there. {}",
-                    crate::first_run::install_advice(name)
+                    crate::first_run::install_advice(root, name)
                 )
             } else {
                 format!("cannot read {}: {error}", packages.display())
@@ -1302,7 +1419,7 @@ pub(crate) fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<Re
                     PACKAGES,
                     &format!(
                         "no package under `{PACKAGES}/` declares `{name}`. {}",
-                        crate::first_run::install_advice(name)
+                        crate::first_run::install_advice(root, name)
                     ),
                 ));
                 broken.extend(
@@ -4527,7 +4644,6 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
     }
 
     let installed = target.exists();
-    let mut divergence = None;
     if installed {
         match release::at(&target) {
             // The guard reads and writes nothing, and it sits here rather than
@@ -4537,7 +4653,7 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
             // phase that reads.
             Ok(resident) => {
                 holds_the_same_package(&target, &under, &declared)?;
-                divergence = diverged(&resident, &record);
+                holds_no_other_bytes(&under, &resident, &record)?;
             }
             Err(ReleaseError::Absent(_)) => {
                 return Err(refusal(
@@ -4658,31 +4774,22 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
     tidy(&staging_root);
     Ok(Vendored {
         release: record,
-        divergence,
         under,
         doctrine,
     })
 }
 
-/// What a [`vendor`] run installed, and the one thing it saw on the way in that
-/// no other run of this engine can see.
+/// What a [`vendor`] run installed.
 ///
-/// **The observation travels out of the run that made it.** [`Published`] sets
-/// the precedent in this module and states the reason: a reporter that
+/// **What the run decided travels out of the run that made it.** [`Published`]
+/// sets the precedent in this module and states the reason: a reporter that
 /// re-derives a fact the run already decided is two functions answering one
 /// question, which is the defect
 /// [#581](https://github.com/headwater-ai/headwater/issues/581) exists for.
-/// Reading the installed record in the CLI *before* the call would be the cheap
-/// version of this and it is worse, because the next caller of [`vendor`]
-/// forgets to and the fact is lost with no error anywhere.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vendored {
     /// The release record of the artifact that was installed.
     pub release: Release,
-    /// A second set of bytes under the version that was already there, where
-    /// this run found one. `None` on a first install, on a version that moved,
-    /// and on an artifact whose bytes are the bytes already installed.
-    pub divergence: Option<Divergence>,
     /// Where the package now stands, relative to the root, as a reader types it:
     /// `.headwater/packages/<flattened>`, where a scoped name `acme/x` flattens
     /// to `acme-x`. This run named the directory it installed into, so a
@@ -4695,57 +4802,57 @@ pub struct Vendored {
     pub doctrine: Option<PathBuf>,
 }
 
-/// Two published artifacts of one package that state one version and different
-/// bytes, seen together on disk.
+/// Refuse an artifact that states the version already installed and carries
+/// different bytes.
 ///
-/// **A version number does not name an artifact, and nothing in this engine
-/// makes it one.** [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) states the invariant that is held: a pin names bytes.
-/// Nothing refuses a republish of different bytes under a version already
-/// published, and [`publish`] could not refuse one if it wanted to — it calls
-/// `found::observe`, which refuses a non-empty `--out`, so every publish writes
-/// into a directory that holds no prior record of anything. [`vendor`] is the
-/// one run of this engine that holds two published records of one package at
-/// once, so this is the only place the pair is visible at all.
+/// **One version names one set of bytes.** The owner ruled "Refuse different
+/// bytes" on 2026-12-07 (HW-DR-0130,
+/// [#2306](https://github.com/headwater-ai/headwater/issues/2306)), and
+/// [distribution and federation](../../../../docs/spec/distribution-and-federation.md)
+/// states the invariant. [`publish`] cannot hold it: it calls `found::observe`,
+/// which refuses a non-empty `--out`, so every publish writes into a directory
+/// that holds no prior record. [`vendor`] is the one run of this engine that
+/// holds two published records of one package at once.
 ///
-/// **This reports and it does not refuse**, and the cost of the other choice is
-/// what decided it: across the last 14 commits to this repository's own
-/// `.headwater/packages/headwater-standard/release.yml` the digest moved 14 times and the
-/// version moved 3, so 11 of those 14 maintenance loops republished different
-/// bytes under a version already published. A refusal is a version policy and
-/// an owner decision, tracked on
-/// [#784](https://github.com/headwater-ai/headwater/issues/784).
+/// **It compares the two records, and never the files on disk.** An adopter who
+/// edited an installed file by hand is told by `taxonomy.pin.diverged` to vendor
+/// the pinned artifact again. The two records agree there, so that repair
+/// installs. A comparison that hashed the installed directory would refuse it.
 ///
-/// **Both fields come from the installed `release.yml`, whose header the digest
-/// does not cover.** That is the same seam
-/// [`identity`] documents for the artifact's own record, read from the other
-/// end: a resident record edited by hand can state a version it is not, and the
-/// report then stays silent. It is a report rather than a gate, and the adopter
-/// who can rewrite their own installed record has already replaced the bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Divergence {
-    /// The version both records state.
-    pub version: String,
-    /// The digest of the record that stood at the target before this run.
-    pub installed_digest: String,
-    /// How many members that record covers.
-    pub installed_members: usize,
-}
-
-/// The pair, where the record already installed and the record arriving state
-/// one version and different bytes.
+/// **The installed version comes from the header of the installed `release.yml`,
+/// which the digest does not cover.** That is the same seam [`identity`]
+/// documents for the artifact's own record, read from the other end: an
+/// installed record edited by hand can state a version that is not its own, and
+/// this refusal then does not run. The adopter who can rewrite that record can
+/// also replace the bytes.
 ///
-/// The package name is settled above this by [`holds_the_same_package`], which
-/// reads the `package:` of each *manifest* rather than of either record,
-/// because a manifest is inside the digest and a record header is not. So this
-/// compares the two fields that are left and never the name.
-fn diverged(resident: &Release, incoming: &Release) -> Option<Divergence> {
-    (resident.version == incoming.version && resident.digest != incoming.digest).then(|| {
-        Divergence {
-            version: incoming.version.clone(),
-            installed_digest: resident.digest.clone(),
-            installed_members: resident.members.len(),
-        }
-    })
+/// Versions compare as whole text, so `1.0.0+a` and `1.0.0+b` are two versions
+/// (HW-DR-0157). The package name is settled above this by
+/// [`holds_the_same_package`], which reads each *manifest*, because a manifest
+/// is inside the digest and a record header is not.
+fn holds_no_other_bytes(
+    under: &str,
+    resident: &Release,
+    incoming: &Release,
+) -> Result<(), Vec<ResolveError>> {
+    if resident.version != incoming.version || resident.digest == incoming.digest {
+        return Ok(());
+    }
+    Err(refusal(
+        under,
+        &format!(
+            "`{}` {} is already installed here with different bytes. The installed artifact is \
+             {} ({} files). The artifact to install is {} ({} files). One version names one set \
+             of bytes, so the installed package stands. The publisher ships a change as a new \
+             version",
+            incoming.package,
+            incoming.version,
+            resident.digest,
+            resident.members.len(),
+            incoming.digest,
+            incoming.members.len()
+        ),
+    ))
 }
 
 /// The name of the directory [`vendor`] copies a new package into, one level

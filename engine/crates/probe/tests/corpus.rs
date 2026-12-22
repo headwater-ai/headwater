@@ -1604,14 +1604,14 @@ fn the_committed_scenarios_are_the_seven_of_hw_dr_0112_and_none_holds_the_toolin
 
 /// The settings file the hooks layer writes is the one `headwater init
 /// --harness` writes into a fresh repository (#1872): six entries over four
-/// events, each running a script the hooks layer holds.
+/// events, each calling a moment of `headwater hook`.
 ///
 /// The probe crate does not link the CLI, so this reads the arms file and the
 /// engine's source of the entries, `engine/crates/cli/src/harness.rs`, and
 /// checks that each script and event the source names is wired in the file.
 /// `engine/crates/cli/tests/init_hooks.rs` holds the byte equality.
 #[test]
-fn the_hooks_arms_settings_wire_every_script_the_hooks_layer_holds() {
+fn the_hooks_arms_settings_wire_every_moment_and_the_hooks_layer_holds_no_script() {
     let root = repository_root();
     let path = root.join("tools/probe/arms/hooks/.claude/settings.json");
     let settings =
@@ -1633,15 +1633,15 @@ fn the_hooks_arms_settings_wire_every_script_the_hooks_layer_holds() {
         .find(|layer| layer.name == "hooks")
         .expect("the hooks layer");
     assert_eq!(hooks.arms, [".claude/settings.json"]);
-    for script in ["intent", "read", "write", "review", "touch"] {
-        let wired = format!(".claude/hooks/{script}.sh");
+    for moment in ["intent", "read", "write", "review", "touch"] {
         assert!(
-            settings.contains(&wired),
-            "the arms settings file does not run {wired}"
+            settings.contains(&format!("\\\"$hw_e\\\" hook {moment} ")),
+            "the arms settings file does not call `headwater hook {moment}`"
         );
+        let script = format!(".claude/hooks/{moment}.sh");
         assert!(
-            hooks.paths.contains(&wired),
-            "the hooks layer does not hold {wired}"
+            !settings.contains(&script) && !hooks.paths.contains(&script),
+            "{script} is no file of the harness"
         );
     }
 }

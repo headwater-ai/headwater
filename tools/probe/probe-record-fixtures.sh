@@ -29,7 +29,11 @@
 #
 #     sh tools/probe/probe-record-fixtures.sh
 #
-# It needs `jq`, exits 3 without it so CI can skip with a warning, and writes
+# `tools/probe/grader-check.sh` runs this suite before the first paid session
+# of a run, and nothing else runs it but `pre-pr.sh --only` (owner,
+# 2026-12-22). The check refuses a run that left a case out.
+#
+# It needs `jq` and exits 3 without it, and it writes
 # only under a temporary directory.
 
 set -u
@@ -72,6 +76,18 @@ export TMPDIR
 mkdir -p "$scratch/plan-memo" || exit 1
 HW_PROBE_PLAN_MEMO=$scratch/plan-memo
 export HW_PROBE_PLAN_MEMO
+# Every paid session asks `tools/probe/grader-check.sh` first (owner,
+# 2026-12-22). No session of this suite is paid, so the check runs four
+# stub suites that pass, through the seam its header states.
+HW_GRADER_STUB=$scratch/grader-stub
+export HW_GRADER_STUB
+mkdir -p "$HW_GRADER_STUB" || exit 1
+for suite in oracle-fixtures probe-oracle-fixtures; do
+    printf 'echo "%s: all 1 cases hold."\n' "$suite" > "$HW_GRADER_STUB/$suite.sh"
+done
+for suite in probe-record-fixtures campaign-fixtures; do
+    printf 'echo "1 passed, 0 failed"\n' > "$HW_GRADER_STUB/$suite.sh"
+done
 
 passed=0
 failed=0
@@ -2355,8 +2371,8 @@ done
 # Step 3 of #819: the recorder names its session, and says whether the hook ran.
 #
 # The stub harness below is the whole chain rather than a mock of it. It runs
-# the real `.claude/hooks/intent.sh` with a payload, the way a session's first
-# prompt does, and the hook reads the two variables the driver exported. So
+# the `UserPromptSubmit` command of the real `.claude/settings.json` with a
+# payload, the way a session's first prompt does, and the hook reads the two variables the driver exported. So
 # these cases fail if the driver stops exporting either one, and they fail if
 # the hook stops writing the name.
 #
@@ -2386,6 +2402,7 @@ if [ -x "$engine" ] && [ -f "$root/.headwater/taxonomy.lock" ]; then
     # finds no engine and the case reads a silent hook.
     mkdir -p "$scratch/live-ws/.claude" "$scratch/live-ws/engine/target/dev-release" "$scratch/live-ws/tools/repo"
     cp -a "$root/.claude/hooks" "$scratch/live-ws/.claude/hooks"
+    cp "$root/.claude/settings.json" "$scratch/live-ws/.claude/settings.json"
     cp "$root/tools/repo/resolve-engine.sh" "$scratch/live-ws/tools/repo/resolve-engine.sh"
     cp "$engine" "$scratch/live-ws/engine/target/dev-release/headwater"
     cat > "$scratch/bin/claude" <<'STUB'
@@ -2393,7 +2410,10 @@ if [ -x "$engine" ] && [ -f "$root/.headwater/taxonomy.lock" ]; then
 # A stub harness. It submits one prompt through the real intent hook, then
 # writes the two stream lines the driver's derivations read.
 printf '{"hook_event_name":"UserPromptSubmit","session_id":"stub-session","cwd":"%s","user_input":"what does a check know about the front matter of a document"}' "$PWD" \
-    | CLAUDE_PROJECT_DIR="$PWD" sh "$PWD/.claude/hooks/intent.sh" >/dev/null 2>&1
+    | CLAUDE_PROJECT_DIR="$PWD" sh -c "$(python3 -I -c '
+import json
+hooks = json.load(open(".claude/settings.json"))["hooks"]["UserPromptSubmit"]
+print(next(e["command"] for g in hooks for e in g["hooks"] if " hook intent " in e["command"]))')" >/dev/null 2>&1
 printf '%s\n' '{"type":"system","subtype":"init","model":"claude-haiku-4-5","session_id":"s9"}'
 printf '%s\n' '{"type":"result","subtype":"success","total_cost_usd":0.01,"modelUsage":{"claude-haiku-4-5-20251001":{"inputTokens":10}}}'
 STUB
@@ -2564,7 +2584,7 @@ STUB
         --task-file "$scratch/task.md" --workspace "$scratch/ws" \
         >"$scratch/no-hook-arm.md" 2>"$scratch/no-hook-arm.err"
     present "a no-hook transcript states what the arm removed" \
-        'The `no-hook` arm is the present tree less `.claude/hooks/intent.sh`.' "$scratch/no-hook-arm.md"
+        'The `no-hook` arm is the present tree less `.claude/settings.json`.' "$scratch/no-hook-arm.md"
     PATH="$scratch/bin:$PATH" sh "$driver" --probe "HW-PROBE-$tombstone" --session fixture-absent-delta \
         --tier campaign --arm absent --category sufficiency --repetitions 1 \
         --task-file "$scratch/task.md" --workspace "$scratch/ws" \
@@ -3897,7 +3917,7 @@ STUB
     # A batch over a tier that declares no turn cap, with no `--max-turns`,
     # refuses with 2 before it builds a tree (#1384). The regression tier
     # declares none. The batch needs a clean checkout first, so the case runs
-    # only on one, which is what CI checks out. `cargo` is a stub, because the
+    # only on one, which is what the check before a paid run requires. `cargo` is a stub, because the
     # engine this suite reads is already built. The batch copies the binary
     # its build wrote, at `dev-release/` under `CARGO_TARGET_DIR`, and CI
     # builds only `release`. So the stub's build is a scratch target that
@@ -4000,6 +4020,26 @@ STUB
         stagger_batch "$stagger"
         rm -f "$outer/probe-log/stagger.calls"
         stagger_stub ok
+        # A failing grader suite stops the batch before any session starts, and
+        # stops a session that a person starts by hand (owner, 2026-12-22).
+        # The stub harness would have logged a session.
+        mkdir -p "$scratch/grader-red"
+        cp "$HW_GRADER_STUB"/*.sh "$scratch/grader-red/"
+        printf 'echo "FAIL a planted grader"\nexit 1\n' > "$scratch/grader-red/probe-oracle-fixtures.sh"
+        green=$HW_GRADER_STUB
+        HW_GRADER_STUB=$scratch/grader-red
+        stagger_run "$stagger" "$scratch/stagger-red.err"
+        same "a batch whose grader suite fails exits 15" "15" "$?"
+        same "and starts no session" "no 0" \
+            "$([ -e "$outer/probe-log/stagger.calls" ] && echo yes || echo no) $(stagger_recorded "$stagger")"
+        present "and names the failed case" "FAIL a planted grader" "$scratch/stagger-red.err"
+        HEADWATER_PROBE_LOG_DIR="$outer/probe-log" PATH="$scratch/bin:$PATH" \
+            sh "$driver" --probe "HW-PROBE-$tombstone" --session fixture-red \
+            --task-file "$scratch/task.md" --workspace "$scratch/ws" >/dev/null 2>"$scratch/red-run.err"
+        same "a session started by hand is refused with 15 too" "15" "$?"
+        same "and its harness did not run" "no" "$([ -e "$outer/probe-log/stagger.calls" ] && echo yes || echo no)"
+        present "and it says that nothing was spent" "nothing was spent" "$scratch/red-run.err"
+        HW_GRADER_STUB=$green
         stagger_run "$stagger" "$scratch/stagger-1.err"
         same "a slice of --max-sessions 2 over 3 jobs exits 9, jobs remain" "9" "$?"
         same "and records exactly 2 sessions" "2" "$(stagger_recorded "$stagger")"
@@ -4612,10 +4652,10 @@ STUB
             "$([ -f "$arms/trees/campaign-mcp/.mcp.json" ] && echo yes || echo no)"
         same "and the present tree does not" "no" \
             "$([ -f "$arms/trees/oracle/.mcp.json" ] && echo yes || echo no)"
-        same "and the no-hook arm's tree lost the hook's script and kept the settings" "no yes" \
-            "$([ -f "$arms/trees/campaign-no-hook/.claude/hooks/intent.sh" ] && echo yes || echo no) $([ -f "$arms/trees/campaign-no-hook/.claude/settings.json" ] && echo yes || echo no)"
+        same "and the no-hook arm's tree lost the settings and kept the skills" "no yes" \
+            "$([ -f "$arms/trees/campaign-no-hook/.claude/settings.json" ] && echo yes || echo no) $([ -d "$arms/trees/campaign-no-hook/.claude/skills" ] && echo yes || echo no)"
         same "and the present tree kept it" "yes" \
-            "$([ -f "$arms/trees/oracle/.claude/hooks/intent.sh" ] && echo yes || echo no)"
+            "$([ -f "$arms/trees/oracle/.claude/settings.json" ] && echo yes || echo no)"
         rm -rf "$arms"
 
         # A raise above the tier's declared count is admitted on a line only

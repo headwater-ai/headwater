@@ -159,6 +159,8 @@
 #       outside the session's configuration directory refuses the
 #       transcript after the session ran, so that refusal has spent. So does
 #       a stream with no init line, because it does not say what loaded
+#   15  the grader check, `tools/probe/grader-check.sh`, refused, before any
+#       harness call, so it spent nothing
 #
 # ## The plan's refusal is this script's refusal
 #
@@ -784,7 +786,7 @@ raw=${raw:-$(mktemp)}
 # person's.
 #
 # `HEADWATER_PROBE_SESSION` is the name this run already carries, and
-# `.claude/hooks/intent.sh` writes it into every line it logs.
+# the intent hook of `headwater hook` writes it into every line it logs.
 # HW-DR-0064 counts person prompts, so a line that names a probe session is a
 # line a count subtracts rather than one it reads.
 #
@@ -989,6 +991,19 @@ if ! bwrap "$@" -- python3 -c '' 2>"$raw.bwrap"; then
     exit 12
 fi
 rm -f "$raw.bwrap"
+# The graders and this recorder are tested before a session is paid for, and
+# at no other time (owner, 2026-12-22). `tools/probe/grader-check.sh` runs the
+# four probe suites, or finds their pass on record for this exact checkout,
+# engine and host, which is what every session of a batch after the first check does. It is
+# asked last, because it is the one check here that can take minutes.
+if ! sh "$root/tools/probe/grader-check.sh" --engine "$engine" 2>"$raw.grader"; then
+    echo "probe-record: the graders and the recorder are not shown to work on this checkout, so nothing ran and nothing was spent. It said:" >&2
+    cat "$raw.grader" >&2
+    rm -f "$raw.grader"
+    rm -rf "$egress"
+    exit 15
+fi
+rm -f "$raw.grader"
 # The proxy starts on the host, and the session does not start until its
 # socket exists. It stops when the session does, on every path below. The
 # wait looks every 0.02 s for up to 5 s: the socket is there in about 0.05 s,

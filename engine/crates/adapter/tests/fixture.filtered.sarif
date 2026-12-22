@@ -435,7 +435,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 1,
+                  "version": 2,
                   "obligations": [
                     "OB-FIX-26"
                   ],
@@ -655,7 +655,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [
                     "OB-FIX-9"
                   ],
@@ -671,7 +671,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -701,7 +701,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 4,
+                  "version": 5,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -987,7 +987,7 @@
               "properties": {
                 "headwater": {
                   "scope": "taxonomy",
-                  "version": 4,
+                  "version": 5,
                   "obligations": [],
                   "exportable_as": []
                 }

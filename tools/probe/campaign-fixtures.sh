@@ -15,9 +15,10 @@
 # inputs reads. `tools/probe/dry-run-trees.sh` states the key, and the cases
 # of "The trees of a dry run" below hold that a changed input misses it.
 #
-# Its batch cases start sessions through the recorder's confinement, so CI
-# runs it through `tools/probe/ci-confine.sh` as it runs the recorder's suite.
-# It needs `jq`, exits 3 without it so CI can skip with a warning, and writes
+# `tools/probe/grader-check.sh` runs this suite before the first paid session
+# of a run, and nothing else runs it but `pre-pr.sh --only` (owner,
+# 2026-12-22). The check refuses a run that left a case out.
+# It needs `jq` and exits 3 without it, and it writes
 # only under a temporary directory.
 
 set -u
@@ -49,6 +50,18 @@ export HW_CAMPAIGN_TREE_CACHE
 mkdir -p "$scratch/plan-memo" || exit 1
 HW_PROBE_PLAN_MEMO=$scratch/plan-memo
 export HW_PROBE_PLAN_MEMO
+# Every paid session asks `tools/probe/grader-check.sh` first (owner,
+# 2026-12-22). No session of this suite is paid, so the check runs four
+# stub suites that pass, through the seam its header states.
+HW_GRADER_STUB=$scratch/grader-stub
+export HW_GRADER_STUB
+mkdir -p "$HW_GRADER_STUB" || exit 1
+for suite in oracle-fixtures probe-oracle-fixtures; do
+    printf 'echo "%s: all 1 cases hold."\n' "$suite" > "$HW_GRADER_STUB/$suite.sh"
+done
+for suite in probe-record-fixtures campaign-fixtures; do
+    printf 'echo "1 passed, 0 failed"\n' > "$HW_GRADER_STUB/$suite.sh"
+done
 # The number of times the engine has planned through the memo so far.
 plan_runs() {
     if [ -f "$HW_PROBE_PLAN_MEMO/calls" ]; then
@@ -577,10 +590,11 @@ HW_PROBE_YML="$scratch/leak-probe.yml" sh "$seal" --leak "$scratch/leak-harness"
 same "without --scenario the harness skill's body is not read at all" "0" "$?"
 absent "and nothing is printed for it" "harness $status_probe" "$scratch/harness3.out"
 
-# The hook's injected text. The tree's `.claude/hooks/intent.sh` runs as the
-# harness runs it, on the probe's `## Task`, read from this checkout, and its
-# standard output is the channel `hook:<probe>`. A stub hook stands in here,
-# and keeps what it was handed.
+# The hook's injected text. The tree's intent hook runs as the harness runs
+# it, on the probe's `## Task`, read from this checkout, and its standard
+# output is the channel `hook:<probe>`. A stub hook stands in here, and keeps
+# what it was handed. The stubs are the script of a tree pinned before
+# `headwater hook`, and the cases after them hold the settings entry.
 ruling_probe=HW-PROBE-what-a-session-writes-points-back-at-the-ruling-it-rests-on
 rm -rf "$scratch/leak-hook"
 mkdir -p "$scratch/leak-hook/.claude/hooks"
@@ -612,6 +626,36 @@ printf 'leaks:\n  HW-PROBE-no-such-probe: [Pointer]\n' > "$scratch/hook-probe.ym
 HW_PROBE_YML="$scratch/hook-probe.yml" sh "$seal" --leak --scenario "$scratch/leak-hook" HW-PROBE-no-such-probe \
     > "$scratch/hook3.out" 2>&1
 same "a probe whose task the checkout does not hold stops a scenario check with 3" "3" "$?"
+
+# The tree of today wires `headwater hook intent` in its settings file and
+# holds no script (#1648). The entry is the hook, so its text is the channel,
+# also where a script of an earlier tree stands beside it. A settings file with
+# no such entry and no script wires no hook, and one that does not parse stops
+# the check, because the channel would otherwise go missing with no word.
+rm -rf "$scratch/leak-entry"
+mkdir -p "$scratch/leak-entry/.claude/hooks" "$scratch/entry-bin"
+cp "$root/tools/probe/arms/hooks/.claude/settings.json" "$scratch/leak-entry/.claude/settings.json"
+printf '#!/bin/sh\n[ "$1 $2" = "hook intent" ] || exit 0\ncat > "%s"\nprintf "Pointer: the corpus-wide fold\\n"\n' \
+    "$scratch/entry-stdin" > "$scratch/entry-bin/headwater"
+chmod +x "$scratch/entry-bin/headwater"
+entry_check() {
+    HW_LEAK_HOOK_CACHE= PATH="$scratch/entry-bin:$PATH" sh "$seal" --leak --scenario "$scratch/leak-entry" "$ruling_probe" > "$1" 2>&1
+}
+entry_check "$scratch/entry1.out"
+same "a leak string in the output of the settings entry is a leak" "1" "$?"
+present "and names the channel hook:<probe>" "leak $ruling_probe hook:$ruling_probe corpus-wide fold" "$scratch/entry1.out"
+present "and the entry is handed the UserPromptSubmit envelope" '"UserPromptSubmit"' "$scratch/entry-stdin"
+printf '#!/bin/sh\ncat > /dev/null\nprintf "Pointer: nothing\\n"\n' > "$scratch/leak-entry/.claude/hooks/intent.sh"
+entry_check "$scratch/entry2.out"
+same "and the entry is the hook where a script stands beside it" "1" "$?"
+rm -f "$scratch/leak-entry/.claude/hooks/intent.sh"
+printf '{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "echo corpus-wide fold"}]}]}}\n' \
+    > "$scratch/leak-entry/.claude/settings.json"
+entry_check "$scratch/entry3.out"
+same "a settings file that calls no intent hook gives no hook channel" "0" "$?"
+printf '{"hooks": \n' > "$scratch/leak-entry/.claude/settings.json"
+entry_check "$scratch/entry4.out"
+same "a settings file that does not parse stops a scenario check with 3" "3" "$?"
 
 # The hook naming the record in force (#1874, parent ruling of 2026-10-30).
 # For a probe with the `superseded_target` axis, a hit in its own hook channel
@@ -861,8 +905,7 @@ layer_tree() {
     mkdir -p "$scratch/layer/.claude/hooks" "$scratch/layer/.claude/skills/s" \
         "$scratch/layer/.claude/agents" "$scratch/layer/.headwater" "$scratch/layer/docs/spec"
     : > "$scratch/layer/CLAUDE.md"
-    : > "$scratch/layer/.claude/hooks/intent.sh"
-    : > "$scratch/layer/.claude/hooks/write.sh"
+    : > "$scratch/layer/.claude/hooks/lib.local.sh"
     : > "$scratch/layer/.claude/settings.json"
     : > "$scratch/layer/.claude/skills/s/SKILL.md"
     : > "$scratch/layer/.claude/agents/a.md"
@@ -872,16 +915,16 @@ layer_tree() {
 layer_tree
 sh "$ablate" campaign "$scratch/layer" no-hook > /dev/null 2> "$scratch/layer.err"
 same "ablate.sh builds the no-hook arm" "0" "$?"
-if [ ! -e "$scratch/layer/.claude/hooks/intent.sh" ] && [ -e "$scratch/layer/.claude/settings.json" ] \
-    && [ -e "$scratch/layer/.claude/hooks/write.sh" ] && [ -e "$scratch/layer/CLAUDE.md" ]; then
-    pass "and it removes the intent hook's script and keeps the settings and every other hook"
+if [ ! -e "$scratch/layer/.claude/settings.json" ] && [ -e "$scratch/layer/.claude/hooks/lib.local.sh" ] \
+    && [ -e "$scratch/layer/.claude/skills/s/SKILL.md" ] && [ -e "$scratch/layer/CLAUDE.md" ]; then
+    pass "and it removes the settings file that wires every hook, and keeps the rest of .claude"
 else
-    fail "and it removes the intent hook's script and keeps the settings and every other hook" \
+    fail "and it removes the settings file that wires every hook, and keeps the rest of .claude" \
         "$(cd "$scratch/layer" && find . -type f | LC_ALL=C sort | tr '\n' ' ')"
 fi
 
 layer_tree
-for arm_delta in "no-hook|- .claude/hooks/intent.sh" "no-skills|- .claude/skills" \
+for arm_delta in "no-hook|- .claude/settings.json" "no-skills|- .claude/skills" \
     "no-claude-md|- CLAUDE.md" "mcp|+ .mcp.json"; do
     arm_name=${arm_delta%%|*}
     sh "$ablate" --diff campaign "$arm_name" "$scratch/layer" > "$scratch/diff.$arm_name" 2> "$scratch/diff.err"
@@ -894,10 +937,10 @@ same "and its delta is the ablation the tree holds" \
     "- .claude
 - .headwater
 - CLAUDE.md" "$(cat "$scratch/diff.absent")"
-if [ -e "$scratch/layer/.claude/hooks/intent.sh" ]; then
+if [ -e "$scratch/layer/.claude/settings.json" ]; then
     pass "--diff leaves the present tree as it was"
 else
-    fail "--diff leaves the present tree as it was" "it removed intent.sh from the present tree"
+    fail "--diff leaves the present tree as it was" "it removed settings.json from the present tree"
 fi
 
 rm -f "$scratch/layer/CLAUDE.md"
@@ -920,13 +963,13 @@ same "--diff refuses a tree that still holds the instrument" "2" "$?"
 
 # A block-sequence delta reads as the flow one does, because the engine reads
 # both (verify round 1), and a delta that is neither names its own field.
-awk '/^      no-hook: / { print "      no-hook:"; print "        - .claude/hooks/intent.sh"; next } { print }' \
+awk '/^      no-hook: / { print "      no-hook:"; print "        - .claude/settings.json"; next } { print }' \
     "$root/.headwater/probe.yml" > "$scratch/block-delta.yml"
 layer_tree
 HW_PROBE_YML="$scratch/block-delta.yml" sh "$ablate" --diff campaign no-hook "$scratch/layer" \
     > "$scratch/block-delta.out" 2> "$scratch/block-delta.err"
 same "a block-sequence delta builds its arm" "0" "$?"
-same "and its delta is the one path" "- .claude/hooks/intent.sh" "$(cat "$scratch/block-delta.out")"
+same "and its delta is the one path" "- .claude/settings.json" "$(cat "$scratch/block-delta.out")"
 # Verify round 2: the other forms the engine reads. Each builds the one path,
 # and never reads as empty or as another arm's delta.
 delta_form() {
@@ -936,18 +979,18 @@ delta_form() {
     HW_PROBE_YML="$scratch/form.yml" sh "$ablate" --diff campaign no-hook "$scratch/layer" \
         > "$scratch/form.out" 2> "$scratch/form.err"
     same "$1 builds its arm" "0" "$?"
-    same "and its delta is the one path" "- .claude/hooks/intent.sh" "$(cat "$scratch/form.out")"
+    same "and its delta is the one path" "- .claude/settings.json" "$(cat "$scratch/form.out")"
 }
 delta_form "a block-sequence delta at ten spaces" \
-    '/^      no-hook: / { print "      no-hook:"; print "          - .claude/hooks/intent.sh"; next } { print }'
+    '/^      no-hook: / { print "      no-hook:"; print "          - .claude/settings.json"; next } { print }'
 delta_form "a block-sequence delta at the key's own column" \
-    '/^      no-hook: / { print "      no-hook:"; print "      - .claude/hooks/intent.sh"; next } { print }'
+    '/^      no-hook: / { print "      no-hook:"; print "      - .claude/settings.json"; next } { print }'
 delta_form "a flow-sequence delta over several lines" \
-    '/^      no-hook: / { print "      no-hook: ["; print "        .claude/hooks/intent.sh"; print "      ]"; next } { print }'
+    '/^      no-hook: / { print "      no-hook: ["; print "        .claude/settings.json"; print "      ]"; next } { print }'
 delta_form "a block-sequence delta followed by another arm's block sequence" \
-    '/^      no-hook: / { print "      no-hook:"; print "        - .claude/hooks/intent.sh"; next }
+    '/^      no-hook: / { print "      no-hook:"; print "        - .claude/settings.json"; next }
      /^      no-skills: / { print "      no-skills:"; print "        - .claude/skills"; next } { print }'
-awk '/^      no-hook: / { print "      no-hook: [.claude/hooks/intent.sh"; next } /^      no-skills: / { next } /^      no-claude-md: / { next } /^      mcp: / { next } { print }' \
+awk '/^      no-hook: / { print "      no-hook: [.claude/settings.json"; next } /^      no-skills: / { next } /^      no-claude-md: / { next } /^      mcp: / { next } { print }' \
     "$root/.headwater/probe.yml" > "$scratch/open-flow.yml"
 HW_PROBE_YML="$scratch/open-flow.yml" sh "$ablate" --delta campaign no-hook > /dev/null 2> "$scratch/open-flow.err"
 same "a flow sequence that never closes is refused" "2" "$?"
@@ -962,15 +1005,15 @@ absent "and never as an empty delta" "empty delta" "$scratch/open-flow.err"
 delta_form "a delta under a components key that carries a comment" \
     '/^    components:/ { print "    components: # the component arms"; next } { print }'
 delta_form "a delta under a quoted key" \
-    '/^      no-hook: / { print "      \"no-hook\": [.claude/hooks/intent.sh]"; next } { print }'
+    '/^      no-hook: / { print "      \"no-hook\": [.claude/settings.json]"; next } { print }'
 delta_form "a flow-sequence delta with a trailing comma" \
-    '/^      no-hook: / { print "      no-hook: [.claude/hooks/intent.sh, ]"; next } { print }'
+    '/^      no-hook: / { print "      no-hook: [.claude/settings.json, ]"; next } { print }'
 delta_form "a multi-line flow delta with a comment before its closing bracket" \
-    '/^      no-hook: / { print "      no-hook: ["; print "        .claude/hooks/intent.sh, # the intent hook"; print "        # nothing else"; print "      ]"; next } { print }'
+    '/^      no-hook: / { print "      no-hook: ["; print "        .claude/settings.json, # every hook"; print "        # nothing else"; print "      ]"; next } { print }'
 HW_PROBE_YML="$scratch/form.yml" sh "$ablate" --delta campaign no-skills > "$scratch/form-next.out" 2> "$scratch/form-next.err"
 same "and the arm after it reads as its own delta" "declared - .claude/skills" "$(cat "$scratch/form-next.out")"
 
-sed 's/^      no-hook: .*/      no-hook: .claude\/hooks\/intent.sh/' "$root/.headwater/probe.yml" > "$scratch/scalar-delta.yml"
+sed 's/^      no-hook: .*/      no-hook: .claude\/settings.json/' "$root/.headwater/probe.yml" > "$scratch/scalar-delta.yml"
 HW_PROBE_YML="$scratch/scalar-delta.yml" sh "$ablate" --delta campaign no-hook \
     > /dev/null 2> "$scratch/scalar-delta.err"
 same "a delta that is not a sequence is refused" "2" "$?"
@@ -980,13 +1023,13 @@ present "and the refusal names the delta, not the ablation" \
 # Verify round 4: a delta entry that holds a line break would print as two
 # lines of `--delta`, and the arm would lose a path nobody declared. The
 # engine refuses the entry, so no tree is built.
-sed 's/^      no-hook: .*/      no-hook: [".claude\/hooks\/intent.sh\\n- CLAUDE.md"]/' "$root/.headwater/probe.yml" > "$scratch/newline-delta.yml"
+sed 's/^      no-hook: .*/      no-hook: [".claude\/settings.json\\n- CLAUDE.md"]/' "$root/.headwater/probe.yml" > "$scratch/newline-delta.yml"
 layer_tree
 HW_PROBE_YML="$scratch/newline-delta.yml" sh "$ablate" campaign "$scratch/layer" no-hook \
     > /dev/null 2> "$scratch/newline-delta.err"
 same "a delta entry that holds a line break is refused" "2" "$?"
 present "and the refusal names the control character" "no control character" "$scratch/newline-delta.err"
-if [ -e "$scratch/layer/CLAUDE.md" ] && [ -e "$scratch/layer/.claude/hooks/intent.sh" ]; then
+if [ -e "$scratch/layer/CLAUDE.md" ] && [ -e "$scratch/layer/.claude/settings.json" ]; then
     pass "and it removes nothing"
 else
     fail "and it removes nothing" "$(cd "$scratch/layer" && find . -type f | LC_ALL=C sort | tr '\n' ' ')"
@@ -996,7 +1039,7 @@ layer_tree
 sh "$ablate" campaign "$scratch/layer" no-docs > /dev/null 2> "$scratch/undeclared.err"
 same "ablate.sh refuses an arm the tier declares no delta for" "2" "$?"
 present "and names it" "\`--arm no-docs\` names no arm" "$scratch/undeclared.err"
-if [ -e "$scratch/layer/.claude/hooks/intent.sh" ] && [ -e "$scratch/layer/CLAUDE.md" ]; then
+if [ -e "$scratch/layer/.claude/settings.json" ] && [ -e "$scratch/layer/CLAUDE.md" ]; then
     pass "and it removes nothing"
 else
     fail "and it removes nothing" "$(cd "$scratch/layer" && find . -type f | LC_ALL=C sort | tr '\n' ' ')"
@@ -1061,7 +1104,7 @@ scenario_tree() {
         site/tutorial/index.html engine/target/dev-release/headwater .githooks/pre-commit \
         .claude/skills/headwater-orient/SKILL.md .claude/skills/hw-corpus/SKILL.md \
         .claude/agents/headwater-maintainer.md .claude/agents/hw-build.md .claude/commands/next.md \
-        .claude/hooks/intent.sh .claude/hooks/lib.sh .claude/hooks/write.sh \
+        .claude/hooks/lib.local.sh .claude/hooks/wait.sh \
         .github/agents/headwater-maintainer.agent.md .github/hooks/hooks.json .github/prompts/next.prompt.md; do
         mkdir -p "$scratch/scen/$(dirname "$held")"
         printf 'held %s\n' "$held" > "$scratch/scen/$held"
@@ -1167,7 +1210,8 @@ else
 fi
 
 # Assertion 3: the hooks layer writes the settings file `headwater init
-# --harness` writes, six entries over four events, and keeps the six scripts.
+# --harness` writes, six entries over four events, each a call of `headwater
+# hook` (#1648), and keeps the text of the hooks and the repository's own layer.
 # No scenario keeps the tooling: scenario 6, what `headwater init` ships,
 # holds every layer and none of this repository's own instructions, skills,
 # commands or Git hooks.
@@ -1184,11 +1228,14 @@ fi
 for event in UserPromptSubmit PreToolUse PostToolUse Stop; do
     present "and it wires $event" "\"$event\"" "$scratch/scen-four/.claude/settings.json"
 done
+same "and each of the six calls headwater hook" "6" \
+    "$(grep -c '"command":.* hook \(intent\|read\|write\|touch\|review\) 2>&1' "$scratch/scen-four/.claude/settings.json" 2>/dev/null)"
 missing=
 for script in intent read write review lib touch; do
-    [ -f "$scratch/scen-four/.claude/hooks/$script.sh" ] || missing="$missing $script"
+    [ -f "$scratch/scen-four/engine/crates/cli/harness/hooks/$script.sh" ] || missing="$missing $script"
 done
-same "and it keeps the six scripts" "" "$missing"
+[ -f "$scratch/scen-four/.claude/hooks/lib.local.sh" ] || missing="$missing lib.local"
+same "and it keeps the text of the six and lib.local.sh" "" "$missing"
 if [ ! -e "$scratch/scen-four/.claude/hooks/derived.sh" ] && [ ! -e "$scratch/scen-four/AGENTS.md" ] &&
     [ ! -e "$scratch/scen-four/CLAUDE.md" ] && [ ! -e "$scratch/scen-four/.githooks" ]; then
     pass "and no hook of this repository's own, Codex copy, CLAUDE.md or Git hook"
@@ -1215,11 +1262,11 @@ for tooling in CLAUDE.md AGENTS.md .codex .githooks .claude/commands .claude/ski
 done
 same "and it holds none of the tooling" "" "$left"
 if [ -f "$scratch/scen-six/.claude/skills/headwater-orient/SKILL.md" ] &&
-    [ -f "$scratch/scen-six/.claude/hooks/review.sh" ] && [ -f "$scratch/scen-six/.mcp.json" ] &&
+    [ -f "$scratch/scen-six/.claude/hooks/lib.local.sh" ] && [ -f "$scratch/scen-six/.mcp.json" ] &&
     [ -f "$scratch/scen-six/.github/workflows/ci.yml" ]; then
-    pass "and it holds a shipped skill, a shipped hook and the server, and keeps the workflows"
+    pass "and it holds a shipped skill, the hooks layer and the server, and keeps the workflows"
 else
-    fail "and it holds a shipped skill, a shipped hook and the server, and keeps the workflows" \
+    fail "and it holds a shipped skill, the hooks layer and the server, and keeps the workflows" \
         "$(cd "$scratch/scen-six" && find .claude .mcp.json .github -type f 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')"
 fi
 rm -rf "$scratch/scen-six"
@@ -1364,8 +1411,8 @@ if [ -x "$engine" ]; then
         > "$scratch/dry-even.out" 2> "$scratch/dry-even.err"
     present "and a bound that divides the sessions evenly gives the quotient" \
         "slices: 3894 sessions in 2 slices of at most 1947" "$scratch/dry-even.out"
-    present "and the delta of the no-hook arm is the hook's script alone" \
-        "tree campaign no-hook: - .claude/hooks/intent.sh" "$scratch/dry.out"
+    present "and the delta of the no-hook arm is the settings file alone" \
+        "tree campaign no-hook: - .claude/settings.json" "$scratch/dry.out"
     present "and the mcp arm adds its server" "tree campaign mcp: + .mcp.json" "$scratch/dry.out"
     present "and the server starts in the mcp tree and lists its tools" \
         "lists route explain" "$scratch/dry.out"

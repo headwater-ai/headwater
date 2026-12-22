@@ -2,8 +2,8 @@
 id: HW-OBL-0232
 status: current
 status_since: 2026-10-02
-summary: "Since #1871 the harness step writes the Claude Code hooks and their registration. It still writes no hook registration for Copilot or Codex."
-last_verified: 2026-10-29
+summary: "The harness step writes hook entries that call `headwater hook`, and Claude Code and the Copilot CLI read them. It still writes no hook registration for Codex."
+last_verified: 2026-12-23
 title: "headwater init --harness ships no hook and no hook configuration for any harness"
 waiting_on: build
 provenance:
@@ -20,7 +20,7 @@ relations:
 
 [The vision and scope](../spec/vision-and-scope.md) says that the harness hooks ship with the first release. [AI integration](../spec/ai-integration.md) calls the skills and the hooks the adoption model. [HW-DR-0077](../decisions/0077-the-consumer-surface-is-what-an-adopter-receives-runs-and-must-have-installed-and-it-is-a-closed-and-declared-list.md) found that no release carried either, and it says that an obligation record holds that gap.
 
-Since [#1586](https://github.com/headwater-ai/headwater/pull/1586), [`headwater init --harness`](../interfaces/headwater-init.md#the-harness-step) writes the skills half. It writes four skills at two paths each and the maintainer agent at one path. Until #1871 it wrote no hook. The repository that maintains this engine runs six hook positions: intent, read, write, review, derived and touch. It registers them in its own harness configuration, and each position is a `sh` script that puts together several verbs. [Harness support](../spec/harness-support.md) names a hook configuration for each of three harnesses: Claude Code, Copilot and Codex. Until #1871 the step wrote none of the three.
+Since [#1586](https://github.com/headwater-ai/headwater/pull/1586), [`headwater init --harness`](../interfaces/headwater-init.md#the-harness-step) writes the skills half. It writes four skills at two paths each and the maintainer agent at one path, or fewer files where the repository [selects one agent tool](../interfaces/headwater-init.md#one-agent-tool). Until #1871 it wrote no hook. The repository that maintains this engine runs six hook positions: intent, read, write, review, derived and touch. It registers them in its own harness configuration. Until [#1648](https://github.com/headwater-ai/headwater/issues/1648), each position was a `sh` script that put together several verbs. [Harness support](../spec/harness-support.md) names a hook configuration for each of three harnesses: Claude Code, Copilot and Codex. Until #1871 the step wrote none of the three.
 
 Two rulings stop each obvious delivery:
 
@@ -35,11 +35,13 @@ The owner ruled again on 2026-10-28 and 2026-10-29, in the body of epic [#1868](
 
 On 2026-12-16 an adopter measured that the Copilot CLI runs the Claude Code hook entries of `.claude/settings.json`. The GitHub hooks reference says that it reads them. Since [#2455](https://github.com/headwater-ai/headwater/issues/2455), the intent hook writes the form that the Copilot CLI reads, as the review hook already did. The step still writes no `.github/hooks/hooks.json` and no configuration for Codex.
 
+The owner ruled on 2026-12-17, on [#1648](https://github.com/headwater-ai/headwater/issues/1648), that the entries in `.claude/settings.json` are the Copilot configuration, because the Copilot CLI reads them. So no `.github/hooks/hooks.json` is owed. On 2026-12-23 the first slice of #1648 replaced the six scripts with [`headwater hook`](../interfaces/headwater-hook.md), and it amended both rulings that the list above gives. Only Codex is left.
+
 ## Obligation
 
-- The harness step owes a hook configuration for each harness that [harness support](../spec/harness-support.md) names. It writes the Claude Code configuration. It owes the Copilot configuration, `.github/hooks/hooks.json`, and the Codex configuration.
-- [The vision and scope](../spec/vision-and-scope.md) and [AI integration](../spec/ai-integration.md) owe a sentence that matches what a release carries. [The vision and scope](../spec/vision-and-scope.md) says that no release ships the hooks, and that stays true until a release carries #1871.
+- The harness step owes a hook configuration for each harness that [harness support](../spec/harness-support.md) names. It writes the configuration that Claude Code and the Copilot CLI read. It owes the Codex configuration.
+- [The vision and scope](../spec/vision-and-scope.md) and [AI integration](../spec/ai-integration.md) owed a sentence that matches what a release carries. Both have it since #1648.
 
 ## Discharge
 
-The record discharges when `headwater init --harness` writes the hook configuration of each harness that [harness support](../spec/harness-support.md) names. A test must then hold that the step writes each one, and that each hook calls only verbs. The Claude Code half is done: `init_hooks.rs` holds it.
+The record discharges when `headwater init --harness` writes the hook configuration of each harness that [harness support](../spec/harness-support.md) names. A test must then hold that the step writes each one, and that each hook calls only verbs. The part for Claude Code and the Copilot CLI is done: `init_hooks.rs` and `hook_verb.rs` hold it.

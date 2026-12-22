@@ -57,6 +57,27 @@
 //! taxonomy declares no scheme — the base package's `specification` is exactly
 //! that. A rule generated from the scheme would report nothing about it.
 //!
+//! # A kind with no scheme is one finding, at the taxonomy
+//!
+//! Every document of such a kind that writes no `id` has one cause, and the
+//! cause is the declaration. One error on each of 459 documents hid it from the
+//! adopter of [#2352](https://github.com/headwater-ai/headwater/issues/2352).
+//! So [`findings`] reports the kind once, on the lock, with the count, and the
+//! document-scoped half says nothing about a document whose one defect is that
+//! it writes no `id`. [HW-DR-0183](../../../../docs/decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)
+//! states the ruling and what it refuses.
+//!
+//! Two defects of such a document stay on the document, because each one is
+//! written in that file: a `relations:` block that is lost with the source of
+//! its edges, and an `id` that is not a scalar. A kind with no scheme whose
+//! documents all write an `id` is no defect at all, because another tool may
+//! own the value (HW-DR-0166).
+//!
+//! [`schemeless`] is the one statement of which kinds those are. The two halves
+//! of this rule, `headwater taxonomy validate` and `headwater taxonomy resolve`
+//! all call it. The verbs read no document, so they name a kind that has none
+//! yet, through [`render`].
+//!
 //! # Severity and fixability
 //!
 //! Error. An unnamed endpoint loses every edge at both of its ends, and the
@@ -72,18 +93,149 @@ use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{DocumentCheck, DocumentView};
 use crate::shape::Shape;
+use headwater_census::census::{Census, Outcome as Classification};
+use headwater_census::shelves::Taxonomy;
 use headwater_graph::edges::Problem;
-use headwater_graph::index::{Defect, Reported};
+use headwater_graph::index::{Defect, Index, Reported};
 use headwater_graph::Declarations;
+use headwater_paint::{paint, ColorMode, Role};
+use std::collections::BTreeSet;
 
 pub const RULE: &str = "identifier.unusable";
 
 /// As [`crate::declaration`].
 const NO_REPORT: &str = "the view carries no phase-A report for this document";
 
+/// The concrete kinds that some declared relation admits at either end and that
+/// name no identifier scheme, in declaration order.
+///
+/// An abstract kind is left out, because no document is one and its children
+/// answer for themselves.
+pub fn schemeless<'a>(
+    declarations: &Declarations,
+    shape: &Shape,
+    taxonomy: &'a Taxonomy,
+) -> Vec<&'a str> {
+    let endpoints = EndpointKinds::of(declarations, shape);
+    taxonomy
+        .kinds
+        .iter()
+        .filter(|kind| !kind.is_abstract)
+        .map(|kind| kind.name.as_str())
+        .filter(|kind| endpoints.admit(kind) && shape.identifier_scheme_of(kind).is_none())
+        .collect()
+}
+
+/// The block that `headwater taxonomy validate` and `headwater taxonomy
+/// resolve` print over [`schemeless`].
+///
+/// It carries its own count and renders at zero, on the precedent of
+/// [`headwater_resolve::rules::display_names`]. It refuses nothing: the kind is
+/// legitimate where another tool writes the `id` of its documents.
+pub fn render(kinds: &[&str], facet: &str, mode: ColorMode) -> String {
+    let mut out = format!(
+        "{}: {}\n",
+        paint(
+            Role::Heading,
+            "kinds that a relation admits and that declare no identifier scheme",
+            mode
+        ),
+        kinds.len()
+    );
+    for kind in kinds {
+        out.push_str(&format!(
+            "  {}\n",
+            paint(Role::Path, &format!("kinds.{kind}"), mode)
+        ));
+    }
+    if !kinds.is_empty() {
+        out.push_str(&format!(
+            "  Nothing here refuses. A document of the kind that writes no `{facet}` can be \
+             neither end of an edge, and `headwater check` reports the kind once as `{RULE}`. \
+             Declare `kinds.<k>.identifier: {{scheme: <name>}}`, or write an `{facet}` in each \
+             document.\n"
+        ));
+    }
+    out
+}
+
+/// One error on `source` for each kind of [`schemeless`] that has a document
+/// which writes no identifier.
+///
+/// The count is over the rows that [`crate::scope::over_documents`] visits. A
+/// generated file that declares a kind is not one of them, although the index
+/// reports it too: no author writes its front matter.
+pub fn findings(
+    kinds: &[&str],
+    census: &Census,
+    index: &Index,
+    facet: &str,
+    source: &str,
+) -> Vec<Finding> {
+    if kinds.is_empty() {
+        return Vec::new();
+    }
+    let unnamed: BTreeSet<&str> = index
+        .defects
+        .iter()
+        .filter(|reported| matches!(reported.defect, Defect::NoIdentifier { .. }))
+        .map(|reported| reported.path.as_str())
+        .collect();
+    let mut found = Vec::new();
+    for kind in kinds {
+        let documents: Vec<&str> = census
+            .rows
+            .iter()
+            .filter(
+                |row| matches!(&row.outcome, Classification::Typed { kind: k, .. } if k == kind),
+            )
+            .map(|row| row.path.as_str())
+            .collect();
+        let without = documents
+            .iter()
+            .filter(|path| unnamed.contains(*path))
+            .count();
+        if without == 0 {
+            continue;
+        }
+        found.push(Finding {
+            rule: self::RULE,
+            severity: Severity::Error,
+            obligation: None,
+            path: source.to_string(),
+            line: 0,
+            column: 0,
+            message: format!(
+                "the kind `{kind}` declares no identifier scheme, and {without} of the {} \
+                 documents of the kind {} no `{facet}`, so no edge can name {}",
+                documents.len(),
+                match without {
+                    1 => "writes",
+                    _ => "write",
+                },
+                match without {
+                    1 => "it",
+                    _ => "them",
+                },
+            ),
+            remediation: format!(
+                "make two edits: declare `kinds.{kind}.identifier: {{scheme: <name>}}` and \
+                 resolve, and write an `{facet}` in each of those documents. A scheme alone does \
+                 not clear the documents, because the engine allocates no identifier for a \
+                 document that exists. Once the kind has a scheme, this rule names each document \
+                 that still writes none"
+            ),
+            patch: None,
+        });
+    }
+    found
+}
+
 /// The check, generated from the relation declarations and the kind hierarchy.
 pub struct Identity<'a> {
     kinds: EndpointKinds<'a>,
+    /// The kinds that [`findings`] answers for. See [`schemeless`].
+    schemeless: Vec<&'a str>,
     /// The front-matter key an identifier is read from. The same parameter
     /// [`crate::identifier`] takes, from the same
     /// [`headwater_graph::Config`], so that a corpus whose identifiers live
@@ -93,9 +245,15 @@ pub struct Identity<'a> {
 }
 
 impl<'a> Identity<'a> {
-    pub fn over(declarations: &'a Declarations, shape: &'a Shape, facet: &str) -> Self {
+    pub fn over(
+        declarations: &'a Declarations,
+        shape: &'a Shape,
+        schemeless: &[&'a str],
+        facet: &str,
+    ) -> Self {
         Identity {
             kinds: EndpointKinds::of(declarations, shape),
+            schemeless: schemeless.to_vec(),
             facet: facet.to_string(),
         }
     }
@@ -106,7 +264,7 @@ impl DocumentCheck for Identity<'_> {
     /// See [`crate::scope::DocumentCheck::VERSION`].
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     /// See [`crate::declaration`]: the report the build wrote, for this
     /// document and no other.
     const NEEDS_PHASE_A: bool = true;
@@ -128,9 +286,19 @@ impl DocumentCheck for Identity<'_> {
             .iter()
             .any(|reported| matches!(reported.problem, Problem::SourceHasNoIdentifier));
 
+        // The kind's own finding carries the count of these, so the document
+        // is silent where nothing but the missing `id` is wrong with it.
+        let reported_by_the_kind = |defect: &Defect| match defect {
+            Defect::NoIdentifier { kind } => {
+                !sourceless && self.schemeless.contains(&kind.as_str())
+            }
+            Defect::NotAScalar | Defect::Duplicate { .. } => false,
+        };
+
         let mut findings: Vec<Finding> = trouble
             .identity
             .iter()
+            .filter(|reported| !reported_by_the_kind(&reported.defect))
             .filter_map(|reported| finding(reported, sourceless, &self.facet))
             .collect();
 

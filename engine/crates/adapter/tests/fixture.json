@@ -1349,7 +1349,7 @@
     {
       "rule": "identifier.unusable",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": [
         "OB-FIX-26"
       ]
@@ -1449,7 +1449,7 @@
     {
       "rule": "section.required.missing",
       "scope": "document",
-      "version": 2,
+      "version": 3,
       "obligations": [
         "OB-FIX-9"
       ]
@@ -1457,7 +1457,7 @@
     {
       "rule": "scaffold.placeholder.unwritten",
       "scope": "document",
-      "version": 2,
+      "version": 3,
       "obligations": []
     },
     {
@@ -1472,7 +1472,7 @@
     {
       "rule": "link.path.unresolved",
       "scope": "corpus",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {
@@ -1599,7 +1599,7 @@
     {
       "rule": "taxonomy.lock.stale",
       "scope": "taxonomy",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {

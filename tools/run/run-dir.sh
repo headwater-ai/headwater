@@ -457,7 +457,7 @@ start() {
     fi
     cp "$root/.claude/run/doctrine.md" "$dir/doctrine.md"
     # The session that is this run's parent, so that the review-time hook
-    # (.claude/hooks/review.sh) can end that session's turns without the commit
+    # (`headwater hook review`) can end that session's turns without the commit
     # gate. The harness names the job directory after the session id's first
     # segment; outside the harness nothing is written and the hook runs as before.
     if [ -n "${CLAUDE_JOB_DIR:-}" ]; then

@@ -65,7 +65,9 @@ use headwater_cli::attributes::{
     DRIVER_LINE, DRIVER_NAME, UNION_ATTRIBUTE,
 };
 use headwater_cli::refusals::{self, projection_refusals, projections_read, register_refusals};
-use headwater_cli::{export as exported, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb};
+use headwater_cli::{
+    export as exported, HookWord, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb,
+};
 use headwater_graph::declarations::Declarations;
 use headwater_query::explain::{classification_text, identifier_text, Answer};
 use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
@@ -574,8 +576,18 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             git,
             git_config,
             harness,
+            for_tool: tool,
             check,
-        } => init(root, corpus, package, git, git_config, harness, check),
+            plugin,
+        } => {
+            if let Some(dir) = plugin {
+                let done = headwater_cli::harness_plugin::run(&dir, check);
+                return printed(&done.out, &done.err, done.ok);
+            }
+            let step = harness;
+            let asked = headwater_cli::harness_selection::Asked { step, check, tool };
+            init(root, corpus, package, git, git_config, asked)
+        }
         Verb::Infer { moved: Some(paths), .. } => headwater_cli::moving::verb(root, &paths),
         Verb::Infer { owner, until, write, now, .. } => infer(root, owner, until, write, now),
         Verb::Conformance { level, now, json } => {
@@ -610,6 +622,19 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             Some(JsonWord::Count { path }) => json_count(&path),
             Some(JsonWord::Quote) => json_quote(),
             Some(JsonWord::Other(words)) => no_such_second_word("json", &words),
+        },
+        Verb::Hook { word } => match word {
+            None => fail(&format!(
+                "`hook` takes a second word: {}",
+                headwater_verbs::words_of("hook")
+            )),
+            Some(HookWord::Intent) => headwater_cli::hook::run("intent", &[]),
+            Some(HookWord::Read) => headwater_cli::hook::run("read", &[]),
+            Some(HookWord::Write) => headwater_cli::hook::run("write", &[]),
+            Some(HookWord::Touch { collect: None }) => headwater_cli::hook::run("touch", &[]),
+            Some(HookWord::Touch { .. }) => headwater_cli::hook::run("touch", &["collect"]),
+            Some(HookWord::Review) => headwater_cli::hook::run("review", &[]),
+            Some(HookWord::Other(words)) => no_such_second_word("hook", &words),
         },
         Verb::Help { verb } => print_help_for(&verb),
         Verb::Completions { shell } => completions(shell),
@@ -649,13 +674,9 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                     json,
                 ),
             },
-            Some(TaxonomyWord::Vendor { path, expect }) => match path {
-                None => fail(
-                    "`taxonomy vendor` takes the path of an artifact somebody already fetched, \
-                     or the https:// location of a published artifact zip",
-                ),
-                Some(path) => vendor(root, &path, expect.as_deref()),
-            },
+            Some(TaxonomyWord::Vendor { path, expect }) => {
+                vendor(root, path.as_deref(), expect.as_deref())
+            }
             Some(TaxonomyWord::Diff { path, to, now, json }) => match path {
                 None => fail(
                     "`taxonomy diff` takes the path of a published artifact somebody already \
@@ -1092,6 +1113,17 @@ fn validate(root: &Path) -> ExitCode {
         headwater_resolve::rules::display_names(&repository.resolution.taxonomy, mode)
     );
 
+    // Beside it, and refusing nothing for the same reason: a kind with no
+    // identifier scheme is legitimate where another tool writes the `id` of its
+    // documents, and a page corpus that never meant it meets the kind here
+    // before `check` counts its documents (#2352, HW-DR-0183).
+    if let Some((_, block)) =
+        headwater_cli::schemeless::block(&repository.resolution.taxonomy, mode)
+    {
+        println!();
+        print!("{block}");
+    }
+
     let findings = repository.resolution.validate();
     println!(
         "\n{}",
@@ -1329,6 +1361,14 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
     // say and `taxonomy validate` is where the accounting always prints.
     if !repository.resolution.founded.is_empty() {
         eprint!("{}", repository.resolution.foundings());
+    }
+    // The same stream and the same condition, for the kinds that a relation
+    // admits and that name no identifier scheme (#2352).
+    if let Some((1.., block)) = headwater_cli::schemeless::block(
+        &repository.resolution.taxonomy,
+        headwater_cli::paint::stderr_color(),
+    ) {
+        eprint!("{block}");
     }
     report_engine(headwater_api::engine_unmet(&repository.consumer));
     let sources = match headwater_resolve::package::sources(root, &repository.consumer) {
@@ -1771,7 +1811,7 @@ fn audit(root: &Path, now: Option<Date>, record: bool, json: bool) -> ExitCode {
 /// waiver answers for the rule it covers. The level the report states is
 /// computed from met rules alone and no waiver reaches it.
 fn conformance(root: &Path, level: Option<&str>, now: Option<Date>, json: bool) -> ExitCode {
-    let loaded = match opened(root) {
+    let loaded = match opened_to_plan(root) {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
@@ -2011,7 +2051,9 @@ fn publish_check(
         "{}",
         indent(&format!(
             "The vendored copy and a fresh publish of the source differ: either the source changed \
-             and nobody republished it, or somebody edited the vendored copy. These four steps, in \
+             and nobody republished it, or somebody edited the vendored copy. Where the source \
+             changed, give it a new version first, because `vendor` refuses different bytes under \
+             the version already installed. These four steps, in \
              this order, make the vendored copy a fresh publish again:\n  \
              headwater taxonomy publish --from {from} --out <scratch-dir>\n  \
              write the digest `publish` prints as `taxonomy.digest` in `.headwater/taxonomy.yml`\n  \
@@ -2303,7 +2345,8 @@ fn publish(
 /// `headwater taxonomy vendor`.
 ///
 /// The consumer's half. The argument is a directory somebody already fetched,
-/// or a location: the URL of a published artifact zip.
+/// or a location: the URL of a published artifact zip. With no argument, the
+/// location is the `taxonomy.location` of the consumer declaration (#2577).
 /// [HW-DR-0075](../../../../docs/decisions/0075-the-vendor-verb-may-take-a-location-and-the-fetch-lives-only-in-a-crate-the-checking-loop-never-links.md)
 /// rules that a location may reach this verb, resolved by `headwater-fetch`, a
 /// crate only this binary links. So the fetch is present here and absent from
@@ -2315,9 +2358,31 @@ fn publish(
 /// The pin is read before any fetch, so a run that would refuse for want of
 /// a pin opens no socket. A binary built without the `fetch` feature refuses a
 /// location with one line that names the path form.
-fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
+fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode {
+    use headwater_resolve::package::{CONSUMER, LOCATION};
     let mode = headwater_cli::paint::stdout_color();
-    let consumer = headwater_resolve::package::consumer(root).ok();
+    let read = headwater_resolve::package::consumer(root);
+    // With no argument, the declaration is the one thing that can name the
+    // artifact. So one that is there and does not read is refused for its own
+    // reason, and never reported as a key that is not there.
+    if let (None, Err(errors), true) = (argument, &read, root.join(CONSUMER).exists()) {
+        eprintln!("headwater: {}", err("nothing was vendored"));
+        eprint!("{}", indent(&err(&render_errors(errors))));
+        return ExitCode::FAILURE;
+    }
+    let consumer = read.ok();
+    let Some(source) = argument.map(str::to_string).or_else(|| {
+        consumer
+            .as_ref()
+            .and_then(|consumer| consumer.location.clone())
+    }) else {
+        return fail(&format!(
+            "`taxonomy vendor` takes the path of an artifact somebody already fetched, or the \
+             https:// location of a published artifact zip. With no argument it reads the \
+             location from `{LOCATION}` in `{CONSUMER}`, and no location is there"
+        ));
+    };
+    let source = source.as_str();
     let declared = consumer
         .as_ref()
         .and_then(|consumer| consumer.digest.clone());
@@ -2343,6 +2408,8 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
     let from = fetched
         .as_ref()
         .map_or(Path::new(source), |fetched| fetched.path());
+    // A location is printed with no password and no query.
+    let named = fetched.as_ref().map_or(source, |fetched| fetched.source());
 
     let vendored = match headwater_resolve::package::vendor(root, from, &pinned) {
         Ok(vendored) => vendored,
@@ -2352,7 +2419,7 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
             // location they typed rather than that directory.
             let mut text = render_errors(&errors);
             if from != Path::new(source) {
-                text = headwater_resolve::spelling::replace_path(&text, from, source);
+                text = headwater_resolve::spelling::replace_path(&text, from, named);
             }
             eprintln!("headwater: {}", err("nothing was vendored"));
             eprint!("{}", indent(&err(&text)));
@@ -2369,7 +2436,7 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
     );
     println!(
         "  from {}",
-        headwater_cli::paint::paint(headwater_cli::paint::Role::Path, source, mode)
+        headwater_cli::paint::paint(headwater_cli::paint::Role::Path, named, mode)
     );
     println!(
         "  {} files, all of them the pinned bytes",
@@ -2438,6 +2505,22 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
             println!("  wrote taxonomy.version {version} in {at}, over the placeholder 0.0.0");
         }
     }
+    // The declaration names the artifact and another package. The step that is
+    // left would be the command that just ran, and it would never end.
+    if let (None, Some(consumer)) = (argument, &consumer) {
+        if consumer.package != record.package {
+            eprintln!(
+                "headwater: {}",
+                err(&format!(
+                    "`{CONSUMER}` names {} at `taxonomy.package`, and the artifact at its \
+                     `{LOCATION}` is {}. The artifact is installed. Correct the key that is \
+                     wrong",
+                    consumer.package, record.package
+                ))
+            );
+            return ExitCode::FAILURE;
+        }
+    }
     if let (Some(expected), Some(declared)) = (expect, &declared) {
         if declared != expected {
             println!(
@@ -2451,44 +2534,34 @@ fn vendor(root: &Path, source: &str, expect: Option<&str>) -> ExitCode {
         "{}",
         headwater_cli::setup::after_vendor(root, &record.package, expect)
     );
-
-    // The one fact this run can see that no other run of this engine can, so it
-    // is said last, where a reader who read nothing else still meets it.
-    // `package::vendor` decided it and carried it out; nothing here re-reads the
-    // record to re-derive it.
-    if let Some(divergence) = &vendored.divergence {
-        println!(
-            "\nVersion {} of {} now names two sets of bytes.",
-            divergence.version, record.package
-        );
-        println!(
-            "  the artifact that was installed  {}  {} files",
-            divergence.installed_digest, divergence.installed_members
-        );
-        println!(
-            "  the artifact installed just now  {}  {} files",
-            record.digest,
-            record.members.len()
-        );
-        println!(
-            "\nA pin names bytes and a version number does not name an artifact. Nothing refuses \
-             a second publication of different bytes under a version already published, so this \
-             run installed the artifact you pinned and reports the pair rather than refusing it. \
-             Hold the digest, not the version, wherever a consumer states which artifact it \
-             received."
-        );
-    }
     ExitCode::SUCCESS
 }
 
 /// Resolve a location to a temporary directory, or pass a path through as
 /// `None`. The `Err` is the exit code of a refusal already printed.
+///
+/// This is the one place that reads the two credential variables, so a verb
+/// that fetches nothing does not read them (HW-DR-0184).
 #[cfg(feature = "fetch")]
 fn fetch_location(source: &str) -> Result<Option<headwater_fetch::Fetched>, ExitCode> {
     if !headwater_fetch::is_location(source) {
         return Ok(None);
     }
-    headwater_fetch::fetch(source).map(Some).map_err(|error| {
+    let credential = headwater_fetch::Credential::read(
+        std::env::var_os(headwater_fetch::AUTHORIZATION),
+        std::env::var_os(headwater_fetch::ORIGIN),
+    )
+    .map_err(|error| {
+        eprintln!("headwater: {}", err("nothing was vendored"));
+        eprint!("{}", indent(&err(&error.to_string())));
+        ExitCode::FAILURE
+    })?;
+    let credential = credential.as_ref();
+    if let Some(line) = credential.and_then(|credential| credential.withheld(source)) {
+        eprintln!("headwater: {line}");
+    }
+    let fetched = headwater_fetch::fetch(source, credential);
+    fetched.map(Some).map_err(|error| {
         eprintln!("headwater: {}", err("nothing was vendored"));
         eprint!("{}", indent(&err(&error.to_string())));
         eprint!("{}", indent(headwater_cli::setup::OFFLINE));
@@ -2503,6 +2576,10 @@ enum NoFetch {}
 #[cfg(not(feature = "fetch"))]
 impl NoFetch {
     fn path(&self) -> &Path {
+        match *self {}
+    }
+
+    fn source(&self) -> &str {
         match *self {}
     }
 }
@@ -2835,7 +2912,13 @@ fn migrate(
     // is the second taxonomy a step's source is held against.
     // `headwater_compat::migrate::Plan::build` states why there are two.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
-        .and_then(|sources| headwater_resolve::resolve_corpus(&sources, &consumer.corpus_roots));
+        .and_then(|sources| {
+            headwater_resolve::resolve_corpus(
+                &sources,
+                &consumer.corpus_roots,
+                consumer.namespace.as_ref(),
+            )
+        });
     let plan = match headwater_compat::migrate::Plan::build(
         &record.package,
         &from,
@@ -3143,7 +3226,13 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>, json: 
     // that names an overlay address is the `addressability` dimension, and it
     // is the one dimension whose subject is the schema rather than the corpus.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
-        .and_then(|sources| headwater_resolve::resolve_corpus(&sources, &consumer.corpus_roots));
+        .and_then(|sources| {
+            headwater_resolve::resolve_corpus(
+                &sources,
+                &consumer.corpus_roots,
+                consumer.namespace.as_ref(),
+            )
+        });
     // The third element is the judgment task an `add` collision owes a
     // consumer, empty where no refusal is one. See `headwater_resolve::error`.
     // The founding record of the release the lock names, which is the previous
@@ -3471,6 +3560,13 @@ fn shown(opened: Result<Session, LoadError>) -> Result<Session, ExitCode> {
 /// [`Session::open`] through [`shown`].
 fn opened(root: &Path) -> Result<Session, ExitCode> {
     shown(Session::open(root))
+}
+
+/// [`opened`], with the leftover `AGENTS.md` files that the orphan rule of the
+/// projection plan reads. The verbs that report an orphan take this one:
+/// `generate` and `conformance`.
+fn opened_to_plan(root: &Path) -> Result<Session, ExitCode> {
+    opened(root).map(|session| session.with_directory_files(root))
 }
 
 /// [`Session::against`] through [`shown`].
@@ -5151,7 +5247,7 @@ fn import(root: &Path, name: Option<&str>, expect: Option<&str>, writing: bool) 
 /// could read.
 fn generate(root: &Path, check_only: bool) -> ExitCode {
     let planned = || -> Result<headwater_generate::Plan, ExitCode> {
-        let loaded = opened(root)?;
+        let loaded = opened_to_plan(root)?;
         let projections = loaded
             .projections()
             .map_err(|errors| refused("the projections", &errors))?;
@@ -5367,6 +5463,17 @@ fn export(
 /// this file runs, and there is no second composition of a scaffolder or a
 /// fixer behind the protocol.
 fn mcp(root: &Path, now: Option<Date>, writing: bool) -> ExitCode {
+    // The server of the plugin starts in every repository of a person (#2576).
+    let plugin = std::env::var_os(headwater_cli::harness_plugin::VARIABLE);
+    if plugin.is_some_and(|version| !version.is_empty())
+        && !root.join(headwater_resolve::package::CONSUMER).exists()
+    {
+        let (input, output) = (std::io::stdin().lock(), std::io::stdout().lock());
+        if let Err(error) = headwater_query::mcp::serve_no_tool(input, output) {
+            unwritten(&error);
+        }
+        return ExitCode::SUCCESS;
+    }
     // The clock, read once for the life of the server, by the two lines
     // `check` reads it with. A server that guessed the date would answer a
     // windowed expectation wrong for as long as it ran, so a host that cannot
@@ -5658,7 +5765,18 @@ fn fix(
     let patches = headwater_check::filter::patches(&run.findings, filter);
     // A claim waits for the links that rest on its move (#2383).
     let held = headwater_check::filter::held_back(&run.findings, filter);
-    let composed = headwater_scaffold::fix::compose_holding(root, &patches, &held);
+    // And for the dead links that rest on it and have no patch, inside the
+    // filter or outside it, because a claim that moves past one takes the
+    // record of where it should lead (#2526).
+    let unpatched = headwater_check::link_path::Paths::over(
+        &loaded.shape,
+        &loaded.taxonomy,
+        &loaded.graph.index,
+        &loaded.graph.base,
+        &loaded.graph.sites,
+    )
+    .unpatched(&loaded.graph.links, &loaded.claims, &run.findings);
+    let composed = headwater_scaffold::fix::compose_holding(root, &patches, &held, &unpatched);
     if let Err(refusal) = headwater_scaffold::fix::apply(root, &composed.files) {
         say(&format!("headwater: {}\n", err(&format!("{refusal}"))))?;
         return Err(ExitCode::FAILURE);
@@ -6622,11 +6740,15 @@ fn init(
     package: Option<String>,
     git: bool,
     git_config: bool,
-    harness: bool,
-    check: bool,
+    asked: headwater_cli::harness_selection::Asked,
 ) -> ExitCode {
-    if check {
-        return init_harness(root, true);
+    use headwater_cli::harness_selection::decide;
+    let harness = asked.step;
+    if asked.check {
+        return match decide(root, None) {
+            Ok(selection) => init_harness(root, &selection, true),
+            Err(why) => refuse(&why),
+        };
     }
     let bound = root.join(headwater_resolve::package::CONSUMER).exists();
     if !((git || harness) && bound) {
@@ -6636,32 +6758,38 @@ fn init(
         }
         println!();
     }
+    // Decided before the git step writes, so that a refused selection leaves
+    // the tree as it was.
+    let selection = match harness.then(|| decide(root, asked.tool)).transpose() {
+        Ok(selection) => selection,
+        Err(why) => return refuse(&why),
+    };
     let git_step = if git {
         init_git(root, git_config)
     } else {
         ExitCode::SUCCESS
     };
-    if !harness {
+    let Some(selection) = selection else {
         return git_step;
-    }
+    };
     if git {
         println!();
     }
-    let harness_step = init_harness(root, false);
+    let harness_step = init_harness(root, &selection, false);
     if git_step != ExitCode::SUCCESS {
         return git_step;
     }
     harness_step
 }
 
-/// `headwater init --harness`: the skills, the agent, the hooks, the hook
-/// entries and the MCP server entry that Headwater ships.
+/// `headwater init --harness`: the skills, the agent, the hook entries and the
+/// MCP server entry that Headwater ships.
 ///
 /// **It decides every path before it writes one.** A path that holds a file
 /// the step did not write, or one somebody edited since, is refused, and then
 /// no file of the set is written: a half-installed set would leave one
 /// harness reading this release and another reading an older one.
-/// [`headwater_cli::harness::classify_as`] is the decision for a file the step
+/// [`headwater_cli::harness::classify`] is the decision for a file the step
 /// owns, and [`headwater_cli::harness::merge`] is the decision for a JSON file
 /// it shares with the adopter.
 ///
@@ -6669,8 +6797,22 @@ fn init(
 /// hold this release's bytes, or lacks an entry, so a repository that commits
 /// the set holds it the way `generate --check` holds a projection. It never
 /// binds.
-fn init_harness(root: &Path, check: bool) -> ExitCode {
-    use headwater_cli::harness::{classify_as, files, merge, Found, Merged, CONFIGS};
+///
+/// **Under a selection it holds the files of one tool.** It then records the
+/// selection, writes, and removes, in that order, and each only after every
+/// path is decided. [`headwater_cli::harness_selection::left_out`] decides
+/// what becomes of a copy that the tool does not read.
+///
+/// **It removes last.** [`headwater_cli::harness_retired::plan`] decides the
+/// hook scripts of an earlier release, and each goes after the settings file
+/// that called it is written.
+fn init_harness(
+    root: &Path,
+    selection: &headwater_cli::harness_selection::Selection,
+    check: bool,
+) -> ExitCode {
+    use headwater_cli::harness::{classify, files_for, merge, Config, Found, Merged};
+    use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate};
     /// One path of the step, decided.
     struct Planned {
         path: String,
@@ -6678,8 +6820,10 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
         state: &'static str,
         wrote: String,
     }
-    let files = files();
-    let total = files.len() + CONFIGS.len();
+    let files = files_for(selection.tool);
+    let configs = configs_for(selection.tool);
+    let total = files.len() + configs.len();
+    let of = selection.of();
     let read = |path: &str| headwater_cli::harness::read(root, path);
     let mut writes: Vec<Planned> = Vec::new();
     let mut foreign: Vec<(String, Option<String>)> = Vec::new();
@@ -6688,7 +6832,7 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
             Ok(existing) => existing,
             Err(why) => return refuse(&why),
         };
-        let (state, wrote) = match classify_as(existing.as_deref(), &file.bytes, file.form) {
+        let (state, wrote) = match classify(existing.as_deref(), &file.bytes) {
             Found::Current => continue,
             Found::Foreign => {
                 foreign.push((file.path.clone(), None));
@@ -6707,7 +6851,7 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
             wrote,
         });
     }
-    for config in CONFIGS {
+    for &config in configs {
         let path = config.path();
         let existing = match read(path) {
             Ok(existing) => existing,
@@ -6720,17 +6864,30 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
                 bytes,
                 absent,
                 added,
+                replaced,
             } => {
-                let (state, wrote) = match absent {
-                    true => ("is absent", format!("wrote {path}")),
-                    false => (
+                let entries = |count| match count {
+                    1 => "1 entry".to_string(),
+                    count => format!("{count} entries"),
+                };
+                let (state, wrote) = match (absent, replaced) {
+                    (true, _) => ("is absent", format!("wrote {path}")),
+                    (false, 0) => (
                         "lacks an entry of this release",
                         format!(
-                            "added {added} {} of this release to {path}, and kept every entry \
-                             it held",
+                            "added {} of this release to {path}, and kept every entry it held",
+                            entries(added)
+                        ),
+                    ),
+                    (false, _) => (
+                        "holds a hook entry of an earlier release",
+                        format!(
+                            "replaced {} of an earlier release in {path}{}, and kept every \
+                             other entry it held",
+                            entries(replaced),
                             match added {
-                                1 => "entry",
-                                _ => "entries",
+                                0 => String::new(),
+                                _ => format!(", added {}", entries(added)),
                             }
                         ),
                     ),
@@ -6744,9 +6901,35 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
             }
         }
     }
+    let left = left_out(root, selection.tool);
+    let settings = Config::Settings.path();
+    // A step that writes no settings file refuses nothing about one.
+    let before = read(settings).unwrap_or_default();
+    let after = writes
+        .iter()
+        .find(|planned| planned.path == settings)
+        .map(|planned| Some(planned.bytes.as_bytes()))
+        .or_else(|| {
+            left.iter().find_map(|copy| match &copy.fate {
+                Fate::Without(_, rest) => Some(rest.as_deref().map(str::as_bytes)),
+                _ => None,
+            })
+        })
+        .unwrap_or(before.as_deref());
+    let retired = match headwater_cli::harness_retired::plan(root, before.as_deref(), after) {
+        Ok(retired) => retired,
+        Err(why) => return refuse(&why),
+    };
     if check {
-        if writes.is_empty() && foreign.is_empty() {
-            println!("the {total} files of the harness set hold the bytes of this release");
+        for copy in &left {
+            println!("{}", copy.line(true));
+        }
+        if writes.is_empty()
+            && foreign.is_empty()
+            && retired.removes.is_empty()
+            && retired.refused.is_empty()
+        {
+            println!("the {total} files of the harness set{of} hold the bytes of this release");
             return ExitCode::SUCCESS;
         }
         for planned in &writes {
@@ -6762,10 +6945,22 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
                 ),
             }
         }
+        for path in &retired.removes {
+            eprintln!(
+                "headwater: {path} is a hook script of an earlier release, which this release \
+                 removes"
+            );
+        }
+        for message in &retired.refused {
+            eprintln!("headwater: {message}");
+        }
         eprintln!("headwater: `headwater init --harness` writes the set");
         return ExitCode::FAILURE;
     }
-    if !foreign.is_empty() {
+    if !foreign.is_empty() || !retired.refused.is_empty() {
+        for message in &retired.refused {
+            eprintln!("headwater: {}", err(message));
+        }
         for (path, why) in &foreign {
             let message = match why {
                 Some(why) => format!(
@@ -6779,9 +6974,16 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
             eprintln!("headwater: {}", err(&message));
         }
         return refuse(
-            "the step wrote no file of the set. Move each file above away, delete it, or \
-             correct it, and run the step again",
+            "the step wrote no file of the set and removed none. Correct each file above as its \
+             line says, or move it away or delete it, and run the step again",
         );
+    }
+    let recorded = match selection.record(root) {
+        Ok(recorded) => recorded,
+        Err(why) => return refuse(&why),
+    };
+    if let Some(line) = &recorded {
+        println!("{line}");
     }
     for planned in &writes {
         let at = root.join(&planned.path);
@@ -6795,9 +6997,30 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
         }
         println!("{}", planned.wrote);
     }
-    if writes.is_empty() {
+    for copy in &left {
+        if let Err(why) = copy.carry_out(root) {
+            return refuse(&why);
+        }
+        println!("{}", copy.line(false));
+    }
+    for path in &retired.removes {
+        if let Err(why) = remove(root, path) {
+            return refuse(&why);
+        }
+        println!("removed {path}, a hook script of an earlier release");
+    }
+    for line in &retired.kept {
+        println!("{line}");
+    }
+    let settled =
+        |copy: &headwater_cli::harness_selection::LeftOut| matches!(copy.fate, Fate::Kept(_));
+    if writes.is_empty()
+        && recorded.is_none()
+        && retired.removes.is_empty()
+        && left.iter().all(settled)
+    {
         println!(
-            "the {total} files of the harness set already hold this release, so nothing was written"
+            "the {total} files of the harness set{of} already hold this release, so nothing was written"
         );
     }
     ExitCode::SUCCESS
@@ -7271,6 +7494,9 @@ engine: \"{engine}\"
 corpus:
   # Written by `headwater init`. Edit it here to move the corpus root.
   root: {corpus_root}
+  # The prefix of this corpus's own document numbers, as in ACME-DR-0001. Every
+  # identifier scheme that states no namespace of its own takes it.
+  # namespace: ACME
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
   # exclude:
@@ -7305,15 +7531,14 @@ corpus:
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# A package leaves each scheme's namespace to the corpus, and the top-level
-# `namespace` line below answers it once: every scheme that states none takes
-# it, in `{package}` and in any bundle selected later. A scheme can still
-# state its own at `identifier_schemes.<scheme>.namespace`. `{package}`
-# gives `decision` the scheme `decision_id`, so the kind below is an
-# `override`, because `add` over a value the package already states is
-# refused. Replace ACME with the prefix this corpus uses.
+# A package leaves each scheme's namespace to the corpus, and the `namespace`
+# line under `corpus:` in `.headwater/taxonomy.yml` answers it once: every
+# scheme that states none takes it, in `{package}` and in any bundle
+# selected later. A scheme can still state its own at
+# `identifier_schemes.<scheme>.namespace`. `{package}` gives `decision`
+# the scheme `decision_id`, so the kind below is an `override`, because `add`
+# over a value the package already states is refused.
 #
-#   namespace: ACME
 #   add:
 #     identifier_schemes.doc_id: {{pattern: \"{{namespace}}-DOC-{{slug}}\", allocation: minted-once}}
 #   override:

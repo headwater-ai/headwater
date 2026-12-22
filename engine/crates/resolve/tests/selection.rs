@@ -202,11 +202,14 @@ fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
         version: "1.0.0".to_string(),
         bundles: bundles.iter().map(|name| name.to_string()).collect(),
         digest: None,
+        location: None,
         overlay: overlay.map(|path| path.to_string()),
         corpus_roots: vec!["docs".to_string()],
+        namespace: None,
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        descriptor_committed: true,
     }
 }
 

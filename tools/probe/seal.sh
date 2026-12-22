@@ -463,8 +463,8 @@ fi
 #
 # `--leak --scenario <workspace> <probe>...` checks the tree of one scenario of
 # the additive campaign (#1774, clause 5), and the two options come in either
-# order. It also reads the whole body of each skill, and, where the tree holds
-# `.claude/hooks/intent.sh`, the text that hook injects for each probe's task,
+# order. It also reads the whole body of each skill, and, where the tree
+# wires the intent hook, the text that hook injects for each probe's task,
 # under `<where>` = `hook:<probe>` and read against that probe's strings alone.
 # A hit under a path the declaration's `tooling` list names prints as
 # `harness` and does not fail the check (#1872). A hit in `hook:<probe>` of a
@@ -478,7 +478,7 @@ fi
 # line per text of the always-loaded set above, `bytes <where> <n>`, with `<n>`
 # the raw UTF-8 bytes of that text as the harness hands it over and not its
 # whitespace-flattened form. A skill body loads on demand, so it is not counted,
-# even with `--scenario`. Where the tree holds `.claude/hooks/intent.sh`, it
+# even with `--scenario`. Where the tree wires the intent hook, it
 # prints `bytes hook:<probe> <n>` for each probe, the text the hook injects for
 # that probe's task. The last line is `bytes total <n>`, the sum of the
 # always-loaded lines alone, because a session meets one probe's hook text and

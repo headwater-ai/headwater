@@ -386,15 +386,13 @@ fn the_verb_index_names_exactly_the_verbs_this_binary_dispatches() {
 /// The words an inline span of the specification may put after `headwater `
 /// although `VERBS` carries no verb of that name, as (file name, word).
 ///
-/// `hook` is the one entry. [AI integration](../../../../docs/spec/ai-integration.md)'s "**No hook introduces a verb.**"
-/// paragraph names a `headwater hook <moment>` verb so that it can rule that
-/// verb out: the span names the verb the paragraph refuses, not one it
-/// promises. Every other word is a verb this binary carries, or it is a
-/// stale name, which is what
+/// The list is empty. Its one entry was `hook`, until #1648 shipped the verb.
+/// Every word is a verb this binary carries, or it is a stale name, which is
+/// what
 /// [#1559](https://github.com/headwater-ai/headwater/issues/1559) found in
 /// [the taxonomy model](../../../../docs/spec/taxonomy-model.md) (`headwater migrate`, where the verb is `headwater taxonomy
 /// migrate`).
-const SPEC_MAY_NAME_A_NON_VERB: &[(&str, &str)] = &[("ai-integration.md", "hook")];
+const SPEC_MAY_NAME_A_NON_VERB: &[(&str, &str)] = &[];
 
 /// Every inline code span of one Markdown text that opens with `headwater `,
 /// as (file name, line number, the word after `headwater ` up to the span's
@@ -474,9 +472,9 @@ fn unexplained_spans(words: &[(String, usize, String)], allowed: &[(&str, &str)]
 /// Before #1559 edited [the taxonomy model](../../../../docs/spec/taxonomy-model.md), it named `taxonomy-model.md:888 migrate`
 /// and `taxonomy-model.md:890 migrate`: the spec quoted a top-level
 /// `headwater migrate` verb, and `migrate` is a second word of `taxonomy`
-/// only. Removing the `hook` entry from `SPEC_MAY_NAME_A_NON_VERB` names
-/// `ai-integration.md:139 hook`, which proves the first assertion reads
-/// the list. Adding an entry that no span uses reddens the second assertion,
+/// only. Removing the `hook` entry that `SPEC_MAY_NAME_A_NON_VERB` held until
+/// #1648 named `ai-integration.md:139 hook`, which proved that the first
+/// assertion reads the list. Adding an entry that no span uses reddens the second assertion,
 /// naming that entry, so the list cannot go stale.
 #[test]
 fn every_headwater_code_span_in_the_specification_names_a_verb_this_binary_carries() {
@@ -515,7 +513,7 @@ fn every_headwater_code_span_in_the_specification_names_a_verb_this_binary_carri
 #[test]
 fn the_spec_span_reader_cuts_at_the_backtick_skips_a_fence_and_scopes_the_list_to_its_file() {
     let text =
-        "Run `headwater check`.\n```\n`headwater nothing`\n```\nA `headwater hook x` verb.\n\
+        "Run `headwater check`.\n```\n`headwater nothing`\n```\nA `headwater absent x` verb.\n\
                 `headwater check` then `headwater migrate --apply`.\n";
     let words = inline_headwater_words("a.md", text);
     let read: Vec<(usize, &str)> = words
@@ -524,14 +522,14 @@ fn the_spec_span_reader_cuts_at_the_backtick_skips_a_fence_and_scopes_the_list_t
         .collect();
     assert_eq!(
         read,
-        vec![(1, "check"), (5, "hook"), (6, "check"), (6, "migrate")]
+        vec![(1, "check"), (5, "absent"), (6, "check"), (6, "migrate")]
     );
     assert_eq!(
-        unexplained_spans(&words, &[("ai-integration.md", "hook")]),
-        vec!["a.md:5 hook".to_string(), "a.md:6 migrate".to_string()]
+        unexplained_spans(&words, &[("ai-integration.md", "absent")]),
+        vec!["a.md:5 absent".to_string(), "a.md:6 migrate".to_string()]
     );
     assert_eq!(
-        unexplained_spans(&words, &[("a.md", "hook")]),
+        unexplained_spans(&words, &[("a.md", "absent")]),
         vec!["a.md:6 migrate".to_string()]
     );
 }

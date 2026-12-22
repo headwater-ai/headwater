@@ -49,6 +49,9 @@ _headwater() {
             headwater,help)
                 cmd="headwater__subcmd__help"
                 ;;
+            headwater,hook)
+                cmd="headwater__subcmd__hook"
+                ;;
             headwater,import)
                 cmd="headwater__subcmd__import"
                 ;;
@@ -102,6 +105,21 @@ _headwater() {
                 ;;
             headwater,taxonomy)
                 cmd="headwater__subcmd__taxonomy"
+                ;;
+            headwater__subcmd__hook,intent)
+                cmd="headwater__subcmd__hook__subcmd__intent"
+                ;;
+            headwater__subcmd__hook,read)
+                cmd="headwater__subcmd__hook__subcmd__read"
+                ;;
+            headwater__subcmd__hook,review)
+                cmd="headwater__subcmd__hook__subcmd__review"
+                ;;
+            headwater__subcmd__hook,touch)
+                cmd="headwater__subcmd__hook__subcmd__touch"
+                ;;
+            headwater__subcmd__hook,write)
+                cmd="headwater__subcmd__hook__subcmd__write"
                 ;;
             headwater__subcmd__json,count)
                 cmd="headwater__subcmd__json__subcmd__count"
@@ -167,7 +185,7 @@ _headwater() {
 
     case "${cmd}" in
         headwater)
-            opts="-V -h --root --version --wide --no-color --no-banner --help check survey change observe gate conformance derived site merge-driver route neighbors explain show query capture mcp new infer generate import split export sweep probe init taxonomy json help completions"
+            opts="-V -h --root --version --wide --no-color --no-banner --help check survey change observe gate conformance derived site merge-driver route neighbors explain show query capture mcp new infer generate import split export sweep probe init taxonomy json hook help completions"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -454,6 +472,114 @@ _headwater() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        headwater__subcmd__hook)
+            opts="-V -h --root --version --wide --no-color --no-banner --help intent read write touch review"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        headwater__subcmd__hook__subcmd__intent)
+            opts="-V -h --root --version --wide --no-color --no-banner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        headwater__subcmd__hook__subcmd__read)
+            opts="-V -h --root --version --wide --no-color --no-banner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        headwater__subcmd__hook__subcmd__review)
+            opts="-V -h --root --version --wide --no-color --no-banner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        headwater__subcmd__hook__subcmd__touch)
+            opts="-V -h --root --version --wide --no-color --no-banner --help collect"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        headwater__subcmd__hook__subcmd__write)
+            opts="-V -h --root --version --wide --no-color --no-banner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         headwater__subcmd__import)
             opts="-V -h --expect --write --root --version --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -511,7 +637,7 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__init)
-            opts="-V -h --corpus --package --git --git-config --harness --check --root --version --wide --no-color --no-banner --help"
+            opts="-V -h --corpus --package --git --git-config --harness --for --plugin --check --root --version --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -522,6 +648,14 @@ _headwater() {
                     return 0
                     ;;
                 --package)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --for)
+                    COMPREPLY=($(compgen -W "claude-code copilot-cli codex" -- "${cur}"))
+                    return 0
+                    ;;
+                --plugin)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -675,7 +809,7 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__new)
-            opts="-V -h --title --summary --relates --facet --directory --file-name --drafted-by --now --root --version --wide --no-color --no-banner --help"
+            opts="-V -h --title --summary --relates --facet --shelf --directory --file-name --drafted-by --now --root --version --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -694,6 +828,10 @@ _headwater() {
                     return 0
                     ;;
                 --facet)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --shelf)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
