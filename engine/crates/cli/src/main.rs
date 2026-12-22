@@ -6817,11 +6817,8 @@ fn init_harness(
     }
     let left = left_out(root, selection.tool);
     let settings = Config::Settings.path();
-    let before = match read(settings) {
-        Ok(before) => before,
-        // A step that writes no settings file refuses nothing about one.
-        Err(_) => None,
-    };
+    // A step that writes no settings file refuses nothing about one.
+    let before = read(settings).unwrap_or_default();
     let after = writes
         .iter()
         .find(|planned| planned.path == settings)
