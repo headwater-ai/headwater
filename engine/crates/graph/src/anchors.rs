@@ -1041,7 +1041,7 @@ pub fn region_identity(path: &str, name: &str) -> String {
 }
 
 /// Whether `name` is a region name. See [`split_region`].
-fn is_region_name(name: &str) -> bool {
+pub fn is_region_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes
         .next()
@@ -1132,6 +1132,18 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Regions of different names may nest or overlap. One name opens once and
 /// closes once, after it opens, or the file holds no region of that name.
 pub fn region_of<'a>(bytes: &'a [u8], path: &str, name: &str) -> Result<&'a [u8], String> {
+    region_range(bytes, path, name).map(|range| &bytes[range])
+}
+
+/// Where region `name` of `bytes` lies, as a byte range, or why the file holds
+/// no such region. The range is the one [`region_of`] returns the bytes of, so
+/// a writer that fills a region (HW-DR-0181) replaces exactly the bytes that a
+/// reader of the region reads.
+pub fn region_range(
+    bytes: &[u8],
+    path: &str,
+    name: &str,
+) -> Result<std::ops::Range<usize>, String> {
     let found = markers(bytes);
     let lines = |opens: bool| -> Vec<usize> {
         found
@@ -1175,7 +1187,7 @@ pub fn region_of<'a>(bytes: &'a [u8], path: &str, name: &str) -> Result<&'a [u8]
             .map(|text| text.len() + 1)
             .sum()
     };
-    Ok(&bytes[start_of(open + 1)..start_of(close)])
+    Ok(start_of(open + 1)..start_of(close))
 }
 
 /// The name of every region that `bytes` holds well formed, in name order

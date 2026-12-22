@@ -185,12 +185,18 @@ meta_schema: headwater/taxonomy
 # wrote none declares none, and its index is the bytes it was. HW-DR-0180
 # records why.
 #
+# 0.26.0 adds `region` to a projection, the name of the one marked region
+# of an authored file that a `shelf_sections` fills with the whole body of
+# each document on its shelf (#2370). It is a minor, because a source that
+# wrote none declares none, and its file is the bytes it was. HW-DR-0181
+# records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.25.0
+version: 0.26.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -823,6 +829,14 @@ definitions:
       # one way to partition a shelf, and #2263 removed `group_by`. A shelf
       # index that states no `show` writes the bytes it wrote before.
       show: {seq: {enum: [bound_facets, identifier, state]}}
+      # The name of the one region of an authored file that a
+      # `shelf_sections` fills, between the lines `headwater:region <name>`
+      # and `headwater:endregion <name>` (HW-DR-0126, HW-DR-0181). The output
+      # names the authored file, and the engine writes between the markers
+      # and never the whole file. The engine takes `region` on a
+      # `shelf_sections` over one shelf alone, and refuses it with `{shelf}`
+      # in the output, with `identity`, and with `committed: false`.
+      region: {scalar: string}
 
   # The two figures of a `budget`, both in bytes and both required. A budget
   # that stated one figure would leave the other to an engine default, and the
