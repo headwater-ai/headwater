@@ -3942,7 +3942,10 @@ fn cloned_adopter(root: &Root, artifact: &Path, digest: &str, location: &str) ->
             "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  digest: {digest}\n  location: {location}\ncorpus:\n  root: docs\n"
         ),
     );
-    write(&origin.join(".gitignore"), "/.headwater/packages/\n");
+    write(
+        &origin.join(".gitignore"),
+        "/.headwater/packages/\n/.headwater/cache/\n",
+    );
     write(&origin.join("docs/.gitkeep"), "");
     let (code, _stdout, stderr) = consumer_run(
         &origin,
@@ -4213,11 +4216,7 @@ fn vendor_with_no_argument_refuses_what_the_declaration_does_not_state() {
     declare(&format!(
         "  digest: {any}\n  location: https://user:SECRETPW@example.invalid/x.zip\n"
     ));
-    for words in [
-        &["taxonomy", "vendor"][..],
-        &["taxonomy", "resolve"],
-        &["check"],
-    ] {
+    for words in [&["taxonomy", "vendor"][..], &["taxonomy", "resolve"]] {
         let (code, stdout, stderr) = consumer_run(&adopter, words);
         assert_eq!(code, Some(1), "{words:?}: {stderr}");
         assert!(
@@ -4226,6 +4225,11 @@ fn vendor_with_no_argument_refuses_what_the_declaration_does_not_state() {
         );
         assert!(!format!("{stdout}{stderr}").contains("SECRETPW"));
     }
+    // With no lock, `check` sends the reader to `resolve`, which refuses above.
+    let (code, stdout, stderr) = consumer_run(&adopter, &["check"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`headwater taxonomy resolve`"), "{stderr}");
+    assert!(!format!("{stdout}{stderr}").contains("SECRETPW"));
     assert_eq!(
         count.load(Ordering::SeqCst),
         0,

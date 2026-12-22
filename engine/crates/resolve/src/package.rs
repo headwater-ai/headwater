@@ -170,6 +170,15 @@ pub struct Consumer {
     /// records the value the caller supplied, after the artifact matched it and
     /// only where no pin is declared (#1063). See [`crate::release`].
     pub digest: Option<String>,
+    /// Where the published artifact is, from [`LOCATION`], where the
+    /// declaration states it (#2577).
+    ///
+    /// It is text here and in every crate of the checking loop: `taxonomy
+    /// vendor` fetches it, through the binary, and nothing else opens it
+    /// (HW-DR-0075). It is not a source of the lock, because the bytes that
+    /// the lock is resolved from are named by the digest and not by the place
+    /// they came from.
+    pub location: Option<String>,
     pub overlay: Option<String>,
     /// The corpus roots, as written, relative to the repository root, in the
     /// order the declaration lists them. One root is a list of one, whichever
@@ -198,6 +207,9 @@ pub struct Consumer {
 
 /// The top-level key of the consumer declaration that states the engine range.
 pub const ENGINE: &str = "engine";
+
+/// The key of the consumer declaration that states where the pinned package is.
+pub const LOCATION: &str = "taxonomy.location";
 
 /// The file that carries it.
 pub const CONSUMER: &str = ".headwater/taxonomy.yml";
@@ -252,6 +264,53 @@ fn is_block_header(rest: &str) -> bool {
     true
 }
 
+/// The `location` key of the `taxonomy:` block, or why its value is not one
+/// this engine takes.
+///
+/// No refusal repeats the value, because a location can carry a password and
+/// a refusal goes to a CI log. Whether a plain `http://` URL reaches this
+/// machine alone is not judged here: `headwater-fetch` holds that rule for
+/// each hop, and this crate cannot reach it (HW-DR-0075).
+fn location(taxonomy: &Mapping) -> Result<Option<String>, String> {
+    let Some(node) = taxonomy.get("location") else {
+        return Ok(None);
+    };
+    let refused = |why: &str| {
+        Err(format!(
+            "`{LOCATION}` is one `https://` URL of the published artifact zip, and this value {why}"
+        ))
+    };
+    let Some(scalar) = node.value.as_scalar() else {
+        return refused("is not one value");
+    };
+    let written = scalar.text.as_str();
+    if written
+        .chars()
+        .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return refused("holds a space or a control character");
+    }
+    let rest = match written.split_once("://") {
+        Some((scheme, rest))
+            if scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http") =>
+        {
+            rest
+        }
+        _ => return refused("does not begin with `https://`"),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if authority.contains('@') {
+        return refused(
+            "holds user information before the host. Remove it, because the declaration is \
+             committed and each reader of the repository can read it",
+        );
+    }
+    if authority.is_empty() || authority.starts_with(':') {
+        return refused("names no host");
+    }
+    Ok(Some(written.to_string()))
+}
+
 /// Read the consumer declaration of a repository.
 pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     let path = root.join(CONSUMER);
@@ -298,6 +357,8 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
                 .collect()
         })
         .unwrap_or_default();
+
+    let location = location(taxonomy).map_err(|why| refusal(name, &why))?;
 
     let corpus = map
         .get("corpus")
@@ -387,6 +448,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         version,
         bundles,
         digest: text(taxonomy, "digest"),
+        location,
         overlay: text(taxonomy, "overlay"),
         corpus_roots,
         exclusions,
@@ -1221,7 +1283,7 @@ pub(crate) fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<Re
             let said = if error.kind() == std::io::ErrorKind::NotFound {
                 format!(
                     "no package is installed: `{PACKAGES}/` is not there. {}",
-                    crate::first_run::install_advice(name)
+                    crate::first_run::install_advice(root, name)
                 )
             } else {
                 format!("cannot read {}: {error}", packages.display())
@@ -1302,7 +1364,7 @@ pub(crate) fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<Re
                     PACKAGES,
                     &format!(
                         "no package under `{PACKAGES}/` declares `{name}`. {}",
-                        crate::first_run::install_advice(name)
+                        crate::first_run::install_advice(root, name)
                     ),
                 ));
                 broken.extend(
