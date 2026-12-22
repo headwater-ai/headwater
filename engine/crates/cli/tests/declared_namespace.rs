@@ -194,6 +194,36 @@ fn a_declared_namespace_with_no_overlay_resolves_and_a_change_of_it_makes_the_lo
 
     corpus.passes(&["taxonomy", "resolve"]);
     corpus.passes(&["check", "--strict"]);
+
+    // The case of the value counts, because each number is minted with it.
+    corpus.declare(Some("beta"), false);
+    let text = corpus.is_stale();
+    assert!(
+        text.contains("`BETA`") && text.contains("`beta`"),
+        "the finding names both spellings: {text}"
+    );
+}
+
+/// A value whose bare spelling YAML reads as something else than text: quoted,
+/// it is a namespace in either file, and one taxonomy digest answers for both.
+#[test]
+fn a_quoted_value_resolves_to_one_digest_from_either_file() {
+    for (at, value) in ["\"null\"", "\"~\"", "\"123\"", "\"A B\""]
+        .iter()
+        .enumerate()
+    {
+        let overlay = format!("namespace: {value}\nadd: {{}}\n");
+        let digests = [
+            Corpus::new(&format!("quoted-o{at}"), None, Some(&overlay)),
+            Corpus::new(&format!("quoted-d{at}"), Some(value), None),
+        ]
+        .map(|corpus| {
+            corpus.passes(&["taxonomy", "resolve"]);
+            corpus.passes(&["check", "--strict"]);
+            digest_of(&corpus.read(LOCK)).to_string()
+        });
+        assert_eq!(digests[0], digests[1], "{value}");
+    }
 }
 
 /// The lock record is compared in both directions: a namespace that the
@@ -434,7 +464,9 @@ fn diff_and_migrate_resolve_the_candidate_under_the_declared_namespace() {
 /// The step that `check` prints before a lock is there asks for the namespace
 /// where neither file states one, and for nothing where one does. A corpus with
 /// no overlay gets the step too, and so does one whose overlay file is on disk
-/// and is not named, because no resolve reads that file.
+/// and is not named, because no resolve reads that file. A named overlay that
+/// does not read gets no step, because the namespace may be in it, and the
+/// resolve names what is wrong with it.
 #[test]
 fn the_namespace_step_is_printed_until_a_file_that_is_read_states_one() {
     // `flat` folds the two spaces that open the line.
@@ -453,6 +485,14 @@ fn the_namespace_step_is_printed_until_a_file_that_is_read_states_one() {
             true,
             false,
         ),
+        (
+            "overlay-unreadable",
+            None,
+            Some("namespace: [ACME\n"),
+            true,
+            false,
+        ),
+        ("overlay-no-mapping", None, Some("- add\n"), true, false),
     ] {
         let corpus = Corpus::new(&format!("step-{label}"), declared, overlay);
         corpus.declare(declared, named);

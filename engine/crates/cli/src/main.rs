@@ -574,8 +574,13 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             git,
             git_config,
             harness,
+            for_tool: tool,
             check,
-        } => init(root, corpus, package, git, git_config, harness, check),
+        } => {
+            let step = harness;
+            let asked = headwater_cli::harness_selection::Asked { step, check, tool };
+            init(root, corpus, package, git, git_config, asked)
+        }
         Verb::Infer { moved: Some(paths), .. } => headwater_cli::moving::verb(root, &paths),
         Verb::Infer { owner, until, write, now, .. } => infer(root, owner, until, write, now),
         Verb::Conformance { level, now, json } => {
@@ -6681,11 +6686,15 @@ fn init(
     package: Option<String>,
     git: bool,
     git_config: bool,
-    harness: bool,
-    check: bool,
+    asked: headwater_cli::harness_selection::Asked,
 ) -> ExitCode {
-    if check {
-        return init_harness(root, true);
+    use headwater_cli::harness_selection::decide;
+    let harness = asked.step;
+    if asked.check {
+        return match decide(root, None) {
+            Ok(selection) => init_harness(root, &selection, true),
+            Err(why) => refuse(&why),
+        };
     }
     let bound = root.join(headwater_resolve::package::CONSUMER).exists();
     if !((git || harness) && bound) {
@@ -6695,18 +6704,24 @@ fn init(
         }
         println!();
     }
+    // Decided before the git step writes, so that a refused selection leaves
+    // the tree as it was.
+    let selection = match harness.then(|| decide(root, asked.tool)).transpose() {
+        Ok(selection) => selection,
+        Err(why) => return refuse(&why),
+    };
     let git_step = if git {
         init_git(root, git_config)
     } else {
         ExitCode::SUCCESS
     };
-    if !harness {
+    let Some(selection) = selection else {
         return git_step;
-    }
+    };
     if git {
         println!();
     }
-    let harness_step = init_harness(root, false);
+    let harness_step = init_harness(root, &selection, false);
     if git_step != ExitCode::SUCCESS {
         return git_step;
     }
@@ -6728,8 +6743,18 @@ fn init(
 /// hold this release's bytes, or lacks an entry, so a repository that commits
 /// the set holds it the way `generate --check` holds a projection. It never
 /// binds.
-fn init_harness(root: &Path, check: bool) -> ExitCode {
-    use headwater_cli::harness::{classify_as, files, merge, Found, Merged, CONFIGS};
+///
+/// **Under a selection it holds the files of one tool.** It then records the
+/// selection, writes, and removes, in that order, and each only after every
+/// path is decided. [`headwater_cli::harness_selection::left_out`] decides
+/// what becomes of a copy that the tool does not read.
+fn init_harness(
+    root: &Path,
+    selection: &headwater_cli::harness_selection::Selection,
+    check: bool,
+) -> ExitCode {
+    use headwater_cli::harness::{classify_as, files_for, merge, Found, Merged};
+    use headwater_cli::harness_selection::{configs_for, left_out, remove};
     /// One path of the step, decided.
     struct Planned {
         path: String,
@@ -6737,8 +6762,10 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
         state: &'static str,
         wrote: String,
     }
-    let files = files();
-    let total = files.len() + CONFIGS.len();
+    let files = files_for(selection.tool);
+    let configs = configs_for(selection.tool);
+    let total = files.len() + configs.len();
+    let of = selection.of();
     let read = |path: &str| headwater_cli::harness::read(root, path);
     let mut writes: Vec<Planned> = Vec::new();
     let mut foreign: Vec<(String, Option<String>)> = Vec::new();
@@ -6766,7 +6793,7 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
             wrote,
         });
     }
-    for config in CONFIGS {
+    for &config in configs {
         let path = config.path();
         let existing = match read(path) {
             Ok(existing) => existing,
@@ -6803,9 +6830,13 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
             }
         }
     }
+    let left = left_out(root, selection.tool);
     if check {
+        for copy in &left {
+            println!("{}", copy.line(true));
+        }
         if writes.is_empty() && foreign.is_empty() {
-            println!("the {total} files of the harness set hold the bytes of this release");
+            println!("the {total} files of the harness set{of} hold the bytes of this release");
             return ExitCode::SUCCESS;
         }
         for planned in &writes {
@@ -6842,6 +6873,13 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
              correct it, and run the step again",
         );
     }
+    let recorded = match selection.record(root) {
+        Ok(recorded) => recorded,
+        Err(why) => return refuse(&why),
+    };
+    if let Some(line) = &recorded {
+        println!("{line}");
+    }
     for planned in &writes {
         let at = root.join(&planned.path);
         if let Some(parent) = at.parent() {
@@ -6854,9 +6892,17 @@ fn init_harness(root: &Path, check: bool) -> ExitCode {
         }
         println!("{}", planned.wrote);
     }
-    if writes.is_empty() {
+    for copy in &left {
+        if copy.kept.is_none() {
+            if let Err(why) = remove(root, &copy.path) {
+                return refuse(&why);
+            }
+        }
+        println!("{}", copy.line(false));
+    }
+    if writes.is_empty() && recorded.is_none() && left.iter().all(|copy| copy.kept.is_some()) {
         println!(
-            "the {total} files of the harness set already hold this release, so nothing was written"
+            "the {total} files of the harness set{of} already hold this release, so nothing was written"
         );
     }
     ExitCode::SUCCESS

@@ -905,8 +905,8 @@ read set
   version surface.local_path.instructed 5
   version surface.command.undeclared 3
   version language.source_form.not_met 2
-  version section.required.missing 2
-  version scaffold.placeholder.unwritten 2
+  version section.required.missing 3
+  version scaffold.placeholder.unwritten 3
   version link.fragment.unresolved 8
   version link.path.unresolved 5
   version link.identifier.mismatch 3
@@ -928,7 +928,7 @@ read set
   version adoption.task.expired 1
   version language.outside_root.refused 2
   version taxonomy.pin.diverged 2
-  version taxonomy.lock.stale 4
+  version taxonomy.lock.stale 5
   version harvest.pin.unread 2
   version import.pin.unread 1
   version relation.target.verification.suspect 2

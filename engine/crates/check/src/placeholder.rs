@@ -44,7 +44,8 @@
 //! section that is as unwritten as one that still holds the prompt, and before
 //! the second edition of this rule that document passed with no finding (#2373).
 //! So the rule also names each top-level heading that names a section the kind
-//! requires, matched by [`crate::sections::required_headings`], the one copy of
+//! requires, at the document's own values where `sections.require_when` owes
+//! the section only in one state, matched by [`crate::sections::required_headings`], the one copy of
 //! the comparison that `section.required.missing` makes, when its range holds
 //! nothing:
 //!
@@ -120,9 +121,10 @@ pub fn facet_prompt(facet: &str) -> String {
 /// a prompt an author copied into a facet the kind does not require is still
 /// a prompt.
 pub struct Placeholder {
-    /// Each kind the rule instantiates, and the sections it requires, which
-    /// are the headings whose range the empty-section reading reads.
-    kinds: Vec<(String, Vec<String>)>,
+    /// Each kind the rule instantiates, and the sections its contract names
+    /// with the condition of each. The sections a document owes at its own
+    /// values are the headings whose range the empty-section reading reads.
+    kinds: Vec<(String, Vec<crate::sections::Owed>)>,
 }
 
 impl Placeholder {
@@ -136,7 +138,12 @@ impl Placeholder {
                     !shape.required_sections(&kind.name).is_empty()
                         || !shape.required_facets(&kind.name).is_empty()
                 })
-                .map(|kind| (kind.name.clone(), shape.required_sections(&kind.name)))
+                .map(|kind| {
+                    (
+                        kind.name.clone(),
+                        crate::sections::contract_of(shape, &kind.name),
+                    )
+                })
                 .collect(),
         }
     }
@@ -146,10 +153,13 @@ impl DocumentCheck for Placeholder {
     const RULE: &'static str = self::RULE;
     /// The second edition, and this one also names a required section with
     /// nothing under its heading (#2373), so it reports a document that the
-    /// first edition passed.
+    /// first edition passed. Edition 3 reads only the sections the document
+    /// owes at its own values, so an empty heading of a section that
+    /// `sections.require_when` owes in another state is not named (#2374,
+    /// HW-DR-0182).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     /// The section prompt is in the body.
     const NEEDS_BODY: bool = true;
 
@@ -220,13 +230,14 @@ impl DocumentCheck for Placeholder {
                     }),
             );
             let kind = view.kind();
-            let required = self
+            let contract = self
                 .kinds
                 .iter()
                 .find(|(known, _)| known == kind)
                 .map(|(_, sections)| sections.as_slice())
                 .unwrap_or_default();
-            findings.extend(empty_sections(body, required).into_iter().map(
+            let required = crate::sections::owed_at(contract, view.resolved());
+            findings.extend(empty_sections(body, &required).into_iter().map(
                 |(index, section)| {
                     let (line, column) = at(Some(body.blocks[index].span));
                     Finding {
