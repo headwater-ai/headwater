@@ -225,7 +225,7 @@ Then add `.headwater/corpus.json` to `.gitignore`, and run `git rm --cached .hea
 | current | 0 | 0 |
 | not current | 0, and a line that names `headwater generate` | 1 |
 | a file with no generated-file marker | 1 | 1 |
-| a directory | 1 | 1 |
+| a directory, or a file that the engine cannot read, such as one that is not UTF-8 | 1 | 1 |
 
 Every other projection is still held to regeneration, so a stale shelf index or a stale committed export still exits 1.
 

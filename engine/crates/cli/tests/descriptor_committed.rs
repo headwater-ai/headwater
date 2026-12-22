@@ -284,6 +284,9 @@ fn generate_check_holds_each_state_of_the_descriptor() {
             make(&root);
             let (found, said) = run(&root, &["generate", "--check"]);
             assert_eq!(found, Some(code), "{name}, under {block:?}:\n{said}");
+            if name != "absent" {
+                assert!(!said.contains("not in this tree"), "{name}:\n{said}");
+            }
             let under = said
                 .split_once(DESCRIPTOR)
                 .and_then(|(_, rest)| rest.lines().nth(1))

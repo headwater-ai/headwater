@@ -3746,7 +3746,16 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             });
             continue;
         }
-        let committed = std::fs::read_to_string(&path).ok();
+        let read = std::fs::read_to_string(&path);
+        // Nothing at the path is one answer, and something there that this
+        // engine cannot read is another. The second is a directory, a file
+        // with no read permission, or one that is not UTF-8 and so shows no
+        // marker. An uncommitted descriptor passes the gate on the first alone.
+        let unread = match &read {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Some(error.to_string()),
+            _ => None,
+        };
+        let committed = read.ok();
         let verdict = match (&committed, checking) {
             (Some(text), _) if text == &output.bytes => Verdict::Unchanged,
             // The marker decides before the difference does. A file that is
@@ -3759,14 +3768,12 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
                 }
             }
             (Some(_), true) if descriptor && !output.committed => Verdict::DescriptorNotCurrent,
-            // `generate` cannot write over a directory, so it is no copy that
-            // is only absent.
-            (None, true) if descriptor && !output.committed => match path.is_dir() {
-                true => Verdict::Failed(
-                    "a directory is there, and `headwater generate` cannot write the file"
-                        .to_string(),
-                ),
-                false => Verdict::DescriptorAbsent,
+            (None, true) if descriptor && !output.committed => match unread {
+                Some(error) => Verdict::Failed(format!(
+                    "something is there that this engine cannot read as a generated file \
+                     ({error}). Move it, and then run `headwater generate`"
+                )),
+                None => Verdict::DescriptorAbsent,
             },
             (Some(_), true) => Verdict::Differs,
             (None, true) => Verdict::Missing,

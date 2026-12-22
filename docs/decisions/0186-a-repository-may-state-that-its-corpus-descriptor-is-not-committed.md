@@ -40,7 +40,7 @@ The engine fixes the path of the descriptor, so no `projections` entry can carry
 
 **2. `generate` still writes the file.** The other three kinds are not written in the tree. This one is, because an agent and the shipped orientation skill open it there. So the descriptor stays non-optional, and only its commit becomes a choice. Its bytes are the same with and without the statement.
 
-**3. `generate --check` never fails because the file is absent or not current.** It prints a line that says so and that names `headwater generate`. A gate that fails on an ignored file fails on one machine and passes on another for the same commit. A file with no generated-file marker still fails, because a person wrote it. A directory at the path fails too, because `generate` cannot write over it.
+**3. `generate --check` never fails because the file is absent or not current.** It prints a line that says so and that names `headwater generate`. A gate that fails on an ignored file fails on one machine and passes on another for the same commit. A file with no generated-file marker still fails, because a person wrote it. A directory at the path fails too, and so does a file that the engine cannot read. Neither one is an absent file.
 
 **4. Neither `generate --check` nor `export --check` compares the emitter set.** The number in an ignored file does not say which engine wrote the committed projections. Each command prints one line that says that it did not compare the set, and why.
 
