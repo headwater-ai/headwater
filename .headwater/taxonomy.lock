@@ -28,7 +28,7 @@ lock:
   version: 5.12.0
   sources:
     - path: .headwater/packages/headwater-standard/taxonomy.yml
-      digest: sha256:b2d58f9068573878211902961571d3cd926a1b504271ce187ac6df425072f2ef
+      digest: sha256:2703f0c491a16d6a779bb5150a858d06e8913a9e90fdb17a8c7394770d600653
     - path: .headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml
       digest: sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7
     - path: .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
