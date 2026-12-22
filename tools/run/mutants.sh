@@ -50,6 +50,13 @@
 # before any mutant is tried, a diff that does not match the tree, and an exit
 # the tool gives no meaning to. Only a refused argument is exit 2.
 #
+# A survivor is a line to judge and not a proven gap. The tool runs the tests
+# of the crate that holds a mutant and of no other crate, and a test in
+# another crate holds much of this workspace. On 2026-12-23 it tried the 103
+# mutants of one merged change of about 500 lines in 1,494 s, 586 of them the
+# build and tests of the unchanged tree: 43 caught, 22 that did not compile,
+# and 38 survivors, which is an upper bound for that reason.
+#
 # It reads Rust under `engine/crates/*/src` alone. A shell script and a
 # definition under `.claude/` have no mutation tool, so the builder still
 # breaks those by hand, as `hw-build.md` says.

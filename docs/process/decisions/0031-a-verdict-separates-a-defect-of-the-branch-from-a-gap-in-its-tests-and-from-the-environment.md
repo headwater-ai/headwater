@@ -19,18 +19,23 @@ relations:
     - HW-PD-0004
     - HW-PD-0022
   governs:
-    - .claude/agents/hw-verify.md
-    - .claude/agents/hw-iterate.md
-    - tools/run/cases-only.sh
-    - tools/run/mutants.sh
-    - tools/run/pr-settled.sh
+    - to: .claude/agents/hw-verify.md
+      verified_revision: sha256:e149d43aefe7a74cbc19161def44020ae9161199a6d18f38a7dc878d81b54c57
+    - to: .claude/agents/hw-iterate.md
+      verified_revision: sha256:84a99d149c7b5cf320ea362f61eaad92034b178a46cb6578119709b9a93d17ac
+    - to: tools/run/cases-only.sh
+      verified_revision: sha256:7d6a2c0fc055d29922b392d1e0b1b85858427b62b99086b7e118bdb489c297f5
+    - to: tools/run/mutants.sh
+      verified_revision: sha256:f85a6e9affd96ec23da0a44ed3d9dc56027f6c54223460e407dec76206027f8f
+    - to: tools/run/pr-settled.sh
+      verified_revision: sha256:c35fb062b9ea99098bd6d1c779010ca6e4c41f68fb99beb9866a8267986c846a
 ---
 
 # A verdict separates a defect of the branch from a gap in its tests and from the environment
 
 ## Context
 
-Before this decision, `hw-verify` returned `PASS` or `FAIL`. A `FAIL` goes back to the builder, and each one is a round: a resumed builder, a fresh verifier with a cold build, and a wait on CI. CI on a pull request took 31 minutes at the median, over the 60 runs read on 2026-12-22.
+Before this decision, `hw-verify` returned `PASS` or `FAIL`. A `FAIL` goes back to the builder, and each one is a round. A round is a resumed builder, a fresh verifier with a cold build, and a wait on CI. CI on a pull request took 31 minutes at the median, over the 60 runs read on 2026-12-22.
 
 Run `20261122-0114` recorded a round count for 35 issues. 21 took one round, 10 took two, and 4 took three.
 
@@ -64,6 +69,6 @@ A check that `main` fails costs the parent one wake, as a `VERDICT: BLOCKED` rep
 
 **`mutants.sh` writes each mutant into the builder's own worktree.** The copy that the tool makes holds `engine/` alone, and tests of this workspace read the repository above it. The script refuses a tree with an uncommitted change under `engine/`, and it puts `engine/` back at `HEAD` when a run leaves a mutant behind. It reads Rust alone. A host with no `cargo-mutants` gets a `MUTANTS: not run` line, which is never a pass.
 
-MEASURED
+**One run measured the cost, and it measured a limit too.** On 2026-12-23, the script ran over the 103 mutants of one merged change of about 500 lines. The run took 1,494 seconds: 586 for the build and the tests of the unchanged tree, and about 9 for each mutant. The tests caught 43 mutants, 22 did not compile, and 38 survived. The tool runs the tests of the crate that holds a mutant and of no other crate. A test in another crate holds much of this workspace, so the count of survivors is an upper bound. The builder judges each line, and that is why a survivor never fails a build.
 
 **The number this decision answers to is rounds for each issue.** Run `20261122-0114` had 14 of 35 issues past one round. The next run that merges 20 issues or more reports the same count, and the count of `BLOCKED` verdicts and of `CASES` lines beside it.

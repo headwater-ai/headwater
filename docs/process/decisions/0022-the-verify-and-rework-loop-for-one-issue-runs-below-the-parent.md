@@ -49,6 +49,8 @@ The manager is `.claude/agents/hw-iterate.md`. The parent dispatches it after `h
 
 `hw-iterate` never merges, never enqueues, never moves a board card and never files an issue. It reads verdicts and notes, and it never reads the branch with `git show` or `git diff`.
 
+**Added 2026-12-22: `hw-iterate` has a third child.** Since #1998, a builder whose harness gave it no `Agent` tool reports `UPKEEP: not run`. `hw-iterate` then dispatches `headwater-maintainer` with `isolation: "worktree"`, before the verify. It sends the **Stale** and **Owed** parts of that report to the builder verbatim. The maintainer proposes and never rules, and the verifier stays independent of the builder.
+
 The parent never runs `git show` or `git diff` against a build branch. It rules from the report of `hw-iterate`, from `build.md` and from `verify-report.md`.
 
 Two shapes were considered. In the first shape, the builder dispatches its own verifier. That shape was rejected, because the verifier is then not independent of the agent whose work it checks. In the second shape, one manager per issue dispatches both. This decision takes the second shape.
