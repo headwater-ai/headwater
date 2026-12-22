@@ -1,7 +1,7 @@
 ---
 paths:
   - '.githooks/pre-commit'
-  - '.claude/hooks/lib.sh'
+  - 'engine/crates/cli/harness/hooks/lib.sh'
   - 'tools/hw-cargo'
   - 'tools/repo/retire-worktree.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."

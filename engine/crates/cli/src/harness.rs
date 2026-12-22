@@ -17,13 +17,13 @@
 //! digest of every byte before it, so a later release can tell a file it may
 //! replace from a file somebody edited. [`classify`] is that decision, and
 //! `docs/interfaces/headwater-init.md` states it under "The harness step".
-//! A Markdown file carries the line as an HTML comment and a hook script as a
-//! `#` comment, so [`Form::record`] names the form.
 //!
 //! **A JSON file carries no record, so the step merges into it.** The hook
 //! entries in `.claude/settings.json` and the server in `.mcp.json` sit beside
-//! entries the adopter wrote. [`merge`] adds each entry the file lacks and
-//! never removes, reorders or changes one.
+//! entries the adopter wrote. [`merge`] adds each entry the file lacks, and it
+//! changes one entry only: one whose command is, byte for byte, the command an
+//! earlier release wrote. [`crate::harness_retired`] decides what becomes of
+//! the scripts those commands called.
 
 use crate::harness_selection::Tool;
 
@@ -34,20 +34,6 @@ pub enum Form {
     Skill,
     /// An agent definition, one file named for the agent.
     Agent,
-    /// A hook script, one `sh` file under `.claude/hooks/`, which the hook
-    /// entries of [`merge`] call.
-    Hook,
-}
-
-impl Form {
-    /// The opening and the close of the line that records the install, around
-    /// the digest. A hook script is `sh`, which reads no HTML comment.
-    pub fn record(self) -> (&'static str, &'static str) {
-        match self {
-            Form::Skill | Form::Agent => (RECORD_OPEN, RECORD_CLOSE),
-            Form::Hook => ("# installed by headwater init --harness, digest ", ""),
-        }
-    }
 }
 
 /// One file of the set, as the binary carries it.
@@ -61,8 +47,8 @@ pub struct Member {
     pub text: &'static str,
 }
 
-/// The shipped skills and agent. The hooks are [`HOOKS`]: the owner ruled in
-/// #1868 that `init` ships them as `sh` scripts, and #1871 carries it.
+/// The shipped skills and agent. The hooks are no files of the set:
+/// `headwater hook` answers them, and [`HOOK_ENTRIES`] call it.
 pub const SET: [Member; 5] = [
     Member {
         name: "headwater-orient",
@@ -91,41 +77,6 @@ pub const SET: [Member; 5] = [
     },
 ];
 
-/// The shipped hook scripts. Each one finds the binary on the `PATH` and calls
-/// verbs only, and `lib.sh` is what the other five read.
-pub const HOOKS: [Member; 6] = [
-    Member {
-        name: "intent",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/intent.sh"),
-    },
-    Member {
-        name: "read",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/read.sh"),
-    },
-    Member {
-        name: "write",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/write.sh"),
-    },
-    Member {
-        name: "review",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/review.sh"),
-    },
-    Member {
-        name: "lib",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/lib.sh"),
-    },
-    Member {
-        name: "touch",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/touch.sh"),
-    },
-];
-
 impl Member {
     /// Every path, relative to the repository root, that `tool` reads this
     /// member from, and with no tool every path that a harness of [harness support](../../../../docs/spec/harness-support.md)
@@ -147,9 +98,8 @@ impl Member {
             (Form::Skill, Some(Tool::CopilotCli | Tool::Codex)) => {
                 vec![format!(".agents/skills/{}/SKILL.md", self.name)]
             }
-            (Form::Agent | Form::Hook, Some(Tool::Codex)) => Vec::new(),
+            (Form::Agent, Some(Tool::Codex)) => Vec::new(),
             (Form::Agent, _) => vec![format!(".claude/agents/{}.md", self.name)],
-            (Form::Hook, _) => vec![format!(".claude/hooks/{}.sh", self.name)],
         }
     }
 }
@@ -159,17 +109,10 @@ const RECORD_OPEN: &str = "<!-- installed by headwater init --harness, digest ";
 /// The close of that line.
 const RECORD_CLOSE: &str = " -->";
 
-/// The bytes the step writes for a Markdown member: its text, and the record
-/// line.
+/// The bytes the step writes for a member: its text, and the record line.
 pub fn installed(text: &str) -> String {
-    installed_as(text, Form::Skill)
-}
-
-/// The bytes the step writes for a member of any form.
-pub fn installed_as(text: &str, form: Form) -> String {
-    let (open, close) = form.record();
     format!(
-        "{text}{open}{}{close}\n",
+        "{text}{RECORD_OPEN}{}{RECORD_CLOSE}\n",
         headwater_hash::digest(text.as_bytes())
     )
 }
@@ -179,13 +122,11 @@ pub fn installed_as(text: &str, form: Form) -> String {
 pub struct File {
     /// Relative to the repository root.
     pub path: String,
-    /// What [`installed_as`] makes of the member.
+    /// What [`installed`] makes of the member.
     pub bytes: String,
-    /// The form of the member, which decides the form of the record line.
-    pub form: Form,
 }
 
-/// Every file of the set, in the order of [`SET`] and then [`HOOKS`].
+/// Every file of the set, in the order of [`SET`].
 pub fn files() -> Vec<File> {
     files_for(None)
 }
@@ -193,14 +134,11 @@ pub fn files() -> Vec<File> {
 /// The files of the set that `tool` reads, and every one with no tool.
 pub fn files_for(tool: Option<Tool>) -> Vec<File> {
     SET.iter()
-        .chain(HOOKS.iter())
         .flat_map(|member| {
-            let bytes = installed_as(member.text, member.form);
-            let form = member.form;
+            let bytes = installed(member.text);
             member.paths(tool).into_iter().map(move |path| File {
                 path,
                 bytes: bytes.clone(),
-                form,
             })
         })
         .collect()
@@ -262,12 +200,6 @@ pub fn blocked(root: &std::path::Path, path: &str) -> Option<String> {
 /// `\r\n` of the bytes found as `\n` before it compares them. A `\r` that
 /// ends no line is a changed byte and stays one.
 pub fn classify(existing: Option<&[u8]>, current: &str) -> Found {
-    classify_as(existing, current, Form::Skill)
-}
-
-/// [`classify`], for a member whose record line has the form of `form`.
-pub fn classify_as(existing: Option<&[u8]>, current: &str, form: Form) -> Found {
-    let (record_open, record_close) = form.record();
     let Some(existing) = existing else {
         return Found::Absent;
     };
@@ -276,21 +208,22 @@ pub fn classify_as(existing: Option<&[u8]>, current: &str, form: Form) -> Found 
     if existing == current.as_bytes() {
         return Found::Current;
     }
-    let Ok(text) = std::str::from_utf8(existing) else {
-        return Found::Foreign;
-    };
-    let Some(body) = text.strip_suffix('\n') else {
-        return Found::Foreign;
-    };
-    let start = body.rfind('\n').map_or(0, |at| at + 1);
-    let (above, last) = body.split_at(start);
-    let recorded = last
-        .strip_prefix(record_open)
-        .and_then(|rest| rest.strip_suffix(record_close));
-    match recorded {
-        Some(digest) if digest == headwater_hash::digest(above.as_bytes()) => Found::Earlier,
+    match recorded(existing, RECORD_OPEN, RECORD_CLOSE) {
+        Some(true) => Found::Earlier,
         _ => Found::Foreign,
     }
+}
+
+/// Whether the last line of `bytes`, which hold `\n` line endings, is a record
+/// between `open` and `close` that agrees with every byte before it. `None`
+/// where the last line is no record.
+pub fn recorded(bytes: &[u8], open: &str, close: &str) -> Option<bool> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let body = text.strip_suffix('\n')?;
+    let start = body.rfind('\n').map_or(0, |at| at + 1);
+    let (above, last) = body.split_at(start);
+    let digest = last.strip_prefix(open)?.strip_suffix(close)?;
+    Some(digest == headwater_hash::digest(above.as_bytes()))
 }
 
 /// One hook entry that the step adds to `.claude/settings.json`.
@@ -300,7 +233,7 @@ pub struct HookEntry {
     pub event: &'static str,
     /// The tool names the entry matches, where the event takes a matcher.
     pub matcher: Option<&'static str>,
-    /// The member of [`HOOKS`] that the entry calls.
+    /// The moment of `headwater hook` that the entry calls.
     pub hook: &'static str,
     /// The seconds Claude Code waits for the hook.
     pub timeout: u32,
@@ -346,11 +279,76 @@ pub const HOOK_ENTRIES: [HookEntry; 6] = [
     },
 ];
 
+/// How an entry finds the engine and calls the verb, with `MOMENT` for the
+/// moment. It passes on 0 and 2, each with the output of the verb, and goes on
+/// for each other end.
+///
+/// `lib.local.sh` can define `hw_engine`, and it reads `hw_hooks` and
+/// `hw_root` while it loads. Standard error is held back until the status is
+/// known, because an engine with no such verb refuses it on that stream.
+const CALL: &str = concat!(
+    r#"hw_hooks="${CLAUDE_PROJECT_DIR:-.}/.claude/hooks"; "#,
+    r#"hw_root="${HEADWATER_HOOK_ROOT:-${CLAUDE_PROJECT_DIR:-.}}"; "#,
+    r#"if [ -r "$hw_hooks/lib.local.sh" ]; then . "$hw_hooks/lib.local.sh" >/dev/null; fi; "#,
+    r#"if command -v hw_engine >/dev/null 2>&1; then hw_e=$(hw_engine 2>/dev/null) || hw_e=; "#,
+    r#"else hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; "#,
+    r#"if [ -n "$hw_e" ]; then { hw_m=$("$hw_e" hook MOMENT 2>&1 >&3); hw_s=$?; } 3>&1; "#,
+    r#"case $hw_s in 0|2) [ -z "$hw_m" ] || printf '%s\n' "$hw_m" >&2; exit "$hw_s";; esac; fi; "#,
+);
+
+/// What the entry of a moment that speaks does next, with `UNDONE` for what
+/// did not happen, and `<copilot>` and `<other>` for the object of each harness.
+/// It calls nothing but builtins of `sh`, so it works with an empty `PATH`.
+/// The line goes into a JSON string as it is, so a path that JSON could need
+/// to escape is left out of it.
+const SAY: &str = concat!(
+    "hw_w='UNDONE'; ",
+    r#"if [ -n "$hw_e" ]; then "#,
+    r#"case $hw_e in *[!-A-Za-z0-9_./:@+~\ ]*) hw_e='that this hook found';; *) hw_e="at $hw_e";; esac; "#,
+    r#"hw_l="Headwater: the headwater engine $hw_e has no hook verb, so $hw_w. "#,
+    r#"Install the release of headwater that wrote this hook, or a later one."; "#,
+    r#"else hw_l=; if command -v hw_engine >/dev/null 2>&1; then hw_engine >/dev/null 2>&1; fi; "#,
+    r#"if command -v hw_no_engine_line >/dev/null 2>&1; then hw_l=$(hw_no_engine_line "$hw_w"); "#,
+    r#"else hw_l="Headwater: no headwater engine was found, so $hw_w. "#,
+    r#"Install headwater on the PATH (https://github.com/headwater-ai/headwater#readme), "#,
+    r#"or define hw_engine in lib.local.sh beside these hooks."; fi; fi; "#,
+    r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '<copilot>\n' "$hw_l"; "#,
+    r#"else printf '<other>\n' "$hw_l"; fi; "#,
+);
+
 impl HookEntry {
-    /// The command of the entry. It names the script under the project
-    /// directory, and it says so on standard error when the script is gone,
-    /// rather than failing with nothing said.
+    /// The command of the entry, one line of `sh`.
+    /// `docs/interfaces/headwater-hook.md` states each step of it under "The
+    /// entry".
+    ///
+    /// The line names no release, because a line that moved at each release
+    /// would move the settings file of each adopter with it.
     pub fn command(&self) -> String {
+        let call = CALL.replace("MOMENT", self.hook);
+        let say = match self.hook {
+            "write" => SAY
+                .replace(
+                    "UNDONE",
+                    "this edit was not checked, and this hook could not refuse a new document",
+                )
+                .replace("<copilot>", r#"{"additionalContext":"%s"}"#)
+                .replace(
+                    "<other>",
+                    r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}"#,
+                ),
+            "review" => SAY
+                .replace("UNDONE", "the review at the end of this turn did not run")
+                .replace("<copilot>", r#"{"type":"progress","message":"%s"}"#)
+                .replace("<other>", r#"{"systemMessage":"%s"}"#),
+            _ => String::new(),
+        };
+        format!("{call}{say}exit 0")
+    }
+
+    /// The command that each release from 0.7.0 to 0.16.1 wrote for this
+    /// entry. It called a script, and [`merge`] puts [`HookEntry::command`] in
+    /// its place.
+    pub fn retired_command(&self) -> String {
         format!(
             "p=\"$CLAUDE_PROJECT_DIR/.claude/hooks/{}.sh\"; if [ -f \"$p\" ]; then sh \"$p\"; else \
              echo \"hook script not found: $p\" >&2; exit 1; fi",
@@ -397,78 +395,150 @@ pub enum Merged {
     /// The file holds every entry of this release, so the step writes nothing.
     Current,
     /// The step writes these bytes: the file was absent, or it lacked this
-    /// many entries.
+    /// many entries, or it held this many of an earlier release.
     Write {
         bytes: String,
         absent: bool,
         added: usize,
+        replaced: usize,
     },
     /// The step cannot merge, and says why.
     Foreign(String),
 }
 
-/// Decide one JSON file from the bytes already there.
+/// The members of the one JSON object in `bytes`, and none for an empty file.
 ///
 /// The file is read with the YAML loader, because JSON is a subset of the
-/// core schema it implements. Every member keeps its place, and the step only
-/// appends. When it appends, it writes the whole value again, indented by two
-/// spaces. So a second run over what it wrote finds every entry and writes
-/// nothing.
+/// core schema it implements.
+fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>, &'static str> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8 text")?;
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    match headwater_yaml::load(text).map(|node| json_of(&node.value)) {
+        Ok(headwater_yaml::json::Json::Object(members)) => Ok(members),
+        _ => Err("it is not one JSON object"),
+    }
+}
+
+/// Decide one JSON file from the bytes already there.
+///
+/// Every member keeps its place. The step appends each entry the file lacks,
+/// and gives a hook entry of an earlier release the command of this one. When
+/// it does either, it writes the whole value again, indented by two spaces. So
+/// a second run over what it wrote finds every entry and writes nothing.
 pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
-    use headwater_yaml::json::Json;
-    let mut members = match existing {
-        None => Vec::new(),
-        Some(bytes) => {
-            let Ok(text) = std::str::from_utf8(bytes) else {
-                return Merged::Foreign("it is not UTF-8 text".to_string());
-            };
-            if text.trim().is_empty() {
-                Vec::new()
-            } else {
-                match headwater_yaml::load(text).map(|node| json_of(&node.value)) {
-                    Ok(Json::Object(members)) => members,
-                    _ => return Merged::Foreign("it is not one JSON object".to_string()),
-                }
-            }
-        }
+    let mut members = match members_of(existing.unwrap_or_default()) {
+        Ok(members) => members,
+        Err(why) => return Merged::Foreign(why.to_string()),
     };
-    let added = match config {
+    let merged = match config {
         Config::Settings => merge_settings(&mut members),
-        Config::Mcp => merge_mcp(&mut members),
+        Config::Mcp => merge_mcp(&mut members).map(|added| (added, 0)),
     };
-    match added {
+    match merged {
         Err(why) => Merged::Foreign(why),
-        Ok(0) if existing.is_some() => Merged::Current,
-        Ok(added) => Merged::Write {
-            bytes: Json::Object(members).render_pretty(),
+        Ok((0, 0)) if existing.is_some() => Merged::Current,
+        Ok((added, replaced)) => Merged::Write {
+            bytes: headwater_yaml::json::Json::Object(members).render_pretty(),
             absent: existing.is_none(),
             added,
+            replaced,
         },
     }
 }
 
-/// Whether a JSON file holds an entry that the step adds, or a `headwater`
-/// server that somebody edited. A file that is not one JSON object holds none.
-pub fn holds_an_entry(config: Config, existing: &[u8]) -> bool {
-    let added = |existing| match merge(config, existing) {
-        Merged::Write { added, .. } => Some(added),
-        _ => None,
+/// A `.claude/settings.json` without the hook entries of the step, and how
+/// many it held, for a selection that does not read the file. `None` where it
+/// holds none. The text is `None` where nothing is left of the file.
+///
+/// An entry of the step is one whose command this release or an earlier one
+/// writes, under the event and the matcher it writes it for. A group, an event
+/// and `hooks` go with their last entry.
+pub fn without_hook_entries(existing: &[u8]) -> Option<(Option<String>, usize)> {
+    use headwater_yaml::json::Json;
+    let mut root = members_of(existing).ok()?;
+    let at = root.iter().position(|(name, _)| name == "hooks")?;
+    let Json::Object(events) = &mut root[at].1 else {
+        return None;
     };
-    match (config, merge(config, Some(existing))) {
-        (_, Merged::Current) => true,
-        (_, Merged::Write { added: lacks, .. }) => added(None).is_some_and(|all| lacks < all),
-        (Config::Settings, Merged::Foreign(_)) => false,
-        (Config::Mcp, Merged::Foreign(_)) => std::str::from_utf8(existing)
-            .ok()
-            .and_then(|text| headwater_yaml::load(text).ok())
-            .is_some_and(|node| {
-                node.value
-                    .as_map()
-                    .and_then(|root| root.get("mcpServers"))
-                    .and_then(|servers| servers.value.as_map())
-                    .is_some_and(|servers| servers.get("headwater").is_some())
-            }),
+    let mut removed = 0;
+    for entry in HOOK_ENTRIES {
+        let ours = [entry.command(), entry.retired_command()];
+        let Some(place) = events.iter().position(|(name, _)| name == entry.event) else {
+            continue;
+        };
+        let Json::Array(groups) = &mut events[place].1 else {
+            continue;
+        };
+        groups.retain_mut(|group| {
+            let Json::Object(members) = group else {
+                return true;
+            };
+            if matcher_of(members) != entry.matcher {
+                return true;
+            }
+            let Some(hooks) = hooks_of(members) else {
+                return true;
+            };
+            let before = hooks.len();
+            hooks.retain(|hook| {
+                !command_of(hook).is_some_and(|text| ours.iter().any(|o| o == text))
+            });
+            removed += before - hooks.len();
+            before == hooks.len() || !hooks.is_empty()
+        });
+        if groups.is_empty() {
+            events.remove(place);
+        }
     }
+    if removed == 0 {
+        return None;
+    }
+    if events.is_empty() {
+        root.remove(at);
+    }
+    let left = (!root.is_empty()).then(|| Json::Object(root).render_pretty());
+    Some((left, removed))
+}
+
+/// Every string under a `command` key of a JSON file, at any depth, or the
+/// whole text where the file is not one JSON object.
+pub fn commands(existing: &[u8]) -> Vec<String> {
+    use headwater_yaml::json::Json;
+    fn walk(value: &Json, into: &mut Vec<String>) {
+        match value {
+            Json::Array(items) => items.iter().for_each(|item| walk(item, into)),
+            Json::Object(members) => {
+                for (name, value) in members {
+                    match value {
+                        Json::String(text) if name == "command" => into.push(text.clone()),
+                        _ => walk(value, into),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    match members_of(existing) {
+        Ok(members) => walk(&Json::Object(members), &mut found),
+        Err(_) => found.push(String::from_utf8_lossy(existing).into_owned()),
+    }
+    found
+}
+
+/// Whether a `.mcp.json` holds a `headwater` server, edited or not.
+pub fn holds_the_server(existing: &[u8]) -> bool {
+    use headwater_yaml::json::Json;
+    members_of(existing).is_ok_and(|root| {
+        root.iter().any(|(name, value)| match value {
+            Json::Object(servers) if name == "mcpServers" => {
+                servers.iter().any(|(server, _)| server == "headwater")
+            }
+            _ => false,
+        })
+    })
 }
 
 /// A loaded value as JSON. A quoted scalar is a string, and a plain one, a
@@ -505,10 +575,16 @@ fn member<'a>(
     &mut members[at].1
 }
 
-/// Add each hook entry the file lacks, and count them.
-fn merge_settings(root: &mut Vec<(String, headwater_yaml::json::Json)>) -> Result<usize, String> {
+/// Add each hook entry the file lacks, give each entry of an earlier release
+/// the command of this one, and count both.
+///
+/// An entry that an earlier release wrote keeps its place and its timeout. A
+/// second one for the same hook goes, because two would run the hook twice.
+fn merge_settings(
+    root: &mut Vec<(String, headwater_yaml::json::Json)>,
+) -> Result<(usize, usize), String> {
     use headwater_yaml::json::Json;
-    let mut added = 0;
+    let (mut added, mut replaced) = (0, 0);
     for entry in HOOK_ENTRIES {
         let Json::Object(events) = member(root, "hooks", Json::Object(Vec::new())) else {
             return Err("its `hooks` member is not an object".to_string());
@@ -519,47 +595,82 @@ fn merge_settings(root: &mut Vec<(String, headwater_yaml::json::Json)>) -> Resul
                 entry.event
             ));
         };
-        let command = entry.command();
+        let (command, retired) = (entry.command(), entry.retired_command());
+        let mut ours: Vec<&mut Vec<Json>> = Vec::new();
+        for group in groups.iter_mut() {
+            let Json::Object(members) = group else {
+                continue;
+            };
+            if matcher_of(members) != entry.matcher {
+                continue;
+            }
+            let Json::Array(hooks) = member(members, "hooks", Json::Array(Vec::new())) else {
+                return Err(format!(
+                    "a group of `hooks.{}` holds a `hooks` member that is not an array",
+                    entry.event
+                ));
+            };
+            ours.push(hooks);
+        }
+        let holds = |hook: &Json| command_of(hook) == Some(command.as_str());
+        let mut present = ours.iter().any(|hooks| hooks.iter().any(holds));
+        for hooks in &mut ours {
+            hooks.retain_mut(|hook| {
+                if command_of(hook) != Some(retired.as_str()) {
+                    return true;
+                }
+                replaced += 1;
+                let keep = !present;
+                if let (true, Json::Object(members)) = (keep, hook) {
+                    *member(members, "command", Json::Bool(false)) = Json::string(command.clone());
+                }
+                present = true;
+                keep
+            });
+        }
+        if present {
+            continue;
+        }
         let hook = Json::Object(vec![
             ("type".to_string(), Json::string("command")),
-            ("command".to_string(), Json::string(command.clone())),
+            ("command".to_string(), Json::string(command)),
             ("timeout".to_string(), Json::Raw(entry.timeout.to_string())),
         ]);
-        let group = groups.iter_mut().find_map(|group| match group {
-            Json::Object(members) if matcher_of(members) == entry.matcher => Some(members),
-            _ => None,
-        });
-        match group {
-            Some(members) => {
-                let Json::Array(hooks) = member(members, "hooks", Json::Array(Vec::new())) else {
-                    return Err(format!(
-                        "a group of `hooks.{}` holds a `hooks` member that is not an array",
-                        entry.event
-                    ));
-                };
-                let present = hooks.iter().any(|hook| match hook {
-                    Json::Object(members) => members.iter().any(|(name, value)| {
-                        name == "command" && *value == Json::String(command.clone())
-                    }),
-                    _ => false,
-                });
-                if !present {
-                    hooks.push(hook);
-                    added += 1;
-                }
-            }
-            None => {
-                let mut members = Vec::new();
-                if let Some(matcher) = entry.matcher {
-                    members.push(("matcher".to_string(), Json::string(matcher)));
-                }
-                members.push(("hooks".to_string(), Json::Array(vec![hook])));
-                groups.push(Json::Object(members));
-                added += 1;
-            }
+        added += 1;
+        if let Some(hooks) = ours.into_iter().next() {
+            hooks.push(hook);
+            continue;
         }
+        let mut members = Vec::new();
+        if let Some(matcher) = entry.matcher {
+            members.push(("matcher".to_string(), Json::string(matcher)));
+        }
+        members.push(("hooks".to_string(), Json::Array(vec![hook])));
+        groups.push(Json::Object(members));
     }
-    Ok(added)
+    Ok((added, replaced))
+}
+
+/// The `command` of one hook of a group, where it is a string.
+fn command_of(hook: &headwater_yaml::json::Json) -> Option<&str> {
+    use headwater_yaml::json::Json;
+    let Json::Object(members) = hook else {
+        return None;
+    };
+    members.iter().find_map(|(name, value)| match value {
+        Json::String(text) if name == "command" => Some(text.as_str()),
+        _ => None,
+    })
+}
+
+/// The `hooks` of a group, where it is an array.
+fn hooks_of(
+    members: &mut [(String, headwater_yaml::json::Json)],
+) -> Option<&mut Vec<headwater_yaml::json::Json>> {
+    members.iter_mut().find_map(|(name, value)| match value {
+        headwater_yaml::json::Json::Array(hooks) if name == "hooks" => Some(hooks),
+        _ => None,
+    })
 }
 
 /// The `matcher` of a group, where it is a string.
@@ -777,81 +888,37 @@ mod tests {
     }
 
     #[test]
-    fn the_set_is_fifteen_paths_and_no_two_are_one() {
+    fn the_set_is_nine_paths_and_no_two_are_one() {
         let paths: Vec<String> = files().into_iter().map(|file| file.path).collect();
         let distinct: std::collections::BTreeSet<&String> = paths.iter().collect();
-        assert_eq!(paths.len(), 15);
-        assert_eq!(distinct.len(), 15);
+        assert_eq!(paths.len(), 9);
+        assert_eq!(distinct.len(), 9);
         for config in CONFIGS {
             assert!(!paths.iter().any(|path| path == config.path()));
         }
     }
 
     #[test]
-    fn no_hook_holds_a_name_of_the_corpus_that_maintains_this_engine_and_each_entry_calls_one() {
-        let found: Vec<String> = HOOKS
-            .iter()
-            .flat_map(|member| {
-                foreign(member.text)
-                    .into_iter()
-                    .map(move |(needle, why)| format!("{} holds `{needle}`: {why}", member.name))
-            })
-            .collect();
-        assert!(found.is_empty(), "{}", found.join("\n"));
-        for member in HOOKS {
-            assert!(member.text.starts_with("#!/bin/sh\n"), "{}", member.name);
-            assert!(member.text.ends_with('\n'), "{}", member.name);
-        }
+    fn each_entry_is_one_line_that_calls_a_moment_and_names_no_file_of_this_corpus() {
         for entry in HOOK_ENTRIES {
+            let command = entry.command();
             assert!(
-                HOOKS.iter().any(|member| member.name == entry.hook),
-                "{} names no shipped hook",
+                crate::hook::MOMENTS
+                    .iter()
+                    .any(|moment| moment.name == entry.hook),
+                "{} is no moment",
                 entry.hook
             );
+            assert!(command.contains(&format!("\"$hw_e\" hook {} ", entry.hook)));
+            assert!(!command.contains('\n') && command.ends_with("exit 0"));
+            for left in ["MOMENT", "UNDONE", "<copilot>", "<other>"] {
+                assert!(!command.contains(left), "{left} is left in: {command}");
+            }
+            // The `sh` of Git for Windows reads this pair as one backslash.
+            assert!(!command.contains("\\\\"), "{command}");
+            // `.githooks` and the rest of the list, over the text an adopter commits.
+            assert_eq!(foreign(&command), vec![], "{command}");
         }
-        for member in HOOKS.iter().filter(|member| member.name != "lib") {
-            assert!(
-                member.text.contains(". \"${0%/*}/lib.sh\""),
-                "{} reads lib.sh",
-                member.name
-            );
-        }
-    }
-
-    #[test]
-    fn a_hook_carries_its_record_as_a_shell_comment() {
-        let current = installed_as("#!/bin/sh\nnew\n", Form::Hook);
-        assert!(!current.ends_with(" -->\n"));
-        assert!(current.lines().last().is_some_and(
-            |line| line.starts_with("# installed by headwater init --harness, digest sha256:")
-        ));
-        let earlier = installed_as("#!/bin/sh\nold\n", Form::Hook);
-        assert_eq!(
-            classify_as(Some(current.as_bytes()), &current, Form::Hook),
-            Found::Current
-        );
-        assert_eq!(
-            classify_as(Some(earlier.as_bytes()), &current, Form::Hook),
-            Found::Earlier
-        );
-        assert_eq!(
-            classify_as(
-                Some(earlier.replacen("old", "mine", 1).as_bytes()),
-                &current,
-                Form::Hook
-            ),
-            Found::Foreign
-        );
-        // The Markdown record on a script is not the step's.
-        let wrong = installed("#!/bin/sh\nold\n");
-        assert_eq!(
-            classify_as(Some(wrong.as_bytes()), &current, Form::Hook),
-            Found::Foreign
-        );
-        assert_eq!(
-            classify(Some(earlier.as_bytes()), &installed("x\n")),
-            Found::Foreign
-        );
     }
 
     #[test]
@@ -860,6 +927,7 @@ mod tests {
             bytes,
             absent,
             added,
+            replaced: 0,
         } = merge(Config::Settings, None)
         else {
             panic!("an absent file is written");
@@ -888,6 +956,7 @@ mod tests {
             bytes,
             absent,
             added,
+            replaced: 0,
         } = merge(Config::Settings, Some(theirs.as_bytes()))
         else {
             panic!("a file that lacks entries is written");
@@ -898,10 +967,10 @@ mod tests {
             "\"model\"",
             "\"hooks\"",
             "mine.sh",
-            "write.sh",
-            "touch.sh",
+            "hook write",
+            "hook touch",
             "\"Bash\"",
-            "read.sh",
+            "hook read",
             "\"env\"",
         ];
         let at: Vec<usize> = order

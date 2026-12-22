@@ -2,7 +2,7 @@
 id: HW-IFACE-headwater-hook
 status: current
 status_since: 2026-12-23
-summary: "What the engine answers when an agent harness calls it before a prompt, a read or an edit and at the end of a turn: the input, the output for each harness, the exit status, and what the entry prints with no engine."
+summary: "What the engine answers when an agent harness calls it before a prompt, a read or an edit and at the end of a turn. It gives the input, the output for each harness and the exit status."
 last_verified: 2026-12-23
 title: "headwater hook"
 provenance:
@@ -15,6 +15,8 @@ relations:
     - engine/crates/cli/harness/hooks/**
     - engine/crates/cli/tests/hook_verb.rs
     - engine/crates/cli/tests/init_hooks.rs
+  traces_to:
+    - HW-DR-0077
 ---
 
 # headwater hook
@@ -86,7 +88,7 @@ The Copilot CLI sets `COPILOT_CLI` in the environment of a hook, and the verb th
 
 Each entry is one line of `sh` that a harness runs. The five entries differ only in the moment and in the line that they print when no engine answers. The entry does these steps in order:
 
-1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value.
+1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 2. It reads `lib.local.sh` in that directory, when the file is there.
 3. It finds the engine. When `lib.local.sh` defines `hw_engine`, that function alone decides. Otherwise the entry uses the `headwater` on the `PATH`.
 4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output.
@@ -111,7 +113,7 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 
 ### The extension of a repository
 
-`lib.local.sh` in `.claude/hooks/` can define three functions. No release writes, edits, removes or refuses that file.
+`lib.local.sh` in `.claude/hooks/` can define three functions. No release writes, edits, removes or refuses that file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 
 - `hw_engine` prints the path of the engine and returns 0, or returns another status when there is none. The entry calls it before the verb runs. So it can use `hw_hooks` and `hw_root`, and it cannot use another function that Headwater defines.
 - `hw_local_intent` runs after each route. It reads `input`, `task`, `route`, `skip` and `injected`. Its output and its status reach nobody.
@@ -143,7 +145,7 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 
 | Variable | What it does |
 |---|---|
-| `CLAUDE_PROJECT_DIR` | The project, where the verb looks for `.claude/hooks/lib.local.sh`. With no value, that is the current directory. |
+| `CLAUDE_PROJECT_DIR` | The project, where the verb looks for `.claude/hooks/lib.local.sh`. With no value, that is the current directory. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks --> |
 | `HEADWATER_HOOK_ROOT` | The repository to answer for, in place of the work tree that `cwd` names. |
 | `COPILOT_CLI` | With a value, selects the output form of the Copilot CLI. |
 | `HEADWATER_JOBS_ROOT` | For `touch collect`, the directory of the harness jobs. The default is `~/.claude/jobs`. |

@@ -213,6 +213,7 @@ headwater probe       plan [--tier regression|campaign|documentation|additive] [
 headwater json        field <key>...
                     | count [<key>...]
                     | quote
+headwater hook        intent | read | write | touch [collect] | review
 headwater help        [<verb> [<word>]]
 headwater completions bash|zsh|fish|powershell
 ```

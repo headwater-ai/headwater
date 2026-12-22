@@ -198,9 +198,9 @@ fn set_of(tool: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// A left-out path that the step never removes: a hook script or a JSON file.
+/// A left-out path that the step never removes: the file of the MCP server.
 fn stays(path: &str) -> bool {
-    path.starts_with(".claude/hooks/") || path.ends_with(".json")
+    path == ".mcp.json"
 }
 
 /// The decisive case: a full install, one selection, and a check that names no
@@ -262,7 +262,7 @@ fn a_selection_over_a_full_install_leaves_the_set_of_that_tool_and_a_check_with_
 
 #[test]
 fn each_selection_writes_the_set_of_that_tool_only_into_a_fresh_repository() {
-    for (tool, count) in [("claude-code", 13), ("copilot-cli", 13), ("codex", 4)] {
+    for (tool, count) in [("claude-code", 7), ("copilot-cli", 7), ("codex", 4)] {
         // By the flag, and by the line alone.
         for by_flag in [true, false] {
             let scratch = Scratch::bound(&format!("fresh-{tool}-{by_flag}"));
@@ -295,7 +295,7 @@ fn each_selection_writes_the_set_of_that_tool_only_into_a_fresh_repository() {
             }
         }
     }
-    assert_eq!(every_path().len(), 17);
+    assert_eq!(every_path().len(), 11);
 }
 
 #[test]
@@ -326,7 +326,7 @@ fn no_selection_writes_every_file_and_the_check_holds_each_one() {
     succeeded(&checked, "the restored set");
     assert_eq!(
         out(&checked),
-        "the 17 files of the harness set hold the bytes of this release\n"
+        "the 11 files of the harness set hold the bytes of this release\n"
     );
 }
 
@@ -427,7 +427,7 @@ fn a_tool_that_the_step_does_not_know_is_refused_with_the_names_it_takes_and_not
 
     // The key is one key of the top level, and a quoted value is a value.
     scratch.write(CONSUMER, format!("{DECLARATION}  harness: cursor\n"));
-    assert!(out(&scratch.check()).contains("the 17 files"));
+    assert!(out(&scratch.check()).contains("the 11 files"));
     scratch.select("\"codex\"");
     assert!(out(&scratch.check()).contains("the 4 files"));
 }
@@ -634,11 +634,11 @@ fn a_left_out_copy_goes_only_where_the_step_wrote_it_and_nobody_edited_it() {
     assert!(out(&checked).contains(edited), "{}", out(&checked));
 }
 
-/// Under `codex` the hook scripts and the two JSON files stay, because the
-/// entries of the adopter are in them and an entry calls a script. A JSON file
-/// that holds no entry of the step is the adopter's alone, and is not named.
+/// Under `codex` the settings file loses the hook entries of the step and no
+/// other member, and `.mcp.json` stays. A JSON file that holds no entry of the
+/// step is the adopter's alone, and is not named.
 #[test]
-fn a_json_file_that_the_selection_leaves_out_is_named_only_where_it_holds_an_entry_of_the_step() {
+fn a_json_file_that_the_selection_leaves_out_loses_the_hook_entries_of_the_step_alone() {
     let scratch = Scratch::bound("json");
     scratch.write(".mcp.json", "{\"mcpServers\": {\"other\": {}}}\n");
     scratch.write(".claude/settings.json", "not json, {\n");
@@ -657,12 +657,17 @@ fn a_json_file_that_the_selection_leaves_out_is_named_only_where_it_holds_an_ent
         before
     );
 
-    // One entry of the six is enough, and so is an edited server.
+    // An entry that somebody edited stays, with each member beside the hooks,
+    // and an edited server is still named.
     let full = Scratch::installed("json-part");
     let settings = full.read(".claude/settings.json");
     full.write(
         ".claude/settings.json",
-        settings.replace("hooks/intent.sh", "hooks/mine.sh"),
+        settings.replace(" hook intent ", " hook mine ").replacen(
+            '{',
+            "{\n  \"model\": \"mine\",",
+            1,
+        ),
     );
     full.write(
         ".mcp.json",
@@ -670,15 +675,27 @@ fn a_json_file_that_the_selection_leaves_out_is_named_only_where_it_holds_an_ent
     );
     let ran = full.run(&["init", "--harness", "--for", "codex"]);
     succeeded(&ran, "the selection");
-    for path in [".claude/settings.json", ".mcp.json"] {
+    for line in [
+        "removed the 5 hook entries of the step from .claude/settings.json",
+        "kept .mcp.json",
+    ] {
         assert!(
-            out(&ran)
-                .lines()
-                .any(|line| line.starts_with(&format!("kept {path}"))),
-            "{path}: {}",
+            out(&ran).lines().any(|printed| printed.starts_with(line)),
+            "{line}: {}",
             out(&ran)
         );
     }
+    let left = full.read(".claude/settings.json");
+    assert_eq!(left.matches("\"command\": \"").count(), 1, "{left}");
+    assert!(
+        left.contains(" hook mine ") && left.contains("\"model\": \"mine\""),
+        "{left}"
+    );
+    for gone in ["PreToolUse\":", "PostToolUse", "Stop"] {
+        assert!(!left.contains(gone), "{gone}: {left}");
+    }
+    succeeded(&full.check(), "the check");
+    assert!(out(&full.run(&["init", "--harness"])).contains("nothing was written"));
 }
 
 /// A regular file where the directory of a left-out copy goes holds no copy,

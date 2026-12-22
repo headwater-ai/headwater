@@ -113,6 +113,7 @@ const CASES: &[Case] = &[
     stops(&["json", "field", "x"], "it reads standard input alone"),
     stops(&["json", "count"], "it reads standard input alone"),
     stops(&["json", "quote"], "it reads standard input alone"),
+    stops(&["hook", "read"], "it reads standard input alone, and an empty payload has no answer"),
     stops(&["help"], "it prints the grammar alone"),
     stops(&["completions", "bash"], "it prints a script alone"),
 ];

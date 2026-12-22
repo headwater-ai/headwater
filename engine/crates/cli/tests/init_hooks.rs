@@ -58,7 +58,14 @@ fn run_hook_with(
     environment: &[(&str, &str)],
 ) -> Output {
     let command = installed_command(root, name);
-    run_command(root, &command, payload, &path_with_the_binary(), options, environment)
+    run_command(
+        root,
+        &command,
+        payload,
+        &path_with_the_binary(),
+        options,
+        environment,
+    )
 }
 
 /// Run one shipped hook with `path` as its whole `PATH`, so that no
@@ -430,7 +437,7 @@ fn the_shipped_review_hook_blocks_on_a_warning_a_blocking_control_discharges_in_
 }
 
 #[test]
-fn the_shipped_configuration_calls_the_shipped_scripts_and_the_binary_on_the_path() {
+fn the_shipped_configuration_calls_the_verb_of_the_binary_on_the_path_and_no_script() {
     let scratch = an_adopter("configuration");
     let root = &scratch.0;
     let settings = std::fs::read_to_string(root.join(".claude/settings.json")).expect("reads");
@@ -453,25 +460,19 @@ fn the_shipped_configuration_calls_the_shipped_scripts_and_the_binary_on_the_pat
     ] {
         assert!(settings.contains(&format!("\"{event}\"")), "{event}");
         assert!(
-            settings.contains(&format!("/.claude/hooks/{hook}.sh")),
+            settings.contains(&format!("\\\"$hw_e\\\" hook {hook} ")),
             "{hook}"
         );
+        assert!(!settings.contains(&format!("{hook}.sh")), "{hook}");
     }
+    assert!(
+        !root.join(".claude/hooks").exists(),
+        "the step writes no file beside `lib.local.sh`"
+    );
     let mcp = std::fs::read_to_string(root.join(".mcp.json")).expect("reads");
     assert!(mcp.contains("\"command\": \"headwater\""), "{mcp}");
     assert!(mcp.contains("\"mcp\""), "{mcp}");
     assert!(!mcp.contains("engine/"), "{mcp}");
-    for script in ["intent", "read", "write", "review", "lib", "touch"] {
-        let body = std::fs::read_to_string(root.join(format!(".claude/hooks/{script}.sh")))
-            .expect("the script reads");
-        assert!(
-            body.lines()
-                .last()
-                .is_some_and(|line| line
-                    .starts_with("# installed by headwater init --harness, digest sha256:")),
-            "{script} ends with its record"
-        );
-    }
 }
 
 #[test]
@@ -1006,9 +1007,7 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
                 match name {
                     "intent" | "read" | "touch" => {
                         assert!(output.stdout.is_empty(), "{what} prints nothing: {out}");
-                        if path == &tools {
-                            assert!(output.stderr.is_empty(), "{what}: {}", text(&output.stderr));
-                        }
+                        assert!(output.stderr.is_empty(), "{what}: {}", text(&output.stderr));
                     }
                     _ => {
                         assert!(output.stderr.is_empty(), "{what}: {}", text(&output.stderr));

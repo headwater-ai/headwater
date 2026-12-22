@@ -361,7 +361,13 @@ pub(crate) fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-pub(crate) fn tool_payload(root: &Path, event: &str, tool: &str, session: &str, path: &str) -> String {
+pub(crate) fn tool_payload(
+    root: &Path,
+    event: &str,
+    tool: &str,
+    session: &str,
+    path: &str,
+) -> String {
     format!(
         "{{\"session_id\":{},\"hook_event_name\":{},\"tool_name\":{},\"cwd\":{},\"tool_input\":{{\"file_path\":{}}}}}",
         quoted(session),
@@ -382,4 +388,30 @@ pub(crate) fn stop_payload(root: &Path, session: &str, active: bool) -> String {
 
 pub(crate) fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The six files of release 0.16.1 under `.claude/hooks/`.
+pub(crate) const SCRIPTS: [&str; 6] = ["intent", "read", "write", "review", "lib", "touch"];
+
+/// One file of `fixtures/hooks-0.16.1/`, which is what `headwater init
+/// --harness` of that release wrote.
+pub(crate) fn frozen(file: &str) -> String {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures/hooks-0.16.1")
+        .join(file);
+    std::fs::read_to_string(&at).unwrap_or_else(|error| panic!("{}: {error}", at.display()))
+}
+
+/// An adopter that holds the hooks of 0.16.1 and none of this release.
+pub(crate) fn an_old_adopter(label: &str) -> Scratch {
+    let scratch = an_adopter(label);
+    let root = &scratch.0;
+    let hooks = root.join(".claude/hooks");
+    std::fs::create_dir_all(&hooks).expect("made");
+    for script in SCRIPTS {
+        let file = format!("{script}.sh");
+        std::fs::write(hooks.join(&file), frozen(&file)).expect("writes");
+    }
+    std::fs::write(root.join(".claude/settings.json"), frozen("settings.json")).expect("writes");
+    scratch
 }

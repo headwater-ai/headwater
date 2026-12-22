@@ -2371,8 +2371,8 @@ done
 # Step 3 of #819: the recorder names its session, and says whether the hook ran.
 #
 # The stub harness below is the whole chain rather than a mock of it. It runs
-# the real `.claude/hooks/intent.sh` with a payload, the way a session's first
-# prompt does, and the hook reads the two variables the driver exported. So
+# the `UserPromptSubmit` command of the real `.claude/settings.json` with a
+# payload, the way a session's first prompt does, and the hook reads the two variables the driver exported. So
 # these cases fail if the driver stops exporting either one, and they fail if
 # the hook stops writing the name.
 #
@@ -2402,6 +2402,7 @@ if [ -x "$engine" ] && [ -f "$root/.headwater/taxonomy.lock" ]; then
     # finds no engine and the case reads a silent hook.
     mkdir -p "$scratch/live-ws/.claude" "$scratch/live-ws/engine/target/dev-release" "$scratch/live-ws/tools/repo"
     cp -a "$root/.claude/hooks" "$scratch/live-ws/.claude/hooks"
+    cp "$root/.claude/settings.json" "$scratch/live-ws/.claude/settings.json"
     cp "$root/tools/repo/resolve-engine.sh" "$scratch/live-ws/tools/repo/resolve-engine.sh"
     cp "$engine" "$scratch/live-ws/engine/target/dev-release/headwater"
     cat > "$scratch/bin/claude" <<'STUB'
@@ -2409,7 +2410,10 @@ if [ -x "$engine" ] && [ -f "$root/.headwater/taxonomy.lock" ]; then
 # A stub harness. It submits one prompt through the real intent hook, then
 # writes the two stream lines the driver's derivations read.
 printf '{"hook_event_name":"UserPromptSubmit","session_id":"stub-session","cwd":"%s","user_input":"what does a check know about the front matter of a document"}' "$PWD" \
-    | CLAUDE_PROJECT_DIR="$PWD" sh "$PWD/.claude/hooks/intent.sh" >/dev/null 2>&1
+    | CLAUDE_PROJECT_DIR="$PWD" sh -c "$(python3 -I -c '
+import json
+hooks = json.load(open(".claude/settings.json"))["hooks"]["UserPromptSubmit"]
+print(next(e["command"] for g in hooks for e in g["hooks"] if " hook intent " in e["command"]))')" >/dev/null 2>&1
 printf '%s\n' '{"type":"system","subtype":"init","model":"claude-haiku-4-5","session_id":"s9"}'
 printf '%s\n' '{"type":"result","subtype":"success","total_cost_usd":0.01,"modelUsage":{"claude-haiku-4-5-20251001":{"inputTokens":10}}}'
 STUB
@@ -2580,7 +2584,7 @@ STUB
         --task-file "$scratch/task.md" --workspace "$scratch/ws" \
         >"$scratch/no-hook-arm.md" 2>"$scratch/no-hook-arm.err"
     present "a no-hook transcript states what the arm removed" \
-        'The `no-hook` arm is the present tree less `.claude/hooks/intent.sh`.' "$scratch/no-hook-arm.md"
+        'The `no-hook` arm is the present tree less `.claude/settings.json`.' "$scratch/no-hook-arm.md"
     PATH="$scratch/bin:$PATH" sh "$driver" --probe "HW-PROBE-$tombstone" --session fixture-absent-delta \
         --tier campaign --arm absent --category sufficiency --repetitions 1 \
         --task-file "$scratch/task.md" --workspace "$scratch/ws" \
@@ -4648,10 +4652,10 @@ STUB
             "$([ -f "$arms/trees/campaign-mcp/.mcp.json" ] && echo yes || echo no)"
         same "and the present tree does not" "no" \
             "$([ -f "$arms/trees/oracle/.mcp.json" ] && echo yes || echo no)"
-        same "and the no-hook arm's tree lost the hook's script and kept the settings" "no yes" \
-            "$([ -f "$arms/trees/campaign-no-hook/.claude/hooks/intent.sh" ] && echo yes || echo no) $([ -f "$arms/trees/campaign-no-hook/.claude/settings.json" ] && echo yes || echo no)"
+        same "and the no-hook arm's tree lost the settings and kept the skills" "no yes" \
+            "$([ -f "$arms/trees/campaign-no-hook/.claude/settings.json" ] && echo yes || echo no) $([ -d "$arms/trees/campaign-no-hook/.claude/skills" ] && echo yes || echo no)"
         same "and the present tree kept it" "yes" \
-            "$([ -f "$arms/trees/oracle/.claude/hooks/intent.sh" ] && echo yes || echo no)"
+            "$([ -f "$arms/trees/oracle/.claude/settings.json" ] && echo yes || echo no)"
         rm -rf "$arms"
 
         # A raise above the tier's declared count is admitted on a line only

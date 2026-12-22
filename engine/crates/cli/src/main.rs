@@ -65,7 +65,9 @@ use headwater_cli::attributes::{
     DRIVER_LINE, DRIVER_NAME, UNION_ATTRIBUTE,
 };
 use headwater_cli::refusals::{self, projection_refusals, projections_read, register_refusals};
-use headwater_cli::{export as exported, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb};
+use headwater_cli::{
+    export as exported, HookWord, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb,
+};
 use headwater_graph::declarations::Declarations;
 use headwater_query::explain::{classification_text, identifier_text, Answer};
 use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
@@ -615,6 +617,19 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             Some(JsonWord::Count { path }) => json_count(&path),
             Some(JsonWord::Quote) => json_quote(),
             Some(JsonWord::Other(words)) => no_such_second_word("json", &words),
+        },
+        Verb::Hook { word } => match word {
+            None => fail(&format!(
+                "`hook` takes a second word: {}",
+                headwater_verbs::words_of("hook")
+            )),
+            Some(HookWord::Intent) => headwater_cli::hook::run("intent", &[]),
+            Some(HookWord::Read) => headwater_cli::hook::run("read", &[]),
+            Some(HookWord::Write) => headwater_cli::hook::run("write", &[]),
+            Some(HookWord::Touch { collect: None }) => headwater_cli::hook::run("touch", &[]),
+            Some(HookWord::Touch { .. }) => headwater_cli::hook::run("touch", &["collect"]),
+            Some(HookWord::Review) => headwater_cli::hook::run("review", &[]),
+            Some(HookWord::Other(words)) => no_such_second_word("hook", &words),
         },
         Verb::Help { verb } => print_help_for(&verb),
         Verb::Completions { shell } => completions(shell),
@@ -6681,14 +6696,14 @@ fn init(
     harness_step
 }
 
-/// `headwater init --harness`: the skills, the agent, the hooks, the hook
-/// entries and the MCP server entry that Headwater ships.
+/// `headwater init --harness`: the skills, the agent, the hook entries and the
+/// MCP server entry that Headwater ships.
 ///
 /// **It decides every path before it writes one.** A path that holds a file
 /// the step did not write, or one somebody edited since, is refused, and then
 /// no file of the set is written: a half-installed set would leave one
 /// harness reading this release and another reading an older one.
-/// [`headwater_cli::harness::classify_as`] is the decision for a file the step
+/// [`headwater_cli::harness::classify`] is the decision for a file the step
 /// owns, and [`headwater_cli::harness::merge`] is the decision for a JSON file
 /// it shares with the adopter.
 ///
@@ -6701,13 +6716,17 @@ fn init(
 /// selection, writes, and removes, in that order, and each only after every
 /// path is decided. [`headwater_cli::harness_selection::left_out`] decides
 /// what becomes of a copy that the tool does not read.
+///
+/// **It removes last.** [`headwater_cli::harness_retired::plan`] decides the
+/// hook scripts of an earlier release, and each goes after the settings file
+/// that called it is written.
 fn init_harness(
     root: &Path,
     selection: &headwater_cli::harness_selection::Selection,
     check: bool,
 ) -> ExitCode {
-    use headwater_cli::harness::{classify_as, files_for, merge, Found, Merged};
-    use headwater_cli::harness_selection::{configs_for, left_out, remove};
+    use headwater_cli::harness::{classify, files_for, merge, Config, Found, Merged};
+    use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate};
     /// One path of the step, decided.
     struct Planned {
         path: String,
@@ -6727,7 +6746,7 @@ fn init_harness(
             Ok(existing) => existing,
             Err(why) => return refuse(&why),
         };
-        let (state, wrote) = match classify_as(existing.as_deref(), &file.bytes, file.form) {
+        let (state, wrote) = match classify(existing.as_deref(), &file.bytes) {
             Found::Current => continue,
             Found::Foreign => {
                 foreign.push((file.path.clone(), None));
@@ -6759,17 +6778,30 @@ fn init_harness(
                 bytes,
                 absent,
                 added,
+                replaced,
             } => {
-                let (state, wrote) = match absent {
-                    true => ("is absent", format!("wrote {path}")),
-                    false => (
+                let entries = |count| match count {
+                    1 => "1 entry".to_string(),
+                    count => format!("{count} entries"),
+                };
+                let (state, wrote) = match (absent, replaced) {
+                    (true, _) => ("is absent", format!("wrote {path}")),
+                    (false, 0) => (
                         "lacks an entry of this release",
                         format!(
-                            "added {added} {} of this release to {path}, and kept every entry \
-                             it held",
+                            "added {} of this release to {path}, and kept every entry it held",
+                            entries(added)
+                        ),
+                    ),
+                    (false, _) => (
+                        "holds a hook entry of an earlier release",
+                        format!(
+                            "replaced {} of an earlier release in {path}{}, and kept every \
+                             other entry it held",
+                            entries(replaced),
                             match added {
-                                1 => "entry",
-                                _ => "entries",
+                                0 => String::new(),
+                                _ => format!(", added {}", entries(added)),
                             }
                         ),
                     ),
@@ -6784,11 +6816,36 @@ fn init_harness(
         }
     }
     let left = left_out(root, selection.tool);
+    let settings = Config::Settings.path();
+    let before = match read(settings) {
+        Ok(before) => before,
+        // A step that writes no settings file refuses nothing about one.
+        Err(_) => None,
+    };
+    let after = writes
+        .iter()
+        .find(|planned| planned.path == settings)
+        .map(|planned| Some(planned.bytes.as_bytes()))
+        .or_else(|| {
+            left.iter().find_map(|copy| match &copy.fate {
+                Fate::Without(_, rest) => Some(rest.as_deref().map(str::as_bytes)),
+                _ => None,
+            })
+        })
+        .unwrap_or(before.as_deref());
+    let retired = match headwater_cli::harness_retired::plan(root, before.as_deref(), after) {
+        Ok(retired) => retired,
+        Err(why) => return refuse(&why),
+    };
     if check {
         for copy in &left {
             println!("{}", copy.line(true));
         }
-        if writes.is_empty() && foreign.is_empty() {
+        if writes.is_empty()
+            && foreign.is_empty()
+            && retired.removes.is_empty()
+            && retired.refused.is_empty()
+        {
             println!("the {total} files of the harness set{of} hold the bytes of this release");
             return ExitCode::SUCCESS;
         }
@@ -6805,10 +6862,22 @@ fn init_harness(
                 ),
             }
         }
+        for path in &retired.removes {
+            eprintln!(
+                "headwater: {path} is a hook script of an earlier release, which this release \
+                 removes"
+            );
+        }
+        for message in &retired.refused {
+            eprintln!("headwater: {message}");
+        }
         eprintln!("headwater: `headwater init --harness` writes the set");
         return ExitCode::FAILURE;
     }
-    if !foreign.is_empty() {
+    if !foreign.is_empty() || !retired.refused.is_empty() {
+        for message in &retired.refused {
+            eprintln!("headwater: {}", err(message));
+        }
         for (path, why) in &foreign {
             let message = match why {
                 Some(why) => format!(
@@ -6822,8 +6891,8 @@ fn init_harness(
             eprintln!("headwater: {}", err(&message));
         }
         return refuse(
-            "the step wrote no file of the set. Move each file above away, delete it, or \
-             correct it, and run the step again",
+            "the step wrote no file of the set and removed none. Correct each file above as its \
+             line says, or move it away or delete it, and run the step again",
         );
     }
     let recorded = match selection.record(root) {
@@ -6846,14 +6915,27 @@ fn init_harness(
         println!("{}", planned.wrote);
     }
     for copy in &left {
-        if copy.kept.is_none() {
-            if let Err(why) = remove(root, &copy.path) {
-                return refuse(&why);
-            }
+        if let Err(why) = copy.carry_out(root) {
+            return refuse(&why);
         }
         println!("{}", copy.line(false));
     }
-    if writes.is_empty() && recorded.is_none() && left.iter().all(|copy| copy.kept.is_some()) {
+    for path in &retired.removes {
+        if let Err(why) = remove(root, path) {
+            return refuse(&why);
+        }
+        println!("removed {path}, a hook script of an earlier release");
+    }
+    for line in &retired.kept {
+        println!("{line}");
+    }
+    let settled =
+        |copy: &headwater_cli::harness_selection::LeftOut| matches!(copy.fate, Fate::Kept(_));
+    if writes.is_empty()
+        && recorded.is_none()
+        && retired.removes.is_empty()
+        && left.iter().all(settled)
+    {
         println!(
             "the {total} files of the harness set{of} already hold this release, so nothing was written"
         );
