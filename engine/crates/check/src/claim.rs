@@ -776,6 +776,27 @@ mod tests {
         }
     }
 
+    /// A kind on no shelf takes a claim from its scheme alone: a sequence read
+    /// off the tree collides wherever its documents stand, and a value minted
+    /// once has no layout here to be renamed under.
+    #[test]
+    fn a_kind_on_no_shelf_takes_a_claim_only_where_its_scheme_reconciles() {
+        let scheme = |allocation: &str| IdentifierScheme {
+            name: "record_id".to_string(),
+            pattern: "{namespace}-{seq:04d}".to_string(),
+            namespace: "FIX".to_string(),
+            allocation: Some(allocation.to_string()),
+            span: Default::default(),
+        };
+        let none = Taxonomy::default();
+        assert!(kind_takes_a_claim(
+            "record",
+            &scheme(RECONCILE_FIRST),
+            &none
+        ));
+        assert!(!kind_takes_a_claim("record", &scheme("minted-once"), &none));
+    }
+
     /// HW-DR-0166: a live holder whose `id` no scheme covers is not a second
     /// claimant. One decision holds `DR-0009` live, another lists it as
     /// former, and an untyped page that a scheme does not cover holds it too.
