@@ -38,8 +38,9 @@ fn repository() -> PathBuf {
         .expect("the repository root resolves")
 }
 
-/// The adopter's three shelves, each with a kind of its own, because `new`
-/// refuses a kind that sits on two shelves before it reads a placement.
+/// The adopter's three shelves, each with a kind of its own, because without
+/// `--shelf` the verb refuses a kind that sits on two shelves before it reads a
+/// placement. Then one kind on two shelves, for the cases of `--shelf` (#2349).
 const DECLARED: &str = "
   identifier_schemes.spec_doc_id: {pattern: \"{namespace}-SPC-{seq:04d}\", namespace: HW, allocation: reconcile-first}
   identifier_schemes.standard_doc_id: {pattern: \"{namespace}-STD-{seq:04d}\", namespace: HW, allocation: reconcile-first}
@@ -68,6 +69,28 @@ const DECLARED: &str = "
     lifecycle: standard
     language: ste_house
     identifier: {scheme: proposal_doc_id}
+
+  identifier_schemes.component_doc_id: {pattern: \"{namespace}-CMP-{seq:04d}\", namespace: HW, allocation: reconcile-first}
+
+  kinds.component_doc:
+    is_a: governed_document
+    purpose: rationale
+    voice: declarative
+    lifecycle: standard
+    language: ste_house
+    identifier: {scheme: component_doc_id}
+
+  shelves.component_a:
+    title: The first component
+    path: docs/component-a/**
+    homogeneous: true
+    kind: component_doc
+
+  shelves.component_b:
+    title: The second component
+    path: docs/component-b/**
+    homogeneous: true
+    kind: component_doc
 
   shelves.spec_docs:
     title: The specifications
@@ -363,4 +386,97 @@ fn a_folder_off_the_shelf_or_missing_is_refused_and_nothing_is_written() {
     assert!(root.tree("docs/standardsx").is_empty(), "{off:?}");
     assert!(root.tree("docs/specifications").is_empty(), "{missing:?}");
     assert_eq!(root.tree(".headwater/ids"), claims);
+}
+
+/// A kind on two shelves is written on the one `--shelf` names, and on no
+/// other (#2349). The case names the second shelf, because a verb that took
+/// the first match would pass on the first.
+#[test]
+fn a_kind_on_two_shelves_lands_on_the_shelf_the_flag_names() {
+    let root = Root::new("shelf-named");
+    let ran = root.new_document("component_doc", "A valve note", &["--shelf", "component_b"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(
+        root.paths("docs/component-b"),
+        ["docs/component-b/a-valve-note.md"],
+        "{ran:?}"
+    );
+    assert!(root.paths("docs/component-a").is_empty(), "{ran:?}");
+
+    // The other placement flags are read against the shelf named.
+    let under = root.new_document(
+        "component_doc",
+        "A pump note",
+        &[
+            "--shelf",
+            "component_b",
+            "--directory",
+            "docs/component-b/pumps",
+            "--file-name",
+            "README.md",
+        ],
+    );
+    assert_eq!(under.code, Some(0), "{under:?}");
+    assert!(
+        root.at.join("docs/component-b/pumps/README.md").is_file(),
+        "{under:?}"
+    );
+
+    let strict = root.run(&["check", "--strict", "--no-cache"]);
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+}
+
+/// The shelf is refused where the caller did not name one of several, and
+/// where the name is not a shelf of the kind: a shelf of another kind, no
+/// shelf at all, and the wrong shelf of a kind that sits on one. Each refusal
+/// names the shelves that would do, and writes neither a document nor a claim.
+#[test]
+fn a_shelf_left_open_or_not_of_the_kind_is_refused_and_nothing_is_written() {
+    let root = Root::new("shelf-refused");
+    let docs = root.tree("docs");
+    let claims = root.tree(".headwater/ids");
+    let both: &[&str] = &["`component_a`", "`component_b`"];
+    let cases: [(&str, &[&str], &[&str]); 5] = [
+        ("component_doc", &[], both),
+        ("component_doc", &["--directory", "docs/component-b"], both),
+        ("component_doc", &["--shelf", "standard_docs"], both),
+        ("component_doc", &["--shelf", "no_such_shelf"], both),
+        (
+            "standard_doc",
+            &["--shelf", "component_b"],
+            &["`standard_docs`"],
+        ),
+    ];
+    for (kind, extra, shelves) in cases {
+        let ran = root.new_document(kind, "A refused note", extra);
+        assert_eq!(ran.code, Some(1), "{extra:?}: {ran:?}");
+        assert!(ran.err.contains("--shelf"), "{extra:?}: {ran:?}");
+        for shelf in shelves {
+            assert!(ran.err.contains(shelf), "{extra:?} {shelf}: {ran:?}");
+        }
+        if let ["--shelf", given] = extra {
+            assert!(
+                ran.err.contains(&format!("`--shelf {given}`")),
+                "the refusal names the value given: {ran:?}"
+            );
+        }
+        assert_eq!(root.tree("docs"), docs, "{extra:?} changed the tree");
+        assert_eq!(
+            root.tree(".headwater/ids"),
+            claims,
+            "{extra:?} changed the claim store"
+        );
+    }
+
+    // The one shelf of a kind that sits on one is accepted, and changes nothing.
+    let only = root.new_document(
+        "standard_doc",
+        "A named standard",
+        &["--shelf", "standard_docs"],
+    );
+    assert_eq!(only.code, Some(0), "{only:?}");
+    assert_eq!(
+        root.paths("docs/standards"),
+        ["docs/standards/a-named-standard.md"]
+    );
 }
