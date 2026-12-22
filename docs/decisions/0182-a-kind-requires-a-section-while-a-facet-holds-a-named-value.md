@@ -26,7 +26,7 @@ An adopter writes proposals that open at `proposed` and later reach `accepted`. 
 
 A section contract had two members, `require` and `optional`. `sections.require` held every document of the kind to the heading in every state. `sections.optional` held no document to it. So an accepted proposal with no `## Review` passed with no finding. On 2026-12-22 the clause `sections: {require_when: {Review: {status: accepted}}}` was refused at resolve, because the meta-schema did not declare it.
 
-[HW-DR-0119](0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md) gave facets the same clause, `facets.require_when`, and its first sentence groups facet and section requirements together. It does not cover a section. A section has a heading where a facet has a key, and the scaffolder writes a prompt under a section heading. So the section clause needs answers that HW-DR-0119 does not give.
+[HW-DR-0119](0119-a-kind-requires-a-facet-while-another-facet-holds-a-named-value.md) gave facets the same clause, `facets.require_when`. The rule that it extends in the [taxonomy model](../spec/taxonomy-model.md) groups facet and section requirements together, but the record does not cover a section. A section has a heading where a facet has a key, and the scaffolder writes a prompt under a section heading. So the section clause needs answers that HW-DR-0119 does not give.
 
 ## Decision
 
