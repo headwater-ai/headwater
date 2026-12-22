@@ -205,6 +205,7 @@ fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
         location: None,
         overlay: overlay.map(|path| path.to_string()),
         corpus_roots: vec!["docs".to_string()],
+        namespace: None,
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,

@@ -19,7 +19,7 @@
 
 use crate::error::{ResolveError, ResolveErrorKind};
 use crate::source::{Role, Source};
-use headwater_yaml::{Entry, Mapping, Spanned, Value};
+use headwater_yaml::{Entry, Mapping, Scalar, Spanned, Value};
 
 /// The top-level overlay key this module reads.
 pub const KEY: &str = "namespace";
@@ -30,7 +30,10 @@ pub const KEY: &str = "namespace";
 /// a bundle, an assembly's glue overlay, and every source of a publisher's
 /// maximal resolve. So is an adopter's empty string, because every scheme it
 /// covered would then be refused one at a time for a value written once.
-pub fn corpus(sources: &[Source]) -> Result<Option<Spanned<Value>>, Vec<ResolveError>> {
+pub fn corpus(
+    sources: &[Source],
+    _declared: Option<&Spanned<Scalar>>,
+) -> Result<Option<Spanned<Value>>, Vec<ResolveError>> {
     let mut found = None;
     let mut errors = Vec::new();
     for source in sources.iter().filter(|source| source.role == Role::Overlay) {

@@ -2,17 +2,18 @@
 //! The corpus namespace (#2029): one `namespace:` at the top of the adopter's
 //! overlay, copied into every identifier scheme that states none of its own.
 //!
-//! HW-DR-0025 is the contract: "A published source declares no namespace. The
-//! corpus that adopts it declares one in its overlay." The adopter's overlay is
-//! the one source that may carry the key, and a scheme's own namespace always
-//! wins over it.
+//! HW-DR-0025 is the contract: a published source declares no namespace, and
+//! the corpus that adopts it declares one in its consumer declaration or in its
+//! overlay (#2579). The adopter's overlay is the one source that may carry the
+//! key, and a scheme's own namespace always wins over both.
 //!
 //! The base is the validate fixture `a-scheme-that-names-nobody`: `open_id`
 //! omits its namespace, as a package does, and `answered_with_nothing_id`
 //! writes the empty string, as a consumer answering with nobody does.
 
 use headwater_resolve::render::render;
-use headwater_resolve::{resolve, Resolution, ResolveError, Role, Source};
+use headwater_resolve::{resolve, resolve_corpus, Resolution, ResolveError, Role, Source};
+use headwater_yaml::{Scalar, Span, Spanned, Style};
 
 const BASE: &str = include_str!("../fixtures/validate/a-scheme-that-names-nobody/base.yml");
 
@@ -190,6 +191,160 @@ fn with_no_corpus_namespace_the_refusal_names_the_one_line_remedy() {
         absent[0].contains("`identifier_schemes.open_id.namespace: <PREFIX>`"),
         "{refused:?}"
     );
+}
+
+// --- the namespace that the consumer declaration states (#2579) -------------
+
+/// `corpus.namespace` as `package::consumer` reads it.
+fn stated(text: &str, style: Style) -> Spanned<Scalar> {
+    Spanned::new(
+        Scalar {
+            text: text.to_string(),
+            style,
+        },
+        Span::default(),
+    )
+}
+
+/// `sources` under a declaration that states `namespace` and the root `docs`.
+fn under(
+    sources: &[Source],
+    namespace: Option<&Spanned<Scalar>>,
+) -> Result<Resolution, Vec<ResolveError>> {
+    resolve_corpus(sources, &["docs".to_string()], namespace)
+}
+
+/// The overlay that answers the empty scheme on its own, with `corpus` as the
+/// text above its operations.
+fn answering(corpus: &str) -> Source {
+    let text = format!(
+        "{corpus}override:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n"
+    );
+    overlay("overlay.yml", &text).adopter()
+}
+
+/// The declared value reaches every scheme that states none, a scheme's own
+/// value wins over it, and the taxonomy is the one that an overlay stating the
+/// same value resolves to, whatever style the value was written in.
+#[test]
+fn a_declared_namespace_fills_as_the_overlay_one_does() {
+    for (written, text, style) in [
+        ("ACME", "ACME", Style::Plain),
+        ("\"ACME\"", "ACME", Style::DoubleQuoted),
+        ("\"123\"", "123", Style::DoubleQuoted),
+        ("123", "123", Style::Plain),
+        ("NO", "NO", Style::Plain),
+        ("AC ME", "AC ME", Style::Plain),
+    ] {
+        let declared = under(&[base(), answering("")], Some(&stated(text, style)))
+            .unwrap_or_else(|errors| panic!("{written}: it resolves: {:?}", texts(&errors)));
+        assert_eq!(namespace_of(&declared, "open_id").as_deref(), Some(text));
+        assert_eq!(
+            namespace_of(&declared, "answered_with_nothing_id").as_deref(),
+            Some("OWN")
+        );
+        assert_eq!(declared.declared_namespace.as_deref(), Some(text));
+
+        let corpus = format!("namespace: {written}\n");
+        let from_overlay = under(&[base(), answering(&corpus)], None)
+            .unwrap_or_else(|errors| panic!("{written}: it resolves: {:?}", texts(&errors)));
+        assert_eq!(
+            render(&declared.taxonomy),
+            render(&from_overlay.taxonomy),
+            "{written}: one taxonomy whichever file states the value"
+        );
+        assert_eq!(
+            from_overlay.declared_namespace, None,
+            "{written}: the overlay's value is not a declared one"
+        );
+    }
+}
+
+/// Both files state one value, in two styles: it is accepted, because the
+/// comparison reads the decoded text.
+#[test]
+fn an_equal_namespace_in_both_files_is_accepted() {
+    for corpus in ["namespace: ACME\n", "namespace: \"ACME\"\n"] {
+        let resolution = under(
+            &[base(), answering(corpus)],
+            Some(&stated("ACME", Style::Plain)),
+        )
+        .unwrap_or_else(|errors| panic!("{corpus}: it resolves: {:?}", texts(&errors)));
+        assert_eq!(
+            namespace_of(&resolution, "open_id").as_deref(),
+            Some("ACME")
+        );
+        assert_eq!(texts(&resolution.validate()), Vec::<String>::new());
+    }
+}
+
+/// Both files state one and they differ: neither wins, and the one refusal
+/// names both values and both files. Case counts, because an identifier is
+/// compared with its case.
+#[test]
+fn two_different_namespaces_are_refused_with_both_values_and_both_files() {
+    for (declared, written) in [("ACME", "BETA"), ("ACME", "acme"), ("BETA", "ACME")] {
+        let refused = under(
+            &[base(), answering(&format!("namespace: {written}\n"))],
+            Some(&stated(declared, Style::Plain)),
+        )
+        .expect_err("two namespaces are refused");
+        assert_eq!(refused.len(), 1, "{:?}", texts(&refused));
+        assert_eq!(refused[0].source, "overlay.yml");
+        let text = refused[0].to_string();
+        for named in [
+            format!("`{declared}`"),
+            format!("`{written}`"),
+            "`corpus.namespace` in `.headwater/taxonomy.yml`".to_string(),
+            "overlay.yml".to_string(),
+        ] {
+            assert!(text.contains(&named), "the refusal names {named}: {text}");
+        }
+    }
+}
+
+/// A scheme's own `namespace` in the overlay is an operation on that scheme and
+/// not a second corpus namespace, so it conflicts with nothing.
+#[test]
+fn a_schemes_own_namespace_is_no_conflict_with_the_declared_one() {
+    let text = "add:\n  identifier_schemes.open_id.namespace: HW\noverride:\n  identifier_schemes.answered_with_nothing_id.namespace: OWN\n";
+    let resolution = under(
+        &[base(), overlay("overlay.yml", text).adopter()],
+        Some(&stated("ACME", Style::Plain)),
+    )
+    .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    assert_eq!(namespace_of(&resolution, "open_id").as_deref(), Some("HW"));
+}
+
+/// HW-DR-0025 stands where the declaration states the same value: a bundle, a
+/// glue overlay and a hub layer are still refused for the key.
+#[test]
+fn a_declared_namespace_lets_no_published_source_carry_one() {
+    for source in [
+        overlay("bundle.yml", "namespace: ACME\nadd: {}\n").selected_as("named"),
+        overlay("glue.yml", "namespace: ACME\nadd: {}\n"),
+        overlay("hub.yml", "namespace: ACME\nadd: {}\n").hub(),
+    ] {
+        let name = source.name.clone();
+        let refused = under(&[base(), source], Some(&stated("ACME", Style::Plain)))
+            .expect_err("a published source is refused");
+        let refused = texts(&refused);
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert!(
+            refused[0].contains("a published source declares no namespace"),
+            "{name}: {refused:?}"
+        );
+    }
+}
+
+/// The publisher's reading takes no declaration, so what it resolves carries no
+/// namespace.
+#[test]
+fn a_publisher_resolves_with_no_declared_namespace() {
+    let resolution =
+        resolve(&[base()]).unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    assert_eq!(resolution.declared_namespace, None);
+    assert_eq!(namespace_of(&resolution, "open_id"), None);
 }
 
 // --- the corpus namespace in a shelf path and layout (#2339) ----------------
@@ -417,6 +572,33 @@ fn the_upper_and_lower_placeholders_fill_side_by_side() {
     assert_eq!(
         shelf_member(&resolution, "decisions", "layout").as_deref(),
         Some("ACME-{seq:04d}-{slug}.md")
+    );
+    assert_eq!(texts(&resolution.validate()), Vec::<String>::new());
+}
+
+/// (7) A shelf fills from the declared namespace as it does from the overlay's
+/// (#2579).
+#[test]
+fn a_shelf_takes_the_declared_namespace() {
+    let resolution = under(
+        &[
+            base(),
+            shelf_overlay(
+                None,
+                "docs/{namespace}/{namespace_lower}-*.md",
+                "{namespace_lower}-{seq:04d}-{slug}.md",
+            ),
+        ],
+        Some(&stated("ACME", Style::Plain)),
+    )
+    .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    assert_eq!(
+        shelf_member(&resolution, "decisions", "path").as_deref(),
+        Some("docs/ACME/acme-*.md")
+    );
+    assert_eq!(
+        shelf_member(&resolution, "decisions", "layout").as_deref(),
+        Some("acme-{seq:04d}-{slug}.md")
     );
     assert_eq!(texts(&resolution.validate()), Vec::<String>::new());
 }
