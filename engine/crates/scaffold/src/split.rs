@@ -40,6 +40,16 @@
 //! verb reports, so an adopter sees all of them in one run. A plan with any
 //! refusal writes nothing.
 //!
+//! # A relative link is rewritten, or named
+//!
+//! A relative link counts from the directory of the file that holds it, and a
+//! document stands in another directory than its register. So each entry is
+//! read a second time from its own source with its links written for the
+//! directory the document goes into (#2351), through
+//! [`headwater_doc::relink`]. The file name and the identifier come from the
+//! first reading, so no link moves either one. A link the split leaves is a
+//! [`LeftLink`] of the plan: information, and never a refusal.
+//!
 //! # A second run writes nothing
 //!
 //! An entry whose identifier, kept or former, already resolves to a document of
@@ -53,7 +63,9 @@ use crate::{
     mint, one_shelf, place, placement, propose, slugify, Place, Refusal, Request, Sources,
 };
 use headwater_check::Date;
+use headwater_doc::relink::{self, Links, Reach};
 use headwater_meta::identifier::Template;
+use std::ops::Range;
 
 /// Which shape the register has, and how its parts map onto a document.
 pub enum Shape<'a> {
@@ -93,6 +105,9 @@ pub struct Ask<'a> {
     /// The one directory every entry goes into, where the shelf leaves it
     /// open: `--directory`, with the meaning it has for `new` (#2495).
     pub directory: Option<&'a str>,
+    /// The sites `corpus.sites` declares, whose rule says which anchors the
+    /// headings of a new document give.
+    pub sites: &'a [headwater_resolve::sites::Site],
 }
 
 impl Ask<'_> {
@@ -135,6 +150,17 @@ pub enum Fate {
     Already(String),
 }
 
+/// A link of an entry that the document carries as the register writes it,
+/// and that does not reach there what it reached in the register.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftLink {
+    /// The line of the register the link opens on.
+    pub line: usize,
+    /// The link as the register writes it.
+    pub link: String,
+    pub why: &'static str,
+}
+
 /// One entry, planned.
 #[derive(Clone, Debug)]
 pub struct Planned {
@@ -152,6 +178,10 @@ pub struct Planned {
     pub claim: Option<String>,
     pub text: String,
     pub fate: Fate,
+    /// The links the document carries as written, for a person to repair.
+    /// Nothing for an entry whose identifier already names a document, because
+    /// this run composes nothing for it.
+    pub left: Vec<LeftLink>,
 }
 
 /// Every entry of a register, planned, with no refusal.
@@ -213,6 +243,12 @@ impl Split {
                     self.file, entry.line
                 )),
             }
+            for left in &entry.left {
+                out.push_str(&format!(
+                    "    {}:{}: {} is left as written: {}\n",
+                    self.file, left.line, left.link, left.why
+                ));
+            }
         }
         out
     }
@@ -230,6 +266,12 @@ struct Entry {
     title: String,
     fields: Vec<(String, String)>,
     body: Body,
+    /// The bytes of the register the entry was read from: its row, or its
+    /// heading line and its body.
+    source: Range<usize>,
+    /// The header row and the delimiter row above a table row, and an empty
+    /// range for a headed section.
+    header: Range<usize>,
 }
 
 enum Body {
@@ -357,6 +399,10 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
             kept_highest = Some(kept_highest.map_or(sequence, |high| high.max(sequence)));
         }
     }
+
+    // The links of the whole register, read once: a reference definition can
+    // stand outside every entry.
+    let register = Register::read(sources.root, ask);
 
     // One reconcile for every value this run mints.
     let mut next: Option<u64> = None;
@@ -539,6 +585,17 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
         }
         proposed.minting = minting;
         proposed.path = place_at.clone();
+        let (moved, left) = match register.moved(ask, entry, &place_at) {
+            Ok(moved) => moved,
+            Err(why) => {
+                refused.push(refuse(Some(entry.line), why));
+                continue;
+            }
+        };
+        let entry = moved.as_ref().unwrap_or(entry);
+        if moved.is_some() {
+            name(sources, &mut proposed, &entry.title);
+        }
         let text = compose(
             sources,
             ask,
@@ -560,6 +617,7 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
             }
             Err(_) => Fate::New,
         };
+        let left = named(left, &text, ask.sites, &place_at);
         planned.push(Planned {
             line: entry.line,
             path: place_at,
@@ -572,6 +630,7 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
             },
             text,
             fate,
+            left,
         });
     }
 
@@ -595,7 +654,229 @@ fn already(entry: &Entry, path: &str, id: String) -> Planned {
         claim: None,
         text: String::new(),
         fate: Fate::Already(path.to_string()),
+        left: Vec::new(),
     }
+}
+
+/// The register as its links read it.
+struct Register {
+    /// The path of the register from the root, and `None` where it stands
+    /// outside the root.
+    path: Option<String>,
+    links: Links,
+}
+
+impl Register {
+    fn read(root: &std::path::Path, ask: &Ask<'_>) -> Register {
+        // The split reads a file whose front matter does not load, so its
+        // links are read from the whole text then.
+        let links = match headwater_doc::parse_prose(ask.text) {
+            Ok(document) => Links::of_file(&document.body, ask.text),
+            Err(_) => Links::of_file(&headwater_doc::body::scan(ask.text, ask.text, 0), ask.text),
+        };
+        Register {
+            path: from_root(root, ask.file),
+            links,
+        }
+    }
+
+    /// `entry` with its links written for the document at `path`, or nothing
+    /// where no link of it changes, and each link that stays as written and
+    /// might not reach its target from there.
+    fn moved(
+        &self,
+        ask: &Ask<'_>,
+        entry: &Entry,
+        path: &str,
+    ) -> Result<(Option<Entry>, Vec<Unmoved>), String> {
+        let links = self.links.part(ask.text, entry.source.clone());
+        if links.is_empty() {
+            return Ok((None, Vec::new()));
+        }
+        let source = &ask.text[entry.source.clone()];
+        let table = matches!(ask.shape, Shape::Table { .. });
+        let to = directory_of(path);
+        let (text, mut left) = links.rewritten(source, table, |written| self.reach(written, to).0);
+        left.sort_by_key(|link| link.at);
+        let line = |at: usize| entry.line + source[..at].matches('\n').count();
+        let mut left: Vec<Unmoved> = left
+            .into_iter()
+            .map(|link| {
+                let destination = link.destination.as_deref().unwrap_or_default();
+                Unmoved {
+                    heading: destination.strip_prefix('#').map(str::to_string),
+                    link: LeftLink {
+                        line: line(link.at),
+                        why: self
+                            .reach(destination, to)
+                            .1
+                            .unwrap_or("the split cannot rewrite its markup"),
+                        link: link.shown,
+                    },
+                }
+            })
+            .collect();
+        if text == source {
+            return Ok((None, left));
+        }
+        // The same reader over the entry alone, so a cell or a title is read
+        // from the rewritten source by the rule that read it before.
+        let read = match &ask.shape {
+            Shape::Table {
+                id,
+                title,
+                fields,
+                sections,
+            } => {
+                let table = format!("{}{text}\n", &ask.text[entry.header.clone()]);
+                read_table(ask.file, &table, *id, title, fields, sections)
+            }
+            Shape::Blocks { level, heading_id } => {
+                read_blocks(ask.file, &text, *level, *heading_id)
+            }
+        };
+        let mut read = read.ok().filter(|read| read.len() == 1).ok_or(
+            "the entry could not be read again with its links rewritten, so it was not split",
+        )?;
+        let mut moved = read.remove(0);
+        moved.line = entry.line;
+        // An identifier is a name and not a text, so the document takes the one
+        // `entry` holds, and a link inside it is named.
+        if moved.id != entry.id {
+            if let Some(id) = &entry.id {
+                left.insert(
+                    0,
+                    Unmoved {
+                        heading: None,
+                        link: LeftLink {
+                            line: entry.line,
+                            link: id.clone(),
+                            why: "it is in the identifier",
+                        },
+                    },
+                );
+            }
+        }
+        Ok((Some(moved), left))
+    }
+
+    /// Where `written`, a destination of the register, is reached from the
+    /// directory `to`, and why where it stays as written.
+    fn reach(&self, written: &str, to: &str) -> (Reach, Option<&'static str>) {
+        if written.is_empty()
+            || written.starts_with('/')
+            || headwater_doc::address::is_external(written)
+        {
+            return (Reach::Kept, None);
+        }
+        if let Some(fragment) = written.strip_prefix('#') {
+            return match fragment.is_empty() {
+                true => (Reach::Kept, None),
+                false => (Reach::Left, Some(NO_HEADING)),
+            };
+        }
+        let Some(register) = &self.path else {
+            return (Reach::Left, Some("the register is outside the root"));
+        };
+        let from = directory_of(register);
+        let split = written.find(['#', '?']).unwrap_or(written.len());
+        let (path, rest) = written.split_at(split);
+        if from == to && !path.is_empty() {
+            return (Reach::Kept, None);
+        }
+        let target = match path.is_empty() {
+            // A query alone names the register itself.
+            true => segments(register),
+            false => match relink::reached(&segments(from), path) {
+                Some(target) => target,
+                None => return (Reach::Left, Some("its path climbs above the root")),
+            },
+        };
+        let mut destination = relink::relative(&segments(to), &target);
+        // A path that names a directory by its last `/` still does.
+        if path.ends_with('/') && !destination.is_empty() && !destination.ends_with('/') {
+            destination.push('/');
+        }
+        // `./a:b.md` and `./` need their first segment, or the one reads as a
+        // scheme and the other as nothing.
+        if destination.is_empty() || headwater_doc::address::is_external(&destination) {
+            destination.insert_str(0, "./");
+        }
+        (Reach::At(format!("{destination}{rest}")), None)
+    }
+}
+
+const NO_HEADING: &str = "the new document has no heading for it";
+
+/// A link that stays as written, and the heading it names where it names one
+/// alone, which only the composed document answers.
+struct Unmoved {
+    link: LeftLink,
+    heading: Option<String>,
+}
+
+/// The links of `left` to report for the composed document `text` at `path`: a
+/// link to a heading alone is right where that document has the heading.
+fn named(
+    left: Vec<Unmoved>,
+    text: &str,
+    sites: &[headwater_resolve::sites::Site],
+    path: &str,
+) -> Vec<LeftLink> {
+    let anchors = match left.iter().any(|link| link.heading.is_some()) {
+        true => headwater_doc::parse(text)
+            .map(|document| {
+                let rule = headwater_resolve::sites::of(sites, path)
+                    .map(|site| site.anchors)
+                    .unwrap_or_default();
+                headwater_doc::address::anchors_under(&document.body, rule)
+            })
+            .unwrap_or_default(),
+        false => Vec::new(),
+    };
+    left.into_iter()
+        .filter(|link| {
+            link.heading
+                .as_ref()
+                .is_none_or(|heading| !anchors.contains(heading))
+        })
+        .map(|link| link.link)
+        .collect()
+}
+
+/// A path of the tree as a destination spells it, where `%`, `#` and `?` in a
+/// folder name would read as an escape, a fragment and a query.
+fn segments(directory: &str) -> String {
+    directory
+        .replace('%', "%25")
+        .replace('#', "%23")
+        .replace('?', "%3F")
+}
+
+fn directory_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(directory, _)| directory)
+}
+
+/// `file`, which the caller spells as it likes, as a path from `root` with `/`
+/// separators. `None` where it stands outside the root.
+fn from_root(root: &std::path::Path, file: &str) -> Option<String> {
+    let given = std::path::Path::new(file);
+    let within = match given.is_absolute() {
+        true => given
+            .strip_prefix(root)
+            .ok()
+            .map(|path| path.to_string_lossy().replace('\\', "/")),
+        false => Some(file.to_string()),
+    };
+    if let Some(path) = within.and_then(|path| relink::reached("", &path)) {
+        return Some(path);
+    }
+    // A path that leaves the root and comes back, and a root spelled another
+    // way than the file, are settled on disk.
+    let root = root.canonicalize().ok()?;
+    let at = root.join(given).canonicalize().ok()?;
+    let within = at.strip_prefix(&root).ok()?;
+    Some(within.to_string_lossy().replace('\\', "/"))
 }
 
 /// A file name that is the slug, or a sequence and a hyphen before it.
@@ -630,6 +911,13 @@ fn propose_untaken(
         drafted_by: ask.drafted_by,
     };
     let mut proposed = propose(sources, &request).map_err(|why| why.to_string())?;
+    name(sources, &mut proposed, title);
+    Ok(proposed)
+}
+
+/// Give a plan another title than the one `propose` read, which moves neither
+/// the path nor the identifier it chose.
+fn name(sources: &Sources<'_>, proposed: &mut crate::Plan, title: &str) {
     proposed.title = title.to_string();
     let name = sources.shape.facet_in_role("name").map(|f| f.name.clone());
     for field in &mut proposed.fields {
@@ -637,7 +925,6 @@ fn propose_untaken(
             field.value = title.to_string();
         }
     }
-    Ok(proposed)
 }
 
 fn mapped_fields<'a>(shape: &'a Shape<'a>) -> Vec<(&'a str, &'a String)> {
@@ -797,6 +1084,15 @@ fn read_table(
         why,
     };
     let lines: Vec<&str> = text.lines().collect();
+    // The byte each line starts at, so an entry names its own source.
+    let starts: Vec<usize> = text
+        .split_inclusive('\n')
+        .scan(0, |offset, line| {
+            let start = *offset;
+            *offset += line.len();
+            Some(start)
+        })
+        .collect();
     // Find every table: a line with a pipe, followed by a delimiter row.
     let mut tables: Vec<usize> = Vec::new();
     let mut in_fence: Option<&str> = None;
@@ -908,6 +1204,7 @@ fn read_table(
     while row_at < lines.len() && !lines[row_at].trim().is_empty() && lines[row_at].contains('|') {
         let line = row_at + 1;
         let row = cells(lines[row_at]);
+        let source = starts[row_at]..starts[row_at] + lines[row_at].len();
         row_at += 1;
         if row.len() != header.len() {
             refused.push(refuse(
@@ -946,6 +1243,8 @@ fn read_table(
                     .filter_map(|(at, name)| at.map(|at| ((*name).clone(), row[at].clone())))
                     .collect(),
             ),
+            source,
+            header: starts[header_at]..starts[header_at + 2],
         });
     }
     match refused.is_empty() {
@@ -997,9 +1296,11 @@ fn read_blocks(
         offset += line.len();
     }
     let mut refused = Vec::new();
-    // (line number, heading text, start of the body, end of the body)
-    let mut blocks: Vec<(usize, String, usize, usize)> = Vec::new();
-    let mut open: Option<(usize, String, usize)> = None;
+    // (line number, heading text, start of the heading line, start of the
+    // body), and the end of the body
+    type Open = (usize, String, usize, usize);
+    let mut blocks: Vec<(Open, usize)> = Vec::new();
+    let mut open: Option<Open> = None;
     let mut in_fence: Option<&str> = None;
     // A heading above the entries' level, after the first entry: the line it
     // is on, and whether any text stood under it.
@@ -1021,12 +1322,12 @@ fn read_blocks(
         }
         match heading(line) {
             Some((found, words)) if found <= level => {
-                if let Some((at, name, from)) = open.take() {
-                    blocks.push((at, name, from, *start));
+                if let Some(block) = open.take() {
+                    blocks.push((block, *start));
                 }
                 if found == level {
                     above = None;
-                    open = Some((n + 1, words.to_string(), *after));
+                    open = Some((n + 1, words.to_string(), *start, *after));
                 } else if !blocks.is_empty() {
                     above = Some(n + 1);
                 }
@@ -1041,8 +1342,8 @@ fn read_blocks(
             }
         }
     }
-    if let Some((at, name, from)) = open.take() {
-        blocks.push((at, name, from, text.len()));
+    if let Some(block) = open.take() {
+        blocks.push((block, text.len()));
     }
     if blocks.is_empty() {
         return Err(vec![refuse(
@@ -1051,7 +1352,7 @@ fn read_blocks(
         )]);
     }
     let mut entries = Vec::new();
-    for (line, words, from, to) in blocks {
+    for ((line, words, start, from), to) in blocks {
         let (id, title) = match heading_id {
             true => match words.split_once(char::is_whitespace) {
                 Some((id, rest)) => (
@@ -1083,6 +1384,8 @@ fn read_blocks(
             title,
             fields: Vec::new(),
             body: Body::Verbatim(text[from..to].to_string()),
+            source: start..to,
+            header: 0..0,
         });
     }
     match refused.is_empty() {
@@ -1182,5 +1485,92 @@ mod tests {
         assert!(ends_in_slug("docs/r/0003-the-pump.md", "the-pump"));
         assert!(ends_in_slug("docs/r/the-pump.md", "the-pump"));
         assert!(!ends_in_slug("docs/r/0003-not-the-pump.md", "the-pump"));
+    }
+
+    /// Where each kind of destination goes from a register at
+    /// `docs/a b/c#/r.md` into `docs/new`.
+    #[test]
+    fn a_destination_of_the_register_is_written_from_the_new_directory_or_kept() {
+        let register = |path: Option<&str>| Register {
+            path: path.map(str::to_string),
+            links: Links::default(),
+        };
+        let at = register(Some("docs/a b/c#/r.md"));
+        let to = |written: &str| at.reach(written, "docs/new").0;
+        for (written, expected) in [
+            ("x.md", "../a b/c%23/x.md"),
+            ("./x.md?q=1#y", "../a b/c%23/x.md?q=1#y"),
+            ("../x.md", "../a b/x.md"),
+            ("guide/", "../a b/c%23/guide/"),
+            ("../../new/x.md", "x.md"),
+            ("../../new/", "../new/"),
+            ("../../../", "../../"),
+            ("?q=1", "../a b/c%23/r.md?q=1"),
+            ("../../new/x:y.md", "./x:y.md"),
+        ] {
+            assert_eq!(to(written), Reach::At(expected.to_string()), "{written}");
+        }
+        for written in ["/x.md", "https://x.example", "mailto:a@b.example", "#", ""] {
+            assert_eq!(to(written), Reach::Kept, "{written}");
+        }
+        for written in ["#x", "../../../../x.md"] {
+            assert_eq!(to(written), Reach::Left, "{written}");
+        }
+        // A document beside its register keeps the author's spelling, and a
+        // register outside the root has no path to count from.
+        assert_eq!(at.reach("./x.md", "docs/a b/c#").0, Reach::Kept);
+        let outside = register(None);
+        assert_eq!(
+            outside.reach("x.md", "docs/new"),
+            (Reach::Left, Some("the register is outside the root"))
+        );
+        assert_eq!(outside.reach("/x.md", "docs/new").0, Reach::Kept);
+    }
+
+    /// The anchors of a new document are the ones the site that holds it
+    /// gives, as `link.fragment.unresolved` reads them.
+    #[test]
+    fn a_heading_is_looked_for_by_the_anchor_rule_of_the_site() {
+        let unmoved = |heading: &str| Unmoved {
+            heading: Some(heading.to_string()),
+            link: LeftLink {
+                line: 1,
+                link: heading.to_string(),
+                why: NO_HEADING,
+            },
+        };
+        let site = headwater_resolve::sites::Site {
+            written: "docs".to_string(),
+            root: "docs".to_string(),
+            page_extension: None,
+            anchors: headwater_doc::address::AnchorRule::Vitepress,
+        };
+        let text = "---\nid: X\n---\n\n# X\n\n## 2.0 Release\n";
+        for (sites, expected) in [(vec![site], "20-release"), (Vec::new(), "_2-0-release")] {
+            let left = vec![unmoved("20-release"), unmoved("_2-0-release")];
+            let named = named(left, text, &sites, "docs/r/x.md");
+            let links: Vec<&str> = named.iter().map(|left| left.link.as_str()).collect();
+            assert_eq!(links, [expected]);
+        }
+    }
+
+    #[test]
+    fn a_register_path_is_read_from_the_root_however_it_is_spelled() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let name = root.file_name().expect("a name").to_string_lossy();
+        for spelled in [
+            "src/split.rs".to_string(),
+            "./src/../src/split.rs".to_string(),
+            format!("{}/src/split.rs", root.display()),
+            format!("{}/src/../src/split.rs", root.display()),
+            format!("../{name}/src/split.rs"),
+        ] {
+            assert_eq!(
+                from_root(root, &spelled).as_deref(),
+                Some("src/split.rs"),
+                "{spelled}"
+            );
+        }
+        assert_eq!(from_root(root, "../doc/src/lib.rs"), None);
     }
 }

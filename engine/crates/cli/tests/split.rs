@@ -1137,3 +1137,291 @@ fn a_directory_is_taken_where_the_shelf_leaves_it_open_and_refused_elsewhere() {
         "an entry split anywhere is already split"
     );
 }
+
+/// A corpus with `register` at `docs/registers/deep/register.md`, which is
+/// deeper than `docs/requirements/`, and the files its links reach.
+fn linked_root(label: &str, register: String) -> Root {
+    Root::new(
+        label,
+        &[
+            ("docs/registers/deep/register.md", register),
+            (
+                "docs/registers/deep/sibling.md",
+                "# Sibling\n\n## Part one\n\nText.\n".to_string(),
+            ),
+            ("docs/registers/deep/pic.png", "a picture\n".to_string()),
+            ("docs/other/far.md", "# Far\n\nText.\n".to_string()),
+        ],
+    )
+}
+
+const REGISTER: &str = "docs/registers/deep/register.md";
+
+/// Each path of `text` that a link or an `href` names, held to stand on disk
+/// when it is read from `docs/requirements/`.
+fn every_relative_link_resolves(root: &Root, text: &str) {
+    let mut seen = 0;
+    for opener in ["](<", "](", "href=\""] {
+        for (at, _) in text.match_indices(opener) {
+            let rest = &text[at + opener.len()..];
+            let end = rest
+                .find([')', '>', '"', ' ', '#'])
+                .expect("the destination ends");
+            let path = &rest[..end];
+            if path.starts_with(['<', '/']) || path.is_empty() || path.contains("://") {
+                continue;
+            }
+            seen += 1;
+            assert!(
+                root.at.join("docs/requirements").join(path).exists(),
+                "`{path}` resolves from the new document\n{text}"
+            );
+        }
+    }
+    assert!(seen > 0, "the document holds a relative link\n{text}");
+}
+
+/// The decisive case of #2351. Every relative link of a row, in each form and
+/// in each mapped cell, reaches the same file from the new document, and an
+/// absolute path, an external URL and a code span keep their bytes.
+#[test]
+fn a_relative_link_in_a_cell_reaches_the_same_file_from_the_new_document() {
+    let root = linked_root("links", fixture("register-links.md"));
+    let errors = root.errors();
+    let written = root.split(REGISTER, TABLE, &["--write"]);
+    assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+    let checked = root.run(&["check", "--strict"]);
+    assert!(
+        !String::from_utf8_lossy(&checked.stdout).contains("link.path.unresolved ("),
+        "every link of the new documents resolves\n{}",
+        text(&checked)
+    );
+    assert_eq!(root.errors(), errors, "the split adds no error");
+    assert!(
+        !String::from_utf8_lossy(&written.stdout).contains("left as written"),
+        "every link was rewritten or is right as it stands\n{}",
+        text(&written)
+    );
+    // An entry whose links are rewritten is still named by its own row.
+    let plan = String::from_utf8_lossy(&written.stdout).to_string();
+    for expected in [
+        format!(
+            "  {REGISTER}:7 -> docs/requirements/0001-the-pump-starts-on-demand.md (HW-REQ-0001)\n"
+        ),
+        format!(
+            "  {REGISTER}:8 -> docs/requirements/0002-pump-two-sibling-md-stops.md (HW-REQ-0002)\n"
+        ),
+    ] {
+        assert!(plan.contains(&expected), "{expected}\n{plan}");
+    }
+
+    let first = root.read("docs/requirements/0001-the-pump-starts-on-demand.md");
+    for expected in [
+        "summary: \"The pump starts as [the sibling](../registers/deep/sibling.md) says.\"\n",
+        "See [part one](../registers/deep/sibling.md#part-one) and [the far file](../other/far.md \"Far\").\n",
+        "Read [a | b](<../registers/deep/sibling.md>), ![the picture](../registers/deep/pic.png), [the far one](../other/far.md 'Far | file'), [far](../other/far.md 'Far | file'), [far](../other/far.md 'Far | file') and <a href=\"../registers/deep/sibling.md\">the tag</a>.\n",
+    ] {
+        assert!(first.contains(expected), "{expected}\n{first}");
+    }
+    every_relative_link_resolves(&root, &first);
+
+    // The slug is the one of the title as the register writes it, and the
+    // facet and the H1 hold one title.
+    let second = root.read("docs/requirements/0002-pump-two-sibling-md-stops.md");
+    for expected in [
+        "title: \"Pump [two](../registers/deep/sibling.md) stops\"\n",
+        "\n# Pump [two](../registers/deep/sibling.md) stops\n",
+        "See [the root path](/docs/other/far.md), [the web](https://example.com/a.md), [the web again](https://example.com/c.md) and <https://example.com/b>.\n",
+        "Type `[code](sibling.md)` and read `docs/registers/deep/`.\n",
+    ] {
+        assert!(second.contains(expected), "{expected}\n{second}");
+    }
+    assert_eq!(
+        root.read(REGISTER),
+        fixture("register-links.md"),
+        "the register is never changed"
+    );
+
+    let after = root.tree();
+    let again = root.split(REGISTER, TABLE, &["--write"]);
+    assert!(
+        String::from_utf8_lossy(&again.stdout).contains("Nothing to write"),
+        "{}",
+        text(&again)
+    );
+    assert_eq!(root.tree(), after, "a second --write writes nothing");
+
+    // The path of the register is the caller's to spell, and each spelling
+    // gives one plan.
+    for absolute in [false, true] {
+        let fresh = linked_root("links-spelled", fixture("register-links.md"));
+        let spelled = match absolute {
+            true => fresh.at.join(REGISTER).to_string_lossy().to_string(),
+            false => "./docs/other/../registers/deep/register.md".to_string(),
+        };
+        let written = fresh.split(&spelled, TABLE, &["--write"]);
+        assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+        assert_eq!(
+            fresh.read("docs/requirements/0001-the-pump-starts-on-demand.md"),
+            first,
+            "{spelled}"
+        );
+    }
+}
+
+/// A link the split leaves is named with its line and the reason, and it stops
+/// nothing: a heading of the register, a path above the root, a link in the
+/// identifier cell and an `href` with a character reference. A heading the new
+/// document has is not named.
+#[test]
+fn a_link_the_split_leaves_is_named_with_its_line() {
+    let register = "# R\n\n## Local\n\n| ID | Title | Summary | Requirement | Verification |\n|---|---|---|---|---|\n| HW-REQ-0001 | One | One. | See [here](#local) and [this](#verification). | One. |\n| [P-2](sibling.md) | Two | Two. | See [up](../../../../up.md). | <a href=\"sibling.md?a&amp;b\">x</a> |\n";
+    let root = linked_root("left", register.to_string());
+    let written = root.split(REGISTER, TABLE, &["--write"]);
+    assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+    let stdout = String::from_utf8_lossy(&written.stdout).to_string();
+    // Each entry is followed by the links it leaves, in the order they stand.
+    let row = |links: &[(usize, &str, &str)]| -> String {
+        links
+            .iter()
+            .map(|(line, link, why)| {
+                format!("    {REGISTER}:{line}: {link} is left as written: {why}\n")
+            })
+            .collect()
+    };
+    let first = format!(
+        "  {REGISTER}:7 -> docs/requirements/0001-one.md (HW-REQ-0001)\n{}",
+        row(&[(
+            7,
+            "[here](#local)",
+            "the new document has no heading for it"
+        )])
+    );
+    let second = row(&[
+        (8, "[P-2](sibling.md)", "it is in the identifier"),
+        (
+            8,
+            "[up](../../../../up.md)",
+            "its path climbs above the root",
+        ),
+        (
+            8,
+            "href=\"sibling.md?a&amp;b\"",
+            "the split cannot rewrite its markup",
+        ),
+    ]);
+    for expected in [first, second] {
+        assert!(stdout.contains(&expected), "{expected}\n{stdout}");
+    }
+    assert_eq!(stdout.matches("is left as written").count(), 4, "{stdout}");
+    let one = root.read("docs/requirements/0001-one.md");
+    assert!(
+        one.contains("See [here](#local) and [this](#verification).\n"),
+        "{one}"
+    );
+    let two = root.read("docs/requirements/0002-two.md");
+    for expected in [
+        "former_ids:\n  - \"[P-2](sibling.md)\"\n",
+        "See [up](../../../../up.md).\n",
+        "<a href=\"sibling.md?a&amp;b\">x</a>\n",
+    ] {
+        assert!(two.contains(expected), "{expected}\n{two}");
+    }
+}
+
+/// A headed section keeps every byte, CRLF line ends included, apart from the
+/// destination of each relative link. A `#note` that the section itself holds
+/// is right in the new document, and one that names another section is named
+/// with its own line.
+#[test]
+fn a_headed_section_keeps_its_bytes_apart_from_its_relative_links() {
+    let source = "# R\n\n## HW-REQ-0001 One [t](sibling.md)\n\nSee [s](sibling.md) and\n[n](#note), [g](#block-two).\n\n### Note\n\n[own][o] and [other][x].\n\n[o]: ../../other/far.md \"Far\"\n\n## HW-REQ-0002 Block two\n\nText.\n\n[x]: sibling.md\n".replace('\n', "\r\n");
+    let root = linked_root("headed-links", source);
+    let flags = [
+        "--kind",
+        "requirement",
+        "--heading",
+        "2",
+        "--heading-id",
+        "--now",
+        NOW,
+    ];
+    let written = root.split(REGISTER, &flags, &["--write"]);
+    assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+    let stdout = String::from_utf8_lossy(&written.stdout).to_string();
+    assert!(
+        stdout.contains(&format!(
+            "    {REGISTER}:6: [g](#block-two) is left as written: the new document has no heading for it\n"
+        )),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!(
+            "  {REGISTER}:3 -> docs/requirements/0001-one-t-sibling-md.md (HW-REQ-0001)\n"
+        )),
+        "{stdout}"
+    );
+    assert_eq!(stdout.matches("is left as written").count(), 1, "{stdout}");
+    let one = root.read("docs/requirements/0001-one-t-sibling-md.md");
+    assert!(
+        one.contains("title: \"One [t](../registers/deep/sibling.md)\"\n"),
+        "{one}"
+    );
+    let body = "\r\nSee [s](../registers/deep/sibling.md) and\r\n[n](#note), [g](#block-two).\r\n\r\n### Note\r\n\r\n[own][o] and [other](../registers/deep/sibling.md).\r\n\r\n[o]: ../other/far.md \"Far\"\r\n\r\n";
+    assert!(one.contains(&format!("---\n{body}")), "{one}");
+}
+
+/// A register with front matter, and one whose front matter does not load,
+/// which the split has always read, have their links rewritten too.
+#[test]
+fn a_register_with_front_matter_has_its_links_rewritten() {
+    for (label, front) in [
+        ("front", "---\ntitle: \"R\"\n---\n\n"),
+        ("front-bad", "---\ntitle: [\n---\n\n"),
+    ] {
+        let source = format!("{front}{}", fixture("register-links.md"));
+        let root = linked_root(label, source);
+        let written = root.split(REGISTER, TABLE, &["--write"]);
+        assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+        let first = root.read("docs/requirements/0001-the-pump-starts-on-demand.md");
+        assert!(
+            first.contains("See [part one](../registers/deep/sibling.md#part-one) and [the far file](../other/far.md \"Far\").\n"),
+            "{label}\n{first}"
+        );
+        every_relative_link_resolves(&root, &first);
+    }
+}
+
+/// The plan names a heading alone by the anchors the declared site gives, so
+/// it agrees with what `link.fragment.unresolved` reports after the split.
+#[test]
+fn a_link_to_a_heading_alone_is_read_under_the_site_of_the_new_document() {
+    let register = "## HW-REQ-0001 One\n\n[github](#20-release) and [vitepress](#_2-0-release).\n\n### 2.0 Release\n\nText.\n";
+    let root = linked_root("left-site", register.to_string());
+    let declared = root.read(".headwater/taxonomy.yml");
+    root.write(
+        ".headwater/taxonomy.yml",
+        &declared.replacen(
+            "\n  root: docs\n",
+            "\n  root: docs\n  sites:\n    - root: docs\n      anchors: vitepress\n",
+            1,
+        ),
+    );
+    let flags = [
+        "--kind",
+        "requirement",
+        "--heading",
+        "2",
+        "--heading-id",
+        "--now",
+        NOW,
+    ];
+    let written = root.split(REGISTER, &flags, &["--write"]);
+    assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+    let stdout = String::from_utf8_lossy(&written.stdout).to_string();
+    assert!(
+        stdout.contains("[github](#20-release) is left as written")
+            && !stdout.contains("[vitepress]"),
+        "{stdout}"
+    );
+}

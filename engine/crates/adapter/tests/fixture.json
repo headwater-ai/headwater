@@ -1349,7 +1349,7 @@
     {
       "rule": "identifier.unusable",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": [
         "OB-FIX-26"
       ]
@@ -1472,7 +1472,7 @@
     {
       "rule": "link.path.unresolved",
       "scope": "corpus",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {

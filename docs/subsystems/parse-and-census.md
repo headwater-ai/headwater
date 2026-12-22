@@ -75,6 +75,10 @@ The scan keeps three things. `Block` is each block in document order, with its s
 
 `address.rs` reads a link destination and opens no file. It says whether a destination leaves the repository, and where its path stops and its fragment starts. It also says what the percent escapes of a destination spell, and which anchors the headings of a page give. The link graph binds with it, and `link.fragment.unresolved` compares with it, so two verbs cannot read one link in two ways (#2395). The question of what stands at a path belongs to the caller.
 
+### One rewriter of copied links
+
+`relink.rs` finds the links and the `<a>` tags in a stretch of a parsed body, and it writes the stretch again with new destinations. The caller supplies each new destination and tells the rewriter which links to leave. The rewriter returns each relative link that it left, so that the caller can name it. `headwater split` uses it, and so do the `agent_rules` and `shelf_sections` projections. Those three writers therefore cannot read one link in two ways (#2351).
+
 ### Sentences
 
 `sentences.rs` splits the text that the author wrote into sentences. [The check layer](../spec/check-layer.md) puts segmentation on the correctness-root list, and [Q5](../spec/decisions.md#q5--voice-checking-depth) measured that 32 of 58 sentence-length errors on one landing were defects in the splitter. The module works on the runs that `body.rs` gives it, so it removes no Markdown itself.
