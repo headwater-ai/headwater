@@ -184,6 +184,11 @@ pub struct Census {
     /// The marked files in an agent harness's rule directories outside the
     /// corpus root, which are not rows either. The orphan rule of the generator
     /// reads them beside the rows. See [`crate::harness`].
+    ///
+    /// [`take`] does not look for the leftover `AGENTS.md` files that belong
+    /// here too, because that walk lists the whole work tree and only the
+    /// orphan rule reads it. A caller that reports orphans adds them from
+    /// [`crate::harness::directory_files`] (#2524).
     pub marked_outside: Vec<crate::harness::MarkedOutside>,
 }
 

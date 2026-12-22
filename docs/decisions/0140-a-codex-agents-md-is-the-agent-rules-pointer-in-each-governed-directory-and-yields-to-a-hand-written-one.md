@@ -3,7 +3,7 @@ id: HW-DR-0140
 status: current
 status_since: 2026-12-07
 summary: "An agent_rules output of {dir}/AGENTS.md writes one Codex file in each directory that a source governs, with one pointer entry per source. It yields to a file a person wrote there and reports the path, and it withholds the root"
-last_verified: 2026-12-07
+last_verified: 2026-12-22
 title: "140 — A Codex AGENTS.md is the agent rules pointer in each governed directory and yields to a hand-written one"
 provenance:
   warrant: asserted
@@ -72,7 +72,9 @@ Each entry names its own patterns, so a reader can see which files of the direct
 
 The cap of Codex is a different figure. `project_doc_max_bytes` bounds the whole chain from the root to the working directory, and that chain includes the files that people wrote. `per_file` bounds one generated file, and `aggregate` bounds all of them across directories, not along one chain. No check reads the chain. An adopter keeps `per_file` times the depth of the deepest governed directory, plus the root file, below the cap.
 
-**The orphan rule reads a leftover file.** The census walks the work tree from the base, outside the corpus roots, and keeps each marked regular file named `AGENTS.md`. It skips `.git`, symlinks, and a subdirectory that holds a consumer declaration of its own. The orphan rule of the generator reads that list, as it reads the rule directories (#2091). The walk reads every directory of the tree. A large ignored tree, such as `node_modules` or a cargo `target`, opens this choice again. The other choice is a list of tracked files from git.
+**The orphan rule reads a leftover file.** The census walks the work tree from the base, outside the corpus roots, and keeps each marked regular file named `AGENTS.md`. It skips `.git`, symlinks, and a subdirectory that holds a consumer declaration of its own. The orphan rule of the generator reads that list, as it reads the rule directories (#2091). The walk first read every directory of the tree on each run. This record named a large ignored tree, such as `node_modules` or a cargo `target`, as the condition that opens this choice again.
+
+**The walk runs only for a verb that reports orphans, and it lists no directory that git ignores (2026-12-22).** [#2524](https://github.com/headwater-ai/headwater/issues/2524) met the condition above. `headwater check` opened each folder of an ignored build output, and no rule of the check read the result. So `headwater generate` and `headwater conformance` run the walk, and `headwater check` does not. The walk asks git one time for the paths it ignores. It passes over each of them, a directory or a file, so a marked `AGENTS.md` that git ignores is not an orphan. Outside a git work tree, git ignores nothing and the walk reads the whole tree. This record does not take a list of tracked files, because a leftover that nobody added to git is still a leftover.
 
 ## Consequences
 
@@ -80,7 +82,7 @@ The cap of Codex is a different figure. `project_doc_max_bytes` bounds the whole
 
 A hand-written `AGENTS.override.md` in a directory replaces the generated `AGENTS.md` there, because Codex reads at most one file in each directory. The engine does not read the override, so the generated file stands and Codex does not load it. A fallback name from `project_doc_fallback_filenames` is read only where `AGENTS.md` is missing, so it does not hide a generated file.
 
-The census now walks the work tree on each run. On a worktree of this repository on 2026-12-07, `find` counted 743 directories outside `.git`.
+A run of `headwater generate` or `headwater conformance` walks the work tree. On a worktree of this repository on 2026-12-07, `find` counted 743 directories outside `.git`.
 
 This repository declares no `{dir}/AGENTS.md` projection, and its lock does not move. Its top-level `AGENTS.md` is a symlink to the hand-written `CLAUDE.md`, so Q1 would skip it in any case. Whether to dogfood the Codex form here is a separate question for the owner.
 
