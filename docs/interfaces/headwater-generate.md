@@ -233,7 +233,7 @@ Every other projection is still held to regeneration, so a stale shelf index or 
 
 **A document with a `governs` edge to `.headwater/corpus.json` still needs the file.** Its anchor binds to nothing where the file is absent, and `headwater check --strict` then fails.
 
-The command refuses a `descriptor` that is not a mapping or that is empty, a key in it other than `committed`, and a value other than `true` or `false`. The message names the key. An engine before the release that added this block ignores it, so its `--check` exits 1 for an absent file. State an `engine` range that begins at that release.
+The command refuses a `descriptor` that is not a mapping, and one that is empty. It refuses a key in the block other than `committed`, and a value other than `true` or `false`. The message names the key. An engine before the release that added this block ignores it, so its `--check` exits 1 for an absent file. State an `engine` range that begins at that release.
 
 **`.headwater/capture-cost.jsonl` can also be ignored in git, and it needs no statement.** [`headwater new`](headwater-new.md) makes that file where it is absent, and `generate --check` never reads it. [`headwater capture`](headwater-capture.md) then reads only the documents that this machine made, because the readings of other machines are not in the repository.
 

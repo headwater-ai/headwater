@@ -4262,6 +4262,9 @@ mod paint_tests {
                 recorded: 1,
                 current: 2,
             }),
+            // No run sets this beside `producer`. It is here so that the cases
+            // below reach the line.
+            producer_unread: true,
             unsettled: None,
             withheld: false,
         }
