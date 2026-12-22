@@ -187,6 +187,14 @@ fn a_clone_that_states_the_descriptor_is_not_committed_passes_generate_check_wit
         "the stale export is not named:\n{said}"
     );
 
+    // So does another projection that is absent.
+    std::fs::remove_file(clone.join("exports/filtered.json")).expect("the export goes");
+    let said = exits(&clone, &["generate", "--check"], 1);
+    assert!(
+        said.contains("exports/filtered.json\n    not committed, and this run would write it"),
+        "the absent export is not named:\n{said}"
+    );
+
     // Without the statement, the same clone fails, as it always did.
     let clone = holder.join("two");
     edit(&clone, DECLARATION, STATEMENT, "");
