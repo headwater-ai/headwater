@@ -3,7 +3,9 @@
 # workflow, or a check run still going is not finished; a finished commit is
 # reported green or red by name and red still exits 0; a cancelled run that
 # another run of the same workflow on the same commit superseded is left out,
-# with its check runs, and a lone cancelled run stays red; a short sha is
+# with its check runs, and a lone cancelled run stays red; a required check
+# with only skipped runs is not finished, and a pull_request run supersedes no
+# cancelled push run; a short sha is
 # resolved before the runs endpoint is asked; and the legacy combined-status
 # endpoint, which answers `pending` forever on this repository, is never read.
 #
@@ -15,10 +17,12 @@
 # the endpoint it was asked for, takes the program after `--jq`, and runs it
 # with `jq -r` over that body. So every case that reaches `gh` runs the
 # script's own filter, and a change to a filter fails a case here. A case
-# writes a workflow run as `id|status|conclusion|name|check_suite_id|head_branch`
+# writes a workflow run as `id|status|conclusion|name|check_suite_id|head_branch`,
+# with `|event` after it when the event is not `push`,
 # and a check run as `status|conclusion|name|check_suite.id`, and `runs_json`
 # and `checks_json` turn the rows into the JSON body of the runs endpoint and
-# of the check-runs endpoint, with `null` for each `-`.
+# of the check-runs endpoint, with `null` for each `-`. The ruleset is a fixed
+# body that requires three checks, and `RULES` names another one.
 
 set -u
 
@@ -50,6 +54,7 @@ case "$*" in
     *"/commits/0123456"*"/check-runs"*) body=$CHECKS ;;
     *"actions/runs?head_sha=0123456789abcdef0123456789abcdef01234567"*) body=$RUNS ;;
     *"actions/runs"*) body=$EMPTY ;;
+    *"rules/branches/main "*) body=$RULES ;;
     *"/commits/0123456 "* | *"/commits/0123456789abcdef0123456789abcdef01234567 "*) body=$COMMIT ;;
     *) exit 1 ;;
 esac
@@ -70,13 +75,15 @@ commit="$scratch/commit.json"
 empty="$scratch/empty.json"
 printf '{"sha": "%s", "commit": {"message": "a commit"}}\n' "$full" > "$commit"
 echo '{"total_count": 0, "workflow_runs": []}' > "$empty"
+rules="$scratch/rules.json"
+echo '[{"type": "deletion"}, {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Engine tests"}, {"context": "headwater check (advisory)"}, {"context": "Recorder confinement (hosted)"}]}}]' > "$rules"
 
 # Each argument is one workflow run row, with `|` between fields and `-` for
 # null. It writes the body of `actions/runs?head_sha=`.
 runs_json() {
     printf '%s\n' "$@" | jq -R -s --arg sha "$full" '
         {workflow_runs: [split("\n")[] | select(length > 0) | split("|") | map(if . == "-" then null else . end)
-            | {id: (.[0] | tonumber), name: .[3], head_branch: .[5], head_sha: $sha, event: "push", status: .[1], conclusion: .[2],
+            | {id: (.[0] | tonumber), name: .[3], head_branch: .[5], head_sha: $sha, event: (.[6] // "push"), status: .[1], conclusion: .[2],
                check_suite_id: (.[4] | if . == null then null else tonumber end)}]}
         | .total_count = (.workflow_runs | length)' > "$runs"
 }
@@ -96,7 +103,7 @@ failed=0
 
 run() {
     : > "$log"
-    PATH="$fakebin:$PATH" LOG="$log" RUNS="$runs" CHECKS="$checks" COMMIT="$commit" EMPTY="$empty" sh "$tool" "$@" > "$scratch/out" 2> "$scratch/err"
+    PATH="$fakebin:$PATH" LOG="$log" RUNS="$runs" CHECKS="$checks" COMMIT="$commit" EMPTY="$empty" RULES="${RULES:-$rules}" sh "$tool" "$@" > "$scratch/out" 2> "$scratch/err"
 }
 
 ok() { passed=$((passed + 1)); echo "  ok    $1"; }
@@ -121,9 +128,9 @@ if [ "$status" -eq 1 ] && grep -q '1 of 1 workflow runs and 1 of 2 check runs' "
 
 echo "a finished green commit exits 0 and names its run"
 runs_json '11|completed|success|CI|9011|main' '12|completed|skipped|CI|9012|main'
-checks_json 'completed|success|Lint|9011' 'completed|skipped|Engine tests|9011'
+checks_json 'completed|success|Lint|9011' 'completed|success|Engine tests|9011' 'completed|skipped|Engine tests|9012' 'completed|skipped|Deploy the site|9011'
 run "$full"; status=$?
-if [ "$status" -eq 0 ] && grep -q '^run 11 success CI$' "$scratch/out" && grep -q 'ci-done: 01234567 green' "$scratch/out"; then ok "green, with a skipped duplicate run not counted red"; else bad "green (exit $status)"; fi
+if [ "$status" -eq 0 ] && grep -q '^run 11 success CI$' "$scratch/out" && grep -q 'ci-done: 01234567 green' "$scratch/out"; then ok "green, with a skipped duplicate run and a skipped check that no rule requires"; else bad "green (exit $status)"; fi
 
 echo "a finished red commit exits 0 and names what failed"
 runs_json '11|completed|failure|CI|9011|main'
@@ -200,6 +207,29 @@ runs_json '11|completed|success|CI|9011|main' '12|completed|cancelled|CI|-|topic
 checks_json 'completed|success|Lint|9011' 'completed|failure|Workers Builds|-'
 run "$full"; status=$?
 if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 red: Workers Builds' "$scratch/out"; then ok "a missing suite id is never a key: the external failure stays red"; else bad "null suite (exit $status)"; fi
+
+# The pull_request run of a same-repository branch skips the engine suite,
+# and pre-pr.sh leaves that suite to CI. So with no push run on the commit,
+# nothing has run it, and every entry GitHub lists is complete.
+echo "a required check whose only run was skipped is not finished"
+runs_json '11|completed|success|CI|9011|topic|pull_request'
+checks_json 'completed|success|Route|9011' 'completed|success|Recorder confinement (hosted)|9011' 'completed|skipped|Engine tests|9011' 'completed|skipped|headwater check (advisory)|9011' 'completed|skipped|Deploy the site|9011'
+run "$full"; status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$scratch/out" ] && grep -q 'only skipped runs: Engine tests, headwater check (advisory)\. ' "$scratch/err"; then ok "no push run: exit 1, and both skipped required checks are named"; else bad "skipped only (exit $status)"; fi
+RULES="$scratch/no-such-ruleset"
+run "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q 'could not be read' "$scratch/err"; then ok "a ruleset that cannot be read is not finished"; else bad "unreadable ruleset (exit $status)"; fi
+unset RULES
+
+echo "a pull_request run does not supersede a cancelled push run"
+runs_json '11|completed|success|CI|9011|topic|pull_request' '12|completed|cancelled|CI|9012|topic'
+checks_json 'completed|success|Route|9011' 'completed|skipped|Engine tests|9011' 'completed|cancelled|Engine tests|9012'
+run "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 red: Engine tests, workflow CI' "$scratch/out" && ! grep -q superseded "$scratch/out"; then ok "the cancelled suite is red, not dropped"; else bad "cancelled push run (exit $status)"; fi
+runs_json '11|completed|success|CI|9011|topic' '12|completed|cancelled|CI|9012|topic|pull_request' '13|completed|cancelled|Preview|9013|topic|pull_request' '14|completed|success|Preview|9014|topic|pull_request'
+checks_json 'completed|success|Engine tests|9011' 'completed|cancelled|Route|9012' 'completed|cancelled|Preview the site|9013' 'completed|success|Preview the site|9014'
+run "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out" && [ "$(grep -c superseded "$scratch/out")" -eq 2 ]; then ok "a push run and a pull_request run each supersede a cancelled pull_request run"; else bad "cancelled pull_request run (exit $status)"; fi
 
 echo "a short sha is resolved before the runs endpoint is asked"
 runs_json '11|completed|success|CI|9011|main'

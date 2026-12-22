@@ -1,12 +1,14 @@
 #!/bin/sh
 # What holds `tools/run/pre-pr.sh`: the steps run in the order the build
-# definition states, the first failure stops the rest and is named, a
+# definition states, a default run leaves the workspace suite to CI and says
+# so on its first line, `--full` runs it, a recorded suite failure outlives a
+# default run, the first failure stops the rest and is named, a
 # conflict with `origin/main` is aborted and named, what the regenerate
 # moved is listed, the n8n fixture suite alone runs blessed and what it wrote
 # is listed, and the main checkout and `main` are refused. It holds the
 # partial run (#2248): `--only` and `--failed` rerun only what they name, a
-# partial run never prints `PRE-PR: ok` and still ends on `LOGS:`, a full
-# green run clears the record `--failed` reads, and a name that is neither a
+# partial run never prints `PRE-PR: ok` and still ends on `LOGS:`, a
+# green `--full` run clears the record `--failed` reads, and a name that is neither a
 # step nor a suite is refused. It holds the concurrent batch: two suites
 # that fail at once are both named, a job bound of one runs them one after
 # the other, the n8n suite never overlaps the batch, and a killed pre-pr.sh
@@ -121,8 +123,8 @@ run() {
     (cd "$wt" && FAIL_AT="${FAIL_AT:-}" sh "$tool" "$@")
 }
 
-printf '# every step passes, in the stated order, and the block says what moved\n'
-out=$(run 7 2>&1); status=$?
+printf '# --full: every step passes, in the stated order, and the block says what moved\n'
+out=$(run 7 --full 2>&1); status=$?
 same 'exit 0' 0 "$status"
 same '  and the first line is PRE-PR: ok' 'PRE-PR: ok' "$(printf '%s\n' "$out" | head -n 1)"
 same '  and origin/main was merged, one commit brought in' "MERGED: origin/main at $later, 1 commits brought in" "$(printf '%s\n' "$out" | grep '^MERGED:')"
@@ -138,18 +140,33 @@ same '  and one log per step is there' 1 "$(ls "$scratch/jobtmp/issue-7/pre-pr/s
 same '  and the fixture logs are named by their path' 2 "$(ls "$scratch/jobtmp/issue-7/pre-pr/" | grep -c '^t-')"
 git -C "$wt" checkout -q -- docs/derived.md
 
+printf '\n# the default run leaves the workspace suite to CI, and says so\n'
+rm -rf "$scratch/jobtmp/issue-7"
+out=$(run 7 2>&1); status=$?
+same 'exit 0, and the first line says that the suite was not run' '0 PRE-PR: ok, workspace suite not run' "$status $(printf '%s\n' "$out" | head -n 1)"
+same '  and the SUITE line leaves it to CI and names --full' 'SUITE: not run, left to CI (`--full` runs it here)' "$(printf '%s\n' "$out" | grep '^SUITE:')"
+same '  and every other step ran in the same order, with no cargo test' \
+    "cargo fmt|review site|cargo build|engine generate --root $wt|engine generate --check --root $wt|engine check --strict --root $wt" \
+    "$(paste -sd'|' "$LOG")"
+same '  and the block names each of them' 'BUILT: '"$scratch/engine"'|GENERATED: ok|FMT: ok|SITE: ok|CHECK: ok|FIXTURES: ok' \
+    "$(printf '%s\n' "$out" | grep -E '^(BUILT|GENERATED|FMT|SITE|CHECK|FIXTURES):' | paste -sd'|')"
+same '  and there is no suite log' 0 "$(ls "$scratch/jobtmp/issue-7/pre-pr/" | grep -c '^suite\.log$')"
+git -C "$wt" checkout -q -- docs/derived.md
+
 printf '\n# the first failure stops the rest and is named\n'
-out=$(FAIL_AT=cargo-test run 7 2>&1); status=$?
+out=$(FAIL_AT=cargo-test run 7 --full 2>&1); status=$?
 same 'a failed suite is exit 1' 1 "$status"
 same '  and the first line names the step' 'PRE-PR: failed at suite' "$(printf '%s\n' "$out" | head -n 1)"
 same '  and the SUITE line names its log' "SUITE: fail ($scratch/jobtmp/issue-7/pre-pr/suite.log)" "$(printf '%s\n' "$out" | grep '^SUITE:')"
 same '  and fmt ran before it, and the later steps were not reached' 'FMT: ok|CHECK: not reached|FIXTURES: not reached' "$(printf '%s\n' "$out" | grep -E '^(FMT|CHECK|FIXTURES):' | paste -sd'|')"
 git -C "$wt" checkout -q -- docs/derived.md
-out=$(FAIL_AT=cargo-fmt run 7 2>&1); status=$?
+out=$(FAIL_AT=cargo-fmt run 7 --full 2>&1); status=$?
 same 'a failed format check is exit 1' 1 "$status"
 same '  and the first line names the step' 'PRE-PR: failed at fmt' "$(printf '%s\n' "$out" | head -n 1)"
 same '  and nothing slow ran: no build, no suite' 0 "$(grep -cE 'cargo (build|test)' "$LOG")"
 same '  and the later steps were not reached' 'BUILT: not reached|SUITE: not reached|CHECK: not reached' "$(printf '%s\n' "$out" | grep -E '^(BUILT|SUITE|CHECK):' | paste -sd'|')"
+out=$(FAIL_AT=cargo-fmt run 7 2>&1)
+same '  and a default run that fails still says the suite is left to CI' 'SUITE: not run, left to CI (`--full` runs it here)' "$(printf '%s\n' "$out" | grep '^SUITE:' | sed 's/;.*//')"
 out=$(FAIL_AT='engine-check --strict' run 7 2>&1); status=$?
 same 'a failed commit gate names which half' "CHECK: fail, check --strict ($scratch/jobtmp/issue-7/pre-pr/check.log)" "$(printf '%s\n' "$out" | grep '^CHECK:')"
 git -C "$wt" checkout -q -- docs/derived.md
@@ -158,6 +175,7 @@ same 'a failed fixture suite is exit 1, and every suite still ran' "1 2" "$statu
 same '  and the FIXTURES line names the one that failed' 'FIXTURES: failed: t/bad.sh' "$(printf '%s\n' "$out" | grep '^FIXTURES:')"
 git -C "$wt" checkout -q -- docs/derived.md
 
+rm -rf "$scratch/jobtmp/issue-7"
 printf '\n# the site review stops the run on a finding, and no browser is a skip, never a pass\n'
 # PRs #2360, #2368 and #2369 met this finding in CI: a page of site/ that
 # scrolls sideways at phone width, which no step of pre-pr.sh read.
@@ -175,9 +193,13 @@ out=$(SITE_EXIT=3 run 7 --failed 2>&1); status=$?
 same 'no browser on a partial run is exit 0, and the first line says skipped' '0 PRE-PR: partial ok, site review skipped (site)' "$status $(first)"
 same '  and the skip does not clear the recorded failure' site "$(cat "$scratch/jobtmp/issue-7/pre-pr/failed" 2>/dev/null)"
 out=$(SITE_EXIT=3 run 7 2>&1); status=$?
-same 'no browser on a full run is exit 0, and the first line and the SITE line both say skipped' \
-    "0 PRE-PR: ok, site review skipped|BUILT: $scratch/engine|SITE: skipped, no browser on this host, so no page was read ($site_log)" "$status $(site_lines)"
+same 'no browser on a default run is exit 0, and the first line and the SITE line both say skipped' \
+    "0 PRE-PR: ok, workspace suite not run, site review skipped|BUILT: $scratch/engine|SITE: skipped, no browser on this host, so no page was read ($site_log)" "$status $(site_lines)"
 same '  and the steps after it still ran' 1 "$(grep -c '^engine check --strict' "$LOG")"
+same '  and that run keeps the recorded failure too, because it read no page' site "$(cat "$scratch/jobtmp/issue-7/pre-pr/failed" 2>/dev/null)"
+git -C "$wt" checkout -q -- docs/derived.md
+out=$(SITE_EXIT=3 run 7 --full 2>&1); status=$?
+same '  and with --full the skip is the only one that the first line names' '0 PRE-PR: ok, site review skipped' "$status $(first)"
 git -C "$wt" checkout -q -- docs/derived.md
 # The real script, with no stub: the default path resolves, the argument is
 # the directory it reads, and the statuses are the ones it really returns.
@@ -194,7 +216,7 @@ rm -rf "$wt/site"
 
 printf '\n# a partial run reruns what it names, and never prints PRE-PR: ok\n'
 # A builder repairing one failure reruns that step or suite alone (#2248).
-# The PRE-PR: ok a pull request cites must come from a full run, so a
+# The PRE-PR: ok a pull request cites must come from a run with no selection, so a
 # partial run whose every selected step passes still prints another first
 # line, and still ends on the LOGS: line that the builder's wait reads.
 pre=$(git -C "$wt" rev-parse HEAD)
@@ -220,6 +242,8 @@ same 'a partial generate rebuilds the engine before it regenerates' 'cargo build
 git -C "$wt" checkout -q -- docs/derived.md
 
 printf '\n# --failed reruns what the previous run recorded as failed\n'
+# The failed `--only suite` above is still on record, and a default run keeps it.
+rm -rf "$scratch/jobtmp/issue-7"
 out=$(FAIL_AT=fixture run 7 2>&1)
 git -C "$wt" checkout -q -- docs/derived.md
 rm -f "$scratch/jobtmp/issue-7/pre-pr/"t-*.log
@@ -229,20 +253,36 @@ same '  and no other suite ran' 't-bad.sh.log' "$(ls "$scratch/jobtmp/issue-7/pr
 (cd "$wt" && sh "$tool" 7 --failed) > "$scratch/out" 2> "$scratch/err"; status=$?
 same '  and once it passed the record is empty, so a second --failed is refused' 2 "$status"
 same '  with a pre-pr: line' 1 "$(grep -c '^pre-pr: ' "$scratch/err")"
-out=$(FAIL_AT=cargo-test run 7 2>&1)
+out=$(FAIL_AT=cargo-test run 7 --full 2>&1)
 git -C "$wt" checkout -q -- docs/derived.md
 out=$(run 7 --failed 2>&1); status=$?
 same 'after a full run failed the suite step, --failed reruns that step alone' '0 PRE-PR: partial ok (suite)|cargo test' "$status $(printf '%s\n' "$out" | head -n 1)|$(paste -sd'|' "$LOG")"
+# A default run does not run the suite, so it proves nothing about a suite
+# that failed, whether that run passes or fails.
+failed_record="$scratch/jobtmp/issue-7/pre-pr/failed"
+out=$(FAIL_AT=cargo-test run 7 --full 2>&1)
+git -C "$wt" checkout -q -- docs/derived.md
+out=$(run 7 2>&1); status=$?
+git -C "$wt" checkout -q -- docs/derived.md
+same 'a recorded suite failure survives a default run that passes' '0 PRE-PR: ok, workspace suite not run|suite' "$status $(printf '%s\n' "$out" | head -n 1)|$(paste -sd'|' "$failed_record")"
+same '  and the SUITE line names the recorded failure' 'SUITE: not run, left to CI (`--full` runs it here); an earlier run recorded it as failed, and `--failed` reruns it' "$(printf '%s\n' "$out" | grep '^SUITE:')"
+out=$(FAIL_AT=fixture run 7 2>&1)
+git -C "$wt" checkout -q -- docs/derived.md
+same '  and one that fails adds its own failure beside it' 'suite|t/bad.sh' "$(tr ' ' '\n' < "$failed_record" | grep . | paste -sd'|')"
+out=$(run 7 --failed 2>&1); status=$?
+git -C "$wt" checkout -q -- docs/derived.md
+same '  and --failed then reruns both' '0 PRE-PR: partial ok (suite t/bad.sh)|1' "$status $(printf '%s\n' "$out" | head -n 1)|$(grep -c '^cargo test$' "$LOG")"
 out=$(FAIL_AT=fixture run 7 --only t/ok.sh,t/bad.sh 2>&1)
 out=$(run 7 --only t/ok.sh 2>&1)
 out=$(run 7 --failed 2>&1); status=$?
 same 'a partial run that passes one suite keeps the other recorded failure' 'PRE-PR: partial ok (t/bad.sh)' "$(printf '%s\n' "$out" | head -n 1)"
 out=$(FAIL_AT=fixture run 7 --only t/bad.sh 2>&1)
+out=$(FAIL_AT=cargo-test run 7 --only suite 2>&1)
 git -C "$wt" checkout -q -- docs/derived.md
-out=$(run 7 2>&1); status=$?
+out=$(run 7 --full 2>&1); status=$?
 git -C "$wt" checkout -q -- docs/derived.md
 (cd "$wt" && sh "$tool" 7 --failed) > /dev/null 2>&1; status=$?
-same 'a full green run clears the record, so --failed after it is refused' 2 "$status"
+same 'a green --full run clears the record, so --failed after it is refused' 2 "$status"
 
 printf '\n# a selection that names nothing pre-pr.sh runs is refused\n'
 : > "$LOG"
@@ -254,6 +294,12 @@ same '  and nothing ran' 0 "$(grep -c . "$LOG")"
 same '--only with no names is a usage error' 2 "$status"
 (cd "$wt" && sh "$tool" 7 --every) > "$scratch/out" 2> "$scratch/err"; status=$?
 same 'an unknown option is exit 2 with a pre-pr: line' '2 1' "$status $(grep -c '^pre-pr: ' "$scratch/err")"
+for beside in '--only suite' --failed; do
+    : > "$LOG"
+    # shellcheck disable=SC2086
+    (cd "$wt" && sh "$tool" 7 --full $beside) > "$scratch/out" 2> "$scratch/err"; status=$?
+    same "--full beside $beside is exit 2 with a pre-pr: line, and nothing ran" '2 1 0' "$status $(grep -c '^pre-pr: ' "$scratch/err") $(grep -c . "$LOG")"
+done
 (cd "$wt" && HW_PRE_PR_JOBS=0 sh "$tool" 7) > "$scratch/out" 2> "$scratch/err"; status=$?
 same 'a job bound that is not a positive number is exit 2 with a pre-pr: line' '2 1' "$status $(grep -c '^pre-pr: ' "$scratch/err")"
 
@@ -368,7 +414,7 @@ same '  and nothing was built' 0 "$(grep -c . "$LOG")"
 # The same history on a branch with another name is not read.
 git -C "$wt" switch -q -c issue-7-pr
 out=$(run 7 2>&1); status=$?
-same '  the same history on a branch not named release-* passes the merge' 'PRE-PR: ok' "$(printf '%s\n' "$out" | head -n 1)"
+same '  the same history on a branch not named release-* passes the merge' 'PRE-PR: ok, workspace suite not run' "$(printf '%s\n' "$out" | head -n 1)"
 git -C "$wt" checkout -q -- docs/derived.md
 # A release branch whose only merges are of origin/main passes, and the merge
 # pre-pr.sh itself makes is one of them.
@@ -377,7 +423,7 @@ printf 'version\n' > "$wt/version.txt"
 git -C "$wt" add -A
 git -C "$wt" -c user.name=t -c user.email=t@t commit -q -m 'the release'
 out=$(run 7 2>&1); status=$?
-same '  a release branch that merges only origin/main passes' 'PRE-PR: ok' "$(printf '%s\n' "$out" | head -n 1)"
+same '  a release branch that merges only origin/main passes' 'PRE-PR: ok, workspace suite not run' "$(printf '%s\n' "$out" | head -n 1)"
 same '  and pre-pr.sh made a merge commit there' 1 "$(git -C "$wt" rev-list --merges --count origin/main..HEAD)"
 git -C "$wt" checkout -q -- docs/derived.md
 git -C "$wt" switch -q issue-7
