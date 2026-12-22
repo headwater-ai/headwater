@@ -235,9 +235,11 @@ struct Folder {
     record: Record,
     /// Each file of this engine, in the order of [`files`].
     set: Vec<(File, State)>,
-    /// Each file that Headwater wrote and this set does not have: its path,
-    /// whether nobody edited it, and whether the manifest names it.
-    left: Vec<(String, bool, bool)>,
+    /// Each file that the manifest records and this set does not have, and
+    /// whether nobody edited it. The step deletes these files and no other: a
+    /// file that carries the record of `init --harness` can belong to a
+    /// repository, or to another plugin, below the folder.
+    left: Vec<(String, bool)>,
     /// Each other file.
     others: Vec<String>,
 }
@@ -282,7 +284,7 @@ impl Folder {
         let mut left = Vec::new();
         for (path, _) in listed.iter().filter(|(path, _)| !ours(path)) {
             if let Some(bytes) = read(path)? {
-                left.push((path.clone(), as_recorded(path, &bytes), true));
+                left.push((path.clone(), as_recorded(path, &bytes)));
             }
         }
         let mut others = Vec::new();
@@ -291,19 +293,12 @@ impl Folder {
         for (path, link) in found {
             let under = format!("{path}/");
             if ours(&path)
-                || left.iter().any(|(of, _, _)| *of == path)
+                || left.iter().any(|(of, _)| *of == path)
                 || (link && set.iter().any(|(file, _)| file.path.starts_with(&under)))
             {
                 continue;
             }
-            let installed = match !link && path.ends_with(".md") {
-                true => read(&path)?.and_then(|bytes| crate::harness::installed_as(&bytes)),
-                false => None,
-            };
-            match installed {
-                Some(intact) => left.push((path, intact, false)),
-                None => others.push(path),
-            }
+            others.push(path);
         }
         Ok(Folder {
             record,
@@ -448,14 +443,8 @@ fn compare(folder: &Folder, shown: &str) -> Printed {
             _ => {}
         }
     }
-    for (path, intact, listed) in &folder.left {
-        if other.is_some() && *listed && *intact {
-            continue;
-        }
-        let path = visible(path);
-        lines.push(format!(
-            "{shown}/{path} is a file of Headwater that the plugin of engine {engine} does not have"
-        ));
+    for (path, _) in folder.left.iter().filter(|(_, intact)| !intact) {
+        lines.push(format!("{shown}/{} {EDITED}", visible(path)));
     }
     let others = folder.others(shown, "found");
     if lines.is_empty() {
@@ -494,7 +483,7 @@ fn write(dir: &Path, folder: &Folder, shown: &str) -> Printed {
                 })),
         }
     }
-    for (path, intact, _) in &folder.left {
+    for (path, intact) in &folder.left {
         let link = link_on(dir, path);
         let path = visible(path);
         match link {
@@ -547,7 +536,7 @@ fn write(dir: &Path, folder: &Folder, shown: &str) -> Printed {
             Err(why) => return stopped(out, why),
         }
     }
-    for (path, _, _) in &folder.left {
+    for (path, _) in &folder.left {
         if let Err(why) = crate::harness_selection::remove(dir, path) {
             return stopped(out, why);
         }
