@@ -202,6 +202,31 @@ fn an_empty_review_is_unwritten_only_where_the_state_owes_it() {
     );
 }
 
+/// The owed set is read at the document's resolved values, so a status its
+/// folder binds decides whether an empty heading is unwritten (HW-DR-0139). A
+/// reading of the front matter alone finds no status in either document.
+///
+/// | document | status | headings | expected |
+/// |---|---|---|---|
+/// | `states/accepted/folder-empty.md` | accepted, from the folder | `## Review` with nothing under it | one `scaffold.placeholder.unwritten` |
+/// | `states/proposed/folder-empty.md` | proposed, from the folder | `## Review` with nothing under it | none |
+#[test]
+fn an_empty_review_is_unwritten_where_the_folder_supplies_the_owed_state() {
+    let run = run();
+    let found = reported(&run, UNWRITTEN);
+    let at = |path: &str| over(&found, &format!("section-required-when/{path}"));
+
+    assert_eq!(
+        at("states/accepted/folder-empty.md"),
+        vec!["the section `Review` that `proposal` requires has nothing under its heading"],
+        "a folder that binds the owed status makes the empty Review unwritten: {found:?}"
+    );
+    assert!(
+        at("states/proposed/folder-empty.md").is_empty(),
+        "a folder that binds another status owes no Review: {found:?}"
+    );
+}
+
 /// The contract lists a conditional section, as it lists a conditional facet,
 /// and the condition is the parent's, unless a kind in the chain requires the
 /// section outright.
