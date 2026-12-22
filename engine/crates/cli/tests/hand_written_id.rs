@@ -61,6 +61,11 @@ struct Adopter {
 
 impl Adopter {
     fn new(label: &str) -> Adopter {
+        Adopter::with_overlay(label, "add: {}")
+    }
+
+    /// A corpus whose overlay states `add` in place of the empty one.
+    fn with_overlay(label: &str, add: &str) -> Adopter {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-hand-written-id-{}-{label}",
             std::process::id()
@@ -79,7 +84,7 @@ impl Adopter {
         assert!(text.contains("\nadd: {}"), "init writes `add: {{}}`");
         std::fs::write(
             &overlay,
-            text.replace("\nadd: {}", "\nnamespace: ACME\nadd: {}"),
+            text.replace("\nadd: {}", &format!("\nnamespace: ACME\n{add}")),
         )
         .expect("the overlay writes");
         let resolved = adopter.run(&["taxonomy", "resolve"]);
@@ -97,8 +102,13 @@ impl Adopter {
     }
 
     fn decision(&self, name: &str, id: &str) {
+        self.page("decisions", name, id);
+    }
+
+    fn page(&self, shelf: &str, name: &str, id: &str) {
+        std::fs::create_dir_all(self.at.join("docs").join(shelf)).expect("the shelf is made");
         std::fs::write(
-            self.at.join(format!("docs/decisions/{name}.md")),
+            self.at.join(format!("docs/{shelf}/{name}.md")),
             format!(
                 "---\nid: {id}\ntitle: Decision {name}\nstatus: current\nstatus_since: 2026-12-15\nlast_verified: 2026-12-15\nsummary: A fixture decision whose id a person wrote.\n---\n\n# Decision {name}\n\n## Context\n\nA fixture.\n\n## Decision\n\nA fixture.\n\n## Consequences\n\nA fixture.\n"
             ),
@@ -190,9 +200,14 @@ fn the_guide_names_the_missing_claim_and_the_command_that_writes_it() {
         .find(|paragraph| paragraph.contains("`identifier.claim.missing`"))
         .unwrap_or_else(|| panic!("the guide names the finding after the `id` step\n{pages}"));
     place(paragraph, "identifier scheme");
+    place(paragraph, "`allocation: reconcile-first`");
+    place(paragraph, "`layout`");
     place(paragraph, "`headwater check --fix`");
     place(paragraph, "`.headwater/ids/`");
-    place(paragraph, "`identifier.claimed_twice`");
+    place(
+        &pages[written..],
+        "gets no claim, and each of the two pages keeps an `identifier.claimed_twice` error",
+    );
 
     // The order is the fact: a reader who runs `infer --write` first ends
     // with no claim, as the last case shows.
@@ -254,6 +269,45 @@ fn an_id_that_two_pages_share_gets_no_claim_until_one_of_them_changes() {
     assert_eq!(adopter.claims(), every);
     let next = adopter.run(&["check", "--strict"]);
     assert_eq!(next.code, Some(0), "{next:?}");
+}
+
+/// Two kinds that the guide says owe no claim, beside a third that owes one.
+/// `guides` declares no scheme. `notes` declares one that is minted once, on a
+/// shelf with no `layout`. `plans` has the scheme of `notes`, and its shelf
+/// declares a `layout`.
+const KINDS: &str = "add:
+  identifier_schemes.note_id: {pattern: \"{namespace}-NOTE-{slug}\", allocation: minted-once}
+  kinds.guides: {is_a: governed_document, purpose: rationale}
+  kinds.notes: {is_a: governed_document, purpose: rationale, identifier: {scheme: note_id}}
+  kinds.plans: {is_a: governed_document, purpose: rationale, identifier: {scheme: note_id}}
+  shelves.guides: {title: Guides, path: docs/guides/**, homogeneous: true, kind: guides}
+  shelves.notes: {title: Notes, path: docs/notes/**, homogeneous: true, kind: notes}
+  shelves.plans: {title: Plans, path: docs/plans/**, homogeneous: true, kind: plans, layout: \"{slug}.md\"}
+";
+
+#[test]
+fn only_a_sequence_scheme_or_a_shelf_with_a_layout_owes_a_claim() {
+    let adopter = Adopter::with_overlay("kinds", KINDS);
+    adopter.page("guides", "install", "install");
+    adopter.page("notes", "cache", "ACME-NOTE-cache");
+    adopter.page("plans", "move", "ACME-NOTE-move");
+    adopter.decision("0001-a", "ACME-DR-0001");
+
+    let first = adopter.run(&["check"]);
+    assert_eq!(first.findings("identifier.claim.missing"), 2, "{first:?}");
+    assert!(
+        first.out.contains("4 typed\n"),
+        "every page is typed: {first:?}"
+    );
+    adopter.run(&["check", "--fix"]);
+    assert_eq!(
+        adopter.claims(),
+        [
+            ("ACME-DR-0001", "docs/decisions/0001-a.md\n"),
+            ("ACME-NOTE-move", "docs/plans/move.md\n"),
+        ]
+        .map(|(id, path)| (id.to_string(), path.to_string()))
+    );
 }
 
 /// The guide tells the reader to run `check --fix` before `infer --write`,
