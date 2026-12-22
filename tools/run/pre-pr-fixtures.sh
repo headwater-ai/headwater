@@ -2,8 +2,7 @@
 # What holds `tools/run/pre-pr.sh`: the steps run in the order the build
 # definition states, a default run leaves the workspace suite to CI and says
 # so on its first line, `--full` runs it, a recorded suite failure outlives a
-# default run, a default run skips the four gated probe suites only on the
-# `run=false` of `tools/ci/probe-gate.sh` and says so, the first failure stops the rest and is named, a
+# default run, the four probe suites run only by name, the first failure stops the rest and is named, a
 # conflict with `origin/main` is aborted and named, what the regenerate
 # moved is listed, the n8n fixture suite alone runs blessed and what it wrote
 # is listed, and the main checkout and `main` are refused. It holds the
@@ -506,87 +505,6 @@ same '  and the page the bless wrote is listed' 'MOVED: docs/n8n.md' "$(printf '
 rm -rf "$wt/tools" "$wt/t/seen.sh" "$wt/docs/n8n.md"
 git -C "$wt" checkout -q -- docs/derived.md
 
-printf '\n# the probe suites follow the gate of CI: skipped on a branch that changes no probe path\n'
-# The real `tools/ci/probe-gate.sh` answers here, over stubs at the paths of
-# the four gated suites. Each logs its name, and fails on request.
-git -C "$wt" reset -q --hard origin/main
-rm -rf "$scratch/jobtmp/issue-7"
-mkdir -p "$wt/tools/probe"
-gated='tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh'
-for f in $gated tools/probe/ci-confine-fixtures.sh; do
-    printf 'printf '"'"'probe %s\\n'"'"' >> "$LOG"\n[ "${FAIL_AT:-}" = probe ] && exit 1; exit 0\n' "$(basename "$f" -fixtures.sh)" > "$wt/$f"
-done
-# The stubs land on `main`, so that they are no change of the branch.
-git -C "$wt" add -A
-git -C "$wt" -c user.name=t -c user.email=t@t commit -q -m 'the probe suites'
-git -C "$wt" push -q origin HEAD:main 2>/dev/null
-printf 'an engine change\n' > "$wt/engine.txt"
-git -C "$wt" add -A
-git -C "$wt" -c user.name=t -c user.email=t@t commit -q -m 'no probe path'
-HW_PRE_PR_FIXTURES="t/ok.sh $gated tools/probe/ci-confine-fixtures.sh"
-ran() { grep '^probe ' "$LOG" | LC_ALL=C sort | cut -d' ' -f2 | paste -sd' '; }
-all_five='campaign ci-confine oracle probe-oracle probe-record'
-probes_line() { printf '%s\n' "$out" | grep '^PROBES:'; }
-undo() { git -C "$wt" checkout -q -- docs/derived.md; }
-left='PROBES: not run, left to CI: '"$gated"' (this branch changes no probe path since its merge base with origin/main)'
-out=$(run 7 2>&1); status=$?; undo
-same 'a default run skips the four, and the first line says so' '0 PRE-PR: ok, workspace suite not run, probe suites not run' "$status $(first)"
-same '  and the PROBES line names each, with the reason of the gate' "$left" "$(probes_line)"
-same '  and a probe suite that is not gated still ran' ci-confine "$(ran)"
-out=$(run 7 --full 2>&1); status=$?; undo
-same '--full runs them, and its first line is PRE-PR: ok' "0 PRE-PR: ok|$all_five" "$status $(first)|$(ran)"
-out=$(run 7 --only tools/probe/oracle-fixtures.sh 2>&1); status=$?; undo
-same '--only runs the one it names' '0 PRE-PR: partial ok (tools/probe/oracle-fixtures.sh)|oracle' "$status $(first)|$(ran)"
-out=$(run 7 --only fixtures 2>&1); undo
-same '--only fixtures runs them all' "$all_five" "$(ran)"
-
-out=$(FAIL_AT=probe run 7 --only tools/probe/oracle-fixtures.sh 2>&1); undo
-out=$(run 7 2>&1); status=$?; undo
-same 'a recorded probe failure survives a default run that skips the suite' '0 tools/probe/oracle-fixtures.sh' "$status $(cat "$scratch/jobtmp/issue-7/pre-pr/failed" 2>/dev/null)"
-same '  and the PROBES line names the recorded failure' "$left; an earlier run recorded tools/probe/oracle-fixtures.sh as failed, and \`--failed\` reruns it" "$(probes_line)"
-out=$(FAIL_AT=cargo-fmt run 7 2>&1)
-same '  and one that stops before the fixtures' 'fmt|tools/probe/oracle-fixtures.sh' "$(LC_ALL=C sort "$scratch/jobtmp/issue-7/pre-pr/failed" | paste -sd'|')"
-out=$(run 7 --failed 2>&1); status=$?; undo
-same '  and --failed reruns it' '0 oracle' "$status $(ran)"
-
-# Every answer but `run=false` with exit 0 means run.
-printf 'exit 1\n' > "$scratch/gate-fails"
-printf 'echo run=false >> "$GITHUB_OUTPUT"; exit 1\n' > "$scratch/gate-false-and-fails"
-printf 'exit 0\n' > "$scratch/gate-silent"
-printf 'echo run=maybe >> "$GITHUB_OUTPUT"\n' > "$scratch/gate-unknown"
-printf 'echo run=false >> "$GITHUB_OUTPUT"; echo run=true >> "$GITHUB_OUTPUT"\n' > "$scratch/gate-both"
-for broken in gate-fails gate-false-and-fails gate-silent gate-unknown gate-both gate-missing; do
-    # A stale answer of an earlier run is no answer of this one.
-    echo run=false > "$scratch/jobtmp/issue-7/pre-pr/probe-gate.out"
-    out=$(HW_PROBE_GATE="$scratch/$broken" run 7 2>&1); status=$?; undo
-    same "an error in the gate means run: $broken" "0 PRE-PR: ok, workspace suite not run|$all_five" "$status $(first)|$(ran)"
-done
-printf 'not committed\n' > "$wt/tools/probe/new.sh"
-out=$(run 7 2>&1); undo
-same 'an uncommitted probe change, which the gate cannot see, means run' "$all_five" "$(ran)"
-git -C "$wt" add -A
-git -C "$wt" -c user.name=t -c user.email=t@t commit -q -m 'a probe path'
-out=$(run 7 2>&1); status=$?; undo
-same 'a branch that changes tools/probe/ runs them' "0 PRE-PR: ok, workspace suite not run|$all_five" "$status $(first)|$(ran)"
-same '  and the PROBES line names the path' 'PROBES: run, this branch changes tools/probe/new.sh since its merge base with origin/main' "$(probes_line)"
-HW_PRE_PR_FIXTURES='t/ok.sh t/bad.sh'
-
-# What the script says of CI. Every suite that the gate of ci.yml starts and
-# the default list holds is gated here, and the other two run in the recorder
-# job, which has no gate.
-tool_gated=$(sed -n "s/^gated='\(.*\)'$/\1/p" "$tool" | tr ' ' '\n' | LC_ALL=C sort)
-ci_gated=$(sed -n '/if \[ "$PROBE_RUN" != false \]/,/^ *fi$/p' "$root/.github/workflows/ci.yml" | grep -oE 'tools/probe/[a-z-]*fixtures\.sh' | LC_ALL=C sort)
-defaults=$(sed -n 's/^fixtures=\${HW_PRE_PR_FIXTURES:-"\(.*\)"}$/\1/p' "$tool" | tr ' ' '\n' | LC_ALL=C sort)
-printf '%s\n' "$tool_gated" > "$scratch/g-tool"
-printf '%s\n' "$ci_gated" > "$scratch/g-ci"
-printf '%s\n' "$defaults" > "$scratch/g-default"
-same 'the suites that CI gates and the default list holds are gated here' \
-    'tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh|' \
-    "$(LC_ALL=C comm -12 "$scratch/g-ci" "$scratch/g-default" | paste -sd' ')|$(LC_ALL=C comm -12 "$scratch/g-ci" "$scratch/g-default" | LC_ALL=C comm -23 - "$scratch/g-tool")"
-recorder=$(sed -n '/^  recorder:$/,/^  deploy:$/p' "$root/.github/workflows/ci.yml" | grep -v '^ *#')
-same '  and the other two run in the recorder job, with no gate and on a push' '2 0 1' \
-    "$(printf '%s\n' "$recorder" | grep -cE '^ *run: sh tools/probe/ci-confine\.sh( tools/probe/campaign-fixtures\.sh)?$') $(printf '%s\n' "$recorder" | grep -c 'probe_gate\|probe-gate') $(printf '%s\n' "$recorder" | grep -c "^    if: .*github.event_name == 'push'")"
-
 printf '\n# every fixture suite CI runs is in the default list or excluded with a reason\n'
 # The default list is kept by hand, because CI runs suites that need a built
 # site, a browser, a release binary or minutes of run time. So pre-pr.sh names
@@ -662,13 +580,12 @@ cat "$tool" >> "$scratch/twice.sh"
 same 'an exclusion named twice is named' 'excluded twice: tools/run/wait-for-fixtures.sh' "$(judge "$scratch/wf" "$scratch/twice.sh" | grep '^excluded twice:')"
 
 printf '\n# the default list holds the suites CI runs that a green pre-pr once missed\n'
-# PR #1894 and #1902 each printed PRE-PR: ok and failed one of the probe
-# suites in CI, and #1959 (PR #1991) the engine README suite. The eleven
+# #1959 (PR #1991) printed PRE-PR: ok and failed the engine README suite in CI. The eleven
 # corpus suites after it read the corpus, run offline and take seconds, and the
 # product owner ruled them in during run 20261122-0114, because #1959 also broke
 # the README one in CI after PRE-PR: ok.
 defaults=$(sed -n 's/^fixtures=\${HW_PRE_PR_FIXTURES:-"\(.*\)"}$/\1/p' "$tool")
-for suite in tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh tools/engine/engine-readme-fixtures.sh \
+for suite in tools/engine/engine-readme-fixtures.sh \
     tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh \
     tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh \
     tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh \
@@ -678,6 +595,48 @@ for suite in tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.
         *) fail "the default fixture list runs $suite" "it is not in \`$defaults\`" ;;
     esac
 done
+
+printf '\n# the four probe suites run by name alone, here and before a paid run\n'
+# The owner took them out of CI and out of this script's default run on
+# 2026-12-22: `tools/probe/grader-check.sh` runs them before a paid session.
+by_name=$(sed -n "s/^by_name='\(.*\)'\$/\1/p" "$tool")
+same 'the suites pre-pr.sh runs by name are the ones the check before a paid run runs' \
+    "$(sed -n "s/^suites='\(.*\)'\$/\1/p" "$root/tools/probe/grader-check.sh" | tr ' ' '\n' | sed 's|.*|tools/probe/&.sh|' | LC_ALL=C sort | paste -sd' ' -)" \
+    "$(printf '%s\n' "$by_name" | tr ' ' '\n' | LC_ALL=C sort | paste -sd' ' -)"
+same '  and there are four' 4 "$(printf '%s\n' "$by_name" | wc -w | tr -d ' ')"
+for suite in $by_name; do
+    case " $defaults " in *" $suite "*) fail "the default list leaves out $suite" 'it is in the list' ;; *) pass "the default list leaves out $suite" ;; esac
+    same '  and no workflow runs it' '' "$(ci_suites "$root/.github/workflows" | grep -xF "$suite")"
+done
+mkdir -p "$wt/tools/probe"
+for suite in $by_name; do
+    cat > "$wt/$suite" <<'EOF'
+printf 'probe %s\n' "$(basename "$0")" >> "$LOG"
+[ "${FAIL_AT:-}" != probe ]
+EOF
+done
+probes() { grep '^probe ' "$LOG" | sed 's/^probe //' | LC_ALL=C sort | paste -sd'|'; }
+undo() { git -C "$wt" checkout -q -- docs/derived.md; }
+one=tools/probe/oracle-fixtures.sh
+rm -rf "$scratch/jobtmp/issue-7"
+out=$(run 7 2>&1); status=$?; undo
+same 'a default run starts none of them' '0|' "$status|$(probes)"
+out=$(run 7 --full 2>&1); status=$?; undo
+same '  and neither does --full' '0|' "$status|$(probes)"
+out=$(run 7 --only fixtures 2>&1); status=$?
+same '  nor --only fixtures' '0|' "$status|$(probes)"
+for suite in $by_name; do
+    out=$(run 7 --only "$suite" 2>&1); status=$?
+    same "--only $suite runs it alone" "0 PRE-PR: partial ok ($suite)|${suite##*/}" "$status $(printf '%s\n' "$out" | head -n 1)|$(probes)"
+done
+out=$(FAIL_AT=probe run 7 --only "$one" 2>&1); status=$?
+same 'one that fails by name fails the run' "1 PRE-PR: partial, failed at fixtures ($one)" "$status $(printf '%s\n' "$out" | head -n 1)"
+out=$(run 7 2>&1); undo
+out=$(run 7 --full 2>&1); undo
+same '  and no run that skipped it clears the record' "$one" "$(cat "$scratch/jobtmp/issue-7/pre-pr/failed" 2>/dev/null)"
+out=$(run 7 --failed 2>&1); status=$?
+same '  and --failed reruns it' "0|${one##*/}" "$status|$(probes)"
+rm -rf "$wt/tools"
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
