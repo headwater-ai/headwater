@@ -615,6 +615,36 @@ mod tests {
             Some(2),
             "a record of another shelf is no evidence"
         );
+        // 2. Two shelves over one directory are one body of evidence, so a
+        // record of the second that did not move ends the proof of the first.
+        // Both orders, because neither shelf stands for the other.
+        let mut beside = shelf("docs/adr/*.txt.md");
+        beside.body = ShelfBody::Homogeneous {
+            kind: "evaluation".to_string(),
+        };
+        for shelves in [
+            [shelf("docs/adr/**"), beside.clone()],
+            [beside, shelf("docs/adr/**")],
+        ] {
+            let mut stayed = old();
+            stayed.push(Claim {
+                scheme: "evaluation_id".to_string(),
+                ..claim("EV-1", "docs/adr/one.txt.md")
+            });
+            let shared = Moves::over(
+                &Claims::of(stayed),
+                &Index {
+                    paths: new(vec![
+                        index(),
+                        entry("docs/adr/one.txt.md", "EV-1", "evaluation"),
+                    ]),
+                    ..Index::default()
+                },
+                &two_kinds,
+                &shelves,
+            );
+            assert_eq!(shared.led(was), None, "a shelf over the same root stayed");
+        }
         // 3. A move inside a shelf that did not move.
         let inside = moves(
             vec![claim("DR-1", "docs/decisions/0001-one.md")],

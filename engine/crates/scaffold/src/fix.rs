@@ -2462,6 +2462,19 @@ mod tests {
                 && line.contains("by hand"),
             "{line}"
         );
+        // Two such links are two lines, because a person repairs each one.
+        let mut second = dead(CLAIM);
+        second.line = 9;
+        let both = compose_holding(
+            dir.path(),
+            std::slice::from_ref(&repoint),
+            &[],
+            &[dead(CLAIM), second],
+        );
+        let [one, two] = &both.waiting[..] else {
+            panic!("one line for each link: {:?}", both.waiting);
+        };
+        assert!(one.contains("a.md:7") && two.contains("a.md:9"), "{both:?}");
         let other = compose_holding(
             dir.path(),
             std::slice::from_ref(&repoint),
