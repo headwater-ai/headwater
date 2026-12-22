@@ -762,17 +762,18 @@ def main():
         whole("step 4: grep -E 'digest:|version:'",
               run("grep -E 'digest:|version:' .headwater/taxonomy.yml").stdout, 8)
 
-        # The namespace line is the first line of block 9, which is what the
-        # page says the overlay then ends with, and never typed here.
-        path = os.path.join(cwd['at'], '.headwater/overlay.yml')
+        # The namespace line is the second line of block 9, which is what the
+        # page says stands under `corpus:`, and never typed here.
         source = open(path).read()
-        ending = blocks[9].strip('\n').split('\n')
-        assert_true('step 4: the page adds one line above `add: {}`',
-                    len(ending) == 2 and ending[1] == 'add: {}', blocks[9])
-        assert_true('step 4: the last line is `add: {}`', source.rstrip('\n').endswith('add: {}'))
-        open(path, 'w').write(source.rstrip('\n')[:-len('add: {}')] + blocks[9].strip('\n') + '\n')
-        whole('step 4: tail -2 .headwater/overlay.yml',
-              run('tail -2 .headwater/overlay.yml').stdout, 9)
+        pair = blocks[9].strip('\n').split('\n')
+        assert_true('step 4: the page adds one line below `corpus:`',
+                    len(pair) == 2 and pair[0] == 'corpus:' and pair[1].startswith('  namespace: '),
+                    blocks[9])
+        assert_true('step 4: the declaration holds one `corpus:` line',
+                    source.count('\ncorpus:\n') == 1, source)
+        open(path, 'w').write(source.replace('\ncorpus:\n', '\n' + '\n'.join(pair) + '\n'))
+        whole("step 4: grep -A1 '^corpus:'",
+              run("grep -A1 '^corpus:' .headwater/taxonomy.yml").stdout, 9)
         result = run(used(10).strip())
         whole('step 4: the lock is written', result.stdout + result.stderr, 11)
         compare('step 4: ls .headwater/taxonomy.lock',

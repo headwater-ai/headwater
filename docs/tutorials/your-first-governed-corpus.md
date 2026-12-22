@@ -3,7 +3,7 @@ id: HW-TUT-your-first-governed-corpus
 status: current
 status_since: 2026-09-06
 summary: "An untyped repository reaches a passing strict check in fourteen steps, and the reader leaves holding shelf, kind, facet, overlay and obligation."
-last_verified: 2026-12-22
+last_verified: 2026-12-23
 title: "Your first governed corpus"
 provenance:
   warrant: asserted
@@ -41,21 +41,21 @@ Install the engine once. The block below downloads the release archive for Linux
 
 ```sh
 mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.16.1/headwater-v0.16.1-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.16.1-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.17.0/headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
 ```
 
-On other machines, use the name of the archive for your machine in the `curl` line and in the `tar` line. On ARM Linux, it is `headwater-v0.16.1-aarch64-unknown-linux-musl.tar.gz`. On macOS on Apple silicon, it is `headwater-v0.16.1-aarch64-apple-darwin.tar.gz`. On macOS on Intel, it is `headwater-v0.16.1-x86_64-apple-darwin.tar.gz`.
+On other machines, use the name of the archive for your machine in the `curl` line and in the `tar` line. On ARM Linux, it is `headwater-v0.17.0-aarch64-unknown-linux-musl.tar.gz`. On macOS on Apple silicon, it is `headwater-v0.17.0-aarch64-apple-darwin.tar.gz`. On macOS on Intel, it is `headwater-v0.17.0-x86_64-apple-darwin.tar.gz`.
 
-On Windows, the release is the zip `headwater-v0.16.1-x86_64-pc-windows-msvc.zip`, which holds `headwater.exe`. Install it from PowerShell with the lines under *Windows* on [the install page](https://headwater.tools/install/#windows). They download the zip and its `.sha256` file with `Invoke-WebRequest`. Then they compare the hash that `Get-FileHash -Algorithm SHA256` computes with the checksum file. They unpack the zip with `Expand-Archive` only when the two agree. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.
+On Windows, the release is the zip `headwater-v0.17.0-x86_64-pc-windows-msvc.zip`, which holds `headwater.exe`. Install it from PowerShell with the lines under *Windows* on [the install page](https://headwater.tools/install/#windows). They download the zip and its `.sha256` file with `Invoke-WebRequest`. Then they compare the hash that `Get-FileHash -Algorithm SHA256` computes with the checksum file. They unpack the zip with `Expand-Archive` only when the two agree. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.
 
-Each archive has a checksum file beside it on [the release page](https://github.com/headwater-ai/headwater/releases/tag/v0.16.1). The name of the checksum file is the name of the archive with `.sha256` added. To verify the archive, download that file too and give it to `sha256sum -c`, or to `shasum -a 256 -c` on macOS.
+Each archive has a checksum file beside it on [the release page](https://github.com/headwater-ai/headwater/releases/tag/v0.17.0). The name of the checksum file is the name of the archive with `.sha256` added. To verify the archive, download that file too and give it to `sha256sum -c`, or to `shasum -a 256 -c` on macOS.
 
 **Check.** `headwater --version` prints a number.
 
 Many Linux distributions put `~/.local/bin` on your `PATH` when the directory exists at login. macOS does not. If your shell cannot find `headwater`, add `~/.local/bin` to your `PATH` in the startup file of your shell. Then open a new shell. You can also run the binary as `~/.local/bin/headwater`.
 
-This installs version 0.16.1 of the engine. It does not install `taxonomy-source`, and step 3 fetches that. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Obtaining a named version* section describes it.
+This installs version 0.17.0 of the engine. It does not install `taxonomy-source`, and step 3 fetches that. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Obtaining a named version* section describes it.
 
 ## Steps
 
@@ -97,7 +97,7 @@ what it cannot read off a tree, and asked instead
 
 Three steps are left:
   1. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip --expect sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
-  2. In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
+  2. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
   3. headwater taxonomy resolve
 Step 1 downloads the package. With no network, get that zip another way, unpack it outside this repository, and give `vendor` the directory in place of the address
 A package directory copied into `.headwater/packages/` takes the place of the `vendor` step. Then write the version it declares over `version: 0.0.0`.
@@ -165,14 +165,14 @@ Open `.headwater/taxonomy.yml`. `headwater init` wrote `version: 0.0.0` as a pla
   version: 5.12.0
 ```
 
-An **overlay** is what your repository says on top of the package it takes. Open `.headwater/overlay.yml`, and add the line `namespace: ACME` above its last line, `add: {}`. The file then ends with these two lines:
+In the same file, add the line `  namespace: ACME` below the line `corpus:`. Those two lines then read:
 
 ```
-namespace: ACME
-add: {}
+corpus:
+  namespace: ACME
 ```
 
-**Check.** `tail -2 .headwater/overlay.yml` prints those two lines back.
+**Check.** `grep -A1 '^corpus:' .headwater/taxonomy.yml` prints those two lines back.
 
 A **namespace** is the prefix of the numbers of your own documents, as `ACME` is in `ACME-DR-0001`, the decision that step 6 writes. A package ships no namespace, because then every corpus that takes it would get the same one. Now resolve.
 
@@ -185,9 +185,14 @@ wrote .headwater/taxonomy.lock
   from .headwater/packages/headwater-standard/taxonomy.yml
   from .headwater/overlay.yml
   no lock was there, so there was no adoption block to carry
+kinds that a relation admits and that declare no identifier scheme: 1
+  kinds.specification
+  Nothing here refuses. A document of the kind that writes no `id` can be neither end of an edge, and `headwater check` reports the kind once as `identifier.unusable`. Declare `kinds.<k>.identifier: {scheme: <name>}`, or write an `id` in each document.
 ```
 
 **Check.** `ls .headwater/taxonomy.lock` prints the path.
+
+An **overlay** is what your repository says on top of the package it takes. `headwater init` wrote yours in `.headwater/overlay.yml`, and it adds nothing yet. The last lines of the output name `specification`, a kind of the package that gives its documents no number. No document here is a `specification`, so you have nothing to do.
 
 The lock is the one file every later command reads. `headwater taxonomy resolve` reads the version and never the digest, so the digest that step 3 wrote does not change this result. It matters starting at step 14. An edit to the package or to the overlay reaches nothing until you resolve again, and that is the trap that catches most newcomers.
 
@@ -538,7 +543,7 @@ Say each of these back before you leave. A finding you meet later names two or t
 
 **Facet.** A property of one document, declared in the front matter. A facet may carry a role that the engine fills. That is how `status` arrives from the lifecycle regime, and how two dates arrive from the run's clock. A facet that no rule and no projection reads is refused as unread.
 
-**Overlay.** What your repository declares on top of the package it takes. An overlay adds what a package cannot know: your namespace, your phrases, your extra kinds. `headwater taxonomy resolve` merges the package and the overlay into one lock, and every later command reads the lock.
+**Overlay.** What your repository declares on top of the package it takes. An overlay adds what a package cannot know: your phrases, your extra kinds. `headwater taxonomy resolve` merges the package and the overlay into one lock, and every later command reads the lock.
 
 **Obligation.** A claim this system makes about itself, with the rule that verifies it named beside it. Every finding prints the obligation it discharges, in parentheses after the rule name. The register block of every run counts them. An obligation whose author declared that nothing verifies it is counted there as a gap, with an owner.
 

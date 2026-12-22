@@ -246,14 +246,14 @@
       <div>
         <p>Install the engine once. The block below downloads the release archive for Linux on x86_64 and puts the <code>headwater</code> binary in <code>~/.local/bin</code>. The archive holds a static build, so it needs no particular C library.</p>
         <pre class="cmd verbatim">mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.16.1/headwater-v0.16.1-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.16.1-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
-        <p>On other machines, use the name of the archive for your machine in the <code>curl</code> line and in the <code>tar</code> line. On ARM Linux, it is <code>headwater-v0.16.1-aarch64-unknown-linux-musl.tar.gz</code>. On macOS on Apple silicon, it is <code>headwater-v0.16.1-aarch64-apple-darwin.tar.gz</code>. On macOS on Intel, it is <code>headwater-v0.16.1-x86_64-apple-darwin.tar.gz</code>.</p>
-        <p>On Windows, the release is the zip <code>headwater-v0.16.1-x86_64-pc-windows-msvc.zip</code>, which holds <code>headwater.exe</code>. Install it from PowerShell with the lines under <em>Windows</em> on the install page. They download the zip and its <code>.sha256</code> file with <code>Invoke-WebRequest</code>. Then they compare the hash that <code>Get-FileHash -Algorithm SHA256</code> computes with the checksum file. They unpack the zip with <code>Expand-Archive</code> only when the two agree. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.</p>
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.17.0/headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
+        <p>On other machines, use the name of the archive for your machine in the <code>curl</code> line and in the <code>tar</code> line. On ARM Linux, it is <code>headwater-v0.17.0-aarch64-unknown-linux-musl.tar.gz</code>. On macOS on Apple silicon, it is <code>headwater-v0.17.0-aarch64-apple-darwin.tar.gz</code>. On macOS on Intel, it is <code>headwater-v0.17.0-x86_64-apple-darwin.tar.gz</code>.</p>
+        <p>On Windows, the release is the zip <code>headwater-v0.17.0-x86_64-pc-windows-msvc.zip</code>, which holds <code>headwater.exe</code>. Install it from PowerShell with the lines under <em>Windows</em> on the install page. They download the zip and its <code>.sha256</code> file with <code>Invoke-WebRequest</code>. Then they compare the hash that <code>Get-FileHash -Algorithm SHA256</code> computes with the checksum file. They unpack the zip with <code>Expand-Archive</code> only when the two agree. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.</p>
         <p>Each archive has a checksum file beside it on the release page. The name of the checksum file is the name of the archive with <code>.sha256</code> added. To verify the archive, download that file too and give it to <code>sha256sum -c</code>, or to <code>shasum -a 256 -c</code> on macOS.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater --version</code> prints a number.</span></p>
         <p>Many Linux distributions put <code>~/.local/bin</code> on your <code>PATH</code> when the directory exists at login. macOS does not. If your shell cannot find <code>headwater</code>, add <code>~/.local/bin</code> to your <code>PATH</code> in the startup file of your shell. Then open a new shell. You can also run the binary as <code>~/.local/bin/headwater</code>.</p>
-        <p>This installs version 0.16.1 of the engine. It does not install <code>taxonomy-source</code>, and step 3 fetches that. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Obtaining a named version</em> section describes it.</p>
+        <p>This installs version 0.17.0 of the engine. It does not install <code>taxonomy-source</code>, and step 3 fetches that. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Obtaining a named version</em> section describes it.</p>
       </div>
     </div>
   </div>
@@ -312,7 +312,7 @@ what it cannot read off a tree, and asked instead
 
 Three steps are left:
   1. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip --expect sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
-  2. In `.headwater/overlay.yml`, add the line `namespace: ACME` above `add:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
+  2. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
   3. headwater taxonomy resolve
 Step 1 downloads the package. With no network, get that zip another way, unpack it outside this repository, and give `vendor` the directory in place of the address
 A package directory copied into `.headwater/packages/` takes the place of the `vendor` step. Then write the version it declares over `version: 0.0.0`.
@@ -377,24 +377,27 @@ taxonomy.yml</pre>
         <h2><span class="n">04</span>Answer what the package cannot know, and resolve</h2>
         <p class="prose">A <strong>lock</strong> is a validated taxonomy or it is nothing, and <code>headwater taxonomy resolve</code> writes it. Before it can, you give two answers that no package can know. One is the version of the package that your corpus takes, and one is the namespace of your own documents. A resolve without them refuses, and its message names the answer that is missing.</p>
         <p class="prose">Open <code>.headwater/taxonomy.yml</code>. <code>headwater init</code> wrote <code>version: 0.0.0</code> as a placeholder, because it had no package to read a number from. Step 3 wrote <code>version: 5.12.0</code> over it, and the <code>digest</code> line above it. If the <code>version</code> line still says <code>version: 0.0.0</code>, change it to <code>version: 5.12.0</code>.</p>
-        <p class="prose">An <strong>overlay</strong> is what your repository says on top of the package it takes. Open <code>.headwater/overlay.yml</code>, and add the line <code>namespace: ACME</code> above its last line, <code>add: {}</code>. The file then ends with these two lines:</p>
+        <p class="prose">In the same file, add the line <code>  namespace: ACME</code> below the line <code>corpus:</code>. Those two lines then read:</p>
         <p class="prose">A <strong>namespace</strong> is the prefix of the numbers of your own documents, as <code>ACME</code> is in <code>ACME-DR-0001</code>, the decision that step 6 writes. A package ships no namespace, because then every corpus that takes it would get the same one. Now resolve.</p>
+        <p class="prose">An <strong>overlay</strong> is what your repository says on top of the package it takes. <code>headwater init</code> wrote yours in <code>.headwater/overlay.yml</code>, and it adds nothing yet. The last lines of the output name <code>specification</code>, a kind of the package that gives its documents no number. No document here is a <code>specification</code>, so you have nothing to do.</p>
         <p class="prose">The lock is the one file every later command reads. <code>headwater taxonomy resolve</code> reads the version and never the digest, so the digest that step 3 wrote does not change this result. It matters starting at step 14. An edit to the package or to the overlay reaches nothing until you resolve again, and that is the trap that catches most newcomers.</p>
-        <p class="check"><span class="checkword">Check</span> <span><code>grep -E 'digest:|version:' .headwater/taxonomy.yml</code> prints two lines: <code>tail -2 .headwater/overlay.yml</code> prints those two lines back. <code>ls .headwater/taxonomy.lock</code> prints the path.</span></p>
+        <p class="check"><span class="checkword">Check</span> <span><code>grep -E 'digest:|version:' .headwater/taxonomy.yml</code> prints two lines: <code>grep -A1 '^corpus:' .headwater/taxonomy.yml</code> prints those two lines back. <code>ls .headwater/taxonomy.lock</code> prints the path.</span></p>
       </div>
       <div>
           <p class="blocklabel">what that prints</p>
           <pre class="out verbatim">  digest: sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
   version: 5.12.0</pre>
-          <p class="blocklabel">the lines to write</p>
-          <pre class="edit verbatim">namespace: ACME
-add: {}</pre>
+          <pre class="cmd verbatim">corpus:
+  namespace: ACME</pre>
           <pre class="cmd verbatim">headwater taxonomy resolve</pre>
           <p class="blocklabel">what that prints</p>
           <pre class="out verbatim">wrote .headwater/taxonomy.lock
   from .headwater/packages/headwater-standard/taxonomy.yml
   from .headwater/overlay.yml
-  no lock was there, so there was no adoption block to carry</pre>
+  no lock was there, so there was no adoption block to carry
+kinds that a relation admits and that declare no identifier scheme: 1
+  kinds.specification
+  Nothing here refuses. A document of the kind that writes no `id` can be neither end of an edge, and `headwater check` reports the kind once as `identifier.unusable`. Declare `kinds.&lt;k&gt;.identifier: {scheme: &lt;name&gt;}`, or write an `id` in each document.</pre>
       </div>
     </div>
   </div>
@@ -771,7 +774,7 @@ headwater conformance</pre>
       <div><strong>Shelf.</strong> <span>A named region of the corpus, and the primary classification axis, because placement is the loudest signal a document sends.</span></div>
       <div><strong>Kind.</strong> <span>What a document permanently is. <code>decision</code> is a kind. A draft decision is not, because a draft is a state and not a species.</span></div>
       <div><strong>Facet.</strong> <span>A property of one document, declared in the front matter. A facet that no rule and no projection reads is refused as unread.</span></div>
-      <div><strong>Overlay.</strong> <span>What your repository declares on top of the package it takes: your namespace, your phrases, your extra kinds.</span></div>
+      <div><strong>Overlay.</strong> <span>What your repository declares on top of the package it takes: your phrases, your extra kinds.</span></div>
       <div><strong>Obligation.</strong> <span>A claim this system makes about itself, with the rule that verifies it named beside it.</span></div>
       <div><strong>Package.</strong> <span>A versioned bundle of taxonomy that somebody publishes and you take.</span></div>
       <div><strong>Lock.</strong> <span>The resolved taxonomy, and the only file the checks read.</span></div>

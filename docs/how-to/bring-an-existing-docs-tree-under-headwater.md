@@ -50,7 +50,7 @@ Do these five things, in this order:
 
 1. Run `headwater init`.
 2. Run the `headwater taxonomy vendor` command that `init` prints. It names the address and the digest of the package.
-3. Add the line `namespace: ACME` above `add:` in `.headwater/overlay.yml`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001.
+3. Add the line `  namespace: ACME` below `corpus:` in `.headwater/taxonomy.yml`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001.
 4. Run `headwater taxonomy resolve`.
 5. Run `headwater infer`.
 
