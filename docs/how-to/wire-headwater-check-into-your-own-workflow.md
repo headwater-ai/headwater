@@ -116,7 +116,7 @@ The report has four parts:
 
 The report proposes and never accepts. The action commits nothing, and writes nothing in your checkout. A finding in the report does not fail the job. Use the `check` job above as the gate.
 
-Touched gives each governed file with the document that governs it and the summary of that document. A file that the change deletes or renames is in this part too, with the document that governed it before the change. When the change deletes a document, Touched names each file that the document governed and that is still on the tree. It names the file even if the change did not edit it. It also says whether another document governs that file now.
+Touched gives each governed file with the document that governs it and the summary of that document. A file that the change deletes or renames is in this part too, with the document that governed it before the change. When the change deletes a document, Touched names each file that the document governed and that is still on the tree. It names the file even if the change did not edit it. It also says whether another document governs that file now. For a file whose path holds a space, it says that this is not measured.
 
 Owed lists each finding that the change caused, on any document, and marks it as new. It also lists the older findings on the documents that the change touched. It counts the other findings and does not list them.
 
@@ -128,7 +128,7 @@ An empty Stale part does not mean that nothing is stale. An edge goes suspect on
 
 A file that no `governs` edge names is in Unmeasured, not in Touched. So is each file under a directory that an edge names by its literal path. Add `governs` edges to your documents, and more of each change moves from Unmeasured to Touched.
 
-The report does not measure whether a document governs a changed or deleted file whose path holds a space. `headwater route` reads its task as words split at whitespace, so Unmeasured names that file, and Touched says that the file is not measured.
+The report does not measure whether a document governs a changed or deleted file whose path holds a space. `headwater route` reads its task as words split at whitespace, so Unmeasured names that file.
 
 Where a deleted document governed files through a pattern, the engine must list the files that the pattern matches. Engine v0.4.1 and later list them. With an older engine, Unmeasured names the pattern in place of the files.
 
