@@ -42,6 +42,6 @@ The criterion is held on every change, because CI runs the workspace suite on ev
 
 Test. `engine/crates/check/tests/document_path_target.rs` builds the graph over the fixture tree and runs the check. It has one test for each result in the list above. [HW-VER-0002](../verifications/0002-a-fixture-tree-of-document-paths-symlinks-and-identifiers-proves-the-document-path-finding.md) states the test design.
 
-    cargo test -p headwater-check --test document_path_target --manifest-path engine/Cargo.toml --locked
+    cargo test -p headwater-check --test main document_path_target:: --manifest-path engine/Cargo.toml --locked
 
 The fixture documents decide the verdict, and no person reads a tree. That is what makes the method `test` and not `inspection`.

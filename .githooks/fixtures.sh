@@ -656,12 +656,27 @@ out=$(attempt_merge); status=$?
 judge 'a covered artifact whose two sides differ is refused' 1 "$status" \
     'is a derived artifact, and this merge did not reconcile it' "$out"
 judge 'and the refusal names the command that regenerates it' 1 "$status" \
-    'HEADWATER_BLESS=1 cargo test -p headwater-lock' "$out"
+    'HEADWATER_BLESS=1 cargo test -p headwater-lock --test fixtures --manifest-path' "$out"
 # A driver owns the content of the file it refuses, so git writes no markers.
 # A generated artifact with conflict markers in it is not readable by the tool
 # that reads it, which is why this matters enough to assert.
 markers=$(grep -c '<<<<<<<' "$merges/repo/engine/crates/lock/fixtures/corpus.lock" 2>/dev/null || echo 0)
 judge 'and it leaves no conflict marker in the artifact' 0 0 '0' "$markers"
+
+# The command the refusal names is one cargo accepts. A crate whose manifest
+# says `autotests = false` links one test target, `main`, and cargo refuses
+# `--test fixtures` there, so the driver reads the manifest on the tree
+# (#2637). A manifest that does not say so keeps the target of its own.
+build_merge_repo "$covered" different
+printf '[package]\nname = "headwater-lock"\nautotests = false\n' > "$merges/repo/engine/crates/lock/Cargo.toml"
+out=$(attempt_merge); status=$?
+judge 'the refusal for a crate with one test target names that target and the module' 1 "$status" \
+    'HEADWATER_BLESS=1 cargo test -p headwater-lock --test main fixtures:: --manifest-path' "$out"
+build_merge_repo "$covered" different
+printf '[package]\nname = "headwater-lock"\n# autotests = false\n' > "$merges/repo/engine/crates/lock/Cargo.toml"
+out=$(attempt_merge); status=$?
+judge 'and for a crate whose manifest does not say so it names the file' 1 "$status" \
+    'HEADWATER_BLESS=1 cargo test -p headwater-lock --test fixtures --manifest-path' "$out"
 
 build_merge_repo "$covered" same
 out=$(attempt_merge); status=$?
