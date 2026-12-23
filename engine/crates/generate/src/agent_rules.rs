@@ -1537,6 +1537,33 @@ mod tests {
     /// A pattern maps to its segments before the first wildcard, and a
     /// literal path to its parent. `[` and `{` are literal in the pattern
     /// language, so they do not end the directory (HW-DR-0140).
+    /// The row of a per-directory file: the label escaped as link text, the
+    /// link counted from the directory, the source path, the patterns, the
+    /// summary and the clause for a source that nobody accepted (#2551).
+    #[test]
+    fn a_directory_entry_escapes_its_label_and_names_the_source_and_its_patterns() {
+        let pointer = headwater_query::Pointer {
+            path: "docs/standards/api-design.md".to_string(),
+            id: Some("SCR-STD-api-design".to_string()),
+            kind: "standard".to_string(),
+            name: Some("Retries ] and [ backoff".to_string()),
+            purpose: None,
+            summary: Some("One standard.".to_string()),
+            unwarranted: true,
+            outside: None,
+        };
+        assert_eq!(
+            super::directory_entry(
+                "src/api",
+                &pointer,
+                &["src/api/**".to_string(), "src/api/*.rs".to_string()]
+            ),
+            "- [Retries \\] and \\[ backoff](../../docs/standards/api-design.md) \
+             (`docs/standards/api-design.md`) governs `src/api/**`, `src/api/*.rs`. One standard. \
+             No person has accepted that document.\n"
+        );
+    }
+
     #[test]
     fn a_pattern_maps_to_the_directory_before_its_first_wildcard() {
         for (pattern, directory) in [
