@@ -28,7 +28,10 @@
 //! **How a pattern reads.** A pattern is written relative to the corpus root,
 //! as a finding path and a shelf path are, and parsed with
 //! [`Pattern::new`]. A `{name}` segment is literal here, because only a shelf
-//! path binds a facet. No path is normalized, so `./docs/**` matches nothing.
+//! path binds a facet. A `.` segment is read away, as every pattern reads it,
+//! so `./docs/**` is `docs/**` (#2528). Before that change it matched nothing,
+//! except under the corpus root `.`, where it was the only spelling that
+//! matched. No other arithmetic is done, so a `..` segment is literal.
 //! A finding on `.headwater/taxonomy.lock` is filtered as any other is, so
 //! `--path docs/**` holds it back.
 //!
@@ -194,9 +197,13 @@ mod tests {
         assert!(admits(&parsed, "docs/{context}/a.md"));
     }
 
+    /// #2528: a `.` segment is read away and a `..` segment is literal.
     #[test]
-    fn no_path_is_normalized() {
+    fn a_dot_segment_is_read_away_and_nothing_else_is() {
         let parsed = parse(&["./docs/**".to_string()]);
+        assert!(admits(&parsed, "docs/a.md"));
+        assert!(!admits(&parsed, "other/a.md"));
+        let parsed = parse(&["docs/x/../**".to_string()]);
         assert!(!admits(&parsed, "docs/a.md"));
     }
 
