@@ -29,6 +29,17 @@
 # fake there too, so no case reads the real volume. Every other case sets
 # `HW_CARGO_PRUNE_BELOW=0`, which turns the prune off.
 #
+# The cases after those hold #2638. A reserved slot takes its target, its
+# `.root` and its lock from `HW_CARGO_POOL_RESERVED` when that names a
+# directory, a numbered slot stays on the pool, and a name that is no
+# directory is never created. The prune, `--trim`, `--status` and `--prune`
+# read both roots, each against its own volume. `HW_CARGO_RESERVED_SLOTS`
+# caps the reserved slots that build at once: a caller over the cap waits and
+# says so once, a numbered slot is not counted, and neither a daemon nor a
+# caller queued on its own slot keeps a token. And the tool exports
+# `CARGO_PROFILE_TEST_DEBUG=false`, which the fake `cargo` writes to the file
+# in `FAKE_CARGO_ENV`, unless the caller set a value of its own.
+#
 # Every worktree is a real `git init` under `mktemp -d`, and nothing inside
 # this checkout is written.
 
@@ -599,6 +610,15 @@ if command -v flock >/dev/null 2>&1; then
     reserved_build verify-7 HW_CARGO_POOL_RESERVED="$pool"
     expect "a second root that is the pool changes no path" all_of "$pool" verify-7
     expect "and prints no line about a second root" sh -c '! grep -q -i "reserved" "$1"' sh "$scratch/err"
+    PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool/." \
+        sh "$tool" --status >"$scratch/out" 2>"$scratch/err"
+    expect "the pool under another spelling is still no second root" \
+        sh -c '! grep -q "reserved pool" "$1"' sh "$scratch/err"
+    rm -rf "$pool" "$pool2"
+    mkdir -p "$pool2"
+    reserved_build 1 HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_SLOTS=3
+    expect "HW_CARGO_SLOT=1 is the numbered slot 1, on the pool" all_of "$pool" 1
+    expect "and leaves nothing under the second root" none_of "$pool2" 1
 else
     failed=$((failed + 1))
     echo "  FAIL  no flock on this host; unrun"
@@ -623,6 +643,17 @@ reserved_build verify-7 HW_CARGO_POOL_RESERVED="$pool2"
 expect "a file at the second root's path is not a root either" \
     test -f "$pool2" -a -x "$pool/target-verify-7/dev-release/headwater"
 rm -f "$pool2"
+mkdir -p "$pool2"
+chmod 555 "$pool2"
+if [ -w "$pool2" ]; then
+    echo "  note  this user writes to a 0555 directory, so the unwritable root is unrun"
+else
+    rm -rf "$pool"
+    reserved_build verify-7 HW_CARGO_POOL_RESERVED="$pool2"
+    expect "a directory this user cannot write is not a root either, and the build still exits 0" \
+        test "$?" -eq 0 -a -x "$pool/target-verify-7/dev-release/headwater"
+fi
+chmod 755 "$pool2"
 
 echo "each root is pruned against the free space of its own volume"
 # The second root's volume reads 10G until its idle reserved target is gone,
@@ -721,6 +752,11 @@ if command -v flock >/dev/null 2>&1; then
     expect "--status lists a target of each root" \
         sh -c 'grep -q "$2/target-1\$" "$1" && grep -q "$3/target-verify-7\$" "$1"' sh "$scratch/err" "$pool" "$pool2"
     expect "--status states the cap" grep -q 'at most 4 reserved slots build at once' "$scratch/err"
+    PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" sh "$tool" --status >"$scratch/out" 2>"$scratch/err"
+    expect "with no cap named, the cap is 2" grep -q 'at most 2 reserved slots build at once' "$scratch/err"
+    PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_RESERVED_SLOTS=many \
+        sh "$tool" --status >"$scratch/out" 2>"$scratch/err"
+    expect "a cap that is not a number is the default" grep -q 'at most 2 reserved slots build at once' "$scratch/err"
     PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool2" \
         sh "$tool" --prune >"$scratch/out" 2>"$scratch/err"
     expect "--prune removes the pool" absent "$pool"
@@ -774,6 +810,14 @@ if command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
     status=$?
     expect "a numbered build returns while the only token is held" \
         sh -c '[ "$1" -eq 0 ] && grep -q "hw-cargo: slot 1," "$2" && ! grep -q "reserved slots are building" "$2"' sh "$status" "$scratch/err"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=2 HW_CARGO_SLOTS=3 HW_CARGO_RESERVED_SLOTS=1 \
+            timeout 5 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "and so does a numbered slot that HW_CARGO_SLOT names" \
+        sh -c '[ "$1" -eq 0 ] && grep -q "hw-cargo: slot 2," "$2" && ! grep -q "reserved slots are building" "$2"' sh "$status" "$scratch/err"
     (
         cd "$worktree_b" || exit 1
         PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=2 \
@@ -848,6 +892,28 @@ else
     failed=$((failed + 1))
     echo "  FAIL  no flock or timeout on this host, so the cap is never exercised; unrun"
 fi
+
+echo "a test build through the tool carries no debug information, and a caller's own setting wins"
+# The fake cargo writes the two profile variables it was handed. `env -u`
+# clears them first, so a host that sets one does not decide the case.
+test_build() {
+    rm -f "$scratch/cargo-env"
+    (
+        cd "$worktree_b" || exit 1
+        env -u CARGO_PROFILE_TEST_DEBUG -u CARGO_PROFILE_TEST_SPLIT_DEBUGINFO "$@" \
+            PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" FAKE_CARGO_ENV="$scratch/cargo-env" \
+            sh "$tool" test -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+}
+rm -rf "$pool"
+test_build
+expect "cargo is handed CARGO_PROFILE_TEST_DEBUG=false" grep -qx 'debug=false' "$scratch/cargo-env"
+expect "and no split-debuginfo setting" grep -qx 'split=unset' "$scratch/cargo-env"
+test_build CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=unpacked
+expect "a caller's own debug setting passes through unchanged" grep -qx 'debug=line-tables-only' "$scratch/cargo-env"
+expect "and so does its split-debuginfo setting" grep -qx 'split=unpacked' "$scratch/cargo-env"
+test_build CARGO_PROFILE_TEST_DEBUG=
+expect "an empty setting is no setting, and the tool's own is used" grep -qx 'debug=false' "$scratch/cargo-env"
 
 echo "$passed passed; $failed failed"
 [ "$failed" -eq 0 ]

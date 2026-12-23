@@ -180,6 +180,15 @@ if command -v flock >/dev/null 2>&1; then
     same '  and the leftover on the pool is still removed' 0 "$(three "$HW_CARGO_POOL" verify-8)"
     kill "$holder" 2>/dev/null
     wait 2>/dev/null
+    plant "$HW_CARGO_POOL" verify-8
+    flock -o "$HW_CARGO_POOL/slot.verify-8.lock" sleep 30 &
+    holder=$!
+    sleep 1
+    HW_CARGO_POOL_RESERVED="$pool2" sh "$tool" --clean 8 > "$scratch/out" 2>&1; status=$?
+    same 'a slot held on the pool: its three stay' "0 3" "$status $(three "$HW_CARGO_POOL" verify-8)"
+    same '  and the slot on the second root is still removed' 0 "$(three "$pool2" verify-8)"
+    kill "$holder" 2>/dev/null
+    wait 2>/dev/null
 else
     fail 'a slot held on the second root survives --clean' 'no flock on this host; unrun'
 fi
