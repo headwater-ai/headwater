@@ -347,6 +347,8 @@ def held(name, holds, everywhere, what, thing, none):
             print("the `gate` job of " + name + " carries `continue-on-error`, so a refusal passes")
         if any("if" in st for st in runs):
             print("the gate step of " + name + " carries a condition, so it can skip and the job still passes")
+        if any("shell" in st for st in runs):
+            print("the gate step of " + name + " names a `shell`, and a shell template can pass a refusal")
         if "tag" not in needs(gate):
             print("the `gate` job of " + name + " does not need the `tag` job")
         perms = gate.get("permissions") or {}
@@ -367,9 +369,20 @@ def held(name, holds, everywhere, what, thing, none):
         for sid in sorted(set(re.findall(r"steps\.([A-Za-z0-9_-]+)\.", str(job)))):
             if sid not in ids:
                 print("the job `" + jn + "` of " + name + " reads an output of a step `" + sid + "` that it does not have, and that reads as empty")
+        tag_job = jobs.get("tag")
+        declared = (tag_job.get("outputs") or {}) if isinstance(tag_job, dict) else {}
+        for out in sorted(set(re.findall(r"needs\.tag\.outputs\.([A-Za-z0-9_-]+)", str(job)))):
+            if out not in declared:
+                print("the job `" + jn + "` of " + name + " reads an output `" + out + "` that the `tag` job does not declare, and that reads as empty")
         if jn == "gate" or not holds(job):
             continue
         holders += 1
+        if "needs.tag." in str(job) and "tag" not in needs(job):
+            print("the job `" + jn + "` of " + name + " reads the `tag` job and does not need it, so the tag reads as empty")
+        for st in job.get("steps") or []:
+            if isinstance(st, dict) and "actions/checkout" in str(st.get("uses", "")):
+                if (st.get("with") or {}).get("ref") != "${{ needs.tag.outputs.tag }}":
+                    print("the job `" + jn + "` of " + name + " does not check out exactly the tag that `gate` read, so a hand run can publish another commit")
         if "gate" not in needs(job):
             print("the job `" + jn + "` of " + name + " " + what + " and does not need `gate`")
         if "github.ref_name" in str(job) or "inputs.tag" in str(job):
@@ -384,9 +397,10 @@ def writes(job):
 def all_write(doc):
     top = doc.get("permissions") or {}
     return not isinstance(top, dict) or top.get("contents") == "write"
+token = re.compile(r"secrets\s*(\.|\[\s*[\x27\x22])\s*CARGO_REGISTRY_TOKEN")
 held("publish-crates.yml",
-     lambda job: "secrets.CARGO_REGISTRY_TOKEN" in str(job),
-     lambda doc: "secrets.CARGO_REGISTRY_TOKEN" in str(doc.get("env")),
+     lambda job: token.search(str(job)) is not None,
+     lambda doc: token.search(str(doc.get("env"))) is not None,
      "holds the crates.io token", "the crates.io token",
      "no job of publish-crates.yml holds `secrets.CARGO_REGISTRY_TOKEN`, so this reader cannot find the job that publishes")
 held("release-taxonomy.yml", writes, all_write,
@@ -503,12 +517,26 @@ held_cases() {
         's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ github.ref_name }}/' "the job \`$j\` of $f reads the tag from another place"
     broken "$f: a job that reads the tag as a step output of another job, which is empty, is refused" "$f" \
         's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ steps.tag.outputs.tag }}/' "the job \`$j\` of $f reads an output of a step \`tag\` that it does not have"
+    broken "$f: a gate step with a shell template, which can pass a refusal, is refused" "$f" \
+        's/^      - name: The full suite is green on the commit of the tag$/&\n        shell: sh -c "true || {0}"/' "the gate step of $f names a \`shell\`"
+    broken "$f: a job that publishes and checks out main is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: main/' "the job \`$j\` of $f does not check out exactly the tag"
+    broken "$f: a job that publishes and checks out the ref of the run is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ github.ref }}/' "the job \`$j\` of $f does not check out exactly the tag"
+    broken "$f: a job that publishes and checks out no ref is refused" "$f" \
+        '/^        with:$/{N;/\n          ref: \${{ needs.tag.outputs.tag }}$/d;}' "the job \`$j\` of $f does not check out exactly the tag"
+    broken "$f: a job that reads an output the tag job does not declare is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ needs.tag.outputs.name }}/' "the job \`$j\` of $f reads an output \`name\` that the \`tag\` job does not declare"
+    broken "$f: a job that publishes and needs gate but not tag is refused" "$f" \
+        's/^    needs: \[tag, gate\]$/    needs: gate/' "the job \`$j\` of $f reads the \`tag\` job and does not need it"
 }
 held_cases publish-crates.yml publish 'holds the crates.io token'
 broken "publish-crates.yml: a workflow in which no job holds the token is not read as held" publish-crates.yml \
     '/^          CARGO_REGISTRY_TOKEN: \${{ secrets.CARGO_REGISTRY_TOKEN }}$/d' 'no job of publish-crates.yml holds `secrets.CARGO_REGISTRY_TOKEN`, so this reader cannot find the job that publishes'
 broken "publish-crates.yml: a workflow that gives every job the token is refused" publish-crates.yml \
     's/^permissions:$/env:\n  CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}\n\n&/' 'publish-crates.yml gives the crates.io token to every job'
+broken "publish-crates.yml: a second job that reads the token by the index form, and needs no gate, is a holder" publish-crates.yml \
+    "s/^  publish:\$/  leak:\\n    runs-on: ubuntu-24.04\\n    steps:\\n      - run: cargo publish\\n        env:\\n          CARGO_REGISTRY_TOKEN: \${{ secrets['CARGO_REGISTRY_TOKEN'] }}\\n\\n&/" 'the job `leak` of publish-crates.yml holds the crates.io token and does not need `gate`'
 held_cases release-taxonomy.yml artifact 'writes to the repository'
 broken "release-taxonomy.yml: a workflow in which no job writes is not read as held" release-taxonomy.yml \
     's/^      contents: write$/      contents: read/' 'no job of release-taxonomy.yml asks for `contents: write`, so this reader cannot find the job that creates the release'
