@@ -198,7 +198,7 @@ The value is the path of the file from the repository root, with `/` between its
 
 **The step also refuses three values that cannot be a file under the root** ([#2661](https://github.com/headwater-ai/headwater/issues/2661)). The first is a path under a home folder. The value is `~`, or its first part starts with `~` and another part follows it, as in `~/policy.md` and `~user/policy.md`. A value of one part that starts with `~`, such as `~draft.md`, is the name of a file and passes. The second is a URL. The value starts with a scheme and `://`, as in `https://example.com/policy.md` and `file:///etc/policy.md`. The third is a folder. The last part of the value is empty or is `.`, as in `docs/`, `./` and `.`.
 
-**Each test reads the text of the value and never the disk.** So the value `docs` passes where `docs` is a folder, as a path with no file passes. That is the limit that the paragraph on the file above states, and a session that finds no file at the path is the only report of it.
+**Each test reads the text of the value and never the disk.** So the value `docs` passes where `docs` is a folder, as a path with no file passes. The paragraph on the file above states that limit. A session that finds no file at the path is the only report of it.
 
 **`--for` keeps the line, and the plugin holds no reference.** `--for <tool>` adds its `harness` line and keeps every other byte of the declaration, and the selected copy of the skill holds the paragraph. [The agent plugin](#the-agent-plugin) is one text for every repository, so `--plugin` writes the skill without the paragraph.
 
