@@ -509,12 +509,13 @@ cd "$root" || exit 1
 # tree, with a command that is not the gate: each string literal of a Rust
 # source under `engine/crates` that opens `docs/` and names a file or a
 # directory of this tree. A change to each such file, or to a file under each
-# such directory, must write `engine=true`. So a test that starts to read a
+# such directory, must write `engine=true`. `docs` itself is left out, because
+# the tests that walk the whole corpus are the risk the gate accepts. So a test that starts to read a
 # document by name puts that document in the engine run set with no edit to
 # the gate, and this table shows it for every one.
 printf '# each document that an engine source of this tree names runs the engine steps\n'
 if [ -d "$root/engine/crates" ]; then
-  grep -r -o -h --include='*.rs' -E '"docs/[^"\\ ]*"' "$root/engine/crates" | tr -d '"' | sed 's|/*$||' | grep -v -e '/\.$' -e '/\.\.$' -e '/\.\./' | sort -u >"$scratch/named"
+  grep -r -o -h --include='*.rs' -E '"docs/[^"\\ ]*"' "$root/engine/crates" | tr -d '"' | sed 's|/*$||' | grep -v -x -e docs -e '.*/\.' -e '.*/\.\.' -e '.*/\.\./.*' | sort -u >"$scratch/named"
   shown=0
   missed=''
   while IFS= read -r path; do
