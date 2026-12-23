@@ -10,7 +10,7 @@
 //! place, at `verified_revision: 8`, rather than sitting beside the
 //! `verified_revision: 7` entry the first import wrote.
 
-mod chain;
+use crate::chain;
 
 use chain::{declaration, import, publish, tree, Scratch, PAYLOAD};
 

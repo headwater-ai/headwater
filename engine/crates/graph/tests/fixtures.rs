@@ -7,7 +7,7 @@
 //! the thing under test is what the build *reports*, and a hand-written
 //! assertion per case lets a new case arrive with no report at all.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-graph --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-graph --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 

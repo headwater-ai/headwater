@@ -24,7 +24,7 @@
 //! answers one question, so an edit to the `generate` tree does not move this
 //! file and an edit to this file is always about a result.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-generate --test probe_result
+//!     HEADWATER_BLESS=1 cargo test -p headwater-generate --test main probe_result::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 //!

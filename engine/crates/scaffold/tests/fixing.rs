@@ -25,7 +25,7 @@
 //!    generating instances over these documents would otherwise make this file
 //!    pass by reading nothing.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test fixing
+//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test main fixing::
 //!
 //! # It reads the check crate's fixture corpus
 //!

@@ -14,7 +14,7 @@
 //!    paths. That one is refused and the authored bytes are still there
 //!    afterwards, which is the property [the engine architecture](../../../../docs/spec/engine-architecture.md) gives the marker.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-generate --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-generate --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 
