@@ -61,6 +61,12 @@ mkdir -p "$CARGO_TARGET_DIR/$profile"
 : >"$CARGO_TARGET_DIR/$profile/headwater"
 chmod +x "$CARGO_TARGET_DIR/$profile/headwater"
 if [ -n "${FAKE_CARGO_MARK:-}" ]; then : >"$FAKE_CARGO_MARK"; fi
+if [ -n "${FAKE_CARGO_ENV:-}" ]; then
+    {
+        echo "debug=${CARGO_PROFILE_TEST_DEBUG-unset}"
+        echo "split=${CARGO_PROFILE_TEST_SPLIT_DEBUGINFO-unset}"
+    } >"$FAKE_CARGO_ENV"
+fi
 if [ -n "${FAKE_CARGO_SLEEP:-}" ]; then sleep "$FAKE_CARGO_SLEEP"; fi
 EOF
 chmod +x "$fakebin/cargo"
@@ -68,12 +74,20 @@ chmod +x "$fakebin/cargo"
 # The prune reads the pool's free space with `df -P -k`. This fake prints 10G
 # free while the path in FAKE_DF_GONE exists and FAKE_DF_K KiB otherwise, so a
 # case can make one removal the one that lifts the volume over the threshold.
+# It answers by path for a second volume: asked about the directory in
+# FAKE_DF_ROOT2, it reads FAKE_DF_K2 and FAKE_DF_GONE2 in place of those two,
+# so one root can read under the threshold while the other reads over it.
 dfbin="$scratch/dfbin"
 mkdir -p "$dfbin"
 cat >"$dfbin/df" <<'EOF'
 #!/bin/sh
 avail=${FAKE_DF_K:-104857600}
 if [ -n "${FAKE_DF_GONE:-}" ] && [ -e "$FAKE_DF_GONE" ]; then avail=10485760; fi
+for asked in "$@"; do :; done
+if [ -n "${FAKE_DF_ROOT2:-}" ] && [ "$asked" = "$FAKE_DF_ROOT2" ]; then
+    avail=${FAKE_DF_K2:-104857600}
+    if [ -n "${FAKE_DF_GONE2:-}" ] && [ -e "$FAKE_DF_GONE2" ]; then avail=10485760; fi
+fi
 echo "Filesystem     1024-blocks      Used Available Capacity Mounted on"
 echo "/dev/fake      300000000  1000 $avail 50% /mnt/fake"
 EOF
@@ -538,6 +552,300 @@ if command -v flock >/dev/null 2>&1 && [ -d /proc/$$/fd ]; then
 else
     failed=$((failed + 1))
     echo "  FAIL  no flock or no /proc on this host, so the inode check is never exercised; unrun"
+fi
+
+pool2="$scratch/pool2"
+
+# reserved_build SLOT [VAR=value...]: one build in worktree b on the reserved
+# slot SLOT, with the prune off unless a VAR says otherwise.
+reserved_build() {
+    reserved_slot=$1
+    shift
+    (
+        cd "$worktree_b" || exit 1
+        env PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT="$reserved_slot" "$@" \
+            sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+}
+# none_of ROOT NAME: ROOT holds no target, no .root and no lock of slot NAME.
+none_of() { [ ! -e "$1/target-$2" ] && [ ! -e "$1/target-$2.root" ] && [ ! -e "$1/slot.$2.lock" ]; }
+all_of() { [ -x "$1/target-$2/dev-release/headwater" ] && [ -e "$1/target-$2.root" ] && [ -e "$1/slot.$2.lock" ]; }
+
+echo "with a second root named, a reserved slot builds there and a numbered slot stays on the pool"
+# The decisive case of #2638: a reserved slot's writes leave the pool's disk
+# when a second disk is named, and nothing else moves.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$pool2" "$worktree_b/engine/target"
+    mkdir -p "$pool2"
+    reserved_build verify-7 HW_CARGO_POOL_RESERVED="$pool2"
+    status=$?
+    expect "exit 0, and the built binary is copied back from the second root" \
+        test "$status" -eq 0 -a -x "$worktree_b/engine/target/dev-release/headwater"
+    expect "the reserved target, its .root and its lock are under the second root" all_of "$pool2" verify-7
+    expect "and none of the three is under the pool" none_of "$pool" verify-7
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool2" \
+            sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    expect "a numbered slot stays on the pool" all_of "$pool" 1
+    expect "and leaves nothing under the second root" none_of "$pool2" 1
+    rm -rf "$pool" "$pool2"
+    mkdir -p "$pool2"
+    reserved_build verify-7
+    expect "with no second root named, the reserved target is under the pool, as before" all_of "$pool" verify-7
+    expect "and the unnamed directory is left empty" test -z "$(ls -A "$pool2")"
+    rm -rf "$pool"
+    reserved_build verify-7 HW_CARGO_POOL_RESERVED="$pool"
+    expect "a second root that is the pool changes no path" all_of "$pool" verify-7
+    expect "and prints no line about a second root" sh -c '! grep -q -i "reserved" "$1"' sh "$scratch/err"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
+echo "a second root that is not a directory is never created, and the reserved slot stays on the pool"
+# `mkdir -p` of a root on a disk that is not mounted makes the directory on
+# the volume under the mount point, which is the volume the root was named to
+# spare. So the tool creates no second root: the directory exists on its
+# mounted volume, or the slot stays on the pool and one line says so.
+rm -rf "$pool" "$pool2"
+reserved_build verify-7 HW_CARGO_POOL_RESERVED="$pool2"
+status=$?
+expect "exit 0" test "$status" -eq 0
+expect "the second root is not created" absent "$pool2"
+expect "the reserved target is under the pool" all_of "$pool" verify-7
+expect "one line names the root and says where the slot went" \
+    test "$(grep -c "HW_CARGO_POOL_RESERVED names $pool2, which is not a directory" "$scratch/err")" -eq 1
+: >"$pool2"
+rm -rf "$pool"
+reserved_build verify-7 HW_CARGO_POOL_RESERVED="$pool2"
+expect "a file at the second root's path is not a root either" \
+    test -f "$pool2" -a -x "$pool/target-verify-7/dev-release/headwater"
+rm -f "$pool2"
+
+echo "each root is pruned against the free space of its own volume"
+# The second root's volume reads 10G until its idle reserved target is gone,
+# and the pool's volume reads 100G throughout. So the second root is pruned
+# and the pool is not, although the pool holds what a prune would take.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$pool2" "$worktree_b/engine/target"
+    mkdir -p "$pool2/target-verify-77/debug/deps" "$pool/target-2/debug/incremental" "$pool/target-verify-66/debug"
+    : >"$pool2/target-verify-77/debug/deps/y"
+    : >"$pool2/target-verify-77.root"
+    : >"$pool2/slot.verify-77.lock"
+    : >"$pool2/slot.verify-99.lock"
+    : >"$pool/target-2/debug/incremental/x"
+    : >"$pool/target-verify-66/debug/y"
+    touch -d '3 hours ago' "$pool2/target-verify-77" "$pool2/target-verify-77/debug" \
+        "$pool2/target-verify-77/debug/deps" "$pool2/target-verify-77/debug/deps/y" \
+        "$pool/target-verify-66" "$pool/target-verify-66/debug" "$pool/target-verify-66/debug/y"
+    reserved_build verify-5 HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_SLOTS=3 HW_CARGO_PRUNE_BELOW=60 \
+        FAKE_DF_ROOT2="$pool2" FAKE_DF_GONE2="$pool2/target-verify-77"
+    status=$?
+    expect "exit 0" test "$status" -eq 0
+    expect "the idle reserved target on the second root is gone, with its .root and its lock" none_of "$pool2" verify-77
+    expect "a stale lock on the second root is gone" absent "$pool2/slot.verify-99.lock"
+    expect "the caller's own slot on the second root stays" all_of "$pool2" verify-5
+    expect "the pool, over its own threshold, keeps its incremental and its idle reserved target" \
+        test -e "$pool/target-2/debug/incremental/x" -a -e "$pool/target-verify-66/debug/y"
+    expect "the line about the second root's volume names that root" \
+        grep -q "the reserved pool's volume ($pool2) has 10G free" "$scratch/err"
+    expect "and no line says the pool's volume was under the threshold" \
+        sh -c '! grep -q "the pool.s volume has" "$1"' sh "$scratch/err"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
+echo "the pool is pruned while the second root, over its own threshold, is left alone"
+# The reverse: the pool's volume reads 10G until the reserved target that a
+# run left there before the second root was named is gone.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$pool2" "$worktree_b/engine/target"
+    mkdir -p "$pool2/target-verify-77/debug/incremental" "$pool/target-verify-66/debug"
+    : >"$pool2/target-verify-77/debug/incremental/x"
+    : >"$pool/target-verify-66/debug/y"
+    touch -d '3 hours ago' "$pool2/target-verify-77" "$pool2/target-verify-77/debug" \
+        "$pool2/target-verify-77/debug/incremental" "$pool2/target-verify-77/debug/incremental/x" \
+        "$pool/target-verify-66" "$pool/target-verify-66/debug" "$pool/target-verify-66/debug/y"
+    reserved_build verify-5 HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_SLOTS=3 HW_CARGO_PRUNE_BELOW=60 \
+        FAKE_DF_ROOT2="$pool2" FAKE_DF_GONE="$pool/target-verify-66"
+    status=$?
+    expect "exit 0" test "$status" -eq 0
+    expect "a reserved target left on the pool is still pruned there" absent "$pool/target-verify-66"
+    expect "the second root keeps its idle reserved target" test -e "$pool2/target-verify-77/debug/incremental/x"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
+echo "the numbered slots' debug products are never removed for the second root's volume"
+# The second root's volume stays at 10G whatever is removed, so its prune
+# runs every step. The step that takes the debug of the numbered slots reads
+# the pool, and the pool's volume is over its threshold.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$pool2" "$worktree_b/engine/target"
+    mkdir -p "$pool2/target-verify-78/debug/incremental" "$pool/target-2/debug/deps"
+    : >"$pool2/target-verify-78/debug/incremental/x"
+    : >"$pool/target-2/debug/deps/y"
+    reserved_build verify-5 HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_SLOTS=3 HW_CARGO_PRUNE_BELOW=60 \
+        FAKE_DF_ROOT2="$pool2" FAKE_DF_K2=10485760
+    status=$?
+    expect "exit 0" test "$status" -eq 0
+    expect "incremental under a slot of the second root is gone" absent "$pool2/target-verify-78/debug/incremental"
+    expect "the numbered slot's debug on the pool stays" test -e "$pool/target-2/debug/deps/y"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
+echo "--trim, --status and --prune read both roots"
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$pool2"
+    mkdir -p "$pool/target-1/debug" "$pool2/target-verify-7/debug"
+    : >"$pool/slot.verify-99.lock"
+    : >"$pool2/slot.verify-98.lock"
+    : >"$pool2/target-verify-7.root"
+    : >"$pool2/slot.verify-7.lock"
+    : >"$pool2/unrelated"
+    PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_PRUNE_BELOW=60 \
+        sh "$tool" --trim >"$scratch/out" 2>"$scratch/err"
+    expect "--trim removes a stale lock on each root" \
+        test ! -e "$pool/slot.verify-99.lock" -a ! -e "$pool2/slot.verify-98.lock"
+    expect "--trim keeps the lock of a slot that has a target" test -e "$pool2/slot.verify-7.lock"
+    PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_RESERVED_SLOTS=4 \
+        sh "$tool" --status >"$scratch/out" 2>"$scratch/err"
+    expect "--status names the pool and the second root" \
+        sh -c 'grep -q "hw-cargo: pool $2," "$1" && grep -q "hw-cargo: reserved pool $3" "$1"' sh "$scratch/err" "$pool" "$pool2"
+    expect "--status lists a target of each root" \
+        sh -c 'grep -q "$2/target-1\$" "$1" && grep -q "$3/target-verify-7\$" "$1"' sh "$scratch/err" "$pool" "$pool2"
+    expect "--status states the cap" grep -q 'at most 4 reserved slots build at once' "$scratch/err"
+    PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool2" \
+        sh "$tool" --prune >"$scratch/out" 2>"$scratch/err"
+    expect "--prune removes the pool" absent "$pool"
+    expect "--prune removes every slot of the second root" none_of "$pool2" verify-7
+    expect "--prune keeps the second root's own directory, and a file in it that is no slot's" \
+        test -d "$pool2" -a -e "$pool2/unrelated"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
+echo "a reserved slot over the cap waits, says so once, and builds when a token frees"
+# One token, and a holder has it. The caller takes its own slot's lock, finds
+# no token, prints one line and waits; cargo has not run. When the holder
+# ends, the caller takes the token and builds.
+if command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+    rm -rf "$pool" "$scratch/cargo-ran"
+    mkdir -p "$pool"
+    flock -o "$pool/reserved.1.token" sleep 60 &
+    holder_t=$!
+    sleep 1
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=1 \
+            FAKE_CARGO_MARK="$scratch/cargo-ran" \
+            timeout 20 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err" &
+    waiter=$!
+    sleep 3
+    expect "over the cap, cargo has not run" absent "$scratch/cargo-ran"
+    expect "the waiting caller holds its own slot's lock" sh -c '! flock -n "$1" true' sh "$pool/slot.verify-7.lock"
+    kill "$holder_t" 2>/dev/null
+    wait "$waiter"
+    status=$?
+    expect "when the token frees, the caller builds and exits 0" test "$status" -eq 0 -a -e "$scratch/cargo-ran"
+    expect "the wait is said once, and names the cap and the slot" \
+        test "$(grep -c 'hw-cargo: 1 reserved slots are building, which is the cap (HW_CARGO_RESERVED_SLOTS); slot verify-7 waits' "$scratch/err")" -eq 1
+    wait 2>/dev/null
+
+    echo "a numbered slot is not counted against the cap, and a second token is taken without a wait"
+    rm -rf "$pool"
+    mkdir -p "$pool"
+    flock -o "$pool/reserved.1.token" sleep 60 &
+    holder_t=$!
+    sleep 1
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_RESERVED_SLOTS=1 \
+            timeout 5 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "a numbered build returns while the only token is held" \
+        sh -c '[ "$1" -eq 0 ] && grep -q "hw-cargo: slot 1," "$2" && ! grep -q "reserved slots are building" "$2"' sh "$status" "$scratch/err"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=2 \
+            timeout 5 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "with a cap of 2 and one token held, a reserved build takes the second and does not wait" \
+        sh -c '[ "$1" -eq 0 ] && [ -e "$3/reserved.2.token" ] && ! grep -q "reserved slots are building" "$2"' sh "$status" "$scratch/err" "$pool"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=0 \
+            timeout 5 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    status=$?
+    expect "a cap of 0 is no cap: a reserved build takes no token and does not wait" \
+        sh -c '[ "$1" -eq 0 ] && [ ! -e "$3/reserved.2.token" ] && ! grep -q "reserved slots are building" "$2"' sh "$status" "$scratch/err" "$pool"
+    kill "$holder_t" 2>/dev/null
+    wait 2>/dev/null
+
+    echo "a caller queued on its own slot holds no token while it waits"
+    # The slot's lock is taken first and the token second. A caller behind
+    # another caller of its slot would otherwise keep a token idle.
+    rm -rf "$pool" "$scratch/cargo-ran"
+    mkdir -p "$pool"
+    flock -o "$pool/slot.verify-7.lock" sleep 60 &
+    holder_s=$!
+    sleep 1
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=1 \
+            FAKE_CARGO_MARK="$scratch/cargo-ran" \
+            timeout 20 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err" &
+    waiter=$!
+    sleep 2
+    expect "the caller is still queued on its slot" absent "$scratch/cargo-ran"
+    expect "and the only token is free" sh -c '[ ! -e "$1" ] || flock -n "$1" true' sh "$pool/reserved.1.token"
+    kill "$holder_s" 2>/dev/null
+    wait "$waiter"
+    expect "it builds once its slot frees" test "$?" -eq 0 -a -e "$scratch/cargo-ran"
+    wait 2>/dev/null
+
+    echo "a daemon a reserved build starts keeps neither the slot nor the token"
+    rm -rf "$pool" "$scratch/daemon.pid"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$daemonbin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=1 \
+            sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+    daemon=$(cat "$scratch/daemon.pid" 2>/dev/null || true)
+    if [ ! -e "$pool/reserved.1.token" ] || [ ! -e "$pool/slot.verify-7.lock" ]; then
+        failed=$((failed + 1))
+        echo "  FAIL  the tool never opened the token or the slot's lock, so the probe below would prove nothing"
+    elif [ -z "$daemon" ] || ! kill -0 "$daemon" 2>/dev/null; then
+        failed=$((failed + 1))
+        echo "  FAIL  the fake cargo's daemon is not running, so the tool never ran cargo or the daemon died"
+    else
+        expect "the token is free once the tool returns, with its daemon still running" \
+            flock -n "$pool/reserved.1.token" true
+        expect "and so is the reserved slot's lock" flock -n "$pool/slot.verify-7.lock" true
+    fi
+    [ -n "$daemon" ] && kill "$daemon" 2>/dev/null
+
+    echo "the prune leaves the tokens alone"
+    rm -rf "$pool"
+    reserved_build verify-7 HW_CARGO_RESERVED_SLOTS=1
+    PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_PRUNE_BELOW=60 FAKE_DF_K=10485760 \
+        sh "$tool" --trim >"$scratch/out" 2>"$scratch/err"
+    expect "a token file is there after a prune under the threshold" test -e "$pool/reserved.1.token"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock or timeout on this host, so the cap is never exercised; unrun"
 fi
 
 echo "$passed passed; $failed failed"
