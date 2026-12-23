@@ -47,7 +47,7 @@ Every one of the seven is a `standard`. Five of the six directories are represen
 
 ## How to run this corpus
 
-`headwater check` reads one corpus root, and this tree sits inside a directory that this repository excludes from its own corpus. Assemble a scratch root out of three committed things and run the engine over it:
+This tree sits inside a directory that this repository excludes from its own corpus, `docs/taxonomies/*/fixtures/**`, so `headwater check` does not read it here. Assemble a scratch root out of three committed things and run the engine over it:
 
     ROOT=$(mktemp -d)
     cp -R docs/taxonomies/standards-spec/fixtures/n8n/corpus/.agents "$ROOT/.agents"
