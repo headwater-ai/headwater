@@ -42,9 +42,9 @@
 #    the `pull_request` trigger (HW-PD-0015). A step-level condition on the
 #    output of `tools/ci/merge-gate.sh` moves four suites of the `headwater`
 #    job to the push run on `main`: a branch push and a pull request skip
-#    them, and a release reads that run on `main` (HW-PD-0036). The five
-#    places that read the output skip on the literal `false` alone, and
-#    `tools/ci/merge-gate-fixtures.sh` refuses a sixth.
+#    them, and the release gate passes no commit whose run on `main` is not
+#    green. The five places that read the output skip on the literal `false`
+#    alone, and `tools/ci/merge-gate-fixtures.sh` refuses a sixth.
 #
 # 4. Job names stay literals (HW-PD-0015).
 #

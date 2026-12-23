@@ -68,7 +68,7 @@ No pull request runs `release.yml` ([HW-PD-0012](0012-the-release-workflows-are-
 
 Each push to `main` now starts one run on a hosted Windows runner. Before this record, only a pull request that named an engine path started one.
 
-The gate reads the conclusion of a workflow run. It does not read which steps of that run were skipped. So a step of `ci.yml` that tests the tree and skips on a branch must run on a push to `main`. `tools/ci/probe-gate.sh` is the pattern: it writes `false` only on a push to a branch other than `main`. One step of `ci.yml` skips on `main` on purpose. It reports the findings of a change, and a push to `main` has no change to report.
+The gate reads the conclusion of a workflow run. It does not read which steps of that run were skipped. So a step of `ci.yml` that tests the tree and skips on a branch must run on a push to `main`. `tools/ci/probe-gate.sh` is the pattern: it writes `false` only on a push to a branch other than `main`. `tools/ci/merge-gate.sh` follows that pattern for four suites, and it also writes `false` on a pull request, which is never a run on `main`. `tools/ci/merge-gate-fixtures.sh` holds this for the merge gate: its first case is a push to `main`, which must write `true`. One step of `ci.yml` skips on `main` on purpose. It reports the findings of a change, and a push to `main` has no change to report.
 
 `publish-crates.yml` and `release-taxonomy.yml` do not run the gate. An engine tag starts `publish-crates.yml` at the same time as `release.yml`, so the crates of a refused release can reach crates.io. The person who runs the script before the tag is the only control for those two workflows.
 
