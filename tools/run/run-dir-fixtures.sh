@@ -1300,5 +1300,63 @@ sh "$tool" po-rule "$pr" "$scratch/rulings-prose.md" >/dev/null 2>"$scratch/err"
 same 'a line that is neither a RULING line nor a field is refused, with its number' '2 1' "$status $(grep -c 'line 5 of the rulings file' "$scratch/err")"
 unset HEADWATER_SCRATCH
 
+printf '\n# an issue adjudicated ahead of its slot: hold, pick, and a note that main moved under\n'
+# An origin of its own, because `origin.git` has `main` checked out in a
+# worktree and so refuses a push to it.
+gitc init -q --bare "$repos/hold-origin.git"
+gitc clone -q "$repos/hold-origin.git" "$repos/hold-other" 2>/dev/null
+gitc -C "$repos/hold-other" commit -q --allow-empty -m first
+gitc -C "$repos/hold-other" branch -q -M main
+gitc -C "$repos/hold-other" push -q -u origin main 2>/dev/null
+gitc clone -q -b main "$repos/hold-origin.git" "$repos/holdco" 2>/dev/null
+hd=$(HW_RUN_CHECKOUT="$repos/holdco" sh "$tool" start hold1 2>/dev/null)
+qrun=$hd
+for n in 61 62 63; do sh "$tool" queue "$hd" "$n" title="t$n" milestone=m ground=correctness >/dev/null 2>&1 || queue_one "$n"; done
+export HW_RUN_CHECKOUT="$repos/holdco" HEADWATER_SCRATCH="$scratch/hold-dispatch"
+at=$(gitc -C "$repos/holdco" rev-parse origin/main | cut -c1-8)
+same 'pick on a run that holds nothing prints EMPTY' EMPTY "$(sh "$tool" pick "$hd" 2>&1)"
+out=$(sh "$tool" hold "$hd" 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b 2>&1); status=$?
+same 'hold exits 0 and names the commit of main' "0|HELD: #61 ahead of its slot, at main $at" "$status|$out"
+same '  and writes the adjudicated checkpoint' adjudicated "$(sed -n 's/^stage //p' "$hd/handover/61")"
+same '  and claims nothing' 0 "$(ls "$hd/claims/issues" 2>/dev/null | grep -c .)"
+same '  and resume prints the issue as held' '61 adjudicated held' "$(sh "$tool" resume "$hd")"
+sh "$tool" hold "$hd" 62 branch=issue-62 note=/s/adj62.md footprint=c >/dev/null 2>&1
+sh "$tool" hold "$hd" 63 branch=issue-63 note=/s/adj63.md footprint=none >/dev/null 2>&1
+same 'pick takes the first held issue in queue order when nothing is claimed' 'PICK: 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b' "$(sh "$tool" pick "$hd" 2>&1)"
+sh "$tool" claim "$hd" 70 issue-70 b >/dev/null 2>&1
+same 'pick passes over a held issue whose footprint a live claim holds' 'PICK: 62 branch=issue-62 note=/s/adj62.md footprint=c' "$(sh "$tool" pick "$hd" 2>&1)"
+sh "$tool" claim "$hd" 71 issue-71 c >/dev/null 2>&1
+same '  and a footprint of none collides with nothing' 'PICK: 63 branch=issue-63 note=/s/adj63.md footprint=none' "$(sh "$tool" pick "$hd" 2>&1)"
+out=$(sh "$tool" accept "$hd" 63 branch=issue-63 note=/s/adj63.md footprint=none 2>&1)
+same 'accept of a held issue dispatches it and spends the hold' "1|0" "$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')|$(ls "$hd/held" | grep -c '^63$')"
+out=$(sh "$tool" pick "$hd" 2>&1)
+same 'when every held issue touches a claim, the first in the queue is picked, with a WAITS line' 'PICK: 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b|WAITS: every held issue touches a claimed artifact, and #61 is first in the queue.' "$(printf '%s\n' "$out" | paste -sd'|')"
+out=$(sh "$tool" hold "$hd" 70 branch=issue-70 note=/s/adj70.md footprint=b 2>&1); status=$?
+same 'hold refuses an issue that is claimed' 2 "$status"
+out=$(sh "$tool" hold "$hd" 64 branch=issue-64 note=/s/adj64.md 2>&1); status=$?
+same 'hold refuses a report with no footprint' 2 "$status"
+# main moves under a/one.txt, and under nothing of #62.
+mkdir -p "$repos/hold-other/a"
+echo moved > "$repos/hold-other/a/one.txt"
+gitc -C "$repos/hold-other" add -A
+gitc -C "$repos/hold-other" commit -q -m 'main moves under a/one.txt'
+gitc -C "$repos/hold-other" push -q origin HEAD:main 2>/dev/null
+gitc -C "$repos/holdco" fetch -q origin
+gitc -C "$repos/holdco" merge -q --ff-only origin/main 2>/dev/null
+out=$(sh "$tool" accept "$hd" 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b 2>&1); status=$?
+same 'accept of a held issue that main moved under prints STALE-NOTE and exits 0' "0|STALE-NOTE: #61 main took 1 commits under its footprint since $at. Dispatch hw-adjudicate for it again, with the note it wrote." "$status|$out"
+same '  and claims nothing and dispatches nothing' "0|0" "$(ls "$hd/claims/issues" | grep -c '^61$')|$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')"
+out=$(sh "$tool" accept "$hd" 61 branch=issue-61 note=/s/adj61b.md footprint=a/one.txt,b 2>&1)
+same '  and the accept after the second adjudication goes through' 1 "$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')"
+out=$(sh "$tool" accept "$hd" 62 branch=issue-62 note=/s/adj62.md footprint=c 2>&1)
+same 'accept of a held issue that main did not move under goes through' "0|1" "$(printf '%s\n' "$out" | grep -c '^STALE-NOTE')|$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')"
+touch "$hd/drain"
+out=$(sh "$tool" hold "$hd" 65 branch=issue-65 note=/s/adj65.md footprint=e 2>&1)
+same 'hold in drain still writes the checkpoint and the hold, then prints DRAIN' "DRAIN|adjudicated|1" "$(printf '%s\n' "$out" | tail -n 1)|$(sed -n 's/^stage //p' "$hd/handover/65")|$(ls "$hd/held" | grep -c '^65$')"
+same 'pick in drain prints DRAIN' DRAIN "$(sh "$tool" pick "$hd" 2>&1)"
+rm -f "$hd/drain"
+export HW_RUN_CHECKOUT="$repos/level"
+unset HEADWATER_SCRATCH
+
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

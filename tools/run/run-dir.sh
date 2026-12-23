@@ -67,6 +67,9 @@
 #                                               compose the stage's dispatch in the issue's scratch directory, print its path
 #     sh tools/run/run-dir.sh accept <dir> <issue> branch=… note=… footprint=<a,b|none> [title=…] [attacks=…] [deadline=…]
 #                                               a BUILD report: the checkpoint, the claim and the hw-iterate dispatch, in one call
+#     sh tools/run/run-dir.sh hold <dir> <issue> branch=… note=… footprint=<a,b|none>
+#                                               a BUILD report that no slot is free for: the checkpoint, no claim, and the commit of main it was written at
+#     sh tools/run/run-dir.sh pick <dir>             the held issue to accept into a free slot, as a PICK line, DRAIN or EMPTY
 #     sh tools/run/run-dir.sh po-rule <dir> <file>   record each RULING block of a file through owe
 #
 # `dispatch` is the one renderer of the dispatch template that
@@ -1374,7 +1377,9 @@ resume() {
         case $reached in
             adjudicated)
                 footprint=$(sed -n 's/^footprint //p' "$h")
-                if [ -e "$dir/claims/issues/$issue" ] || [ "$footprint" = none ]; then
+                if [ ! -e "$dir/claims/issues/$issue" ] && [ -f "$dir/held/$issue" ]; then
+                    action=held
+                elif [ -e "$dir/claims/issues/$issue" ] || [ "$footprint" = none ]; then
                     action=iterate
                 else
                     action="claim $(printf '%s' "$footprint" | tr ',' ' ')"
@@ -1542,6 +1547,20 @@ accept() {
     done
     [ -n "$branch" ] && [ -n "$note" ] && [ -n "$footprint" ] ||
         refuse "accept needs \`branch=\`, \`note=\` and \`footprint=\`, from the BUILD report."
+    # A held issue was adjudicated ahead of its slot, and `main` may have
+    # moved under its footprint since. Then the note describes files that are
+    # gone, and the builder would build from it. The hold is spent either way,
+    # so the accept after the second adjudication goes through.
+    if [ -f "$dir/held/$issue" ] && [ ! -e "$dir/drain" ]; then
+        at=$(sed -n 's/^main //p' "$dir/held/$issue")
+        rm -f "$dir/held/$issue"
+        moved=$(main_moved "$at" "$footprint")
+        if [ "${moved:-0}" -gt 0 ]; then
+            printf 'STALE-NOTE: #%s main took %s commits under its footprint since %s. Dispatch hw-adjudicate for it again, with the note it wrote.\n' \
+                "$issue" "$moved" "$(printf '%s' "$at" | cut -c1-8)"
+            return 0
+        fi
+    fi
     staged=$(stage "$dir" "$issue" adjudicated "note=$note" "branch=$branch" "footprint=$footprint") || exit $?
     # The STALE line is printed once, from the stage, and the claim after it
     # is silenced, so its exact match on DRAIN below still reads only its own
@@ -1578,6 +1597,121 @@ accept() {
     [ -z "$attacks" ] || set -- "$@" "attacks=$attacks"
     [ -z "$deadline" ] || set -- "$@" "deadline=$deadline"
     dispatch "$dir" "$issue" iterate "$@"
+}
+
+# The commits `origin/main` of the main checkout took under a footprint since
+# one commit, as a count. It prints 0 on a footprint of `none` and on anything
+# it cannot read, because a doubt here must not send every held issue back to
+# adjudication. `origin/main` is as fresh as the last fetch of that checkout,
+# which the integrator makes at every merge.
+main_moved() {
+    at=$1 paths=$2
+    case $at in ''|unknown) echo 0; return 0 ;; esac
+    [ "$paths" != none ] || { echo 0; return 0; }
+    checkout=${HW_RUN_CHECKOUT:-$root}
+    set -f
+    oldifs=$IFS
+    IFS=,
+    set -- $paths
+    IFS=$oldifs
+    set +f
+    n=$(git -C "$checkout" log --format=%h "$at..origin/main" -- "$@" 2>/dev/null | grep -c .)
+    echo "${n:-0}"
+}
+
+# An issue adjudicated ahead of its slot ([HW-PD-0032]). The parent keeps up
+# to two, so that a slot a merge frees starts a builder in the same turn and
+# does not wait the length of an adjudication. `hold` is `accept` without the
+# claim and the dispatch: it writes the `adjudicated` checkpoint, so `next`
+# hands the issue out to nobody else, and it records the commit of `main` the
+# note was written at. In drain the checkpoint and the hold are still
+# written, because the adjudication is paid for, and the next session's
+# `resume` prints the issue as `held`.
+hold() {
+    dir=$1 issue=$2
+    shift 2
+    need_dir "$dir"
+    need_issue "$issue" 'an issue'
+    branch='' note='' footprint=''
+    seen=''
+    for pair in "$@"; do
+        pair_value "$pair"
+        key=${pair%%=*} value=${pair#*=}
+        once "$key"
+        case $key in
+            branch) branch=$value ;;
+            note) note=$value ;;
+            footprint) footprint=$value ;;
+            *) refuse "\`$key\` is not a hold field. A field is one of: branch note footprint." ;;
+        esac
+    done
+    [ -n "$branch" ] && [ -n "$note" ] && [ -n "$footprint" ] ||
+        refuse "hold needs \`branch=\`, \`note=\` and \`footprint=\`, from the BUILD report."
+    [ ! -e "$dir/claims/issues/$issue" ] ||
+        refuse "#$issue is claimed, so it is in a slot and not held."
+    staged=$(stage "$dir" "$issue" adjudicated "note=$note" "branch=$branch" "footprint=$footprint") || exit $?
+    printf '%s\n' "$staged" | grep '^STALE: '
+    at=$(git -C "${HW_RUN_CHECKOUT:-$root}" rev-parse --verify -q origin/main 2>/dev/null) || at=unknown
+    mkdir -p "$dir/held"
+    printf 'main %s\n' "${at:-unknown}" > "$dir/held/$issue"
+    printf 'HELD: #%s ahead of its slot, at main %s\n' "$issue" "$(printf '%s' "${at:-unknown}" | cut -c1-8)"
+    if printf '%s\n' "$staged" | grep -qx DRAIN; then
+        echo DRAIN
+    fi
+    return 0
+}
+
+# The held issue a free slot takes. Queue order is the default, and an issue
+# whose footprint a live claim holds would start a builder that waits, so the
+# first held issue with no such artifact goes first. A claim matches by the
+# slug of the artifact, as `claim` matches, so a directory and a file inside
+# it still read as disjoint. When every held issue touches a claimed
+# artifact, the first in queue order is printed with a WAITS line, because a
+# builder that waits still does the work its claim does not cover.
+pick() {
+    dir=$1
+    need_dir "$dir"
+    if [ -e "$dir/drain" ]; then
+        echo DRAIN
+        return 0
+    fi
+    [ -d "$dir/held" ] || { echo EMPTY; return 0; }
+    order=''
+    if [ -f "$dir/queue.jsonl" ]; then
+        need_jq
+        order=$(jq -r '.issue' "$dir/queue.jsonl" 2>/dev/null | tr '\n' ' ')
+    fi
+    for f in "$dir"/held/*; do
+        [ -f "$f" ] || continue
+        case " $order " in *" ${f##*/} "*) ;; *) order="$order ${f##*/}" ;; esac
+    done
+    first=''
+    for issue in $order; do
+        [ -f "$dir/held/$issue" ] || continue
+        h="$dir/handover/$issue"
+        [ -f "$h" ] && [ "$(sed -n 's/^stage //p' "$h")" = adjudicated ] || continue
+        [ ! -e "$dir/claims/issues/$issue" ] || continue
+        [ -n "$first" ] || first=$issue
+        taken=''
+        for artifact in $(sed -n 's/^footprint //p' "$h" | tr ',' ' '); do
+            [ "$artifact" != none ] || continue
+            holder=$(sed -n 's/^issue //p' "$dir/claims/artifacts/$(slug "$artifact")" 2>/dev/null)
+            [ -z "$holder" ] || [ "$holder" = "$issue" ] || taken="$taken #$holder"
+        done
+        if [ -z "$taken" ]; then
+            pick_line "$dir" "$issue"
+            return 0
+        fi
+    done
+    [ -n "$first" ] || { echo EMPTY; return 0; }
+    pick_line "$dir" "$first"
+    echo "WAITS: every held issue touches a claimed artifact, and #$first is first in the queue."
+}
+
+pick_line() {
+    h="$1/handover/$2"
+    printf 'PICK: %s branch=%s note=%s footprint=%s\n' "$2" \
+        "$(sed -n 's/^branch //p' "$h")" "$(sed -n 's/^note //p' "$h")" "$(sed -n 's/^footprint //p' "$h")"
 }
 
 # The rulings the owner owes, written as one file of blocks in the shape
@@ -1671,6 +1805,8 @@ case ${1:-} in
     decisions) [ $# -eq 2 ] || usage; decisions "$run" ;;
     dispatch) [ $# -ge 4 ] || usage; shift 2; dispatch "$run" "$@" ;;
     accept) [ $# -ge 4 ] || usage; shift 2; accept "$run" "$@" ;;
+    hold) [ $# -ge 5 ] || usage; shift 2; hold "$run" "$@" ;;
+    pick) [ $# -eq 2 ] || usage; pick "$run" ;;
     po-rule) [ $# -eq 3 ] || usage; po_rule "$run" "$3" ;;
     *) usage ;;
 esac

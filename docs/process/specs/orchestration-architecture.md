@@ -28,9 +28,10 @@ relations:
     - HW-PD-0025
     - HW-PD-0030
     - HW-PD-0031
+    - HW-PD-0032
   governs:
     - to: .claude/commands/next-run.md
-      verified_revision: sha256:2904023c5f5781bb57952dee01c1f8c9e7509b446bc56330181446f08b03ab42
+      verified_revision: sha256:f83bec296f53bae4a0f9dff46930e2656bbc0805dfe661d73cc1b11d0b0fc621
     - to: .claude/commands/next.md
       verified_revision: sha256:65438398940081eb75033a65eeb674007624aea69b885aaded52eeb0e0d93f4c
     - to: .claude/commands/next-experiment.md
@@ -40,17 +41,17 @@ relations:
     - to: .claude/agents/hw-adjudicate.md
       verified_revision: sha256:0d255cd8dbc2b7beddc136ee92808adeb45e7d79383fa60700e8129879df911d
     - to: .claude/agents/hw-iterate.md
-      verified_revision: sha256:84a99d149c7b5cf320ea362f61eaad92034b178a46cb6578119709b9a93d17ac
+      verified_revision: sha256:d973aaf34f0df168a4ec755e8d23827d3ffef8a185a71d2367ece88d39c2bb0f
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:e0b3486d92eac86591716f1b681c4d728ec2e7c66fd865f46f83352735460896
+      verified_revision: sha256:3a807a02cd41b02285ed9b773071b10ed4120fd9a32827cea9c300b1b4965ac3
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:e149d43aefe7a74cbc19161def44020ae9161199a6d18f38a7dc878d81b54c57
+      verified_revision: sha256:1017a97c639910b68d0216578078be1a81e5ded0049ba240b19cca8f7bd7c8ff
     - to: .claude/agents/hw-integrate.md
       verified_revision: sha256:e336c9654b065d300e623e497f2c918961a3c0b9da1529360ecc2d9b1d51ec10
     - to: .claude/skills/hw-run-policy/SKILL.md
-      verified_revision: sha256:de9ac6736914fbdb8a794bfb3ac8ee07d2839c49481dd9b264b4ec051c15433c
+      verified_revision: sha256:bf21de701b29f921b5b8e7e754b70d3e8da69b860de97b5b2fcc9ea61d81a67d
     - to: .claude/agents/fixtures.sh
       verified_revision: sha256:350a954274e6746417098011c8e2a7ba7b7d22d1b726132a420586ce3bcd71f4
     - to: .claude/skills/hw-verification-bar/SKILL.md
@@ -130,6 +131,8 @@ flowchart LR
 
 **The parent never builds, never merges by hand and never reads the board.** It runs no `gh` call and no `cargo build`. The pull request number arrives inside the report of `hw-iterate`, and merge state arrives inside the report of `hw-integrate`. Board state arrives as a queue file. The parent never runs `git show` or `git diff` against a build branch. Every build belongs to a worker's own worktree. [HW-PD-0003](../decisions/0003-a-dispatch-pays-when-it-retires-more-parent-turns-than-it-costs.md) is the rule under each of those refusals.
 
+**The parent adjudicates two issues ahead of its slots.** When each slot is full, it still dispatches `hw-adjudicate`, and `run-dir.sh hold` records the report with no claim. When a slot frees, `run-dir.sh pick` names the held issue whose footprint no live claim holds. `run-dir.sh accept` refuses a note that `main` moved under, and the issue goes to adjudication again ([HW-PD-0032](../decisions/0032-two-issues-are-adjudicated-ahead-of-a-slot-and-a-verify-slot-is-kept-for-the-life-of-its-loop.md)).
+
 **The parent waits by ending its turn.** With agents in flight, an ended turn is the blocking wait, and each report wakes it. A check on a timer buys nothing and costs a turn at the parent's full context. Its prompt cache holds that context for an hour, so a report arrives warm whether or not the parent looked.
 
 **A parent session ends every few merges, and the run outlives it.** The parent reads its whole context again on every call, so a long session pays more for each call than the call before it. `tools/run/supervise.sh` starts each session after the first. The first session starts the script in the background, after the owner's rulings are recorded and nothing is in flight. The `hw-run-policy` skill states the command. The script creates a drain file when a call passes a context threshold or when the session reaches a count of merges. In drain the parent starts no new stage, and it exits when nothing is in flight, because every subagent ends with its process. The next session reads the handover file of each issue and dispatches the stage that each one needs. A veto of a `PASS` whose `hw-iterate` ended with the old session goes back through the handover file as a failed verify. [HW-PD-0023](../decisions/0023-a-build-order-parent-restarts-every-few-merges-drains-to-zero-first-and-resumes-from-the-handover-files-on-disk.md) records the three rulings and the measurement.
@@ -190,6 +193,8 @@ flowchart LR
 
 **A verdict of `PASS` says what the verifier ran, and never that the branch is sound.** The line of unchecked claims is what makes a verdict readable, and a verdict that omits it is a verdict nobody can calibrate. `hw-iterate` and the parent both know this when they rule.
 
+**It builds in a slot that the verifier before it left.** Each verifier of one issue builds in `target-verify-<N>`, so a later round compiles the workspace and not its third-party crates. `hw-iterate` removes that slot once, before it reports ([HW-PD-0032](../decisions/0032-two-issues-are-adjudicated-ahead-of-a-slot-and-a-verify-slot-is-kept-for-the-life-of-its-loop.md)).
+
 **It edits nothing, and the tool list is the boundary.** The definition grants no `Edit` and no `Write`, because a verifier able to repair a branch verifies its own repair.
 
 ### The integration stage
@@ -212,7 +217,7 @@ flowchart LR
 
 ## What the rulings settle
 
-Thirteen records under [`docs/process/decisions/`](../decisions/README.md) settle this architecture. Each one owns a different part of it, and this part cites each rather than restating the argument.
+Fourteen records under [`docs/process/decisions/`](../decisions/README.md) settle this architecture. Each one owns a different part of it, and this part cites each rather than restating the argument.
 
 **[HW-PD-0001](../decisions/0001-orchestration-prose-has-one-owner-per-sentence.md) decides where any sentence of orchestration prose lives.** Eight ordered tests answer it, and the first test that matches wins. A rule a check reads goes to the taxonomy. A rule the parent obeys on every turn goes to the doctrine block. A rule one stage obeys goes to that stage's definition. A rule two or more stages obey goes to a skill. A rule every agent obeys goes to `CLAUDE.md`. A sentence that changes per dispatch goes to the dispatch template. Measurement and rationale go under `docs/`. One further test applies to every sentence: ask who performs the action the sentence constrains. A sentence whose performer is not its reader needs a check rather than a reader.
 
@@ -239,6 +244,8 @@ Thirteen records under [`docs/process/decisions/`](../decisions/README.md) settl
 **[HW-PD-0030](../decisions/0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md) removes the merge queue.** The integrator squash-merges a ruled head once each required check has a success on that commit. Nothing tests two pull requests together before a merge, so a red `main` is fixed forward. The record supersedes HW-PD-0020, which sent every merge through the queue.
 
 **[HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md) gives the verifier three verdicts and counts the veto.** A gap in the tests costs one message to the builder and no second verify. A check that `main` fails too costs the branch no round. The parent records each veto of a `PASS` with `run-dir.sh veto`, and `run-dir.sh end` prints the vetoes against the merge rulings.
+
+**[HW-PD-0032](../decisions/0032-two-issues-are-adjudicated-ahead-of-a-slot-and-a-verify-slot-is-kept-for-the-life-of-its-loop.md) fills a slot without a wait and keeps a verifier's build.** The parent holds two adjudicated issues ahead of its slots and takes the one that collides with nothing. The verify slot of an issue stays in the pool for the life of its loop.
 
 ## Where each part of this architecture lives
 
