@@ -1007,6 +1007,7 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("https://example.com/policy.md", "the URL"),
         ("http://example.com/policy.md", "the URL"),
         ("file:///etc/policy.md", "the URL"),
+        ("a-b.c+d://host/policy.md", "the URL"),
         // The text of the value names a folder: its last part is empty or
         // is `.`.
         (".", "names a folder"),
@@ -1042,7 +1043,8 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
     // scalar would read as no value. The step reads the text of the value
     // and never the disk (HW-DR-0188), so `docs` passes where `docs` is a
     // folder. One part that `~` opens is a legal name of a file, a `./` in
-    // front is the root, and a scheme with no `://` after it is a name.
+    // front is the root, and a scheme with no `://` after it is a name. A
+    // scheme opens with a letter, so `1://policy.md` is a path.
     std::fs::create_dir_all(scratch.0.join("docs")).expect("creates");
     assert!(scratch.0.join("docs").is_dir());
     for (value, path) in [
@@ -1051,6 +1053,7 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("./docs/agent-policy.md", "./docs/agent-policy.md"),
         ("docs/~/policy.md", "docs/~/policy.md"),
         ("https:policy.md", "https:policy.md"),
+        ("1://policy.md", "1://policy.md"),
         ("docs/https://policy.md", "docs/https://policy.md"),
         ("POLICY.md", "POLICY.md"),
         ("\"docs/agent policy.md\"", "docs/agent policy.md"),
