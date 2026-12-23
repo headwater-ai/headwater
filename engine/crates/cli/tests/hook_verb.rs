@@ -998,3 +998,86 @@ fn the_advisory_joins_a_block_and_a_path_that_only_git_reports_blocks_nothing() 
     assert!(out.contains("gone.md") && out.contains(pair), "{out}");
     assert_eq!(out.matches('\n').count(), 1, "{out}");
 }
+
+/// The help of `headwater hook <word>`, with each run of white space as one
+/// space, because the help wraps.
+fn help_of(word: &str) -> String {
+    let output = std::process::Command::new(binary())
+        .args(["hook", word, "--help"])
+        .output()
+        .expect("the binary runs");
+    succeeded(&output, &format!("`headwater hook {word} --help`"));
+    text(&output.stdout)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The first member of the JSON object that `out` is.
+fn first_member(out: &str) -> &str {
+    out.strip_prefix("{\"")
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or_else(|| panic!("an object: {out}"))
+}
+
+/// The help of `read` and `write` names the form that each one prints, and
+/// says that `COPILOT_CLI` does not change it (#2611). The help of the verb
+/// said that the variable selects the form of every moment, and an adopter
+/// built a parser on that sentence.
+#[test]
+fn the_help_of_read_and_write_names_the_form_that_each_prints() {
+    let scratch = an_adopter("help-forms");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let same = "The object is the same where `COPILOT_CLI` has a value and where it has none.";
+    for (word, event, tool) in [
+        ("read", "PreToolUse", "Read"),
+        ("write", "PreToolUse", "Edit"),
+        ("write", "PreToolUse", "Write"),
+    ] {
+        let help = help_of(word);
+        assert!(help.contains(same), "{word}: {help}");
+        // A raw write of a new document is the refusal, and each other
+        // payload is an advisory.
+        let path = if tool == "Write" {
+            "docs/answers/new.md"
+        } else {
+            "src/main.rs"
+        };
+        let payload = tool_payload(root, event, tool, "help", path);
+        let run = |environment: &[(&str, &str)]| {
+            let output = run_command(
+                root,
+                &command_of(&settings, word),
+                &payload,
+                &path_with_the_binary(),
+                &[],
+                environment,
+            );
+            assert_eq!(output.status.code(), Some(0));
+            text(&output.stdout)
+        };
+        let unset = run(&[]);
+        let set = run(&[("COPILOT_CLI", "1")]);
+        assert!(!unset.is_empty(), "{word} on {event} of {tool} speaks");
+        assert_eq!(unset, set, "{word} on {event} of {tool}");
+        let member = first_member(&unset);
+        assert!(
+            help.contains(&format!("the member `{member}`")),
+            "{word} prints `{member}`, and its help names another: {help}"
+        );
+    }
+
+    // The two moments whose form the variable does select say so, and the
+    // help of the verb names them and not every moment.
+    let verb = help_of("--help").replace("hook --help", "hook");
+    assert!(
+        verb.contains("`intent` and `review` write the form of the Copilot CLI where `COPILOT_CLI` has a value")
+            && verb.contains("`read` and `write` write one form"),
+        "{verb}"
+    );
+    let review = help_of("review");
+    for member in ["decision", "systemMessage", "message"] {
+        assert!(review.contains(&format!("the member `{member}`")), "{review}");
+    }
+}

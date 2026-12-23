@@ -429,6 +429,119 @@ hw_touched_file() {
     printf '%s' "$_common/headwater-session/$1/touched"
 }
 
+# The changed set of `hw_root`, one path per line and each path once, relative
+# to `hw_root`. First the lines of the file `$1`, which is the record of a
+# session and can be absent. Then what git reports as changed in the work tree
+# against `HEAD`: modified, staged and deleted paths, and then each new file
+# that git does not ignore. A rename is its old path and its new one. With no
+# commit there is no `HEAD`, and each file that git does not ignore is new.
+# Nothing, with a non-zero status, outside a git work tree.
+hw_changed_paths() {
+    _inside=$(git -C "$hw_root" rev-parse --is-inside-work-tree 2>/dev/null) || return 1
+    [ "$_inside" = "true" ] || return 1
+    {
+        if [ -n "$1" ] && [ -s "$1" ]; then cat "$1"; fi
+        if git -C "$hw_root" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
+            git -C "$hw_root" -c core.quotePath=false diff --name-only --no-renames --relative HEAD 2>/dev/null
+            git -C "$hw_root" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null
+        else
+            git -C "$hw_root" -c core.quotePath=false ls-files --cached --others --exclude-standard 2>/dev/null
+        fi
+    } | awk 'length($0) > 0 && !seen[$0]++'
+}
+
+# How many paths of the changed set one `route` answers for, and how many
+# lines the advisory of the review prints. The contract states both bounds.
+hw_review_paths=100
+hw_review_lines=20
+
+# The advisory of the review: one line for each pair of a changed path and a
+# document that governs it and is not in the changed set. `$1` is the record
+# of the session, or nothing. Call it in a command substitution, because it
+# sets `IFS` and `set -f`.
+#
+# One `headwater route --json` answers for the whole set, and the hook holds no
+# pattern and no relation name: a pointer whose evidence is `anchor` is a
+# document that governs, and its `evidence.anchors` are the paths of the task
+# that it governs. `route` reads each word of its task as one path, so a path
+# with a space or a tab in it gets no question. Such a path, and each path
+# past the bound, is counted, and the advisory says how many.
+#
+# It prints nothing, with a non-zero status, when there is nothing to say:
+# no git work tree, an empty set, a `route` that fails, or no pair and no path
+# that it did not ask about.
+hw_review_advisory() {
+    _changed=$(hw_changed_paths "$1") || return 1
+    [ -n "$_changed" ] || return 1
+    _engine=$(hw_engine) || return 1
+    _ask= _asked=0 _skipped=0
+    set -f
+    IFS='
+'
+    for _path in $_changed; do
+        case $_path in
+            *' '* | *'	'*) _skipped=$((_skipped + 1)) ;;
+            *)
+                if [ "$_asked" -lt "$hw_review_paths" ]; then
+                    _ask="$_ask
+$_path"
+                    _asked=$((_asked + 1))
+                else
+                    _skipped=$((_skipped + 1))
+                fi
+                ;;
+        esac
+    done
+    _lines= _pairs=0
+    if [ "$_asked" -gt 0 ]; then
+        _route=$("$_engine" route --json --root "$hw_root" -- $_ask 2>/dev/null) || return 1
+        _total=$(hw_count "$_route" pointers) || return 1
+        _at=0
+        while [ "$_at" -lt "$_total" ]; do
+            _by=$(hw_field "$_route" pointers "$_at" evidence by) || _by=
+            _doc=$(hw_field "$_route" pointers "$_at" path) || _doc=
+            _held=1
+            if [ "$_by" = "anchor" ] && [ -n "$_doc" ]; then
+                case "
+$_changed
+" in
+                    *"
+$_doc
+"*) ;;
+                    *) _held=0 ;;
+                esac
+            fi
+            if [ "$_held" -eq 0 ]; then
+                _name=$(hw_field "$_route" pointers "$_at" name) || _name=
+                _count=$(hw_count "$_route" pointers "$_at" evidence anchors) || _count=0
+                _i=0
+                while [ "$_i" -lt "$_count" ] && [ "$_pairs" -lt "$hw_review_lines" ]; do
+                    _anchor=$(hw_field "$_route" pointers "$_at" evidence anchors "$_i") || _anchor=
+                    _lines="$_lines
+  $_anchor — $_doc ($_name)"
+                    _pairs=$((_pairs + 1))
+                    _i=$((_i + 1))
+                done
+                _pairs=$((_pairs + _count - _i))
+            fi
+            _at=$((_at + 1))
+        done
+    fi
+    [ "$_pairs" -gt 0 ] || [ "$_skipped" -gt 0 ] || return 1
+    if [ "$_pairs" -gt 0 ]; then
+        printf 'Headwater: a file changed that a document governs, and the document did not change. Read each document, and change it where the file made it false.\n%s\n' "${_lines#?}"
+        if [ "$_pairs" -gt "$hw_review_lines" ]; then
+            printf '  and %s more that this list does not name\n' "$((_pairs - hw_review_lines))"
+        fi
+    fi
+    if [ "$_skipped" -gt 0 ]; then
+        _plural=s
+        [ "$_skipped" -eq 1 ] && _plural=
+        printf 'Headwater: the review did not ask about %s changed path%s. It asks which documents govern the first %s changed paths, and it asks about no path that has a space in it.\n' "$_skipped" "$_plural" "$hw_review_paths"
+    fi
+    return 0
+}
+
 # The extension of this repository, read last so that it can replace any
 # function above.
 if [ -r "$hw_hooks/lib.local.sh" ]; then
