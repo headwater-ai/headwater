@@ -329,6 +329,190 @@ fn a_region_declaration_writes_between_the_markers_and_never_the_whole_file() {
     assert!(!after.contains("headwater:generated"), "{after}");
 }
 
+/// The pointer line of one entry: the first line that links `path`.
+fn pointer_line<'a>(page: &'a str, path: &str) -> &'a str {
+    page.lines()
+        .find(|line| line.contains(&format!("{path})")) && line.starts_with('['))
+        .unwrap_or_else(|| panic!("a pointer line for `{path}`\n{page}"))
+}
+
+/// The decisive case of #2551 for the mark: a whole `shelf_sections` file and
+/// a region both mark every state that is not live on the pointer line, and
+/// never in the heading, because a citation names the heading. A draft and a
+/// terminal document are marked, and a live one is not. The kind takes no
+/// `show`, so nothing in the declaration asks for the mark.
+#[test]
+fn a_shelf_sections_file_and_a_region_mark_every_state_that_is_not_live() {
+    let root = root("marks", &empty(), true, "");
+    // Two more requirements beside the two live ones: one at the initial
+    // state and one at a terminal state. The first requirement stays at
+    // `current`.
+    for (path, id, title, state) in [
+        (
+            "docs/requirements/0003-the-widget-reports-its-level.md",
+            "HW-REQ-0003",
+            "The widget reports its level",
+            "draft",
+        ),
+        (
+            "docs/requirements/0004-the-widget-rings-a-bell.md",
+            "HW-REQ-0004",
+            "The widget rings a bell",
+            "deprecated",
+        ),
+    ] {
+        let text = requirement(id, title, "0001-the-widget-starts-on-demand.md", "").replacen(
+            "status: current\n",
+            &format!("status: {state}\n"),
+            1,
+        );
+        assert!(text.contains(&format!("status: {state}\n")), "{text}");
+        write(&root, path, &text);
+        write(
+            &root,
+            &format!(".headwater/ids/requirement_id/{id}"),
+            &format!("{path}\n"),
+        );
+    }
+    // The whole file, declared beside the region over the same shelf.
+    let overlay = read(&root, ".headwater/overlay.yml");
+    assert!(overlay.contains(DECLARED), "the region is declared");
+    write(
+        &root,
+        ".headwater/overlay.yml",
+        &overlay.replacen(
+            DECLARED,
+            &format!(
+                "{DECLARED}    - kind: shelf_sections\n      for: [verified_requirements]\n      output: docs/registers/requirements.md\n"
+            ),
+            1,
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}", text(&resolved));
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+
+    let whole = read(&root, "docs/registers/requirements.md");
+    let spec = read(&root, SPEC);
+    for (form, page, base) in [
+        ("whole file", whole.as_str(), "../requirements/"),
+        ("region", region_of(&spec), "../requirements/"),
+    ] {
+        let draft = pointer_line(page, &format!("{base}0003-the-widget-reports-its-level.md"));
+        assert!(
+            draft.starts_with(&format!(
+                "[HW-REQ-0003]({base}0003-the-widget-reports-its-level.md) (draft) — "
+            )),
+            "{form}: a draft is marked on its pointer line\n{draft}"
+        );
+        let live = pointer_line(page, &format!("{base}0001-the-widget-starts-on-demand.md"));
+        assert!(
+            live.starts_with(&format!(
+                "[HW-REQ-0001]({base}0001-the-widget-starts-on-demand.md) — "
+            )),
+            "{form}: a live document carries no mark\n{live}"
+        );
+        let ended = pointer_line(page, &format!("{base}0004-the-widget-rings-a-bell.md"));
+        assert!(
+            ended.starts_with(&format!(
+                "[HW-REQ-0004]({base}0004-the-widget-rings-a-bell.md) (deprecated) — "
+            )),
+            "{form}: a terminal document keeps its mark\n{ended}"
+        );
+        // The heading is an anchor that a citation names, so no state
+        // reaches it.
+        let headings: Vec<&str> = page.lines().filter(|line| line.starts_with('#')).collect();
+        assert!(
+            headings
+                .iter()
+                .any(|line| line.ends_with(" The widget reports its level")),
+            "{form}: the draft has its heading\n{headings:?}"
+        );
+        for heading in headings {
+            assert!(
+                !heading.contains("(draft)") && !heading.contains("(deprecated)"),
+                "{form}: no mark in a heading: {heading}"
+            );
+        }
+    }
+
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "{}", text(&held));
+}
+
+/// A state with no role is not live, so it is marked too (#2551). The overlay
+/// adds the value `parked` with no role, its guidance, and the transitions
+/// that reach and leave it. A whole file and the region both write
+/// ` (parked)` on the pointer line of a requirement at that state, and a
+/// `current` entry beside it stays unmarked.
+#[test]
+fn a_shelf_sections_file_and_a_region_mark_a_state_that_has_no_role() {
+    let root = root("role-less", &empty(), true, "");
+    let path = "docs/requirements/0003-the-widget-reports-its-level.md";
+    let parked = requirement(
+        "HW-REQ-0003",
+        "The widget reports its level",
+        "0001-the-widget-starts-on-demand.md",
+        "",
+    )
+    .replacen("status: current\n", "status: parked\n", 1);
+    assert!(parked.contains("status: parked\n"), "{parked}");
+    write(&root, path, &parked);
+    write(
+        &root,
+        ".headwater/ids/requirement_id/HW-REQ-0003",
+        &format!("{path}\n"),
+    );
+
+    let overlay = read(&root, ".headwater/overlay.yml");
+    assert!(overlay.contains(DECLARED), "the region is declared");
+    assert_eq!(overlay.matches("\nadd:\n").count(), 1, "{overlay}");
+    assert_eq!(overlay.matches("\nadd_to:\n").count(), 1, "{overlay}");
+    let overlay = overlay
+        .replacen(
+            DECLARED,
+            &format!(
+                "{DECLARED}    - kind: shelf_sections\n      for: [verified_requirements]\n      output: docs/registers/requirements.md\n"
+            ),
+            1,
+        )
+        .replacen(
+            "\nadd:\n",
+            "\nadd:\n  facets.status.guidance.parked: the document waits, and nothing may rely on it\n  regimes.lifecycle.standard.transitions.parked: [current]\n",
+            1,
+        )
+        .replacen(
+            "\nadd_to:\n",
+            "\nadd_to:\n  vocabularies.lifecycle_state:\n    - {value: parked}\n  regimes.lifecycle.standard.transitions.draft: [parked]\n",
+            1,
+        );
+    write(&root, ".headwater/overlay.yml", &overlay);
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}", text(&resolved));
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+
+    let whole = read(&root, "docs/registers/requirements.md");
+    let spec = read(&root, SPEC);
+    for (form, page) in [("whole file", whole.as_str()), ("region", region_of(&spec))] {
+        let line = pointer_line(page, "../requirements/0003-the-widget-reports-its-level.md");
+        assert!(
+            line.starts_with(
+                "[HW-REQ-0003](../requirements/0003-the-widget-reports-its-level.md) (parked) — "
+            ),
+            "{form}: a state with no role is marked on its pointer line\n{line}"
+        );
+        let live = pointer_line(page, "../requirements/0001-the-widget-starts-on-demand.md");
+        assert!(
+            live.starts_with(
+                "[HW-REQ-0001](../requirements/0001-the-widget-starts-on-demand.md) — "
+            ),
+            "{form}: a live document carries no mark\n{live}"
+        );
+    }
+}
+
 /// Each marker defect is refused, names the declaration, fails a write and a
 /// check, and leaves the file byte for byte as it was.
 #[test]

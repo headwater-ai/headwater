@@ -897,8 +897,11 @@ corpus_roots:
         );
         for root in &lock.corpus_roots {
             // Double-quoted, so a root no plain scalar can carry reads back
-            // as written.
-            let escaped = root.replace('\\', "\\\\").replace('"', "\\\"");
+            // as written. The repository root is `.`, because an empty
+            // scalar reads as a root that is missing (#2528).
+            let escaped = headwater_resolve::roots::shown(root)
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"");
             out.push_str(&format!("    - \"{escaped}\"\n"));
         }
     }
