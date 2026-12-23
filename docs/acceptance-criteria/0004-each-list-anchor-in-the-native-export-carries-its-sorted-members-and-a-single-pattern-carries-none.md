@@ -38,6 +38,6 @@ The criterion is held on every change, because CI runs the workspace suite on ev
 
 Test. The test `the_native_export_carries_the_members_of_a_list_anchor` in `engine/crates/generate/tests/fixtures.rs` builds the fixture corpus and emits the native export. It reads the export back and compares each anchor node and edge target with the expected members. [HW-VER-0003](../verifications/0003-a-fixture-tree-of-three-list-anchors-proves-that-the-export-carries-list-members.md) states the test design.
 
-    cargo test -p headwater-generate --test fixtures the_native_export_carries_the_members_of_a_list_anchor --manifest-path engine/Cargo.toml --locked
+    cargo test -p headwater-generate --test main fixtures::the_native_export_carries_the_members_of_a_list_anchor --manifest-path engine/Cargo.toml --locked
 
 The test also checks the counts of nodes and edges first. Without that check, an export with no anchors would pass every comparison and prove nothing.
