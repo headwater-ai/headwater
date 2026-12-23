@@ -785,16 +785,18 @@ jobs:
         # which says run. It writes only under a temporary directory.
         run: sh tools/ci/probe-gate-fixtures.sh
       - name: The release gate refuses a commit whose full suite is not green on main
-        # `tools/ci/release-gate.sh` is what `release.yml` runs before it
-        # creates a release, and no pull request runs that workflow
+        # `tools/ci/release-gate.sh` is what `release.yml`,
+        # `publish-crates.yml` and `release-taxonomy.yml` each run before
+        # they publish, and no pull request runs those workflows
         # (HW-PD-0012). So this suite is the only run of the gate before a
         # tag: it drives the script with a fake `gh` over a commit whose `CI`
         # run is green on a branch and absent on `main`, over each state of
         # the run on `main` and of the Windows run, and over an API error and
         # an empty answer, each of which refuses (#2630). It also reads
-        # `release.yml` and `engine-windows.yml` as text, and holds that the
-        # `publish` job needs the gate and that the Windows tests run on
-        # every push to `main`. It needs `jq`, and `python3` with the PyYAML
+        # those three workflows and `engine-windows.yml` as text, and holds
+        # that the job that publishes needs the gate in each (#2640), and
+        # that the Windows tests run on every push to `main`. It needs
+        # `jq`, and `python3` with the PyYAML
         # installed above, and it writes only under a temporary directory.
         run: sh tools/ci/release-gate-fixtures.sh
       - name: The merge gate runs every step on main, and each place of this file that reads it skips on its literal false

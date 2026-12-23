@@ -257,6 +257,7 @@ if ! grep -q 'actions/runs' "$log" && [ "$(grep -c . "$scratch/err")" -eq 1 ]; t
 # third argument says whether a job holds what publishes, and its fourth
 # whether the workflow gives that to every job.
 wiring_py='
+import re
 import sys
 try:
     import yaml
@@ -362,6 +363,10 @@ def held(name, holds, everywhere, what, thing, none):
         cond = str(job.get("if", ""))
         if any(word in cond for word in ("always(", "failure(", "cancelled(", "success(")):
             print("the condition of the `" + jn + "` job of " + name + " names a status function, so the job can run after a job it needs has failed")
+        ids = [st.get("id") for st in job.get("steps") or [] if isinstance(st, dict)]
+        for sid in sorted(set(re.findall(r"steps\.([A-Za-z0-9_-]+)\.", str(job)))):
+            if sid not in ids:
+                print("the job `" + jn + "` of " + name + " reads an output of a step `" + sid + "` that it does not have, and that reads as empty")
         if jn == "gate" or not holds(job):
             continue
         holders += 1
@@ -494,6 +499,8 @@ held_cases() {
         's/^    needs: \[tag, gate\]$/&\n    if: always()/' "the condition of the \`$j\` job of $f names a status function"
     broken "$f: a job that publishes another tag than the one gate read is refused" "$f" \
         's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ github.ref_name }}/' "the job \`$j\` of $f reads the tag from another place"
+    broken "$f: a job that reads the tag as a step output of another job, which is empty, is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ steps.tag.outputs.tag }}/' "the job \`$j\` of $f reads an output of a step \`tag\` that it does not have"
 }
 held_cases publish-crates.yml publish 'holds the crates.io token'
 broken "publish-crates.yml: a workflow in which no job holds the token is not read as held" publish-crates.yml \
