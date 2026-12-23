@@ -352,8 +352,10 @@ git checkout --quiet -b corpus-and-one origin/main
 commit docs/a.md 'a document'
 commit .headwater/ids/pd/HW-PD-0003 'its claim'
 commit LICENSE 'one more file'
+commit zz.txt 'and a second one'
 commit docs/a.md 'a document again'
-paths 'the same with one file outside the three in a middle commit' corpus-and-one push refs/heads/corpus-and-one false true false
+paths 'the same with two files outside the three in middle commits' corpus-and-one push refs/heads/corpus-and-one false true false
+same '  the line of the engine output names the first of the two, as git orders them' 1 "$(printf '%s\n' "$log" | grep -F 'engine steps' | grep -c -F ' LICENSE ')"
 
 # Paths that only look like one of the three corpus paths, or like a prefix of
 # the tools run set. Each pattern is anchored at both ends where the path is
