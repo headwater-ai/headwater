@@ -15,13 +15,13 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:11a1cfe571e93e59e08ba84042a40179c0493a371bec2d0e00b9e217d4d05834
+      verified_revision: sha256:8d1301e2dcfa0642ba8d557c2df522549c5786b4b3692b940208ffec20a5e472
     - to: tools/ci/probe-gate.sh
       verified_revision: sha256:45642b1f4ea6e540eaaf37590d5348c6c456237f3e073608082d94867daa3c23
     - to: tools/ci/merge-gate.sh
-      verified_revision: sha256:3a78000e3315cb1941465e317ed9057c227f374b5f6689a51bca3a7094f8508c
+      verified_revision: sha256:6308d0c9a349ce13cebd86e50412aecd75afc9775a5e1e1ac731a57f1d5855ea
     - to: tools/ci/merge-gate-fixtures.sh
-      verified_revision: sha256:8a67bdef3a74be389e41eaec20a911f993800b89a01983497dddb48d8f948bd7
+      verified_revision: sha256:c088a457e484f661743c75fa08c45b1a12d816c79704d4db95b6c84560162175
     - to: tools/ci/probe-gate-fixtures.sh
       verified_revision: sha256:2528224ae697152cb5b9ce330107d2ae1a997966988731b2ecf3b5693bcc2a47
 ---
@@ -51,5 +51,9 @@ A pull request from a branch of this repository shows two check runs of each req
 **Amended 2026-12-22: `tools/ci/probe-gate.sh` decides one suite.** The gate skipped three probe suites on a branch that changes no probe path. The owner took two of them, `tools/probe/oracle-fixtures.sh` and `tools/probe/probe-oracle-fixtures.sh`, out of CI. They now run before a paid run, as [HW-DR-0112](../../decisions/0112-the-additive-campaign-measures-eleven-actions-by-five-layers-in-seven-scenarios.md) records. The gate still decides `tools/probe/try-fixtures.sh`.
 
 **Amended 2026-12-23: `tools/ci/merge-gate.sh` decides four suites.** The owner ordered a shorter wait before a merge ([#2630](https://github.com/headwater-ai/headwater/issues/2630)). The gate writes `after_merge=false` on a push to a branch other than `main` and on a `pull_request` event. Four suites of the `headwater` job then skip: `.githooks/fixtures.sh`, `tools/engine/color-fixtures.sh`, `.claude/hooks/fixtures.sh` and `tools/site/figures-fixtures.sh`. A push to `main` runs each one, and so does every other event and every value that the gate cannot read. The condition is on a step, so the job still runs and its name still reports. Each step skips on the literal `false` alone, so a gate that wrote nothing takes no work away. The `pull_request` arm is a deliberate difference from the probe gate. A pull request from a fork has no `push` run in this repository. Without that arm, an outside contributor keeps the whole wait. `tools/ci/merge-gate-fixtures.sh` holds the gate, and it refuses a sixth place in `ci.yml` that reads the output.
+
+**Amended 2026-12-23: the merge gate reads the paths of a change.** The same script writes one more output, `tools` ([#2630](https://github.com/headwater-ai/headwater/issues/2630)). It is `true` on a push to `main`, on every event but `push` and `pull_request`, and on every value that the gate cannot read. On a branch push and on a pull request, the gate reads the paths from the merge base with `origin/main` to the head. The output is `false` only when that diff succeeds and names no path of the tools run set, which is `tools/`, `.githooks/`, `.claude/` and `.github/`. When `tools` is `false`, fourteen script suites of the `headwater` job skip. Each condition is on a step, so both jobs still run and both names still report. Each step skips on the literal `false` alone. No trigger has a filter.
+
+No path rule skips a step of the `engine` job, so the clause of #2630 on path filters is met for the script suites alone. An `engine` output was built and removed on 2026-12-24. The engine tests read this repository by name and by walk in many places outside `engine/`, and four lists of those paths each missed a read. The rule that failed closed skipped the engine steps on 1 of the 150 commits on `main` to `1a96b3922`, and that commit names no path. A condition that skips on no real change takes nothing away, and each of its 17 step conditions is one more place that can fail. The engine half waits on a job of their own for the tests that read the live repository ([#2631](https://github.com/headwater-ai/headwater/issues/2631)). [HW-PD-0036](0036-a-release-is-cut-from-a-commit-whose-full-suite-is-green-on-main-and-a-gate-script-refuses-any-other.md) keeps the release safe, because the push run on `main` runs every step. `tools/ci/merge-gate-fixtures.sh` holds the two outputs of the gate. It declares each step of `ci.yml` that may read one, and it refuses a step of the `engine` job that does.
 
 A new condition that grants work, a filter on a trigger, or an expression in a job name is a defect under this record.

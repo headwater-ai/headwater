@@ -6838,7 +6838,7 @@ fn init_harness(
     selection: &headwater_cli::harness_selection::Selection,
     check: bool,
 ) -> ExitCode {
-    use headwater_cli::harness::{classify, files_for, merge, Config, Found, Merged};
+    use headwater_cli::harness::{classify, earlier, files_for, merge, Config, Found, Merged};
     use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate};
     /// One path of the step, decided.
     struct Planned {
@@ -6847,7 +6847,8 @@ fn init_harness(
         state: &'static str,
         wrote: String,
     }
-    let files = files_for(selection.tool);
+    let policy = selection.policy.as_deref();
+    let files = files_for(selection.tool, policy);
     let configs = configs_for(selection.tool);
     let total = files.len() + configs.len();
     let of = selection.of();
@@ -6866,10 +6867,7 @@ fn init_harness(
                 continue;
             }
             Found::Absent => ("is absent", format!("wrote {}", file.path)),
-            Found::Earlier => (
-                "holds an earlier release",
-                format!("wrote {} over the copy an earlier release wrote", file.path),
-            ),
+            Found::Earlier => earlier(&file.path, existing.as_deref(), policy),
         };
         writes.push(Planned {
             path: file.path.clone(),
@@ -6928,7 +6926,7 @@ fn init_harness(
             }
         }
     }
-    let left = left_out(root, selection.tool);
+    let left = left_out(root, selection.tool, policy);
     let settings = Config::Settings.path();
     // A step that writes no settings file refuses nothing about one.
     let before = read(settings).unwrap_or_default();
