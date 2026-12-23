@@ -6769,5 +6769,156 @@ same "  a tutorial step whose switch is commented out is red" \
     "$(tutorial_release_judge "$scratch/tutorial-url/switch-comment.yml")"
 
 echo
+echo "the page states the problem before an install route or a status"
+
+# Group 16 (#2620). A visitor reads the problem the tool solves before any
+# route to install it and before any measured status. On 2026-12-23 the page
+# had 89 of its 114 lines above `## What problem this solves`: the install
+# section and the Status blockquote. So the order of the page is held here:
+#
+#   - THE DECISIVE CASE: the `## ` headings of the page are these five, in this
+#     order, and no heading, no fence and no blockquote line stands above
+#     `## What problem this solves`. A fence is an install route or a command,
+#     and the Status section is the one blockquote of the page.
+#   - the one line that opens `**Start here: ` stands below
+#     `## The three commitments` and above `## Install`.
+#
+# A `## ` line inside a fence is text and not a heading. The judge is provoked
+# on scratch copies of the page itself, so a rewrite of a section cannot make a
+# provoked case pass for a reason that is not the order.
+order_want='## What problem this solves|## The three commitments|## Install|## Status|## License'
+
+# order_judge FILE — one line for each way FILE breaks the order, and nothing
+# when it holds it.
+order_judge() {
+    awk -v want="$order_want" '
+        /^```/ { if (!problem && !fence_at) fence_at = NR; fence = !fence; next }
+        fence { next }
+        /^## / {
+            got = got (n++ ? "|" : "") $0
+            at[$0] = NR
+            if ($0 == "## What problem this solves") problem = NR
+            else if (!problem) above = above NR ": `" $0 "` stands above `## What problem this solves`\n"
+            next
+        }
+        /^>/ && !problem && !quote_at { quote_at = NR }
+        /^\*\*Start here: / { start = NR }
+        END {
+            if (!problem) {
+                print "no `## What problem this solves` heading, so nothing is known to stand below it"
+            } else {
+                printf "%s", above
+                if (fence_at) print fence_at ": a fence stands above `## What problem this solves`"
+                if (quote_at) print quote_at ": a blockquote line stands above `## What problem this solves`"
+            }
+            if (got != want) print "the `## ` headings are `" got "`, not `" want "`"
+            c = at["## The three commitments"]
+            i = at["## Install"]
+            if (!start) print "no line opens `**Start here: `"
+            else if (!(c && i && start > c && start < i))
+                print start ": the Start here line does not stand below `## The three commitments` and above `## Install`"
+        }
+    ' "$1"
+}
+
+# order_sections FILE ORDER — FILE with its `## ` sections printed in ORDER, a
+# list of headings joined by `|`. The lines above the first heading stay first,
+# and a section that ORDER does not name is dropped.
+order_sections() {
+    awk -v order="$2" '
+        /^```/ { fence = !fence }
+        !fence && /^## / { cur = $0 }
+        { body[cur] = body[cur] $0 "\n" }
+        END {
+            printf "%s", body[""]
+            n = split(order, o, "|")
+            for (k = 1; k <= n; k++) printf "%s", body[o[k]]
+        }
+    ' "$1"
+}
+
+mkdir -p "$scratch/order"
+same "  the page has its five sections in order, and nothing but prose above the problem" \
+    "" "$(order_judge "$readme")"
+same "  the page has a fence and a blockquote below the problem, so the judge passed them by" \
+    "yes yes" "$(awk '/^## What problem this solves$/ { p = 1 } p && /^```/ { f = "yes" } p && /^>/ { q = "yes" } END { print f, q }' "$readme")"
+order_sections "$readme" "$order_want" >"$scratch/order/same.md"
+same "  the section printer writes the page back when the order is the page's own" \
+    "" "$(diff "$readme" "$scratch/order/same.md")"
+
+# The order of the page on 2026-12-23: the install section and the Status
+# section above the problem. The Start here line then stands below Install,
+# because it travels with the commitments.
+order_sections "$readme" '## Install|## Status|## What problem this solves|## The three commitments|## License' >"$scratch/order/old.md"
+order_above=' stands above `## What problem this solves`'
+order_start=': the Start here line does not stand below `## The three commitments` and above `## Install`'
+same "  the order of 2026-12-23 is red: each heading, the fence and the blockquote above the problem, the list and the Start here line" \
+    "\`## Install\`$order_above
+\`## Status\`$order_above
+a fence$order_above
+a blockquote line$order_above
+the \`## \` headings are \`## Install|## Status|## What problem this solves|## The three commitments|## License\`, not \`$order_want\`
+${order_start#: }" \
+    "$(order_judge "$scratch/order/old.md" | sed 's/^[0-9]*: //')"
+
+# Each plant below is one change to the page, and the judge names its line.
+order_problem=$(grep -n '^## What problem this solves$' "$readme" | cut -d: -f1)
+more_than "  the page has the problem heading that every plant below is placed against" 0 "${order_problem:-0}"
+order_sections "$readme" '## Status|## What problem this solves|## The three commitments|## Install|## License' >"$scratch/order/status-first.md"
+same "  the new order with Status moved above the problem is red" \
+    "$order_problem: \`## Status\`$order_above
+$((order_problem + 2)): a blockquote line$order_above
+the \`## \` headings are \`## Status|## What problem this solves|## The three commitments|## Install|## License\`, not \`$order_want\`" \
+    "$(order_judge "$scratch/order/status-first.md")"
+awk '/^## What problem this solves$/ { print "```"; print "headwater check"; print "```"; print "" } { print }' "$readme" >"$scratch/order/fence.md"
+same "  a fence planted above the first heading is red" \
+    "$order_problem: a fence$order_above" "$(order_judge "$scratch/order/fence.md")"
+awk '/^## What problem this solves$/ { print "> The engine runs."; print "" } { print }' "$readme" >"$scratch/order/quote.md"
+same "  a blockquote line planted above the first heading is red" \
+    "$order_problem: a blockquote line$order_above" "$(order_judge "$scratch/order/quote.md")"
+{
+    cat "$readme"
+    printf '%s\n' '' '## Contributing' '' 'Send a pull request.'
+} >"$scratch/order/sixth.md"
+same "  a sixth heading is red" \
+    "the \`## \` headings are \`$order_want|## Contributing\`, not \`$order_want\`" \
+    "$(order_judge "$scratch/order/sixth.md")"
+order_start_at=$(grep -n '^\*\*Start here: ' "$readme" | cut -d: -f1)
+sed 's/^## Install$/## Obtaining a named version/' "$readme" >"$scratch/order/renamed.md"
+same "  the install heading under its name of 2026-12-23 is red" \
+    "the \`## \` headings are \`## What problem this solves|## The three commitments|## Obtaining a named version|## Status|## License\`, not \`$order_want\`
+$order_start_at$order_start" \
+    "$(order_judge "$scratch/order/renamed.md")"
+sed 's/^## What problem this solves$/## Why/' "$readme" >"$scratch/order/no-problem.md"
+same "  a page with no problem heading is red, and nothing is said to stand above it" \
+    "no \`## What problem this solves\` heading, so nothing is known to stand below it
+the \`## \` headings are \`## Why|## The three commitments|## Install|## Status|## License\`, not \`$order_want\`" \
+    "$(order_judge "$scratch/order/no-problem.md")"
+
+# The Start here line, moved each way and removed. The copy without the line
+# is the base, so the line numbers below are read from it.
+grep '^\*\*Start here: ' "$readme" >"$scratch/order/start.line"
+grep -v '^\*\*Start here: ' "$readme" >"$scratch/order/no-start.md"
+same "  the page has one Start here line to move" 1 "$(wc -l <"$scratch/order/start.line" | tr -d ' ')"
+same "  a page with no Start here line is red" \
+    "no line opens \`**Start here: \`" "$(order_judge "$scratch/order/no-start.md")"
+awk -v f="$scratch/order/start.line" '/^## What problem this solves$/ { while ((getline l < f) > 0) print l; print "" } { print }' \
+    "$scratch/order/no-start.md" >"$scratch/order/start-above.md"
+same "  a Start here line above the problem is red" \
+    "$order_problem$order_start" "$(order_judge "$scratch/order/start-above.md")"
+awk -v f="$scratch/order/start.line" '/^## Status$/ { while ((getline l < f) > 0) print l; print "" } { print }' \
+    "$scratch/order/no-start.md" >"$scratch/order/start-below.md"
+same "  a Start here line below the install section is red" \
+    "$(grep -n '^## Status$' "$scratch/order/no-start.md" | cut -d: -f1)$order_start" \
+    "$(order_judge "$scratch/order/start-below.md")"
+
+# A heading and a blockquote line inside a fence are text.
+{
+    cat "$readme"
+    printf '%s\n' '' '```' '## Not a heading' '> not a blockquote' '```'
+} >"$scratch/order/in-fence.md"
+same "  a \`## \` line inside a fence is not a heading" "" "$(order_judge "$scratch/order/in-fence.md")"
+
+echo
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]
