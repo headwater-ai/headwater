@@ -9,6 +9,7 @@
 
 mod agent_rules_budget;
 mod containment;
+mod descriptor_root;
 mod differential;
 mod distribution_export;
 mod engine_architecture_projections;
