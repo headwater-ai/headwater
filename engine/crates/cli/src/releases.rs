@@ -430,11 +430,11 @@ mod tests {
 
     /// The cost of an entry is linear in its targets, whatever the length of
     /// its version. With the place of each target written before the target
-    /// was read, this entry copies its version of 16 MiB 160,000 times.
+    /// was read, this entry copies its version of 4 MiB 80,000 times.
     #[test]
     fn an_entry_with_a_long_version_and_many_targets_reads_in_seconds() {
-        let version = format!("1.0.0-{}", vec!["a"; 8 * 1024 * 1024].join("."));
-        let targets: Vec<String> = (0..160_000)
+        let version = format!("1.0.0-{}", vec!["a"; 2 * 1024 * 1024].join("."));
+        let targets: Vec<String> = (0..80_000)
             .map(|n| format!("\"t{n}\":{{\"location\":\"x\",\"sha256\":\"{A}\"}}"))
             .collect();
         let text = format!(
@@ -444,8 +444,9 @@ mod tests {
         let began = std::time::Instant::now();
         let answered = answer(&text, "the index", None, None).expect("the entry reads");
         let spent = began.elapsed();
-        assert_eq!(answered.matches("\"sha256\": ").count(), 160_000);
-        assert!(spent.as_secs() < 30, "160,000 targets took {spent:?}");
+        assert_eq!(answered.matches("\"sha256\": ").count(), 80_000);
+        // 0.3 s as written and 49 s with the early place, in the test build.
+        assert!(spent.as_secs() < 10, "80,000 targets took {spent:?}");
     }
 
     /// The cost of a stream is linear in its entries. With a scan of the
