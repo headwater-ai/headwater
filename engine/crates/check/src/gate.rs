@@ -1535,12 +1535,47 @@ mod tests {
         assert_eq!(read.expiries, set.expiries);
     }
 
+    /// Where the lines go in the artifact: after the other lines that decide
+    /// the answer with no hash, and before the versions and the inputs.
+    #[test]
+    fn the_expires_lines_are_written_above_the_versions() {
+        let mut set = ReadSet::of(
+            "sha256:lock",
+            day("2027-01-01"),
+            &[Rule {
+                name: "dated.rule",
+                version: 1,
+                needs_clock: true,
+                needs_prior: false,
+            }],
+            &[Instance::of(
+                "dated.rule",
+                Grain::Document,
+                vec![Input::new("docs/a.md", Some("sha256:a"))],
+                Outcome::Passed,
+            )],
+        );
+        assert!(set.expiries.is_empty(), "no instance carries an expiry");
+        set.expiries.push(Expiry {
+            until: day(D),
+            allowance: Allowance::Adoption {
+                task: "AD-3".to_string(),
+            },
+        });
+        assert_eq!(
+            set.render(),
+            "lock sha256:lock\nclock 2027-01-01\nwindowed dated.rule\n\
+             expires adoption 2027-03-18 AD-3\nversion dated.rule 1\n\
+             input docs/a.md sha256:a\n"
+        );
+    }
+
     /// A malformed kind, date, line number or escape refuses the line by its
     /// number, and so does a line with a field too few or one too many.
     #[test]
     fn a_malformed_expiry_refuses_the_line() {
         for (line, why) in [
-            ("expires rumour 2027-03-18 AD-3", "kind"),
+            ("expires rumour 2027-03-18 AD-3", "no such kind"),
             ("expires adoption 2027-3-18 AD-3", "date"),
             ("expires adoption someday AD-3", "date"),
             ("expires adoption 2027-03-18", "names"),
