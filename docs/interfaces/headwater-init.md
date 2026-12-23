@@ -13,6 +13,8 @@ relations:
     - engine/crates/cli/src/harness*.rs
     - engine/crates/cli/harness/**
     - engine/crates/cli/tests/init_harness*.rs
+  traces_to:
+    - HW-DR-0188
 ---
 
 # headwater init
@@ -79,7 +81,7 @@ The override is one line of the form `<path> merge=headwater-regenerate` for eac
 
 ### The harness step
 
-`--harness` writes the agent support that Headwater ships: four skills, one agent, six hook entries and one MCP server entry. An agent harness reads these files from the repository. Each file tells an agent which verb to run at one moment of the work. The text of each file is compiled into the binary, so a release of the binary and its set are one version. No file of the set names a kind, an identifier, a path or a decision of the corpus that maintains this engine. A file reads what it needs from the lock of the repository or from a verb.
+`--harness` writes the agent support that Headwater ships: four skills, one agent, six hook entries and one MCP server entry. An agent harness reads these files from the repository. Each file tells an agent which verb to run at one moment of the work. The text of each file is compiled into the binary, so a release of the binary and its set are one version. One file has one condition: where the declaration names [a policy file](#the-policy-file-of-the-adopter), the `headwater-orient` skill also holds the path of that file. No file of the set names a kind, an identifier, a path or a decision of the corpus that maintains this engine. A file reads what it needs from the lock of the repository or from a verb.
 
 With no selection, the step writes each skill at two paths and the agent at one. A repository that uses one agent tool can [select it](#one-agent-tool), and the step then writes only the files that this tool reads. Claude Code reads `.claude/skills/` and `.claude/agents/`. Copilot reads both directories too. Codex reads `.agents/skills/`. Codex reads its agents from `.codex/agents/*.toml`, and the step writes no such file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=these are paths headwater init --harness writes into the repository of the adopter -->
 
@@ -105,7 +107,7 @@ With no selection, the step writes each skill at two paths and the agent at one.
 
 - When the path holds no file, the step writes the file.
 - When the file holds the bytes of this release, the step writes nothing. So a second run writes nothing.
-- When the file ends with the line and the digest agrees with the bytes before it, an earlier release wrote the file. Nobody edited it since. The step writes the text of this release over it.
+- When the file ends with the line and the digest agrees with the bytes before it, the step wrote the file. An earlier release wrote it, or this release wrote it for another value of [`harness_policy`](#the-policy-file-of-the-adopter). Nobody edited it since. The step writes the text of this release over it.
 - In every other case, somebody edited the file or another tool wrote it. The step names the path on standard error, writes no file of the set, and exits 1. Move the file away, or delete it, and run the step again.
 
 **A JSON file holds no record line, so the step merges its entries into it.** `.claude/settings.json` and `.mcp.json` also hold the entries of the adopter. The step reads the file, and it adds each of its entries that the file does not hold: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=files headwater init --harness merges into the repository of the adopter -->
@@ -120,7 +122,7 @@ So a second run writes nothing. A hook entry whose command somebody edited is an
 
 **A copy whose only difference is its line endings is the step's own.** Git can check out a file with `\r\n` in place of each `\n`, for example under `core.autocrlf=true` on Windows. Before the step decides a path, it reads each `\r\n` of the file as `\n`. So the step reads such a copy of this release as this release, in the cases above and under `--check`. A second run over it writes nothing. A `\r` that ends no line is a changed byte. The step always writes `\n`.
 
-**`--check` writes nothing and reports.** It does not bind the repository and does no other step. It reads the paths of the table that [the selection](#one-agent-tool) holds, or all of them with no selection. It exits 0 when each of these files holds the bytes of this release, and each JSON file holds every entry of this release. When a path differs, is absent or lacks an entry, it names the path. It also names each [hook script of an earlier release](#the-hook-scripts-of-an-earlier-release) that the step would remove or refuse. When it names a path, it exits 1. A repository that commits the set can run `headwater init --harness --check` in CI, as it runs `headwater generate --check`.
+**`--check` writes nothing and reports.** It does not bind the repository and does no other step. It reads the paths of the table that [the selection](#one-agent-tool) holds, or all of them with no selection. It exits 0 when each of these files holds the bytes of this release, and each JSON file holds every entry of this release. Where the declaration names [a policy file](#the-policy-file-of-the-adopter), the bytes of this release for the `headwater-orient` skill include the reference to that file. When a path differs, is absent or lacks an entry, it names the path. It also names each [hook script of an earlier release](#the-hook-scripts-of-an-earlier-release) that the step would remove or refuse. When it names a path, it exits 1. A repository that commits the set can run `headwater init --harness --check` in CI, as it runs `headwater generate --check`.
 
 On a repository that is already bound, `--harness` skips the declaration and the overlay and does the harness step alone. With `--git` too, it does the git step and then the harness step.
 
@@ -168,13 +170,33 @@ The value is `claude-code`, `copilot-cli` or `codex`. `init --harness` and `init
 
 **The step removes a copy that the selection leaves out, when the step wrote it and nobody edited it.** Such a copy comes from an earlier run that wrote more files. The step first decides every path. When a selected path holds a file that the step did not write, it writes, removes and records nothing. The same is true when it refuses [a hook script of an earlier release](#the-hook-scripts-of-an-earlier-release). Otherwise it writes the line of `--for`, then the files, and then it removes. It prints one line for each left-out copy that it found:
 
-- A skill or an agent file that holds the bytes of this release, or that an earlier release wrote, is removed. A directory above it goes too when it is empty.
+- A skill or an agent file that holds the bytes of this release, or that the step wrote before and nobody edited, is removed. A directory above it goes too when it is empty.
 - A file that somebody edited, or that another tool wrote, stays. The Copilot CLI continues to read an edited skill under `.agents/skills/` before the copy of `claude-code`. Delete the file when nobody needs it.
 - A file whose path goes through a symbolic link stays, and so does a file that a selected path also leads to. In a repository where `.agents/skills` links to `.claude/skills`, the two copies are one file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
 - `.claude/settings.json` loses the hook entries of the step, which occurs under `codex` alone. Each other entry stays, and the step removes the file when nothing is left in it. A hook entry whose command somebody edited stays. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
 - `.mcp.json` stays, and the step names it when it holds a `headwater` server. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
 
 A copy that stays does not change the exit status. `--check` removes nothing. It also names each left-out copy on one line, and it exits 0 when the selected files are right.
+
+### The policy file of the adopter
+
+A repository can name one file that states its own policy for a change that departs from a governing document ([#2612](https://github.com/headwater-ai/headwater/issues/2612)). The name is one top-level line of `.headwater/taxonomy.yml`:
+
+    harness_policy: docs/agent-policy.md
+
+The value is the path of the file from the repository root, with `/` between its parts. `init --harness` and `init --harness --check` both read the line, and no other verb reads it. [HW-DR-0188](../decisions/0188-the-consumer-declaration-names-one-policy-file-and-the-harness-step-writes-its-path-and-never-opens-it.md) records the decision.
+
+**The step writes the path into the `headwater-orient` skill.** Each copy of that skill then holds one added paragraph in two places. The first is in the section "Before you change a file". It follows the paragraph that says what a session owes when a change departs from a document. The second is at the end of the section "Before your final answer". The paragraph gives the path in a code span. It tells the session to read that file before it decides what a departure from a governing document owes. No other byte of the skill changes, and no other file of the set changes. The digest of the record line is the digest of the text with the paragraphs.
+
+**The engine reads the path and never opens the file.** It does not read the content, and it does not test that the file exists. So an edit of the policy file changes no file of the set, and `--check` stays clean after it. A declaration that names a missing file also passes `--check`. A session that finds no file at the path is the only report of that.
+
+**`--check` holds the reference.** With the line, a copy of the skill without the paragraph fails `--check`, which names the path of the copy. One such copy is a copy that the step wrote before the declaration had the line. `headwater init --harness` writes the paragraph into it. The other is a copy from which somebody removed the paragraph. That copy is an edited file, and the step refuses it as it refuses every edited file of the set.
+
+**A changed line is not an edit of the skill.** A copy that the step wrote for another value of the line, or for no line, has a record line that agrees with its bytes. So after the line changes or goes, `--check` names the copy, and `headwater init --harness` writes the correct text over it. Without the line, each file holds the same bytes as in a repository that never had the line.
+
+**A value that the step cannot read is refused, and never read as no policy.** The step refuses an empty value, a list, a mapping, an absolute path and a path with a `..` part. It also refuses a value with a backtick, a line break or another control character. An absolute path starts with `/` or `\`, or with a drive letter and `:`. The message names the key, says what it holds and says what it takes. The run then writes nothing and exits 1. The line selects nothing of the taxonomy, so it makes no lock stale, and [`headwater check`](headwater-check.md) does not read it.
+
+**`--for` keeps the line, and the plugin holds no reference.** `--for <tool>` adds its `harness` line and keeps every other byte of the declaration, and the selected copy of the skill holds the paragraph. [The agent plugin](#the-agent-plugin) is one text for every repository, so `--plugin` writes the skill without the paragraph.
 
 ### The agent plugin
 
@@ -193,7 +215,7 @@ The step reads and changes nothing outside `<dir>`. It does not bind a repositor
 | the hook entries | `hooks/hooks.json` |
 | the `headwater` MCP server | `.mcp.json` |
 
-The five Markdown files hold the same bytes as the copies of [the harness step](#the-harness-step). The manifest states the name `headwater`, and the version of the engine that wrote the folder. Its `metadata.headwater` member holds a digest of each other file and one digest of the manifest.
+The five Markdown files hold the same bytes as the copies of [the harness step](#the-harness-step) in a repository that names [no policy file](#the-policy-file-of-the-adopter). The manifest states the name `headwater`, and the version of the engine that wrote the folder. Its `metadata.headwater` member holds a digest of each other file and one digest of the manifest.
 
 **The hooks and the server are silent in a repository that does not use Headwater.** Each hook entry looks for `.headwater/taxonomy.yml` in the project. When the file is not there, the entry prints nothing and exits 0. [`headwater hook`](headwater-hook.md#the-entries-of-the-plugin) states the entries. [`headwater mcp`](headwater-mcp.md#environment) then answers with no tool. An engine older than this option ignores the variable, so its server still fails there. A session that starts in a directory below the repository root is in such a project.
 
@@ -264,7 +286,7 @@ Without `--git` or `--harness`, the repository must not already contain `.headwa
 
 **0** means that the declaration and overlay were written. It also means that each step a flag asked for completed: the git step under `--git`, and the harness step under `--harness`. Under `--check`, it means that every path that the selection holds has the bytes of this release, and that no hook script of an earlier release is there. Under `--plugin`, it means that the folder holds the set of this release.
 
-**1** means one of eleven failures. Under `--plugin`, the step refused the folder or could not write it. With `--check`, the folder is not the set of this release. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. A hook script of an earlier release was edited, or another hook still uses one, and then the step writes and removes nothing. Under `--check`, a path that the selection holds does not have the bytes of this release, or such a script is there. The `harness` line of the declaration does not hold one of the three names, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
+**1** means one of eleven failures. Under `--plugin`, the step refused the folder or could not write it. With `--check`, the folder is not the set of this release. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. A hook script of an earlier release was edited, or another hook still uses one, and then the step writes and removes nothing. Under `--check`, a path that the selection holds does not have the bytes of this release, or such a script is there. The `harness` line of the declaration does not hold one of the three names, the `harness_policy` line does not hold one path under the repository root, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
 
 **1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
 
@@ -276,7 +298,7 @@ The command reads no environment variable. Under `--git`, it runs `git` from the
 
 | Path | How this verb treats it |
 |---|---|
-| `.headwater/taxonomy.yml` | Written as the consumer declaration, with the `engine` range of the engine that ran the verb. Under `--harness`, read for the `harness` line, which `--for` adds. |
+| `.headwater/taxonomy.yml` | Written as the consumer declaration, with the `engine` range of the engine that ran the verb. Under `--harness`, read for the `harness` line, which `--for` adds, and for the `harness_policy` line. |
 | `.headwater/overlay.yml` | Written with interview prompts. |
 | Repository directories | Read to propose the corpus root and package location. Under `--git`, read to find each file that carries the generated-file marker. |
 | `.gitattributes` | Under `--git`, read, and appended to with one line for each derived file that it does not declare. It also gets `.headwater/** eol=lf` where no line sets `eol` under `.headwater/`. |

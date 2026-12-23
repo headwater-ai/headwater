@@ -842,3 +842,396 @@ fn the_line_leaves_the_lock_current() {
     std::fs::write(root.at.join(CONSUMER), edited).expect("writes");
     assert!(stale(), "an edit of the bundles makes one finding");
 }
+
+// The policy file of the adopter (#2612). The declaration names it in one
+// line, `harness_policy: <path>`, and the orient skill that the step writes
+// then names that path. The engine never opens the file.
+
+const POLICY: &str = "docs/agent-policy.md";
+const ORIENT: [&str; 2] = [
+    ".claude/skills/headwater-orient/SKILL.md",
+    ".agents/skills/headwater-orient/SKILL.md",
+];
+
+impl Scratch {
+    /// A repository whose declaration ends with `lines`.
+    fn declaring(label: &str, lines: &str) -> Scratch {
+        let scratch = Scratch::empty(label);
+        scratch.write(CONSUMER, format!("{DECLARATION}{lines}"));
+        scratch
+    }
+}
+
+/// The decisive case. A step that writes the reference and still holds the
+/// compiled text under `--check` passes the first two parts and fails the
+/// third, and the next run of a careless branch then removes the reference.
+#[test]
+fn the_orient_copies_name_the_policy_file_and_the_check_holds_the_reference_and_not_the_content() {
+    let scratch = Scratch::declaring("policy", &format!("harness_policy: {POLICY}\n"));
+    scratch.write(POLICY, "# What a departure owes\n\nCorrect the document.\n");
+    succeeded(&scratch.run(&["init", "--harness"]), "the install");
+    for path in ORIENT {
+        let text = scratch.read(path);
+        assert!(
+            text.contains(&format!("`{POLICY}`")),
+            "{path} does not name the policy file:\n{text}"
+        );
+    }
+    succeeded(&scratch.check(), "the check of what the step wrote");
+
+    // The content of the policy file is the adopter's, and the check reads
+    // none of it.
+    scratch.write(POLICY, "# Another policy\n\nAsk the owner first.\n");
+    succeeded(&scratch.check(), "the check after the policy changed");
+    std::fs::remove_file(scratch.0.join(POLICY)).expect("removes");
+    succeeded(&scratch.check(), "the check with no file at the path");
+
+    // The bytes that this release writes with no policy, with a record line
+    // that agrees with them, lack the reference.
+    let orient = headwater_cli::harness::SET[0];
+    assert_eq!(orient.name, "headwater-orient");
+    for path in ORIENT {
+        let held = scratch.read(path);
+        scratch.write(path, headwater_cli::harness::installed(orient.text));
+        let checked = scratch.check();
+        refused(&checked, "a copy with no reference");
+        assert!(err(&checked).contains(path), "{}", err(&checked));
+        let other = ORIENT.iter().find(|other| **other != path).expect("two");
+        assert!(!err(&checked).contains(other), "{}", err(&checked));
+        scratch.write(path, held);
+        succeeded(&scratch.check(), "the copy put back");
+    }
+}
+
+/// With no `harness_policy` key the set is the compiled set, byte for byte.
+/// With the key, the orient copies gain the block and nothing else, and no
+/// other file of the set moves.
+#[test]
+fn the_policy_moves_the_orient_copies_alone_and_no_key_moves_nothing() {
+    let plain = Scratch::installed("policy-none");
+    let compiled = headwater_cli::harness::files();
+    assert_eq!(compiled.len(), 9, "the skills and the agent, at each path");
+    for file in &compiled {
+        assert_eq!(plain.read(&file.path), file.bytes, "{}", file.path);
+    }
+
+    let named = Scratch::declaring("policy-some", &format!("harness_policy: {POLICY}\n"));
+    succeeded(&named.run(&["init", "--harness"]), "the install");
+    assert_eq!(named.harness_files(), every_path());
+    let block = headwater_cli::harness::policy_block(POLICY);
+    let record = |text: &str| text.rfind("<!-- installed by").expect("a record line");
+    for (path, bytes) in plain.tree() {
+        if path == CONSUMER {
+            continue;
+        }
+        let with = named.read(&path);
+        let without = String::from_utf8(bytes).expect("text");
+        if !ORIENT.contains(&path.as_str()) {
+            assert_eq!(with, without, "{path}");
+            continue;
+        }
+        assert_eq!(with.matches(&block).count(), 2, "{path}");
+        assert_eq!(
+            with[..record(&with)].replace(&block, ""),
+            without[..record(&without)],
+            "{path}"
+        );
+        assert_ne!(with[record(&with)..], without[record(&without)..], "{path}");
+        let first = with.find(&block).expect("counted");
+        let section = |heading: &str| with.find(heading).expect("the heading");
+        assert!(section("## Before you change a file") < first);
+        assert!(first < section("## Before you answer from a record"));
+        assert!(with[..first].ends_with("say that the change departs from that document.\n"));
+    }
+}
+
+/// A copy with the block cut out by hand is an edited file. The check names
+/// it, and the step refuses to write over it.
+#[test]
+fn an_orient_copy_with_the_reference_cut_out_by_hand_is_reported() {
+    let scratch = Scratch::declaring("policy-cut", &format!("harness_policy: {POLICY}\n"));
+    succeeded(&scratch.run(&["init", "--harness"]), "the install");
+    let block = headwater_cli::harness::policy_block(POLICY);
+    for path in ORIENT {
+        let held = scratch.read(path);
+        for cut in [held.replace(&block, ""), held.replacen(&block, "", 1)] {
+            assert_ne!(cut, held);
+            scratch.write(path, &cut);
+            let before = scratch.tree();
+            let checked = scratch.check();
+            refused(&checked, "a copy with the block cut out");
+            assert!(err(&checked).contains(path), "{}", err(&checked));
+            refused(&scratch.run(&["init", "--harness"]), "an edited copy");
+            assert_eq!(scratch.tree(), before);
+        }
+        scratch.write(path, held);
+        succeeded(&scratch.check(), "the copy put back");
+    }
+}
+
+/// A value that the step cannot read is refused, and never read as "no
+/// policy": that reading would take the reference out of the skill.
+#[test]
+fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_moves() {
+    let scratch = Scratch::installed("policy-refused");
+    for (value, says) in [
+        ("", "holds no value"),
+        ("\"\"", "holds no value"),
+        ("~", "holds no value"),
+        ("null", "holds no value"),
+        ("[docs/a.md]", "holds a sequence"),
+        ("[docs/a.md, docs/b.md]", "holds a sequence"),
+        ("{path: docs/a.md}", "holds a mapping"),
+        ("/etc/policy.md", "absolute"),
+        ("\"\\\\\\\\host\\\\policy.md\"", "absolute"),
+        ("C:/policy.md", "absolute"),
+        ("c:policy.md", "absolute"),
+        ("..", "`..`"),
+        ("../policy.md", "`..`"),
+        ("docs/../../policy.md", "`..`"),
+        ("docs/..", "`..`"),
+        ("\"docs\\\\..\\\\policy.md\"", "`..`"),
+        ("docs/a`b.md", "backtick"),
+        ("\"docs/a\\nb.md\"", "control character"),
+        ("\"docs/a\\tb.md\"", "control character"),
+        ("|\n  docs/a.md", "control character"),
+    ] {
+        scratch.write(CONSUMER, format!("{DECLARATION}harness_policy: {value}\n"));
+        let before = scratch.tree();
+        for arguments in [
+            &["init", "--harness"][..],
+            &["init", "--harness", "--check"],
+            &["init", "--harness", "--for", "codex"],
+            &["init", "--git", "--harness"],
+        ] {
+            let ran = scratch.run(arguments);
+            refused(
+                &ran,
+                &format!("`harness_policy: {value}` under {arguments:?}"),
+            );
+            let said = err(&ran);
+            assert!(said.contains("`harness_policy`"), "{value}: {said}");
+            assert!(said.contains(says), "{value}: {said}");
+            assert!(said.contains("it takes one path"), "{value}: {said}");
+            assert!(said.contains("Nothing was written"), "{value}: {said}");
+            assert_eq!(scratch.tree(), before, "{value}: {arguments:?}");
+        }
+    }
+
+    // A path is a path: a space, a quoted value, a name with two dots, a
+    // name that a number and a colon open, and a quoted word that a plain
+    // scalar would read as no value.
+    for (value, path) in [
+        ("POLICY.md", "POLICY.md"),
+        ("\"docs/agent policy.md\"", "docs/agent policy.md"),
+        ("docs/a..b/policy.md", "docs/a..b/policy.md"),
+        ("docs/...", "docs/..."),
+        ("1:policy.md", "1:policy.md"),
+        ("\"null\"", "null"),
+        ("docs/policy.md  # ours", "docs/policy.md"),
+    ] {
+        scratch.write(CONSUMER, format!("{DECLARATION}harness_policy: {value}\n"));
+        succeeded(&scratch.run(&["init", "--harness"]), value);
+        for orient in ORIENT {
+            let text = scratch.read(orient);
+            assert_eq!(text.matches(&format!("`{path}`")).count(), 2, "{value}");
+        }
+        succeeded(&scratch.check(), value);
+    }
+
+    // The key is one key of the top level.
+    scratch.write(CONSUMER, format!("{DECLARATION}  harness_policy: [a]\n"));
+    succeeded(&scratch.run(&["init", "--harness"]), "a key under `corpus`");
+    assert_eq!(
+        scratch.read(ORIENT[0]),
+        headwater_cli::harness::files()[0].bytes
+    );
+}
+
+/// A copy that the step wrote for another value of the key, or for none, is
+/// the step's own. The check says what it lacks, and the step writes over it.
+#[test]
+fn a_changed_or_removed_policy_key_is_written_over_and_is_no_foreign_file() {
+    let scratch = Scratch::installed("policy-moves");
+    let default = scratch.tree();
+    let holds = |path: &str| {
+        ORIENT
+            .iter()
+            .all(|orient| scratch.read(orient).matches(&format!("`{path}`")).count() == 2)
+    };
+    let stale = |declaration: String, says: &str| {
+        scratch.write(CONSUMER, declaration);
+        let checked = scratch.check();
+        refused(&checked, says);
+        let said = err(&checked);
+        for orient in ORIENT {
+            assert!(said.contains(&format!("{orient} {says}")), "{said}");
+        }
+        assert_eq!(
+            said.matches("SKILL.md").count(),
+            2,
+            "two copies and no other: {said}"
+        );
+        let ran = scratch.run(&["init", "--harness"]);
+        succeeded(&ran, says);
+        succeeded(&scratch.check(), "the check after the step");
+        out(&ran)
+    };
+
+    let wrote = stale(
+        format!("{DECLARATION}harness_policy: {POLICY}\n"),
+        "lacks the reference to the policy file",
+    );
+    assert!(
+        wrote.contains("with the reference to the policy file"),
+        "{wrote}"
+    );
+    assert!(holds(POLICY));
+
+    let wrote = stale(
+        format!("{DECLARATION}harness_policy: POLICY.md\n"),
+        "holds an earlier release, or the reference to another policy file",
+    );
+    assert!(wrote.contains("names another policy file"), "{wrote}");
+    assert!(holds("POLICY.md") && !scratch.read(ORIENT[0]).contains(POLICY));
+
+    let wrote = stale(
+        DECLARATION.to_string(),
+        "holds a reference to a policy file, and the declaration names none",
+    );
+    assert!(
+        wrote.contains("without the reference to a policy file"),
+        "{wrote}"
+    );
+    assert_eq!(
+        scratch.tree(),
+        default,
+        "the bytes of a repository with no key"
+    );
+}
+
+/// `--for` adds its line to a declaration that names a policy file, keeps
+/// every other byte, and writes the reference into the one orient copy.
+#[test]
+fn the_flag_keeps_the_policy_line_and_the_selected_copy_names_the_file() {
+    let lines = format!("harness_policy: {POLICY}\n");
+    let scratch = Scratch::declaring("policy-for", &lines);
+    succeeded(
+        &scratch.run(&["init", "--harness", "--for", "codex"]),
+        "the selection",
+    );
+    assert_eq!(
+        scratch.read(CONSUMER),
+        format!("{DECLARATION}{lines}harness: codex\n")
+    );
+    assert_eq!(scratch.harness_files(), set_of("codex"));
+    assert_eq!(scratch.read(ORIENT[1]).matches(POLICY).count(), 2);
+    succeeded(&scratch.check(), "the check reads both lines back");
+
+    // The order of the two lines is the adopter's.
+    scratch.write(
+        CONSUMER,
+        format!("harness: claude-code\n{lines}{DECLARATION}"),
+    );
+    succeeded(&scratch.run(&["init", "--harness"]), "the other tool");
+    assert_eq!(scratch.harness_files(), set_of("claude-code"));
+    assert_eq!(scratch.read(ORIENT[0]).matches(POLICY).count(), 2);
+}
+
+/// The plugin is one text for every repository, so it holds no reference.
+#[test]
+fn the_plugin_holds_no_reference_to_the_policy_file() {
+    let scratch = Scratch::declaring("policy-plugin", &format!("harness_policy: {POLICY}\n"));
+    let plugin = scratch.0.join("plugin");
+    let plugin = plugin.to_str().expect("a path of this test");
+    let ran = scratch.run(&["init", "--harness", "--plugin", plugin]);
+    succeeded(&ran, "the plugin");
+    let written: Vec<(String, Vec<u8>)> = scratch
+        .tree()
+        .into_iter()
+        .filter(|(path, _)| path != CONSUMER)
+        .collect();
+    let orient = written
+        .iter()
+        .find(|(path, _)| path.contains("headwater-orient"))
+        .expect("the plugin holds the orient skill");
+    assert!(String::from_utf8_lossy(&orient.1).contains(headwater_cli::harness::SET[0].text));
+    for (path, bytes) in &written {
+        assert!(
+            !headwater_cli::harness::names_a_policy(bytes),
+            "{path} names a policy file"
+        );
+        assert!(!String::from_utf8_lossy(bytes).contains(POLICY), "{path}");
+    }
+}
+
+/// The key selects nothing of the taxonomy, so no resolve is owed after it.
+#[test]
+fn the_policy_line_leaves_the_lock_current() {
+    let root = common::Root::new("harness-policy-lock");
+    let path = root.at.join(CONSUMER);
+    let text = std::fs::read_to_string(&path).expect("reads");
+    let text = format!("{text}harness_policy: {POLICY}\n");
+    std::fs::write(&path, &text).expect("writes");
+    let stale = || {
+        let ran = root.run(&["check", "--strict", "--format", "json"]);
+        let report = headwater_yaml::load(&ran.out).expect("the report is JSON");
+        let findings = report
+            .value
+            .as_map()
+            .and_then(|map| map.get("findings"))
+            .and_then(|node| node.value.as_seq())
+            .expect("the report lists findings");
+        findings
+            .iter()
+            .filter_map(|finding| finding.value.as_map()?.get("rule")?.value.as_scalar())
+            .any(|rule| rule.text == "taxonomy.lock.stale")
+    };
+    assert!(!stale(), "the line made the lock stale");
+    let ran = root.run(&["init", "--harness"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(!stale(), "the step made the lock stale");
+    let edited = text.replacen(", requirement-verification]", "]", 1);
+    assert_ne!(edited, text, "the declaration selects the bundle");
+    std::fs::write(&path, edited).expect("writes");
+    assert!(stale(), "an edit of the bundles makes one finding");
+}
+
+/// The words about the policy file are for the orient copies alone. A copy of
+/// another skill that an earlier release wrote is an earlier release, with
+/// the key or without it.
+#[test]
+fn a_copy_of_another_skill_from_an_earlier_release_is_not_said_to_lack_the_reference() {
+    let scratch = Scratch::declaring("policy-other", &format!("harness_policy: {POLICY}\n"));
+    succeeded(&scratch.run(&["init", "--harness"]), "the install");
+    let other = ".claude/skills/headwater-sweep/SKILL.md";
+    let older = headwater_cli::harness::installed("# The sweep of an earlier release\n");
+    for path in [other, ORIENT[1]] {
+        scratch.write(path, &older);
+    }
+    let checked = scratch.check();
+    refused(&checked, "two copies of an earlier release");
+    let said = err(&checked);
+    assert!(
+        said.contains(&format!("{other} holds an earlier release")),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "{} lacks the reference to the policy file",
+            ORIENT[1]
+        )),
+        "{said}"
+    );
+    assert_eq!(said.matches("lacks the reference").count(), 1, "{said}");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "the step writes over both");
+    assert!(
+        out(&ran).contains(&format!(
+            "wrote {other} over the copy an earlier release wrote"
+        )),
+        "{}",
+        out(&ran)
+    );
+    succeeded(&scratch.check(), "the check after the step");
+}

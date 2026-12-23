@@ -14,6 +14,14 @@
 //!
 //! `docs/interfaces/headwater-init.md` states all of this under "One agent
 //! tool", and `tests/init_harness_for.rs` reads the set of each tool there.
+//!
+//! **A second top-level line names the policy file of the adopter**,
+//! `harness_policy: <path>` (#2612). The same two runs read it, and no other
+//! verb does. The step writes the path into the orient skill and never opens
+//! the file: [`crate::harness::policy_block`] is the text. A value that cannot
+//! be read is refused by the same rule, because a path that read as "no
+//! policy" would take the reference out of the skill. The contract states it
+//! under "The policy file of the adopter".
 
 use crate::harness::{
     classify, files_for, holds_the_server, without_hook_entries, Config, Found, CONFIGS,
@@ -24,6 +32,9 @@ use std::path::Path;
 
 /// The key of the declaration that holds the selection.
 pub const KEY: &str = "harness";
+
+/// The key of the declaration that names the policy file of the adopter.
+pub const POLICY_KEY: &str = "harness_policy";
 
 /// An agent tool whose files the step can write alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -67,6 +78,9 @@ pub struct Asked {
 pub struct Selection {
     /// The one tool, or `None` where the repository names none.
     pub tool: Option<Tool>,
+    /// The path of the policy file that the declaration names, as it is
+    /// written there, or `None` where the declaration names none.
+    pub policy: Option<String>,
     /// The bytes of the declaration with the line that `--for` adds, where the
     /// declaration does not hold it yet.
     declaration: Option<String>,
@@ -78,14 +92,19 @@ pub struct Selection {
 /// # Errors
 ///
 /// A reason, where the declaration does not load, where its `harness` key
-/// holds anything but one known name, where the flag names another tool than
-/// the key, or where the line cannot be added.
+/// holds anything but one known name, where its `harness_policy` key holds
+/// anything but one path under the repository, where the flag names another
+/// tool than the key, or where the line cannot be added.
 pub fn decide(root: &Path, flag: Option<Tool>) -> Result<Selection, String> {
     let path = root.join(CONSUMER);
     let there = path
         .try_exists()
         .map_err(|error| format!("cannot read {CONSUMER}: {error}"))?;
-    let recorded = if there { recorded(&path)? } else { None };
+    let (recorded, policy) = if there {
+        recorded(&path)?
+    } else {
+        (None, None)
+    };
     match (recorded, flag) {
         (Some(recorded), Some(asked)) if recorded != asked => Err(format!(
             "`{KEY}` in {CONSUMER} selects `{}`, and `--for` names `{}`. Nothing was written. \
@@ -95,6 +114,7 @@ pub fn decide(root: &Path, flag: Option<Tool>) -> Result<Selection, String> {
         )),
         (Some(tool), _) => Ok(Selection {
             tool: Some(tool),
+            policy,
             declaration: None,
         }),
         (None, Some(tool)) => {
@@ -110,15 +130,20 @@ pub fn decide(root: &Path, flag: Option<Tool>) -> Result<Selection, String> {
             })?;
             Ok(Selection {
                 tool: Some(tool),
+                policy,
                 declaration: Some(edited),
             })
         }
-        (None, None) => Ok(Selection::default()),
+        (None, None) => Ok(Selection {
+            policy,
+            ..Selection::default()
+        }),
     }
 }
 
-/// The tool the declaration at `path` names, `None` where it has no such key.
-fn recorded(path: &Path) -> Result<Option<Tool>, String> {
+/// The tool and the policy file that the declaration at `path` names, each
+/// `None` where it has no such key.
+fn recorded(path: &Path) -> Result<(Option<Tool>, Option<String>), String> {
     let loaded = headwater_resolve::source::load(path).map_err(|errors| {
         let why: Vec<String> = errors.iter().map(ToString::to_string).collect();
         format!(
@@ -132,12 +157,16 @@ fn recorded(path: &Path) -> Result<Option<Tool>, String> {
             "{CONSUMER} is not a mapping, so the tool it selects is not known. Nothing was written"
         ));
     };
+    let policy = map
+        .get(POLICY_KEY)
+        .map(|node| policy(&node.value))
+        .transpose()?;
     let Some(node) = map.get(KEY) else {
-        return Ok(None);
+        return Ok((None, policy));
     };
     let found = match &node.value {
         Value::Scalar(scalar) => match Tool::named(&scalar.text) {
-            Some(tool) => return Ok(Some(tool)),
+            Some(tool) => return Ok((Some(tool), policy)),
             None if scalar.text.is_empty() => "holds no value".to_string(),
             None => format!("holds `{}`", scalar.text),
         },
@@ -148,6 +177,42 @@ fn recorded(path: &Path) -> Result<Option<Tool>, String> {
         Tool::ALL
             .map(|tool| format!("`{}`", tool.name()))
             .join(", ")
+    ))
+}
+
+/// The path that the value of `harness_policy` holds.
+///
+/// The step writes the path into a code span of a skill, and a session then
+/// opens that path from the repository root. So the value is one scalar that
+/// names a place under the root: not empty, not absolute, with no `..` part,
+/// and with no backtick and no control character, either of which would end
+/// the code span or the line.
+fn policy(value: &Value) -> Result<String, String> {
+    let found = match value {
+        Value::Scalar(scalar) => {
+            let text = scalar.text.as_str();
+            let null = scalar.is_plain() && matches!(text, "~" | "null" | "Null" | "NULL");
+            let drive = text.as_bytes().get(1) == Some(&b':')
+                && text.starts_with(|first: char| first.is_ascii_alphabetic());
+            if text.is_empty() || null {
+                "holds no value".to_string()
+            } else if text.chars().any(char::is_control) {
+                "holds a line break or another control character".to_string()
+            } else if text.contains('`') {
+                format!("holds a backtick in {text:?}")
+            } else if text.starts_with(['/', '\\']) || drive {
+                format!("holds the absolute path `{text}`")
+            } else if text.split(['/', '\\']).any(|part| part == "..") {
+                format!("holds `{text}`, which has a `..` part")
+            } else {
+                return Ok(text.to_string());
+            }
+        }
+        other => format!("holds {}", other.kind_name()),
+    };
+    Err(format!(
+        "`{POLICY_KEY}` in {CONSUMER} {found}, and it takes one path of a file under the \
+         repository root, with `/` between its parts. Nothing was written"
     ))
 }
 
@@ -279,17 +344,17 @@ impl LeftOut {
 /// **The settings file loses the hook entries of the step and nothing else**,
 /// and an MCP server entry stays. [`crate::harness_retired`] decides the
 /// scripts of an earlier release, with a selection or without one.
-pub fn left_out(root: &Path, tool: Option<Tool>) -> Vec<LeftOut> {
+pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<LeftOut> {
     let Some(tool) = tool else {
         return Vec::new();
     };
-    let selected = files_for(Some(tool));
+    let selected = files_for(Some(tool), policy);
     let real: Vec<std::path::PathBuf> = selected
         .iter()
         .filter_map(|file| root.join(&file.path).canonicalize().ok())
         .collect();
     let mut found = Vec::new();
-    for file in files_for(None) {
+    for file in files_for(None, policy) {
         if selected.iter().any(|other| other.path == file.path) {
             continue;
         }
