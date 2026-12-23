@@ -2,22 +2,21 @@
 id: HW-PD-0023
 status: current
 status_since: 2026-09-28
-summary: "A loop script restarts the build-order parent when a call passes 130k tokens of context or the session reaches four merges. The parent drains to zero before it exits, and the next session resumes from the handover file of each issue."
-last_verified: 2026-09-28
+summary: "A loop script restarts the build-order parent when a call of the parent passes 130k tokens of context or the session reaches four merges. The parent drains to zero before it exits, and the next session resumes from the handover file of each issue."
+last_verified: 2026-12-23
 title: "A build-order parent restarts every few merges, drains to zero first, and resumes from the handover files on disk"
 provenance:
-  warrant: accepted
+  warrant: asserted
   agency: agent
   drafted_by: claude-opus-5-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   governs:
     - to: tools/run/supervise.sh
-      verified_revision: sha256:f791fc4db614b65541ae5274876e42c60090ceada49f3ce1976490ff6d5ff80a
+      verified_revision: sha256:e798d42b24c4197e65f6fcc8d3a8100525d410162bc77a721e3f3db609e9777b
     - to: tools/run/supervise-fixtures.sh
-      verified_revision: sha256:da6aa4d501707f8d3d2be107a3e11b4efcc434f34db7a0ec55e6dac00b7c8c98
+      verified_revision: sha256:b39b1f1af4f16ea57921fa7116357f4341391b2b0cd7fa76bbd789f5a03e13f0
 ---
 
 # A build-order parent restarts every few merges, drains to zero first, and resumes from the handover files on disk
@@ -42,7 +41,7 @@ The owner posted three rulings on #1275 on 2026-09-28, in the comment titled "De
 
 The manager of #1276 is `hw-iterate`. Ruling 2 narrows [HW-PD-0022](0022-the-verify-and-rework-loop-for-one-issue-runs-below-the-parent.md), which resumes a builder by its id, to one parent session. After a restart, a fresh `hw-iterate` reads the handover file and gives the rework to a fresh builder. No rework is owed when the `## Follow-up` of the old `build.md` answers the finding and the head of the pull request carries a commit made after it. Then the fresh `hw-iterate` dispatches a verify. The product owner ruled this on 2026-11-22 in run `20261122-0114`, after a fresh builder of #1986 rebuilt a branch whose veto was already answered.
 
-`tools/run/supervise.sh` runs one parent session at a time, as `claude -p "/next-run --resume <run-id>"`. It reads the context of each call from the stream. It creates `<run>/drain` when a call passes 130k tokens, or when the session has made 4 merges. The first session of a run stays interactive, because it puts the rulings of the product owner to the owner.
+`tools/run/supervise.sh` runs one parent session at a time, as `claude -p "/next-run --resume <run-id>"`. It reads the context of each call of the parent from the stream. The stream also carries the calls of each subagent, and the loop does not read them. It creates `<run>/drain` when a call of the parent passes 130k tokens, or when the session has made 4 merges. The first session of a run stays interactive, because it puts the rulings of the product owner to the owner.
 
 `tools/run/run-dir.sh` carries the state that a restart keeps:
 
@@ -62,8 +61,14 @@ Tokens alone favor frequent restarts. A restart costs about 50k tokens of one-ho
 
 A session that starts near 60k and drains from about 130k reaches a peak near 142k and a mean near 100k. That mean is under the bar. K is a ceiling behind the threshold. It is 4 at about 30 parent calls for each issue, and about 6 is correct after #1274 and #1276.
 
-The bar is not measured yet. `run-census.sh --context` reads the mean over all parent sessions of a run. A run after this decision must meet the bar before #1275 closes.
+The bar is measured on one run, and that run meets it. `run-census.sh --context` reads the mean over the sessions that the loop ran, from the streams that the loop keeps. Run `20261028-2310` ran the loop on the default thresholds and made 20 merges in 20 sessions of the loop. The parent made 609 calls in those sessions, at a mean of 63,825 tokens of context for each call. Its largest call was 112,698. The first session of a run is interactive and the loop keeps no stream of it, so the 609 calls do not include that session.
+
+Run `20261122-0114` is not a measurement of the defaults. Its `decisions.md` records a restart of the loop on 2026-11-24 with a threshold of 300,000 and a K of 12. Its parent made 963 calls in 11 sessions of the loop, at a mean of 118,200, and its largest call was 266,898.
+
+The loop did not print those numbers, because its counter read the wrong calls. `claude -p` writes the calls of each subagent into the stream of its parent. Each such line carries the identifier of its dispatch in `parent_tool_use_id`. Until the change that closed #1275, the reader of the loop and `run-census.sh --context` counted those calls as calls of the parent. Over the streams of run `20261028-2310` that count was 2,998 calls at a mean of 73,663, and the largest was 266,550. No call of the parent in that run passed 130k, and 14 of its 20 sessions hold a call of a subagent past 130k. So each drain that the threshold started in that run was started by a subagent. The run did not keep its `DRAIN` lines, so their number is not known. The run restarted the parent about one time for each merge, against a K of 4.
+
+The two readers now skip a line whose `parent_tool_use_id` is not null. A session of the loop therefore runs longer than a session of run `20261028-2310` did. No run has measured the bar with the corrected trigger. The `STOPPED` line of the next run gives that mean. The defaults stay at 130k and 4 until a run shows that they do not hold the bar.
 
 The byte ceilings of [HW-PD-0003](0003-a-dispatch-pays-when-it-retires-more-parent-turns-than-it-costs.md) do not change. The doctrine gains the drain exception and the rework rule after a restart. `next-run.md` gains the resume form in a short section. The detail of the resume form stays in the header of `supervise.sh` and in `hw-run-policy`. `next-run.md` has the parent load that skill at the start of every session, the first included, so its full `stage` form and its intake rule bind from the first session. The ceiling of `next-run.md` stays at 8192 bytes: two clauses that `hw-run-policy` also states made the room.
 
-Three points stay open. `claude -p` may write the calls of subagents into its stream, and then the drain threshold would count them. The headless permissions of a parent session are not tested. A signal to the loop ends the session that it started, but no test showed that its subagents end with it.
+Two points stay open. A third is answered. `claude -p` does write the calls of subagents into its stream, and the drain threshold did count them. The paragraphs above state the measurement and the repair. The headless permissions of a parent session are not tested. A signal to the loop ends the session that it started, but no test showed that its subagents end with it.

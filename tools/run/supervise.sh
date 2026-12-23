@@ -25,9 +25,10 @@
 # one with the `tool_use` id of its dispatch in `parent_tool_use_id`, and a
 # call of the parent carries that key as null. The threshold reads the calls
 # of the parent alone, and so does `run-census.sh --context`: a builder runs
-# far past 130k, and a reader that took its calls for the parent's restarted
-# the parent about every merge in run 20261028-2310 (20 sessions for 20
-# merges, with subagent calls up to 266,550 in the streams).
+# far past 130k. In run 20261028-2310 the reader took such calls for the
+# parent's: no call of the parent passed 130k, 14 of its 20 sessions hold a
+# subagent call past it (the largest 266,550), and the run made 20 sessions
+# for 20 merges.
 #
 # The first session of a run stays interactive, because it puts the product
 # owner's rulings to the owner. This script takes over from that run id.
