@@ -291,9 +291,12 @@ spread_allowed() {
 # A crate that says `autotests = false` compiles only what a `[[test]]` names.
 # So each `tests/*.rs` there must be the `path` of a `[[test]]`, or a
 # `mod <stem>;` line of a file that is one. A `[[test]]` that says
-# `test = false` is no target, and a `mod` line under `#[cfg(any())]` is no
-# `mod` line, because cargo runs nothing of the first and compiles nothing of
-# the second. A file that is neither is never
+# `test = false` is no target, and a `mod` line under a `#[cfg(...)]` is no
+# `mod` line, because cargo runs nothing of the first and compiles the second
+# on no host, as under `#[cfg(any())]`, or on some hosts and not on others,
+# as under `#[cfg(windows)]`. The judge does not evaluate a condition, so it
+# reads every one as a file that some host never compiles. A file that is
+# neither is never
 # compiled, its cases never run, and the suite stays green: that is the defect
 # cargo reports nowhere. Only `.rs` files directly in `tests/` are read. A
 # recording beside them and a module in a subdirectory are not targets.
@@ -335,7 +338,7 @@ test_target_judge() {
                     if [ "$tj_root" = "tests/$tj_base" ]; then tj_held=yes; break; fi
                     if [ -f "$tj_dir$tj_root" ] &&
                         awk -v m="mod $tj_stem;" '
-                            index($0, m) == 1 && prev !~ /^#\[cfg\(any\(\)\)\]/ {found = 1}
+                            index($0, m) == 1 && prev !~ /^#\[cfg\(/ {found = 1}
                             {prev = $0}
                             END {exit !found}' "$tj_dir$tj_root"; then
                         tj_held=yes; break
@@ -452,15 +455,28 @@ passes_feature() {
 #   (c) an oracle command of PROBE_DECLARATION names a gated target with
 #       `--test` and passes no `--features <f>`, so cargo refuses it.
 #
-# A comment line of WORKFLOW is no step. A crate with no `autotests = false`
-# is not read: cargo finds each of its files itself, held or not.
+# A root names a file with `mod <stem>;`, with `pub mod <stem>;`, or with
+# `#[path = "<file>"]` above a module of any name, and each is a line of (a).
+#
+# A comment line of WORKFLOW is no step, a step that says `if: false` runs
+# nothing, and a line is a cargo command only when `cargo` is its first word,
+# so `echo cargo clippy ...` is none. That reads a command behind `cd` or an
+# assignment as no step, which is wrong in the loud direction. A crate with
+# no `autotests = false` is not read: cargo finds each of its files itself,
+# held or not.
 gated_target_judge() {
     gt_gated=0
     gt_held=0
     grep -E '^ *holds: *\[' "$2" | sed -e 's/^[^[]*\[//' -e 's/\].*//' | tr ',' '\n' |
         sed -e 's/^ *//' -e 's/ *$//' >"$scratch/gt-holds"
     grep -E '^ *command: ' "$2" >"$scratch/gt-commands"
-    grep -v '^ *#' "$3" >"$scratch/gt-steps"
+    awk 'function flush(  i) { if (!off) for (i = 0; i < n; i++) print buf[i]; n = 0; off = 0 }
+         /^ *#/ {next}
+         /^ *- / {flush()}
+         /^ *(- )?if: *(false|[$][{][{] *false *[}][}]) *$/ {off = 1}
+         {buf[n++] = $0}
+         END {flush()}' "$3" |
+        sed -e 's/^ *//' -e 's/^- //' -e 's/^run: *//' | grep '^cargo ' >"$scratch/gt-steps"
     for gt_dir in "$1"/*/; do
         [ -f "$gt_dir/Cargo.toml" ] || continue
         grep -q '^autotests *= *false' "$gt_dir/Cargo.toml" || continue
@@ -476,11 +492,13 @@ gated_target_judge() {
                 echo "$gt_name/tests/$gt_base: an oracle holds it and no [[test]] with required-features has it as its path, so a workspace without it does not build its tests"
             while IFS='|' read -r gt_t gt_p gt_f; do
                 [ "$gt_p" != "tests/$gt_base" ] && [ -f "$gt_dir$gt_p" ] || continue
-                awk -v m="mod $gt_stem;" '
-                    index($0, m) == 1 && prev !~ /^#\[cfg\(any\(\)\)\]/ {found = 1}
+                awk -v m="mod $gt_stem;" -v at="#[path = \"$gt_base\"]" '
+                    {line = $0; sub(/^pub(\([a-z]+\))? /, "", line)}
+                    index(line, m) == 1 && prev !~ /^#\[cfg\(any\(\)\)\]/ {found = 1}
+                    index($0, at) > 0 {found = 1}
                     {prev = $0}
                     END {exit !found}' "$gt_dir$gt_p" &&
-                    echo "$gt_name/tests/$gt_base: an oracle holds it and $gt_p has \`mod $gt_stem;\`, so a workspace without it does not build its tests"
+                    echo "$gt_name/tests/$gt_base: an oracle holds it and $gt_p names it with a \`mod\` line, so a workspace without it does not build its tests"
             done <"$scratch/gt-tables"
         done
         while IFS='|' read -r gt_t gt_p gt_f; do
@@ -822,7 +840,9 @@ same "  and reads \`-j2\` between the manifest and the flag as flagged" 3 "$2"
 #     the list and need no allowance. `unrun` declares its one target with
 #     `test = false`, so cargo runs none of it. `gated` puts `#[cfg(any())]`
 #     above one `mod` line, so that file is never compiled. `tight` writes
-#     `autotests=false` with no spaces, and is sound.
+#     `autotests=false` with no spaces, and is sound. `hosted` puts
+#     `#[cfg(windows)]` above its one `mod` line, so this host never compiles
+#     that file.
 tt="$scratch/tt"
 tt_manifest() {
     mkdir -p "$tt/$1/tests"
@@ -873,13 +893,16 @@ sed 's/^autotests = false$/autotests=false/' "$tt/tight/Cargo.toml" >"$tt/tight/
 mv "$tt/tight/Cargo.toml.tight" "$tt/tight/Cargo.toml"
 printf 'mod a;\n' >"$tt/tight/tests/main.rs"
 : >"$tt/tight/tests/a.rs"
+tt_manifest hosted one main
+printf '#[cfg(windows)]\nmod a;\n' >"$tt/hosted/tests/main.rs"
+: >"$tt/hosted/tests/a.rs"
 printf 'excused|a reason\nstale|a reason\nidle|a reason\n' >"$scratch/tt-allowed"
 bad=$(test_target_judge "$tt" "$scratch/tt-allowed" | sed '$d' | sed 's/: .*//' | sort | tr '\n' '|')
 same "the test-target judge names the file no target compiles, the spread crate and the stale allowance" \
-    "forgot/tests/decoy.rs|forgot/tests/extra.rs|gated/tests/b.rs|idle|rootless/tests/a.rs|rootless/tests/main.rs|spread|stale|unrun/tests/a.rs|unrun/tests/main.rs|" \
+    "forgot/tests/decoy.rs|forgot/tests/extra.rs|gated/tests/b.rs|hosted/tests/a.rs|idle|rootless/tests/a.rs|rootless/tests/main.rs|spread|stale|unrun/tests/a.rs|unrun/tests/main.rs|" \
     "$bad"
 set -- $(test_target_judge "$tt" "$scratch/tt-allowed" | tail -1)
-same "  and counts the crates it read, those with one target, and their files" "12 8 21" "$1 $2 $3"
+same "  and counts the crates it read, those with one target, and their files" "13 9 23" "$1 $2 $3"
 
 # 12b. The command judge, over the same scratch tree. `whole` has one target
 #      and `spread` has one for each file, so `--test a` is wrong of the first
@@ -927,7 +950,11 @@ same "  and its line states the targets the crate declares" \
 #      feature, and the judge says nothing of it. `bare` has an oracle command with no
 #      feature. `other` passes a different feature in both places. `free`
 #      says no `autotests = false`, so cargo finds its held file itself and
-#      the judge does not read it.
+#      the judge does not read it. `pubmod` names its held file with
+#      `pub mod oracle;` and `pathed` with `#[path = "oracle.rs"]` above
+#      `mod hidden;`, and both are a root that names the file. `echoed` has
+#      a step that prints the right command and runs nothing. `skipped` has
+#      the right command in a step that says `if: false`.
 gt="$scratch/gt"
 gt_crate() {
     mkdir -p "$gt/crates/$1/tests"
@@ -963,13 +990,19 @@ gt_crate other gated '' '--features phase-times --test oracle' '--features phase
 gt_crate free free '' '--test oracle' '--test oracle'
 printf '      - name: another target\n        run: cargo clippy --locked -p headwater-unlinted --features probe-oracle --test main -- -D warnings\n' >>"$gt/ci.yml"
 printf '  another:\n    command: cargo test -p headwater-sound --test main\n' >>"$gt/probe.yml"
+gt_crate pubmod gated 'pub mod oracle;\n' '--features probe-oracle --test oracle' '--features probe-oracle --test oracle'
+gt_crate pathed gated '#[path = "oracle.rs"]\nmod hidden;\n' '--features probe-oracle --test oracle' '--features probe-oracle --test oracle'
+gt_crate echoed gated '' '--features probe-oracle --test oracle' '--test oracle'
+printf '      - name: echoed, printed\n        run: echo cargo clippy --locked -p headwater-echoed --features probe-oracle --test oracle\n' >>"$gt/ci.yml"
+gt_crate skipped gated '' '--features probe-oracle --test oracle' '--test oracle'
+printf '      - name: skipped, never run\n        if: false\n        run: cargo clippy --locked -p headwater-skipped --features probe-oracle --test oracle\n' >>"$gt/ci.yml"
 bad=$(gated_target_judge "$gt/crates" "$gt/probe.yml" "$gt/ci.yml" | sed '$d' |
-    sed -e 's/: an oracle holds it and no \[\[test\]\].*/ ungated/' -e 's/: an oracle holds it and .* has `mod .*/ modded/' \
+    sed -e 's/: an oracle holds it and no \[\[test\]\].*/ ungated/' -e 's/: an oracle holds it and .* names it with a `mod` line.*/ modded/' \
         -e 's/: no step .*/ no-step/' -e 's/: an oracle command .*/ no-feature/' | sort | tr '\n' '|')
-same "the gated-target judge names the held file in a root, the one with no feature, the target no step lints and the bare command" \
-    "bare no-feature|modded/tests/oracle.rs modded|other no-feature|other no-step|ungated/tests/oracle.rs ungated|unlinted no-step|" \
+same "the gated-target judge names the held file in a root, the one with no feature, the target no step runs a lint of and the bare command" \
+    "bare no-feature|echoed no-step|modded/tests/oracle.rs modded|other no-feature|other no-step|pathed/tests/oracle.rs modded|pubmod/tests/oracle.rs modded|skipped no-step|ungated/tests/oracle.rs ungated|unlinted no-step|" \
     "$bad"
-same "  and counts the gated targets and the held test files it read" "6 7" \
+same "  and counts the gated targets and the held test files it read" "10 11" \
     "$(gated_target_judge "$gt/crates" "$gt/probe.yml" "$gt/ci.yml" | tail -1)"
 
 echo
