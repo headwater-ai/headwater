@@ -3,7 +3,7 @@ id: HW-DR-0188
 status: current
 status_since: 2026-12-23
 summary: "`harness_policy` in `.headwater/taxonomy.yml` names one policy file of the adopter. `init --harness` writes the path into the `headwater-orient` skill, and `--check` holds that reference. The engine never opens the file, so a missing file passes."
-last_verified: 2026-12-23
+last_verified: 2026-12-24
 title: "The consumer declaration names one policy file, and the harness step writes its path and never opens it"
 provenance:
   warrant: asserted
@@ -45,7 +45,7 @@ The `headwater-orient` skill tells a session what to do when a task asks for a c
 
 **`--check` holds the reference.** With the line, a copy of the skill without the paragraph fails `--check`. Without this rule, a run of the step on a branch that lost the line removes the reference, and nothing reports it.
 
-**A value that the step cannot read is refused, and never read as no policy.** The step refuses an empty value, a list, a mapping, an absolute path and a path with a `..` part. It also refuses a backtick, a line break and each other control character. The path goes into a code span of a skill, and a session opens it from the repository root. Each refused value breaks one of those two uses.
+**A value that the step cannot read is refused, and never read as no policy.** The step refuses an empty value, a list, a mapping, an absolute path and a path with a `..` part. It also refuses a backtick, a line break and each other control character. The path goes into a code span of a skill, and a session opens it from the repository root. Each refused value breaks one of those two uses. [#2661](https://github.com/headwater-ai/headwater/issues/2661) added four values that break the second use: a value of spaces alone, a path under a home folder, a URL, and a value whose last part is empty or is `.`, which names a folder. The step applies each of these tests to the text of the value. The rule above stands, so the step tests nothing on the disk, and the value `docs` passes where `docs` is a folder.
 
 **What opens this again.** The name of the key opens only before the first release that carries it. After that release, an adopter has the line in a declaration. The rule that the engine never opens the file opens when an adopter shows a missing policy file that no session reported. A second file is a new decision. So is a way to name a skill of the adopter as the step after `headwater-orient`. [#2612](https://github.com/headwater-ai/headwater/issues/2612) excludes both.
 
