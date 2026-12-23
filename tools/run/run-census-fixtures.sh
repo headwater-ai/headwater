@@ -277,6 +277,26 @@ same 'the wake of an agent is counted in the census of its own transcript' \
     'wakes 1 by task notification, 0 of them from an agent below depth one, and 0 notices landed mid-turn and woke nothing' \
     "$(wake "$aout" 'wakes ')"
 
+# A session with 2,500 agents. Their metas are longer together than one
+# argument may be, and the census passed them to `jq` as one argument until
+# #1483, so the fleet section ended at `Argument list too long` with status
+# 126. The wake of the last agent is still attributed.
+mkdir -p "$scratch/many/subagents"
+i=0
+while [ "$i" -lt 2500 ]; do
+    printf '%s\n' '{"agentType":"hw-explore","description":"a search of the tree for one question","toolUseId":"t'"$i"'","spawnDepth":2}' > "$scratch/many/subagents/agent-m$i.meta.json"
+    printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","message":{"id":"m","content":[]}}' > "$scratch/many/subagents/agent-m$i.jsonl"
+    i=$((i + 1))
+done
+cat > "$scratch/many.jsonl" <<'EOF'
+{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","message":{"id":"n1","usage":{"cache_read_input_tokens":1000},"content":[{"type":"text","text":"waiting"}]}}
+{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>m2499</task-id>\n</task-notification>"}}
+EOF
+mout=$(sh "$tool" "$scratch/many.jsonl" 2>&1); status=$?
+same 'a census of a session with 2,500 agents exits 0' 0 "$status"
+same '  and the wake of its last agent has its type and depth' ' woken by hw-explore at depth 2: 1' "$(wake "$mout" 'woken by')"
+same '  and the fleet section counts every agent' 'dispatched 0 by Agent calls, 0 agents at depth one, 2500 deeper' "$(printf '%s\n' "$mout" | grep '^dispatched')"
+
 # Growth: what the last quarter of a transcript's turns cost against its first.
 # Eight turns on Sonnet 5, two a quarter, each with a larger context than the
 # one before, so the turn at 10% is g1 and the turn at 90% is g8. Rates per

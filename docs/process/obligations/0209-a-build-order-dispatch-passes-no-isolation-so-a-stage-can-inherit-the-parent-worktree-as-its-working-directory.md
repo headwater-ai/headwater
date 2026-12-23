@@ -2,7 +2,7 @@
 id: HW-OBL-0209
 status: discharged
 status_since: 2026-09-27
-summary: "hw-iterate now dispatches hw-build and hw-verify with isolation: worktree, and both agent files branch in the tree the harness gives them. Case 10 of .claude/agents/fixtures.sh fails on a loop agent that passes no isolation."
+summary: "hw-iterate now dispatches hw-build and hw-verify with isolation: worktree, and both agent files branch in the tree the harness gives them. Case 10 of .claude/agents/fixtures.sh fails on a loop agent whose dispatch marker states no worktree isolation."
 last_verified: 2026-09-27
 title: "A build-order dispatch passes no isolation, so a stage can inherit the parent worktree as its working directory"
 waiting_on: build
@@ -30,4 +30,4 @@ This record discharges when two conditions hold. First, every stage dispatch in 
 
 The parent dispatches neither `hw-build` nor `hw-verify`. `.claude/agents/hw-iterate.md` dispatches both, and each dispatch names `isolation: "worktree"` ([HW-PD-0022](../decisions/0022-the-verify-and-rework-loop-for-one-issue-runs-below-the-parent.md)). `hw-build.md` and `hw-verify.md` now branch in the tree that the harness gives them, and neither runs `new-worktree.sh`. This agrees with `hw-run-policy`. The other stages that `next-run.md` dispatches make no tree of their own, so no isolation applies to them.
 
-Case 10 of `.claude/agents/fixtures.sh` holds the second condition. A copy of `hw-iterate.md` without `isolation: "worktree"` is reported, and a copy of `next-run.md` that dispatches `hw-verify` itself is reported.
+Case 10 of `.claude/agents/fixtures.sh` holds the second condition. Since #1483 the case reads a dispatch marker beside each dispatch, and not the words of the dispatch. A copy of `hw-iterate.md` whose marker for `hw-build` or `hw-verify` is missing, or states another isolation, is reported. A copy of `next-run.md` that dispatches `hw-verify` itself is reported.
