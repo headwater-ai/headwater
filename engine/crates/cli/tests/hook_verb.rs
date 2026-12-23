@@ -905,6 +905,25 @@ fn a_committed_adopter(label: &str) -> Scratch {
         Some("main is also where the arguments are read"),
         "relations:\n  governs:\n    - src/main.rs\n",
     );
+    // Paths that a sentence would not hold as they are: `route` reads its
+    // task as the words of a person, and takes the punctuation off a word.
+    // `_lib/a.rs` is the twin of `lib/a.rs`, and no document governs it.
+    for at in ["__tests__", "_lib"] {
+        std::fs::create_dir_all(root.join(at)).expect("made");
+    }
+    std::fs::write(root.join("_config.yml"), "a: 1\n").expect("writes");
+    std::fs::write(root.join("@app.ts"), "export {};\n").expect("writes");
+    std::fs::write(root.join("__tests__/a.js"), "test();\n").expect("writes");
+    std::fs::write(root.join("_lib/a.rs"), "fn a() {}\n").expect("writes");
+    // A name that `route` reads as `lib/a.rs` once this file is gone.
+    std::fs::write(root.join("lib/a.rs's"), "fn a() {}\n").expect("writes");
+    answer(
+        root,
+        "odd.md",
+        "AC-A-0004",
+        Some("the configuration, the tests and the application"),
+        "relations:\n  governs:\n    - _config.yml\n    - __tests__/**\n    - \"@app.ts\"\n",
+    );
     succeeded(&headwater(root, &["generate"]), "`headwater generate`");
     succeeded(
         &headwater(root, &["check", "--strict"]),
@@ -940,6 +959,52 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     std::fs::remove_file(root.join("lib/b.rs")).expect("removes");
     let out = advisory(&review(root, "deleted", false), false);
     assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
+
+    // A first character that is no letter stays in the path that is asked.
+    for path in ["_config.yml", "@app.ts", "__tests__/a.js"] {
+        restore(root);
+        std::fs::write(root.join(path), "changed\n").expect("writes");
+        let out = advisory(&review(root, "odd", false), false);
+        assert!(
+            out.contains(&format!("{path} — docs/answers/odd.md")),
+            "{path}: {out}"
+        );
+        assert_eq!(out.matches(" — ").count(), 1, "{path}: {out}");
+    }
+
+    // A change to the twin names no file that did not change.
+    restore(root);
+    std::fs::write(root.join("_lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    silent(&review(root, "twin", false), "an ungoverned twin");
+
+    // `route` reads `lib/a.rs,` as `lib/a.rs`, so that path gets no question.
+    restore(root);
+    std::fs::write(root.join("lib/a.rs,"), "fn a() {}\n").expect("writes");
+    let out = advisory(&review(root, "trailing", false), false);
+    assert!(out.contains("did not ask about 1 changed path."), "{out}");
+    assert!(!out.contains(" — "), "no pair is named: {out}");
+
+    // `route` reads a possessive as the path before it, where no file has
+    // the name as written. A line names only a path that was asked about,
+    // so the answer about `lib/a.rs`, which did not change, is not printed.
+    restore(root);
+    std::fs::remove_file(root.join("lib/a.rs's")).expect("removes");
+    silent(
+        &review(root, "possessive", false),
+        "an answer about another path",
+    );
+
+    // A rename is its old path and its new one, and the old one is governed.
+    restore(root);
+    git(root, &["mv", "lib/b.rs", "src/b.rs"]);
+    let out = advisory(&review(root, "renamed", false), false);
+    assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
+
+    // Git writes a name that is not ASCII as it is, and not in quotes.
+    restore(root);
+    std::fs::write(root.join("lib/été.rs"), "fn e() {}\n").expect("writes");
+    let out = advisory(&review(root, "not ascii", false), false);
+    assert!(out.contains(&format!("lib/été.rs — {wild}")), "{out}");
 
     // The limit that the contract states: `route` finds no document that
     // names the exact path of a file that is gone.
@@ -1157,4 +1222,30 @@ fn the_help_of_read_and_write_names_the_form_that_each_prints() {
             "{review}"
         );
     }
+}
+
+/// The corpus is a directory below the top of the git tree. Git then names a
+/// path from the corpus root, which is where `route` reads it from.
+#[test]
+fn the_review_names_a_path_from_the_corpus_root_below_the_top_of_the_git_tree() {
+    let scratch = an_adopter("review-below");
+    let top = &scratch.0;
+    let root = top.join("corpus");
+    std::fs::create_dir_all(&root).expect("made");
+    for entry in std::fs::read_dir(top).expect("reads") {
+        let entry = entry.expect("an entry");
+        let name = entry.file_name();
+        if name != ".git" && name != "corpus" {
+            std::fs::rename(entry.path(), root.join(&name)).expect("moves");
+        }
+    }
+    commit(top);
+    silent(&review(&root, "clean", false), "a tree with no change");
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    let out = advisory(&review(&root, "below", false), false);
+    assert!(
+        out.contains("  src/main.rs — docs/answers/main.md"),
+        "the path is from the corpus root: {out}"
+    );
+    assert!(!out.contains("corpus/src/main.rs"), "{out}");
 }

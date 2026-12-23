@@ -463,9 +463,18 @@ hw_review_lines=20
 # One `headwater route --json` answers for the whole set, and the hook holds no
 # pattern and no relation name: a pointer whose evidence is `anchor` is a
 # document that governs, and its `evidence.anchors` are the paths of the task
-# that it governs. `route` reads each word of its task as one path, so a path
-# with a space or a tab in it gets no question. Such a path, and each path
-# past the bound, is counted, and the advisory says how many.
+# that it governs.
+#
+# `route` reads its task as the words of a person, and three things follow.
+# It reads each word as one path, so a path with a space or a tab in it gets
+# no question. It takes the punctuation off both ends of a word, so
+# `_config.yml` reads as `config.yml` and `x.sh,` as `x.sh` (#2611). So each
+# path is asked as `./<path>`, which keeps its first character, and a path
+# whose last character is not an ASCII letter or digit gets no question. And
+# a line is printed only for an anchor that is one of the paths asked, as it
+# was asked, so no answer about another file is printed. Each path that gets
+# no question, and each path past the bound, is counted, and the advisory
+# says how many.
 #
 # It prints nothing, with a non-zero status, when there is nothing to say:
 # no git work tree, an empty set, a `route` that fails, or no pair and no path
@@ -474,16 +483,18 @@ hw_review_advisory() {
     _changed=$(hw_changed_paths "$1") || return 1
     [ -n "$_changed" ] || return 1
     _engine=$(hw_engine) || return 1
-    _ask= _asked=0 _skipped=0
+    _ask= _plain= _asked=0 _skipped=0
     set -f
     IFS='
 '
     for _path in $_changed; do
         case $_path in
-            *' '* | *'	'*) _skipped=$((_skipped + 1)) ;;
+            *' '* | *'	'* | *[!A-Za-z0-9]) _skipped=$((_skipped + 1)) ;;
             *)
                 if [ "$_asked" -lt "$hw_review_paths" ]; then
                     _ask="$_ask
+./$_path"
+                    _plain="$_plain
 $_path"
                     _asked=$((_asked + 1))
                 else
@@ -517,9 +528,16 @@ $_doc
                 _i=0
                 while [ "$_i" -lt "$_count" ] && [ "$_pairs" -lt "$hw_review_lines" ]; do
                     _anchor=$(hw_field "$_route" pointers "$_at" evidence anchors "$_i") || _anchor=
-                    _lines="$_lines
+                    case "$_plain
+" in
+                        *"
+$_anchor
+"*)
+                            _lines="$_lines
   $_anchor — $_doc ($_name)"
-                    _pairs=$((_pairs + 1))
+                            _pairs=$((_pairs + 1))
+                            ;;
+                    esac
                     _i=$((_i + 1))
                 done
                 _pairs=$((_pairs + _count - _i))
@@ -537,7 +555,7 @@ $_doc
     if [ "$_skipped" -gt 0 ]; then
         _plural=s
         [ "$_skipped" -eq 1 ] && _plural=
-        printf 'Headwater: the review did not ask about %s changed path%s. It asks which documents govern the first %s changed paths, and it asks about no path that has a space in it.\n' "$_skipped" "$_plural" "$hw_review_paths"
+        printf 'Headwater: the review did not ask about %s changed path%s. It asks which documents govern the first %s changed paths. It asks about no path that has a space in it, and about no path that ends in a character that is not a letter or a digit.\n' "$_skipped" "$_plural" "$hw_review_paths"
     fi
     return 0
 }
