@@ -43,7 +43,9 @@ From `engine/`:
 That is the whole workspace, which is the bar CI holds you to. Shorten a loop by naming one crate, or one test file inside it:
 
     cargo test -p headwater-check
-    cargo test -p headwater-probe --test fixtures
+    cargo test -p headwater-probe --test main fixtures::
+
+A crate that links one integration-test executable takes `--test main <file>::`, and [engine/README.md](engine/README.md#the-fixtures-are-the-deliverable) states the rule. `headwater-check` and `headwater-cli` still link one executable for each test file, so they take `--test <file>` until they follow ([#2637](https://github.com/headwater-ai/headwater/issues/2637)).
 
 Run the workspace again before you propose the change.
 
