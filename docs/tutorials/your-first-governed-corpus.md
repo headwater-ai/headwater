@@ -20,7 +20,7 @@ relations:
 
 This tutorial takes an empty directory to a repository that passes `headwater check --strict`. It teaches the vocabulary as it goes. Every step ends in a state that a command reports, so no step asks you to judge the result by eye.
 
-**CI runs every command below against the release that this page installs, and every output block below is what that run printed.** The dates in the blocks are fixed at 2026-09-09, so that the page does not change each day.
+**CI runs every command of the steps below against the release that this page installs, and every output block below is what that run printed.** The dates in the blocks are fixed at 2026-09-09, so that the page does not change each day.
 
 ## Before you start
 
@@ -33,7 +33,7 @@ You need four things.
 
 Three facts about the blocks below.
 
-- **A block is a command or it is output.** Every step gives the command first and what it printed after. The source of this page cannot put a prompt on a command, because CI runs each command block exactly as the page writes it. So read the sentence above a block before you paste it.
+- **A block is a command or it is output.** Every step gives the command first and what it printed after. The source of this page cannot put a prompt on a command, because CI runs each command block of the steps exactly as the page writes it. So read the sentence above a block before you paste it.
 - **Your dates differ.** The engine reads a clock, and it puts the date of your run into what it writes. Where a block below shows `2026-09-09`, yours shows the date of your run in UTC. East of UTC early in the day, or west of UTC late in the day, that date is one day off your local date.
 - **This page trims long output.** A block that is shorter than the real output says so on the line above it.
 
