@@ -291,7 +291,14 @@ tools/hw-cargo true
 tools/hw-cargo-link-fixtures.sh true
 tools/repo/crates-index-wait.sh true
 tools/probe/layer-campaign.spec true
+tools/probe/arms/hooks/.claude/settings.json true
 taxonomy-source/headwater-standard/taxonomy.yml false
+.claude/agents/hw-build.md true
+.claude/settings.json true
+.agents/skills/headwater-orient/SKILL.md false
+.codex/hooks.json false
+AGENTS.md false
+.mcp.json false
 .headwater/packages/headwater-standard/taxonomy.yml false
 .headwater/taxonomy.lock false
 .headwater/taxonomy.yml false
@@ -312,14 +319,15 @@ tools/site/site-links.sh
 tools/repo/crates-index-wait.sh.bak
 tools/probe/layer-campaign.spec.bak
 tools/cix/a.sh
-.claude/agents/hw-build.md
+tools/probe/armsx/a
+tools/probe/arms.md
 .github/ISSUE_TEMPLATE/issue.md
 ROWS
 
 # Paths that only look like a path of a run set. Each pattern is anchored at
 # both ends where the path is one file, and at the start where it is a
-# directory. The three `tools/` rows of the table above are the same case for
-# the engine run set: each is a tools path and no engine path.
+# directory. Five `tools/` rows of the table above are the same case for the
+# engine run set: each is a tools path and no engine path.
 printf '# a path that only looks like one of a run set skips both\n'
 n=0
 while read -r path; do
@@ -336,6 +344,12 @@ xengine/a.rs
 x.gitattributes
 .githooksx/a
 .claudex/a
+.agentsx/a
+.codexx/a
+AGENTS.md.bak
+docs/AGENTS.md
+.mcp.json.bak
+x.mcp.json
 .githubx/a
 .headwater/taxonomy.lock.bak
 .headwater/taxonomy.yml.bak

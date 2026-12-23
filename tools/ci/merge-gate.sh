@@ -46,14 +46,22 @@
 # An output is `false` only when that diff succeeded and names no path of its
 # run set. No merge base and a diff that fails each write `true` for both.
 #
-# The engine run set is every path that a step of the `engine` job runs or
-# that an engine test reads from this repository outside `docs/`:
+# The engine run set is `engine/`, each path that a step of the `engine` job
+# runs, and each path outside `docs/` that an engine test is known to read by
+# its name:
 #
 # - `engine/`, `.github/workflows/`, `.githooks/`, `.gitattributes`,
 #   `tools/ci/`, every path that opens `tools/hw-cargo`,
 #   `tools/repo/crates-index-wait.sh`, `tools/probe/layer-campaign.spec`,
-#   `taxonomy-source/`, `.headwater/packages/`, `.headwater/taxonomy.lock`,
-#   `.headwater/taxonomy.yml`, `.headwater/overlay.yml`, `.headwater/probe.yml`
+#   `tools/probe/arms/`, `taxonomy-source/`, `.headwater/packages/`,
+#   `.headwater/taxonomy.lock`, `.headwater/taxonomy.yml`,
+#   `.headwater/overlay.yml`, `.headwater/probe.yml`
+# - the files that `headwater init --harness` writes, which the harness tests
+#   compare with the copies this repository commits: `.claude/`, `.agents/`,
+#   `.codex/`, `AGENTS.md` and `.mcp.json`
+#
+# The list came from a search of the tests, and a search can miss a read. Add
+# the path here, and a row to the fixture suite, when a test reads another.
 #
 # `docs/` is not in it, and that is a risk this gate accepts: an engine test
 # that reads the corpus of this repository can fail on a change to a document
@@ -137,7 +145,8 @@ changed=$(git -c core.quotepath=off diff --no-renames --name-only "$base" HEAD 2
 
 path=$(hit -e '^engine/' -e '^\.github/workflows/' -e '^\.githooks/' -e '^\.gitattributes$' \
   -e '^tools/ci/' -e '^tools/hw-cargo' -e '^tools/repo/crates-index-wait\.sh$' \
-  -e '^tools/probe/layer-campaign\.spec$' -e '^taxonomy-source/' \
+  -e '^tools/probe/layer-campaign\.spec$' -e '^tools/probe/arms/' -e '^taxonomy-source/' \
+  -e '^\.claude/' -e '^\.agents/' -e '^\.codex/' -e '^AGENTS\.md$' -e '^\.mcp\.json$' \
   -e '^\.headwater/packages/' -e '^\.headwater/taxonomy\.lock$' -e '^\.headwater/taxonomy\.yml$' \
   -e '^\.headwater/overlay\.yml$' -e '^\.headwater/probe\.yml$')
 if [ -n "$path" ]; then

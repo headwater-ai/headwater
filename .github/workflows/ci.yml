@@ -194,9 +194,9 @@ jobs:
         # Every later step of this job but the unmount skips when a branch
         # push or a pull request names no path of the engine run set since
         # its merge base with `origin/main` (#2630). The header of
-        # `tools/ci/merge-gate.sh` lists that set: `engine/`, and each path
-        # outside `docs/` that a step of this job runs or an engine test
-        # reads. The job still runs and ends green, because a required job
+        # `tools/ci/merge-gate.sh` lists that set: `engine/`, each path that
+        # a step of this job runs, and each path outside `docs/` that an
+        # engine test is known to read by its name. The job still runs and ends green, because a required job
         # that skips is not a success (HW-PD-0030). So a green `Engine tests`
         # on a pull request can mean that no engine test ran, and the step
         # summary of this step says so when it does. A push to `main` runs
