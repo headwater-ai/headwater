@@ -22,11 +22,17 @@
 //!   `taxonomy vendor` refuses.
 //!
 //! The parse is here and the request is in `headwater-fetch`, which returns a
-//! bounded body and knows nothing of the format.
+//! bounded body and knows nothing of the format. The reader of the document
+//! is [`crate::strict_json`], which reads JSON as RFC 8259 writes it. The YAML
+//! loader that reads a harness payload is not that reader: it refuses some
+//! JSON and reads some text that is not JSON.
 
+use crate::strict_json::{self, get, Value};
 use headwater_resolve::release::{self, Version};
 use headwater_yaml::json::Json;
-use headwater_yaml::{Mapping, Value};
+
+/// The members of one JSON object.
+type Members = [(String, Value)];
 
 /// The format version of the index that this engine reads.
 pub const FORMAT: i64 = 1;
@@ -181,44 +187,49 @@ pub fn answer(
 /// Every entry of the stream that the caller asked for, in the order of the
 /// index, or the sentence that refuses the stream.
 fn stream(text: &str, source: &str, package: Option<&str>) -> Result<Vec<Entry>, String> {
-    let document = headwater_yaml::load(text).ok();
-    let Some(top) = document.as_ref().and_then(|node| node.value.as_map()) else {
+    let document = strict_json::parse(text)
+        .map_err(|why| format!("{source} is not JSON, so it is no release index: {why}"))?;
+    let Some(top) = document.as_object() else {
         return Err(format!(
-            "{source} is not a JSON object, so it is no release index"
+            "{source} is JSON and not a JSON object, so it is no release index"
         ));
     };
     let reads = format!("this engine reads format `{FORMAT}` of the release index");
-    match top.get("format").map(|node| &node.value) {
+    match get(top, "format") {
         None => return Err(format!("{source} states no `format`, and {reads}")),
-        Some(Value::Scalar(scalar))
-            if headwater_yaml::core_schema::as_int(scalar) == Some(FORMAT) => {}
+        Some(Value::Number(written)) if *written == FORMAT.to_string() => {}
         Some(other) => {
-            let stated = other
-                .as_scalar()
-                .map_or(other.kind_name(), |scalar| scalar.text.as_str());
+            // A string keeps its quotes, so that `"1"` does not read as `1`.
+            let stated = match other {
+                Value::Number(text) => text.clone(),
+                Value::String(text) => format!("\"{text}\""),
+                Value::Bool(flag) => flag.to_string(),
+                Value::Null => "null".to_string(),
+                Value::Array(_) => "an array".to_string(),
+                Value::Object(_) => "an object".to_string(),
+            };
             return Err(format!("{source} states format `{stated}`, and {reads}"));
         }
     }
     let (label, listed) = match package {
         None => (
             "the engine stream".to_string(),
-            top.get("engine")
-                .and_then(|node| node.value.as_seq())
+            get(top, "engine")
+                .and_then(Value::as_array)
                 .ok_or_else(|| {
                     format!("{source} holds no `engine` array, so it lists no engine release")
                 })?,
         ),
         Some(name) => {
-            let packages = top
-                .get("packages")
-                .and_then(|node| node.value.as_map())
+            let packages = get(top, "packages")
+                .and_then(Value::as_object)
                 .ok_or_else(|| {
                     format!("{source} holds no `packages` object, so it lists no package")
                 })?;
-            let Some(found) = packages.get(name) else {
+            let Some(found) = get(packages, name) else {
                 let names: Vec<String> = packages
                     .iter()
-                    .map(|entry| format!("`{}`", entry.key.value))
+                    .map(|(listed, _)| format!("`{listed}`"))
                     .collect();
                 return Err(format!(
                     "{source} lists no package `{name}`. It lists {}",
@@ -230,7 +241,7 @@ fn stream(text: &str, source: &str, package: Option<&str>) -> Result<Vec<Entry>,
             };
             (
                 format!("`{name}`"),
-                found.value.as_seq().ok_or_else(|| {
+                found.as_array().ok_or_else(|| {
                     format!("package `{name}` in {source} is not an array of releases")
                 })?,
             )
@@ -239,7 +250,7 @@ fn stream(text: &str, source: &str, package: Option<&str>) -> Result<Vec<Entry>,
     let mut entries: Vec<Entry> = Vec::new();
     for (at, node) in listed.iter().enumerate() {
         let place = format!("entry {} of {label} in {source}", at + 1);
-        let Some(map) = node.value.as_map() else {
+        let Some(map) = node.as_object() else {
             return Err(format!("{place} is not an object"));
         };
         let Some(text) = member(map, "version") else {
@@ -265,13 +276,10 @@ fn stream(text: &str, source: &str, package: Option<&str>) -> Result<Vec<Entry>,
     Ok(entries)
 }
 
-/// The text of a scalar member that is there and is not null or empty.
-fn member<'a>(map: &'a Mapping, key: &str) -> Option<&'a str> {
-    let scalar = map.get(key)?.value.as_scalar()?;
-    match headwater_yaml::core_schema::as_null(scalar) || scalar.text.is_empty() {
-        true => None,
-        false => Some(scalar.text.as_str()),
-    }
+/// The text of a member that is there, is a string and is not empty. A member
+/// of any other kind is an absent member, as the contract states.
+fn member<'a>(map: &'a Members, key: &str) -> Option<&'a str> {
+    get(map, key)?.as_str().filter(|text| !text.is_empty())
 }
 
 /// Whether `text` is 64 hexadecimal digits in lower case.
@@ -286,7 +294,7 @@ fn hex64(text: &str) -> bool {
 /// that refuses it. `shaped` says whether a digest has the shape the contract
 /// states, and `shape` names that shape.
 fn located(
-    map: &Mapping,
+    map: &Members,
     place: &str,
     key: &str,
     shaped: fn(&str) -> bool,
@@ -313,7 +321,7 @@ fn located(
 
 /// The members of a package entry after its version: the location of the zip
 /// and the release digest that `taxonomy vendor --expect` takes.
-fn artifact(map: &Mapping, place: &str) -> Result<Vec<(String, Json)>, String> {
+fn artifact(map: &Members, place: &str) -> Result<Vec<(String, Json)>, String> {
     located(
         map,
         place,
@@ -325,15 +333,14 @@ fn artifact(map: &Mapping, place: &str) -> Result<Vec<(String, Json)>, String> {
 
 /// The members of an engine entry after its version: one `targets` object,
 /// with the location of each archive and the SHA-256 of its bytes.
-fn targets(map: &Mapping, place: &str) -> Result<Vec<(String, Json)>, String> {
-    let Some(stated) = map.get("targets").and_then(|node| node.value.as_map()) else {
+fn targets(map: &Members, place: &str) -> Result<Vec<(String, Json)>, String> {
+    let Some(stated) = get(map, "targets").and_then(Value::as_object) else {
         return Err(format!("{place} states no `targets` object"));
     };
     let mut targets = Vec::new();
-    for target in stated {
-        let name = &target.key.value;
+    for (name, target) in stated {
         let place = format!("target `{name}` of {place}");
-        let Some(map) = target.value.value.as_map() else {
+        let Some(map) = target.as_object() else {
             return Err(format!("{place} is not an object"));
         };
         let members = located(
@@ -375,7 +382,7 @@ mod tests {
                  \"location\": \"https://example.invalid/p.zip\", \"digest\": {digest}}}]}}}}"
             )
         };
-        for absent in ["null", "\"\"", "[]", "{}"] {
+        for absent in ["null", "\"\"", "[]", "{}", "5", "true"] {
             let refused = answer(&index(absent), "the index", Some("p"), None);
             let Err(Refusal::Fact(why)) = refused else {
                 panic!("a digest of {absent} was answered: {refused:?}");

@@ -486,6 +486,73 @@ fn two_builds_of_one_version_keep_the_order_of_the_index() {
     assert_eq!(versions(&ran.stdout), ["1.0.0+b", "1.0.0+a", "0.9.0"]);
 }
 
+/// #1756 again, inside one release: a text sort and a sort by the three numbers
+/// both get the pre-releases of a release wrong. The release is above both of
+/// its pre-releases, and `rc.2` is above `rc.1`.
+#[test]
+fn a_release_is_above_its_pre_releases_whatever_the_order_of_the_index() {
+    let root = scratch("pre-release-order");
+    let index = engine_index(&root, &["1.0.0-rc.1", "1.0.0", "1.0.0-rc.2"]);
+    let ran = headwater(&root, &["releases", "--index", &index]);
+    assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+    assert_eq!(versions(&ran.stdout), ["1.0.0", "1.0.0-rc.2", "1.0.0-rc.1"]);
+}
+
+/// A refusal names a location without its password, its query and its
+/// fragment, as every message of `headwater-fetch` does.
+#[test]
+fn a_refusal_names_a_location_without_its_password_or_its_query() {
+    let root = scratch("shown");
+    let (base, _requests) = serve(|_| vec![("/x?token=abc", b"[1]".to_vec())]);
+    let index = format!("{}/x?token=abc", base.replace("http://", "http://me:pw@"));
+    let ran = headwater(&root, &["releases", "--index", &index]);
+    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+    assert_eq!(ran.stdout, "");
+    assert!(
+        ran.stderr.contains("is JSON and not a JSON object") && ran.stderr.contains("127.0.0.1"),
+        "{}",
+        ran.stderr
+    );
+    assert!(
+        !ran.stderr.contains("pw") && !ran.stderr.contains("token"),
+        "the refusal holds the password or the query:\n{}",
+        ran.stderr
+    );
+}
+
+/// The index is JSON as every other JSON reader reads it. A character outside
+/// the basic plane, written as the two escapes that Python's `json.dumps`
+/// writes by default, is in a member this engine does not know, and the
+/// answer is the same as without it. So is a raw DEL and U+FFFE, which JSON
+/// allows in a string.
+#[test]
+fn an_unknown_member_with_any_json_string_does_not_stop_the_answer() {
+    let root = scratch("any-json");
+    for note in [
+        "\\ud83d\\ude80",
+        "\u{1f680}",
+        "\u{7f}",
+        "\u{fffe}",
+        "\\u0000 \\/",
+    ] {
+        let index = index_file(
+            &root,
+            &format!(
+                "{{\"format\": 1, \"note\": \"{note}\", \"engine\": [{}], \"packages\": {{}}}}",
+                engine_entry("0.17.0")
+            ),
+        );
+        let ran = headwater(&root, &["releases", "--index", &index]);
+        assert_eq!(
+            ran.code,
+            Some(0),
+            "{note:?} stopped the answer:\n{}",
+            ran.stderr
+        );
+        assert_eq!(versions(&ran.stdout), ["0.17.0"]);
+    }
+}
+
 /// The whole answer for each stream, byte for byte. A member the page does
 /// not state is in the index at every level and in neither answer.
 #[test]
@@ -547,13 +614,75 @@ fn an_index_the_reader_does_not_expect_is_refused_by_name_and_nothing_is_printed
             label: "not-json",
             index: "{\"format\": 1, \"engine\": [".to_string(),
             arguments: &[],
-            names: &["is not a JSON object"],
+            names: &["is not JSON", "ends where a value is needed at byte 25"],
         },
         Refusal {
             label: "an-array",
             index: "[1]".to_string(),
             arguments: &[],
-            names: &["is not a JSON object"],
+            names: &["is JSON and not a JSON object"],
+        },
+        // What the YAML loader reads and JSON does not: block YAML, a trailing
+        // comma, a comment and a hexadecimal number.
+        Refusal {
+            label: "block-yaml",
+            index: "format: 1\nengine: []\npackages: {}\n".to_string(),
+            arguments: &[],
+            names: &["is not JSON", "at byte 0"],
+        },
+        Refusal {
+            label: "a-trailing-comma",
+            index: "{\"format\": 1, \"engine\": [],}".to_string(),
+            arguments: &[],
+            names: &["is not JSON", "no member name"],
+        },
+        Refusal {
+            label: "a-comment",
+            index: "{\"format\": 1, \"engine\": []} # generated".to_string(),
+            arguments: &[],
+            names: &["is not JSON", "text after the end of the document"],
+        },
+        Refusal {
+            label: "a-hexadecimal-format",
+            index: "{\"format\": 0x1, \"engine\": []}".to_string(),
+            arguments: &[],
+            names: &["is not JSON", "a character that no number holds"],
+        },
+        Refusal {
+            label: "a-member-twice",
+            index: "{\"format\": 1, \"engine\": [], \"engine\": []}".to_string(),
+            arguments: &[],
+            names: &["is not JSON", "the member `engine` stated twice"],
+        },
+        Refusal {
+            label: "format-one-point-zero",
+            index: "{\"format\": 1.0, \"engine\": [], \"packages\": {}}".to_string(),
+            arguments: &[],
+            names: &["states format `1.0`", "reads format `1`"],
+        },
+        Refusal {
+            label: "format-as-a-string",
+            index: "{\"format\": \"1\", \"engine\": [], \"packages\": {}}".to_string(),
+            arguments: &[],
+            names: &["states format `\"1\"`", "reads format `1`"],
+        },
+        Refusal {
+            label: "the-engine-version-twice",
+            index: format!(
+                "{{\"format\": 1, \"engine\": [{}, {}]}}",
+                engine_entry("0.17.0"),
+                engine_entry("0.17.0")
+            ),
+            arguments: &[],
+            names: &["the engine stream states version 0.17.0 twice"],
+        },
+        Refusal {
+            label: "a-version-that-is-a-number",
+            index: package_index(&format!(
+                "{{\"version\": 5, \"location\": \"https://example.invalid/f.zip\", \"digest\": \"sha256:{A}\"}}"
+            )),
+            arguments: &["acme/fixture"],
+            names: &["entry 1 of `acme/fixture`", "no `version`"],
         },
         Refusal {
             label: "format-2",
@@ -565,7 +694,7 @@ fn an_index_the_reader_does_not_expect_is_refused_by_name_and_nothing_is_printed
             label: "format-as-text",
             index: "{\"format\": \"one\", \"engine\": [], \"packages\": {}}".to_string(),
             arguments: &[],
-            names: &["states format `one`", "reads format `1`"],
+            names: &["states format `\"one\"`", "reads format `1`"],
         },
         Refusal {
             label: "no-format",

@@ -88,6 +88,7 @@ pub mod scaffolding;
 pub mod schemeless;
 pub mod setup;
 pub mod split;
+pub mod strict_json;
 pub mod survey;
 pub mod taxonomy_graph;
 

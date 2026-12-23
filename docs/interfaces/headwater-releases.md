@@ -11,6 +11,7 @@ provenance:
 relations:
   governs:
     - engine/crates/cli/src/releases.rs
+    - engine/crates/cli/src/strict_json.rs
     - engine/crates/cli/tests/releases.rs
   traces_to:
     - HW-DR-0187
@@ -70,10 +71,18 @@ The index is one JSON object with three members that this engine reads.
 
 A version is one that this engine reads: one to three numbers, or a SemVer 2.0.0 version in full. The order of the entries in the index has no meaning.
 
+**The index is JSON as RFC 8259 writes it, and the reader takes nothing else.** YAML, a comma after the last element, a comment and a number such as `0x1` are not JSON, and the verb refuses each one. A string can hold any character that JSON allows, written as the character or as an escape. A character outside the basic plane can be two `\u` escapes, which is the form that many JSON writers give by default. The reader skips a byte order mark before the document. It differs from the grammar in three places:
+
+- An object that states one member twice is refused, and the refusal names the member. Two readers that each keep a different one would read two digests from one index.
+- A value nested more than 64 arrays and objects deep is refused. The index is four levels deep.
+- A `\u` escape that is half of a surrogate pair is refused, because it stands for no character.
+
+`version`, `location`, `sha256` and `digest` are strings, and `format` is the number `1` with no fraction and no exponent. A member of another kind, such as a version written as the number `5`, is read as an absent member.
+
 ### What the reader does with an index it does not expect
 
 - **A format version that it does not know.** The verb refuses the index, names the version that the index states and the version that this engine reads, and exits 1. It refuses an index with no `format` member the same way.
-- **A member that it does not know.** The verb ignores it, at each level of the document. A later release of the same format can thus add a member, and this engine still reads the index.
+- **A member that it does not know.** The verb ignores it, at each level of the document, whatever JSON value it holds. A later release of the same format can thus add a member, and this engine still reads the index. The whole document must still be JSON, with no member stated twice in one object.
 - **An entry that lacks a digest.** The verb refuses the whole stream that the caller asked for, names the entry and the member, and exits 1. It never prints an entry without its digest, and it never prints the other entries of that stream in its place. A digest of the wrong shape is refused the same way. So are an entry with no `version` and a version that does not read. So are an entry or a target with no `location`, and an engine entry with no `targets`.
 - **A version that a stream states twice.** The verb refuses the stream and names the version, because two entries of one version can state two digests.
 - **A stream that is absent.** The verb refuses, and for a package it names each package that the index does list.
@@ -128,7 +137,7 @@ No release publishes an index yet, so this verb has no default location, and `--
 
 **1** when the index cannot be read. That is a path that does not open, a location that the fetch refuses, and a location that does not answer in time. It is also a body that is not UTF-8 text. **1** when the binary was built without the `fetch` feature and `--index` names a location. One line then names `headwater releases --index <path>` as the remedy.
 
-**1** when the index is not a JSON object, and when it states no format or a format other than `1`. **1** when the stream that the caller asked for is absent. **1** when an entry of that stream lacks a member that this page requires, states a digest of the wrong shape, or repeats a version.
+**1** when the index is not JSON, and the refusal states the reason and the byte. **1** when the index is JSON and not an object, and when it states no format or a format other than `1`. **1** when the stream that the caller asked for is absent. **1** when an entry of that stream lacks a member that this page requires, states a digest of the wrong shape, or repeats a version.
 
 On every exit 1, standard output is empty. A refusal is one or more English sentences on standard error and never a JSON document ([HW-DR-0043](../decisions/0043-q43-whether-a-refusal-under-json-is-a-json-document.md)).
 

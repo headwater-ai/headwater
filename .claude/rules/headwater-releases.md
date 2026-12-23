@@ -1,6 +1,7 @@
 ---
 paths:
   - 'engine/crates/cli/src/releases.rs'
+  - 'engine/crates/cli/src/strict_json.rs'
   - 'engine/crates/cli/tests/releases.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
