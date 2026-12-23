@@ -4,8 +4,8 @@
 # no matcher.
 #
 # It reads the paths the touch hook recorded for this session. A session that
-# wrote nothing ends its turn with no check, because it could not have caused
-# what the tree already fails. Otherwise it runs `headwater check --strict`,
+# recorded nothing ends its turn with no check, because it could not have
+# caused what the tree already fails. Otherwise it runs `headwater check --strict`,
 # keeps the findings that fail it on the paths the session wrote, and prints
 # them: each error, and each finding that a `posture: blocking` control
 # discharges, which fails a strict run at any severity. A finding on a file
@@ -36,8 +36,19 @@
 # on the first edit of any turn that wrote a file, which is the only kind of
 # turn this hook checks.
 #
+# The touch hook runs on the edit tools alone, so a file that a shell command
+# wrote is in no record (#2611). So the hook also reads the changed set from
+# git, and asks `headwater route` which documents govern each changed path.
+# For each governed path whose document is not in the changed set, it prints
+# one advisory line with the path and the document. The advisory stops no
+# turn. It goes to the person, in the two forms of the no-engine line above,
+# because a line for the model would continue the turn. When the check blocks
+# the turn, the model reads the block message anyway, so the lines join it.
+# A path that only git reports gets the advisory and never the check.
+# `hw_review_advisory` in `lib.sh` states the bounds.
+#
 # A repository that defines `hw_local_review` in `lib.local.sh` replaces the
-# check below with its own.
+# check and the advisory below with its own.
 
 . "${0%/*}/lib.sh"
 
@@ -63,13 +74,33 @@ if command -v hw_local_review >/dev/null 2>&1; then
     exit $?
 fi
 
-session=$(hw_field "$input" session_id) || exit 0
-[ -n "$session" ] || exit 0
+session=$(hw_field "$input" session_id) || session=
 # With `/`, because `awk -v` below reads a backslash in the path of the
 # touched file as an escape, and on Windows the root can be `C:\a` (#1601).
 hw_root=$(hw_slash "$(hw_resolve_root "$input")")
-touched=$(hw_touched_file "$session") || exit 0
-[ -s "$touched" ] || exit 0
+touched=
+if [ -n "$session" ]; then
+    touched=$(hw_touched_file "$session") || touched=
+fi
+
+# The advisory needs no record of the session and no member of the payload,
+# so no exit comes before it.
+advisory=$(hw_review_advisory "$touched") || advisory=
+
+# End the turn, with the advisory where there is one. The person reads it.
+hw_end_turn() {
+    [ -n "$advisory" ] || exit 0
+    _quoted=$(hw_quote "$advisory") || exit 0
+    if [ -n "${COPILOT_CLI:-}" ]; then
+        printf '{"type":"progress","message":%s}\n' "$_quoted"
+    else
+        printf '{"systemMessage":%s}\n' "$_quoted"
+    fi
+    exit 0
+}
+
+# The check is for a session that recorded a path, and for no other.
+[ -n "$touched" ] && [ -s "$touched" ] || hw_end_turn
 
 engine=$(hw_engine) || exit 0
 # Standard error goes to a file of its own and never into the report, because
@@ -77,7 +108,7 @@ engine=$(hw_engine) || exit 0
 errors=$(mktemp 2>/dev/null) || errors=
 report=$("$engine" check --strict --no-color --root "$hw_root" 2>"${errors:-/dev/null}") && {
     [ -n "$errors" ] && rm -f "$errors"
-    exit 0
+    hw_end_turn
 }
 # The line the engine writes when it is outside the range the corpus asks
 # for. The hook matches the engine's words and parses no range itself.
@@ -137,7 +168,7 @@ findings=$(printf '%s\n' "$report" | awk -v list="$touched" '
         if (n > 0) printf "blocks a strict run\n"
         for (i = 1; i <= n; i++) printf "%s%s", record[i], detail[at[i]]
     }')
-[ -n "$findings" ] || [ -n "$engine_line" ] || exit 0
+[ -n "$findings" ] || [ -n "$engine_line" ] || hw_end_turn
 
 message=
 if [ -n "$engine_line" ]; then
@@ -151,6 +182,11 @@ if [ -n "$findings" ]; then
     message="${message}Headwater: \`headwater check --strict\` reports an error, or a finding a blocking control discharges, on a file this session wrote. Fix it before the turn ends.
 
 $findings"
+fi
+if [ -n "$advisory" ]; then
+    message="$message
+
+$advisory"
 fi
 
 if [ -n "${COPILOT_CLI:-}" ]; then
