@@ -3,7 +3,7 @@
 //!
 //! [The check layer](../../../../docs/spec/check-layer.md#the-read-set-and-what-a-merge-does-to-a-verdict)
 //! rules what a gate reads, and this module is that ruling as code. The ruling
-//! is one test and it decides three things.
+//! is one test and it decides four things.
 //!
 //! **The test is a comparison over listed inputs.** A gate opens the artifact
 //! that [`crate::ReadSet`] wrote, and for each `input` line it hashes the file
@@ -18,6 +18,17 @@
 //! and one day. The rules that read the injected clock are on `windowed` lines,
 //! and a gate asked about a later day than the run's voids the verdict rather
 //! than carry a windowed expectation across it.
+//!
+//! **An expiry voids a verdict on the day after its date.** An adoption task, a
+//! suppression directive and an `allow:` entry of the repository file each
+//! hold through a date, and the runner applies that date after the cache, so
+//! no rule reads the clock for it and no `windowed` line follows from it. Each
+//! one is on an `expires` line. A gate asked about a day on which such an
+//! allowance is in another state than on the run's day voids the verdict and
+//! names the allowance and its date. The date is inclusive: the verdict
+//! carries on that day and voids on the next. A conformance waiver is on such
+//! a line too, and a gate names it and voids nothing over it, because no check
+//! reads a waiver. See [`Verdict::waivers`].
 //!
 //! **Membership of the census is an input, and no list of members carries it.**
 //! This is the decision that limits the whole test, so this module states it
@@ -58,7 +69,7 @@
 use crate::context::Date;
 use crate::instance::Input;
 use crate::paint::{paint, visible, ColorMode, Role};
-use crate::readset::read_back;
+use crate::readset::{read_back, Allowance, Expiry};
 use headwater_yaml::json::Json;
 
 /// A read set as a gate reads it back.
@@ -77,6 +88,10 @@ pub struct Recorded {
     /// no line here names one and no comparison over listed hashes reaches it.
     pub scoped: Vec<String>,
     pub windowed: Vec<String>,
+    /// Every allowance the run read that holds through a date. An artifact of
+    /// an engine before the `expires` keyword lists none, so a gate names none
+    /// from it.
+    pub expiries: Vec<Expiry>,
     pub versions: Vec<(String, u32)>,
     pub inputs: Vec<Input>,
 }
@@ -111,6 +126,7 @@ impl Recorded {
         let mut barriers = Vec::new();
         let mut scoped = Vec::new();
         let mut windowed = Vec::new();
+        let mut expiries = Vec::new();
         let mut versions = Vec::new();
         let mut inputs = Vec::new();
 
@@ -143,6 +159,15 @@ impl Recorded {
                 });
                 continue;
             }
+            // An `expires` line has a grammar of its own, because the number
+            // of its fields follows from its kind.
+            if let Some(entry) = line.strip_prefix("expires ") {
+                match Expiry::parse(entry) {
+                    Ok(expiry) => expiries.push(expiry),
+                    Err(reason) => return Err(refuse(reason)),
+                }
+                continue;
+            }
             let fields: Vec<&str> = line.split(' ').collect();
             match fields.as_slice() {
                 ["lock", digest] => lock = Some((*digest).to_string()),
@@ -168,6 +193,7 @@ impl Recorded {
                 barriers,
                 scoped,
                 windowed,
+                expiries,
                 versions,
                 inputs,
             }),
@@ -197,6 +223,19 @@ pub enum Reason {
     /// day the run evaluated.
     DayMoved {
         rule: String,
+        recorded: Date,
+        asked: Date,
+    },
+    /// An adoption task, a suppression or an `allow:` entry holds through
+    /// `until`, and that date falls between the day the run evaluated and the
+    /// day the gate was asked about. The allowance is in force on one of the
+    /// two days and lapsed on the other, so the findings it held are not the
+    /// findings of the day asked about.
+    ///
+    /// Never built for [`Allowance::Waiver`]. See [`Verdict::waivers`].
+    Expired {
+        allowance: Allowance,
+        until: Date,
         recorded: Date,
         asked: Date,
     },
@@ -231,6 +270,7 @@ impl Reason {
             Reason::Barrier { .. } => "barrier",
             Reason::ChangeScoped { .. } => "change_scoped",
             Reason::DayMoved { .. } => "day_moved",
+            Reason::Expired { .. } => "expiry_crossed",
             Reason::Moved { .. } => "moved",
             Reason::Gone { .. } => "gone",
             Reason::Escaped { .. } => "escaped",
@@ -267,6 +307,32 @@ impl Reason {
                 ("recorded", Json::string(recorded.render())),
                 ("asked", Json::string(asked.render())),
             ]),
+            Reason::Expired {
+                allowance,
+                until,
+                recorded,
+                asked,
+            } => {
+                members.push(("kind", Json::string(allowance.kind())));
+                match allowance {
+                    Allowance::Adoption { task } => members.push(("task", text(task))),
+                    Allowance::Suppression { rule, path, line } => members.extend([
+                        ("rule", text(rule)),
+                        ("path", text(path)),
+                        ("line", Json::Raw(line.to_string())),
+                    ]),
+                    Allowance::Allow { rule, between } => members.extend([
+                        ("rule", text(rule)),
+                        ("between", Json::Array(between.iter().map(text).collect())),
+                    ]),
+                    Allowance::Waiver { rule } => members.push(("rule", text(rule))),
+                }
+                members.extend([
+                    ("until", Json::string(until.render())),
+                    ("recorded", Json::string(recorded.render())),
+                    ("asked", Json::string(asked.render())),
+                ]);
+            }
             Reason::Moved {
                 path,
                 recorded,
@@ -305,6 +371,17 @@ impl Reason {
                 recorded.render(),
                 asked.render()
             ),
+            Reason::Expired {
+                allowance,
+                until,
+                recorded,
+                asked,
+            } => format!(
+                "{} holds through {}: {}",
+                named(allowance, mode),
+                until.render(),
+                crossing(*until, *recorded, *asked)
+            ),
             Reason::Moved {
                 path,
                 recorded,
@@ -333,11 +410,101 @@ impl Reason {
     }
 }
 
+/// An allowance as a sentence opens on it. Every name is text a repository
+/// supplies, so each is written as visible text.
+fn named(allowance: &Allowance, mode: ColorMode) -> String {
+    match allowance {
+        Allowance::Adoption { task } => format!("adoption task {}", visible(task)),
+        Allowance::Suppression { rule, path, line } => format!(
+            "the suppression of {} at {}:{line}",
+            visible(rule),
+            paint(Role::Path, &visible(path), mode)
+        ),
+        Allowance::Allow { rule, between } => format!(
+            "the `allow` entry for {} between {} and {}",
+            visible(rule),
+            paint(Role::Path, &visible(&between[0]), mode),
+            paint(Role::Path, &visible(&between[1]), mode)
+        ),
+        Allowance::Waiver { rule } => format!("the waiver of {}", visible(rule)),
+    }
+}
+
+/// Which way an expiry was crossed, in words that are true of that way.
+///
+/// A gate can be asked about an earlier day than the run's, so "has lapsed" is
+/// not always the sentence: an allowance that the run saw lapsed is in force
+/// on a day at or before its date.
+fn crossing(until: Date, recorded: Date, asked: Date) -> String {
+    match until < asked {
+        true => format!(
+            "it was in force on {}, the day of the run, and it has lapsed on {}, the day this \
+             gate is asked about",
+            recorded.render(),
+            asked.render()
+        ),
+        false => format!(
+            "it had lapsed on {}, the day of the run, and it is in force on {}, the day this \
+             gate is asked about",
+            recorded.render(),
+            asked.render()
+        ),
+    }
+}
+
+/// A conformance waiver whose date falls between the day of the run and the
+/// day a gate was asked about. See [`Verdict::waivers`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waived {
+    /// The conformance rule the waiver names.
+    pub rule: String,
+    pub until: Date,
+    pub recorded: Date,
+    pub asked: Date,
+}
+
+impl Waived {
+    pub fn render(&self) -> String {
+        format!(
+            "the waiver of {} holds through {}: {}. A waiver bears on `headwater conformance \
+             --level` and on no check, so it voids nothing here",
+            visible(&self.rule),
+            self.until.render(),
+            crossing(self.until, self.recorded, self.asked)
+        )
+    }
+
+    fn json(&self) -> Json {
+        Json::object([
+            ("rule", Json::string(self.rule.clone())),
+            ("until", Json::string(self.until.render())),
+            ("recorded", Json::string(self.recorded.render())),
+            ("asked", Json::string(self.asked.render())),
+            ("says", Json::string(self.render())),
+        ])
+    }
+}
+
 /// What a gate decided, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verdict {
     /// Empty exactly when the verdict carries.
     pub reasons: Vec<Reason>,
+    /// The waivers whose date was crossed. Named, and never a reason.
+    ///
+    /// A waiver changes what `headwater conformance --level` answers and it
+    /// changes no finding of `headwater check`: no reader takes a waiver
+    /// against a check finding
+    /// ([HW-OBL-0120](../../../../docs/obligations/0120-no-reader-takes-a-waiver-against-a-check-finding-so-one-arm-of-the-escape-partition-is-empty.md)).
+    /// The verdicts a read set carries are check verdicts, so a gate that
+    /// voided them over a waiver would state something false. It names the
+    /// waiver instead, on a carrying verdict as well as on a voided one, and
+    /// [`Verdict::carries`] does not read this list.
+    ///
+    /// **This reopens when HW-OBL-0120 is discharged.** Once a check finding
+    /// can be waived, a waiver against a check rule holds a finding as a
+    /// suppression does, and crossing its date must then void the verdict.
+    pub waivers: Vec<Waived>,
     /// How many inputs the artifact listed. It is the reach of the answer, and
     /// [`Verdict::render`] prints it whichever way the answer went.
     pub listed: usize,
@@ -379,6 +546,9 @@ impl Verdict {
                 }
             }
         }
+        for waiver in &self.waivers {
+            let _ = writeln!(out, "  {}", waiver.render());
+        }
         let _ = writeln!(out, "{LIMIT}");
         out
     }
@@ -399,7 +569,11 @@ impl Verdict {
     /// The destructuring below is exhaustive on purpose: a field added to
     /// [`Verdict`] and not to this document does not compile.
     pub fn render_json(&self) -> String {
-        let Verdict { reasons, listed } = self;
+        let Verdict {
+            reasons,
+            waivers,
+            listed,
+        } = self;
         Json::object([
             ("version", Json::string(VERSION)),
             ("carries", Json::Bool(self.carries())),
@@ -407,6 +581,10 @@ impl Verdict {
             (
                 "reasons",
                 Json::Array(reasons.iter().map(Reason::json).collect()),
+            ),
+            (
+                "waivers",
+                Json::Array(waivers.iter().map(Waived::json).collect()),
             ),
             ("limit", Json::string(LIMIT)),
         ])
@@ -419,7 +597,10 @@ impl Verdict {
 /// The document's own shape and never the engine's, which is the rule the
 /// finding shape states for the same reason: a consumer outside this repository
 /// holds no clone of the engine, so the bytes have to name what they are.
-pub const VERSION: &str = "1.0";
+///
+/// `1.1` added the `waivers` member and the `expiry_crossed` reason. Both are
+/// additions, so a consumer of `1.0` reads a `1.1` document.
+pub const VERSION: &str = "1.1";
 
 /// The sentence that keeps this artifact honest, printed on every verdict.
 ///
@@ -436,8 +617,8 @@ pub const LIMIT: &str = "this states nothing about a document this tree gained. 
 /// injected into a run.
 ///
 /// The order of the reasons is fixed: the lock, then the barriers, then the
-/// clock, then the inputs in the order the artifact listed them. Two runs of
-/// one gate over one tree print one report.
+/// clock, then the expiries, then the inputs, each in the order the artifact
+/// listed them. Two runs of one gate over one tree print one report.
 pub fn decide(
     recorded: &Recorded,
     lock: &str,
@@ -492,6 +673,33 @@ pub fn decide_within(
         }
     }
 
+    // An allowance is named when its state differs between the two days, in
+    // either direction. `until` is the last day it holds, so on that day the
+    // state is the state of every day before it. One that had lapsed before
+    // the run is lapsed on every later day too, and no later day is a reason.
+    let mut waivers = Vec::new();
+    for expiry in &recorded.expiries {
+        if expiry.lapsed(recorded.clock) == expiry.lapsed(asked) {
+            continue;
+        }
+        match &expiry.allowance {
+            // Named and not a reason. See [`Verdict::waivers`] for why, and
+            // for the condition that turns this arm into a reason.
+            Allowance::Waiver { rule } => waivers.push(Waived {
+                rule: rule.clone(),
+                until: expiry.until,
+                recorded: recorded.clock,
+                asked,
+            }),
+            allowance => reasons.push(Reason::Expired {
+                allowance: allowance.clone(),
+                until: expiry.until,
+                recorded: recorded.clock,
+                asked,
+            }),
+        }
+    }
+
     for input in &recorded.inputs {
         if escapes(&input.path) {
             reasons.push(Reason::Escaped {
@@ -517,6 +725,7 @@ pub fn decide_within(
 
     Verdict {
         reasons,
+        waivers,
         listed: recorded.inputs.len(),
     }
 }
@@ -1000,5 +1209,376 @@ mod tests {
             let refused = Recorded::parse(&text).expect_err(path);
             assert_eq!(refused.line, 3, "{path}");
         }
+    }
+
+    // ── Expiries (#2437) ────────────────────────────────────────────────────
+
+    const D: &str = "2027-03-18";
+    const NEXT: &str = "2027-03-19";
+
+    /// [`plain`] with one `expires` line: every listed hash stands and no rule
+    /// read the clock, so an expiry is the one thing that can void it.
+    fn expiring(line: &str) -> Recorded {
+        recorded(&format!(
+            "lock sha256:lock\nclock 2027-01-01\n{line}\nversion a.rule 1\ninput docs/a.md \
+             sha256:a\n"
+        ))
+    }
+
+    fn asked_on(held: &Recorded, asked: &str) -> Verdict {
+        decide(
+            held,
+            "sha256:lock",
+            day(asked),
+            tree(&[("docs/a.md", "sha256:a")]),
+        )
+    }
+
+    /// The contract's own table. An expiry holds through its last day, so the
+    /// verdict carries on that day and voids on the next, and the reason names
+    /// the kind, the allowance and the date.
+    #[test]
+    fn each_voiding_allowance_carries_on_its_last_day_and_voids_on_the_next() {
+        let cases = [
+            (
+                "expires adoption 2027-03-18 AD-3",
+                Allowance::Adoption {
+                    task: "AD-3".to_string(),
+                },
+                "adoption",
+                "adoption task AD-3 holds through 2027-03-18",
+            ),
+            (
+                "expires suppression 2027-03-18 link.broken docs/a.md:7",
+                Allowance::Suppression {
+                    rule: "link.broken".to_string(),
+                    path: "docs/a.md".to_string(),
+                    line: 7,
+                },
+                "suppression",
+                "the suppression of link.broken at docs/a.md:7 holds through 2027-03-18",
+            ),
+            (
+                "expires allow 2027-03-18 identifier.claimed_twice docs vendor/docs",
+                Allowance::Allow {
+                    rule: "identifier.claimed_twice".to_string(),
+                    between: ["docs".to_string(), "vendor/docs".to_string()],
+                },
+                "allow",
+                "the `allow` entry for identifier.claimed_twice between docs and vendor/docs \
+                 holds through 2027-03-18",
+            ),
+        ];
+        for (line, allowance, kind, opens) in cases {
+            let held = expiring(line);
+            assert_eq!(
+                held.expiries,
+                vec![Expiry {
+                    until: day(D),
+                    allowance: allowance.clone()
+                }],
+                "{line}"
+            );
+            let on = asked_on(&held, D);
+            assert!(on.carries(), "{line}: {:?}", on.reasons);
+            let after = asked_on(&held, NEXT);
+            assert!(!after.carries(), "{line}");
+            assert_eq!(
+                after.reasons,
+                vec![Reason::Expired {
+                    allowance,
+                    until: day(D),
+                    recorded: day("2027-01-01"),
+                    asked: day(NEXT),
+                }],
+                "{line}"
+            );
+            assert_eq!(after.reasons[0].token(), "expiry_crossed");
+            let said = after.reasons[0].render(ColorMode::Plain);
+            assert!(said.starts_with(opens), "{said}");
+            assert!(
+                said.ends_with(
+                    "it was in force on 2027-01-01, the day of the run, and it has lapsed on \
+                     2027-03-19, the day this gate is asked about"
+                ),
+                "{said}"
+            );
+            let json = after.render_json();
+            assert!(json.contains("\"reason\": \"expiry_crossed\""), "{json}");
+            assert!(json.contains(&format!("\"kind\": \"{kind}\"")), "{json}");
+            assert!(json.contains("\"until\": \"2027-03-18\""), "{json}");
+            assert!(json.contains("\"recorded\": \"2027-01-01\""), "{json}");
+            assert!(json.contains("\"asked\": \"2027-03-19\""), "{json}");
+            assert!(after.waivers.is_empty());
+        }
+    }
+
+    /// What each kind names in the JSON, as members and never only as prose.
+    #[test]
+    fn the_json_of_an_expiry_names_what_it_is_in_members() {
+        let held = recorded(
+            "lock sha256:lock\nclock 2027-01-01\nexpires adoption 2027-03-18 AD-3\n\
+             expires suppression 2027-03-18 link.broken docs/a.md:7\n\
+             expires allow 2027-03-18 identifier.claimed_twice docs vendor/docs\n",
+        );
+        let json = asked_on(&held, NEXT).render_json();
+        for member in [
+            "\"version\": \"1.1\"",
+            "\"task\": \"AD-3\"",
+            "\"rule\": \"link.broken\"",
+            "\"path\": \"docs/a.md\"",
+            "\"line\": 7",
+            "\"rule\": \"identifier.claimed_twice\"",
+            "\"between\": [",
+            "\"vendor/docs\"",
+            "\"waivers\": []",
+        ] {
+            assert!(json.contains(member), "{member} in {json}");
+        }
+    }
+
+    /// A waiver changes no check verdict, so a gate names one that crossed its
+    /// date and voids nothing over it: the verdict carries, the exit status a
+    /// caller reads from `carries` does not move, and the waiver is still in
+    /// the report and in the JSON.
+    #[test]
+    fn a_waiver_that_lapsed_is_named_and_the_verdict_still_carries() {
+        let held = expiring("expires waiver 2027-03-18 structure.section.missing");
+        assert_eq!(
+            held.expiries,
+            vec![Expiry {
+                until: day(D),
+                allowance: Allowance::Waiver {
+                    rule: "structure.section.missing".to_string()
+                },
+            }]
+        );
+        let on = asked_on(&held, D);
+        assert!(on.carries() && on.waivers.is_empty(), "{on:?}");
+        assert!(!on.render(ColorMode::Plain).contains("waiver"));
+
+        let after = asked_on(&held, NEXT);
+        assert!(after.carries(), "{:?}", after.reasons);
+        assert!(after.reasons.is_empty());
+        assert_eq!(
+            after.waivers,
+            vec![Waived {
+                rule: "structure.section.missing".to_string(),
+                until: day(D),
+                recorded: day("2027-01-01"),
+                asked: day(NEXT),
+            }]
+        );
+        let said = after.render(ColorMode::Plain);
+        assert!(said.contains("carry to this tree"), "{said}");
+        assert!(
+            said.contains(
+                "  the waiver of structure.section.missing holds through 2027-03-18: it was in \
+                 force on 2027-01-01, the day of the run, and it has lapsed on 2027-03-19, the \
+                 day this gate is asked about. A waiver bears on `headwater conformance --level` \
+                 and on no check, so it voids nothing here\n"
+            ),
+            "{said}"
+        );
+        let json = after.render_json();
+        assert!(json.contains("\"carries\": true"), "{json}");
+        assert!(json.contains("\"reasons\": []"), "{json}");
+        assert!(json.contains("\"waivers\": [\n"), "{json}");
+        assert!(
+            json.contains("\"rule\": \"structure.section.missing\""),
+            "{json}"
+        );
+        assert!(json.contains("\"until\": \"2027-03-18\""), "{json}");
+    }
+
+    /// A waiver is printed on a voided verdict as well, after the reasons.
+    #[test]
+    fn a_lapsed_waiver_is_printed_on_a_voided_verdict_too() {
+        let held = recorded(
+            "lock sha256:lock\nclock 2027-01-01\nexpires adoption 2027-03-18 AD-3\n\
+             expires waiver 2027-03-18 structure.section.missing\ninput docs/a.md sha256:a\n",
+        );
+        let after = asked_on(&held, NEXT);
+        assert!(!after.carries());
+        assert_eq!(after.reasons.len(), 1);
+        assert_eq!(after.waivers.len(), 1);
+        let said = after.render(ColorMode::Plain);
+        let task = said.find("adoption task AD-3").expect("the task");
+        let waiver = said.find("the waiver of").expect("the waiver");
+        let limit = said.find(LIMIT).expect("the limit");
+        assert!(task < waiver && waiver < limit, "{said}");
+    }
+
+    /// An allowance that had lapsed before the run is in the same state on
+    /// every later day, so no later day is a reason.
+    #[test]
+    fn an_allowance_that_lapsed_before_the_run_is_not_named_on_a_later_day() {
+        let held = recorded(
+            "lock sha256:lock\nclock 2027-01-01\nexpires adoption 2026-12-31 AD-1\n\
+             expires waiver 2026-12-31 structure.section.missing\ninput docs/a.md sha256:a\n",
+        );
+        let later = asked_on(&held, "2027-06-01");
+        assert!(later.carries(), "{:?}", later.reasons);
+        assert!(later.waivers.is_empty());
+        let same = asked_on(&held, "2027-01-01");
+        assert!(same.carries() && same.waivers.is_empty());
+    }
+
+    /// The crossing voids in both directions, as a windowed rule does. The run
+    /// saw the task lapsed, and on the earlier day it was in force, so the
+    /// sentence states that and never that it "has lapsed".
+    #[test]
+    fn an_earlier_day_on_which_a_lapsed_allowance_was_in_force_voids_the_verdict() {
+        let held = recorded(
+            "lock sha256:lock\nclock 2027-01-01\nexpires adoption 2026-12-31 AD-1\n\
+             expires waiver 2026-12-31 structure.section.missing\ninput docs/a.md sha256:a\n",
+        );
+        // The last day it held, which is the boundary from the other side.
+        let earlier = asked_on(&held, "2026-12-31");
+        assert_eq!(
+            earlier.reasons,
+            vec![Reason::Expired {
+                allowance: Allowance::Adoption {
+                    task: "AD-1".to_string()
+                },
+                until: day("2026-12-31"),
+                recorded: day("2027-01-01"),
+                asked: day("2026-12-31"),
+            }]
+        );
+        let said = earlier.reasons[0].render(ColorMode::Plain);
+        assert_eq!(
+            said,
+            "adoption task AD-1 holds through 2026-12-31: it had lapsed on 2027-01-01, the day \
+             of the run, and it is in force on 2026-12-31, the day this gate is asked about"
+        );
+        assert_eq!(earlier.waivers.len(), 1);
+        assert!(
+            earlier.render(ColorMode::Plain).contains(
+                "the waiver of structure.section.missing holds through 2026-12-31: it had lapsed \
+                 on 2027-01-01, the day of the run, and it is in force on 2026-12-31"
+            ),
+            "{}",
+            earlier.render(ColorMode::Plain)
+        );
+    }
+
+    /// The fixed order: the lock, the barriers, the clock, the expiries, the
+    /// inputs.
+    #[test]
+    fn an_expiry_is_reported_after_the_clock_and_before_the_inputs() {
+        let held = recorded(
+            "lock sha256:lock\nclock 2027-01-01\nbarrier wide.rule\nwindowed dated.rule\n\
+             expires adoption 2027-03-18 AD-3\ninput docs/a.md sha256:a\n",
+        );
+        let verdict = decide(&held, "sha256:lock", day(NEXT), tree(&[]));
+        let tokens: Vec<&str> = verdict.reasons.iter().map(Reason::token).collect();
+        assert_eq!(tokens, ["barrier", "day_moved", "expiry_crossed", "gone"]);
+    }
+
+    /// The writer and the reader agree on every kind, whatever the free text
+    /// holds: a task identifier is a YAML scalar and a path is a file name.
+    #[test]
+    fn hostile_names_in_an_expiry_read_back_exactly() {
+        let hostile = [
+            "AD 3",
+            " lead and trail ",
+            "a\nb",
+            "a\\nb",
+            "a\\x20b",
+            "back\\slash",
+            "tab\there",
+            "\u{1b}[31mred",
+            "::error ::x",
+            "docs/a b.md:9",
+            "caf\u{e9}",
+            "",
+        ];
+        let mut set = ReadSet::of("sha256:lock", day("2027-01-01"), &[], &[]);
+        for (at, name) in hostile.iter().enumerate() {
+            let name = (*name).to_string();
+            let line = u32::try_from(at).expect("a small number") + 1;
+            set.expiries.extend([
+                Expiry {
+                    until: day(D),
+                    allowance: Allowance::Adoption { task: name.clone() },
+                },
+                Expiry {
+                    until: day(D),
+                    allowance: Allowance::Suppression {
+                        rule: "link.broken".to_string(),
+                        path: name.clone(),
+                        line: line as usize,
+                    },
+                },
+                Expiry {
+                    until: day(D),
+                    allowance: Allowance::Allow {
+                        rule: "identifier.claimed_twice".to_string(),
+                        between: [name.clone(), format!("{name} b")],
+                    },
+                },
+                Expiry {
+                    until: day(D),
+                    allowance: Allowance::Waiver { rule: name },
+                },
+            ]);
+        }
+        let text = set.render();
+        assert_eq!(
+            text.lines().count(),
+            2 + hostile.len() * 4,
+            "one line for each expiry, whatever it holds:\n{text}"
+        );
+        assert!(!text.contains('\u{1b}') && !text.contains('\t'), "{text:?}");
+        let read = Recorded::parse(&text).expect("the artifact this run wrote");
+        assert_eq!(read.expiries, set.expiries);
+    }
+
+    /// A malformed kind, date, line number or escape refuses the line by its
+    /// number, and so does a line with a field too few or one too many.
+    #[test]
+    fn a_malformed_expiry_refuses_the_line() {
+        for (line, why) in [
+            ("expires rumour 2027-03-18 AD-3", "kind"),
+            ("expires adoption 2027-3-18 AD-3", "date"),
+            ("expires adoption someday AD-3", "date"),
+            ("expires adoption 2027-03-18", "names"),
+            ("expires adoption", "names"),
+            ("expires adoption 2027-03-18 AD 3", "names"),
+            ("expires adoption 2027-03-18 AD\\q", "escape"),
+            ("expires waiver 2027-03-18 a.rule extra", "names"),
+            (
+                "expires suppression 2027-03-18 link.broken docs/a.md",
+                "line",
+            ),
+            (
+                "expires suppression 2027-03-18 link.broken docs/a.md:x",
+                "line",
+            ),
+            ("expires suppression 2027-03-18 link.broken", "names"),
+            (
+                "expires suppression 2027-03-18 link.broken docs/a\\q.md:7",
+                "escape",
+            ),
+            ("expires allow 2027-03-18 a.rule docs", "names"),
+            ("expires allow 2027-03-18 a.rule docs vendor more", "names"),
+            ("expires allow 2027-03-18 a.rule docs ven\\qdor", "escape"),
+        ] {
+            let text = format!("lock sha256:lock\nclock 2027-01-01\n{line}\n");
+            let refused = Recorded::parse(&text).expect_err(line);
+            assert_eq!(refused.line, 3, "{line}");
+            assert!(refused.reason.contains(why), "{line}: {}", refused.reason);
+        }
+    }
+
+    /// An artifact of an engine before this keyword lists no expiry, so the
+    /// gate names none from it and decides as it did.
+    #[test]
+    fn an_artifact_with_no_expires_line_reads_as_no_expiry() {
+        assert!(plain().expiries.is_empty());
+        let verdict = asked_on(&plain(), "2030-01-01");
+        assert!(verdict.carries() && verdict.waivers.is_empty());
+        assert!(verdict.render_json().contains("\"waivers\": []"));
     }
 }
