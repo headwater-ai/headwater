@@ -63,6 +63,7 @@ printf '%s\n' "$*" >> "$LOG"
 case "$*" in
     *"/pulls/"*"--jq .head.sha") printf '%s\n' "${HEAD:-0123456789abcdef0123456789abcdef01234567}" ;;
     *"/pulls/"*"--jq .mergeable") printf '%s\n' "${MERGEABLE:-true}" ;;
+    *"/pulls/"*"--jq .title") printf '%s\n' "${TITLE:-A change (#9)}" ;;
     *"/pulls/"*".merged"*) printf '%s\t%s\t%s\n' "${MERGED:-true}" "${STATE:-closed}" 1234567890abcdef1234567890abcdef12345678 ;;
     *"rules/branches/main"*) [ "${REQUIRED-x}" = unreadable ] && exit 1; [ "${REQUIRED-x}" = none ] && exit 0; printf '%s' "${REQUIRED:-Engine tests;headwater check (advisory)}" | tr ';' '\n'; echo ;;
     *"/check-runs"*) printf '%s' "${RUNS:-}" | tr ';|' '\n\t'; echo ;;
@@ -202,6 +203,117 @@ printf '\n# settle: the wait that runs out is a RE-ISSUE, passed through as exit
 out=$(HW_SETTLE_CAP=1; MERGED=false STATE=open run settle "$r" 77 2>&1); status=$?
 same 'exit 2' 2 "$status"
 same '  and the RE-ISSUE line is the last' 1 "$(printf '%s\n' "$out" | tail -n 1 | grep -c 'RE-ISSUE')"
+
+printf '\n# next: every step for every ruling, and it stops at the merge call\n'
+export HW_MAIN_SHA=$sha
+msha=1234567890abcdef1234567890abcdef12345678
+rule() { sh "$rundir" integrate "$1" "$2" "issue=$3" "branch=issue-$3" ruling=merge "footprint=$4" "sha=${5:-$sha}" >/dev/null; }
+n1=$(sh "$rundir" start next-one 2>/dev/null)
+sh "$rundir" claim "$n1" 9 issue-9 a9 >/dev/null
+rule "$n1" 77 9 a9
+out=$(CLOSES='[9]' run next "$n1" 2>&1); status=$?
+same 'a ready head stops at the merge call, as a line to run' "0|MERGE: gh pr merge 77 --squash --match-head-commit $sha" "$status|$out"
+same '  and the script made no merge call' 0 "$(grep -c 'pr merge' "$LOG")"
+same '  and nothing is in the ledger yet' 0 "$(grep -c . "$n1/log.jsonl")"
+out=$(CLOSES='[9]' run next "$n1" 2>&1); status=$?
+same 'the call after the merge settles it and prints the block' "0|MAIN: $sha green|MERGED: $msha for #77|EJECTED: nothing|WROTE BACK: CLOSED: #9|WROTE BACK: RELEASED: 1 artifacts held by #9|LEFT: nothing|DONE" "$status|$(printf '%s\n' "$out" | paste -sd'|')"
+same '  and the ledger line records the merge and what it closes' "9|77|$msha|merge|[9]" "$(jq -r '"\(.issue)|\(.pr)|\(.merge)|\(.verdict)|\(.closed | tostring)"' "$n1/log.jsonl")"
+same '  and what was proved is the clause check and CI' 1 "$(jq -r .proved "$n1/log.jsonl" | grep -c 'clause-check: #9, 1 of 1 clauses marked met.; CI green on 01234567 with a success for each required check')"
+same '  and the queue is empty and the state is gone' "0|0" "$(sh "$rundir" integrations "$n1" | grep -c .)|$(ls "$n1" | grep -c '^integrating$')"
+
+n2=$(sh "$rundir" start next-red 2>/dev/null)
+rule "$n2" 78 10 b
+out=$(HW_CI=red run next "$n2" 2>&1); status=$?
+same 'a red head is ejected, with no merge line' "0|1|0" "$status|$(printf '%s\n' "$out" | grep -c "^EJECTED: #78: RED: $sha: fixtures clippy$")|$(printf '%s\n' "$out" | grep -c '^MERGE: ')"
+same '  and its ledger line says ejected' ejected "$(jq -r .merge "$n2/log.jsonl")"
+n3=$(sh "$rundir" start next-conflict 2>/dev/null)
+rule "$n3" 79 11 c
+out=$(MERGEABLE=false run next "$n3" 2>&1)
+same 'a conflicting pull request is ejected' 1 "$(printf '%s\n' "$out" | grep -c '^EJECTED: #79: CONFLICTING: #79$')"
+n4=$(sh "$rundir" start next-moved 2>/dev/null)
+rule "$n4" 80 12 d
+out=$(HEAD=fedcba9876543210fedcba9876543210fedcba98 run next "$n4" 2>&1)
+same 'a head that moved past the ruling is a LEFT line, and no merge line' "1|0" "$(printf '%s\n' "$out" | grep -c '^LEFT: #80 HEAD MOVED: ')|$(printf '%s\n' "$out" | grep -c '^MERGE: ')"
+same '  and its ledger line holds no merge' null "$(jq -r '.merge | tostring' "$n4/log.jsonl")"
+n5=$(sh "$rundir" start next-clause 2>/dev/null)
+rule "$n5" 81 9 e
+out=$(CLOSES='[9]' ACCOUNTED=0 run next "$n5" 2>&1)
+same 'a body that accounts for no clause is a LEFT line, and no merge line' "1|0" "$(printf '%s\n' "$out" | grep -c '^LEFT: #81 ')|$(printf '%s\n' "$out" | grep -c '^MERGE: ')"
+
+printf '\n# next: the order, and a ruling that arrives while it is live\n'
+n6=$(sh "$rundir" start next-order 2>/dev/null)
+sh "$rundir" claim "$n6" 20 issue-20 x >/dev/null
+sh "$rundir" claim "$n6" 21 issue-21 x y z >/dev/null
+rule "$n6" 90 20 x
+rule "$n6" 91 21 x,y,z
+out=$(run next "$n6" 2>&1)
+same 'the widest footprint waits on the claim of a narrower one, which merges first' "MERGE: gh pr merge 90 --squash --match-head-commit $sha" "$out"
+out=$(run next "$n6" 2>&1)
+same '  and once that claim is released the wider one is next' "MERGE: gh pr merge 91 --squash --match-head-commit $sha" "$out"
+rule "$n6" 92 22 w
+out=$(run next "$n6" 2>&1)
+same 'a ruling appended while the integrator is live is taken with no message' "MERGE: gh pr merge 92 --squash --match-head-commit $sha" "$out"
+out=$(run next "$n6" 2>&1)
+same '  and the block names all three merges' "3|1" "$(printf '%s\n' "$out" | grep -c '^MERGED: ')|$(printf '%s\n' "$out" | grep -c '^DONE$')"
+same '  and the ledger holds three lines' 3 "$(grep -c . "$n6/log.jsonl")"
+n7=$(sh "$rundir" start next-wide 2>/dev/null)
+rule "$n7" 93 30 one
+rule "$n7" 94 31 one,two
+out=$(run next "$n7" 2>&1)
+same 'with no claim in the way, the widest footprint merges first' "MERGE: gh pr merge 94 --squash --match-head-commit $sha" "$out"
+n8=$(sh "$rundir" start next-held 2>/dev/null)
+sh "$rundir" claim "$n8" 99 issue-99 q >/dev/null
+rule "$n8" 95 40 q
+out=$(run next "$n8" 2>&1)
+same 'a pull request that waits on a claim nothing in the queue releases is a LEFT line' "1|0" "$(printf '%s\n' "$out" | grep -c '^LEFT: #95 waits on #99, ')|$(printf '%s\n' "$out" | grep -c '^MERGE: ')"
+
+printf '\n# next: a merge call that was refused, one that did not take, and a wait that runs out\n'
+n9=$(sh "$rundir" start next-refused 2>/dev/null)
+rule "$n9" 96 50 r
+rule "$n9" 196 150 rr
+run next "$n9" >/dev/null 2>&1
+out=$(run next "$n9" refused 2>&1); status=$?
+same 'a refused merge call is a LEFT line with the command for the owner' "0|1" "$status|$(printf '%s\n' "$out" | grep -c "^LEFT: #96 the merge call was refused. The owner runs \`gh pr merge 96 --squash --match-head-commit $sha\`$")"
+same '  and the merge state was never read' 0 "$(grep -c '\.merged' "$LOG")"
+same '  and the ruling after it is not tried, and gets no merge line' "1|0" "$(printf '%s\n' "$out" | grep -c '^LEFT: #196 was not tried')|$(printf '%s\n' "$out" | grep -c '^MERGE: ')"
+out=$(run next "$n9" refused 2>&1); status=$?
+same 'refused with no merge call pending is exit 1' 1 "$status"
+rm -rf "$n9/integrating"
+n10=$(sh "$rundir" start next-open 2>/dev/null)
+rule "$n10" 97 51 s
+run next "$n10" >/dev/null 2>&1
+HW_SETTLE_CAP=1 MERGED=false STATE=open run next "$n10" >/dev/null 2>&1; one=$?
+HW_SETTLE_CAP=1 MERGED=false STATE=open run next "$n10" >/dev/null 2>&1; two=$?
+out=$(HW_SETTLE_CAP=1 MERGED=false STATE=open run next "$n10" 2>&1); three=$?
+same 'a settle that runs out is exit 2 twice, and the third is a LEFT line' "2|2|0|1" "$one|$two|$three|$(printf '%s\n' "$out" | grep -c '^LEFT: #97 is still open after its merge call')"
+same '  and no merge call was ever made by the script' 0 "$(grep -c 'pr merge' "$LOG")"
+n11=$(sh "$rundir" start next-wait 2>/dev/null)
+rule "$n11" 98 52 t
+out=$(HW_SETTLE_CAP=1 HW_CI=pending run next "$n11" 2>&1); status=$?
+same 'a head whose CI is unfinished is exit 2, with RE-ISSUE last' "2|1" "$status|$(printf '%s\n' "$out" | tail -n 1 | grep -c 'RE-ISSUE')"
+same '  and no merge call is pending' 0 "$(ls "$n11/integrating" | grep -c '^pending$')"
+n12=$(sh "$rundir" start next-empty 2>/dev/null)
+out=$(run next "$n12" 2>&1); status=$?
+same 'a queue with no ruling prints the block at once' "0|MAIN: $sha green|MERGED: nothing|EJECTED: nothing|WROTE BACK: nothing|LEFT: nothing|DONE" "$status|$(printf '%s\n' "$out" | paste -sd'|')"
+run next "$scratch/no-such-run" >/dev/null 2>&1; status=$?
+same 'a run directory that does not exist is exit 1' 1 "$status"
+
+printf '\n# next: what the ruling says against what the merge closes\n'
+n13=$(sh "$rundir" start next-refs 2>/dev/null)
+sh "$rundir" integrate "$n13" 60 issue=9 branch=issue-9 ruling=merge-refs footprint=u "sha=$sha" >/dev/null
+out=$(TITLE='Closes #9: the first slice' run next "$n13" 2>&1)
+same 'a merge-refs ruling whose title still closes the issue is a LEFT line, and no merge line' "1|0" "$(printf '%s\n' "$out" | grep -c '^LEFT: #60 is ruled merge-refs and its title still closes an issue')|$(printf '%s\n' "$out" | grep -c '^MERGE: ')"
+n14=$(sh "$rundir" start next-refs-ok 2>/dev/null)
+sh "$rundir" integrate "$n14" 61 issue=9 branch=issue-9 ruling=merge-refs footprint=u "sha=$sha" >/dev/null
+out=$(TITLE='The first slice (#9)' run next "$n14" 2>&1)
+same 'a merge-refs ruling whose title closes nothing goes to the merge call' "MERGE: gh pr merge 61 --squash --match-head-commit $sha" "$out"
+rm -rf "$n14/integrating"
+n15=$(sh "$rundir" start next-unclosed 2>/dev/null)
+rule "$n15" 62 9 v
+MERGED=true STATE=closed HW_SETTLE_CAP=30 run next "$n15" >/dev/null 2>&1
+out=$(MERGED=true STATE=closed HW_SETTLE_CAP=30 run next "$n15" 2>&1)
+same 'a merge ruling whose body does not close its issue merges, and says the issue stays open' "1|1" "$(printf '%s\n' "$out" | grep -c '^MERGED: ')|$(printf '%s\n' "$out" | grep -c '^LEFT: #62 is ruled merge for #9 and its body closes \[\], so #9 stays open')"
+unset HW_MAIN_SHA
 
 printf '\n# refusals\n'
 run settle "$r" seventy >/dev/null 2>&1; status=$?

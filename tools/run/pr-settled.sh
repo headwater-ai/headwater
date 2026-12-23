@@ -26,6 +26,22 @@
 # read on the commit the attacks ran on, and the newer push is unverified:
 # the verifier reports that line under `RAN`.
 #
+# When CI on <sha> is red, it also reads CI on the tip of `main`, once and
+# with no wait, and prints before the last line:
+#
+#     red-on-main: <checks> (main <sha>)
+#
+# naming each red check of <sha> that is red on that commit of `main` too. A
+# check that is red on `main` is not a finding against the branch: of the
+# FAIL verdicts read on 2026-12-22, about one in four named a check that
+# `main` already failed, a conflict or an unfinished run, and each one cost a
+# rework round that had nothing to repair. The line is a reading and never a
+# verdict. `.claude/agents/hw-verify.md` says a verdict is `BLOCKED` only when
+# the line names every red check, so one red check that `main` passes keeps
+# the verdict a `FAIL`. No line is printed when `main` is green, when its CI
+# has not finished, or when its tip cannot be read: an absent line proves
+# nothing, and it is never read as "the branch caused it".
+#
 # `gh pr view` fails on this repository (projectCards), so the read is
 # `gh api` on `pulls/<PR>`, where `mergeable` is null until GitHub has
 # computed it and `mergeable_state` reads `unknown` for the same window. An
@@ -75,6 +91,21 @@ fi
 
 printf 'mergeable: %s (%s)\n' "$mergeable" "$state"
 printf '%s\n' "$ci"
+red=$(printf '%s\n' "$ci" | tail -n 1 | sed -n 's/^ci-done: [0-9a-f]* red: //p')
+if [ -n "$red" ]; then
+    main_sha=$(gh api "repos/$repo/commits/main" --jq .sha 2>/dev/null) || main_sha=
+    if [ -n "$main_sha" ]; then
+        main_red=$(sh "$ci_done" "$main_sha" 2>/dev/null | tail -n 1 | sed -n 's/^ci-done: [0-9a-f]* red: //p')
+        if [ -n "$main_red" ]; then
+            both=$(RED="$red" MAIN_RED="$main_red" awk 'BEGIN {
+                n = split(ENVIRON["MAIN_RED"], m, ", "); for (i = 1; i <= n; i++) on_main[m[i]] = 1
+                n = split(ENVIRON["RED"], r, ", ")
+                for (i = 1; i <= n; i++) if (r[i] in on_main) out = out (out == "" ? "" : ", ") r[i]
+                print out }')
+            [ -n "$both" ] && printf 'red-on-main: %s (main %.8s)\n' "$both" "$main_sha"
+        fi
+    fi
+fi
 case $head in
     "$sha"*) ;;
     *) printf 'head: %s, not %s\n' "$head" "$sha" ;;

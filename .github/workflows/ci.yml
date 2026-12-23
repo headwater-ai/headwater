@@ -928,6 +928,8 @@ jobs:
           sh tools/hw-cargo-fixtures.sh
           sh tools/run/verify-setup-fixtures.sh
           sh tools/run/pr-settled-fixtures.sh
+          sh tools/run/cases-only-fixtures.sh
+          sh tools/run/mutants-fixtures.sh
           sh tools/run/pre-pr-fixtures.sh
           sh tools/run/integrate-fixtures.sh
       - name: A citation that went stale reads differently from one that was invented

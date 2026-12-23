@@ -7,6 +7,43 @@
 #     sh tools/run/integrate.sh ready-once <PR> <sha>     the same reading once, with no wait
 #     sh tools/run/integrate.sh settle <run> <PR> [<issue>]
 #                                                         one capped wait on the merge, then the closes and the release
+#     sh tools/run/integrate.sh next <run> [refused]      every step above for every ruling, up to the next merge call
+#
+# `next` is the whole integration as one verb that is called again
+# ([HW-PD-0033]). The four verbs above stay, and `next` runs them. Each call
+# goes as far as it can with no merge call and then stops on one of three
+# things:
+#
+#     MERGE: gh pr merge <PR> --squash --match-head-commit <sha>
+#                    exit 0: the head is checked and ready. The integrator runs that
+#                    line once, as printed, and calls `next` again.
+#     the block      exit 0: no ruling is left. `MAIN:`, `MERGED:`, `EJECTED:`,
+#                    `WROTE BACK:` and `LEFT:` lines, then `DONE`. It is the report.
+#     RE-ISSUE       exit 2: a wait reached its cap. Call `next` again.
+#
+# It reads the rulings from `run-dir.sh integrations` at every call, so a
+# ruling the parent appends while an integrator is live is taken with no
+# message. It takes the widest footprint first, and never a pull request
+# whose footprint another issue still claims: that one waits until the
+# holder's merge releases the claim, and it is a `LEFT:` line when nothing
+# in the queue will release it. After a merge call it settles the pull
+# request, and it writes the ledger line of every pull request it was
+# handed, through `run-dir.sh log`. On a `merge-refs` ruling it reads the
+# title, and one that still says `Closes #N` or `Fixes #N` is a `LEFT:`
+# line and no merge, because the title goes into the squash message and
+# closes the issue (PR #2065). On a `merge` ruling whose issue the body does
+# not close, it merges and says so on a `LEFT:` line, because the issue
+# stays open. `next <run> refused` records that the
+# harness refused the merge call: the pull request is a `LEFT:` line with
+# the command for the owner, no second call is made, and every ruling
+# after it is a `LEFT:` line that says it was not tried. A settle that
+# reaches its cap three times reads a merge call that did not take, and
+# is a `LEFT:` line too.
+#
+# Its state is `<run>/integrating/`, which the block removes. A directory
+# that is an hour old and holds no merge call belongs to an integrator that
+# died, and it is started again. `HW_MAIN_SHA` names the commit of `main`
+# to read, for a fixture.
 #
 # The merge call itself, `gh pr merge <PR> --squash --match-head-commit
 # <sha>`, stays the integrator's own. The harness's permission classifier
@@ -273,7 +310,217 @@ settle() {
     esac
 }
 
+# One line of the block, kept until the block is printed.
+note() {
+    printf '%s\n' "$1" >> "$st/report"
+}
+
+# The ledger line of one pull request. `merge` is a commit, `ejected` or
+# empty for a pull request left as it was.
+ledger() {
+    l_issue=$1 l_pr=$2 l_merge=$3 l_verdict=$4 l_proved=$5 l_closed=${6:-[]}
+    n=$(grep -c . "$run/log.jsonl" 2>/dev/null)
+    case $l_issue in
+        none | '') l_issue=null l_iter='"run-lessons"' ;;
+        *) l_iter=$(( ${n:-0} + 1 )) ;;
+    esac
+    case $l_merge in '') l_merge=null ;; *) l_merge="\"$l_merge\"" ;; esac
+    line=$(jq -cn --argjson iter "$l_iter" --argjson issue "$l_issue" --argjson pr "$l_pr" --argjson merge "$l_merge" \
+        --arg verdict "$l_verdict" --arg proved "$l_proved" --argjson closed "$l_closed" \
+        '{iter: $iter, issue: $issue, pr: $pr, merge: $merge, verdict: $verdict, proved: $proved, opened: [], closed: $closed}') || return 1
+    sh "$run_dir" log "$run" "$line" || note "LEFT: the ledger line of #$l_pr was refused: $line"
+}
+
+# The issue that holds an artifact of this footprint and is not this issue,
+# or nothing. A claim matches by the slug of the artifact, as `run-dir.sh
+# claim` matches.
+holder_of() {
+    h_issue=$1 h_footprint=$2
+    for artifact in $(printf '%s' "$h_footprint" | tr ',' ' '); do
+        [ "$artifact" != none ] || continue
+        slug=$(printf '%s' "$artifact" | tr '/' '-' | sed 's/^\.*//')
+        held=$(sed -n 's/^issue //p' "$run/claims/artifacts/$slug" 2>/dev/null)
+        if [ -n "$held" ] && [ "$held" != "$h_issue" ]; then
+            printf '%s' "$held"
+            return 0
+        fi
+    done
+}
+
+next_step() {
+    run=${1%/} flag=${2:-}
+    [ -d "$run" ] || { echo "integrate: $run is not a run directory." >&2; exit 1; }
+    case $flag in '' | refused) ;; *) usage ;; esac
+    command -v jq >/dev/null 2>&1 || { echo 'integrate: `jq` is not on the path.' >&2; exit 1; }
+    st="$run/integrating"
+    if [ -d "$st" ] && [ ! -f "$st/pending" ] && [ -n "$(find "$st" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
+        rm -rf "$st"
+    fi
+    if [ ! -d "$st" ]; then
+        mkdir -p "$st" || exit 1
+        : > "$st/report"
+        : > "$st/handled"
+        sh "$self" main ${HW_MAIN_SHA:+"$HW_MAIN_SHA"} > "$st/main" 2>/dev/null || echo 'MAIN: unread' > "$st/main"
+    fi
+
+    # The merge call the last step handed out.
+    if [ -f "$st/pending" ]; then
+        read -r pr sha issue < "$st/pending"
+        closes=$(cat "$st/closes" 2>/dev/null)
+        proved=$(cat "$st/proved" 2>/dev/null)
+        if [ "$flag" = refused ]; then
+            note "LEFT: #$pr the merge call was refused. The owner runs \`gh pr merge $pr --squash --match-head-commit $sha\`"
+            ledger "$issue" "$pr" '' 'left: the merge call was refused' "$proved"
+            : > "$st/refused"
+        else
+            out=$(sh "$self" settle "$run" "$pr" "$issue" 2>"$st/err")
+            status=$?
+            if [ "$status" -eq 2 ]; then
+                tries=$(( $(cat "$st/tries" 2>/dev/null || echo 0) + 1 ))
+                if [ "$tries" -lt 3 ]; then
+                    echo "$tries" > "$st/tries"
+                    tail -n 1 "$st/err" >&2
+                    exit 2
+                fi
+                note "LEFT: #$pr is still open after its merge call, so the call did not take. No second call was made."
+                ledger "$issue" "$pr" '' 'left: the merge call did not take' "$proved"
+            elif [ "$status" -ne 0 ] && ! printf '%s\n' "$out" | grep -q '^MERGED: '; then
+                cat "$st/err" >&2
+                exit "$status"
+            else
+                # A settle that printed MERGED did its work, whatever its
+                # release said after: a run with no claim has none to free.
+                merged=$(printf '%s\n' "$out" | sed -n "s/^MERGED: \\([0-9a-f]*\\) for #$pr\$/\\1/p" | head -n 1)
+                printf '%s\n' "$out" | while IFS= read -r line; do
+                    case $line in
+                        'MERGED: '*) note "$line" ;;
+                        'CLOSED: '* | 'RELEASED: '*) note "WROTE BACK: $line" ;;
+                        'LEFT: '*) note "$line" ;;
+                    esac
+                done
+                if [ -n "$merged" ]; then
+                    ledger "$issue" "$pr" "$merged" merge "$proved" "${closes:-[]}"
+                else
+                    ledger "$issue" "$pr" '' 'left: closed without a merge' "$proved"
+                fi
+            fi
+        fi
+        printf '%s:%s\n' "$pr" "$sha" >> "$st/handled"
+        rm -f "$st/pending" "$st/tries" "$st/closes" "$st/proved"
+    elif [ "$flag" = refused ]; then
+        echo 'integrate: no merge call is pending, so there is nothing to record as refused.' >&2
+        exit 1
+    fi
+
+    while :; do
+        # Each ruling not handled yet, widest footprint first, as
+        # `<width> <PR> <issue> <sha> <footprint>`.
+        sh "$run_dir" integrations "$run" > "$st/rulings" || exit 1
+        : > "$st/todo"
+        while IFS= read -r line; do
+            pr=$(printf '%s' "$line" | sed -n 's/^PR #\([0-9]*\) .*/\1/p')
+            issue=$(printf '%s' "$line" | sed -n 's/.* issue=\([^ ]*\) .*/\1/p')
+            sha=$(printf '%s' "$line" | sed -n 's/.* sha=\([^ ]*\) .*/\1/p')
+            footprint=$(printf '%s' "$line" | sed -n 's/.* footprint=\([^ ]*\) .*/\1/p')
+            ruling=$(printf '%s' "$line" | sed -n 's/.* ruling=\([^ ]*\).*/\1/p')
+            [ -n "$pr" ] && [ -n "$sha" ] || continue
+            grep -qx "$pr:$sha" "$st/handled" && continue
+            width=$(printf '%s' "$footprint" | tr ',' '\n' | grep -c .)
+            printf '%s %s %s %s %s %s\n' "$width" "$pr" "$issue" "$sha" "${footprint:-none}" "${ruling:-merge}" >> "$st/todo"
+        done < "$st/rulings"
+        [ -s "$st/todo" ] || break
+        sort -s -k1,1nr "$st/todo" > "$st/order"
+
+        # A refusal ends the merging of this integrator: a second call would
+        # be refused the same way, and it is the owner's to lift.
+        if [ -f "$st/refused" ]; then
+            while read -r width pr issue sha footprint ruling; do
+                note "LEFT: #$pr was not tried, because the merge call of this integrator was refused."
+                printf '%s:%s\n' "$pr" "$sha" >> "$st/handled"
+            done < "$st/order"
+            break
+        fi
+
+        # The first one that waits on no claim.
+        pick=''
+        while read -r width pr issue sha footprint ruling; do
+            [ -z "$(holder_of "$issue" "$footprint")" ] || continue
+            pick="$pr $issue $sha $ruling"
+            break
+        done < "$st/order"
+        if [ -z "$pick" ]; then
+            while read -r width pr issue sha footprint ruling; do
+                note "LEFT: #$pr waits on #$(holder_of "$issue" "$footprint"), which still holds a claim on its footprint, and nothing in the queue releases it."
+                printf '%s:%s\n' "$pr" "$sha" >> "$st/handled"
+            done < "$st/order"
+            break
+        fi
+        # shellcheck disable=SC2086
+        set -- $pick
+        pr=$1 issue=$2 sha=$3 ruling=$4
+
+        if [ "$ruling" = merge-refs ]; then
+            title=$(gh api "repos/$repo/pulls/$pr" --jq .title 2>/dev/null)
+            if printf '%s' "$title" | grep -qiE '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]'; then
+                note "LEFT: #$pr is ruled merge-refs and its title still closes an issue: \`$title\`. The title goes into the squash message, so it is changed before the merge."
+                ledger "$issue" "$pr" '' 'left: the title of a Refs merge closes an issue' 'nothing: the title was read'
+                printf '%s:%s\n' "$pr" "$sha" >> "$st/handled"
+                continue
+            fi
+        fi
+
+        out=$(sh "$self" check "$pr" "$sha" 2>&1)
+        status=$?
+        closes=$(printf '%s\n' "$out" | sed -n 's/^CLOSES: //p' | head -n 1)
+        last=$(printf '%s\n' "$out" | tail -n 1)
+        if [ "$status" -ne 0 ]; then
+            moved=$(printf '%s\n' "$out" | grep '^HEAD MOVED: ' | head -n 1)
+            note "LEFT: #$pr ${moved:-$last}"
+            ledger "$issue" "$pr" '' "left: ${moved:+the head moved}${moved:-the check refused it}" "nothing: ${moved:-$last}"
+            printf '%s:%s\n' "$pr" "$sha" >> "$st/handled"
+            continue
+        fi
+        head=$(printf '%s\n' "$out" | sed -n 's/^HEAD: //p' | head -n 1)
+        if [ "$ruling" = merge ] && [ "$issue" != none ]; then
+            case ",$(printf '%s' "$closes" | tr -d '[] ')," in
+                *",$issue,"*) ;;
+                *) note "LEFT: #$pr is ruled merge for #$issue and its body closes ${closes:-[]}, so #$issue stays open after the merge." ;;
+            esac
+        fi
+
+        out=$(sh "$self" ready "$pr" "$head" 2>"$st/err")
+        status=$?
+        if [ "$status" -ne 0 ]; then
+            tail -n 1 "$st/err" >&2
+            exit "$status"
+        fi
+        case $out in
+            'READY: '*)
+                printf '%s %s %s\n' "$pr" "$head" "$issue" > "$st/pending"
+                printf '%s' "${closes:-[]}" > "$st/closes"
+                printf '%s; CI green on %.8s with a success for each required check' "$last" "$head" > "$st/proved"
+                printf 'MERGE: gh pr merge %s --squash --match-head-commit %s\n' "$pr" "$head"
+                return 0 ;;
+            'RED: '* | 'CONFLICTING: '*)
+                note "EJECTED: #$pr: $out"
+                ledger "$issue" "$pr" ejected "ejected: ${out%%:*}" "nothing: $out"
+                printf '%s:%s\n' "$pr" "$sha" >> "$st/handled" ;;
+            *)
+                echo "integrate: ready printed \`$out\` for #$pr, which is none of READY, RED and CONFLICTING." >&2
+                exit 1 ;;
+        esac
+    done
+
+    cat "$st/main"
+    for label in 'MERGED: ' 'EJECTED: ' 'WROTE BACK: ' 'LEFT: '; do
+        grep "^$label" "$st/report" || printf '%snothing\n' "$label"
+    done
+    echo DONE
+    rm -rf "$st"
+}
+
 case ${1:-} in
+    next) [ $# -ge 2 ] && [ $# -le 3 ] || usage; next_step "$2" "${3:-}" ;;
     main) [ $# -le 2 ] || usage; main_ci "${2:-}" ;;
     check) [ $# -ge 2 ] && [ $# -le 3 ] || usage; check "$2" "${3:-}" ;;
     ready) [ $# -eq 3 ] || usage; ready "$2" "$3" ;;

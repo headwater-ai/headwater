@@ -1,6 +1,6 @@
 ---
 name: hw-verification-bar
-description: The adversarial checks a branch of the Headwater build order must survive before it merges, and the review questions behind them, each with the ruling it rests on. Invoke before verifying any branch as hw-verify, and when hw-iterate chooses which attacks to dispatch. It says what finds defects that a green suite cannot, and it decides nothing itself.
+description: The adversarial checks a branch of the Headwater build order must survive before it merges, and the review questions behind them, each with the ruling it rests on. Invoke before verifying any branch as hw-verify, and when hw-adjudicate names the attacks for a change or hw-iterate adds one. It says what finds defects that a green suite cannot, and it decides nothing itself.
 ---
 
 # The verification bar
@@ -35,7 +35,7 @@ A correctness root's own suite cannot fail on a defect that lives one component 
 
 ## Regress with a different regression
 
-Revert the fix and watch a named test go red, with a regression the build agent did not use. This is how you learn that a fix is unheld: revert it and the whole suite stays green. Note when a regression will not compile, which is the strongest result available, because the wrong state is unrepresentable rather than tested for.
+Revert the fix and watch a named test go red, with a regression the build agent did not use. This is how you learn that a fix is unheld: revert it and the whole suite stays green. Note when a regression will not compile, which is the strongest result available, because the wrong state is unrepresentable rather than tested for. A regression that leaves the suite green while the branch still behaves is a gap in the tests and not a defect: the verifier names the case on its `CASES` line and does not fail the branch for it ([HW-PD-0031](../../../docs/process/decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
 
 ## Report cache-hit counts
 

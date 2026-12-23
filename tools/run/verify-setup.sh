@@ -19,7 +19,7 @@
 #     pool ... / worktrees ...          what disk-free.sh printed
 #
 # Exit 1, with `disk: <the reading>` as the first line, when the pool's
-# volume has less free space than the floor: the verifier reports `FAIL`
+# volume has less free space than the floor: the verifier reports `BLOCKED`
 # with that line and builds nothing, because its build would fill the volume
 # that holds the pool. The floor is 40G, and `HW_VERIFY_FLOOR` overrides it
 # for a fixture. Before it reads the floor it runs `tools/hw-cargo --trim`,
@@ -33,8 +33,10 @@
 # did, and left `HEAD` detached for everything after it).
 #
 # `--clean` removes `target-verify-<N>`, its `.root` and its
-# `slot.verify-<N>.lock` under the pool, which the run policy has every
-# verifier free when it reports, because each one is 10-13 GB. It takes the
+# `slot.verify-<N>.lock` under the pool, which the run policy has
+# `hw-iterate` free once, before it reports, because each one is 10-13 GB
+# ([HW-PD-0032]). No verifier runs it, so that a later verifier of the issue
+# builds on the third-party crates the first one compiled. It takes the
 # slot's lock with `flock -n` first, and when another process holds it, it
 # says so and removes nothing. `HW_CARGO_POOL` names the pool, as it does for
 # tools/hw-cargo. `HW_DISK_FREE` names the disk reader and `HW_CARGO_TRIM`
