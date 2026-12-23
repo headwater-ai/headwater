@@ -10,9 +10,17 @@
 # `ci.yml` alone, and its reason does not reach a check that nothing requires:
 # a pull request that touches no engine path gets no run of this job and loses
 # nothing. So the filter stays, and the job stays out of the `Protect main`
-# ruleset. For the same reason it has no `push` trigger. It has no
-# `merge_group` trigger either, and since HW-PD-0030 retired the merge queue
-# no workflow of this repository has one.
+# ruleset. `integrate.sh ready` does not wait on it either (#2630).
+#
+# It runs on every push to `main`, and that trigger has no path filter.
+# `tools/ci/release-gate.sh` refuses a release of a commit that has no green
+# run of this workflow, and a pull request that names no engine path never
+# ran it. So without the push run, most commits of `main` would have no run
+# and the gate would refuse them all. A filter on the push trigger would
+# bring that back for each commit it skipped. The push to `main` is the only
+# push that starts it: a branch gets its run from `pull_request`. It has no
+# `merge_group` trigger, and since HW-PD-0030 retired the merge queue no
+# workflow of this repository has one.
 #
 # HW-PD-0013 routes jobs between the self-hosted runner and hosted runners. It
 # does not reach this job, which always runs on a hosted Windows image, written
@@ -48,17 +56,21 @@
 name: Engine tests (Windows)
 
 on:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - 'engine/**'
       - '.github/workflows/engine-windows.yml'
   workflow_dispatch:
 
-# Per ref, and a superseded run is cancelled (HW-PD-0017: key on the ref and
-# never on the event).
+# Per ref, and every ref but `main` cancels a superseded run (HW-PD-0017: key
+# on the ref and never on the event). `main` keeps every run, as `ci.yml`
+# does, because the release gate reads the run of one commit, and a run that
+# the next merge cancelled would leave that commit with none.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

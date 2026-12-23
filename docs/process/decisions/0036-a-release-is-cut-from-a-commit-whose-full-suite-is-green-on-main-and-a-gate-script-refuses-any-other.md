@@ -1,0 +1,75 @@
+---
+id: HW-PD-0036
+status: current
+status_since: 2026-12-23
+summary: "release.yml creates a release only when tools/ci/release-gate.sh reads a green push run of CI on main and a green Windows run on the tagged commit. A green branch run does not count."
+last_verified: 2026-12-23
+title: "A release is cut from a commit whose full suite is green on main, and a gate script refuses any other"
+provenance:
+  warrant: asserted
+  agency: agent
+  drafted_by: claude-fable-5-2
+  activity: draft
+  evidence_basis: reconstructed
+  reconstructed_from: "issue #2630, which quotes the order of the owner of 2026-12-23, and the job times of workflow run 51247950951"
+relations:
+  governs:
+    - .github/workflows/release.yml
+    - .github/workflows/engine-windows.yml
+    - tools/ci/release-gate.sh
+    - tools/ci/release-gate-fixtures.sh
+  traces_to:
+    - HW-PD-0030
+    - HW-PD-0015
+    - HW-PD-0012
+    - HW-PD-0017
+---
+
+# A release is cut from a commit whose full suite is green on main, and a gate script refuses any other
+
+## Context
+
+A pull request merges when each required check of the ruleset has a success on its head ([HW-PD-0030](0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)). The ruleset requires two checks, `Engine tests` and `headwater check (advisory)`. On workflow run 51247950951, those two jobs took 1716 seconds and 2712 seconds. That is one run on hosted runners.
+
+On 2026-12-23 the owner ordered a shorter wait before a merge ([#2630](https://github.com/headwater-ai/headwater/issues/2630)). The issue quotes the order: "Yes go ahead". On the risk that `main` goes red after a merge, the owner wrote: "I don't mind fixing forward". So a merge waits only on what the ruleset requires, and some suites give their first verdict on a commit after it is on `main`:
+
+- The `push` run of `.github/workflows/ci.yml` on `main` is the first test of the merged tree. It is also the only run of each step that a gate script skips on a branch.
+- `.github/workflows/engine-windows.yml` is not a required check, and `sh tools/run/integrate.sh ready` does not wait for it. A pull request that names no engine path does not start it.
+
+A commit of `main` can thus be merged and not yet tested in full. Before this record, nothing stated what a release requires of CI. The release guide asked for "a green CI run" on the commit, and no workflow read one. A green check on the pull request does not answer the question, because the run on the branch skips what only `main` runs.
+
+## Decision
+
+**A release is cut only from a commit that has both of these runs:**
+
+1. A completed `push` run of `.github/workflows/ci.yml` whose head branch is `main` and whose conclusion is `success`.
+2. A completed run of `.github/workflows/engine-windows.yml` whose conclusion is `success`.
+
+**`tools/ci/release-gate.sh <sha or tag>` is the one reader of that rule.** It exits 0 when the commit has both runs, and it prints the identifier of each run. In every other case it exits 1 and prints one line for each run that is missing. The line says what the script found: no run, a run in progress, or a run and its conclusion. These cases are refusals:
+
+- a green run of the same commit on a branch other than `main`.
+- a `pull_request` run.
+- a run in progress, a cancelled run and a skipped run.
+- an API error and an empty answer.
+
+Nothing reads as green by default. The script knows a workflow by the path of its file, because a second workflow file can state the name `CI`.
+
+**`release.yml` runs the script in its `gate` job, and its `publish` job needs that job.** The `gate` job has the same condition as `publish`. So a hand run with `publish: false` builds each archive and runs each smoke job, and it asks nothing of CI. The `gate` job alone has the `actions: read` permission.
+
+**`engine-windows.yml` runs on each push to `main`, and that trigger has no path filter.** Without it, a commit whose pull request named no engine path has no Windows run, and the gate refuses it. On `main` a newer run does not cancel an older one, as [HW-PD-0017](0017-ci-concurrency-is-per-ref-and-every-ref-but-main-cancels-a-superseded-run.md) rules for `ci.yml`. The job stays out of the ruleset. Its `pull_request` trigger keeps its path filter, which [HW-PD-0015](0015-a-condition-in-ci-may-take-work-away-and-never-grant-it-so-one-run-per-commit-comes-from-a-job-level-if.md) forbids only for a required check.
+
+**The Windows run can come from a person.** The script accepts a run of `engine-windows.yml` from each event. When the run of a commit is cancelled, a person runs it again, or starts the workflow by hand at that commit.
+
+## Consequences
+
+A tag on a commit whose runs are not complete builds its archives and creates no release. The person who cuts the release runs the script before the tag, and [the release guide](../how-to/cut-a-release.md) says so in its step 6. When the `gate` job refuses, the guide says to wait for the two runs and then to run the failed jobs again.
+
+No pull request runs `release.yml` ([HW-PD-0012](0012-the-release-workflows-are-separate-from-ci-one-tag-value-serves-both-entry-points-and-fixtures-read-them-statically.md)). So `tools/ci/release-gate-fixtures.sh` is the only run of the gate before a tag. It gives the script a fake `gh`, and the `headwater` job of `ci.yml` runs it on every push. Its decisive case is a commit whose `CI` run is green on a branch and absent on `main`.
+
+Each push to `main` now starts one run on a hosted Windows runner. Before this record, only a pull request that named an engine path started one.
+
+The gate reads the conclusion of a workflow run. It does not read which steps of that run were skipped. A gate script that skips a step of `ci.yml` writes `false` only on a push to a branch other than `main`, as [HW-PD-0015](0015-a-condition-in-ci-may-take-work-away-and-never-grant-it-so-one-run-per-commit-comes-from-a-job-level-if.md) rules. That rule is why a green `push` run on `main` is a run of every step.
+
+`publish-crates.yml` and `release-taxonomy.yml` do not run the gate. An engine tag starts `publish-crates.yml` at the same time as `release.yml`, so the crates of a refused release can reach crates.io. The person who runs the script before the tag is the only control for those two workflows.
+
+This record opens again when a release ships a defect that a suite outside the two runs would have found. It also opens again when the ruleset requires the Windows job.

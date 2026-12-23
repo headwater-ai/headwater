@@ -8,7 +8,7 @@
 # it, with `--version` and a `headwater check` over a fixture corpus of the
 # tag's own tree, installs the package through a signed APT
 # repository on two distributions, and creates the GitHub release only when
-# every smoke job passes. With the `APT_SIGNING_KEY` secret set, the release
+# every smoke job passes and the full suite is green on the commit of the tag. With the `APT_SIGNING_KEY` secret set, the release
 # also carries the signed APT metadata the site serves (HW-DR-0094).
 #
 # To run a change to this file on its branch before it merges, with no release:
@@ -25,6 +25,7 @@
 #   HW-PD-0010  the tag is compared with the version the binary prints
 #   HW-PD-0012  a separate file, one tag value, and names a fixture can read
 #   HW-DR-0094  the APT repository: one amd64 package, signed by a CI subkey
+#   HW-PD-0036  the full suite is green on `main` for the commit of the tag
 name: Release
 
 on:
@@ -800,12 +801,43 @@ jobs:
           done
           echo "installed exactly surface.deb: $(echo $declared)"
 
+  gate:
+    name: The full suite is green on the commit of the tag
+    # A pull request merges on its two required checks, and the slow fixture
+    # steps of `ci.yml` and the Windows tests run on `main` after the merge
+    # (#2630). So a commit of `main` can be merged and not yet tested in
+    # full. `tools/ci/release-gate.sh` refuses a commit that has no green
+    # `push` run of `ci.yml` on `main` or no green run of
+    # `engine-windows.yml`, and it prints which one is missing. Its header
+    # states the rule, and `tools/ci/release-gate-fixtures.sh` holds it,
+    # because no pull request runs this file (HW-PD-0012).
+    #
+    # The checkout is the commit this workflow runs from, which holds the
+    # script: the tag's own commit on a tag push, and the branch on a hand
+    # run. The script resolves the tag itself. This job has the condition of
+    # `publish`, so `publish: false` still builds and runs every smoke job
+    # and asks nothing of CI. It alone asks for `actions: read`.
+    needs: tag
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: The full suite is green on the commit of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: sh tools/ci/release-gate.sh "$TAG"
+
   publish:
     name: Attach the archives and the package to the release
     # Every archive has run on a host that did not build it before this job
-    # starts. `publish: false` stops here, and this job alone asks for
+    # starts, and `gate` has read the full suite green on the commit of the
+    # tag. `publish: false` stops here, and this job alone asks for
     # `contents: write` (HW-PD-0012).
-    needs: [tag, build, smoke-linux, smoke-macos, smoke-linux-arm, smoke-macos-intel, smoke-windows, package-deb, smoke-apt]
+    needs: [tag, gate, build, smoke-linux, smoke-macos, smoke-linux-arm, smoke-macos-intel, smoke-windows, package-deb, smoke-apt]
     if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-24.04
     permissions:

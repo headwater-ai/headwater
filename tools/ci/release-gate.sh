@@ -97,7 +97,7 @@ case $ci in
         if [ -z "$found" ]; then
             # Name a run of the workflow on another branch, so that the reader
             # sees why a green check on the pull request is not the answer.
-            other=$(printf '%s\n' "$runs" | awk -F"$tab" '$2 == ".github/workflows/ci.yml" { print "run " $1 " on " $4 " (" $3 ", " ($5 == "completed" ? $6 : $5) ")" }' | paste -sd, - | sed 's/,/, /g')
+            other=$(printf '%s\n' "$runs" | awk -F"$tab" '$2 == ".github/workflows/ci.yml" { print "run " $1 " on " $4 " (" $3 ": " ($5 == "completed" ? $6 : $5) ")" }' | paste -sd, - | sed 's/,/, /g')
             found="no push run of CI on main${other:+, only $other}"
         fi
         missing="release-gate: CI on main: $found" ;;

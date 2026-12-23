@@ -11,7 +11,14 @@
 # Run it from anywhere:
 #     sh tools/ci/release-gate-fixtures.sh
 #
-# It needs `jq` and no network and no token. `gh` is a fake on `PATH` for the
+# It also reads `release.yml` and `engine-windows.yml` as text, because no pull
+# request runs a release workflow (HW-PD-0012): the `publish` job needs the
+# `gate` job, the `gate` job runs the script on the tag of the run, and the
+# Windows workflow runs on every push to `main` with no filter and no
+# cancelled run. A copy of the two files with one edit holds each sentence.
+#
+# It needs `jq`, and `python3` with `PyYAML` for the two workflow files, and
+# no network and no token. Without either it is red, never skipped. `gh` is a fake on `PATH` for the
 # length of this suite, in the shape `tools/run/ci-done-fixtures.sh` gives it:
 # it logs its arguments, picks the raw response body of the endpoint it was
 # asked for, and runs the script's own `--jq` program over that body with
@@ -121,7 +128,7 @@ ci_green="11|$ci|push|main|completed|success"
 echo "a commit whose CI run is green on a branch and absent on main is refused"
 runs_json "11|$ci|push|build/2630-topic|completed|success" "$win_green"
 refused "green on a branch, no run on main: refused, and the branch run is named" \
-    'release-gate: 01234567 refused' 'no push run of CI on main' 'run 11 on build/2630-topic'
+    'release-gate: 01234567 refused' '^release-gate: CI on main: no push run of CI on main, only run 11 on build/2630-topic (push: success)$'
 if ! grep -q 'Windows' "$scratch/err"; then ok "  and the Windows run, which is green, is not named as missing"; else bad "  the green Windows run was named"; fi
 
 echo "both runs green passes"
@@ -150,6 +157,8 @@ refused "completed with no conclusion on main" 'CI on main: run 11 concluded -'
 echo "a red run on main beside a green run on a branch is refused"
 runs_json "11|$ci|push|main|completed|failure" "12|$ci|push|topic|completed|success" "$win_green"
 refused "the branch run answers nothing for main" 'CI on main: run 11 concluded failure'
+runs_json "11|$ci|pull_request|topic|completed|skipped" "12|$ci|push|topic|in_progress|-" "$win_green"
+refused "two runs on a branch are each named with what they are" 'only run 11 on topic (pull_request: skipped), run 12 on topic (push: in_progress)$'
 
 echo "a run on main that is not a push run does not count"
 runs_json "11|$ci|pull_request|main|completed|success" "$win_green"
@@ -203,6 +212,126 @@ echo "no commit is a usage error, and one gh cannot resolve is refused"
 run; s1=$?
 run nonsense; s2=$?
 if [ "$s1" -eq 2 ] && [ "$s2" -eq 1 ] && grep -q 'cannot resolve `nonsense`' "$scratch/err" && ! grep -q passes "$scratch/out"; then ok "exit 2 with no argument, exit 1 on an unknown ref"; else bad "refusal (exit $s1, $s2)"; fi
+
+# No pull request runs `release.yml` (HW-PD-0012), so the wiring is read from
+# the text. `wiring <dir>` prints one line for each thing that is wrong in the
+# two workflow files of <dir>, and nothing when the release is held.
+wiring_py='
+import sys
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is not installed, so no workflow can be read")
+    sys.exit(0)
+d = sys.argv[1]
+def load(name):
+    try:
+        with open(d + "/" + name) as f:
+            doc = yaml.safe_load(f)
+    except Exception as e:
+        print(name + " cannot be read: " + str(e).splitlines()[0])
+        return None
+    if not isinstance(doc, dict):
+        print(name + " is not a mapping")
+        return None
+    return doc
+def needs(job):
+    n = job.get("needs", [])
+    return [n] if isinstance(n, str) else list(n or [])
+rel = load("release.yml")
+if rel is not None:
+    jobs = rel.get("jobs") or {}
+    gate = jobs.get("gate")
+    if not isinstance(gate, dict):
+        print("release.yml has no job `gate`")
+    else:
+        runs = [st for st in gate.get("steps") or [] if "release-gate.sh" in str(st.get("run", ""))]
+        if len(runs) != 1 or str(runs[0].get("run", "")).strip() != "sh tools/ci/release-gate.sh \"$TAG\"":
+            print("the `gate` job does not run `sh tools/ci/release-gate.sh \"$TAG\"` in one step, with nothing after it that could pass a refusal")
+        else:
+            env = runs[0].get("env") or {}
+            if env.get("TAG") != "${{ needs.tag.outputs.tag }}":
+                print("the gate step does not read the tag from the output of the `tag` job")
+            if not env.get("GH_TOKEN"):
+                print("the gate step sets no GH_TOKEN, so `gh` reads nothing and every release is refused")
+        if "continue-on-error" in gate or any("continue-on-error" in st for st in gate.get("steps") or []):
+            print("the `gate` job carries `continue-on-error`, so a refusal passes")
+        if "tag" not in needs(gate):
+            print("the `gate` job does not need the `tag` job")
+        if (gate.get("permissions") or {}).get("actions") != "read":
+            print("the `gate` job does not ask for `actions: read`, so it cannot read a workflow run")
+        pub = jobs.get("publish") or {}
+        if gate.get("if") != pub.get("if"):
+            print("the `gate` job and the `publish` job have different conditions, so one can run without the other")
+    writers = 0
+    for name, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        perms = job.get("permissions") or {}
+        if isinstance(perms, dict) and perms.get("contents") == "write":
+            writers += 1
+            if "gate" not in needs(job):
+                print("the job `" + name + "` writes to the repository and does not need `gate`")
+    if writers == 0:
+        print("no job of release.yml asks for `contents: write`, so this reader cannot find the job that creates the release")
+    top = rel.get("permissions") or {}
+    if not isinstance(top, dict) or top.get("contents") == "write":
+        print("release.yml grants `contents: write` to every job, so a job outside `gate` can create a release")
+win = load("engine-windows.yml")
+if win is not None:
+    on = win.get(True, win.get("on")) or {}
+    push = on.get("push") if isinstance(on, dict) else None
+    if not isinstance(push, dict) or push.get("branches") != ["main"]:
+        print("engine-windows.yml does not run on a push to `main` and to no other branch")
+    elif any(k in push for k in ("paths", "paths-ignore", "branches-ignore", "tags", "tags-ignore")):
+        print("the push trigger of engine-windows.yml carries a filter, so a commit of `main` can have no Windows run")
+    conc = win.get("concurrency") or {}
+    if not isinstance(conc, dict) or conc.get("cancel-in-progress") != "${{ github.ref != \x27refs/heads/main\x27 }}":
+        print("engine-windows.yml can cancel a run on `main`, so a commit of `main` can have no Windows run")
+'
+wiring() { python3 -c "$wiring_py" "$1" 2>&1; }
+
+# `broken <case> <file> <sed program> <pattern>`: a copy of the two workflows
+# with one edit is refused, and the line names what is wrong.
+broken() {
+    rm -rf "$scratch/wf"; mkdir -p "$scratch/wf"
+    cp "$root/.github/workflows/release.yml" "$root/.github/workflows/engine-windows.yml" "$scratch/wf/"
+    sed "$3" "$scratch/wf/$2" > "$scratch/wf/$2.new" && mv "$scratch/wf/$2.new" "$scratch/wf/$2"
+    if cmp -s "$scratch/wf/$2" "$root/.github/workflows/$2"; then
+        failed=$((failed + 1)); echo "  FAIL  $1: the edit changed nothing, so this case proves nothing"
+        return
+    fi
+    got=$(wiring "$scratch/wf")
+    if printf '%s\n' "$got" | grep -q -e "$4"; then passed=$((passed + 1)); echo "  ok    $1"
+    else failed=$((failed + 1)); echo "  FAIL  $1"; echo "        got: $got"; fi
+}
+
+echo "release.yml runs the gate before it creates a release, and engine-windows.yml runs on main"
+got=$(wiring "$root/.github/workflows")
+if [ -z "$got" ]; then passed=$((passed + 1)); echo "  ok    the two workflows of this tree hold the release to the gate"
+else failed=$((failed + 1)); echo "  FAIL  the workflows of this tree"; echo "        got: $got"; fi
+broken "publish without gate in its needs is refused" release.yml \
+    's/^    needs: \[tag, gate, build,/    needs: [tag, build,/' 'the job `publish` writes to the repository and does not need `gate`'
+broken "a gate step that cannot fail is refused" release.yml \
+    's/^        run: sh tools\/ci\/release-gate.sh "\$TAG"$/        run: sh tools\/ci\/release-gate.sh "$TAG" || true/' 'does not run `sh tools/ci/release-gate.sh'
+broken "a gate job without actions: read is refused" release.yml \
+    '/^      actions: read$/d' 'does not ask for `actions: read`'
+broken "a gate that reads another tag than the one the run is about is refused" release.yml \
+    's/^          TAG: \${{ needs.tag.outputs.tag }}$/          TAG: ${{ github.ref_name }}/' 'does not read the tag from the output'
+broken "a gate step with no token is refused" release.yml \
+    '/^          GH_TOKEN: \${{ github.token }}$/d' 'sets no GH_TOKEN'
+broken "a gate job with no condition, beside a publish job with one, is refused" release.yml \
+    '/^  gate:$/,/^  publish:$/{/^    if: /d;}' 'have different conditions'
+broken "a workflow that lets every job write is refused" release.yml \
+    's/^  contents: read$/  contents: write/' 'grants `contents: write` to every job'
+broken "a Windows workflow with no push trigger is refused" engine-windows.yml \
+    '/^  push:$/,/^    branches: \[main\]$/d' 'does not run on a push to `main`'
+broken "a Windows push trigger on every branch is refused" engine-windows.yml \
+    's/^    branches: \[main\]$/    branches: ["**"]/' 'does not run on a push to `main`'
+broken "a path filter on the Windows push trigger is refused" engine-windows.yml \
+    's/^    branches: \[main\]$/    branches: [main]\n    paths: ["engine\/**"]/' 'carries a filter'
+broken "a Windows run on main that a newer push cancels is refused" engine-windows.yml \
+    's/^  cancel-in-progress: .*$/  cancel-in-progress: true/' 'can cancel a run on `main`'
 
 echo "$passed passed; $failed failed"
 [ "$failed" -eq 0 ]
