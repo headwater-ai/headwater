@@ -48,7 +48,10 @@
 # A fleet section follows the tables, read from the agent transcripts the
 # harness writes beside the session file: the share of the span with no agent
 # in flight, the mean number in flight, the gap around each compaction, and
-# the parent's turns per agent of each type.
+# the parent's turns per agent of each type. Its first line, `wakes`, counts
+# the task notifications that woke the parent, with the ones an agent below
+# depth one sent and the notices that landed mid-turn and woke nothing each
+# stated apart, and a `woken by` line follows for each agent type and depth.
 #
 # Usage is taken once per `message.id`. One response is written to the log as
 # several lines, one per content block, each carrying the same usage record,
@@ -359,9 +362,62 @@ sidechain=keep context_line "$file"
 # dispatch after it. Turns per dispatch is this session's turns over the
 # agents of that type, so the row for the integrator is the parent's turns
 # per merge.
+#
+# The wakes come first, and they are read from the session file. A wake is a
+# top-level user turn that carries a `<task-notification>`, which is the
+# method of the build-order evaluation (#1483). The harness writes one
+# notification in up to three shapes, and one of them is a wake. A `user` line
+# whose `origin.kind` is `task-notification` is the wake, and a transcript
+# from before `origin` existed has a `user` line whose text opens with the
+# tag. A `queue-operation` line is the delivery to the queue, which every
+# notification has, so it is no wake. An `attachment` of type `queued_command`
+# is a notice that landed while the parent was mid-turn, so it woke nothing
+# and is counted apart. A turn of the parent is a line with a null
+# `parent_tool_use_id` that is not `isSidechain: true`, as `context_line`
+# reads it. A file whose every turn is sidechain is an agent's own transcript,
+# and its turns are then the subject. The `<task-id>` of a notification is the
+# id of the agent that sent it, so a wake takes its type and its depth from
+# that agent's `.meta.json`. A wake from an agent below depth one is the wake
+# of a live child: its own parent agent was still in flight to hear it, and
+# the session heard it too. A task with no `.meta.json` is a background
+# command, and no agent.
 printf '\nfleet\n'
 subdir="${file%.jsonl}/subagents"
-if ! ls "$subdir"/agent-*.meta.json >/dev/null 2>&1; then
+if ls "$subdir"/agent-*.meta.json >/dev/null 2>&1; then
+    have_fleet=1
+    metas=$(jq -c '
+        {id: (input_filename | split("/") | last | sub("\\.meta\\.json$"; "")),
+         type: (.agentType // "default"), depth: (.spawnDepth // 1)}
+    ' "$subdir"/agent-*.meta.json | jq -s .)
+else
+    have_fleet=0
+    metas='[]'
+fi
+jq -R -r -n --argjson metas "$metas" '
+    def tag: "<task-notification>";
+    def task: (capture("<task-id>(?<id>[^<]+)</task-id>") | .id) // "";
+    def text: if type == "string" then .
+              elif type == "array" then (map(select(.type == "text") | .text) | first // "")
+              else "" end;
+    [inputs | try fromjson catch null | select(type == "object")] as $all
+    | ($all | map(select(.type == "user" or .type == "assistant")) | length > 0 and all(.isSidechain == true)) as $agentfile
+    | [ $all[] | select(.parent_tool_use_id == null and ($agentfile or .isSidechain != true)) ] as $own
+    | [ $own[] | select(.type == "user") | (.message.content | text) as $t
+        | select(if .origin.kind != null then .origin.kind == "task-notification"
+                 else ($t | ltrimstr("\n") | startswith(tag)) end)
+        | ($t | task) ] as $wakes
+    | [ $own[] | select(.type == "attachment" and .attachment.type == "queued_command")
+        | select(.attachment.commandMode == "task-notification"
+                 or ((.attachment.prompt | text) | startswith(tag))) ] as $midturn
+    | ($metas | map({key: .id, value: .}) | from_entries) as $by
+    | [ $wakes[] | $by["agent-" + .] // {type: null, depth: 0} ] as $from
+    | "wakes \($wakes | length) by task notification, \($from | map(select(.depth > 1)) | length) of them from an agent below depth one, and \($midturn | length) notices landed mid-turn and woke nothing",
+      ($from | map(select(.type != null)) | group_by([.depth, .type]) | sort_by(.[0].depth, -length)[]
+        | "  woken by \(.[0].type) at depth \(.[0].depth): \(length)"),
+      ($from | map(select(.type == null)) | length | select(. > 0)
+        | "  woken by a task that is no agent: \(.)")
+' "$file"
+if [ "$have_fleet" = 0 ]; then
     echo "no agent transcripts beside the session file, so no fleet"
     exit 0
 fi
@@ -373,10 +429,6 @@ spans=$(jq -R -c -n '
                       max: ([.max, $l.timestamp] | map(select(. != null)) | max)}
         end)
 ' "$subdir"/agent-*.jsonl)
-metas=$(jq -c '
-    {id: (input_filename | split("/") | last | sub("\\.meta\\.json$"; "")),
-     type: (.agentType // "default"), depth: (.spawnDepth // 1)}
-' "$subdir"/agent-*.meta.json | jq -s .)
 jq -r -n --argjson turns "$total_turns" --argjson spans "$spans" --argjson metas "$metas" '
     def ts: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
     def mins: . / 6 | round / 10;
