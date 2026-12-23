@@ -1917,8 +1917,13 @@ same "  a current decision in place of a document at a live state is named as th
     "docs/taxonomies/alpha/doctrine.md:3 says a current decision settles a pair, and the rule accepts a document at any live state|" \
     "$(pair_judge "$scratch/pn" | tr '\n' '|')"
 
-plant_pair_page "$pair_old A document at a live state is one whose status is current."
+plant_pair_page "$pair_old The rule reads a document at a live state by its lifecycle role."
 same "  a document at a live state with no word of settling is not the settlement" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair passes when a later decision settles it."
+same "  a settlement that does not name a document at a live state is not the settlement" \
     "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
     "$(pair_judge "$scratch/pn" | tr '\n' '|')"
 
