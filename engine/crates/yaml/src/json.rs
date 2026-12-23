@@ -359,6 +359,52 @@ mod tests {
         assert!(command.contains("*** Update File: docs/spec/ai-integration.md"));
     }
 
+    /// A harness may write a character outside the basic plane as two `\u`
+    /// escapes, and the decisive case is the read of a different member: one
+    /// emoji in a prompt must not lose the file name beside it (#2651).
+    #[test]
+    fn an_escaped_surrogate_pair_is_one_character_and_loses_no_other_member() {
+        let payload =
+            r#"{"prompt":"ship it \ud83d\ude80","tool_input":{"file_path":"docs/a.md"}}"#;
+        assert_eq!(
+            field(payload, &path(&["tool_input", "file_path"])).as_deref(),
+            Some("docs/a.md")
+        );
+        assert_eq!(
+            field(payload, &path(&["prompt"])).as_deref(),
+            Some("ship it \u{1F680}")
+        );
+        // Either letter case of the hexadecimal digits, and both at once.
+        for document in [
+            r#"{"a":"\uD83D\uDE80"}"#,
+            r#"{"a":"\uD83d\udE80"}"#,
+            r#"{"a":"\ud83d\ude80"}"#,
+        ] {
+            assert_eq!(
+                field(document, &path(&["a"])).as_deref(),
+                Some("\u{1F680}"),
+                "{document}"
+            );
+        }
+        // The two ends of the range: U+10000 and U+10FFFF.
+        assert_eq!(
+            field(r#"{"a":"\ud800\udc00|\udbff\udfff"}"#, &path(&["a"])).as_deref(),
+            Some("\u{10000}|\u{10FFFF}")
+        );
+        // Two pairs with text between them and after them.
+        assert_eq!(
+            field(r#"{"a":"x\ud83d\ude80y\ud83d\ude00z"}"#, &path(&["a"])).as_deref(),
+            Some("x\u{1F680}y\u{1F600}z")
+        );
+        // A pair in a key is a key a step can name.
+        assert_eq!(
+            field(r#"{"\ud83d\ude80":1}"#, &path(&["\u{1F680}"])).as_deref(),
+            Some("1")
+        );
+        assert_eq!(count(r#"{"a":["\ud83d\ude80"]}"#, &path(&["a"])), Some(1));
+        assert_eq!(count(r#"{"a":["\ud83d\ude80"]}"#, &[]), Some(1));
+    }
+
     /// The six ways a read reaches no scalar, which a caller treats alike.
     #[test]
     fn every_way_a_read_reaches_no_scalar_is_one_answer() {
