@@ -272,7 +272,13 @@ paths 'a branch with no commit of its own' at-main push refs/heads/at-main false
 paths 'a rename of a file out of engine/' rename-out push refs/heads/rename-out false true false
 paths 'a file deleted under engine/' delete-engine push refs/heads/delete-engine false true false
 
-printf '# each path of the engine run set runs the engine steps\n'
+printf '# every path outside the three corpus paths runs the engine steps\n'
+# The first rows are paths that an engine test or a step of the `engine` job
+# is known to read by name, with the test beside the path in the header of the
+# gate. The rows after `LICENSE` are paths that nobody traced to a test. They
+# run the engine steps too, because the run set is every path but three, so a
+# read that no search found cannot skip the suite. The second column is the
+# `tools` output.
 n=0
 while read -r path tools; do
   n=$((n + 1))
@@ -309,72 +315,73 @@ site/changelog/index.html false
 .headwater/taxonomy.yml false
 .headwater/overlay.yml false
 .headwater/probe.yml false
+LICENSE false
+integrations/vscode/package.json false
+site/style.css false
+mkdocs/overrides/main.html false
+.headwater/corpora.yml false
+.headwater/embedding.yml false
+tools/run/run-dir.sh true
+tools/site/site-links.sh true
+.github/ISSUE_TEMPLATE/issue.md true
 ROWS
 
-printf '# each prefix of the tools run set runs the script suites\n'
+printf '# a change to corpus content alone skips the engine steps\n'
 n=0
 while read -r path; do
   n=$((n + 1))
-  change "t-$n" "$path"
-  paths "a change to $path" "t-$n" push "refs/heads/t-$n" false false true
-  same "  the line of the tools output names $path" 1 "$(printf '%s\n' "$log" | grep -F 'script suites' | grep -c -F " $path ")"
+  change "c-$n" "$path"
+  paths "a change to $path" "c-$n" push "refs/heads/c-$n" false false false
 done <<'ROWS'
-tools/run/run-dir.sh
-tools/site/site-links.sh
-tools/repo/crates-index-wait.sh.bak
-tools/probe/layer-campaign.spec.bak
-tools/cix/a.sh
-tools/probe/armsx/a
-tools/probe/sub/a.spec
-tools/probe/a.specx
-tools/probe/arms.md
-.github/ISSUE_TEMPLATE/issue.md
+docs/a.md
+docs/spec/check-layer.md
+docs/engine/x.md
+docs/tools/ci/x.md
+docs/README.md
+docs/site/index.html
+docs/mkdocs.yml
+.headwater/ids/pd/HW-PD-0001
+.headwater/capture-cost.jsonl
 ROWS
+git checkout --quiet -b corpus-three origin/main
+commit docs/a.md 'a document'
+commit .headwater/ids/pd/HW-PD-0002 'its claim'
+commit .headwater/capture-cost.jsonl 'its reading'
+paths 'a new document with its claim and its capture-cost reading' corpus-three push refs/heads/corpus-three false false false
+git checkout --quiet -b corpus-and-one origin/main
+commit docs/a.md 'a document'
+commit .headwater/ids/pd/HW-PD-0003 'its claim'
+commit LICENSE 'one more file'
+commit docs/a.md 'a document again'
+paths 'the same with one file outside the three in a middle commit' corpus-and-one push refs/heads/corpus-and-one false true false
 
-# Paths that only look like a path of a run set. Each pattern is anchored at
-# both ends where the path is one file, and at the start where it is a
-# directory. Seven `tools/` rows of the table above are the same case for the
-# engine run set: each is a tools path and no engine path.
-printf '# a path that only looks like one of a run set skips both\n'
+# Paths that only look like one of the three corpus paths, or like a prefix of
+# the tools run set. Each pattern is anchored at both ends where the path is
+# one file, and at the start where it is a directory. So each of these runs
+# the engine steps, and none is a tools path.
+printf '# a path that only looks like corpus content runs the engine steps, and a look-alike of a tools prefix skips the script suites\n'
 n=0
 while read -r path; do
   n=$((n + 1))
   change "l-$n" "$path"
-  paths "a change to $path" "l-$n" push "refs/heads/l-$n" false false false
+  paths "a change to $path" "l-$n" push "refs/heads/l-$n" false true false
 done <<'ROWS'
-docs/engine/x.md
-docs/tools/ci/x.md
-docs/taxonomy-source/x.md
+docsx/a.md
+xdocs/a.md
+docs.md
+x/docs/a.md
+.headwater/idsx/a
+.headwater/ids.md
+x.headwater/ids/a
+.headwater/capture-cost.jsonl.bak
+.headwater/capture-cost.json
+x.headwater/capture-cost.jsonl
+.headwater/notes/a.md
+xtools/a
 site/tools/x.sh
-xengine/a.rs
-.gitattributes.bak
-x.gitattributes
 .githooksx/a
 .claudex/a
-.agentsx/a
-.codexx/a
-AGENTS.md.bak
-docs/AGENTS.md
-.mcp.json.bak
-x.mcp.json
 .githubx/a
-.headwater/taxonomy.lock.bak
-.headwater/taxonomy.yml.bak
-.headwater/overlay.yml.bak
-.headwater/probe.yml.bak
-.headwater/packages.md
-.headwater/ids/pd/HW-PD-0001
-x.headwater/probe.yml
-README.md.bak
-docs/README.md
-mkdocs.yml.bak
-mkdocs/overrides/main.html
-docs/mkdocs.yml
-site/style.css
-site/index.htmlx
-docs/site/index.html
-xsite/index.html
-LICENSE
 ROWS
 
 printf '# a name git quotes is read as a path of both sets, and a non-ASCII name is read as it is\n'
