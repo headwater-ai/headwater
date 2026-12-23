@@ -133,3 +133,36 @@ fn asking_for_a_base_keeps_the_directories_of_this_process() {
     let _ = common::scratch_base();
     assert!(base.0.is_dir() && mine.is_dir());
 }
+
+/// Two roots that one label names are two directories, and the second leaves
+/// the first in place.
+///
+/// Every file of `tests/` is a module of one executable (#2637), so every
+/// case of the crate is a thread of one process. Two files that pass one
+/// label would share a name keyed on the process and the label alone, and
+/// the second root removes what is there before it writes. The name
+/// therefore carries a count of the calls in this process. The case needs no
+/// thread and no timing: it fails whenever the second call returns the name
+/// of the first.
+#[test]
+fn two_roots_that_one_label_names_are_two_directories() {
+    let first = common::Root::new("one-label");
+    let marker = first.at.join("marker-of-the-first-root");
+    std::fs::write(&marker, "first").expect("the marker writes");
+    let second = common::Root::new("one-label");
+    assert_ne!(
+        first.at, second.at,
+        "the second root took the name of the first"
+    );
+    assert!(
+        marker.is_file(),
+        "the second root removed the first while it was held"
+    );
+    assert!(second.at.is_dir() && !second.at.join("marker-of-the-first-root").exists());
+    // The sweep still reads the process from the name, because the count
+    // comes after it.
+    for root in [&first, &second] {
+        let name = root.at.file_name().and_then(|name| name.to_str());
+        assert_eq!(name.and_then(owner), Some(std::process::id()));
+    }
+}
