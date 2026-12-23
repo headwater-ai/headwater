@@ -49,6 +49,10 @@
 # `split-debuginfo = "unpacked"` wrote 1,005.7 MB and 711.7 MB. The rebuild
 # took 98 s and 135 s with line tables and 88 s and 64 s without, on a host
 # that other builds were loading, so the time is a direction and no figure.
+# The 24 linker calls of one rebuild, timed by a `cc` that wraps the real one,
+# summed to 0.60 to 0.69 s with line tables, 0.42 to 0.44 s without and 0.57
+# to 0.62 s unpacked, over three rebuilds each, so the link is under a second
+# of a rebuild of this crate under every setting.
 # A value the caller sets wins: for one run with line numbers in every frame,
 #
 #   CARGO_PROFILE_TEST_DEBUG=line-tables-only tools/hw-cargo test -p <crate>
@@ -116,7 +120,10 @@
 #                   over the cap holds its own slot, prints one line that
 #                   names the cap and its slot, and probes once a second
 #                   until a token frees. It never fails and never times out,
-#                   so a stage waits with it. The tokens are
+#                   so a stage waits with it. One thing ends a waiter, and a
+#                   waiter on a numbered slot the same way: when the pool is
+#                   removed under it, as `--prune` removes it, the waiter
+#                   cannot open the file it probes and exits 2. The tokens are
 #                   `reserved.<n>.token` under HW_CARGO_POOL, on descriptor 7.
 #                   A numbered slot takes none.
 #   HW_CARGO_PRUNE_BELOW  free G on a root's volume under which the tool

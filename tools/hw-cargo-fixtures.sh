@@ -740,11 +740,13 @@ if command -v flock >/dev/null 2>&1; then
     : >"$pool2/target-verify-7.root"
     : >"$pool2/slot.verify-7.lock"
     : >"$pool2/unrelated"
+    : >"$pool2/target-verify-97.root"
     PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_PRUNE_BELOW=60 \
         sh "$tool" --trim >"$scratch/out" 2>"$scratch/err"
     expect "--trim removes a stale lock on each root" \
         test ! -e "$pool/slot.verify-99.lock" -a ! -e "$pool2/slot.verify-98.lock"
     expect "--trim keeps the lock of a slot that has a target" test -e "$pool2/slot.verify-7.lock"
+    expect "--trim removes a .root with no target and no lock from the second root" absent "$pool2/target-verify-97.root"
     PATH="$dfbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_RESERVED_SLOTS=4 \
         sh "$tool" --status >"$scratch/out" 2>"$scratch/err"
     expect "--status names the pool and the second root" \
@@ -882,6 +884,59 @@ if command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
     fi
     [ -n "$daemon" ] && kill "$daemon" 2>/dev/null
 
+    echo "the tokens are on the pool whichever root holds the slot"
+    # One host has one count. A token under the second root would be a second
+    # count, and a slot there would build while the pool's only token is held.
+    rm -rf "$pool" "$pool2" "$scratch/cargo-ran"
+    mkdir -p "$pool" "$pool2"
+    flock -o "$pool/reserved.1.token" sleep 60 &
+    holder_t=$!
+    sleep 1
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_SLOT=verify-7 \
+            HW_CARGO_RESERVED_SLOTS=1 FAKE_CARGO_MARK="$scratch/cargo-ran" \
+            timeout 20 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err" &
+    waiter=$!
+    sleep 3
+    expect "with the pool's only token held, a slot of the second root waits" absent "$scratch/cargo-ran"
+    expect "and no token file is under the second root" \
+        sh -c '! ls "$1"/reserved.*.token >/dev/null 2>&1' sh "$pool2"
+    kill "$holder_t" 2>/dev/null
+    wait "$waiter"
+    expect "it builds on the second root when the token frees" \
+        test "$?" -eq 0 -a -e "$scratch/cargo-ran" -a -x "$pool2/target-verify-7/dev-release/headwater"
+    wait 2>/dev/null
+
+    echo "a waiter probes every token for as long as it takes, and takes whichever frees"
+    # Both tokens are held for twelve seconds, which is past ten probes, and
+    # then the second alone is freed. The caller must still be waiting then,
+    # and must build while the first token is still held.
+    rm -rf "$pool" "$scratch/cargo-ran"
+    mkdir -p "$pool"
+    flock -o "$pool/reserved.1.token" sleep 60 &
+    holder_1=$!
+    flock -o "$pool/reserved.2.token" sleep 60 &
+    holder_2=$!
+    sleep 1
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=2 \
+            FAKE_CARGO_MARK="$scratch/cargo-ran" \
+            timeout 40 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err" &
+    waiter=$!
+    sleep 12
+    expect "after twelve seconds over the cap, the caller is still waiting and cargo has not run" \
+        sh -c 'kill -0 "$1" 2>/dev/null && [ ! -e "$2" ]' sh "$waiter" "$scratch/cargo-ran"
+    kill "$holder_2" 2>/dev/null
+    wait "$waiter"
+    expect "it builds when the second token frees" test "$?" -eq 0 -a -e "$scratch/cargo-ran"
+    expect "while the first token is still held" sh -c '! flock -n "$1" true' sh "$pool/reserved.1.token"
+    kill "$holder_1" 2>/dev/null
+    wait 2>/dev/null
+
     echo "the prune leaves the tokens alone"
     rm -rf "$pool"
     reserved_build verify-7 HW_CARGO_RESERVED_SLOTS=1
@@ -914,6 +969,15 @@ expect "a caller's own debug setting passes through unchanged" grep -qx 'debug=l
 expect "and so does its split-debuginfo setting" grep -qx 'split=unpacked' "$scratch/cargo-env"
 test_build CARGO_PROFILE_TEST_DEBUG=
 expect "an empty setting is no setting, and the tool's own is used" grep -qx 'debug=false' "$scratch/cargo-env"
+# `cargo mutants` runs `cargo test` itself, so the export is for every
+# subcommand and not for `test` alone.
+rm -f "$scratch/cargo-env"
+(
+    cd "$worktree_b" || exit 1
+    env -u CARGO_PROFILE_TEST_DEBUG PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" FAKE_CARGO_ENV="$scratch/cargo-env" \
+        sh "$tool" mutants --in-place
+) >"$scratch/out" 2>"$scratch/err"
+expect "a subcommand that is not test is handed the setting too" grep -qx 'debug=false' "$scratch/cargo-env"
 
 echo "$passed passed; $failed failed"
 [ "$failed" -eq 0 ]
