@@ -13,6 +13,10 @@
 # unwatched, the way the decisive-fixture workflow's own header found the
 # taxonomy-lock skew unwatched the first time it was written.
 #
+# It also holds the platform limit (#2622): the doc and the refuse step of
+# each action say that the action runs on Linux x86_64 runners, and none of
+# the three says that the project publishes one binary.
+#
 # It also holds `resolve-latest.py` against the three release shapes that
 # matter, with no network reachable and no corpus built: an engine release
 # with the asset this action needs, a `taxonomy/…` release (a distinct
@@ -174,6 +178,34 @@ fi
 doc_inputs_declared "$action" headwater-check
 printf '\n'
 doc_inputs_declared "$upkeep_action" headwater-upkeep
+
+printf '\n# the guide and the refuse step of each action state one platform limit, and it is the limit of the action\n'
+
+# platform_claim <label> <file> <text that holds the claim>: the file does not
+# say that the project publishes one binary, and the text says that the action
+# runs on Linux x86_64 runners. `release.yml` attaches six archives to each
+# tag, so the limit belongs to the action and not to the project (#2622).
+platform_claim() {
+    label=$1 file=$2 text=$3
+    name="$label says that the action runs on Linux x86_64 runners, and not that the project publishes one binary"
+    if grep -q 'publishes a release binary' "$file"; then
+        fail "$name" "$file still holds \`publishes a release binary\`"
+    elif ! printf '%s\n' "$text" | grep -q 'runs on Linux x86_64 runners'; then
+        fail "$name" "$file does not say \`runs on Linux x86_64 runners\` where the claim goes"
+    else
+        pass "$name"
+    fi
+}
+
+# The refuse step of an action is the one `::error::` line that reports
+# `runner.os`, so the claim is read there and not in a comment.
+refuse_text() {
+    grep '::error::' "$1" | grep -F 'runner.os'
+}
+
+platform_claim 'the guide' "$doc" "$(cat "$doc")"
+platform_claim 'the refuse step of headwater-check' "$action" "$(refuse_text "$action")"
+platform_claim 'the refuse step of headwater-upkeep' "$upkeep_action" "$(refuse_text "$upkeep_action")"
 
 printf '\n# resolve-latest.py, against the three release shapes that matter\n'
 
