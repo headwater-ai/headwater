@@ -632,11 +632,11 @@ for decision in 0021-a-subagent-waits-in-the-foreground-because-a-background-wai
         fail "HW-PD-${decision%%-*} traces to the build-order evaluation" "no traces_to edge to $evaluation in docs/process/decisions/$decision.md"
     fi
 done
-printf -- '---\nid: HW-PD-9999\nrelations:\n  governs:\n    - %s\n---\n\nIt rests on %s.\n' "$evaluation" "$evaluation" > "$scratch/decision.md"
+printf -- '---\nid: HW-PD-9999\nrelations:\n  governs:\n    - %s\n---\n\nIt rests on %s.\n\n  traces_to:\n    - %s\n' "$evaluation" "$evaluation" "$evaluation" > "$scratch/decision.md"
 if traces_to_of "$scratch/decision.md" | grep -qx "$evaluation"; then
-    fail 'a decision that names the evaluation under another relation and in its prose has no such edge' 'the reading found one'
+    fail 'a decision that names the evaluation under another relation and in its body has no such edge' 'the reading found one'
 else
-    pass 'and a decision that names the evaluation under another relation and in its prose has no such edge'
+    pass 'and a decision that names the evaluation under another relation and in its body has no such edge'
 fi
 
 # --- 11. the rule against filing an issue covers the parent, by its marker ----
