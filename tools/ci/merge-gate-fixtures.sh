@@ -291,6 +291,7 @@ tools/hw-cargo true
 tools/hw-cargo-link-fixtures.sh true
 tools/repo/crates-index-wait.sh true
 tools/probe/layer-campaign.spec true
+tools/probe/additive-campaign.spec true
 tools/probe/arms/hooks/.claude/settings.json true
 taxonomy-source/headwater-standard/taxonomy.yml false
 .claude/agents/hw-build.md true
@@ -299,6 +300,10 @@ taxonomy-source/headwater-standard/taxonomy.yml false
 .codex/hooks.json false
 AGENTS.md false
 .mcp.json false
+mkdocs.yml false
+README.md false
+site/index.html false
+site/changelog/index.html false
 .headwater/packages/headwater-standard/taxonomy.yml false
 .headwater/taxonomy.lock false
 .headwater/taxonomy.yml false
@@ -320,13 +325,15 @@ tools/repo/crates-index-wait.sh.bak
 tools/probe/layer-campaign.spec.bak
 tools/cix/a.sh
 tools/probe/armsx/a
+tools/probe/sub/a.spec
+tools/probe/a.specx
 tools/probe/arms.md
 .github/ISSUE_TEMPLATE/issue.md
 ROWS
 
 # Paths that only look like a path of a run set. Each pattern is anchored at
 # both ends where the path is one file, and at the start where it is a
-# directory. Five `tools/` rows of the table above are the same case for the
+# directory. Seven `tools/` rows of the table above are the same case for the
 # engine run set: each is a tools path and no engine path.
 printf '# a path that only looks like one of a run set skips both\n'
 n=0
@@ -358,7 +365,16 @@ x.mcp.json
 .headwater/packages.md
 .headwater/ids/pd/HW-PD-0001
 x.headwater/probe.yml
-README.md
+README.md.bak
+docs/README.md
+mkdocs.yml.bak
+mkdocs/overrides/main.html
+docs/mkdocs.yml
+site/style.css
+site/index.htmlx
+docs/site/index.html
+xsite/index.html
+LICENSE
 ROWS
 
 printf '# a name git quotes is read as a path of both sets, and a non-ASCII name is read as it is\n'
