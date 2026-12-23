@@ -59,8 +59,8 @@ impl Run {
     ///
     /// Inline HTML and a code span both arrive as code. A code span's span
     /// also holds its backticks, so only HTML is as long as its span. The one
-    /// reader of that difference, for the explicit id of `explicit_id` and the
-    /// anchor text of `anchor_text`.
+    /// reader of that difference, for the explicit id of `explicit_id`, the
+    /// anchor text of `anchor_text` and the title of `title`.
     pub fn is_inline_html(&self) -> bool {
         self.ownership == Ownership::Code
             && self.text.len() == self.span.end.offset - self.span.start.offset
@@ -169,6 +169,47 @@ impl Block {
     /// trailing runs that are not code, and the comment form only from a
     /// trailing run of inline HTML.
     pub fn explicit_id(&self) -> Option<ExplicitId> {
+        let marker = self.marker()?;
+        let mut text: String = self.runs[..marker.runs]
+            .iter()
+            .map(|run| run.text.as_str())
+            .collect();
+        text.push_str(&marker.head);
+        Some(ExplicitId {
+            id: marker.id,
+            text: text.trim_end().to_string(),
+            brace: marker.brace,
+        })
+    }
+
+    /// The title of a heading: its text without its inline HTML and without
+    /// the explicit id at its end, with no space around it.
+    ///
+    /// The name a section contract compares, so `## Setup <!-- note -->` and
+    /// `## Setup <!-- note --> {#x}` both give `Setup` (#2535). It shares the
+    /// run filter of `anchor_text` and the marker of `explicit_id`, so the
+    /// three cannot disagree about what a comment or a marker is. A code span
+    /// keeps its text. A marker that is not at the end is not an explicit id,
+    /// so `## Setup {#x} <!-- note -->` gives `Setup {#x}`. The space inside
+    /// the title stays as written: `## Release <!-- n --> notes` gives
+    /// `Release  notes`, and the reader that compares it collapses the space.
+    pub fn title(&self) -> String {
+        let marker = self.marker();
+        let (runs, head) = marker
+            .as_ref()
+            .map_or((self.runs.len(), ""), |marker| (marker.runs, &marker.head));
+        let mut text: String = self.runs[..runs]
+            .iter()
+            .filter(|run| !run.is_inline_html())
+            .map(|run| run.text.as_str())
+            .collect();
+        text.push_str(head);
+        text.trim().to_string()
+    }
+
+    /// The explicit id of a heading and where its marker starts: the heading
+    /// text is the first `runs` runs and then `head`.
+    fn marker(&self) -> Option<Marker> {
         if !matches!(self.kind, BlockKind::Heading(_)) {
             return None;
         }
@@ -182,9 +223,10 @@ impl Block {
         if tail.is_inline_html() {
             let comment = tail.text.trim().strip_prefix("<!--")?.strip_suffix("-->")?;
             let id = first_word(comment.trim_start().strip_prefix('#')?)?;
-            return Some(ExplicitId {
+            return Some(Marker {
                 id,
-                text: joined(&self.runs[..last]).trim_end().to_string(),
+                runs: last,
+                head: String::new(),
                 brace: false,
             });
         }
@@ -215,14 +257,23 @@ impl Block {
             }
             (open, id.to_string(), true)
         };
-        let mut text = joined(&self.runs[..first]);
-        text.push_str(&suffix[..open]);
-        Some(ExplicitId {
+        Some(Marker {
             id,
-            text: text.trim_end().to_string(),
+            runs: first,
+            head: suffix[..open].to_string(),
             brace,
         })
     }
+}
+
+/// Where [`Block::marker`] found the explicit id of a heading.
+struct Marker {
+    id: String,
+    /// How many runs come before the run or the runs that hold the marker.
+    runs: usize,
+    /// The text of the marker's own runs that comes before the marker.
+    head: String,
+    brace: bool,
 }
 
 /// What [`Block::explicit_id`] reads off the end of a heading.
@@ -980,6 +1031,50 @@ mod tests {
             marked("> He said \"yes\" to it.\n"),
             ["quoted:He said \"yes\" to it."]
         );
+    }
+
+    /// The title of a heading drops its inline HTML and the explicit id at
+    /// its end, and it leaves what `explicit_id` and `anchor_text` return
+    /// alone (#2535).
+    #[test]
+    fn the_title_of_a_heading_drops_its_inline_html_and_its_explicit_id() {
+        let heading = |source: &str| {
+            body_of(source)
+                .headings()
+                .next()
+                .expect("a heading")
+                .clone()
+        };
+        for (source, title) in [
+            ("## Setup\n", "Setup"),
+            ("## Setup <!-- note -->\n", "Setup"),
+            ("## <!-- note --> Setup\n", "Setup"),
+            ("## Setup {#x}\n", "Setup"),
+            ("## Setup <!-- note --> {#x}\n", "Setup"),
+            ("## Setup <!-- note --> {/* #x */}\n", "Setup"),
+            ("## Setup <!-- note --> <!-- #x -->\n", "Setup"),
+            ("## Set<!-- n -->up\n", "Setup"),
+            ("## <b>Setup</b> now\n", "Setup now"),
+            // The space inside stays as written.
+            ("## Release <!-- n --> notes\n", "Release  notes"),
+            // A code span is not HTML.
+            ("## Setup `<!-- note -->`\n", "Setup <!-- note -->"),
+            ("## Use `code` here {#x}\n", "Use code here"),
+            // A marker that is not at the end is text.
+            ("## Setup {#x} <!-- note -->\n", "Setup {#x}"),
+        ] {
+            assert_eq!(heading(source).title(), title, "{source}");
+        }
+        // The two older readers return what they did.
+        let both = heading("## Setup <!-- note --> {#x}\n");
+        let explicit = both.explicit_id().expect("an explicit id");
+        assert_eq!(explicit.id, "x");
+        assert_eq!(explicit.text, "Setup <!-- note -->");
+        assert!(explicit.brace);
+        assert_eq!(both.anchor_text(), "Setup  {#x}");
+        // A paragraph has no marker, and its title is its text without HTML.
+        let body = body_of("Setup <!-- note --> {#x}\n");
+        assert_eq!(body.blocks[0].title(), "Setup  {#x}");
     }
 
     fn body_of(source: &str) -> Body {

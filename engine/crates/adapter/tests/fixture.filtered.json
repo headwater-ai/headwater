@@ -1459,7 +1459,7 @@
     {
       "rule": "section.required.missing",
       "scope": "document",
-      "version": 3,
+      "version": 4,
       "obligations": [
         "OB-FIX-9"
       ]
@@ -1467,7 +1467,7 @@
     {
       "rule": "scaffold.placeholder.unwritten",
       "scope": "document",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {
