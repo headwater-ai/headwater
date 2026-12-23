@@ -454,8 +454,7 @@ mod tests {
     /// emoji in a prompt must not lose the file name beside it (#2651).
     #[test]
     fn an_escaped_surrogate_pair_is_one_character_and_loses_no_other_member() {
-        let payload =
-            r#"{"prompt":"ship it \ud83d\ude80","tool_input":{"file_path":"docs/a.md"}}"#;
+        let payload = r#"{"prompt":"ship it \ud83d\ude80","tool_input":{"file_path":"docs/a.md"}}"#;
         assert_eq!(
             field(payload, &path(&["tool_input", "file_path"])).as_deref(),
             Some("docs/a.md")
