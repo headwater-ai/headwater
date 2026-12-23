@@ -13,6 +13,8 @@ relations:
     - engine/crates/cli/src/harness*.rs
     - engine/crates/cli/harness/**
     - engine/crates/cli/tests/init_harness*.rs
+  traces_to:
+    - HW-DR-0188
 ---
 
 # headwater init
@@ -105,7 +107,7 @@ With no selection, the step writes each skill at two paths and the agent at one.
 
 - When the path holds no file, the step writes the file.
 - When the file holds the bytes of this release, the step writes nothing. So a second run writes nothing.
-- When the file ends with the line and the digest agrees with the bytes before it, an earlier release wrote the file. Nobody edited it since. The step writes the text of this release over it.
+- When the file ends with the line and the digest agrees with the bytes before it, the step wrote the file. An earlier release wrote it, or this release wrote it for another value of [`harness_policy`](#the-policy-file-of-the-adopter). Nobody edited it since. The step writes the text of this release over it.
 - In every other case, somebody edited the file or another tool wrote it. The step names the path on standard error, writes no file of the set, and exits 1. Move the file away, or delete it, and run the step again.
 
 **A JSON file holds no record line, so the step merges its entries into it.** `.claude/settings.json` and `.mcp.json` also hold the entries of the adopter. The step reads the file, and it adds each of its entries that the file does not hold: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=files headwater init --harness merges into the repository of the adopter -->
@@ -168,7 +170,7 @@ The value is `claude-code`, `copilot-cli` or `codex`. `init --harness` and `init
 
 **The step removes a copy that the selection leaves out, when the step wrote it and nobody edited it.** Such a copy comes from an earlier run that wrote more files. The step first decides every path. When a selected path holds a file that the step did not write, it writes, removes and records nothing. The same is true when it refuses [a hook script of an earlier release](#the-hook-scripts-of-an-earlier-release). Otherwise it writes the line of `--for`, then the files, and then it removes. It prints one line for each left-out copy that it found:
 
-- A skill or an agent file that holds the bytes of this release, or that an earlier release wrote, is removed. A directory above it goes too when it is empty.
+- A skill or an agent file that holds the bytes of this release, or that the step wrote before and nobody edited, is removed. A directory above it goes too when it is empty.
 - A file that somebody edited, or that another tool wrote, stays. The Copilot CLI continues to read an edited skill under `.agents/skills/` before the copy of `claude-code`. Delete the file when nobody needs it.
 - A file whose path goes through a symbolic link stays, and so does a file that a selected path also leads to. In a repository where `.agents/skills` links to `.claude/skills`, the two copies are one file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
 - `.claude/settings.json` loses the hook entries of the step, which occurs under `codex` alone. Each other entry stays, and the step removes the file when nothing is left in it. A hook entry whose command somebody edited stays. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
@@ -213,7 +215,7 @@ The step reads and changes nothing outside `<dir>`. It does not bind a repositor
 | the hook entries | `hooks/hooks.json` |
 | the `headwater` MCP server | `.mcp.json` |
 
-The five Markdown files hold the same bytes as the copies of [the harness step](#the-harness-step). The manifest states the name `headwater`, and the version of the engine that wrote the folder. Its `metadata.headwater` member holds a digest of each other file and one digest of the manifest.
+The five Markdown files hold the same bytes as the copies of [the harness step](#the-harness-step) in a repository that names [no policy file](#the-policy-file-of-the-adopter). The manifest states the name `headwater`, and the version of the engine that wrote the folder. Its `metadata.headwater` member holds a digest of each other file and one digest of the manifest.
 
 **The hooks and the server are silent in a repository that does not use Headwater.** Each hook entry looks for `.headwater/taxonomy.yml` in the project. When the file is not there, the entry prints nothing and exits 0. [`headwater hook`](headwater-hook.md#the-entries-of-the-plugin) states the entries. [`headwater mcp`](headwater-mcp.md#environment) then answers with no tool. An engine older than this option ignores the variable, so its server still fails there. A session that starts in a directory below the repository root is in such a project.
 
