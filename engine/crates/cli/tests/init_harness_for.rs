@@ -842,3 +842,63 @@ fn the_line_leaves_the_lock_current() {
     std::fs::write(root.at.join(CONSUMER), edited).expect("writes");
     assert!(stale(), "an edit of the bundles makes one finding");
 }
+
+// The policy file of the adopter (#2612). The declaration names it in one
+// line, `harness_policy: <path>`, and the orient skill that the step writes
+// then names that path. The engine never opens the file.
+
+const POLICY: &str = "docs/agent-policy.md";
+const ORIENT: [&str; 2] = [
+    ".claude/skills/headwater-orient/SKILL.md",
+    ".agents/skills/headwater-orient/SKILL.md",
+];
+
+impl Scratch {
+    /// A repository whose declaration ends with `lines`.
+    fn declaring(label: &str, lines: &str) -> Scratch {
+        let scratch = Scratch::empty(label);
+        scratch.write(CONSUMER, format!("{DECLARATION}{lines}"));
+        scratch
+    }
+}
+
+/// The decisive case. A step that writes the reference and still holds the
+/// compiled text under `--check` passes the first two parts and fails the
+/// third, and the next run of a careless branch then removes the reference.
+#[test]
+fn the_orient_copies_name_the_policy_file_and_the_check_holds_the_reference_and_not_the_content() {
+    let scratch = Scratch::declaring("policy", &format!("harness_policy: {POLICY}\n"));
+    scratch.write(POLICY, "# What a departure owes\n\nCorrect the document.\n");
+    succeeded(&scratch.run(&["init", "--harness"]), "the install");
+    for path in ORIENT {
+        let text = scratch.read(path);
+        assert!(
+            text.contains(&format!("`{POLICY}`")),
+            "{path} does not name the policy file:\n{text}"
+        );
+    }
+    succeeded(&scratch.check(), "the check of what the step wrote");
+
+    // The content of the policy file is the adopter's, and the check reads
+    // none of it.
+    scratch.write(POLICY, "# Another policy\n\nAsk the owner first.\n");
+    succeeded(&scratch.check(), "the check after the policy changed");
+    std::fs::remove_file(scratch.0.join(POLICY)).expect("removes");
+    succeeded(&scratch.check(), "the check with no file at the path");
+
+    // The bytes that this release writes with no policy, with a record line
+    // that agrees with them, lack the reference.
+    let orient = headwater_cli::harness::SET[0];
+    assert_eq!(orient.name, "headwater-orient");
+    for path in ORIENT {
+        let held = scratch.read(path);
+        scratch.write(path, headwater_cli::harness::installed(orient.text));
+        let checked = scratch.check();
+        refused(&checked, "a copy with no reference");
+        assert!(err(&checked).contains(path), "{}", err(&checked));
+        let other = ORIENT.iter().find(|other| **other != path).expect("two");
+        assert!(!err(&checked).contains(other), "{}", err(&checked));
+        scratch.write(path, held);
+        succeeded(&scratch.check(), "the copy put back");
+    }
+}
