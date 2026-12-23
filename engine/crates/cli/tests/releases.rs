@@ -486,6 +486,25 @@ fn two_builds_of_one_version_keep_the_order_of_the_index() {
     assert_eq!(versions(&ran.stdout), ["1.0.0+b", "1.0.0+a", "0.9.0"]);
 }
 
+/// An engine entry whose `targets` object is empty states no archive, so it
+/// states no location that lacks a digest. The contract says the verb prints
+/// it with no target, and a reader that refuses it fails here.
+#[test]
+fn an_engine_entry_with_no_target_is_printed_with_no_target() {
+    let root = scratch("empty-targets");
+    let index = index_file(
+        &root,
+        "{\"format\":1,\"engine\":[{\"version\":\"1.0.0\",\"targets\":{}}]}",
+    );
+    let ran = headwater(&root, &["releases", "--index", &index]);
+    assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+    assert_eq!(
+        ran.stdout,
+        "{\n  \"format\": 1,\n  \"releases\": [\n    {\n      \"version\": \"1.0.0\",\n      \
+         \"targets\": {}\n    }\n  ]\n}\n"
+    );
+}
+
 /// #1756 again, inside one release: a text sort and a sort by the three numbers
 /// both get the pre-releases of a release wrong. The release is above both of
 /// its pre-releases, and `rc.2` is above `rc.1`.
