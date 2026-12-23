@@ -37,9 +37,9 @@
 #
 #   tools/hw-cargo build --profile dev-release -p headwater-cli --locked
 #   tools/hw-cargo test --workspace
-#   tools/hw-cargo --prune     # remove every pooled target directory
+#   tools/hw-cargo --prune     # remove every pooled target directory, on both roots
 #   tools/hw-cargo --trim      # run the prune below once, and build nothing
-#   tools/hw-cargo --status    # print the pool, its slots and their sizes
+#   tools/hw-cargo --status    # print each root, its slots and their sizes, and the cap
 #
 # Environment:
 #   HW_CARGO_SLOTS  concurrent slots, default 3
@@ -59,8 +59,47 @@
 #                   behind three builders, gave up on its engine, and skipped
 #                   `headwater check` and `generate --check`. Two verifiers at
 #                   once queue on each other and never on a builder.
-#   HW_CARGO_PRUNE_BELOW  free G on the pool's volume under which the tool
-#                   prunes before it builds, default 60; 0 turns it off
+#   HW_CARGO_POOL_RESERVED  a second root, for the reserved slots (#2638).
+#                   When it names a directory, every slot that HW_CARGO_SLOT
+#                   names by a name takes its `target-<name>`, its
+#                   `target-<name>.root` and its `slot.<name>.lock` from that
+#                   directory: `verify-<N>`, `maintainer-<N>`, `mutants-<N>`
+#                   and any other name. The numbered slots stay on
+#                   HW_CARGO_POOL, and so does a HW_CARGO_SLOT that is a
+#                   number from 1 to HW_CARGO_SLOTS. A reserved target is
+#                   built cold, used for one issue and removed, so its writes
+#                   are the ones a second disk can take from the pool's. Unset,
+#                   or naming the pool itself, it changes no path.
+#                   The tool never creates this directory. `mkdir -p` of a
+#                   path on a disk that is not mounted makes the directory on
+#                   the volume under the mount point, and on this host that
+#                   volume is the one whose ENOSPC turned CI red on
+#                   2026-09-26. So make the directory once, on the mounted
+#                   volume. When the name is not a directory this user can
+#                   write, the tool prints one line and builds the reserved
+#                   slot on HW_CARGO_POOL, as if the variable were unset. A
+#                   directory somebody made under the mount point while the
+#                   disk was away reads as a root, and nothing here can tell.
+#   HW_CARGO_RESERVED_SLOTS  how many reserved slots build at once, default 2;
+#                   0 is no cap. Each reserved slot has its own lock, so
+#                   before #2638 nothing counted them, and eight reserved and
+#                   numbered targets were live at once on 2026-12-23 while the
+#                   pool's disk read 83 to 100% busy. With the default, a
+#                   full host runs HW_CARGO_SLOTS + 2 builds, which is 5
+#                   builds and 10 cargo jobs at the other defaults, on the 18
+#                   cores this host reads today. The figure is a choice and
+#                   not a measurement: 2 lets one verify and one mutants or
+#                   maintainer run build together, and a run that keeps more
+#                   verifiers than that in flight raises it. A reserved caller
+#                   over the cap holds its own slot, prints one line that
+#                   names the cap and its slot, and probes once a second
+#                   until a token frees. It never fails and never times out,
+#                   so a stage waits with it. The tokens are
+#                   `reserved.<n>.token` under HW_CARGO_POOL, on descriptor 7.
+#                   A numbered slot takes none.
+#   HW_CARGO_PRUNE_BELOW  free G on a root's volume under which the tool
+#                   prunes that root before it builds, default 60; 0 turns it
+#                   off
 #   HW_CARGO_IDLE_MIN  minutes a reserved slot's target must be unchanged
 #                   before the prune removes it whole, default 120
 #
@@ -81,6 +120,15 @@
 #   3. `incremental` under every profile of each slot;
 #   4. `debug` of each numbered slot, the largest first. `dev-release` is
 #      never removed, because every engine build reuses it.
+#
+# With a second root, the prune runs once for each root, the pool first. Each
+# run reads its own root's volume with its own `df` call and stops on that
+# figure, so a full pool never empties the second root and a full second root
+# never takes a builder's products. Steps 1 to 3 run on both roots, and step 2
+# on the pool still removes a reserved target that was built there before the
+# variable was set. Step 4 runs for the pool alone. `--prune` removes the pool,
+# and from the second root it removes every `target-*` and `slot.*.lock` and
+# keeps the directory, which the tool would not make again.
 #
 # Nothing in a slot is removed without that slot's lock, taken with `flock -n`
 # on descriptor 8 and held until the removal returns, so a busy slot, the
