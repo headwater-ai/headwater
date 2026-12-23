@@ -676,6 +676,19 @@ fn an_index_the_reader_does_not_expect_is_refused_by_name_and_nothing_is_printed
             arguments: &[],
             names: &["the engine stream states version 0.17.0 twice"],
         },
+        // The two are not side by side, so a check against only the entry
+        // before does not find them.
+        Refusal {
+            label: "the-engine-version-twice-with-one-between",
+            index: format!(
+                "{{\"format\": 1, \"engine\": [{}, {}, {}]}}",
+                engine_entry("0.17.0"),
+                engine_entry("0.16.0"),
+                engine_entry("0.17.0")
+            ),
+            arguments: &[],
+            names: &["the engine stream states version 0.17.0 twice"],
+        },
         Refusal {
             label: "a-version-that-is-a-number",
             index: package_index(&format!(

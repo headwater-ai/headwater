@@ -123,7 +123,7 @@ No release publishes an index yet, so this verb has no default location, and `--
 |---|---|
 | `<package>` | The name of one package, as the index writes it. Without it the verb answers the engine stream. |
 | `--range <range>` | Keep only the versions that satisfy this requirement range. A range is a list of comparators with a space between them, such as `>=5.6 <6`. |
-| `--index <path-or-location>` | The index to read. A value that opens with `https://` or `http://` is a location. Any other value is a path. The verb fetches over https, and over plain http only from this machine. It follows at most 10 redirects under the same rule. It reads at most 4 MiB. A connection must open within 10 s, and the whole fetch must end within 30 s. It sends no credential. |
+| `--index <path-or-location>` | The index to read. A value that opens with `https://` or `http://` is a location. Any other value is a path. The verb fetches over https, and over plain http only from this machine. It follows at most 10 redirects under the same rule. It reads at most 4 MiB. The time to read an index is linear in its size, so this bound on the size is also a bound on the work. A connection must open within 10 s, and the whole fetch must end within 30 s. It sends no credential. |
 | `--root <path>` | Accepted for the global parser. This verb reads nothing under it. |
 | `--no-color` | Force plain text on both streams. The artifact carries no color at any setting. |
 | `--no-banner` | Accepted and does nothing, since only the root help screen prints a masthead. |

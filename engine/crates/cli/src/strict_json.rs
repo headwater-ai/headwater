@@ -359,6 +359,14 @@ mod tests {
         assert_eq!(parse("{}"), Ok(Value::Object(vec![])));
         assert_eq!(parse("[ ]"), Ok(Value::Array(vec![])));
         assert_eq!(parse("{ }"), Ok(Value::Object(vec![])));
+        // Two names that differ in letter case are two members.
+        assert_eq!(
+            parse("{\"a\":1,\"A\":2}"),
+            Ok(Value::Object(vec![
+                ("a".to_string(), number("1")),
+                ("A".to_string(), number("2")),
+            ]))
+        );
         assert_eq!(
             parse(" \t\r\n[1 , \"b\",[null] ,{\"k\" : true}]\n"),
             Ok(Value::Array(vec![

@@ -266,6 +266,9 @@ fn stream(text: &str, source: &str, package: Option<&str>) -> Result<Vec<Entry>,
         }
     };
     let mut entries: Vec<Entry> = Vec::new();
+    // A set, and not a scan of `entries`: every step of this read costs time
+    // linear in the index, because the index comes from a location.
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for (at, node) in listed.iter().enumerate() {
         let place = format!("entry {} of {label} in {source}", at + 1);
         let Some(map) = node.as_object() else {
@@ -276,14 +279,14 @@ fn stream(text: &str, source: &str, package: Option<&str>) -> Result<Vec<Entry>,
         };
         let version = Version::read(text)
             .map_err(|why| format!("{place} states a version that does not read: {why}"))?;
-        if entries.iter().any(|entry| entry.text == text) {
+        if !seen.insert(text) {
             return Err(format!(
                 "{label} states version {text} twice in {source}, and one version names one digest"
             ));
         }
         let rest = match package {
-            None => targets(map, &format!("the engine {text} in {source}"))?,
-            Some(name) => artifact(map, &format!("`{name}` {text} in {source}"))?,
+            None => targets(map, &|| format!("the engine {text} in {source}"))?,
+            Some(name) => artifact(map, &|| format!("`{name}` {text} in {source}"))?,
         };
         entries.push(Entry {
             text: text.to_string(),
@@ -308,27 +311,36 @@ fn hex64(text: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// The words that name one place in the index, for a refusal.
+///
+/// A place is written only when a refusal needs it. It holds the version of
+/// its entry, and an entry with one version of 2 MiB and 20,000 targets took
+/// 1.4 s when each target wrote its place before it was read (2026-12-23).
+type Place<'a> = &'a dyn Fn() -> String;
+
 /// The `location` and the digest member `key` of one object, or the sentence
 /// that refuses it. `shaped` says whether a digest has the shape the contract
 /// states, and `shape` names that shape.
 fn located(
     map: &Members,
-    place: &str,
+    place: Place,
     key: &str,
     shaped: fn(&str) -> bool,
     shape: &str,
 ) -> Result<Vec<(String, Json)>, String> {
     let Some(location) = member(map, "location") else {
-        return Err(format!("{place} states no `location`"));
+        return Err(format!("{} states no `location`", place()));
     };
     let Some(digest) = member(map, key) else {
         return Err(format!(
-            "{place} states no `{key}`, and an entry with no digest is never answered"
+            "{} states no `{key}`, and an entry with no digest is never answered",
+            place()
         ));
     };
     if !shaped(digest) {
         return Err(format!(
-            "{place} states `{key}` as `{digest}`, which is not {shape}"
+            "{} states `{key}` as `{digest}`, which is not {shape}",
+            place()
         ));
     }
     Ok(vec![
@@ -339,7 +351,7 @@ fn located(
 
 /// The members of a package entry after its version: the location of the zip
 /// and the release digest that `taxonomy vendor --expect` takes.
-fn artifact(map: &Members, place: &str) -> Result<Vec<(String, Json)>, String> {
+fn artifact(map: &Members, place: Place) -> Result<Vec<(String, Json)>, String> {
     located(
         map,
         place,
@@ -351,15 +363,15 @@ fn artifact(map: &Members, place: &str) -> Result<Vec<(String, Json)>, String> {
 
 /// The members of an engine entry after its version: one `targets` object,
 /// with the location of each archive and the SHA-256 of its bytes.
-fn targets(map: &Members, place: &str) -> Result<Vec<(String, Json)>, String> {
+fn targets(map: &Members, place: Place) -> Result<Vec<(String, Json)>, String> {
     let Some(stated) = get(map, "targets").and_then(Value::as_object) else {
-        return Err(format!("{place} states no `targets` object"));
+        return Err(format!("{} states no `targets` object", place()));
     };
     let mut targets = Vec::new();
     for (name, target) in stated {
-        let place = format!("target `{name}` of {place}");
+        let place = || format!("target `{name}` of {}", place());
         let Some(map) = target.as_object() else {
-            return Err(format!("{place} is not an object"));
+            return Err(format!("{} is not an object", place()));
         };
         let members = located(
             map,
@@ -414,6 +426,26 @@ mod tests {
             None
         )
         .is_ok());
+    }
+
+    /// The cost of an entry is linear in its targets, whatever the length of
+    /// its version. With the place of each target written before the target
+    /// was read, this entry copies its version of 16 MiB 160,000 times.
+    #[test]
+    fn an_entry_with_a_long_version_and_many_targets_reads_in_seconds() {
+        let version = format!("1.0.0-{}", vec!["a"; 8 * 1024 * 1024].join("."));
+        let targets: Vec<String> = (0..160_000)
+            .map(|n| format!("\"t{n}\":{{\"location\":\"x\",\"sha256\":\"{A}\"}}"))
+            .collect();
+        let text = format!(
+            "{{\"format\":1,\"engine\":[{{\"version\":\"{version}\",\"targets\":{{{}}}}}]}}",
+            targets.join(",")
+        );
+        let began = std::time::Instant::now();
+        let answered = answer(&text, "the index", None, None).expect("the entry reads");
+        let spent = began.elapsed();
+        assert_eq!(answered.matches("\"sha256\": ").count(), 160_000);
+        assert!(spent.as_secs() < 30, "160,000 targets took {spent:?}");
     }
 
     /// The cost of a stream is linear in its entries. With a scan of the
