@@ -83,7 +83,7 @@ package: headwater/standard
 # on load and before any comparison a consumer's pin makes, and the refusal
 # names both files and both numbers. Whether a taxonomy source should carry a
 # version at all is a meta-schema question that #212 leaves open.
-version: 5.12.1
+version: 5.12.2
 requires_engine: ">=0.16.0 <2"
 
 contents:
