@@ -941,6 +941,15 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     let out = advisory(&review(root, "deleted", false), false);
     assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
 
+    // The limit that the contract states: `route` finds no document that
+    // names the exact path of a file that is gone.
+    restore(root);
+    std::fs::remove_file(root.join("src/main.rs")).expect("removes");
+    silent(
+        &review(root, "deleted exact", false),
+        "a deleted exact path",
+    );
+
     // Two documents govern the file, and one of them changed.
     restore(root);
     std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
