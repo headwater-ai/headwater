@@ -15,6 +15,32 @@ pub const PROJECTION_REFUSED: &str = "the taxonomy declares a projection that `h
 pub const LINKED_REFUSED: &str = "the taxonomy declares a path that leaves the repository \
                                   through a symbolic link, so no lock is written";
 
+/// What `headwater json field` and `headwater json count` say on standard
+/// error when the read reaches nothing. `wanted` is what the second word
+/// reads for, as the sentence says it: `no scalar` for `field`.
+///
+/// The sentence names the path, and every way of reaching nothing is that one
+/// sentence, because a caller that told them apart would act on the shape of
+/// a message it did not write. One cause has a sentence of its own: an object
+/// that holds half of a surrogate pair. That sentence moves neither the exit
+/// status nor standard output, so a caller that reads the status still cannot
+/// tell the states apart. A person who reads standard error learns which
+/// escape to look for, where the other sentence named a path that the object
+/// does hold (#2651).
+pub fn json_reached_nothing(text: &str, path: &[String], wanted: &str) -> String {
+    if let Some(escape) = headwater_yaml::json::unpaired_surrogate(text) {
+        return format!(
+            "the `{escape}` escape in the object on standard input is half of a surrogate pair, \
+             so it stands for no character and the object was not read"
+        );
+    }
+    let named = match path.is_empty() {
+        true => ".".to_string(),
+        false => path.join("."),
+    };
+    format!("`{named}` reaches {wanted} of the object on standard input")
+}
+
 /// Each shelf path and projection output of `taxonomy` that leads out of the
 /// repository at `root` through a symbolic link, one line each, and empty
 /// where none does. `headwater_lock::at` runs the same walk, so a lock that

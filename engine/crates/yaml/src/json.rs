@@ -593,6 +593,9 @@ mod tests {
         ));
         // Outside a double-quoted string the pass reads no escape.
         assert_eq!(unpaired_surrogate(r"a: \ud83d"), None);
+        // A string that closed is closed: the text after it is outside one.
+        assert_eq!(unpaired_surrogate(r#"{"a": \ud83d}"#), None);
+        assert_eq!(unpaired_surrogate(r#"{"a":"x", "b": \ude80}"#), None);
     }
 
     /// The six ways a read reaches no scalar, which a caller treats alike.

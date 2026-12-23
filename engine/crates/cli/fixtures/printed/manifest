@@ -952,6 +952,14 @@ outcome = refuse
 stdin = "{\"a\":[\"\\ude80\"]}"
 run = json count
 
+# With no key the sentence names the document itself, as `.`.
+
+[json-count-document-a-scalar]
+row = headwater json count
+outcome = refuse
+stdin = "7"
+run = json count
+
 [json-quote-reads-no-escape]
 row = headwater json quote
 outcome = pass

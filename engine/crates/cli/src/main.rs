@@ -1002,30 +1002,8 @@ fn json_field(path: &[String]) -> ExitCode {
             println!("{value}");
             ExitCode::SUCCESS
         }
-        None => refuse(&half_of_a_pair(&text).unwrap_or_else(|| {
-            format!(
-                "`{}` reaches no scalar of the object on standard input",
-                path.join(".")
-            )
-        })),
+        None => refuse(&refusals::json_reached_nothing(&text, path, "no scalar")),
     }
-}
-
-/// The refusal for an object that holds half of a surrogate pair, or `None`
-/// for an object that holds none.
-///
-/// It is a second sentence for one cause of the one answer, and it moves
-/// neither the exit status nor standard output, so a caller that reads the
-/// status still cannot tell the states apart. A person who reads standard
-/// error learns which escape to look for, where "reaches no scalar" named a
-/// path that the object does hold (#2651).
-fn half_of_a_pair(text: &str) -> Option<String> {
-    headwater_yaml::json::unpaired_surrogate(text).map(|escape| {
-        format!(
-            "the `{escape}` escape in the object on standard input is half of a surrogate pair, \
-             so it stands for no character and the object was not read"
-        )
-    })
 }
 
 /// `headwater json count [<key>...]`.
@@ -1041,15 +1019,11 @@ fn json_count(path: &[String]) -> ExitCode {
             println!("{count}");
             ExitCode::SUCCESS
         }
-        None => refuse(&half_of_a_pair(&text).unwrap_or_else(|| {
-            format!(
-                "`{}` reaches no array and no object of the object on standard input",
-                match path.is_empty() {
-                    true => ".".to_string(),
-                    false => path.join("."),
-                }
-            )
-        })),
+        None => refuse(&refusals::json_reached_nothing(
+            &text,
+            path,
+            "no array and no object",
+        )),
     }
 }
 
