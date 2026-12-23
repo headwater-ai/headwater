@@ -77,6 +77,11 @@
 //! **A rule that compared the whole heading text only** passes
 //! `explicit-id.md`, whose empty `## Decision {#decide}` names `Decision` by
 //! its text without the marker, as `section.required.missing` reads it.
+//!
+//! **A rule that found its headings without the title** passes
+//! `comment-heading.md`, whose empty `## Decision <!-- note -->` names
+//! `Decision` by its title (#2535). `comment-heading-written.md` has the same
+//! heading and a paragraph under it, so the rule passes it.
 
 use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
@@ -195,6 +200,7 @@ fn a_written_document_and_each_neighbor_reading_pass() {
         "decisions/unclosed-comment.md",
         "decisions/image-only.md",
         "decisions/quoted-in-range.md",
+        "decisions/comment-heading-written.md",
     ] {
         let path = format!("placeholder/{file}");
         // Classified, so the silence is a verdict and not an omission.
@@ -279,6 +285,7 @@ fn an_empty_section_is_empty_at_the_end_of_the_body_under_bare_sub_headings_and_
         "decisions/sub-headings-empty.md",
         "decisions/comment-only.md",
         "decisions/explicit-id.md",
+        "decisions/comment-heading.md",
         "decisions/linked-sub-headings.md",
     ] {
         assert_eq!(lines(&run, file), [12], "{file}");

@@ -272,7 +272,73 @@ fn an_explicit_heading_id_still_names_its_section() {
         ],
     );
     let report = root.report();
-    let missing: Vec<&str> = report
+    assert_eq!(
+        missing_sections(&report),
+        vec!["docs/decisions/0004-misses.md"],
+        "`## Context {{#background}}` names `Context`, and `## Contexts {{#context}}` does not\n{report}"
+    );
+}
+
+/// A heading with an HTML comment names the section of its title: the comment
+/// is not part of the name, with an explicit id after it or without one, and
+/// a `headwater allow` directive is such a comment. A comment in a code span
+/// is text, and the text of a comment names nothing (#2535).
+#[test]
+fn a_heading_with_a_comment_still_names_its_section() {
+    let root = Root::new(
+        "comment-section",
+        &[
+            (
+                "docs/decisions/0003-comment.md",
+                decision("HW-DR-0003", "Comment", "## Context <!-- note -->", ""),
+            ),
+            (
+                "docs/decisions/0004-comment-and-id.md",
+                decision(
+                    "HW-DR-0004",
+                    "Comment and id",
+                    "## Context <!-- note --> {#x}",
+                    "",
+                ),
+            ),
+            (
+                "docs/decisions/0005-directive.md",
+                decision(
+                    "HW-DR-0005",
+                    "Directive",
+                    "## Context <!-- headwater allow=language.sentence.too_long scope=block until=2027-12-31 reason=false_positive note=a case -->",
+                    "",
+                ),
+            ),
+            (
+                "docs/decisions/0006-code-span.md",
+                decision("HW-DR-0006", "Code span", "## Context `<!-- note -->`", ""),
+            ),
+            (
+                "docs/decisions/0007-comment-text.md",
+                decision(
+                    "HW-DR-0007",
+                    "Comment text",
+                    "## Contexts <!-- Context -->",
+                    "",
+                ),
+            ),
+        ],
+    );
+    let report = root.report();
+    assert_eq!(
+        missing_sections(&report),
+        vec![
+            "docs/decisions/0006-code-span.md",
+            "docs/decisions/0007-comment-text.md"
+        ],
+        "a comment is not part of the section name, and a code span is\n{report}"
+    );
+}
+
+/// The path of each `section.required.missing` finding of a JSON report.
+fn missing_sections(report: &str) -> Vec<&str> {
+    report
         .split("\"rule\": \"section.required.missing\"")
         .skip(1)
         // A finding states its severity, and an entry of `rules` does not.
@@ -284,10 +350,5 @@ fn an_explicit_heading_id_still_names_its_section() {
                 .nth(1)
                 .and_then(|rest| rest.split('"').next())
         })
-        .collect();
-    assert_eq!(
-        missing,
-        vec!["docs/decisions/0004-misses.md"],
-        "`## Context {{#background}}` names `Context`, and `## Contexts {{#context}}` does not\n{report}"
-    );
+        .collect()
 }
