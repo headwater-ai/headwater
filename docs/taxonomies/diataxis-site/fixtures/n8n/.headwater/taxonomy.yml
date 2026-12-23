@@ -1,19 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The consumer declaration for the n8n skills corpus. It is not read from here:
-# `headwater check` reads one corpus root, and this tree sits inside a directory
-# that this repository excludes from its own corpus. `README.md` beside this
+# this tree sits inside a directory that this repository excludes from its own
+# corpus, `docs/taxonomies/*/fixtures/**`. `README.md` beside this
 # directory states the commands that assemble a scratch root out of this file,
 # `overlay.yml`, `packages/headwater-standard/` and `corpus/.agents/`.
 #
 # `corpus.root` is `.agents`, the same root the standards-spec fixture uses for
 # the same repository at the same pin. This is a third corpus of one repository
-# and not an extension of either earlier one: `corpus.root` is a single scalar,
-# and a shelf set is a property of the entry rather than of the tree.
+# and not an extension of either earlier one: each fixture takes a different
+# bundle, all the roots of one corpus share one taxonomy (`corpus.roots`,
+# HW-DR-0125), and a shelf set is a property of the entry rather than of the
+# tree.
 
 taxonomy:
   package: headwater/standard
-  version: 5.12.0
+  version: 5.12.2
   bundles: [diataxis-site]
   overlay: .headwater/overlay.yml
 

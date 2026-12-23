@@ -5762,11 +5762,17 @@ sed "s/installs version $engine_esc/installs version 0.0.1/" "$tutorial_md" >"$s
 same "  a tutorial whose prose line alone names another version is refused" \
     "$scratch/engine-tag/prose.md says it installs version 0.0.1 and the page downloads \`$engine_tag\`" \
     "$(tutorial_tag_judge "$scratch/engine-tag/prose.md" "$readme")"
-sed "s/headwater-$engine_tag-aarch64/headwater-v0.0.1-aarch64/" "$tutorial_md" >"$scratch/engine-tag/mac.md"
+# The tutorial names no archive but the one of its block and links no release
+# page since #2621, so these two cases plant the mention beside a sentence
+# that stays. `grep` holds that each plant landed, because a `sed` that
+# matches nothing writes a copy that passes.
+sed 's/The archive holds a static build/On macOS on Apple silicon, it is `headwater-v0.0.1-aarch64-apple-darwin.tar.gz`. &/' "$tutorial_md" >"$scratch/engine-tag/mac.md"
+same "  the macOS archive name was planted" "1" "$(grep -c 'headwater-v0\.0\.1-aarch64' "$scratch/engine-tag/mac.md")"
 same "  a tutorial whose macOS archive name alone names another release is refused" \
     "$scratch/engine-tag/mac.md names v0.0.1 $engine_tag and the page downloads \`$engine_tag\`" \
     "$(tutorial_tag_judge "$scratch/engine-tag/mac.md" "$readme")"
-sed "s|releases/tag/$engine_tag|releases/tag/v0.0.1|" "$tutorial_md" >"$scratch/engine-tag/page.md"
+sed 's|The archive holds a static build|Each archive has a checksum file on [the release page](https://github.com/headwater-ai/headwater/releases/tag/v0.0.1). &|' "$tutorial_md" >"$scratch/engine-tag/page.md"
+same "  the release-page link was planted" "1" "$(grep -c 'releases/tag/v0\.0\.1' "$scratch/engine-tag/page.md")"
 same "  a tutorial whose release-page link alone names another release is refused" \
     "$scratch/engine-tag/page.md names v0.0.1 $engine_tag and the page downloads \`$engine_tag\`" \
     "$(tutorial_tag_judge "$scratch/engine-tag/page.md" "$readme")"

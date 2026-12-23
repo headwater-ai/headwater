@@ -1,4 +1,4 @@
-headwater/standard 5.12.0
+headwater/standard 5.12.2
 
 sources, in application order
   .headwater/packages/headwater-standard/taxonomy.yml
@@ -143,7 +143,7 @@ operations
 
 declarations, by member count
   taxonomy: headwater/standard
-  version: 5.12.0
+  version: 5.12.2
   purposes: 6 members
   vocabularies: 1 member
   facets: 19 members

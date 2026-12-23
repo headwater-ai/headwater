@@ -169,6 +169,26 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
+# 5.12.2 changes one doctrine paragraph, and no declaration that a check
+# reads. Finding 6 of the decision-record doctrine now says that a pair
+# passes when a document at a live state settles it, as
+# `relation.pair.invalid` has read it since #1541 (#2653). No rule id is
+# added or removed, so it is a patch. `requires_engine` does not move.
+# Migration: none.
+#
+# 5.12.1 changes prose, comments and one obligation statement, and no
+# declaration that a check reads. The statement of `OB-REL-9` now says that a
+# pair which a live document settles passes, as `relation.pair.invalid`
+# has read it since #1541 (#2264). The standards-spec doctrine and the
+# library README say that a strict run over an unknown discriminator value
+# reports `shelf.discriminator.unresolved` as an error and exits 1 (#1763).
+# The design-spec doctrine no longer says that no check reads it (#1830).
+# The header of `package.yml` names the version bump before step one of its
+# loop, and the comment on the namespace below names `corpus.namespace`
+# (#2562). No rule id is added or removed, so it is a patch.
+# `requires_engine` does not move.
+# Migration: none.
+#
 # 5.12.0 adds two obligations, `OB-WARRANT-7` and `OB-WARRANT-8`, and the two
 # controls that discharge them, `CT-WARRANT-7` and `CT-WARRANT-8` (#2376).
 # `CT-WARRANT-7` names `warrant.evidence.absent`: a document that claims
@@ -675,7 +695,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.12.0
+version: 5.12.2
 
 purposes:
   rationale:
@@ -938,8 +958,10 @@ shelves:
 # A published package cannot name the namespace. Its own would be inherited by
 # every corpus that adopts it, and a stand-in such as `repo` is a word every
 # adopter also writes, so two adopters would both mint `HW-DR-0001` and the
-# one thing a namespace is for would be gone. The consumer's overlay declares
-# it, and `taxonomy validate` refuses a resolved scheme that carries none.
+# one thing a namespace is for would be gone. The consumer declares it. Since
+# engine 0.17.0 the consumer declaration states it once as `corpus.namespace`
+# (#2579), and an overlay can still state it on one scheme. `taxonomy validate`
+# refuses a resolved scheme that carries none.
 #
 # `{namespace}` opens the pattern because every system with a real namespace
 # renders it outermost, and because `^<namespace>-` is then an anchored match
@@ -1343,7 +1365,7 @@ obligations:
     severity: medium
 
   OB-REL-9:
-    statement: Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends
+    statement: Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends, unless a document at a live state succeeds one of them and is the other or links the other
     rationale: The taxonomy model (docs/spec/taxonomy-model.md) declares two current decisions joined by `conflicts_with` an incoherent state. Where both stay current, a reader who meets either one acts on a ruling that the other contradicts, and nothing tells either author that the disagreement is still open
     class: cohesion
     prevents: content.inconsistent

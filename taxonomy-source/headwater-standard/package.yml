@@ -18,8 +18,13 @@
 # used to sit in, structurally rather than as a defect: that refusal is what
 # stops an adopter's `vendor` from overwriting a package somebody maintains.
 # To change this package: edit the three files at
-# `taxonomy-source/headwater-standard/`, then run these four steps in this
-# order:
+# `taxonomy-source/headwater-standard/`. Then raise the version, before step
+# one: `version` in `package.yml` and in `taxonomy.yml` there, `from.package`
+# in `assemblies/starter/assembly.yml`, and `taxonomy.version` in
+# `.headwater/taxonomy.yml`. Every change to a published package takes a new
+# version (HW-DR-0130), and since #2306 `taxonomy vendor` refuses a different
+# artifact under a version that is already installed, so an edit with no bump
+# makes step three exit 1. Then run these four steps in this order:
 #
 #     headwater taxonomy publish --from taxonomy-source/headwater-standard --out <scratch-dir>
 #     # write the digest `publish` printed as `taxonomy.digest` in `.headwater/taxonomy.yml`
@@ -78,7 +83,7 @@ package: headwater/standard
 # on load and before any comparison a consumer's pin makes, and the refusal
 # names both files and both numbers. Whether a taxonomy source should carry a
 # version at all is a meta-schema question that #212 leaves open.
-version: 5.12.0
+version: 5.12.2
 requires_engine: ">=0.16.0 <2"
 
 contents:

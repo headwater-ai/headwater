@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The consumer declaration for the n8n worked-instance corpus. It is not read
-# from here: `headwater check` reads one corpus root, and this tree sits inside
-# a directory that this repository excludes from its own corpus. `README.md`
+# from here: this tree sits inside a directory that this repository excludes
+# from its own corpus, `docs/taxonomies/*/fixtures/**`. `README.md`
 # beside this directory states the three commands that assemble a scratch root
 # out of this file, `overlay.yml`, `.headwater/packages/headwater-standard/` and
 # `corpus/packages/@n8n/`.
@@ -13,7 +13,7 @@
 
 taxonomy:
   package: headwater/standard
-  version: 5.12.0
+  version: 5.12.2
   bundles: [design-spec, evidence-and-obligation]
   overlay: .headwater/overlay.yml
 
