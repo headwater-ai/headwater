@@ -42,5 +42,5 @@ Test. Two tests prove it, and [HW-VER-0004](../verifications/0004-the-ingest-stu
 
 `the_related_and_governing_tools_read_every_spelling_of_a_path_as_explain_does` in `engine/crates/query/tests/mcp.rs` asks the MCP server about each spelling and each outside path.
 
-    cargo test -p headwater-query --test reads --manifest-path engine/Cargo.toml --locked
-    cargo test -p headwater-query --test mcp the_related_and_governing_tools_read_every_spelling_of_a_path_as_explain_does --manifest-path engine/Cargo.toml --locked
+    cargo test -p headwater-query --test main reads:: --manifest-path engine/Cargo.toml --locked
+    cargo test -p headwater-query --test main mcp::the_related_and_governing_tools_read_every_spelling_of_a_path_as_explain_does --manifest-path engine/Cargo.toml --locked
