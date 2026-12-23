@@ -4015,7 +4015,9 @@ pub(crate) fn terminal_marks(
 /// The mark a list row carries for a document whose state is not the live
 /// one, keyed by path, in the form of [`terminal_marks`]: ` (draft)`.
 ///
-/// Only a `shelf_index` that states `show: [state]` asks for it (HW-DR-0180).
+/// A `shelf_index` that states `show: [state]` asks for it (HW-DR-0180), and
+/// a `shelf_sections` file or region always carries it, because that kind
+/// takes no `show` (#2551).
 /// An initial, a terminal and a role-less state are marked. A live state, a
 /// document that states none, and a value the facet does not declare are not:
 /// the last is `check`'s finding, and a mark would print it as a state. The

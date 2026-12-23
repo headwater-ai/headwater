@@ -695,7 +695,7 @@ fn directory_entry(
         .collect();
     let mut out = format!(
         "- [{}]({link}) (`{}`) governs {}.",
-        label(pointer),
+        shelf_index::link_text(&label(pointer)),
         pointer.path,
         named.join(", ")
     );
@@ -1233,7 +1233,7 @@ fn render(
     let link = shelf_index::relative(&shelf_index::parent_of(&placed.top), &source);
     out.push_str(&format!(
         "[{}]({link}) (`{source}`) governs these files.",
-        label(pointer),
+        shelf_index::link_text(&label(pointer)),
     ));
     if let Some(summary) = pointer.summary.as_deref() {
         out.push_str(&format!(" {summary}"));

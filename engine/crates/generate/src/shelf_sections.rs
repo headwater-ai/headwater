@@ -71,8 +71,8 @@ const SHELF: &str = "{shelf}";
 struct Section {
     name: String,
     pointer: Pointer,
-    /// ` (superseded)` and the like for a document at a terminal state, and
-    /// nothing otherwise. See [`crate::terminal_marks`].
+    /// ` (draft)`, ` (superseded)` and the like for a document whose state is
+    /// not live, and nothing otherwise. See [`crate::unlive_marks`].
     mark: Option<String>,
 }
 
@@ -438,7 +438,10 @@ fn named<'a>(
     // The heading of each document, in the order the sections will be
     // written. A document the taxonomy cannot name stops the whole file.
     let mut sections = Vec::new();
-    let marks = crate::terminal_marks(surface, &on_shelf);
+    // This kind takes no `show`, so the mark has no condition: every state
+    // that is not live is marked, as an index that states `show: [state]`
+    // marks it (#2551, emitter set 2).
+    let marks = crate::unlive_marks(surface, &on_shelf);
     for pointer in ordered {
         let Some(document) = on_shelf
             .iter()
@@ -532,9 +535,11 @@ fn render(shelf: &str, output: &str, sections: &[Section], front: Option<&str>) 
     out
 }
 
-/// The line under one heading: the identifier linked from `base`, the
-/// terminal mark, the summary and the warrant note. A `shelf_sections` file
-/// and a region (HW-DR-0181) write the same line.
+/// The line under one heading: the identifier linked from `base`, the mark
+/// of a state that is not live, the summary and the warrant note. The mark
+/// stands here and never in the heading, because a citation names the
+/// heading. A `shelf_sections` file and a region (HW-DR-0181) write the same
+/// line.
 fn pointer_line(base: &str, section: &Section) -> String {
     let mut line = String::new();
     let target = crate::shelf_index::relative(base, &section.pointer.path);

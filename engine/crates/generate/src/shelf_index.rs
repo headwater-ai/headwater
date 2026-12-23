@@ -351,7 +351,8 @@ pub(crate) fn directory_of(pattern: &str) -> String {
 /// under (HW-DR-0180).
 ///
 /// The default is an index that states no `show`, and [`render`] writes its
-/// bytes as they were before the member existed.
+/// flat list of names with the terminal marks alone. Its link text is escaped
+/// as in every other form (#2551).
 #[derive(Default)]
 pub(crate) struct Layout {
     pub(crate) show: Show,
@@ -523,13 +524,11 @@ fn rows(
     let base = parent_of(output);
     for pointer in ordered {
         let target = relative(&base, &pointer.path);
-        // An index that states no `show` writes the label as it always has,
-        // raw, so its bytes do not move. An index that asks for more gets the
-        // text escaped, so a title that holds `]` stays a link.
-        let label = match show.any() {
-            false => crate::label(pointer),
-            true => link_text(&paired_label(pointer, show.identifier)),
-        };
+        // Every form escapes the label, with `show` or with none, so a title
+        // that holds an unbalanced `[` or `]` stays one link (#2551, emitter
+        // set 2). `paired_label` answers `crate::label` where the entry does
+        // not ask for the identifier.
+        let label = link_text(&paired_label(pointer, show.identifier));
         out.push_str(&format!("- [{label}]({target})"));
         // A terminal document is a record, and the row says so. See
         // [`crate::terminal_marks`].
