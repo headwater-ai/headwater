@@ -3,7 +3,7 @@ id: HW-PD-0012
 status: current
 status_since: 2026-09-27
 summary: "Release workflows are files apart from ci.yml and read the tag from one step output. No pull request runs them, so fixtures read their text."
-last_verified: 2026-12-02
+last_verified: 2026-12-23
 title: "The release workflows are separate from CI, one tag value serves both entry points, and fixtures read them statically"
 provenance:
   warrant: asserted
@@ -53,5 +53,7 @@ Before this record, the reasons lived in comments of the three release workflows
 A typo in a trigger, a missing permission, or an asset name that nobody offers a reader shows itself only at a tag. A fixture that reads the text is the exception. So the fixtures above are the only run these files get between two releases.
 
 A hand run repairs a tag that has no release yet, with no new tag. It cannot repair a tag that has a release ([HW-PD-0009](0009-a-release-gets-all-its-assets-in-one-create-call-and-a-person-deletes-it-to-run-again.md)).
+
+**Amended 2026-12-23: a hand run that publishes needs the release gate.** The `gate` job of `release.yml` refuses a tag whose commit does not have the two green runs that [HW-PD-0036](0036-a-release-is-cut-from-a-commit-whose-full-suite-is-green-on-main-and-a-gate-script-refuses-any-other.md) names. So a hand run repairs a tag only when its commit passes that gate. A hand run with `publish` set to `false` does not run the job.
 
 The fixtures are red on a new name for a step that a fixture finds by name. They are also red on an asset name built from parts.

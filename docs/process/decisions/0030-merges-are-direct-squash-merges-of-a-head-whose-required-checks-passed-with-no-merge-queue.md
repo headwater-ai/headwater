@@ -3,7 +3,7 @@ id: HW-PD-0030
 status: current
 status_since: 2026-12-17
 summary: "There is no merge queue. The integrator squash-merges a ruled head once each required check of the ruleset has a success on that commit. A skip or a pending run is not a success. A red main is fixed forward."
-last_verified: 2026-12-17
+last_verified: 2026-12-23
 title: "Merges are direct squash merges of a head whose required checks passed, with no merge queue"
 provenance:
   warrant: asserted
@@ -17,6 +17,8 @@ relations:
   governs:
     - tools/run/integrate.sh
     - tools/run/integrate-fixtures.sh
+    - tools/run/ci-done.sh
+    - tools/run/ci-done-fixtures.sh
     - .github/workflows/ci.yml
 ---
 
@@ -71,5 +73,13 @@ The `if:` and `runs-on:` expressions in `ci.yml` keep the term `merge_group`. Wi
 Nothing now tests the composition of two pull requests before a merge. The `push` run on `main` is the first test of the merged tree. A derived file that two branches change can merge wrong without a conflict, and the `headwater` job on `main` then fails its projection step. A red `main` is the signal, and the fix-forward rule above is the remedy.
 
 **Amended 2026-12-22: the ruleset requires two checks.** The owner took the recorder and campaign suites out of CI, as [HW-DR-0112](../../decisions/0112-the-additive-campaign-measures-eleven-actions-by-five-layers-in-seven-scenarios.md) records. The job `Recorder confinement (hosted)` ran those two suites and nothing else, so it is deleted. The table above states the ruleset of 2026-12-17. The change that deletes the job merges only after the owner's session removes that context from the ruleset. The required contexts are then `Engine tests` and `headwater check (advisory)`. `integrate.sh` and `ci-done.sh` read the contexts from the ruleset, so they need no change. The fixture that held an expression of the recorder job as an exact string is deleted with the job.
+
+**Amended 2026-12-23: `ready` waits on what the ruleset requires and on nothing else.** On PR #2606, both required checks were green and `ready` waited 7 more minutes for `Engine tests (Windows)`, which no rule requires. The owner ordered a shorter wait before a merge ([#2630](https://github.com/headwater-ai/headwater/issues/2630)). `integrate.sh ready` now reads CI with `ci-done.sh --required`. In that mode, a workflow run in progress holds a head only in these cases:
+
+- A required context has no completed check run, or has only skipped runs.
+- The run is a run of a workflow that owns a check run that a required context names. A workflow owns a check run through the check suite of one of its runs on the commit.
+- The run has no check suite that the script can read.
+
+The script prints each run and each check that it does not wait on. A run or a check that has completed red is still `RED`, required or not. Each required context still needs a completed check run concluded `success` on the commit. `ci-done.sh` without the flag is unchanged, so a verifier and the `MAIN:` line still wait on every run. A merge can thus land before the Windows tests of its head finish. [HW-PD-0036](0036-a-release-is-cut-from-a-commit-whose-full-suite-is-green-on-main-and-a-gate-script-refuses-any-other.md) states what a release requires of the runs that a merge does not wait on.
 
 This record opens again when two merged pull requests interact and turn `main` red more than once in a week. It also opens again when the owner rules that the queue comes back.
