@@ -115,10 +115,13 @@ impl DocumentCheck for Sections {
     /// passes a document that the first edition reported. Edition 3 reads
     /// `sections.require_when`: a section owed under a condition is reported
     /// only where the condition holds on [`DocumentView::resolved`], so a
-    /// value a bound folder supplies counts (#2374, HW-DR-0182).
+    /// value a bound folder supplies counts (#2374, HW-DR-0182). Edition 4
+    /// reads the title of a heading, which is its text without inline HTML
+    /// such as a comment, and compares a run of white space as one space. So
+    /// it passes `## Context <!-- note -->`, which edition 3 reported (#2535).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     /// The headings are in the body, so the body is declared.
     const NEEDS_BODY: bool = true;
 
@@ -209,9 +212,11 @@ pub fn required_headings<'a>(body: &Body, required: &'a [String]) -> Vec<(usize,
 
 /// The names a heading answers to.
 ///
-/// A heading names its section by its whole text or by the text without an
-/// explicit id at its end. The whole text too, because a contract that
-/// `headwater infer` wrote before HW-DR-0167 can name the braces.
+/// A heading names its section by its whole text, by the text without an
+/// explicit id at its end, or by its title, which drops its inline HTML too
+/// (#2535). The whole text too, because a contract that `headwater infer`
+/// wrote before HW-DR-0167 can name the braces, and one it wrote before #2535
+/// can name a comment.
 fn names_of(heading: &headwater_doc::body::Block) -> Vec<String> {
     let mut names = vec![normalized(&heading.text())];
     names.extend(
@@ -219,6 +224,7 @@ fn names_of(heading: &headwater_doc::body::Block) -> Vec<String> {
             .explicit_id()
             .map(|explicit| normalized(&explicit.text)),
     );
+    names.push(normalized(&heading.title()));
     names
 }
 
@@ -239,12 +245,16 @@ pub fn absent_from_source(source: &str, required: &[String]) -> Vec<String> {
 
 /// A heading, reduced to what a contract names.
 ///
-/// Case and surrounding space are not part of a section name. Everything else
-/// is: a contract that names `Decision` is not satisfied by `Decisions`, and a
-/// rule that stemmed the word would decide for an author what their heading
-/// means.
+/// Case and surrounding space are not part of a section name, and a run of
+/// white space is one space: a comment that the title drops leaves two spaces
+/// where a reader sees one (#2535). Everything else is: a contract that names
+/// `Decision` is not satisfied by `Decisions`, and a rule that stemmed the
+/// word would decide for an author what their heading means.
 fn normalized(text: &str) -> String {
-    text.trim().to_lowercase()
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 #[cfg(test)]
@@ -265,5 +275,44 @@ mod tests {
         assert!(absent("## Setup {#install}\n", "Setup {#install}").is_empty());
         assert_eq!(absent("## Setups {#setup}\n", "Setup"), ["Setup"]);
         assert_eq!(absent("## Use `{#x}`\n", "Use"), ["Use"]);
+    }
+
+    /// Inline HTML in a heading is not part of its title, so a comment on a
+    /// required heading leaves the section named (#2535). Each row is a
+    /// heading, the section a contract requires, and whether the heading
+    /// satisfies it.
+    #[test]
+    fn a_heading_with_inline_html_names_the_section_of_its_title() {
+        let rows: &[(&str, &str, bool)] = &[
+            ("## Setup <!-- note -->", "Setup", true),
+            ("## <!-- note --> Setup", "Setup", true),
+            // The explicit id's own text keeps the comment, so the union of the
+            // two older readers misses this row.
+            ("## Setup <!-- note --> {#x}", "Setup", true),
+            ("## Setup <!-- note --> <!-- #x -->", "Setup", true),
+            ("## Set<!-- n -->up", "Setup", true),
+            ("## <b>Setup</b>", "Setup", true),
+            ("## Setup <!-- headwater allow=x -->", "Setup", true),
+            // The whole text still answers, for a contract that names it.
+            ("## Setup <!-- note -->", "Setup <!-- note -->", true),
+            // A dropped comment leaves two spaces where a reader sees one.
+            ("## Release <!-- n --> notes", "Release notes", true),
+            ("## Release notes", "Release   notes", true),
+            // A code span is not HTML and keeps its text.
+            ("## Setup `<!-- note -->`", "Setup", false),
+            // The text of a comment names nothing.
+            ("## Setups <!-- Setup -->", "Setup", false),
+            // A marker that is not at the end is not read, so it stays text.
+            ("## Setup {#x} <!-- note -->", "Setup", false),
+            ("## Setup {#x} <!-- note -->", "Setup {#x}", true),
+        ];
+        for (heading, required, satisfied) in rows {
+            let missing = absent(&format!("{heading}\n"), required);
+            assert_eq!(
+                missing.is_empty(),
+                *satisfied,
+                "`{heading}` against a required `{required}`"
+            );
+        }
     }
 }
