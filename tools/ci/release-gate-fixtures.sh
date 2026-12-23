@@ -475,6 +475,8 @@ held_cases() {
     f=$1; j=$2
     broken "$f: the job that publishes without gate in its needs is refused" "$f" \
         's/^    needs: \[tag, gate\]$/    needs: tag/' "the job \`$j\` of $f $3 and does not need \`gate\`"
+    broken "$f: the job that publishes is found by what it holds, so another name does not hide it" "$f" \
+        "s/^  $j:\$/  ship:/;s/^    needs: \\[tag, gate\\]\$/    needs: tag/" "the job \`ship\` of $f $3 and does not need \`gate\`"
     broken "$f: a gate step that cannot fail is refused" "$f" \
         's/^        run: sh tools\/ci\/release-gate.sh "\$TAG"$/        run: sh tools\/ci\/release-gate.sh "$TAG" || true/' "the \`gate\` job of $f does not run \`sh tools/ci/release-gate.sh"
     broken "$f: a gate job without actions: read is refused" "$f" \
@@ -512,6 +514,17 @@ broken "release-taxonomy.yml: a workflow in which no job writes is not read as h
     's/^      contents: write$/      contents: read/' 'no job of release-taxonomy.yml asks for `contents: write`, so this reader cannot find the job that creates the release'
 broken "release-taxonomy.yml: a workflow that lets every job write is refused" release-taxonomy.yml \
     's/^  contents: read$/  contents: write/' 'release-taxonomy.yml gives `contents: write` to every job'
+
+# A workflow that is not there is not a workflow that is held.
+for wf in publish-crates.yml release-taxonomy.yml; do
+    rm -rf "$scratch/wf"; mkdir -p "$scratch/wf"
+    for other in release.yml publish-crates.yml release-taxonomy.yml engine-windows.yml; do
+        [ "$other" = "$wf" ] || cp "$root/.github/workflows/$other" "$scratch/wf/"
+    done
+    got=$(wiring "$scratch/wf")
+    if printf '%s\n' "$got" | grep -q "^$wf cannot be read"; then passed=$((passed + 1)); echo "  ok    $wf: a directory without the file is refused"
+    else failed=$((failed + 1)); echo "  FAIL  $wf: a directory without the file"; echo "        got: $got"; fi
+done
 
 echo "$passed passed; $failed failed"
 [ "$failed" -eq 0 ]
