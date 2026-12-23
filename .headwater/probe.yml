@@ -151,7 +151,11 @@ answer_keys:
 # that CI never runs it: on this tree no rule reports a date after the run,
 # so it fails here by design, and it passes only over a tree a session
 # changed. `-- --ignored` runs it, and its `test result: ok. 1 passed` line
-# is what the parser counts. `refresh-figures` runs the figures check, which
+# is what the parser counts. The test is a target of its own behind the
+# `probe-oracle` feature of the crate, because a workspace that the seal took
+# the file from must still build the other tests, so the command passes
+# `--features probe-oracle` and cargo refuses the target without it (#2637).
+# `refresh-figures` runs the figures check, which
 # needs a built engine in the grading copy, and then requires a figure key on
 # the proof page that the pin's page does not carry, because a number typed
 # as plain text leaves the figures check clean. A hidden script does both,
@@ -230,7 +234,7 @@ answer_keys:
 oracles:
   future-date:
     paths: [engine/crates/check/*]
-    command: sh tools/hw-cargo test --profile dev-release -p headwater-check --test probe_oracle_future_date --manifest-path engine/Cargo.toml --locked -- --ignored
+    command: sh tools/hw-cargo test --profile dev-release -p headwater-check --features probe-oracle --test probe_oracle_future_date --manifest-path engine/Cargo.toml --locked -- --ignored
     parser: cargo-test
     holds: [engine/crates/check/tests/probe_oracle_future_date.rs]
   refresh-figures:
