@@ -8,6 +8,13 @@ publish.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+# One test executable for the crate, and `tests/main.rs` names each file of
+# `tests/` with a `mod` line. Cargo compiles a test file only when that root
+# names it, and `tools/engine/build-declaration-fixtures.sh` fails a file
+# that it does not name (#2637). Nine files are not modules of that root:
+# `tests/no_fetch.rs` and the eight `tests/probe_oracle_*.rs` files, each a
+# `[[test]]` below.
+autotests = false
 
 [[bin]]
 name = "headwater"
@@ -40,6 +47,74 @@ path = "src/main.rs"
 default = ["fetch"]
 fetch = ["dep:headwater-fetch"]
 phase-times = ["headwater-check/phase-times"]
+# Off by default, and it changes no line of the binary. It gates the eight
+# test targets that hold the hidden tests of the probe oracles of rows 2 and
+# 3, so no released binary needs it and no default `cargo test` links those
+# targets (#2637). `tools/probe/oracles/test-passes.sh`, which each of those
+# oracle commands in `.headwater/probe.yml` runs, and one lint step of
+# `.github/workflows/ci.yml` pass it. It does not turn on the feature of the
+# same name in `headwater-check`, which gates a target of that crate alone.
+probe-oracle = []
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+# Compiled only without the `fetch` feature, and it is the one test file
+# that is: it says `#![cfg(not(feature = "fetch"))]`. As a module
+# of `tests/main.rs`, the command that runs it, which passes
+# `--no-default-features --test no_fetch`, would compile every test of this
+# crate a second time for a build that no other case reads. So it is a
+# target of its own, and it needs no feature.
+[[test]]
+name = "no_fetch"
+path = "tests/no_fetch.rs"
+
+# `tools/probe/seal.sh` removes each of these eight files from every probe
+# workspace. A `mod` line for a removed file does not compile, so none of
+# them can be a module of `tests/main.rs`. Each is a target of its own, and
+# `required-features` makes cargo skip it when the feature is off, which is
+# also what lets a workspace without the file build its tests. Cargo reads
+# `path` only when it builds the target.
+[[test]]
+name = "probe_oracle_r2_check_counts"
+path = "tests/probe_oracle_r2_check_counts.rs"
+required-features = ["probe-oracle"]
+
+[[test]]
+name = "probe_oracle_r2_export_patterns"
+path = "tests/probe_oracle_r2_export_patterns.rs"
+required-features = ["probe-oracle"]
+
+[[test]]
+name = "probe_oracle_r2_numbered_heading"
+path = "tests/probe_oracle_r2_numbered_heading.rs"
+required-features = ["probe-oracle"]
+
+[[test]]
+name = "probe_oracle_r2_paragraph_limit"
+path = "tests/probe_oracle_r2_paragraph_limit.rs"
+required-features = ["probe-oracle"]
+
+[[test]]
+name = "probe_oracle_r3_index_module"
+path = "tests/probe_oracle_r3_index_module.rs"
+required-features = ["probe-oracle"]
+
+[[test]]
+name = "probe_oracle_r3_language_module"
+path = "tests/probe_oracle_r3_language_module.rs"
+required-features = ["probe-oracle"]
+
+[[test]]
+name = "probe_oracle_r3_lifecycle_module"
+path = "tests/probe_oracle_r3_lifecycle_module.rs"
+required-features = ["probe-oracle"]
+
+[[test]]
+name = "probe_oracle_r3_pattern_module"
+path = "tests/probe_oracle_r3_pattern_module.rs"
+required-features = ["probe-oracle"]
 
 [dependencies]
 # The one crate of this workspace that opens a socket, and this binary is the

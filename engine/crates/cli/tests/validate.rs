@@ -27,7 +27,7 @@
 //! `fixtures/` is a schema that no gate holds current, and it would go stale in
 //! silence.
 
-mod common;
+use crate::common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

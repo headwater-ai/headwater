@@ -21,7 +21,7 @@
 //! root, a file that is not Markdown, so no document's own path stands in for
 //! the target.
 
-mod common;
+use crate::common;
 use common::{Ran, Root};
 use std::path::Path;
 

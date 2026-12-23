@@ -38,7 +38,7 @@
 
 use std::path::PathBuf;
 
-mod common;
+use crate::common;
 use common::{Ran, Root};
 
 /// The two edits only this target makes to a root.

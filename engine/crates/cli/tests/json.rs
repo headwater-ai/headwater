@@ -38,7 +38,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-mod common;
+use crate::common;
 
 /// The repository this test tree sits in.
 fn repository() -> PathBuf {

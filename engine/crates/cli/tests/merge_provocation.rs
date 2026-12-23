@@ -111,7 +111,7 @@
 //! two edits to one document conflict in the document and in every fold of it.
 //! The test counts those indexes and prints the count.
 
-mod common;
+use crate::common;
 use common::{fence, outside_base, repository};
 use headwater_census::derived::{self, Member, Population, Producer, Shape, Treatment};
 use std::cell::{Cell, RefCell};

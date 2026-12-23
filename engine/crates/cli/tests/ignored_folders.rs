@@ -13,7 +13,7 @@
 //! No report of `check` can show that walk, so the first case reads the access
 //! time of a folder: the kernel moves it when a process lists the folder.
 
-mod common;
+use crate::common;
 
 use common::Root;
 use std::path::Path;

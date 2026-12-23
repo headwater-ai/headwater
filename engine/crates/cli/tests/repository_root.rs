@@ -27,7 +27,7 @@
 //! copy of this repository's own overlay would read every stub beside the
 //! corpus as a document.
 
-mod common;
+use crate::common;
 use common::Ran;
 use std::path::{Path, PathBuf};
 

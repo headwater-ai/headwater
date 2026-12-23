@@ -18,7 +18,7 @@
 //! byte what it was. A case that called the rule would show a missing patch
 //! and not that the file is unwritten.
 
-mod common;
+use crate::common;
 
 use common::Root;
 

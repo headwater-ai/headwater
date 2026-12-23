@@ -23,7 +23,7 @@
 //! when an entry breaks or is repaired. Each case assembles a scratch corpus
 //! from the vendored package with no bundle.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

@@ -11,7 +11,7 @@
 //! passes once the overlay leaves the control at the package's advisory
 //! posture.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The override line this repository's overlay carries.

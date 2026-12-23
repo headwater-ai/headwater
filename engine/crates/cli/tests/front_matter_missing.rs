@@ -19,7 +19,7 @@
 //! On `document_untyped.rs`'s terms: only a run of the binary proves that an
 //! overlay control turns the rule on and that the census rows reach it.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

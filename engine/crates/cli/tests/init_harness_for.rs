@@ -809,7 +809,7 @@ fn a_selection_on_an_unbound_repository_binds_it_and_then_writes_the_line() {
     succeeded(&scratch.check(), "the check");
 }
 
-mod common;
+use crate::common;
 
 /// The lock holds what the declaration selects, and the line selects nothing
 /// of the taxonomy. So no resolve is owed after it.

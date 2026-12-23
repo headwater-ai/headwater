@@ -45,7 +45,7 @@ That is the whole workspace, which is the bar CI holds you to. Shorten a loop by
     cargo test -p headwater-check
     cargo test -p headwater-probe --test main fixtures::
 
-A crate whose manifest says `autotests = false` takes `--test main <file>::`, and [engine/README.md](engine/README.md#the-fixtures-are-the-deliverable) states the rule. Every other crate links one executable for each test file and takes `--test <file>`. `headwater-cli` is one of those until it follows ([#2637](https://github.com/headwater-ai/headwater/issues/2637)).
+A crate whose manifest says `autotests = false` takes `--test main <file>::`, and [engine/README.md](engine/README.md#the-fixtures-are-the-deliverable) states the rule. Every crate with more than one test file says it, and a crate with one test file takes that file's name ([#2637](https://github.com/headwater-ai/headwater/issues/2637)).
 
 Run the workspace again before you propose the change.
 
@@ -151,19 +151,20 @@ Each job that builds the engine first installs current stable Rust:
 
 It is a setup step and not a gate, and you never run it by hand. When `rustup update` fails, it uninstalls stable and installs it again, because the self-hosted runner's image holds the old toolchain in a layer that refuses the rename an update makes. Its header has the measurement.
 
-The cargo commands. The `engine` job runs the first eight. The `headwater` job runs the build, because it needs the binary before it can run a verb over the corpus:
+The cargo commands. The `engine` job runs the first nine. The `headwater` job runs the build, because it needs the binary before it can run a verb over the corpus:
 
     cargo --version
     cargo fmt --check
     cargo clippy --all-targets --locked -- -D warnings
     cargo clippy --locked -p headwater-check --features probe-oracle --test probe_oracle_future_date -- -D warnings
+    cargo clippy --locked -p headwater-cli --features probe-oracle --test 'probe_oracle_*' -- -D warnings
     cargo doc --no-deps --workspace --locked
     cargo test --locked
     cargo test -p headwater-cli --no-default-features --locked --test no_fetch
     cargo tree -e normal --no-default-features -p headwater-cli --locked
     cargo build --release -p headwater-cli --locked
 
-The second clippy command lints the one test target that the first skips. `headwater-check` declares the hidden test of a probe oracle as a target behind the `probe-oracle` feature, and `--all-targets` skips a target whose feature is off. `cargo doc` is the one command that reads `[workspace.lints.rustdoc]` in `engine/Cargo.toml`, which denies a doc-comment link that names no item or two items. Clippy does not read that table, so a green clippy says nothing about the links. Run the same command from `engine/` to see what CI will report. The two commands with `--no-default-features` hold the binary without the `fetch` feature. The first runs its refusal of a location, and the second fails when `headwater-fetch` is in its tree.
+The second and third clippy commands lint the nine test targets that the first skips. `headwater-check` declares one hidden test of a probe oracle as a target behind its `probe-oracle` feature, and `headwater-cli` declares eight, which the glob names. `--all-targets` skips a target whose feature is off. `cargo doc` is the one command that reads `[workspace.lints.rustdoc]` in `engine/Cargo.toml`, which denies a doc-comment link that names no item or two items. Clippy does not read that table, so a green clippy says nothing about the links. Run the same command from `engine/` to see what CI will report. The two commands with `--no-default-features` hold the binary without the `fetch` feature. The first runs its refusal of a location, and the second fails when `headwater-fetch` is in its tree.
 
 A green clippy on your host is not evidence about CI. Three toolchains disagree about this source — the floor container, your host, and CI's — and a host clippy has reported zero warnings on a tree that CI rejected with two errors. CI's toolchain is the version in `tools/ci/rust-version`, which `tools/ci/toolchain.sh` installs in every job that judges a branch, so a new stable release no longer changes the verdict of a branch nobody touched. `sh tools/engine/clippy.sh` runs the command above on that same version in a container, with the caches kept under `~/.cache/headwater/clippy/` and one run at a time on the host. Its exit status is evidence about CI, and a host `cargo clippy` is not. Run it once before the first push of a branch, and again only after a change that could move a lint. To move the pin, edit `tools/ci/rust-version` in a pull request that also repairs what the new version reports.
 

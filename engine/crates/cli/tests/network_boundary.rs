@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[cfg(all(target_os = "linux", feature = "fetch"))]
-mod relocations;
+use crate::relocations;
 
 const FETCH: &str = "headwater-fetch";
 const CLI: &str = "headwater-cli";

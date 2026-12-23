@@ -24,7 +24,7 @@
 //! `census.document.untyped` on, and two pairs of twins: one under a path no
 //! shelf claims and one on the heterogeneous `spec_series` shelf.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

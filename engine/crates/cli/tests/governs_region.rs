@@ -13,7 +13,7 @@
 //! suspect. The contract case computes A's stamp by hand from the manifest
 //! form `docs/interfaces/headwater-check.md` states, and holds `--fix` to it.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The decisions, in the order A, B, C.

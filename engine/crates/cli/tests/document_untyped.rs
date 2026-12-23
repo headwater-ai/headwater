@@ -26,7 +26,7 @@
 //! assembles a scratch corpus from the vendored package with no bundle, an
 //! overlay that declares the R3 shelf, and the files of the reproduction.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

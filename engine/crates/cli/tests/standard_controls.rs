@@ -16,7 +16,7 @@
 //! the second case reads the obligation, posture and promotion each control of
 //! that family declares, which the register counts without naming.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The lifecycle rules that a control of the package names, one row each:

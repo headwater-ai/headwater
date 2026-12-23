@@ -19,7 +19,7 @@
 //! overlay control turns the rule on, and that a file `headwater new` wrote
 //! passes the rule that reads the same layout.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

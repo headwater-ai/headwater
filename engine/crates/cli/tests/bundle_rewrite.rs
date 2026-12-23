@@ -24,7 +24,7 @@
 
 use std::path::{Path, PathBuf};
 
-mod common;
+use crate::common;
 use common::{Ran, Root};
 
 /// The bundle every case edits. The consumer this root copies selects it.

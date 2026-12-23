@@ -18,7 +18,7 @@
 //! file of `d/`. `c/` stands with nothing reaching it. HW-DR-0175 rules the
 //! reading.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

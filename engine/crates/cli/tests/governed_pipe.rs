@@ -12,7 +12,7 @@
 
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// One decision that governs `target` and records no `verified_revision`.
@@ -865,8 +865,7 @@ fn check_and_resolve_read_a_lock_declaration_or_overlay_that_is_a_link_to_a_regu
 /// [`Root::shaped`] takes its package from source and declares no pin, so it
 /// never reaches the reader that hashes the vendored files.
 fn pinned(label: &str) -> Root {
-    let at =
-        common::scratch_base().join(format!("headwater-cli-root-{}-{label}", std::process::id()));
+    let at = common::scratch_base().join(common::root_name(label));
     let _ = std::fs::remove_dir_all(&at);
     let repository = common::repository();
     std::fs::create_dir_all(at.join(".headwater")).expect("the directory is made");

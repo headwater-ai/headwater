@@ -19,7 +19,7 @@
 
 #![cfg(target_os = "linux")]
 
-mod common;
+use crate::common;
 
 use common::{repository, Root};
 use std::collections::BTreeSet;

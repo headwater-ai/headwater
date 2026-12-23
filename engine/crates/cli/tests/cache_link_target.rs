@@ -11,7 +11,7 @@
 //! every link now joins the key as a `resolution` line, and these cases hold
 //! that through the binary, which `crates/check/tests/` cannot reach.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The fixture decision, which every case gives the links it needs.

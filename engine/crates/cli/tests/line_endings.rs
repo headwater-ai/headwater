@@ -23,7 +23,7 @@
 //! the tree, and reads it with `check`. The `autocrlf` case makes the second
 //! tree with git itself, which converts on checkout on every platform.
 
-mod common;
+use crate::common;
 
 use common::Root;
 use std::path::Path;

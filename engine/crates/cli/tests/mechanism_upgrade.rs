@@ -19,7 +19,7 @@
 //! because the decisive code is the reading of where a control came from,
 //! which `Session::load` takes off the tree, and no unit test reaches it.
 
-mod common;
+use crate::common;
 
 use common::Root;
 use headwater_resolve::release::ENGINE;

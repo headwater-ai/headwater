@@ -7,7 +7,7 @@
 //! byte for byte. Every case also holds that the run wrote nothing: each byte
 //! of the tree and `git status --porcelain --ignored` are the same after it.
 
-mod common;
+use crate::common;
 
 use common::{fence, scratch_base, Ran};
 use std::collections::BTreeMap;

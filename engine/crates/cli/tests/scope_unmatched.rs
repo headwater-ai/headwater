@@ -31,7 +31,7 @@
 //! package source with no pin and a docs tree that fails strict on its own,
 //! for reasons this target is not about.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::process::Command;

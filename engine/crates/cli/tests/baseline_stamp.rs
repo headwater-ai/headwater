@@ -18,7 +18,7 @@
 //! the functions would prove they agree inside one process, and not that the
 //! document carries the agreement.
 
-mod common;
+use crate::common;
 
 use common::Root;
 

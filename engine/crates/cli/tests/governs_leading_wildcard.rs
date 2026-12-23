@@ -14,7 +14,7 @@
 //! inherits the same fence from [`Root::command`], so the case with no
 //! `git init` is outside every work tree.
 
-mod common;
+use crate::common;
 use common::{fence, Root};
 use std::process::Command;
 

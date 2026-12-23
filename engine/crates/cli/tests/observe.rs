@@ -18,7 +18,7 @@
 //! verification and the criterion it proves into a scratch repository, runs
 //! the built binary to write the snapshot and runs it again to check it.
 
-mod common;
+use crate::common;
 
 use common::{repository, Root};
 use std::path::Path;

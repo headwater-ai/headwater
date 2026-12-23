@@ -11,7 +11,7 @@
 //! It also holds `taxonomy audit --json` to the text (#1573): the governed
 //! scope figure a CI job uploads is the figure a person reads, for one tree.
 
-mod common;
+use crate::common;
 use common::Root;
 use headwater_yaml::json::{count, field};
 use std::process::Command;

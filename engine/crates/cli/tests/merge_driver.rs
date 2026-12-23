@@ -30,7 +30,7 @@
 //! tree level, and no driver is called. The census target measures that, and the
 //! contract of `headwater merge-driver` states the gap.
 
-mod common;
+use crate::common;
 use common::{clean_base, outside_base};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

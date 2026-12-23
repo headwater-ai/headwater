@@ -8,7 +8,7 @@
 //! leave, with the liveness of a process and the age of a directory supplied
 //! by the case, so that no case depends on the processes of the host.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 

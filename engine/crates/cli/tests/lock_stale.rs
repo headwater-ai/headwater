@@ -17,7 +17,7 @@
 //! binary, because the claim is about an exit status and a report, and both
 //! are the caller's.
 
-mod common;
+use crate::common;
 
 use common::Root;
 use std::io::{BufRead, BufReader, Write};

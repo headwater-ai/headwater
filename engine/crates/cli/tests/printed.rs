@@ -46,7 +46,7 @@
 //! HW-OBL-0176 and HW-OBL-0215 record. The cases at the end of this file hold
 //! the manifest reader and the coverage rule over lines they build in memory.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;

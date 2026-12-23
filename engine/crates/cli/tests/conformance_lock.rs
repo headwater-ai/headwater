@@ -55,7 +55,7 @@
 //! named here because it reads at a glance like the case this target exists for
 //! — a lock the resolver refuses — and it is the opposite of it.
 
-mod common;
+use crate::common;
 use common::{Root, DECLARES, FOUNDS};
 
 /// What the two verbs said about one root.

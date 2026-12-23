@@ -17,7 +17,7 @@
 //! edge drifted unread before it, so the gate must still close: the prior
 //! digest rebuilt from the manifest does not equal the stamp.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The decision every arm stamps, and the path a finding stands at.

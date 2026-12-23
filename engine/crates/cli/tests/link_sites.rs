@@ -22,7 +22,7 @@
 //! documents, each with an identifier and its claim, so that the link rules
 //! are the only rules with anything to say.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

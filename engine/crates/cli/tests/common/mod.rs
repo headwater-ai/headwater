@@ -84,7 +84,8 @@ pub(crate) fn scratch_base() -> PathBuf {
 
 /// The prefixes of the scratch directories that the test targets of this
 /// crate and of `headwater-resolve` make, each followed by the identifier of
-/// the process that made it: `headwater-cli-root-<pid>-<label>`.
+/// the process that made it: `headwater-cli-root-<pid>-<call>-<label>`, where
+/// [`root_name`] counts the call.
 const SWEPT_PREFIXES: [&str; 2] = ["headwater-cli-", "headwater-first-run-"];
 
 /// How long a scratch directory stays after its last change before
@@ -197,11 +198,26 @@ fn base_candidates() -> Vec<PathBuf> {
     candidates
 }
 
+/// The name of a scratch root: `headwater-cli-root-<pid>-<call>-<label>`.
+///
+/// `<call>` counts the calls in this process, so no two roots share a name,
+/// whatever their labels are. Every test file of the crate is a module of
+/// one executable (#2637), so the cases of every file are threads of one
+/// process, and a root removes what is at its name before it writes. A name
+/// keyed on the process and the label alone was therefore one that a case of
+/// another file could take while this one read it. The process comes first
+/// among the numbers, because [`owner`] reads the first one as the process.
+pub(crate) fn root_name(label: &str) -> String {
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("headwater-cli-root-{}-{call}-{label}", std::process::id())
+}
+
 /// A repository root that removes itself.
 ///
-/// `label` names the test and not the case. Cargo runs the cases of one target
-/// as threads of one process, so a directory keyed on the process identifier
-/// alone is a directory one case removes while another is reading it.
+/// `label` says which case made the directory, for a person who reads a
+/// scratch directory that a killed run left. It need not be unique:
+/// [`root_name`] is what keeps two roots apart.
 pub(crate) struct Root {
     pub(crate) at: PathBuf,
 }
@@ -253,7 +269,7 @@ impl Root {
         // Where none is, the root sits under `temp_dir()`, and every run of
         // the binary through [`Root::command`] still sees no repository above
         // the root, because it names the root's parent as a ceiling (#1192).
-        let at = scratch_base().join(format!("headwater-cli-root-{}-{label}", std::process::id()));
+        let at = scratch_base().join(root_name(label));
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the root is made");
 

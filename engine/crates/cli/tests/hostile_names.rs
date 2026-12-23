@@ -25,7 +25,7 @@
 //! file. Unix only, because no Windows file name can hold a line feed.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 /// The hostile file name, relative to the root.
 const HOSTILE: &str = "docs/decisions/0003-x\n::error ::forged-name\u{1b}[31m.md";

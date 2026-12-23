@@ -19,7 +19,7 @@
 //! one stub under each governed scope pattern, as `scope_unmatched.rs` builds
 //! it. The validate case lives here and not in `validate.rs`.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::process::Command;

@@ -20,7 +20,7 @@
 //! own, so each case reads the `future_intent` count of the root before it
 //! adds its sentence and holds the count after it to one more.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The fixture decision, which the root copies from

@@ -21,7 +21,7 @@
 //! on the last day inside the window and reads it one day later. A rule that
 //! read the date and did not declare it is served yesterday's verdict there.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 
