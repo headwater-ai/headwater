@@ -19,6 +19,10 @@ relations:
     - HW-PD-0004
     - HW-PD-0022
   governs:
+    - to: tools/run/cases-only-fixtures.sh
+      verified_revision: sha256:4cf96a14ef992f8d7a5ae5a1373e296b256e242da35871dc0deeeccc77e3f7ad
+    - to: tools/run/mutants-fixtures.sh
+      verified_revision: sha256:751c9a5d53e3a705806cdd394423dce0e5217887104743058f5c33130a58d6cb
     - to: .claude/agents/hw-verify.md
       verified_revision: sha256:883fb875228af0e9c818436ce7b544d5218c824aa797f399a0ccbb5d9adb6f59
     - to: .claude/agents/hw-iterate.md

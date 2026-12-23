@@ -1,5 +1,7 @@
 ---
 paths:
+  - 'tools/run/cases-only-fixtures.sh'
+  - 'tools/run/mutants-fixtures.sh'
   - '.claude/agents/hw-verify.md'
   - '.claude/agents/hw-iterate.md'
   - 'tools/run/cases-only.sh'
