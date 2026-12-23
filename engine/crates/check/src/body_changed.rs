@@ -43,7 +43,8 @@
 //!
 //! The change states no re-reading of the edge. The contract names four ways
 //! to state one, and any one keeps this rule silent: a `verified` line names
-//! the document, the change adds the document, the freshness facet moved, or a
+//! the document, the change adds the document, the freshness facet moved to a
+//! later date, or a
 //! `verified <document> <target>` line names this edge. The first three are
 //! `crate::suspect::re_verified`, shared so that the two rules cannot
 //! disagree. A change that only names the target is not a re-reading.

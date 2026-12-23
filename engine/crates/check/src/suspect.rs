@@ -122,8 +122,8 @@
 //!   in a `verified` line, adds it, or moves its freshness facet
 //!   (`last_verified` in the standard package) to a later date than it held
 //!   before. A facet that moved to an earlier date states nothing: a base
-//!   revision ahead of the working tree shows a document that only the base
-//!   changed that way, and nobody re-read it (#2530).
+//!   revision ahead of the working tree shows a document whose facet only
+//!   the base moved forward that way, and nobody re-read it (#2530).
 //!   The target is named when an `added` or a `prior` line names the target
 //!   as the entry writes it, or a path that a pattern of the target matches.
 //!   That path may be a file the change deleted.
@@ -1048,8 +1048,8 @@ fn unrecorded(id: &str, name: &str, raw: &str, current: &str) -> String {
 /// Whether a freshness facet that reads `now` states a re-reading against the
 /// value `before` of the prior version. A value where there was none does. Two
 /// dates do only where `now` is the later one: an earlier date is what a base
-/// revision ahead of the working tree shows for a document that only the base
-/// changed, and nobody re-read that document (#2530). Where either value is
+/// revision ahead of the working tree shows for a document whose facet only
+/// the base moved forward, and nobody re-read that document (#2530). Where either value is
 /// not a date, any difference does, because this rule does not rule on a
 /// freshness facet of another type.
 fn moved_forward(before: Option<&str>, now: &str) -> bool {
