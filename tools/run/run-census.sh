@@ -407,8 +407,8 @@ jq -R -r -n --argjson metas "$metas" '
                  else ($t | ltrimstr("\n") | startswith(tag)) end)
         | ($t | task) ] as $wakes
     | [ $own[] | select(.type == "attachment" and .attachment.type == "queued_command")
-        | select(.attachment.commandMode == "task-notification"
-                 or ((.attachment.prompt | text) | startswith(tag))) ] as $midturn
+        | select(if .attachment.commandMode != null then .attachment.commandMode == "task-notification"
+                 else ((.attachment.prompt | text) | startswith(tag)) end) ] as $midturn
     | ($metas | map({key: .id, value: .}) | from_entries) as $by
     | [ $wakes[] | $by["agent-" + .] // {type: null, depth: 0} ] as $from
     | "wakes \($wakes | length) by task notification, \($from | map(select(.depth > 1)) | length) of them from an agent below depth one, and \($midturn | length) notices landed mid-turn and woke nothing",
