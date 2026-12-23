@@ -33,7 +33,7 @@ You need four things.
 
 Three facts about the blocks below.
 
-- **A block is a command or it is output.** Every step gives the command first and what it printed after. The source of this page cannot put a prompt on a command, because CI runs each command block of the steps exactly as the page writes it. So read the sentence above a block before you paste it.
+- **A block is a command or it is output.** Every step gives the command first and what it printed after. The source cannot mark a command with a prompt, because CI runs each command block of the steps exactly as the page writes it. So read the sentence above a block before you paste it.
 - **Your dates differ.** The engine reads a clock, and it puts the date of your run into what it writes. Where a block below shows `2026-09-09`, yours shows the date of your run in UTC. East of UTC early in the day, or west of UTC late in the day, that date is one day off your local date.
 - **This page trims long output.** A block that is shorter than the real output says so on the line above it.
 
@@ -142,7 +142,7 @@ taxonomy.yml
 
 A **package** carries a taxonomy: the kinds, the facets, the shelves and the rules. `headwater/standard` is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. `assemblies/` holds the publisher recipes this package ships. `bundles/` holds optional traditions nothing here selects. `doctrine/` holds the prose that explains them to a person. `migrations/` holds the edits that carry a corpus from version 4 of this package to version 5. `release.yml` is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.
 
-After the install, this is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give `vendor` that directory in place of the location. The digest check is the same for the two forms.
+After the install, `headwater taxonomy vendor` is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give `vendor` that directory in place of the location. The digest check is the same for the two forms.
 
 This step pinned two values in `.headwater/taxonomy.yml`: the version that it fetched, `5.12.0`, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.
 
