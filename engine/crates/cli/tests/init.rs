@@ -1904,6 +1904,32 @@ fn a_named_corpus_prints_no_runners_up() {
     assert!(!output.contains("also found"), "{output}");
 }
 
+/// #2528: the example exclusion is a path from the repository root, as the
+/// census writes one. Under the corpus root `.` it is `vendor/**`, and a root
+/// written `./docs/` gives the example that `docs` gives.
+#[test]
+fn the_example_exclusion_is_written_from_the_repository_root() {
+    for (label, corpus, example) in [
+        ("dot", ".", "vendor/**"),
+        ("dot-slash", "./", "vendor/**"),
+        ("plain", "docs", "docs/vendor/**"),
+        ("spelled", "./docs/", "docs/vendor/**"),
+    ] {
+        let root = tree(&format!("example-{label}"), &[("docs", 2)]);
+        init_output(&root, &["--corpus", corpus]);
+        let declaration = std::fs::read_to_string(root.at.join(".headwater/taxonomy.yml"))
+            .expect("the declaration reads");
+        assert!(
+            declaration.contains(&format!("\n  root: {corpus}\n")),
+            "{label}: the root is kept as the adopter named it: {declaration}"
+        );
+        assert!(
+            declaration.contains(&format!("\n  #   - path: {example}\n")),
+            "{label}: {declaration}"
+        );
+    }
+}
+
 /// A tree whose only Markdown is under a directory `init` skips is refused,
 /// and the refusal names what was skipped rather than saying no Markdown is
 /// there.

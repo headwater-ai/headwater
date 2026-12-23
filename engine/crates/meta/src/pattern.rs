@@ -30,6 +30,13 @@
 //! - `?` matches exactly one character inside one segment.
 //! - Everything else is literal.
 //!
+//! A segment that is `.` names the directory it stands in, so it is read away
+//! as an empty segment is: `./a/**` and `a/./**` match what `a/**` matches.
+//! No path that the census writes holds such a segment, so before #2528 a
+//! pattern with one matched nothing, and under the corpus root `.` it was the
+//! only spelling that matched. [`plain`] is the same reading as text, for a
+//! caller that builds a path from the pattern. A `..` segment is literal.
+//!
 //! A shelf path admits a fifth form, and only a shelf path:
 //!
 //! - `{name}` **as a whole segment** matches exactly one segment, as `*` does,
@@ -105,6 +112,23 @@ pub struct Specificity {
     literal_chars: usize,
 }
 
+/// `source` with every `.` segment read away, as [`Pattern`] matches it:
+/// `./decisions/**` is `decisions/**`. Every other byte stays, so a pattern
+/// with no such segment comes back as written.
+///
+/// A shelf path is read through this where it is compiled, because the
+/// directory of a shelf, the path of its index and the path `headwater new`
+/// writes are each built from [`Pattern::source`], and `./decisions/README.md`
+/// is not a path that the census writes (#2528).
+#[must_use]
+pub fn plain(source: &str) -> String {
+    source
+        .split('/')
+        .filter(|segment| *segment != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// A compiled path pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pattern {
@@ -140,7 +164,7 @@ impl Pattern {
     fn parse(source: &str, binds: bool) -> Self {
         let mut segments: Vec<Segment> = source
             .split('/')
-            .filter(|segment| !segment.is_empty())
+            .filter(|segment| !segment.is_empty() && *segment != ".")
             .map(|segment| match segment {
                 "**" => Segment::AnyDepth,
                 _ if binds && bound_name(segment).is_some() => {
@@ -512,6 +536,53 @@ fn glob_matches(pattern: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2528: a `.` segment is read away, so `./a/**` matches what `a/**`
+    /// matches, wherever the segment stands, in both parsers.
+    #[test]
+    fn a_dot_segment_is_read_away() {
+        for source in ["./a/**", "a/./**", "././a/**", "./a/**/."] {
+            for pattern in [Pattern::new(source), Pattern::shelf(source)] {
+                assert_eq!(pattern.source(), source, "the source is kept as declared");
+                assert!(pattern.matches("a/b.md"), "`{source}`");
+                assert!(pattern.matches("a/b/c.md"), "`{source}`");
+                assert!(pattern.matches("a"), "`{source}`");
+                assert!(!pattern.matches("b/a/c.md"), "`{source}`");
+                assert!(
+                    pattern.overlaps(&Pattern::new("a/b.md")),
+                    "`{source}` overlaps the plain form"
+                );
+                assert_eq!(
+                    pattern.specificity(),
+                    Pattern::new("a/**").specificity(),
+                    "`{source}` is as specific as the plain form"
+                );
+            }
+        }
+        // A name that only opens with a dot is a name.
+        assert!(!Pattern::new(".a/**").matches("a/b.md"));
+        assert!(Pattern::new("./.headwater/**").matches(".headwater/corpus.json"));
+        // `..` is literal: the language reads no path arithmetic.
+        assert!(!Pattern::new("a/../b/**").matches("b/c.md"));
+    }
+
+    /// [`plain`] is the same reading as text, and a pattern with no `.`
+    /// segment comes back byte for byte.
+    #[test]
+    fn the_plain_form_drops_each_dot_segment_and_nothing_else() {
+        assert_eq!(plain("./decisions/**"), "decisions/**");
+        assert_eq!(plain("docs/./{context}/./**"), "docs/{context}/**");
+        for kept in [
+            "docs/**",
+            ".headwater/**",
+            "docs//a/",
+            "a/../b",
+            "/abs/*.md",
+            "",
+        ] {
+            assert_eq!(plain(kept), kept);
+        }
+    }
 
     #[test]
     fn a_trailing_any_depth_matches_the_directory_and_everything_under_it() {

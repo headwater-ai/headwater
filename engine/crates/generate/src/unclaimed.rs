@@ -108,14 +108,14 @@ pub fn claimed(
                     wanted
                         .into_iter()
                         .filter_map(directory)
-                        .map(|at| output.replace(shelf_index::SHELF, &at)),
+                        .map(|at| shelf_index::placed(output, &at)),
                 );
             }
             // A view covers exactly one shelf, and writes nothing otherwise.
             Kind::RelationView => {
                 if let [shelf] = declaration.shelves.as_slice() {
                     if let Some(at) = directory(shelf) {
-                        claimed.insert(output.replace(shelf_index::SHELF, &at));
+                        claimed.insert(shelf_index::placed(output, &at));
                     }
                 }
             }

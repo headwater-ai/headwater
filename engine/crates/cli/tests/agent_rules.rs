@@ -695,6 +695,53 @@ fn a_relative_link_in_a_copied_section_resolves_from_the_rule_file() {
     assert_eq!(clean.code, Some(0), "{clean:?}");
 }
 
+/// A source whose name holds an unbalanced `]` keeps one link in the pointer
+/// of its rule file and in the row of a per-directory `AGENTS.md`, because
+/// both escape the label as a shelf index escapes its link text (#2551).
+#[test]
+fn a_bracket_in_the_name_of_a_source_is_escaped_in_the_rule_pointer_and_the_agents_row() {
+    let named = |consumer: &Path| {
+        let standard = consumer.join("docs/standards/api-design.md");
+        let text = read(&standard);
+        assert!(text.starts_with("---\n"), "{text}");
+        std::fs::write(
+            &standard,
+            text.replacen("---\n", "---\ntitle: \"Retries ] and [ backoff\"\n", 1),
+        )
+        .expect("the title is written");
+    };
+
+    let root = Root::scratch("escaped-label-rule");
+    let consumer = beacon(&root);
+    named(&consumer);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let rule = read(&consumer.join(RULE));
+    assert!(
+        rule.contains(
+            "\n[Retries \\] and \\[ backoff](../../docs/standards/api-design.md) (`docs/standards/api-design.md`) governs these files."
+        ),
+        "the pointer escapes its label\n{rule}"
+    );
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+
+    let root = Root::scratch("escaped-label-agents");
+    let consumer = beacon_declaring(&root, AGENTS_PROJECTION);
+    named(&consumer);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let agents = read(&consumer.join(API_AGENTS));
+    assert!(
+        agents.contains(
+            "- [Retries \\] and \\[ backoff](../../docs/standards/api-design.md) (`docs/standards/api-design.md`) governs `src/api/**`."
+        ),
+        "the row escapes its label\n{agents}"
+    );
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+}
+
 /// An escaped destination and an `<a href>` in a copied section resolve from
 /// the rule file as a plain Markdown link does, and a CRLF source is copied
 /// with the LF line ends of the rest of the rule file (HW-DR-0174, #2496).
