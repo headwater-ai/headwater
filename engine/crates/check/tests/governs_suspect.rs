@@ -528,6 +528,38 @@ fn an_unrecorded_entry_the_change_re_verified_offers_the_digest() {
     }
 }
 
+/// The decisive fixture for #2530. The document stands at yesterday with one
+/// unrecorded entry, and the change carries a prior version that reads today.
+/// That is what a base revision ahead of the working tree shows for a document
+/// that only the base changed: the facet moved backward, and nobody re-read
+/// the document. So the rule offers nothing. Before the fix any difference in
+/// the facet counted as a re-reading, and the run offered the stamp.
+#[test]
+fn a_freshness_facet_that_moved_backward_states_no_re_reading() {
+    let entries = ["    - .githooks/pre-commit".to_string()];
+    let root = scratch("unrecorded-backward");
+    document(&root, YESTERDAY, &entries);
+    for (label, ctx) in [
+        (
+            "a facet moved backward",
+            at(TODAY).scoped_to(change(&[(
+                DOCUMENT,
+                Some(text_of("hooks", TODAY, &entries)),
+            )])),
+        ),
+        (
+            "a facet moved backward, with the target named",
+            at(TODAY).scoped_to(change(&[
+                (DOCUMENT, Some(text_of("hooks", TODAY, &entries))),
+                (".githooks/pre-commit", Some("exit 1\n".to_string())),
+            ])),
+        ),
+    ] {
+        let ran = run_in(&root, &ctx, &mut Cache::disabled(), &taxonomy());
+        assert!(suspect(&ran).is_empty(), "{label}: {:?}", suspect(&ran));
+    }
+}
+
 /// A moved digest is a warning in every run. It carries the patch that
 /// records the new digest only where the change re-verified the document that
 /// declares the edge and names the edge's target. Without a change, where the
@@ -564,6 +596,17 @@ fn a_moved_digest_is_fixable_only_on_a_document_the_change_re_verified() {
                 DOCUMENT,
                 Some(text_of("hooks", TODAY, &entries)),
             )])),
+            false,
+        ),
+        // The prior version reads a later date than the document does, which
+        // is what a base ahead of the working tree shows. Nobody re-read the
+        // document, so the named target earns no stamp (#2530).
+        (
+            "facet moved backward, target named",
+            at(TODAY).scoped_to(change(&[
+                (DOCUMENT, Some(text_of("hooks", TOMORROW, &entries))),
+                lib(),
+            ])),
             false,
         ),
         // A second change on the day the document was last stamped: its
