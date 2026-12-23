@@ -297,6 +297,41 @@ same 'a census of a session with 2,500 agents exits 0' 0 "$status"
 same '  and the wake of its last agent has its type and depth' ' woken by hw-explore at depth 2: 1' "$(wake "$mout" 'woken by')"
 same '  and the fleet section counts every agent' 'dispatched 0 by Agent calls, 0 agents at depth one, 2500 deeper' "$(printf '%s\n' "$mout" | grep '^dispatched')"
 
+# Seven more readings of the wakes (#1483, the cases of its verify). One
+# agent type, `hw-build`, wakes the parent from depth one and from depth two,
+# so it has a row for each depth. A maintainer at depth three is below depth
+# one too. The builder's second notification has no `origin` and its text is a
+# newline and then the tag, which is still a wake. A queued notice on a
+# sidechain line belongs to a subagent, so it is no mid-turn notice of the
+# parent. The last line of the session file is cut short, as a live session's
+# is, and the wakes still print. The census runs with a temporary directory of its
+# own, and leaves nothing in it.
+mkdir -p "$scratch/deep/subagents" "$scratch/deeptmp"
+for meta in 'd1 hw-build 1' 'd2 hw-build 2' 'd3 headwater-maintainer 3'; do
+    set -- $meta
+    printf '{"agentType":"%s","description":"d","toolUseId":"t%s","spawnDepth":%s}\n' "$2" "$1" "$3" > "$scratch/deep/subagents/agent-$1.meta.json"
+    printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","message":{"id":"m","content":[]}}' > "$scratch/deep/subagents/agent-$1.jsonl"
+done
+cat > "$scratch/deep.jsonl" <<'EOF'
+{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","message":{"id":"d0","usage":{"cache_read_input_tokens":1000},"content":[{"type":"text","text":"waiting"}]}}
+{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>d1</task-id>\n</task-notification>"}}
+{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>d2</task-id>\n</task-notification>"}}
+{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>d3</task-id>\n</task-notification>"}}
+{"type":"user","message":{"role":"user","content":"\n<task-notification>\n<task-id>d1</task-id>\n</task-notification>"}}
+{"type":"attachment","isSidechain":true,"attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"<task-notification>\n<task-id>d2</task-id>\n</task-notification>"}}
+{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>d3</task-id>\n</task-notifica
+EOF
+# The status is not read: the last `jq` of the fleet section stops on the cut
+# line with status 5, on `main` too, after every line here has printed.
+dout=$(TMPDIR="$scratch/deeptmp" sh "$tool" "$scratch/deep.jsonl" 2>/dev/null)
+same 'a session file whose last line is cut short still prints its wakes: a wake from depth three is below depth one, a newline before the tag is still a wake, and a sidechain notice is none' \
+    'wakes 4 by task notification, 2 of them from an agent below depth one, and 0 notices landed mid-turn and woke nothing' \
+    "$(wake "$dout" 'wakes ')"
+same '  one agent type at two depths has a row for depth one' ' woken by hw-build at depth 1: 2' "$(wake "$dout" 'woken by hw-build at depth 1')"
+same '  and a row for depth two' ' woken by hw-build at depth 2: 1' "$(wake "$dout" 'woken by hw-build at depth 2')"
+same '  and the agent at depth three has its own' ' woken by headwater-maintainer at depth 3: 1' "$(wake "$dout" 'woken by headwater-maintainer')"
+same '  and the census leaves nothing in its temporary directory' 0 "$(ls -A "$scratch/deeptmp" | wc -l | tr -d ' ')"
+
 # Growth: what the last quarter of a transcript's turns cost against its first.
 # Eight turns on Sonnet 5, two a quarter, each with a larger context than the
 # one before, so the turn at 10% is g1 and the turn at 90% is g8. Rates per

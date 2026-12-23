@@ -553,6 +553,14 @@ if [ -f "$agents/hw-iterate.md" ]; then
         *'dispatches hw-verify with isolation=-,'*) pass 'and a marker with no isolation field is reported' ;;
         *) fail 'a marker with no isolation field is reported' "reported: \`$why\`" ;;
     esac
+    # A marker with no `agent=` field names nobody, and it is reported as `-`.
+    cp "$agents/hw-iterate.md" "$scratch/hw-iterate.md"
+    printf 'A dispatch of nobody. <!-- hw-dispatch isolation=worktree -->\n' >> "$scratch/hw-iterate.md"
+    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    case "$why" in
+        'hw-iterate.md carries a dispatch marker for -, which the loop does not dispatch') pass 'and a marker with no agent field is reported, and nothing else is' ;;
+        *) fail 'a marker with no agent field is reported, and nothing else is' "reported: \`$why\`" ;;
+    esac
     # A second marker for one agent does not hide behind the first.
     cp "$agents/hw-iterate.md" "$scratch/hw-iterate.md"
     printf 'A second dispatch. <!-- hw-dispatch agent=hw-build isolation=none -->\n' >> "$scratch/hw-iterate.md"
