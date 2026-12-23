@@ -83,12 +83,18 @@ impl Corpus {
     }
 
     /// The corpus under each of `roots`.
+    ///
+    /// Each root is held in its normal form, so `.`, `./` and the empty
+    /// string are one root, the repository root, and `docs/` and `./docs` are
+    /// `docs` (#2528). A consumer declaration arrives in that form already.
+    /// A caller that names a root of its own gets the same corpus for every
+    /// spelling of it.
     pub fn rooted(base: impl Into<PathBuf>, roots: &[impl AsRef<str>]) -> Self {
         Self {
             base: base.into(),
             roots: roots
                 .iter()
-                .map(|root| root.as_ref().trim_end_matches('/').to_string())
+                .map(|root| headwater_resolve::roots::normal(root.as_ref()))
                 .collect(),
             exclusions: Vec::new(),
             sites: Vec::new(),
@@ -151,10 +157,11 @@ impl Corpus {
         let Some(relative) = self.locate(path) else {
             return Classification::Unclassifiable;
         };
-        let under_root = self
-            .roots
-            .iter()
-            .any(|root| relative == *root || relative.starts_with(&format!("{root}/")));
+        // The repository root holds every path of the repository, and it is
+        // the empty string, which no path opens with `/` after.
+        let under_root = self.roots.iter().any(|root| {
+            root.is_empty() || relative == *root || relative.starts_with(&format!("{root}/"))
+        });
         if !under_root {
             return Classification::Outside;
         }
@@ -472,7 +479,7 @@ pub fn walk(corpus: &Corpus) -> Vec<Entry> {
         let root = corpus.base.join(at);
         if !root.is_dir() {
             found.push(Entry {
-                path: at.clone(),
+                path: headwater_resolve::roots::shown(at).to_string(),
                 on_disk: root,
                 kind: EntryKind::UnreadableDirectory {
                     error: "the corpus root is not a directory".to_string(),
@@ -500,7 +507,9 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
             // zero segments, so an exclusion of what is under a directory
             // covers the directory that could not be read (#1737).
             found.push(Entry {
-                path: prefix.to_string(),
+                // The repository root itself is `.` to a reader, never an
+                // empty path.
+                path: headwater_resolve::roots::shown(prefix).to_string(),
                 on_disk: directory.to_path_buf(),
                 kind: EntryKind::UnreadableDirectory {
                     error: error.to_string(),
@@ -518,9 +527,9 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
             found.push(Entry {
-                path: format!(
-                    "{prefix}/{}",
-                    on_disk.file_name().unwrap_or_default().to_string_lossy()
+                path: joined(
+                    prefix,
+                    &on_disk.file_name().unwrap_or_default().to_string_lossy(),
                 ),
                 on_disk,
                 kind: EntryKind::UnreadableName,
@@ -528,7 +537,7 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
             });
             continue;
         };
-        let path = format!("{prefix}/{name}");
+        let path = joined(prefix, name);
         let excluded_by = corpus.exclusion_for(&path).cloned();
 
         // `symlink_metadata` rather than `metadata`, and that single call is the
@@ -575,6 +584,16 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
                 excluded_by,
             });
         }
+    }
+}
+
+/// `name` under the directory `prefix`, relative to the repository root. The
+/// repository root is the empty prefix, and a name under it is the name alone:
+/// `decisions`, never `/decisions` and never `./decisions` (#2528).
+fn joined(prefix: &str, name: &str) -> String {
+    match prefix {
+        "" => name.to_string(),
+        _ => format!("{prefix}/{name}"),
     }
 }
 
@@ -742,6 +761,90 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
             "walk",
         )
+    }
+
+    /// #2528: the repository root is a corpus root, in every spelling of it.
+    /// The walk of the fixture tree as a repository of its own writes each
+    /// path that the walk of `walk` under its parent writes, less the `walk/`
+    /// in front: no path opens `/` and none opens `./`.
+    #[test]
+    fn the_walk_of_the_repository_root_writes_paths_with_nothing_in_front() {
+        let under_parent: Vec<String> = walk(&fixture_corpus())
+            .into_iter()
+            .map(|entry| {
+                entry
+                    .path
+                    .strip_prefix("walk/")
+                    .expect("every path is under `walk/`")
+                    .to_string()
+            })
+            .collect();
+        assert!(under_parent.len() > 10, "the fixture tree is thin");
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/walk");
+        for spelling in ["", ".", "./", "./."] {
+            let corpus = Corpus::new(&base, spelling);
+            assert_eq!(corpus.roots, [String::new()], "`{spelling}`");
+            let paths: Vec<String> = walk(&corpus).into_iter().map(|entry| entry.path).collect();
+            assert_eq!(paths, under_parent, "`{spelling}`");
+        }
+        // Another root in three spellings is one root too.
+        for spelling in ["walk/", "./walk", "walk/."] {
+            let corpus = Corpus::new(base.parent().expect("it has a parent"), spelling);
+            assert_eq!(corpus.roots, ["walk".to_string()], "`{spelling}`");
+        }
+    }
+
+    /// #2528: under the repository root every repository path is in the
+    /// corpus unless an exclusion claims it, and a path that climbs out is
+    /// still no path of the repository.
+    #[test]
+    fn classify_reads_the_repository_root_as_holding_every_path() {
+        for spelling in ["", ".", "./"] {
+            let corpus = Corpus::new("/repository", spelling).excluding(vec![Exclusion::new(
+                "vendor/**",
+                "a declared exclusion, so that a test has one",
+            )]);
+            for path in ["README.md", "decisions/0001-x.md", "./decisions/0001-x.md"] {
+                assert_eq!(
+                    corpus.classify(Path::new(path)),
+                    Classification::Corpus,
+                    "`{spelling}`: `{path}`"
+                );
+            }
+            assert_eq!(
+                corpus.classify(Path::new("/repository/decisions/0001-x.md")),
+                Classification::Corpus,
+                "`{spelling}`"
+            );
+            assert_eq!(
+                corpus.classify(Path::new("vendor/a/b.md")),
+                Classification::Excluded("vendor/**".to_string()),
+                "`{spelling}`"
+            );
+            assert_eq!(
+                corpus.classify(Path::new("../outside.md")),
+                Classification::Unclassifiable,
+                "`{spelling}`"
+            );
+            assert_eq!(
+                corpus.classify(Path::new("/elsewhere/a.md")),
+                Classification::Unclassifiable,
+                "`{spelling}`"
+            );
+        }
+    }
+
+    /// A root that is missing is one row, and the row for the repository
+    /// root names it `.`, never an empty path.
+    #[test]
+    fn a_missing_repository_root_is_a_row_named_dot() {
+        let nowhere = std::env::temp_dir().join(format!(
+            "headwater-census-no-repository-{}",
+            std::process::id()
+        ));
+        let entries = walk(&Corpus::new(&nowhere, "./"));
+        let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+        assert_eq!(paths, ["."]);
     }
 
     #[test]

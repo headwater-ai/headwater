@@ -403,11 +403,12 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
     out
 }
 
-/// Roots as a reader sees them: each in backticks, comma-separated.
+/// Roots as a reader sees them: each in backticks, comma-separated. The
+/// repository root is `.`, never an empty pair of backticks (#2528).
 fn listed_roots(roots: &[String]) -> String {
     roots
         .iter()
-        .map(|root| format!("`{root}`"))
+        .map(|root| format!("`{}`", headwater_resolve::roots::shown(root)))
         .collect::<Vec<_>>()
         .join(", ")
 }

@@ -164,22 +164,29 @@ fn write(at: &Path, path: &str, text: &str) {
     std::fs::write(to, text).expect("the file writes");
 }
 
-/// Every `path` of the JSON report of `check`.
+/// Every `path` member of the JSON report of `check`, wherever it stands:
+/// the report names a path in its read set and in a finding alike.
 fn json_paths(ran: &Ran) -> Vec<String> {
-    let report = headwater_yaml::load(&ran.out)
-        .unwrap_or_else(|errors| panic!("stdout is one JSON document: {errors:?}\n{ran:?}"))
-        .value;
-    report
-        .as_map()
-        .and_then(|map| map.get("findings"))
-        .and_then(|findings| findings.value.as_seq())
-        .expect("the report has a list of findings")
-        .iter()
-        .filter_map(|finding| finding.value.as_map())
-        .filter_map(|finding| finding.get("path"))
-        .filter_map(|path| path.value.as_scalar())
-        .map(|scalar| headwater_yaml::core_schema::as_str(scalar).to_string())
+    headwater_yaml::load(&ran.out)
+        .unwrap_or_else(|errors| panic!("stdout is one JSON document: {errors:?}\n{ran:?}"));
+    let member = "\"path\": \"";
+    ran.out
+        .match_indices(member)
+        .map(|(at, _)| {
+            let rest = &ran.out[at + member.len()..];
+            rest[..rest.find('"').expect("the string closes")].to_string()
+        })
         .collect()
+}
+
+/// The line of the census in the text of `check` that counts `what`.
+fn census_line(ran: &Ran, what: &str) -> String {
+    ran.out
+        .lines()
+        .find(|line| line.trim_end().ends_with(what))
+        .unwrap_or_else(|| panic!("the census counts `{what}`: {}", ran.out))
+        .trim()
+        .to_string()
 }
 
 /// The decisive case. With the corpus root at the repository root, in each of
@@ -248,12 +255,24 @@ fn the_repository_root_is_a_corpus_root_in_each_spelling() {
             text.out
         );
 
+        assert_eq!(
+            census_line(&text, "typed decision"),
+            "1 typed decision",
+            "{label}: the one decision is typed"
+        );
+        assert!(
+            !text.out.contains(" untyped"),
+            "{label}: no file is untyped: {}",
+            text.out
+        );
+
         let json = repository.run(&["check", "--no-cache", "--format", "json"]);
         assert_eq!(json.code, Some(0), "{label}: {json:?}");
         let paths = json_paths(&json);
         assert!(
-            !paths.is_empty(),
-            "{label}: the report names at least one path, or the case reads nothing"
+            paths.contains(&document),
+            "{label}: the report names the decision by its repository path, or the case reads \
+             nothing: {paths:?}"
         );
         let dotted: Vec<&String> = paths
             .iter()
@@ -269,11 +288,8 @@ fn the_repository_root_is_a_corpus_root_in_each_spelling() {
             "{label}: no string of the JSON report opens `./`: {}",
             json.out
         );
-        assert!(
-            !paths.contains(&document),
-            "{label}: the decision is typed and complete, so no finding names it: {}",
-            json.out
-        );
+        let strict = repository.run(&["check", "--strict", "--no-cache"]);
+        assert_eq!(strict.code, Some(0), "{label}: {strict:?}");
     }
 }
 
@@ -321,18 +337,29 @@ fn a_pattern_that_opens_with_a_dot_segment_still_applies_under_the_repository_ro
             && dotted.read("decisions/README.md").contains("Use a queue"),
         "the index stands at `decisions/README.md`"
     );
-    // The exclusion applies: a file under `.headwater/` is no finding of
-    // either run, and the two runs name the same paths.
+    // The exclusion applies: both runs exclude the same count of files, and
+    // it is not zero. The reports name the same paths.
+    let (plain_text, dotted_text) = (
+        plain.run(&["check", "--no-cache"]),
+        dotted.run(&["check", "--no-cache"]),
+    );
+    let excluded = census_line(&dotted_text, " excluded");
+    assert_eq!(excluded, census_line(&plain_text, " excluded"));
+    assert!(
+        !excluded.starts_with("0 "),
+        "the exclusion claims a file: {excluded}"
+    );
+    assert_eq!(
+        census_line(&dotted_text, "typed decision"),
+        "1 typed decision"
+    );
     let (plain, dotted) = (
         plain.run(&["check", "--no-cache", "--format", "json"]),
         dotted.run(&["check", "--no-cache", "--format", "json"]),
     );
     let (plain, dotted) = (json_paths(&plain), json_paths(&dotted));
+    assert!(dotted.contains(&document), "{dotted:?}");
     assert_eq!(dotted, plain, "both spellings report the same paths");
-    assert!(
-        !dotted.iter().any(|path| path.contains(".headwater/")),
-        "the dotted exclusion keeps `.headwater/` out: {dotted:?}"
-    );
 }
 
 /// #2252. `docs`, `docs/` and `./docs` are one root, so `generate` writes one

@@ -156,22 +156,36 @@ impl Identity {
     /// directory that holds every corpus root ([`headwater site`]).
     ///
     /// No root is the repository root, `""`, as an empty `corpus_root` was
-    /// before. One root is that root byte for byte as declared, so a corpus
-    /// with one root writes the navigation it wrote before. Several roots give
+    /// before. One root is that root in its normal form, so `docs`, `docs/`
+    /// and `./docs` write one navigation, and `.` is the repository root
+    /// (#2252, #2528). Several roots give
     /// their common directory, compared by whole directory name: `docs` and
     /// `docs-b` give `""`, never `docs`. MkDocs reads one `docs_dir`, so a site
     /// of several roots needs one directory that every `nav:` path starts
     /// from; taking the first root instead would write a navigation that names
     /// no page of the others and reads as complete (#2105).
     ///
-    /// A root arrives as the declaration wrote it, so an empty segment and `.`
-    /// are read away, and `..` takes one segment back, as
-    /// `headwater_resolve::roots` reads a root. The resolver has already
-    /// refused a root that climbs out of the repository.
+    /// A root from a consumer declaration arrives in its normal form already.
+    /// A caller that fills [`Identity`] by hand may write a root in another
+    /// spelling, so each one is read through `headwater_resolve::roots::normal`
+    /// here too: an empty segment and `.` are read away, and `..` takes one
+    /// segment back. The resolver has already refused a root that climbs out
+    /// of the repository.
     ///
     /// [`headwater site`]: ../../../../docs/interfaces/headwater-site.md#the-site-root
     pub fn site_root(&self) -> String {
-        let (first, rest) = match self.corpus_roots.as_slice() {
+        let normal: Vec<String> = self
+            .corpus_roots
+            .iter()
+            .map(|root| headwater_resolve::roots::normal(root))
+            .collect();
+        let segments = |root: &'_ String| -> Vec<String> {
+            root.split('/')
+                .filter(|segment| !segment.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let (first, rest) = match normal.as_slice() {
             [] => return String::new(),
             [one] => return one.clone(),
             [first, rest @ ..] => (first, rest),
@@ -188,22 +202,6 @@ impl Identity {
         }
         common.join("/")
     }
-}
-
-/// The directories of a declared root from the repository root down, read
-/// lexically: an empty segment and `.` are dropped, and `..` takes one back.
-fn segments(root: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    for segment in root.split(['/', '\\']) {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -224,11 +222,23 @@ mod site_root_tests {
         assert_eq!(site_root(&[]), "");
     }
 
-    /// One root is the site root byte for byte as declared, so a corpus with
-    /// one root writes the navigation it wrote before.
+    /// One root is the site root, so a corpus with one root writes the
+    /// navigation it wrote before.
     #[test]
     fn one_root_is_the_site_root_as_declared() {
         assert_eq!(site_root(&["docs"]), "docs");
+    }
+
+    /// #2252 and #2528: one root in another spelling is the same site root,
+    /// and the repository root is the empty site root that no root gives.
+    #[test]
+    fn one_root_is_read_in_its_normal_form() {
+        for spelling in ["docs/", "./docs", "./docs/"] {
+            assert_eq!(site_root(&[spelling]), "docs", "`{spelling}`");
+        }
+        for spelling in ["", ".", "./"] {
+            assert_eq!(site_root(&[spelling]), "", "`{spelling}`");
+        }
     }
 
     #[test]
