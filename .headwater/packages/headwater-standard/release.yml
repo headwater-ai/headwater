@@ -24,14 +24,14 @@
 release:
   format: 1
   package: headwater/standard
-  version: 5.12.0
+  version: 5.12.1
   requires_engine: ">=0.16.0 <2"
-  digest: sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
+  digest: sha256:527eaa36c60766535040ed3329043582c700a1043b7bf845abc6cf2f79200213
   members:
     - path: assemblies/starter/assembly.yml
-      digest: sha256:e650759dd572a09e351ed1527a0e702c82e3c729143f4a06915c9761f2c8c828
+      digest: sha256:9f00dacff10752e988e8fa04d9e161a888f671ce4fd5448b3cd6816d13fe42b4
     - path: bundles/README.md
-      digest: sha256:bc1b5f08fefe94abdbca177521fbb3fa3639bff433a4ec79308e1d1d3f77b392
+      digest: sha256:fb9eb3c13b42528bd74e51d56f8f157e3d7529b1cc702f740c0e96b331acdc63
     - path: bundles/brd-prd/bundle.yml
       digest: sha256:d7d1a4760ec95239c16bec5215ec9846d5a8a7e972137ed99a731b98388ddedd
     - path: bundles/brd-prd/doctrine.md
@@ -51,7 +51,7 @@ release:
     - path: bundles/design-spec/bundle.yml
       digest: sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0
     - path: bundles/design-spec/doctrine.md
-      digest: sha256:f035e2c5ef7c7a904f15126b7ab75f42bf158f458e5fbbb1f65a041cf7ed6dae
+      digest: sha256:4b5161e5b507d08a83a904f1616871b62608e892359dd48020dbc77cee42ce82
     - path: bundles/design-spec/templates/decision_register.md
       digest: sha256:0f56406ff6c732a796c0de24b6366c733df553ce7ca1cfc96d06831134aebe91
     - path: bundles/design-spec/templates/design_spec.md
@@ -97,7 +97,7 @@ release:
     - path: bundles/standards-spec/bundle.yml
       digest: sha256:81562d9cd5b65d11f39fa72bdf780a69988f46d7d6dcc46fbabd38dd7fa15158
     - path: bundles/standards-spec/doctrine.md
-      digest: sha256:f73c86fddd0292e4e90a03620085c2a42f997ee7bcbee54db1c8d688c97926c1
+      digest: sha256:ba2f4a373d1c52cd9c1730e09c184fd92c2cf17eb9108c8b8873d74956e130d6
     - path: bundles/standards-spec/templates/functional_spec.md
       digest: sha256:90a9ece21501721a8c80d17799b5257c6a74fefe17e73aeb16b474a408588ffd
     - path: bundles/standards-spec/templates/standard.md
@@ -111,6 +111,6 @@ release:
     - path: migrations/4-to-5.yml
       digest: sha256:a222c3ccab454830a756ad3924ec28083c1cd041ccf35cfab827ffea6147426f
     - path: package.yml
-      digest: sha256:4428e61aec423fe7fb4c1806282e9ce0df36381475365836815198592c79b76e
+      digest: sha256:430286e5f47310f1dd47c5a020980ee06eb02c09c17ec57f72268f1f1cbbb8da
     - path: taxonomy.yml
-      digest: sha256:2703f0c491a16d6a779bb5150a858d06e8913a9e90fdb17a8c7394770d600653
+      digest: sha256:d81c55692b90a034966927041db86110dff06fbefffe9517ea4ebf33a52a8730
