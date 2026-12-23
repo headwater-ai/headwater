@@ -282,6 +282,9 @@ fn read_shelf(name: &str, value: &Value, span: Span) -> Result<Shelf, Declaratio
         }
     };
 
+    // In its plain form, with no `.` segment: every reader of a shelf builds
+    // its directory from the source of this pattern (#2528).
+    let path = headwater_meta::pattern::plain(&path);
     let pattern = Pattern::shelf(&path);
     let overridable = sequence(map, "overridable").unwrap_or_default();
     for facet in &overridable {
