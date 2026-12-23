@@ -222,7 +222,10 @@ fn a_heading_that_is_only_a_comment_is_no_section_infer_proposes() {
     const SECOND: &str = "---\ntitle: Rotate a key\nowner: ops\n---\n\n# Rotate a key\n\n## <!-- x -->\n\nA note.\n\n## Steps\n\nRotate it.\n";
     let root = Root::over(
         "comment-only-heading",
-        &[("docs/runbooks/a.md", FIRST), ("docs/runbooks/b.md", SECOND)],
+        &[
+            ("docs/runbooks/a.md", FIRST),
+            ("docs/runbooks/b.md", SECOND),
+        ],
     );
     root.overlay("");
     root.resolve();
