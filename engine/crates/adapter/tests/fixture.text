@@ -862,6 +862,11 @@ read set
   barrier lifecycle.deletion.not_permitted
   barrier relation.scope.ungoverned
   windowed relation.participation.overdue
+  expires adoption 2027-01-01 AD-1
+  expires suppression 2030-01-01 voice.forbidden_construction check/spec/10-suppressed.md:15
+  expires suppression 2030-01-01 language.controlled.not_met check/spec/10-suppressed.md:21
+  expires suppression 2026-01-01 language.controlled.not_met check/spec/10-suppressed.md:25
+  expires suppression 2030-01-01 link.fragment.unresolved check/spec/10-suppressed.md:35
   version facet.required.missing 3
   version facet.value.not_permitted 4
   version facet.value.blank 1

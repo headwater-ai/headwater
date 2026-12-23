@@ -6093,7 +6093,31 @@ fn checked(root: &Path, asked: Asked) -> Result<ExitCode, ExitCode> {
     let run = loaded.check(root, &loaded.declared(), &ctx, &mut cache);
     // Narrowed before the report, the census and the strict exit read it (#2101).
     let rows = taken.rows.iter().map(|row| row.path.as_str());
-    let run = headwater_check::filter::narrow(run, &filter, rows);
+    let mut run = headwater_check::filter::narrow(run, &filter, rows);
+    // The waivers, as `expires` lines of the read set. `headwater conformance`
+    // alone reads a waiver and that crate depends on the check crate, so the
+    // runner cannot list them and this verb does. They go in before the report
+    // renders, because the `--verbose` block and the `--read-set` file are the
+    // same bytes. A `conformance` block that does not read moves no finding and
+    // no exit status of this verb: `headwater conformance` is where it is
+    // refused. It is said once on standard error where a read set was asked
+    // for, because a gate over that file can then name no waiver.
+    match headwater_conformance::waivers(root) {
+        Ok(waivers) => run
+            .read_set
+            .expiries
+            .extend(waivers.into_iter().map(|waiver| headwater_check::Expiry {
+                until: waiver.until,
+                allowance: headwater_check::Allowance::Waiver { rule: waiver.rule },
+            })),
+        // Not an error of this verb, so it carries no error color.
+        Err(_) if read_set.is_some() => say(
+            "headwater: the `conformance` block of `.headwater/taxonomy.yml` does not read, so \
+             the read set lists no waiver and `headwater gate` names none. Run `headwater \
+             conformance` to read why\n",
+        )?,
+        Err(_) => {}
+    }
     // Held until the report is out, and then said on standard error. See
     // `Cache::write` for why a failure here moves no verdict.
     let unwritten = cache.write(root).err();

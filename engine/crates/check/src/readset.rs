@@ -30,7 +30,7 @@
 //! comparison, so the artifact carries, in lines of its own, every reason a
 //! comparison over a list cannot decide.
 //!
-//! There are three such reasons and this module writes all three down.
+//! There are four such reasons and this module writes all four down.
 //!
 //! **A barrier.** A corpus-grained instance decides its verdict from the
 //! *extent* of the census rather than from the contents of any member of it.
@@ -53,7 +53,17 @@
 //! union. So it appears with no hash, it is counted apart, and a gate that
 //! meets one cannot decide that the verdict survives.
 //!
-//! The lock is the fourth component, and it is a comparison rather than a
+//! **An expiry.** An adoption task, a suppression directive, an `allow:` entry
+//! of the repository file and a conformance waiver each hold through a date.
+//! The runner applies that date after the cache
+//! ([HW-DR-0161](../../../../docs/decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md)),
+//! so it is in no key, no rule declares it, and no `windowed` line follows
+//! from it. A verdict that rests on such an allowance still stops being true
+//! on the day after its date, with no byte of the tree moved. So each allowance
+//! a run read gets an `expires` line of its own: its kind, its date and what
+//! it is. A gate holds each date against the day it is asked about.
+//!
+//! The lock is the fifth component, and it is a comparison rather than a
 //! refusal. A lock that moved voids every result at once, because the lock
 //! digest is a component of every cache key.
 //!
@@ -99,6 +109,132 @@ pub struct Rule {
     pub needs_prior: bool,
 }
 
+/// What holds through a date: one allowance a run read.
+///
+/// Four kinds, closed, and matched exhaustively. The names are owned strings
+/// and not the `'static` names of the registry, because a task identifier, a
+/// path and a waived rule are text a repository supplies. So one type serves
+/// the writer and [`crate::gate::Recorded`], and the round trip is an equality.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Allowance {
+    /// A task of the `adoption` block of the lock, by its identifier.
+    Adoption { task: String },
+    /// A directive in a document: the rule it names, and where it is written.
+    Suppression {
+        rule: String,
+        path: String,
+        line: usize,
+    },
+    /// An `allow:` entry of the repository file: the rule, and the pair of
+    /// corpora it covers, each as a path from the git top level.
+    Allow { rule: String, between: [String; 2] },
+    /// A conformance waiver: the conformance rule it waives.
+    ///
+    /// No check reads a waiver, so [`crate::gate`] names one and voids nothing
+    /// over it. `headwater-conformance` depends on this crate and not the
+    /// other way, so the CLI adds these to a run's read set.
+    Waiver { rule: String },
+}
+
+impl Allowance {
+    /// The word that names the kind, in the artifact and in the gate's JSON.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Allowance::Adoption { .. } => "adoption",
+            Allowance::Suppression { .. } => "suppression",
+            Allowance::Allow { .. } => "allow",
+            Allowance::Waiver { .. } => "waiver",
+        }
+    }
+}
+
+/// One allowance and the last day it holds.
+///
+/// `until` is inclusive, which is the reading every reader of such a date in
+/// this engine takes: the allowance holds on that day and has lapsed on the
+/// next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Expiry {
+    pub until: Date,
+    pub allowance: Allowance,
+}
+
+impl Expiry {
+    /// Whether the allowance has lapsed on a day.
+    #[must_use]
+    pub fn lapsed(&self, on: Date) -> bool {
+        self.until < on
+    }
+
+    /// The line of the artifact, without its line feed.
+    ///
+    /// Every field after the date is one [`token`], so the fields of a line
+    /// are exactly its pieces between single spaces, whatever a name holds.
+    fn render(&self) -> String {
+        let until = self.until.render();
+        let kind = self.allowance.kind();
+        match &self.allowance {
+            Allowance::Adoption { task } => format!("expires {kind} {until} {}", token(task)),
+            Allowance::Suppression { rule, path, line } => format!(
+                "expires {kind} {until} {} {}:{line}",
+                token(rule),
+                token(path)
+            ),
+            Allowance::Allow { rule, between } => format!(
+                "expires {kind} {until} {} {} {}",
+                token(rule),
+                token(&between[0]),
+                token(&between[1])
+            ),
+            Allowance::Waiver { rule } => format!("expires {kind} {until} {}", token(rule)),
+        }
+    }
+
+    /// Read back what follows the `expires` keyword, or say what is wrong
+    /// with it.
+    ///
+    /// Strict in the way [`crate::gate::Recorded::parse`] is strict about a
+    /// keyword: a kind this engine does not know is where a later engine would
+    /// put the next reason not to decide, so it is refused and never skipped.
+    pub(crate) fn parse(entry: &str) -> Result<Self, &'static str> {
+        const ESCAPE: &str = "a backslash in an expiry opens no escape a read set writes";
+        let fields: Vec<&str> = entry.split(' ').collect();
+        let (kind, day, names) = match fields.as_slice() {
+            [kind, day, names @ ..] => (*kind, *day, names),
+            _ => return Err("an expiry names no date and nothing that holds through one"),
+        };
+        if !matches!(kind, "adoption" | "suppression" | "allow" | "waiver") {
+            return Err("this engine reads no such kind of expiry");
+        }
+        let until =
+            Date::parse(day).ok_or("the date of an expiry is not of the form YYYY-MM-DD")?;
+        let word = |spelled: &str| read_back(spelled).ok_or(ESCAPE);
+        let allowance = match (kind, names) {
+            ("adoption", [task]) => Allowance::Adoption { task: word(task)? },
+            ("suppression", [rule, place]) => {
+                let (path, line) = place
+                    .rsplit_once(':')
+                    .ok_or("a suppression names no line after its path")?;
+                Allowance::Suppression {
+                    rule: word(rule)?,
+                    path: word(path)?,
+                    line: line
+                        .parse()
+                        .map_err(|_| "the line of a suppression is not a whole number")?,
+                }
+            }
+            ("allow", [rule, left, right]) => Allowance::Allow {
+                rule: word(rule)?,
+                between: [word(left)?, word(right)?],
+            },
+            ("waiver", [rule]) => Allowance::Waiver { rule: word(rule)? },
+            _ => return Err("an expiry of this kind names another number of fields"),
+        };
+        Ok(Expiry { until, allowance })
+    }
+}
+
 /// The union of what one run read, with the components that are about the run
 /// rather than about a document.
 #[derive(Clone, Debug)]
@@ -136,6 +272,16 @@ pub struct ReadSet {
     /// skips there, and an artifact of a run that decided nothing has nothing
     /// for a gate to refuse.
     pub scoped: Vec<&'static str>,
+    /// Every allowance this run read that holds through a date, in the order
+    /// the run read them: the adoption tasks, then the directives and the
+    /// entries of the repository file, then the waivers.
+    ///
+    /// Every one is here, an unused one and one that had already lapsed on
+    /// the run's day included, because a gate can be asked about an earlier
+    /// day as well as a later one. A declaration the engine refused has no
+    /// date it could read, so it is not here. [`ReadSet::of`] leaves the list
+    /// empty and the runner fills it, because no instance carries one.
+    pub expiries: Vec<Expiry>,
     /// Every input any instance read, once each, in path order.
     pub inputs: Vec<Input>,
 }
@@ -187,6 +333,7 @@ impl ReadSet {
                 .filter(|rule| rule.needs_prior && decided(rule))
                 .map(|rule| rule.name)
                 .collect(),
+            expiries: Vec::new(),
             inputs,
         }
     }
@@ -250,6 +397,11 @@ impl ReadSet {
         for rule in &self.scoped {
             let _ = writeln!(out, "change-scoped {rule}");
         }
+        // With the lines above, and for their reason: a date a gate has to
+        // hold against its own day decides the answer before any hash does.
+        for expiry in &self.expiries {
+            let _ = writeln!(out, "{}", expiry.render());
+        }
         for (rule, version) in &self.versions {
             let _ = writeln!(out, "version {rule} {version}");
         }
@@ -288,6 +440,18 @@ impl ReadSet {
 #[must_use]
 pub fn spell(path: &str) -> String {
     visible(&path.replace('\\', "\\\\")).into_owned()
+}
+
+/// A name as one field of an `expires` line: [`spell`], with each space
+/// written `\x20`.
+///
+/// A task identifier is a YAML scalar and a path is a file name, so either can
+/// hold a space, and one line can carry two of them. With the space written as
+/// an escape, a field never holds a bare one, and [`read_back`] already reads
+/// `\x20` as a space.
+#[must_use]
+pub fn token(name: &str) -> String {
+    spell(name).replace(' ', "\\x20")
 }
 
 /// The path [`spell`] wrote, or `None` where a backslash opens no escape that
