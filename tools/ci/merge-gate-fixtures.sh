@@ -395,7 +395,9 @@ git checkout --quiet -b named-last origin/main
 commit docs/a.md 'a document no source names'
 commit docs/z.md 'another'
 commit docs/probes/a.md 'one under a directory a source names'
-paths 'two documents no source names and one a source names' named-last push refs/heads/named-last false true false
+commit docs/spec/x.md 'one under another directory a source names'
+paths 'two documents no source names and two a source names' named-last push refs/heads/named-last false true false
+same '  the line of the engine output names the first of the two, and the literal that names it' 'merge-gate: the engine steps run, because this change names docs/probes/a.md since its merge base with origin/main, and an engine source names docs/probes' "$(printf '%s\n' "$log" | grep -F 'engine steps')"
 
 printf '# a document beside a named one, and one that only a file that is no Rust source names, skips the engine steps\n'
 n=0
