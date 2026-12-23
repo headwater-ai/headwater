@@ -1072,7 +1072,9 @@ fn iso_date(text: &str) -> Option<(u16, u8, u8)> {
     }
     let digits = |range: std::ops::Range<usize>| {
         let part = &text[range];
-        part.bytes().all(|byte| byte.is_ascii_digit()).then_some(part)
+        part.bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then_some(part)
     };
     Some((
         digits(0..4)?.parse().ok()?,
@@ -1157,11 +1159,7 @@ mod tests {
             (Some("2026-12+01"), "2026-01-01", true),
             (Some("+026-12-01"), "0025-01-01", true),
         ] {
-            assert_eq!(
-                moved_forward(before, now),
-                stated,
-                "{before:?} to {now:?}"
-            );
+            assert_eq!(moved_forward(before, now), stated, "{before:?} to {now:?}");
         }
     }
 

@@ -58,8 +58,11 @@ fn corpus(label: &str) -> Root {
                 contract(slug, "2026-11-23", &format!("    - tools/{slug}.sh\n")),
             )
             .expect("the contract writes");
-            std::fs::write(at.join(format!("tools/{slug}.sh")), format!("echo {slug}\n"))
-                .expect("the tool writes");
+            std::fs::write(
+                at.join(format!("tools/{slug}.sh")),
+                format!("echo {slug}\n"),
+            )
+            .expect("the tool writes");
         }
         std::fs::write(
             at.join(FIFTH),
@@ -67,8 +70,11 @@ fn corpus(label: &str) -> Root {
         )
         .expect("the contract writes");
         for name in ["fifth", "shared"] {
-            std::fs::write(at.join(format!("tools/{name}.sh")), format!("echo {name}\n"))
-                .expect("the tool writes");
+            std::fs::write(
+                at.join(format!("tools/{name}.sh")),
+                format!("echo {name}\n"),
+            )
+            .expect("the tool writes");
         }
     })
 }
