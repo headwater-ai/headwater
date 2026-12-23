@@ -213,7 +213,7 @@ The id has one or more characters and no white space. A comment form gives the f
 - a comment that does not start with `#`, such as `<!-- optional -->`
 - a marker in a fenced code block or in an HTML comment, because a line there is not a heading
 
-`section.required.missing` reads the whole heading text and also the text without the marker. So `## Setup {#install}` satisfies a kind that requires the section `Setup`. `headwater infer` proposes the text without the marker.
+`section.required.missing` reads the whole heading text and also the text without the marker. So `## Setup {#install}` satisfies a kind that requires the section `Setup`.
 
 Inline HTML in a heading, such as an HTML comment, is not part of the title of the heading. `section.required.missing` reads the title, which is the heading text without its inline HTML and without the marker. So `## Setup <!-- note -->` and `## Setup <!-- note --> {#install}` each satisfy a kind that requires the section `Setup`. A `headwater allow` directive on a required heading is such a comment, and the heading still names its section. The rule still accepts the whole text, so a contract that names `Setup <!-- note -->` is satisfied too. A code span is not HTML and keeps its text, so ``## Setup `<!-- note -->` `` does not satisfy `Setup`. The text of a comment names nothing, so `## Setups <!-- Setup -->` does not satisfy `Setup`. The rule compares each run of white space as one space, so `## Release <!-- n --> notes` satisfies `Release notes`. `headwater infer` proposes the title.
 
