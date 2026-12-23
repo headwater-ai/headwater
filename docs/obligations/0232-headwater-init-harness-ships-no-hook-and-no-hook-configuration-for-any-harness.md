@@ -41,6 +41,7 @@ The owner ruled on 2026-12-17, on [#1648](https://github.com/headwater-ai/headwa
 
 - The harness step owes a hook configuration for each harness that [harness support](../spec/harness-support.md) names. It writes the configuration that Claude Code and the Copilot CLI read. It owes the Codex configuration.
 - [The vision and scope](../spec/vision-and-scope.md) and [AI integration](../spec/ai-integration.md) owed a sentence that matches what a release carries. Both have it since #1648.
+- The advisory of the `review` moment is stated for Codex and not measured. Since #2611 the moment prints `{"systemMessage": …}` where `COPILOT_CLI` has no value, which is the form that Claude Code shows to the person. Nothing measured what Codex does with that object at a stop. The Codex configuration owes that measurement.
 
 ## Discharge
 
