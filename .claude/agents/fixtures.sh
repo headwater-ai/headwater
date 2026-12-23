@@ -23,7 +23,8 @@
 #     8   the two commands name the same agents
 #     9   every cargo build or test an agent runs goes through tools/hw-cargo
 #     10  the parent dispatches the loop agent, and it dispatches build and verify,
-#         by its markers
+#         by its markers, the run policy says who rules each verdict, and the
+#         two decisions behind the loop trace to the evaluation
 #     11  the rule against filing an issue covers the parent, by its marker
 #     12  the Record ruling checks the intake line against the tree
 #     13  each throughput rule of 2026-10-01 has one owner
@@ -577,6 +578,65 @@ if [ -f "$agents/hw-iterate.md" ]; then
     esac
 else
     fail 'the refusal arms on hw-iterate.md run' 'no .claude/agents/hw-iterate.md to copy'
+fi
+
+# The description of the run policy says who rules an intermediate verdict
+# (#1483). A harness shows that one line before any stage loads the skill, so
+# it is where a stage learns that a `FAIL` of a verify is not the parent's to
+# rule. These are operative words, read the way case 18 reads its rows, and
+# they are read from the `description:` line alone: the same words in the body
+# of the skill do not reach an agent that has not loaded it.
+verdict_owner_lost() {
+    described=$(sed -n 's/^description: //p' "$1" | head -n 1)
+    for phrase in 'hw-iterate rules each FAIL' 'the parent rules the final PASS'; do
+        case "$described" in
+            *"$phrase"*) ;;
+            *) printf '%s; ' "$phrase" ;;
+        esac
+    done
+}
+lost=$(verdict_owner_lost "$skills/hw-run-policy/SKILL.md")
+if [ -z "$lost" ]; then
+    pass 'the description of hw-run-policy says who rules a FAIL and who rules the final PASS'
+else
+    fail 'the description of hw-run-policy says who rules an intermediate verdict' "lost: $lost"
+fi
+sed '/^description: /s/hw-iterate rules each FAIL of a verify and sends it back to the builder, and //' "$skills/hw-run-policy/SKILL.md" > "$scratch/policy.md"
+lost=$(verdict_owner_lost "$scratch/policy.md")
+case "$lost" in
+    'hw-iterate rules each FAIL; ') pass 'and a description that names the parent alone is reported' ;;
+    *) fail 'a description that names the parent alone is reported' "reported: \`$lost\`" ;;
+esac
+printf -- '---\nname: hw-run-policy\ndescription: The standing rulings of a run.\n---\n\nhw-iterate rules each FAIL, and the parent rules the final PASS.\n' > "$scratch/policy.md"
+lost=$(verdict_owner_lost "$scratch/policy.md")
+case "$lost" in
+    'hw-iterate rules each FAIL; the parent rules the final PASS; ') pass 'and a skill that says it in its body alone is reported' ;;
+    *) fail 'a skill that says it in its body alone is reported' "reported: \`$lost\`" ;;
+esac
+
+# The two decisions behind the loop each declare the evaluation they rest on
+# as a `traces_to` edge (#1483). A link in their prose is not an edge, so the
+# list under `traces_to` in the front matter is what this reads.
+evaluation=HW-EVAL-the-build-order-as-a-multi-agent-system
+traces_to_of() {
+    awk '/^---$/ { n++; next }
+         n != 1 { next }
+         /^  traces_to:/ { on = 1; next }
+         on && /^    - / { print $2; next }
+         { on = 0 }' "$1"
+}
+for decision in 0021-a-subagent-waits-in-the-foreground-because-a-background-wait-wakes-its-parent 0022-the-verify-and-rework-loop-for-one-issue-runs-below-the-parent; do
+    if traces_to_of "$root/docs/process/decisions/$decision.md" | grep -qx "$evaluation"; then
+        pass "HW-PD-${decision%%-*} traces to the build-order evaluation"
+    else
+        fail "HW-PD-${decision%%-*} traces to the build-order evaluation" "no traces_to edge to $evaluation in docs/process/decisions/$decision.md"
+    fi
+done
+printf -- '---\nid: HW-PD-9999\nrelations:\n  governs:\n    - %s\n---\n\nIt rests on %s.\n' "$evaluation" "$evaluation" > "$scratch/decision.md"
+if traces_to_of "$scratch/decision.md" | grep -qx "$evaluation"; then
+    fail 'a decision that names the evaluation under another relation and in its prose has no such edge' 'the reading found one'
+else
+    pass 'and a decision that names the evaluation under another relation and in its prose has no such edge'
 fi
 
 # --- 11. the rule against filing an issue covers the parent, by its marker ----
