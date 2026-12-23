@@ -39,7 +39,9 @@
 # links one test executable, whose root `tests/main.rs` names each test file
 # with a `mod` line. Cargo compiles only what that root names, so a new
 # `tests/<name>.rs` that nobody adds to it is never compiled and no run says
-# so. Case 7b enumerates the files, and case 12 provokes its judge.
+# so. Case 7b enumerates the files, and case 12 provokes its judge. Case 7c
+# reads the commands a contributor copies, because `--test <file>` names no
+# target of such a crate, and case 12b provokes that judge.
 #
 # # HOW EACH POPULATION IS READ, WHICH IS WHERE THE EASY MISTAKE IS
 #
