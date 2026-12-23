@@ -21,7 +21,7 @@ relations:
     - to: tools/ci/merge-gate.sh
       verified_revision: sha256:23cdecf9286c94608bf3f077d4ef5defebd0e43e6bf236f057454c2adb684802
     - to: tools/ci/merge-gate-fixtures.sh
-      verified_revision: sha256:1f43fca739224833f03e4cb23f9ee2c62fc4cafdc798ed0e367722f2a4c9cc39
+      verified_revision: sha256:05074c18cacca302c350ce14b3ef926c9171afa5ddf5f0a6f5c57991e6bdb0ec
     - to: tools/ci/probe-gate-fixtures.sh
       verified_revision: sha256:2528224ae697152cb5b9ce330107d2ae1a997966988731b2ecf3b5693bcc2a47
 ---
