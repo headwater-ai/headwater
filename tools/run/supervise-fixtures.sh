@@ -75,6 +75,9 @@ sidecall() { printf '{"type":"assistant","parent_tool_use_id":null,"isSidechain"
 syncall() { printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m%s","model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
 # A call of the parent in a transcript that writes the sidechain key on every line.
 fcall() { printf '{"type":"assistant","parent_tool_use_id":null,"isSidechain":false,"message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+# A call of the parent whose context is split over the three usage fields:
+# input, cache-read and cache-write, in that order.
+wcall() { printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m%s","usage":{"input_tokens":%s,"cache_read_input_tokens":%s,"cache_creation_input_tokens":%s}}}\n' "$1" "$2" "$3" "$4"; }
 merge() { printf '{"iter":1,"issue":%s,"pr":1,"merge":"abc1234","verdict":"MERGE","proved":"p","opened":[],"closed":[]}\n' "$1" >> "$RUN/log.jsonl"; }
 [ -f "$STUB/$n.sh" ] && . "$STUB/$n.sh"
 printf '{"type":"result","subtype":"success"}\n'
@@ -165,6 +168,15 @@ fresh side-false
 printf 'fcall 1 140000\n' > "$STUB/1.sh"
 out=$(sh "$tool" side-false 2>&1)
 same 'a parent line with isSidechain false at 140000 drains' \
+    'DRAIN: session 1, a call at context 140000' "$(printf '%s\n' "$out" | grep '^DRAIN' | head -n 1)"
+# The context of a call is its input, cache-read and cache-write tokens
+# together: 10000 of input, 90000 read and 40000 written is a call at 140000,
+# and it drains. Without any one of the three it is at 130000 or under, and
+# 130000 starts no drain.
+fresh cache-write
+printf 'wcall 1 10000 90000 40000\n' > "$STUB/1.sh"
+out=$(sh "$tool" cache-write 2>&1)
+same 'a parent call of 10000 input, 90000 cache-read and 40000 cache-write tokens drains at 140000' \
     'DRAIN: session 1, a call at context 140000' "$(printf '%s\n' "$out" | grep '^DRAIN' | head -n 1)"
 fresh subp
 printf 'subcall 1 200000\npcall 2 140000\nmerge 10\n' > "$STUB/1.sh"
