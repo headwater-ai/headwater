@@ -6877,17 +6877,11 @@ fn init_harness(
                 match (policy, names) {
                     (Some(_), false) if orient => (
                         "lacks the reference to the policy file that `harness_policy` names",
-                        format!(
-                            "wrote {} with the reference to the policy file",
-                            file.path
-                        ),
+                        format!("wrote {} with the reference to the policy file", file.path),
                     ),
                     (None, true) => (
                         "holds a reference to a policy file, and the declaration names none",
-                        format!(
-                            "wrote {} without the reference to a policy file",
-                            file.path
-                        ),
+                        format!("wrote {} without the reference to a policy file", file.path),
                     ),
                     (Some(_), true) => (
                         "holds an earlier release, or the reference to another policy file",

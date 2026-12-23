@@ -1005,7 +1005,10 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
             &["init", "--git", "--harness"],
         ] {
             let ran = scratch.run(arguments);
-            refused(&ran, &format!("`harness_policy: {value}` under {arguments:?}"));
+            refused(
+                &ran,
+                &format!("`harness_policy: {value}` under {arguments:?}"),
+            );
             let said = err(&ran);
             assert!(said.contains("`harness_policy`"), "{value}: {said}");
             assert!(said.contains(says), "{value}: {said}");
@@ -1064,7 +1067,11 @@ fn a_changed_or_removed_policy_key_is_written_over_and_is_no_foreign_file() {
         for orient in ORIENT {
             assert!(said.contains(&format!("{orient} {says}")), "{said}");
         }
-        assert_eq!(said.matches("SKILL.md").count(), 2, "two copies and no other: {said}");
+        assert_eq!(
+            said.matches("SKILL.md").count(),
+            2,
+            "two copies and no other: {said}"
+        );
         let ran = scratch.run(&["init", "--harness"]);
         succeeded(&ran, says);
         succeeded(&scratch.check(), "the check after the step");
@@ -1075,7 +1082,10 @@ fn a_changed_or_removed_policy_key_is_written_over_and_is_no_foreign_file() {
         format!("{DECLARATION}harness_policy: {POLICY}\n"),
         "lacks the reference to the policy file",
     );
-    assert!(wrote.contains("with the reference to the policy file"), "{wrote}");
+    assert!(
+        wrote.contains("with the reference to the policy file"),
+        "{wrote}"
+    );
     assert!(holds(POLICY));
 
     let wrote = stale(
@@ -1089,8 +1099,15 @@ fn a_changed_or_removed_policy_key_is_written_over_and_is_no_foreign_file() {
         DECLARATION.to_string(),
         "holds a reference to a policy file, and the declaration names none",
     );
-    assert!(wrote.contains("without the reference to a policy file"), "{wrote}");
-    assert_eq!(scratch.tree(), default, "the bytes of a repository with no key");
+    assert!(
+        wrote.contains("without the reference to a policy file"),
+        "{wrote}"
+    );
+    assert_eq!(
+        scratch.tree(),
+        default,
+        "the bytes of a repository with no key"
+    );
 }
 
 /// `--for` adds its line to a declaration that names a policy file, keeps

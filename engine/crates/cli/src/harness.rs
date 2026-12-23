@@ -160,9 +160,11 @@ pub fn policy_block(path: &str) -> String {
 /// [`POLICY_ANCHORS`]. Every other byte stays.
 pub fn with_policy(text: &str, path: &str) -> String {
     let block = policy_block(path);
-    POLICY_ANCHORS.iter().fold(text.to_string(), |text, anchor| {
-        text.replacen(anchor, &format!("{anchor}{block}"), 1)
-    })
+    POLICY_ANCHORS
+        .iter()
+        .fold(text.to_string(), |text, anchor| {
+            text.replacen(anchor, &format!("{anchor}{block}"), 1)
+        })
 }
 
 /// Whether a copy on disk names a policy file, whatever its path.
@@ -985,12 +987,19 @@ mod tests {
             assert_eq!(rendered.matches(path).count(), 2);
             assert_eq!(rendered.replace(&block, ""), member.text);
             for anchor in POLICY_ANCHORS {
-                assert!(rendered.contains(&format!("{anchor}{block}\n")), "{anchor:?}");
+                assert!(
+                    rendered.contains(&format!("{anchor}{block}\n")),
+                    "{anchor:?}"
+                );
             }
             assert!(names_a_policy(rendered.as_bytes()));
         }
         // The files of the set carry what the members render.
-        for (tool, count) in [(None, 2), (Some(Tool::ClaudeCode), 1), (Some(Tool::Codex), 1)] {
+        for (tool, count) in [
+            (None, 2),
+            (Some(Tool::ClaudeCode), 1),
+            (Some(Tool::Codex), 1),
+        ] {
             let plain = files_for(tool, None);
             let named = files_for(tool, Some(path));
             assert_eq!(plain.len(), named.len());
@@ -1003,7 +1012,10 @@ mod tests {
             assert_eq!(moved.len(), count, "{tool:?}");
             for file in moved {
                 assert!(file.path.contains(POLICY_MEMBER), "{}", file.path);
-                assert_eq!(classify(Some(file.bytes.as_bytes()), &file.bytes), Found::Current);
+                assert_eq!(
+                    classify(Some(file.bytes.as_bytes()), &file.bytes),
+                    Found::Current
+                );
             }
         }
         // A copy that the step wrote for another path, or for none, is the
