@@ -308,6 +308,12 @@ run --required "$full"; status=$?
 if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out" && grep -qx 'check Workers Builds in_progress (not waited on: no rule requires it)' "$scratch/out" \
     && grep -qx 'check Another bot queued (not waited on: no rule requires it)' "$scratch/out"; then ok "green, and each check it did not wait on is printed"; else bad "--required with an external check (exit $status)"; fi
 
+echo "--required: a missing suite id is never the key of a required suite"
+runs_json '11|completed|success|CI|9011|topic'
+checks_json 'completed|success|Engine tests|-' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Workers Builds|-'
+run --required "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out" && grep -qx 'check Workers Builds in_progress (not waited on: no rule requires it)' "$scratch/out"; then ok "a required check with no suite does not make every check with no suite a required one"; else bad "--required with a required check and an external check, both with no suite (exit $status)"; fi
+
 echo "--required: a required check with only skipped runs is still not finished"
 runs_json '11|completed|success|CI|9011|topic|pull_request' "$win_running"
 checks_json 'completed|success|Route|9011' 'completed|skipped|Engine tests|9011' 'completed|skipped|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'

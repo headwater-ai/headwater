@@ -160,6 +160,22 @@ refused "the branch run answers nothing for main" 'CI on main: run 11 concluded 
 runs_json "11|$ci|pull_request|topic|completed|skipped" "12|$ci|push|topic|in_progress|-" "$win_green"
 refused "two runs on a branch are each named with what they are" 'only run 11 on topic (pull_request: skipped), run 12 on topic (push: in_progress)$'
 
+echo "a branch whose name only contains main is not main"
+runs_json "11|$ci|push|maintenance|completed|success" "$win_green"
+refused "a green push run on maintenance" 'no push run of CI on main, only run 11 on maintenance (push: success)$'
+runs_json "11|$ci|push|not-main|completed|success" "$win_green"
+refused "a green push run on not-main" 'no push run of CI on main'
+
+echo "a conclusion that is not success is not green, whatever it is"
+runs_json "11|$ci|push|main|completed|neutral" "$win_green"
+refused "CI neutral on main" 'CI on main: run 11 concluded neutral'
+runs_json "11|$ci|push|main|completed|timed_out" "$win_green"
+refused "CI timed out on main" 'CI on main: run 11 concluded timed_out'
+runs_json "$ci_green" "22|$win|push|main|completed|neutral"
+refused "Windows neutral" 'Engine tests (Windows): run 22 concluded neutral'
+runs_json "$ci_green" "22|$win|push|main|completed|timed_out"
+refused "Windows timed out" 'Engine tests (Windows): run 22 concluded timed_out'
+
 echo "a run on main that is not a push run does not count"
 runs_json "11|$ci|pull_request|main|completed|success" "$win_green"
 refused "a pull_request run whose head branch is named main" 'no push run of CI on main'
@@ -169,6 +185,9 @@ refused "a push run with no head branch" 'no push run of CI on main'
 echo "the path of the workflow decides, and its name does not"
 runs_json "11|.github/workflows/other.yml|push|main|completed|success" "$win_green"
 refused "a green run named CI from another file" 'no push run of CI on main'
+
+runs_json "$ci_green" "22|.github/workflows/other-windows.yml|push|main|completed|success"
+refused "a green run from another Windows file, with no run of engine-windows.yml" 'Engine tests (Windows): no run on this commit'
 
 echo "the Windows run red, running, cancelled, skipped or absent is refused"
 runs_json "$ci_green" "22|$win|push|main|completed|failure"
@@ -187,6 +206,13 @@ echo "a Windows run a person started on the commit counts, and a later green run
 runs_json "$ci_green" "22|$win|push|main|completed|cancelled" "23|$win|workflow_dispatch|main|completed|success"
 run "$full"; status=$?
 if [ "$status" -eq 0 ] && grep -qx 'release-gate: Engine tests (Windows): run 23 success' "$scratch/out"; then ok "a workflow_dispatch run concluded success passes"; else bad "dispatch Windows (exit $status)"; fi
+
+runs_json "$ci_green" "23|$win|workflow_dispatch|main|completed|success" "22|$win|push|main|completed|failure"
+run "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'release-gate: Engine tests (Windows): run 23 success' "$scratch/out" && [ ! -s "$scratch/err" ]; then ok "a green run listed before a red one passes too, and the green run is the one named"; else bad "green then red Windows (exit $status)"; fi
+runs_json "12|$ci|push|main|completed|success" "11|$ci|push|main|completed|failure" "$win_green"
+run "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'release-gate: CI on main: run 12 success' "$scratch/out"; then ok "and so does a green CI run on main listed before a red one"; else bad "green then red CI (exit $status)"; fi
 
 echo "both missing names both"
 runs_json "11|$ci|push|topic|completed|success"
@@ -208,6 +234,7 @@ run v9.9.9; s1=$?
 asked=$(grep -c "head_sha=$full" "$log")
 run 0123456; s2=$?
 if [ "$s1" -eq 0 ] && [ "$s2" -eq 0 ] && [ "$asked" -eq 1 ] && grep -q "head_sha=$full" "$log"; then ok "the runs endpoint is asked with the full sha"; else bad "resolve (exit $s1, $s2)"; fi
+if grep -q "actions/runs?head_sha=$full&per_page=100 " "$log"; then ok "  and for a page of 100 runs, because the default page of 30 can end before the run on main"; else bad "  the runs request names no page of 100: $(grep actions/runs "$log")"; fi
 
 echo "no commit is a usage error, and one gh cannot resolve is refused"
 run; s1=$?
@@ -258,6 +285,8 @@ if rel is not None:
                 print("the gate step sets no GH_TOKEN, so `gh` reads nothing and every release is refused")
         if "continue-on-error" in gate or any("continue-on-error" in st for st in gate.get("steps") or []):
             print("the `gate` job carries `continue-on-error`, so a refusal passes")
+        if any("if" in st for st in runs):
+            print("the gate step carries a condition, so it can skip and the job still passes")
         if "tag" not in needs(gate):
             print("the `gate` job does not need the `tag` job")
         if (gate.get("permissions") or {}).get("actions") != "read":
@@ -265,6 +294,10 @@ if rel is not None:
         pub = jobs.get("publish") or {}
         if gate.get("if") != pub.get("if"):
             print("the `gate` job and the `publish` job have different conditions, so one can run without the other")
+        for name in ("gate", "publish"):
+            cond = str((jobs.get(name) or {}).get("if", ""))
+            if any(word in cond for word in ("always(", "failure(", "cancelled(", "success(")):
+                print("the condition of the `" + name + "` job names a status function, so the job can run after a job it needs has failed")
     writers = 0
     for name, job in jobs.items():
         if not isinstance(job, dict):
@@ -287,6 +320,11 @@ if win is not None:
         print("engine-windows.yml does not run on a push to `main` and to no other branch")
     elif any(k in push for k in ("paths", "paths-ignore", "branches-ignore", "tags", "tags-ignore")):
         print("the push trigger of engine-windows.yml carries a filter, so a commit of `main` can have no Windows run")
+    if not isinstance(on, dict) or "workflow_dispatch" not in on:
+        print("engine-windows.yml has no `workflow_dispatch` trigger, so nobody can start the run that a refused commit needs")
+    for name, job in (win.get("jobs") or {}).items():
+        if isinstance(job, dict) and "if" in job:
+            print("the job `" + name + "` of engine-windows.yml carries a condition, so a push to `main` can start a run that tests nothing")
     conc = win.get("concurrency") or {}
     if not isinstance(conc, dict) or conc.get("cancel-in-progress") != "${{ github.ref != \x27refs/heads/main\x27 }}":
         print("engine-windows.yml can cancel a run on `main`, so a commit of `main` can have no Windows run")
@@ -326,6 +364,10 @@ broken "a gate step with no token is refused" release.yml \
     '/^          GH_TOKEN: \${{ github.token }}$/d' 'sets no GH_TOKEN'
 broken "a gate job with no condition, beside a publish job with one, is refused" release.yml \
     '/^  gate:$/,/^  publish:$/{/^    if: /d;}' 'have different conditions'
+broken "a gate step that a condition skips is refused" release.yml \
+    's/^      - name: The full suite is green on the commit of the tag$/&\n        if: false/' 'the gate step carries a condition'
+broken "always() on both gate and publish is refused, though the two conditions are still the same" release.yml \
+    's/^    if: \(github.event_name == .push. || inputs.publish\)$/    if: always() \&\& (\1)/' 'the condition of the `publish` job names a status function'
 broken "a workflow that lets every job write is refused" release.yml \
     's/^  contents: read$/  contents: write/' 'grants `contents: write` to every job'
 broken "a Windows workflow with no push trigger is refused" engine-windows.yml \
@@ -334,6 +376,10 @@ broken "a Windows push trigger on every branch is refused" engine-windows.yml \
     's/^    branches: \[main\]$/    branches: ["**"]/' 'does not run on a push to `main`'
 broken "a path filter on the Windows push trigger is refused" engine-windows.yml \
     's/^    branches: \[main\]$/    branches: [main]\n    paths: ["engine\/**"]/' 'carries a filter'
+broken "a Windows workflow that nobody can start by hand is refused" engine-windows.yml \
+    '/^  workflow_dispatch:$/d' 'has no `workflow_dispatch` trigger'
+broken "a Windows job that a condition skips on a push is refused" engine-windows.yml \
+    's/^    name: Engine tests (Windows)$/&\n    if: github.event_name != "push"/' 'of engine-windows.yml carries a condition'
 broken "a Windows run on main that a newer push cancels is refused" engine-windows.yml \
     's/^  cancel-in-progress: .*$/  cancel-in-progress: true/' 'can cancel a run on `main`'
 broken "a Windows run on main that waits, and that a newer run replaces, is refused" engine-windows.yml \
