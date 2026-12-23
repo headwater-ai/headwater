@@ -78,6 +78,12 @@ cap=${HW_MUTANTS_CAP:-1500}
 wrapper=${HW_MUTANTS_CARGO:-$root/tools/hw-cargo}
 tree=${HW_MUTANTS_TREE:-$root}
 pool=${HW_CARGO_POOL:-${XDG_CACHE_HOME:-$HOME/.cache}/headwater/cargo-pool}
+# The second root, where the wrapper builds a reserved slot when
+# `HW_CARGO_POOL_RESERVED` names a directory (#2638). The slot is removed
+# from both, because the wrapper falls back to the pool when the directory is
+# not there.
+pool2=${HW_CARGO_POOL_RESERVED:-}
+pool2=${pool2%/}
 
 usage() {
     sed -n '/^#     sh tools\/run\/mutants.sh/p' "$0" | sed 's/^# *//' >&2
@@ -139,6 +145,9 @@ PATH="$(dirname "$tool"):$PATH" HW_CARGO_SLOT=$slot timeout "$cap" sh "$wrapper"
     > "$logs/run.out" 2> "$logs/run.err" || status=$?
 
 rm -rf "$pool/target-$slot" "$pool/target-$slot.root" "$pool/slot.$slot.lock"
+if [ -n "$pool2" ] && [ -d "$pool2" ]; then
+    rm -rf "$pool2/target-$slot" "$pool2/target-$slot.root" "$pool2/slot.$slot.lock"
+fi
 
 restored=
 if [ -n "$(git -C "$tree" status --porcelain -- engine 2>/dev/null)" ]; then

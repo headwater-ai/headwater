@@ -37,9 +37,10 @@ while [ $# -gt 0 ]; do
     case $1 in --output) out=$2; shift ;; esac
     shift
 done
-mkdir -p "$out/mutants.out" "$HW_CARGO_POOL/target-$HW_CARGO_SLOT"
-: > "$HW_CARGO_POOL/target-$HW_CARGO_SLOT.root"
-: > "$HW_CARGO_POOL/slot.$HW_CARGO_SLOT.lock"
+at=${HW_CARGO_POOL_RESERVED:-$HW_CARGO_POOL}
+mkdir -p "$out/mutants.out" "$at/target-$HW_CARGO_SLOT"
+: > "$at/target-$HW_CARGO_SLOT.root"
+: > "$at/slot.$HW_CARGO_SLOT.lock"
 lines() { i=0; while [ "$i" -lt "$1" ]; do i=$((i + 1)); printf 'engine/crates/check/src/scope.rs:%s:9: replace == with != in holds\n' "$i"; done; }
 lines "${MISSED:-0}" > "$out/mutants.out/missed.txt"
 lines "${CAUGHT:-0}" > "$out/mutants.out/caught.txt"
@@ -101,6 +102,14 @@ same 'an exit with no meaning: not run, with the status' 1 "$(first "$out" | gre
 out=$(MISSED=1 CAUGHT=2 FAKE_SLEEP=3 HW_MUTANTS_CAP=1 run 77 2>&1)
 same 'a run past the cap: stopped, with what it had' 'MUTANTS: stopped at the cap of 1 s, 1 survived of 3 tried so far' "$(first "$out")"
 same '  and the slot is still removed' '' "$(ls "$HW_CARGO_POOL")"
+# The wrapper builds a reserved slot on the second root when one is named
+# (#2638), and a run before the variable was set left its slot on the pool.
+mkdir -p "$scratch/pool2/target-mutants-78" "$HW_CARGO_POOL/target-mutants-77"
+: > "$HW_CARGO_POOL/target-mutants-77.root"
+out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/pool2" run 77 2>&1)
+same 'with a second root named: the run is read as before' 'MUTANTS: none survived of 6 tried' "$(first "$out")"
+same '  and the slot is gone from the second root, and another slot there stays' 'target-mutants-78' "$(ls "$scratch/pool2")"
+same '  and what an earlier run left on the pool is gone' '' "$(ls "$HW_CARGO_POOL")"
 
 printf '\n# the tree is held: no run over an uncommitted change, and a mutant left behind is removed\n'
 out=$(MISSED=1 CAUGHT=1 FAKE_STATUS=2 LEAVE=1 run 77 2>&1)
