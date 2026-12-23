@@ -20,7 +20,8 @@
 # The `suite` step is not in the default run (owner, 2026-12-22). CI runs
 # the suite in `Engine tests`, on a hosted runner, so a run here repeats it,
 # and it was 1,278 s of the 1,665 s run measured below. The one exception is
-# a change to documents alone, which names no path of the engine run set
+# a change to documents that no engine source names, which names no path
+# of the engine run set
 # of `tools/ci/merge-gate.sh`: CI then runs the suite on `main` alone, after
 # the merge (#2630). A default run that
 # passes prints `PRE-PR: ok, workspace suite not run`, and its `SUITE:` line

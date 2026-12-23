@@ -45,7 +45,8 @@
 #    them, and the release gate passes no commit whose run on `main` is not
 #    green. Two more outputs of that script skip steps by path, on a branch
 #    push and a pull request only: `engine` skips the steps of the `engine`
-#    job when the change names documents alone, and `tools`
+#    job when the change names only documents that no engine source
+#    names, and `tools`
 #    skips fourteen script suites of the `headwater` job when it names no
 #    path of the tools run set. A push to `main` runs every step. Each place
 #    that reads an output skips on the literal `false` alone, and
@@ -194,9 +195,10 @@ jobs:
         # Every later step of this job but the unmount skips when a branch
         # push or a pull request names no path of the engine run set since
         # its merge base with `origin/main` (#2630). That set is every path
-        # but three, `docs/`, `.headwater/ids/` and
-        # `.headwater/capture-cost.jsonl`, so the steps skip only on a change
-        # to documents alone. The header of `tools/ci/merge-gate.sh` says
+        # but three kinds: a document under `docs/` that no engine source
+        # names, a path under `.headwater/ids/`, and
+        # `.headwater/capture-cost.jsonl`. So the steps skip only on a change
+        # to such documents. The header of `tools/ci/merge-gate.sh` says
         # why the set is not a list of paths. The job still runs and ends green, because a required job
         # that skips is not a success (HW-PD-0030). So a green `Engine tests`
         # on a pull request can mean that no engine test ran, and the step
