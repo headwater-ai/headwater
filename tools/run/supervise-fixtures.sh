@@ -73,6 +73,8 @@ subcall() { printf '{"type":"assistant","parent_tool_use_id":"toolu_x","message"
 # older transcript marks as a subagent's, and a line no model was called for.
 sidecall() { printf '{"type":"assistant","parent_tool_use_id":null,"isSidechain":true,"message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
 syncall() { printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m%s","model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+# A call of the parent in a transcript that writes the sidechain key on every line.
+fcall() { printf '{"type":"assistant","parent_tool_use_id":null,"isSidechain":false,"message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
 merge() { printf '{"iter":1,"issue":%s,"pr":1,"merge":"abc1234","verdict":"MERGE","proved":"p","opened":[],"closed":[]}\n' "$1" >> "$RUN/log.jsonl"; }
 [ -f "$STUB/$n.sh" ] && . "$STUB/$n.sh"
 printf '{"type":"result","subtype":"success"}\n'
@@ -142,6 +144,28 @@ for kind in sidecall syncall; do
         'STOPPED: session, session 1 exited without a drain|context  transcripts 1  calls 1  mean 60000  max 60000' \
         "$(printf '%s\n' "$out" | grep '^STOPPED')|$(printf '%s\n' "$out" | grep '^context')"
 done
+# A skipped line is not a call at context 0: the loop does nothing on it, and
+# it counts the merges on the next call of the parent. Four merges are made
+# before a subagent line, and the drain starts on the parent line behind it.
+fresh skip
+printf 'merge 10\nmerge 11\nmerge 12\nmerge 10\nsubcall 1 1000\nsleep 1\nif [ -e "$RUN/drain" ]; then echo yes; else echo no; fi > "$STUB/drain-after-sub"\npcall 2 5000\nsleep 1\nif [ -e "$RUN/drain" ]; then echo yes; else echo no; fi > "$STUB/drain-after-parent"\n' > "$STUB/1.sh"
+out=$(sh "$tool" skip 4 2>&1)
+same 'four merges and then a subagent line start no drain, and the parent line behind it does' \
+    'no|yes' "$(cat "$STUB/drain-after-sub")|$(cat "$STUB/drain-after-parent")"
+# The threshold is passed, not reached: a call of the parent at 130000 exactly
+# starts no drain.
+fresh edge
+printf 'pcall 1 130000\n' > "$STUB/1.sh"
+out=$(sh "$tool" edge 2>&1)
+same 'a call of the parent at 130000 exactly starts no drain' \
+    '0|STOPPED: session, session 1 exited without a drain' \
+    "$(printf '%s\n' "$out" | grep -c '^DRAIN')|$(printf '%s\n' "$out" | grep '^STOPPED')"
+# A line marked `isSidechain: false` is a call of the parent, and it drains.
+fresh side-false
+printf 'fcall 1 140000\n' > "$STUB/1.sh"
+out=$(sh "$tool" side-false 2>&1)
+same 'a parent line with isSidechain false at 140000 drains' \
+    'DRAIN: session 1, a call at context 140000' "$(printf '%s\n' "$out" | grep '^DRAIN' | head -n 1)"
 fresh subp
 printf 'subcall 1 200000\npcall 2 140000\nmerge 10\n' > "$STUB/1.sh"
 printf 'pcall 3 50000\n' > "$STUB/2.sh"

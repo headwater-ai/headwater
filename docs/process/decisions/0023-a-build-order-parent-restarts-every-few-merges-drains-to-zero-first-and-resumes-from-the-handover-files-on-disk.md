@@ -16,7 +16,7 @@ relations:
     - to: tools/run/supervise.sh
       verified_revision: sha256:e798d42b24c4197e65f6fcc8d3a8100525d410162bc77a721e3f3db609e9777b
     - to: tools/run/supervise-fixtures.sh
-      verified_revision: sha256:b39b1f1af4f16ea57921fa7116357f4341391b2b0cd7fa76bbd789f5a03e13f0
+      verified_revision: sha256:85c07c099e35ab946dd3efd7235d5184da0aff960c77da6d6986d51a4358b2e5
 ---
 
 # A build-order parent restarts every few merges, drains to zero first, and resumes from the handover files on disk
