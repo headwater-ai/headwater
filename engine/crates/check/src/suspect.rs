@@ -120,7 +120,10 @@
 //! - The change re-verified the document that declares the edge, and it names
 //!   the edge's target. The document is re-verified when the change names it
 //!   in a `verified` line, adds it, or moves its freshness facet
-//!   (`last_verified` in the standard package) off the value it held before.
+//!   (`last_verified` in the standard package) to a later date than it held
+//!   before. A facet that moved to an earlier date states nothing: a base
+//!   revision ahead of the working tree shows a document that only the base
+//!   changed that way, and nobody re-read it (#2530).
 //!   The target is named when an `added` or a `prior` line names the target
 //!   as the entry writes it, or a path that a pattern of the target matches.
 //!   That path may be a file the change deleted.
@@ -296,10 +299,12 @@ pub(crate) fn freshness_facet(shape: &Shape) -> Option<&str> {
 
 /// Whether the run's change states that the document that declared this
 /// edge was re-verified: the change names it in a `verified` line, adds
-/// it, or moves its freshness facet, named by `freshness`, off the value the
-/// prior version held. No change, a change that does not carry the document,
-/// and a prior version this engine could not read all state nothing. See the
-/// module comment.
+/// it, or moves its freshness facet, named by `freshness`, to a later date
+/// than the prior version held, or gives it a value where the prior version
+/// had none. No change, a change that does not carry the document, a prior
+/// version this engine could not read, and a facet that moved to an earlier
+/// date all state nothing (#2530). Where either value is not a date, any
+/// difference counts, as it did before. See the module comment.
 ///
 /// One function, so that this rule and [`crate::body_changed`] cannot
 /// disagree about what a stated re-reading is (#2020).
@@ -319,7 +324,7 @@ pub(crate) fn re_verified(freshness: Option<&str>, view: &EdgeView<'_>) -> bool 
             let now = view
                 .declarer_facets()
                 .and_then(|facets| self::freshness(facets, facet));
-            now.is_some() && now != self::freshness(before, facet)
+            now.is_some_and(|now| moved_forward(self::freshness(before, facet), now))
         }
         Some(Prior::Unchanged) | None => false,
     }
@@ -384,8 +389,12 @@ impl EdgeCheck for Suspect<'_> {
     /// at `Info` with a patch that rewrites it (#2277). A verdict cached at 13
     /// read every CRLF file byte for byte.
     ///
+    /// 15: a freshness facet that moved to an earlier date states no
+    /// re-reading, so the change earns no stamp by it (#2530). A verdict
+    /// cached at 14 over such a document carries the patch.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 14;
+    const VERSION: u32 = 15;
     /// The change decides the fix, and the clock decides nothing (#1259).
     const NEEDS_CLOCK: bool = false;
     /// The fix is offered only on a document the change re-verified, so the
@@ -1036,10 +1045,43 @@ fn unrecorded(id: &str, name: &str, raw: &str, current: &str) -> String {
     )
 }
 
+/// Whether a freshness facet that reads `now` states a re-reading against the
+/// value `before` of the prior version. A value where there was none does. Two
+/// dates do only where `now` is the later one: an earlier date is what a base
+/// revision ahead of the working tree shows for a document that only the base
+/// changed, and nobody re-read that document (#2530). Where either value is
+/// not a date, any difference does, because this rule does not rule on a
+/// freshness facet of another type.
+fn moved_forward(before: Option<&str>, now: &str) -> bool {
+    let Some(before) = before else {
+        return true;
+    };
+    match (iso_date(before), iso_date(now)) {
+        (Some(before), Some(now)) => now > before,
+        _ => now != before,
+    }
+}
+
+/// `YYYY-MM-DD` as a year, a month and a day that order as the dates do, or
+/// nothing where the text has another shape. It does not check the calendar:
+/// the comparison needs an order and no more.
+fn iso_date(text: &str) -> Option<(u16, u8, u8)> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let digits = |range: std::ops::Range<usize>| {
+        let part = &text[range];
+        part.bytes().all(|byte| byte.is_ascii_digit()).then_some(part)
+    };
+    Some((
+        digits(0..4)?.parse().ok()?,
+        digits(5..7)?.parse().ok()?,
+        digits(8..10)?.parse().ok()?,
+    ))
+}
+
 /// The value of the freshness facet in one front matter, as written.
-///
-/// Compared as text rather than as a date, because the question is whether
-/// the author moved it, and any edit to it is a statement that they did.
 fn freshness<'m>(facets: &'m headwater_yaml::Mapping, facet: &str) -> Option<&'m str> {
     facets
         .get(facet)
@@ -1081,6 +1123,47 @@ fn remediation(current: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a moved freshness facet states (#2530). The table holds each arm:
+    /// a later date re-reads, an earlier date and the same date do not, a
+    /// value where there was none does, and text that is not a date keeps the
+    /// rule this function had before, where any difference counts.
+    #[test]
+    fn a_freshness_facet_states_a_re_reading_only_when_it_moves_forward() {
+        for (before, now, stated) in [
+            (Some("2026-11-30"), "2026-12-01", true),
+            (Some("2026-12-01"), "2026-11-30", false),
+            (Some("2026-12-01"), "2026-12-01", false),
+            // Each field orders the comparison: the year over the month, and
+            // the month over the day.
+            (Some("2025-12-31"), "2026-01-01", true),
+            (Some("2026-01-01"), "2025-12-31", false),
+            (Some("2026-01-31"), "2026-02-01", true),
+            (Some("2026-02-01"), "2026-01-31", false),
+            (None, "2026-12-01", true),
+            (None, "soon", true),
+            // Not dates: any difference counts, in either direction.
+            (Some("b"), "a", true),
+            (Some("a"), "b", true),
+            (Some("a"), "a", false),
+            (Some("2026-12-01"), "2026-11", true),
+            (Some("2026-12"), "2026-11-30", true),
+            // Ten bytes with the hyphens in place and a field that is no
+            // number: text, so a value that sorts lower still counts.
+            (Some("2026-12-0x"), "2026-11-30", true),
+            (Some("2026-1x-01"), "2026-01-01", true),
+            (Some("202x-12-01"), "2026-01-01", true),
+            (Some("2026+12-01"), "2026-01-01", true),
+            (Some("2026-12+01"), "2026-01-01", true),
+            (Some("+026-12-01"), "0025-01-01", true),
+        ] {
+            assert_eq!(
+                moved_forward(before, now),
+                stated,
+                "{before:?} to {now:?}"
+            );
+        }
+    }
 
     /// The two sentences a reader gets, on the precedent of
     /// [`crate::target`]'s table: the fixture corpus of this crate declares no
