@@ -463,7 +463,7 @@ passes_feature() {
 #       oracle command that runs a script names no `--test` itself. Its
 #       crate and its target are the first two arguments after the script
 #       that open with no `--`, read from the command or from the file that
-#       `--args` names under TREE, up to a `--`. Where that pair is a gated
+#       `--args` names under TREE. Where that pair is a gated
 #       target, each line of the script that says ` test ` and `--test` must
 #       pass `--features <f>`, and the line names the oracle, the target and
 #       the script. A script with no such line and a file of arguments that
@@ -526,7 +526,6 @@ gated_target_judge() {
             continue
         fi
         awk -v o="$gt_oracle" -v s="$gt_script" '
-            $0 == "--" {exit}
             /^--/ || /^[ \t]*$/ {next}
             {word[++n] = $0}
             END {if (n >= 2) print o "|" s "|" word[1] "|" word[2]}' "$scratch/gt-argv" >>"$scratch/gt-scripted"
@@ -547,7 +546,7 @@ gated_target_judge() {
             while IFS='|' read -r gt_t gt_p gt_f; do
                 [ "$gt_p" != "tests/$gt_base" ] && [ -f "$gt_dir$gt_p" ] || continue
                 awk -v m="mod $gt_stem;" -v at="#[path = \"$gt_base\"]" '
-                    {line = $0; sub(/^pub(\([^)]*\))? /, "", line)}
+                    {line = $0; sub(/^pub(\([a-z]+\))? /, "", line)}
                     index(line, m) == 1 && prev !~ /^#\[cfg\(any\(\)\)\]/ {found = 1}
                     index($0, at) > 0 {found = 1}
                     {prev = $0}
