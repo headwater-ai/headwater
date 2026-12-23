@@ -11,7 +11,7 @@ provenance:
   drafted_by: claude-fable-5-2
   activity: draft
   evidence_basis: reconstructed
-  reconstructed_from: "issue #2630, which quotes the order of the owner of 2026-12-23, and the job times of workflow run 51247950951"
+  reconstructed_from: "issue #2630, which quotes the order of the owner of 2026-12-23, the job times of workflow run 51247950951, and issue #2640 for the amendment of 2026-12-24"
 relations:
   governs:
     - .github/workflows/release.yml
@@ -25,6 +25,8 @@ relations:
     - HW-PD-0015
     - HW-PD-0012
     - HW-PD-0017
+    - HW-PD-0009
+    - HW-DR-0088
 ---
 
 # A release is cut from a commit whose full suite is green on main, and a gate script refuses any other
