@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # What holds `tools/ci/merge-gate.sh` (#2630), and what holds each place of
-# `.github/workflows/ci.yml` that reads one of its three outputs. The gate
+# `.github/workflows/ci.yml` that reads one of its two outputs. The gate
 # moves four suites of the `headwater` job from every branch push to the push
-# run on `main`, and it skips the engine steps and fourteen script suites on a
-# change that names no path of their run set.
+# run on `main`, and it skips fourteen script suites on a change that names no
+# path of the tools run set.
 #
 #     sh tools/ci/merge-gate-fixtures.sh
 #
@@ -16,14 +16,13 @@
 # ran, because it reads the conclusion of a run and not its steps
 # (HW-PD-0036).
 #
-# The decisive case of the path outputs is a branch whose first commit changes
-# `engine/crates/x/src/lib.rs` and whose head commit changes only `docs/a.md`.
-# A push to that branch must write `engine=true`. A gate that reads the last
-# push, or `HEAD^`, and not the merge base with `origin/main`, writes `false`
-# there. Both required checks then go green, and a change to the engine merges
-# with no engine test run before it. The cases beside it hold that a push to
-# `main` reads no path, that each path of a run set runs its steps, that a
-# look-alike path does not, and that each error runs every step.
+# The decisive case of the path output is a branch whose first commit changes
+# `tools/run/x.sh` and whose head commit changes only `docs/a.md`. A push to
+# that branch must write `tools=true`. A gate that reads the last push, or
+# `HEAD^`, and not the merge base with `origin/main`, writes `false` there,
+# and a change to a script merges with its suite unrun. The cases beside it
+# hold that a push to `main` reads no path, that each path of the run set runs
+# the suites, that a look-alike path does not, and that each error runs them.
 #
 # The last table reads the workflow with PyYAML, because a branch never
 # takes the path of `main` in its own CI: the tree passes, and a copy with one
@@ -33,15 +32,15 @@
 # `color-fixtures` that the gate skips, beside a wait that it does not, fails
 # the job, because a wait on a name that nothing started fails
 # (`tools/ci/beside.sh`). A sixth step with the condition takes away a check
-# that nobody ruled on. For the path outputs the edits are a step of the
-# `engine` job that lost its condition, a checkout of that job that holds no
-# `origin/main`, a gate step that is late, and a `tools` condition on a step
-# that this suite does not declare.
+# that nobody ruled on. For the path output the edits are a `tools` condition
+# on a step that this suite does not declare, and a step of the `engine` job
+# that reads the gate.
 #
-# Before 2026-12-23 this suite held that `Format`, `Lint` and `Test` of the
-# `engine` job carry no condition. It now holds that each carries the `engine`
-# condition and no other, and the four steps of the `headwater` job on the
-# required path still carry none.
+# No step of the `engine` job reads the gate. An `engine` output that skipped
+# the engine steps by path was built and removed on 2026-12-24, and the header
+# of `tools/ci/merge-gate.sh` says why. So `Format`, `Lint` and `Test` carry
+# no condition, as the four steps of the `headwater` job on the required path
+# do, and this suite refuses a gate step or an `engine` output in that job.
 #
 # It needs `python3` with PyYAML for the last table, `git` for the path cases,
 # and `awk` and `sed`. It writes only under a temporary directory.
@@ -111,18 +110,18 @@ gate_in() {
 
 # `gate <event> <ref>`: the gate in a directory that is no git repository.
 # Every case of the first table runs there, so each one also holds that the
-# gate writes `true` for both path outputs when it can read no history.
+# gate writes `true` for the path output when it can read no history.
 gate() { gate_in "$scratch/empty" "$1" "$2"; }
 
-# `row <case> <event> <ref> <true|false>`: the gate exits 0, writes the three
-# output lines, prints three lines, and writes the summary line of the four
-# suites only on `false`. It writes no summary line for a path output, because
-# both are `true` where there is no history.
+# `row <case> <event> <ref> <true|false>`: the gate exits 0, writes the two
+# output lines, prints two lines, and writes the summary line of the four
+# suites only on `false`. It writes no summary line for the path output,
+# because it is `true` where there is no history.
 row() {
   gate "$2" "$3"
   same "$1: exit 0" 0 "$status"
-  same "$1: writes after_merge=$4, both path outputs true, and no other line" "after_merge=$4 engine=true tools=true" "$got"
-  same "$1: prints one line for each output" 3 "$(printf '%s\n' "$log" | grep -c .)"
+  same "$1: writes after_merge=$4, the path output true, and no other line" "after_merge=$4 tools=true" "$got"
+  same "$1: prints one line for each output" 2 "$(printf '%s\n' "$log" | grep -c .)"
   if [ "$4" = true ]; then
     same "$1: writes no summary line" '' "$summary"
   else
@@ -161,10 +160,10 @@ printf '# the gate appends, and it does not need the two files\n'
 gate push refs/heads/some-branch
 printf 'other=1\n' >"$out"
 (cd "$scratch/empty" && EVENT=push GITHUB_REF=refs/heads/some-branch GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool") >/dev/null 2>&1
-same 'a line another writer put in the output file stays' 'other=1 after_merge=false engine=true tools=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
+same 'a line another writer put in the output file stays' 'other=1 after_merge=false tools=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
 log=$(cd "$scratch/empty" && EVENT=push GITHUB_REF=refs/heads/some-branch GITHUB_OUTPUT= GITHUB_STEP_SUMMARY= sh "$tool" 2>&1)
 same 'with no GITHUB_OUTPUT and no GITHUB_STEP_SUMMARY the gate still exits 0' 0 "$?"
-same '  and it prints its three lines and no error' 3 "$(printf '%s\n' "$log" | grep -c .)"
+same '  and it prints its two lines and no error' 2 "$(printf '%s\n' "$log" | grep -c .)"
 same 'the gate leaves no file in the directory it runs in' '' "$(ls -A "$scratch/empty")"
 
 # --- the paths of a change ---------------------------------------------------
@@ -198,37 +197,13 @@ change() {
 
 repo="$scratch/repo"
 fresh "$repo"
+commit tools/run/x.sh base
 commit engine/crates/x/src/lib.rs base
 commit docs/a.md base
-# Engine sources of the scratch repository that name documents. The gate
-# reads a document as an engine path when a Rust source under `engine/crates`
-# names it, or a directory above it, in a string literal. A source that names
-# `docs` itself does not make every document one, because the tests that walk
-# the whole corpus are the risk the gate accepts. A file that is not a Rust
-# source names nothing. A literal can open with `../`, end in a fragment, or
-# hold a pattern, and then the directory before the pattern is what it names.
-# `$entries` is the shelf of the taxonomy entries, written in two parts.
-# `tools/repo/library-index-fixtures.sh` takes a script whose code names that
-# shelf, a fixtures directory and a README for a reader of the fixture pages
-# of the entries, and this suite reads none. The bundle of the design-spec
-# entry is the document whose change showed that the gate skipped a read by
-# name, so the cases name it as it is.
-entries=docs/taxo
-entries=${entries}nomies
-commit engine/crates/t/tests/reads.rs "const BUNDLE: &str = \"$entries/design-spec/bundle.yml\";"
-commit engine/crates/t/tests/reads.rs 'const PROBES: &str = "docs/probes";'
-commit engine/crates/t/tests/reads.rs 'let spec = root.join("docs/spec/");'
-commit engine/crates/t/tests/reads.rs 'let all = root.join("docs");'
-commit engine/crates/t/tests/reads.rs 'let all = root.join("docs/");'
-commit engine/crates/t/src/lib.rs 'const PAGE: &str = include_str!("../../../docs/rel/d.md");'
-commit engine/crates/t/src/lib.rs 'let link = "docs/frag/c.md#here";'
-commit engine/crates/t/src/lib.rs 'let glob = "docs/glob/sub/*.md";'
-commit engine/crates/t/src/lib.rs 'let made = format!("docs/made/{name}.md");'
-commit engine/crates/t/README.md 'This page names "docs/notes/b.md" and is no Rust source.'
 git update-ref refs/remotes/origin/main HEAD
 
-# `paths <case> <branch> <event> <ref> <after_merge> <engine> <tools>`: the
-# gate on <branch> of the repository above exits 0 and writes the three lines.
+# `paths <case> <branch> <event> <ref> <after_merge> <tools>`: the gate on
+# <branch> of the repository above exits 0 and writes the two lines.
 paths() {
   git checkout --quiet "$2" || {
     failed=$((failed + 1))
@@ -237,39 +212,38 @@ paths() {
   }
   gate_in "$repo" "$3" "$4"
   same "$1: exit 0" 0 "$status"
-  same "$1" "after_merge=$5 engine=$6 tools=$7" "$got"
+  same "$1" "after_merge=$5 tools=$6" "$got"
 }
 
-# The decisive shape: an engine path changed in the first commit of the
-# branch, and the head commit, which is all a later push adds, changes one
-# document.
-git checkout --quiet -b engine-then-docs origin/main
-commit engine/crates/x/src/lib.rs 'first commit'
+# The decisive shape: a tools path changed in the first commit of the branch,
+# and the head commit, which is all a later push adds, changes one document.
+git checkout --quiet -b tools-then-docs origin/main
+commit tools/run/x.sh 'first commit'
 commit docs/a.md 'head commit'
 
 change docs-only docs/a.md
 git checkout --quiet -b at-main origin/main
 
-# A rename out of `engine/`. Git's rename detection prints only the new path,
-# so a gate that reads it sees `docs/lib.rs` and nothing under `engine/`.
+# A rename out of `tools/`. Git's rename detection prints only the new path,
+# so a gate that reads it sees `docs/x.sh` and nothing under `tools/`.
 git checkout --quiet -b rename-out origin/main
-git mv engine/crates/x/src/lib.rs docs/lib.rs
-git commit --quiet -m 'move an engine source out'
+git mv tools/run/x.sh docs/x.sh
+git commit --quiet -m 'move a script out'
 
-git checkout --quiet -b delete-engine origin/main
-git rm --quiet engine/crates/x/src/lib.rs
-git commit --quiet -m 'delete an engine source'
+git checkout --quiet -b delete-tools origin/main
+git rm --quiet tools/run/x.sh
+git commit --quiet -m 'delete a script'
 
-printf '# the decisive case of the paths: an engine path in an earlier commit of the branch\n'
-paths 'an engine path in the first commit and a document in the head commit, on a push' engine-then-docs push refs/heads/engine-then-docs false true false
-same '  the line of the engine output names the path' 1 "$(printf '%s\n' "$log" | grep -c -F ' engine/crates/x/src/lib.rs ')"
-same '  no summary line says that the engine steps did not run' 0 "$(printf '%s\n' "$summary" | grep -c -F 'Engine tests')"
-paths 'the same branch on a pull request event' engine-then-docs pull_request refs/pull/7/merge false true false
+printf '# the decisive case of the paths: a tools path in an earlier commit of the branch\n'
+paths 'a tools path in the first commit and a document in the head commit, on a push' tools-then-docs push refs/heads/tools-then-docs false true
+same '  the line of the tools output names the path' 1 "$(printf '%s\n' "$log" | grep -c -F ' tools/run/x.sh ')"
+same '  no summary line says that the script suites did not run' 0 "$(printf '%s\n' "$summary" | grep -c -F 'script suites')"
+paths 'the same branch on a pull request event' tools-then-docs pull_request refs/pull/7/merge false true
 
 printf '# a push to main reads no path, whatever the change is\n'
-paths 'a push to refs/heads/main whose change names one document' docs-only push refs/heads/main true true true
-paths 'a push to refs/heads/main whose change names no path' at-main push refs/heads/main true true true
-paths 'a workflow_dispatch run on a branch that changes one document' docs-only workflow_dispatch refs/heads/docs-only true true true
+paths 'a push to refs/heads/main whose change names one document' docs-only push refs/heads/main true true
+paths 'a push to refs/heads/main whose change names no path' at-main push refs/heads/main true true
+paths 'a workflow_dispatch run on a branch that changes one document' docs-only workflow_dispatch refs/heads/docs-only true true
 mkdir "$scratch/bin"
 real_git=$(command -v git)
 cat >"$scratch/bin/git" <<WRAPPER
@@ -284,204 +258,104 @@ same 'a push to main runs no git command' 0 "$(grep -c . "$scratch/git-calls")"
 (PATH="$scratch/bin:$PATH" EVENT=push GITHUB_REF=refs/heads/docs-only GITHUB_OUTPUT="$out" sh "$tool") >/dev/null 2>&1
 same 'a push to a branch runs git twice, so the case above can see a call' 2 "$(grep -c . "$scratch/git-calls")"
 
-printf '# a change that names no path of a run set skips the steps of that set\n'
-paths 'a branch that changes one document' docs-only push refs/heads/docs-only false false false
-same '  it prints one line for each output' 3 "$(printf '%s\n' "$log" | grep -c .)"
-same '  it writes one summary line for each output' 3 "$(printf '%s\n' "$summary" | grep -c .)"
-same '  one summary line names the required check Engine tests' 1 "$(printf '%s\n' "$summary" | grep -c -F '`Engine tests`')"
-same '  that line says the check is green with no engine test run' 1 "$(printf '%s\n' "$summary" | grep -F '`Engine tests`' | grep -c -F 'no engine test ran')"
+printf '# a change that names no path of the tools run set skips the script suites\n'
+paths 'a branch that changes one document' docs-only push refs/heads/docs-only false false
+same '  it prints one line for each output' 2 "$(printf '%s\n' "$log" | grep -c .)"
+same '  it writes one summary line for each output' 2 "$(printf '%s\n' "$summary" | grep -c .)"
 same '  one summary line names the script suites' 1 "$(printf '%s\n' "$summary" | grep -c -F 'script suites')"
-same '  each of the three says where the steps run' 3 "$(printf '%s\n' "$summary" | grep -c -F 'The push run on `main` runs them')"
-paths 'the same branch on a pull request event' docs-only pull_request refs/pull/7/merge false false false
-paths 'a branch with no commit of its own' at-main push refs/heads/at-main false false false
-paths 'a rename of a file out of engine/' rename-out push refs/heads/rename-out false true false
-paths 'a file deleted under engine/' delete-engine push refs/heads/delete-engine false true false
+same '  no summary line names the required check Engine tests' 0 "$(printf '%s\n' "$summary" | grep -c -F 'Engine tests')"
+same '  each of the two says where the steps run' 2 "$(printf '%s\n' "$summary" | grep -c -F 'The push run on `main` runs them')"
+paths 'the same branch on a pull request event' docs-only pull_request refs/pull/7/merge false false
+paths 'a branch with no commit of its own' at-main push refs/heads/at-main false false
+paths 'a rename of a file out of tools/' rename-out push refs/heads/rename-out false true
+paths 'a file deleted under tools/' delete-tools push refs/heads/delete-tools false true
 
-printf '# every path outside the three corpus paths runs the engine steps\n'
-# The first rows are paths that an engine test or a step of the `engine` job
-# is known to read by name, with the test beside the path in the header of the
-# gate. The rows after `LICENSE` are paths that nobody traced to a test. They
-# run the engine steps too, because the run set is every path but three, so a
-# read that no search found cannot skip the suite. The second column is the
-# `tools` output.
+printf '# each path of the tools run set runs the script suites, and no other path does\n'
 n=0
 while read -r path tools; do
   n=$((n + 1))
-  change "e-$n" "$path"
-  paths "a change to $path" "e-$n" push "refs/heads/e-$n" false true "$tools"
-  same "  the line of the engine output names $path" 1 "$(printf '%s\n' "$log" | grep -F 'engine steps' | grep -c -F " $path ")"
+  change "p-$n" "$path"
+  paths "a change to $path" "p-$n" push "refs/heads/p-$n" false "$tools"
+  [ "$tools" = false ] || same "  the line of the tools output names $path" 1 "$(printf '%s\n' "$log" | grep -c -F " $path ")"
 done <<'ROWS'
-engine/Cargo.toml false
-engine/crates/check/tests/fixtures/a/docs/b.md false
-.github/workflows/ci.yml true
-.github/workflows/engine-windows.yml true
-.githooks/merge-regenerate true
-.gitattributes false
 tools/ci/toolchain.sh true
 tools/hw-cargo true
-tools/hw-cargo-link-fixtures.sh true
-tools/repo/crates-index-wait.sh true
-tools/probe/layer-campaign.spec true
-tools/probe/additive-campaign.spec true
+tools/run/run-dir.sh true
 tools/probe/arms/hooks/.claude/settings.json true
-taxonomy-source/headwater-standard/taxonomy.yml false
+.githooks/merge-regenerate true
 .claude/agents/hw-build.md true
 .claude/settings.json true
-.agents/skills/headwater-orient/SKILL.md false
+.github/workflows/ci.yml true
+.github/ISSUE_TEMPLATE/issue.md true
+engine/Cargo.toml false
+engine/crates/x/src/lib.rs false
+docs/spec/check-layer.md false
+docs/tools/ci/x.md false
+.headwater/ids/pd/HW-PD-0001 false
+.headwater/taxonomy.lock false
+.gitattributes false
+.agents/skills/a/SKILL.md false
 .codex/hooks.json false
 AGENTS.md false
-.mcp.json false
-mkdocs.yml false
 README.md false
+mkdocs.yml false
 site/index.html false
-site/changelog/index.html false
-.headwater/packages/headwater-standard/taxonomy.yml false
-.headwater/taxonomy.lock false
-.headwater/taxonomy.yml false
-.headwater/overlay.yml false
-.headwater/probe.yml false
-LICENSE false
+taxonomy-source/a/bundle.yml false
 integrations/vscode/package.json false
-site/style.css false
-mkdocs/overrides/main.html false
-.headwater/corpora.yml false
-.headwater/embedding.yml false
-tools/run/run-dir.sh true
-tools/site/site-links.sh true
-.github/ISSUE_TEMPLATE/issue.md true
 ROWS
-
-printf '# a change to corpus content alone skips the engine steps\n'
-n=0
-while read -r path; do
-  n=$((n + 1))
-  change "c-$n" "$path"
-  paths "a change to $path" "c-$n" push "refs/heads/c-$n" false false false
-done <<'ROWS'
-docs/a.md
-docs/how-to/check-layer.md
-docs/engine/x.md
-docs/tools/ci/x.md
-docs/README.md
-docs/site/index.html
-docs/mkdocs.yml
-.headwater/ids/pd/HW-PD-0001
-.headwater/capture-cost.jsonl
-ROWS
-git checkout --quiet -b corpus-three origin/main
+git checkout --quiet -b docs-then-tools origin/main
 commit docs/a.md 'a document'
-commit .headwater/ids/pd/HW-PD-0002 'its claim'
-commit .headwater/capture-cost.jsonl 'its reading'
-paths 'a new document with its claim and its capture-cost reading' corpus-three push refs/heads/corpus-three false false false
-git checkout --quiet -b corpus-and-one origin/main
-commit docs/a.md 'a document'
-commit .headwater/ids/pd/HW-PD-0003 'its claim'
-commit LICENSE 'one more file'
-commit zz.txt 'and a second one'
-commit docs/a.md 'a document again'
-paths 'the same with two files outside the three in middle commits' corpus-and-one push refs/heads/corpus-and-one false true false
-same '  the line of the engine output names the first of the two, as git orders them' 1 "$(printf '%s\n' "$log" | grep -F 'engine steps' | grep -c -F ' LICENSE ')"
-
-printf '# a document that an engine source names, or one under a directory it names, runs the engine steps\n'
-n=0
-while read -r path; do
-  n=$((n + 1))
-  change "d-$n" "$path"
-  paths "a change to $path" "d-$n" push "refs/heads/d-$n" false true false
-  same "  the line of the engine output names $path" 1 "$(printf '%s\n' "$log" | grep -F 'engine steps' | grep -c -F " $path ")"
-done <<ROWS
-$entries/design-spec/bundle.yml
-docs/probes/a.md
-docs/probes/sub/b.md
-docs/spec/check-layer.md
-docs/rel/d.md
-docs/frag/c.md
-docs/glob/sub/a.md
-docs/made/a.md
-ROWS
-git checkout --quiet -b named-last origin/main
-commit docs/a.md 'a document no source names'
 commit docs/z.md 'another'
-commit docs/probes/a.md 'one under a directory a source names'
-commit docs/spec/x.md 'one under another directory a source names'
-paths 'two documents no source names and two a source names' named-last push refs/heads/named-last false true false
-same '  the line of the engine output names the first of the two, and the literal that names it' 'merge-gate: the engine steps run, because this change names docs/probes/a.md since its merge base with origin/main, and an engine source names docs/probes' "$(printf '%s\n' "$log" | grep -F 'engine steps')"
+commit tools/run/x.sh 'a script'
+commit tools/run/y.sh 'another script'
+paths 'two documents and two scripts' docs-then-tools push refs/heads/docs-then-tools false true
+same '  the line of the tools output names the first script, as git orders them' 1 "$(printf '%s\n' "$log" | grep -c -F ' tools/run/x.sh ')"
 
-printf '# a document beside a named one, and one that only a file that is no Rust source names, skips the engine steps\n'
-n=0
-while read -r path; do
-  n=$((n + 1))
-  change "n-$n" "$path"
-  paths "a change to $path" "n-$n" push "refs/heads/n-$n" false false false
-done <<ROWS
-$entries/design-spec/doctrine.md
-$entries/design-spec/bundle.yml.bak
-$entries/a.md
-docs/probesx/a.md
-docs/probes.md
-docs/specx/a.md
-docs/notes/b.md
-docs/rel/e.md
-docs/glob/a.md
-docs/frag/c.md.bak
-ROWS
-
-printf '# the gate decides the same from a list of paths on standard input, and writes no output file\n'
-# `sh tools/ci/merge-gate.sh --paths` is how a count over many commits is
-# made, and how the last table of this suite reads the engine sources of this
-# tree. It reads no event and no history.
-listed() { (cd "$repo" && printf '%s\n' "$@" | GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool" --paths 2>&1); }
-: >"$out"
-: >"$sum"
-same 'one document no source names' 'engine=false tools=false' "$(listed docs/a.md)"
-same 'a document a source names' 'engine=true tools=false' "$(listed docs/a.md $entries/design-spec/bundle.yml)"
-same 'a document under a directory a source names' 'engine=true tools=false' "$(listed docs/probes/x/y.md)"
-same 'a tools path' 'engine=true tools=true' "$(listed tools/run/run-dir.sh)"
-same 'a new document with its claim and its reading' 'engine=false tools=false' "$(listed docs/a.md .headwater/ids/pd/HW-PD-0009 .headwater/capture-cost.jsonl)"
-same 'no path at all' 'engine=false tools=false' "$(cd "$repo" && sh "$tool" --paths </dev/null 2>&1)"
-same 'the list mode wrote no line to the output file or the summary' '' "$(cat "$out" "$sum")"
-
-# Paths that only look like one of the three corpus paths, or like a prefix of
-# the tools run set. Each pattern is anchored at both ends where the path is
-# one file, and at the start where it is a directory. So each of these runs
-# the engine steps, and none is a tools path.
-printf '# a path that only looks like corpus content runs the engine steps, and a look-alike of a tools prefix skips the script suites\n'
+printf '# a path that only looks like a path of the tools run set skips the script suites\n'
 n=0
 while read -r path; do
   n=$((n + 1))
   change "l-$n" "$path"
-  paths "a change to $path" "l-$n" push "refs/heads/l-$n" false true false
+  paths "a change to $path" "l-$n" push "refs/heads/l-$n" false false
 done <<'ROWS'
-docsx/a.md
-DOCS/a.md
-xdocs/a.md
-docs.md
-x/docs/a.md
-.headwater/idsx/a
-.headwater/ids.md
-x.headwater/ids/a
-.headwater/capture-cost.jsonl.bak
-.headwater/capture-cost.json
-x.headwater/capture-cost.jsonl
-.headwater/notes/a.md
 xtools/a
+TOOLS/a
+tools.md
 site/tools/x.sh
 .githooksx/a
+.githooks.md
+x.githooks/a
 .claudex/a
+.claude.json
+x/.claude/a
 .githubx/a
+.GITHUB/a
+x.github/a
 ROWS
 
-printf '# a name git quotes is read as a path of both sets, and a non-ASCII name is read as it is\n'
+printf '# a name git quotes is read as a path of the set, and a non-ASCII name is read as it is\n'
 change always-quoted 'docs/a"b.md'
-paths 'a name with a double quote, which the gate cannot read' always-quoted push refs/heads/always-quoted false true true
+paths 'a name with a double quote, which the gate cannot read' always-quoted push refs/heads/always-quoted false true
 change plain-non-ascii "docs/$(printf '\303\251').md"
-paths 'a non-ASCII name under docs/' plain-non-ascii push refs/heads/plain-non-ascii false false false
-change engine-non-ascii "engine/$(printf '\303\251').rs"
-paths 'a non-ASCII name under engine/, which is no tools path' engine-non-ascii push refs/heads/engine-non-ascii false true false
+paths 'a non-ASCII name under docs/' plain-non-ascii push refs/heads/plain-non-ascii false false
+change tools-non-ascii "tools/$(printf '\303\251').sh"
+paths 'a non-ASCII name under tools/' tools-non-ascii push refs/heads/tools-non-ascii false true
+
+printf '# the gate decides the same from a list of paths on standard input, and writes no output file\n'
+# `sh tools/ci/merge-gate.sh --paths` is how a count over many commits is
+# made. It reads no event and no history.
+listed() { (cd "$scratch/empty" && printf '%s\n' "$@" | GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool" --paths 2>&1); }
+: >"$out"
+: >"$sum"
+same 'one document' 'tools=false' "$(listed docs/a.md)"
+same 'a document and a tools path' 'tools=true' "$(listed docs/a.md tools/run/run-dir.sh)"
+same 'an engine source' 'tools=false' "$(listed engine/crates/x/src/lib.rs)"
+same 'no path at all' 'tools=false' "$(cd "$scratch/empty" && sh "$tool" --paths </dev/null 2>&1)"
+same 'the list mode wrote no line to the output file or the summary' '' "$(cat "$out" "$sum")"
 
 # A `git diff` that fails. The wrapper passes every other call to git, so the
 # merge base is found and the diff alone fails.
-printf '# each error runs every step\n'
+printf '# each error runs the script suites\n'
 cat >"$scratch/bin/git" <<WRAPPER
 #!/bin/sh
 for a in "\$@"; do
@@ -492,7 +366,7 @@ WRAPPER
 git checkout --quiet docs-only
 : >"$out"
 (PATH="$scratch/bin:$PATH" EVENT=push GITHUB_REF=refs/heads/docs-only GITHUB_OUTPUT="$out" sh "$tool") >/dev/null 2>&1
-same 'a git diff that fails runs both' 'after_merge=false engine=true tools=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
+same 'a git diff that fails runs them' 'after_merge=false tools=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
 
 bare="$scratch/no-origin"
 fresh "$bare"
@@ -500,9 +374,9 @@ commit docs/a.md base
 git checkout --quiet -b feature
 commit docs/a.md 'a change'
 gate_in "$bare" push refs/heads/feature
-same 'a repository with no origin/main runs both' 'after_merge=false engine=true tools=true' "$got"
+same 'a repository with no origin/main runs them' 'after_merge=false tools=true' "$got"
 same '  and the gate exits 0' 0 "$status"
-same '  and it writes no summary line for a path output' 1 "$(printf '%s\n' "$summary" | grep -c .)"
+same '  and it writes no summary line for the path output' 1 "$(printf '%s\n' "$summary" | grep -c .)"
 
 unrelated="$scratch/unrelated"
 fresh "$unrelated"
@@ -512,60 +386,8 @@ git checkout --quiet --orphan stranger
 git rm --quiet -r --cached . >/dev/null
 commit docs/z.md 'no shared history'
 gate_in "$unrelated" push refs/heads/stranger
-same 'a branch with no merge base runs both' 'after_merge=false engine=true tools=true' "$got"
-
-# With no `engine/crates` the gate cannot say which documents the engine
-# sources name, so a change to a document runs the engine steps.
-noengine="$scratch/no-engine"
-fresh "$noengine"
-commit docs/a.md base
-git update-ref refs/remotes/origin/main HEAD
-git checkout --quiet -b feature
-commit docs/a.md 'a change'
-gate_in "$noengine" push refs/heads/feature
-same 'a change to a document in a repository with no engine sources runs the engine steps' 'after_merge=false engine=true tools=false' "$got"
+same 'a branch with no merge base runs them' 'after_merge=false tools=true' "$got"
 cd "$root" || exit 1
-
-# --- the documents that the engine sources of this tree name ----------------
-
-# The cases above plant their own engine sources. These read the ones of this
-# tree, with a command that is not the gate: each string literal of a Rust
-# source under `engine/crates` that opens `docs/` and names a file or a
-# directory of this tree. A change to each such file, or to a file under each
-# such directory, must write `engine=true`. `docs` itself is left out, because
-# the tests that walk the whole corpus are the risk the gate accepts. So a test that starts to read a
-# document by name puts that document in the engine run set with no edit to
-# the gate, and this table shows it for every one.
-printf '# each document that an engine source of this tree names runs the engine steps\n'
-if [ -d "$root/engine/crates" ]; then
-  grep -r -o -h --include='*.rs' -E '"docs/[^"\\ ]*"' "$root/engine/crates" | tr -d '"' | sed 's|/*$||' | grep -v -x -e docs -e '.*/\.' -e '.*/\.\.' -e '.*/\.\./.*' | sort -u >"$scratch/named"
-  shown=0
-  missed=''
-  while IFS= read -r path; do
-    if [ -d "$root/$path" ]; then
-      probe="$path/zz-merge-gate.md"
-    elif [ -e "$root/$path" ]; then
-      probe=$path
-    else
-      continue
-    fi
-    shown=$((shown + 1))
-    answer=$(cd "$root" && printf '%s\n' "$probe" | sh "$tool" --paths 2>&1)
-    [ "$answer" = 'engine=true tools=false' ] || missed="$missed $probe"
-  done <"$scratch/named"
-  same "no document that an engine source names skips the engine steps ($shown shown)" '' "$missed"
-  same 'the derivation finds documents, so the case above is no pass over nothing' yes "$([ "$shown" -ge 20 ] && echo yes || echo "only $shown")"
-  # The bundle of the design-spec entry is the document whose change showed
-  # the hole, and `engine/crates/ref/tests/fixtures.rs` reads it.
-  for path in "$entries/design-spec/bundle.yml" docs/spec/decisions.md docs/interfaces/headwater-check.md; do
-    same "the derivation lists $path" 1 "$(grep -c -x -F "$path" "$scratch/named")"
-    same "  and a change to it writes engine=true" 'engine=true tools=false' "$(cd "$root" && printf '%s\n' "$path" | sh "$tool" --paths 2>&1)"
-  done
-  same 'a document of this tree that no engine source names skips' 'engine=false tools=false' "$(cd "$root" && printf '%s\n' docs/zz-no-source-names-this/a.md | sh "$tool" --paths 2>&1)"
-else
-  failed=$((failed + 1))
-  printf '  FAIL no engine sources at %s, so the derived set cannot be shown\n' "$root/engine/crates"
-fi
 
 # --- the workflow ------------------------------------------------------------
 
@@ -584,13 +406,9 @@ NAMES = (("engine", "Engine tests"), ("headwater", "headwater check (advisory)")
 MOVED = ("sh .githooks/fixtures.sh", "sh tools/ci/beside.sh wait color-fixtures", "sh .claude/hooks/fixtures.sh", "sh tools/site/figures-fixtures.sh")
 START = "sh tools/ci/beside.sh start color-fixtures sh tools/engine/color-fixtures.sh"
 GUARD = "if [ \"$AFTER_MERGE\" != false ]; then"
-COND_E = "steps.merge_gate.outputs.engine != \x27false\x27"
-COND_E_HOSTED = COND_E + " && runner.environment == \x27github-hosted\x27"
 COND_T = "steps.merge_gate.outputs.tools != \x27false\x27"
-UNMOUNT = "sudo umount \"$RUNNER_TEMP/mount-point\" 2>/dev/null || true"
-UNMOUNT_IF = "always() && runner.environment == \x27github-hosted\x27"
 TOOLS = sys.argv[2].split()
-REQUIRED = (("engine", "Format", COND_E), ("engine", "Lint", COND_E), ("engine", "Test", COND_E), ("headwater", "Build the engine", None), ("headwater", "The committed lock is what the sources resolve to", None), ("headwater", "Every projection is what this corpus produces", None), ("headwater", "Check this corpus", None))
+REQUIRED = (("engine", "Format"), ("engine", "Lint"), ("engine", "Test"), ("headwater", "Build the engine"), ("headwater", "The committed lock is what the sources resolve to"), ("headwater", "Every projection is what this corpus produces"), ("headwater", "Check this corpus"))
 try:
     with open(sys.argv[1]) as f:
         doc = yaml.safe_load(f)
@@ -639,30 +457,11 @@ def gate_of(job, the_step):
     return gates[0]
 steps = steps_of("headwater")
 gate_at = gate_of("headwater", "the `merge_gate` step")
-esteps = steps_of("engine")
-first = esteps[0] if esteps else {}
-depth = first.get("with") if isinstance(first.get("with"), dict) else {}
-if not str(first.get("uses", "")).startswith("actions/checkout@") or str(depth.get("fetch-depth")) != "0":
-    print("the first step of the `engine` job is not a checkout with `fetch-depth: 0`, so its gate finds no `origin/main` and no step of the job ever skips")
-egate_at = gate_of("engine", "the `merge_gate` step of the `engine` job")
-if egate_at is not None and egate_at != 1:
-    print("the `merge_gate` step of the `engine` job is not directly after the checkout, so a step before it reads an output that nothing wrote yet")
-allowed_engine = []
-for i, st in enumerate(esteps):
-    if egate_at is None or i <= egate_at:
-        continue
-    if run_of(st) == UNMOUNT:
-        if st.get("if") != UNMOUNT_IF:
-            print("the unmount step of the `engine` job runs on `" + str(st.get("if")) + "` and not on `" + UNMOUNT_IF + "`; it reads no gate, because its command passes when nothing is mounted")
-        continue
-    allowed_engine.append(id(st))
-    name = str(st.get("name"))
-    if "if" not in st:
-        print("the step `" + name + "` of the `engine` job carries no condition, so it runs on a change that names no engine path, after the gate skipped the toolchain step")
-    elif st.get("if") not in (COND_E, COND_E_HOSTED):
-        print("the step `" + name + "` of the `engine` job skips on `" + str(st.get("if")) + "` and not on `" + COND_E + "`, alone or before `&& runner.environment == \x27github-hosted\x27`")
-    if "continue-on-error" in st:
-        print("the step `" + name + "` of the `engine` job carries `continue-on-error`, so it can fail and the required check stays green")
+checkouts = [st for st in steps[:gate_at or 0] if str(st.get("uses", "")).startswith("actions/checkout@")]
+if not [st for st in checkouts if isinstance(st.get("with"), dict) and str(st["with"].get("fetch-depth")) == "0"]:
+    print("no checkout with `fetch-depth: 0` comes before the `merge_gate` step, so the gate finds no `origin/main` and the script suites never skip")
+if [st for st in steps_of("engine") if st.get("id") == "merge_gate"]:
+    print("the `engine` job has a step with `id: merge_gate`, and no step of that job reads the gate: a path rule skipped the engine steps on no real change (tools/ci/merge-gate.sh)")
 allowed_tools = []
 for run in TOOLS:
     at = [i for i, st in enumerate(steps) if ("sh " + run) in [l.strip() for l in str(st.get("run", "")).splitlines()] or ("sh " + run + " || status=$?") in [l.strip() for l in str(st.get("run", "")).splitlines()]]
@@ -735,22 +534,20 @@ for job in jobs:
         if id(st) not in allowed and ("after_merge" in text or "AFTER_MERGE" in text):
             said = True
             print(where + "the merge gate, and it is not one of the five places that read `after_merge`")
-        if id(st) not in allowed_engine and "outputs.engine" in text:
+        if "outputs.engine" in text:
             said = True
-            print(where + "the `engine` output of the merge gate, and only a step of the `engine` job after its gate may")
+            print(where + "an `engine` output of the merge gate, and the gate writes none")
         if id(st) not in allowed_tools and "outputs.tools" in text:
             said = True
             print(where + "the `tools` output of the merge gate, and it runs no script suite that tools/ci/merge-gate-fixtures.sh declares for that output")
-        if not said and "merge_gate" in text and id(st) not in allowed and id(st) not in allowed_engine and id(st) not in allowed_tools:
+        if not said and "merge_gate" in text and id(st) not in allowed and id(st) not in allowed_tools:
             print(where + "the merge gate, and it is not one of the places that do")
-for job, name, cond in REQUIRED:
+for job, name in REQUIRED:
     at = [st for st in steps_of(job) if st.get("name") == name]
     if len(at) != 1:
         print(str(len(at)) + " steps of the job `" + job + "` are named `" + name + "`; it is on the required path of a pull request, so name its new title in tools/ci/merge-gate-fixtures.sh")
-    elif cond is None and "if" in at[0]:
+    elif "if" in at[0]:
         print("the step `" + name + "` carries a condition, and it is on the required path of a pull request")
-    elif cond is not None and at[0].get("if") != cond:
-        print("the step `" + name + "` of the required job `" + job + "` does not skip on `" + cond + "` and on nothing else")
 suite = [st for job in jobs for st in steps_of(job) if run_of(st) == "sh tools/ci/merge-gate-fixtures.sh"]
 if len(suite) != 1 or "if" in suite[0]:
     print("ci.yml does not run `sh tools/ci/merge-gate-fixtures.sh` in one step with no condition")
@@ -768,8 +565,6 @@ nth() {
     { print }'
 }
 cond_re='^        if: steps\.merge_gate\.outputs\.after_merge != .false.$'
-cond_e_re='^        if: steps\.merge_gate\.outputs\.engine != .false.$'
-cond_eh_re='^        if: steps\.merge_gate\.outputs\.engine != .false. && runner\.environment == .github-hosted.$'
 cond_t_re='^        if: steps\.merge_gate\.outputs\.tools != .false.$'
 job_if_re='^    if: \$\{\{ !cancelled\(\) && \(github\.event_name == .push. \|\| github\.event_name == .merge_group. '
 q="'"
@@ -812,21 +607,17 @@ passes() {
 printf '# the workflow of this tree honors the gate\n'
 same 'ci.yml of this tree is not refused' '' "$(wiring "$workflow")"
 same 'four steps of ci.yml carry the condition as text' 4 "$(grep -c -E "$cond_re" "$workflow")"
-engine_plain=$(grep -c -E "$cond_e_re" "$workflow")
-engine_hosted=$(grep -c -E "$cond_eh_re" "$workflow")
 tools_count=$(printf '%s\n' $tools_suites | grep -c .)
-same 'every step of the engine job after its gate, but the unmount, carries the engine condition as text' \
-  "$(python3 -c 'import sys, yaml; print(len(yaml.safe_load(open(sys.argv[1]))["jobs"]["engine"]["steps"]) - 3)' "$workflow" 2>&1)" "$((engine_plain + engine_hosted))"
-same 'three steps of the engine job join the engine condition with the hosted runner' 3 "$engine_hosted"
+same 'no line of ci.yml reads an engine output of the gate' 0 "$(grep -c -F 'outputs.engine' "$workflow")"
+same 'one step of ci.yml has the id merge_gate' 1 "$(grep -c -E '^        id: merge_gate$' "$workflow")"
 same 'one step of ci.yml for each declared script suite carries the tools condition as text' "$tools_count" "$(grep -c -E "$cond_t_re" "$workflow")"
-same 'two checkouts of ci.yml fetch the whole history' 2 "$(grep -c -E '^          fetch-depth: 0$' "$workflow")"
 same 'two jobs of ci.yml carry the job-level condition as text' 2 "$(grep -c -E "$job_if_re" "$workflow")"
 
 printf '# an edit that is not about the gate passes\n'
 passes 'another step renamed' sed 's/^      - name: The skills say what this engine does$/      - name: The skills say something else/'
 passes 'a moved step renamed, because the step is found by what it runs' sed 's/^      - name: The commit gate refuses what it claims to refuse$/      - name: The commit gate, renamed/'
 passes 'a step added to the headwater job that reads no gate' sed 's/^      - name: The commit gate refuses what it claims to refuse$/      - name: A new step\n        run: true\n&/'
-passes 'a step added to the engine job that carries the engine condition' sed "s/^      - name: Lint\$/      - name: A new step\n        if: steps.merge_gate.outputs.engine != ${q}false${q}\n        run: true\n&/"
+passes 'a step added to the engine job that reads no gate' sed 's/^      - name: Lint$/      - name: A new step\n        run: true\n&/'
 passes 'an engine step renamed that is not Format, Lint or Test' sed 's/^      - name: Every intra-doc link in the engine resolves$/      - name: The doc links/'
 
 printf '# a moved step that does not skip on the literal false is refused\n'
@@ -863,65 +654,28 @@ broken 'a moved step changed from after_merge to the tools output' "the step tha
   nth 1 "$cond_re" "        if: steps.merge_gate.outputs.tools != 'false'"
 broken 'a step outside the declared set on the tools output' 'the step `The probe gate skips the tuning suite only on a branch push that changes no probe path` of the job `headwater` reads the `tools` output of the merge gate' \
   sed "s/^        run: sh tools\\/ci\\/probe-gate-fixtures\\.sh\$/        if: steps.merge_gate.outputs.tools != ${q}false${q}\\n&/"
-broken 'a step of the headwater job on the engine output' 'of the job `headwater` reads the `engine` output of the merge gate' \
+broken 'a step of the headwater job on an engine output' 'of the job `headwater` reads an `engine` output of the merge gate' \
   sed "s/^        run: sh tools\\/ci\\/probe-gate-fixtures\\.sh\$/        if: steps.merge_gate.outputs.engine != ${q}false${q}\\n&/"
 broken 'a step that reads an output the gate does not write' 'of the job `headwater` reads the merge gate, and it is not one of the places that do' \
   sed "s/^        run: sh tools\\/ci\\/probe-gate-fixtures\\.sh\$/        if: steps.merge_gate.outputs.docs != ${q}false${q}\\n&/"
 
-printf '# every step of the engine job after its gate skips on the literal false of the engine output\n'
-n=0
-while [ "$n" -lt "$engine_plain" ]; do
-  n=$((n + 1))
-  broken "engine step $n with no condition" 'of the `engine` job carries no condition' nth "$n" "$cond_e_re"
+printf '# no step of the engine job reads the gate\n'
+for name in Format Lint Test; do
+  broken "$name on an engine output" "the step \`$name\` of the job \`engine\` reads an \`engine\` output of the merge gate" \
+    sed "s/^      - name: $name\$/&\n        if: steps.merge_gate.outputs.engine != ${q}false${q}/"
+  broken "$name on an engine output is also refused as a required step" "the step \`$name\` carries a condition, and it is on the required path" \
+    sed "s/^      - name: $name\$/&\n        if: steps.merge_gate.outputs.engine != ${q}false${q}/"
+  broken "$name on the tools output" "the step \`$name\` of the job \`engine\` reads the \`tools\` output of the merge gate" \
+    sed "s/^      - name: $name\$/&\n        if: steps.merge_gate.outputs.tools != ${q}false${q}/"
+  broken "$name on after_merge" "the step \`$name\` of the job \`engine\` reads the merge gate, and it is not one of the five places that read \`after_merge\`" \
+    sed "s/^      - name: $name\$/&\n        if: steps.merge_gate.outputs.after_merge != ${q}false${q}/"
 done
-n=0
-while [ "$n" -lt "$engine_hosted" ]; do
-  n=$((n + 1))
-  broken "hosted engine step $n without the engine clause" "of the \`engine\` job skips on \`runner.environment == 'github-hosted'\`" \
-    nth "$n" "$cond_eh_re" "        if: runner.environment == 'github-hosted'"
-done
-broken 'Test with no condition' 'the step `Test` of the `engine` job carries no condition' \
-  sed '/^      - name: Test$/{n;d;}'
-broken 'Test with no condition is also refused as a required step' 'the step `Test` of the required job `engine` does not skip on' \
-  sed '/^      - name: Test$/{n;d;}'
-broken "Test on == 'true', which skips when the gate wrote nothing" "the step \`Test\` of the \`engine\` job skips on \`steps.merge_gate.outputs.engine == 'true'\`" \
-  sed "/^      - name: Test\$/{n;s/!= ${q}false${q}/== ${q}true${q}/;}"
-broken 'Test on the boolean false, which no output is' 'the step `Test` of the `engine` job skips on' \
-  sed "/^      - name: Test\$/{n;s/!= ${q}false${q}/!= false/;}"
-broken 'Test on the engine output or the hosted runner, which grants a run' 'the step `Test` of the `engine` job skips on' \
-  sed "/^      - name: Test\$/{n;s/\$/ || runner.environment == ${q}github-hosted${q}/;}"
-broken 'Test on the gate of another step id' 'the step `Test` of the `engine` job skips on' \
-  sed "/^      - name: Test\$/{n;s/merge_gate/probe_gate/;}"
 broken 'Test renamed, so that nothing holds the step by its name' '0 steps of the job `engine` are named `Test`' \
   sed 's/^      - name: Test$/      - name: The suite/'
-broken 'a step of the engine job on the tools output' 'of the job `engine` reads the `tools` output of the merge gate' \
-  nth 3 "$cond_e_re" "        if: steps.merge_gate.outputs.tools != 'false'"
-broken 'a step of the engine job on after_merge' 'of the job `engine` reads the merge gate, and it is not one of the five places that read `after_merge`' \
-  nth 3 "$cond_e_re" "        if: steps.merge_gate.outputs.after_merge != 'false'"
-broken 'a step added to the engine job with no condition' 'the step `A new step` of the `engine` job carries no condition' \
-  sed 's/^      - name: Lint$/      - name: A new step\n        run: true\n&/'
-broken 'an engine step that can fail and pass' 'the step `Test` of the `engine` job carries `continue-on-error`' \
-  sed 's/^      - name: Test$/&\n        continue-on-error: true/'
-broken 'the unmount step on the engine output' 'the unmount step of the `engine` job runs on' \
-  sed "s/^        if: always() && runner\\.environment == ${q}github-hosted${q}\$/        if: always() \\&\\& steps.merge_gate.outputs.engine != ${q}false${q} \\&\\& runner.environment == ${q}github-hosted${q}/"
-broken 'the unmount step without always()' 'the unmount step of the `engine` job runs on' \
-  sed "s/^        if: always() && runner\\.environment == ${q}github-hosted${q}\$/        if: runner.environment == ${q}github-hosted${q}/"
-
-printf '# the gate step of the engine job runs directly after a checkout of the whole history\n'
-broken 'the engine checkout without fetch-depth' 'the first step of the `engine` job is not a checkout with `fetch-depth: 0`' \
-  nth 1 '^          fetch-depth: 0$'
-broken 'the engine checkout at a depth of 1' 'the first step of the `engine` job is not a checkout with `fetch-depth: 0`' \
-  nth 1 '^          fetch-depth: 0$' '          fetch-depth: 1'
-broken 'no step with id: merge_gate in the engine job' 'the `engine` job has 0 steps with `id: merge_gate`' \
-  nth 1 '^        id: merge_gate$'
-broken 'the merge_gate step of the engine job after Format' 'the `merge_gate` step of the `engine` job is not directly after the checkout' \
-  sed -e '0,/^        id: merge_gate$/{/^        id: merge_gate$/d;}' -e 's/^      - name: Lint$/      - name: A late gate\n        id: merge_gate\n        env:\n          EVENT: ${{ github.event_name }}\n        run: sh tools\/ci\/merge-gate.sh\n&/'
-broken 'the merge_gate step of the engine job without EVENT' 'the `merge_gate` step of the `engine` job does not set EVENT' \
-  sed '0,/^        id: merge_gate$/{/^        id: merge_gate$/{n;N;d;}}'
-broken 'the merge_gate step of the engine job with a condition' 'the `merge_gate` step of the `engine` job carries a condition' \
-  sed "0,/^        id: merge_gate\$/s/^        id: merge_gate\$/&\\n        if: github.event_name == ${q}push${q}/"
-broken 'a merge_gate step of the engine job that runs something after the gate' 'the `merge_gate` step of the `engine` job does not run `sh tools/ci/merge-gate.sh` and nothing else' \
-  sed '0,/^        run: sh tools\/ci\/merge-gate\.sh$/s/^        run: sh tools\/ci\/merge-gate\.sh$/& \&\& echo engine=false >> "$GITHUB_OUTPUT"/'
+broken 'another step of the engine job on an engine output' 'of the job `engine` reads an `engine` output of the merge gate' \
+  sed "s/^      - name: Every intra-doc link in the engine resolves\$/&\n        if: steps.merge_gate.outputs.engine != ${q}false${q}/"
+broken 'a gate step in the engine job' 'the `engine` job has a step with `id: merge_gate`' \
+  sed 's/^      - name: Lint$/      - name: A gate\n        id: merge_gate\n        env:\n          EVENT: ${{ github.event_name }}\n        run: sh tools\/ci\/merge-gate.sh\n&/'
 
 printf '# each declared script suite skips on the literal false of the tools output\n'
 n=0
@@ -931,7 +685,7 @@ for suite in $tools_suites; do
   broken "\`sh $suite\` on == 'true', which skips when the gate wrote nothing" "the step that runs \`sh $suite\` skips on \`steps.merge_gate.outputs.tools == 'true'\`" \
     nth "$n" "$cond_t_re" "        if: steps.merge_gate.outputs.tools == 'true'"
 done
-broken 'a script suite on the engine output' "the step that runs \`sh tools/run/run-dir-fixtures.sh\` skips on \`steps.merge_gate.outputs.engine != 'false'\`" \
+broken 'a script suite on an engine output' "the step that runs \`sh tools/run/run-dir-fixtures.sh\` skips on \`steps.merge_gate.outputs.engine != 'false'\`" \
   nth 1 "$cond_t_re" "        if: steps.merge_gate.outputs.engine != 'false'"
 broken 'a script suite on after_merge' 'reads the merge gate, and it is not one of the five places that read `after_merge`' \
   nth 1 "$cond_t_re" "        if: steps.merge_gate.outputs.after_merge != 'false'"
@@ -953,6 +707,10 @@ broken 'a guard that reads the output of the probe gate' 'does not read AFTER_ME
   sed 's/^          AFTER_MERGE: \${{ steps\.merge_gate\.outputs\.after_merge }}$/          AFTER_MERGE: ${{ steps.probe_gate.outputs.run }}/'
 
 printf '# the gate step runs first, with the event, and always\n'
+broken 'the checkout of the headwater job without fetch-depth' 'no checkout with `fetch-depth: 0` comes before the `merge_gate` step' \
+  nth 1 '^          fetch-depth: 0$'
+broken 'the checkout of the headwater job at a depth of 1' 'no checkout with `fetch-depth: 0` comes before the `merge_gate` step' \
+  nth 1 '^          fetch-depth: 0$' '          fetch-depth: 1'
 broken 'no step with id: merge_gate' 'the `headwater` job has 0 steps with `id: merge_gate`' \
   sed '/^        id: merge_gate$/d'
 broken 'the merge_gate step after the commit gate' 'the step that runs `sh .githooks/fixtures.sh` comes before the `merge_gate` step' \
