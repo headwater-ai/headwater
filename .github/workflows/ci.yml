@@ -417,9 +417,9 @@ jobs:
         # the time another case looked for it, a kill sweep that never landed
         # a kill because a sibling thread's process crowded the same window.
         # Serializing the crate, rather than the one file, is the fix that
-        # needs no change to the suite itself; the other test files of
-        # `headwater-resolve` (24 files under `tests/`, in one target) are fast
-        # enough that losing their parallelism costs single-digit seconds.
+        # needs no change to the suite itself; the other 22 test modules of
+        # `headwater-resolve`, in its one target, are fast enough that losing
+        # their parallelism costs single-digit seconds.
         run: cargo test --locked -p headwater-resolve -- --test-threads=1
         working-directory: engine
         env:
