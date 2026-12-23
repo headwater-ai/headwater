@@ -111,9 +111,10 @@ The cache serves the instances that nothing touched, and every instance still ha
 
 `readset.rs` takes the union of every input that every instance read, with the lock digest, the clock and the rule versions beside it. It adds no measurement, because each instance already carries its inputs for the cache. The CLI writes the union as a section of the report and as a file.
 
-`gate.rs` holds that file against a later tree. It hashes each listed path and reads nothing that the file does not list. Four cases void a verdict, and the file writes each one as a line of its own:
+`gate.rs` holds that file against a later tree. It hashes each listed path and reads nothing that the file does not list. Five cases void a verdict, and the file writes each one as a line of its own:
 
 - A `barrier` line, for a corpus-grained rule. Its verdict rests on the absence of a document, and no list of paths can state that absence.
+- A `change-scoped` line, for a rule that reads the version a document had before a change. The file names no change, so such a verdict never carries.
 - A `windowed` line, for a rule that reads the clock. The verdict is about one day.
 - An `expires` line, for an adoption task, a suppression or an `allow:` entry that holds through a date. The verdict voids when the day asked about is on the other side of that date. A waiver has such a line too, and the gate names it and voids nothing for it, because no check reads a waiver.
 - An input with no content hash. The gate cannot decide that such an input stayed the same.
