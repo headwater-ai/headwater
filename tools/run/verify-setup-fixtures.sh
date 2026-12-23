@@ -15,6 +15,12 @@
 
 set -u
 
+# A host that turns the second root on exports `HW_CARGO_POOL_RESERVED` in the
+# environment that starts a run, and may raise `HW_CARGO_RESERVED_SLOTS`
+# (#2638). A suite that inherited either would build, prune and clean in that
+# real root and read the host's cap as the default, so both are dropped here.
+unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS
+
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tool="$root/tools/run/verify-setup.sh"
 
@@ -143,6 +149,54 @@ if command -v flock >/dev/null 2>&1; then
     wait 2>/dev/null
 else
     fail 'a held slot survives --clean' 'no flock on this host; unrun'
+fi
+
+printf '\n# --clean reaches a slot on the second root, and what an earlier verify left on the pool\n'
+pool2="$scratch/pool2"
+three() { ls -d "$1/target-$2" "$1/target-$2.root" "$1/slot.$2.lock" 2>/dev/null | grep -c .; }
+plant() { mkdir -p "$1/target-$2/debug"; : > "$1/target-$2.root"; : > "$1/slot.$2.lock"; }
+plant "$pool2" verify-8
+plant "$pool2" verify-9
+plant "$HW_CARGO_POOL" verify-8
+out=$(HW_CARGO_POOL_RESERVED="$pool2" sh "$tool" --clean 8 2>&1); status=$?
+same 'exit 0 and one CLEANED line for each root' \
+    "0 CLEANED: $HW_CARGO_POOL/target-verify-8, its .root and its lock CLEANED: $pool2/target-verify-8, its .root and its lock" \
+    "$status $(printf '%s' "$out" | tr '\n' ' ')"
+same '  and the slot, its .root and its lock are gone from the second root' 0 "$(three "$pool2" verify-8)"
+same '  and from the pool' 0 "$(three "$HW_CARGO_POOL" verify-8)"
+same '  and another slot of the second root is untouched' 3 "$(three "$pool2" verify-9)"
+plant "$pool2" verify-8
+out=$(sh "$tool" --clean 8 2>&1); status=$?
+same 'with no second root named, --clean prints one line' "0 CLEANED: $HW_CARGO_POOL/target-verify-8, its .root and its lock" "$status $out"
+same '  and leaves the directory it was not given alone' 3 "$(three "$pool2" verify-8)"
+out=$(HW_CARGO_POOL_RESERVED="$scratch/no-such-root" sh "$tool" --clean 8 2>&1); status=$?
+same 'a second root that is not a directory is not read' "0 CLEANED: $HW_CARGO_POOL/target-verify-8, its .root and its lock" "$status $out"
+same '  and is not created' 0 "$(ls -d "$scratch/no-such-root" 2>/dev/null | grep -c .)"
+out=$(HW_CARGO_POOL_RESERVED="$HW_CARGO_POOL" sh "$tool" --clean 8 2>&1); status=$?
+same 'a second root that is the pool is cleaned once' "0 CLEANED: $HW_CARGO_POOL/target-verify-8, its .root and its lock" "$status $out"
+if command -v flock >/dev/null 2>&1; then
+    plant "$HW_CARGO_POOL" verify-8
+    flock -o "$pool2/slot.verify-8.lock" sleep 30 &
+    holder=$!
+    sleep 1
+    HW_CARGO_POOL_RESERVED="$pool2" sh "$tool" --clean 8 > "$scratch/out" 2>&1; status=$?
+    same 'a slot held on the second root: exit 0' 0 "$status"
+    same '  and the busy line names the lock on the second root' 1 "$(grep -c "busy: another process holds $pool2/slot.verify-8.lock" "$scratch/out")"
+    same '  and its three stay there' 3 "$(three "$pool2" verify-8)"
+    same '  and the leftover on the pool is still removed' 0 "$(three "$HW_CARGO_POOL" verify-8)"
+    kill "$holder" 2>/dev/null
+    wait 2>/dev/null
+    plant "$HW_CARGO_POOL" verify-8
+    flock -o "$HW_CARGO_POOL/slot.verify-8.lock" sleep 30 &
+    holder=$!
+    sleep 1
+    HW_CARGO_POOL_RESERVED="$pool2" sh "$tool" --clean 8 > "$scratch/out" 2>&1; status=$?
+    same 'a slot held on the pool: its three stay' "0 3" "$status $(three "$HW_CARGO_POOL" verify-8)"
+    same '  and the slot on the second root is still removed' 0 "$(three "$pool2" verify-8)"
+    kill "$holder" 2>/dev/null
+    wait 2>/dev/null
+else
+    fail 'a slot held on the second root survives --clean' 'no flock on this host; unrun'
 fi
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
