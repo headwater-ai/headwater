@@ -78,10 +78,26 @@ command -v jq >/dev/null 2>&1 || {
 #     sh tools/run/run-census.sh --context <a.jsonl> [<b.jsonl>...]
 #
 # Run 20260927-0443 read 179k over 1,368 parent calls in one session.
+#
+# It counts the calls of the parent alone. A stream that `claude -p` wrote
+# with `--output-format stream-json`, which is what `tools/run/supervise.sh`
+# keeps, carries the calls of every subagent too, each with the `tool_use` id
+# of its dispatch in `parent_tool_use_id`; a call of the parent carries that
+# key as null, and an interactive transcript has no such key. A line with a
+# non-null `parent_tool_use_id` is no call here, a line marked
+# `isSidechain: true` is none, and a line whose model is `<synthetic>` is
+# none, because no model was called for it. Counted with them, run
+# 20261028-2310 read 2,998 calls at a mean of 73,663; its parent made 609 at a
+# mean of 63,824.
+#
+# The census of one file calls this with `sidechain=keep`: an agent's own
+# transcript is sidechain lines throughout, and the file is the subject there.
 context_line() {
-    jq -R -r -n '
+    jq -R -r -n --arg sidechain "${sidechain:-skip}" '
         [inputs | try fromjson catch null
          | select(type == "object" and .type == "assistant")
+         | select(.parent_tool_use_id == null and .message.model != "<synthetic>"
+                  and ($sidechain == "keep" or .isSidechain != true))
          | {k: (input_filename + "\u0000" + (.message.id // "")),
             c: ((.message.usage.input_tokens // 0) + (.message.usage.cache_read_input_tokens // 0)
                 + (.message.usage.cache_creation_input_tokens // 0))}]
@@ -326,7 +342,7 @@ growth=$(printf '%s' "$turns" | jq -r "$rates"'
 printf '%s\n' "$growth" | awk -F'\t' '
     NF == 1 { print; next }
     { printf "%s  first quarter $%.2f  last quarter $%.2f  %s\n", $1, $2, $3, ($4 == "" ? "no first-quarter cost" : sprintf("%.1fx", $4)) }'
-context_line "$file"
+sidechain=keep context_line "$file"
 
 # The fleet: what the agents this session dispatched were doing while its
 # turns were spent. The harness writes each agent's own transcript beside the

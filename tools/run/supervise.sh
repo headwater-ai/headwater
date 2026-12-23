@@ -21,6 +21,14 @@
 # inside its parent's process and ends with it, so a drain to zero before the
 # exit is the only way a restart loses nothing (the owner's ruling 1 on #1275).
 #
+# The stream carries the calls of every subagent too. `claude -p` writes each
+# one with the `tool_use` id of its dispatch in `parent_tool_use_id`, and a
+# call of the parent carries that key as null. The threshold reads the calls
+# of the parent alone, and so does `run-census.sh --context`: a builder runs
+# far past 130k, and a reader that took its calls for the parent's restarted
+# the parent about every merge in run 20261028-2310 (20 sessions for 20
+# merges, with subagent calls up to 266,550 in the streams).
+#
 # The first session of a run stays interactive, because it puts the product
 # owner's rulings to the owner. This script takes over from that run id.
 #
@@ -68,7 +76,8 @@
 #
 # Each session's stream is kept at `<run>/supervise/session-<n>.jsonl`, in the
 # transcript's shape, so `sh tools/run/run-census.sh --context` reads the bar
-# over all of them; the loop prints that line when it stops.
+# over all of them; the loop prints that line when it stops. The stream keeps
+# the subagent calls, and that line counts the calls of the parent alone.
 #
 # Run it from its own worktree (`sh tools/repo/new-worktree.sh`), never the
 # main checkout; HW_SUPERVISE_TREE names another directory for the sessions
@@ -205,13 +214,16 @@ while :; do
     # shellcheck disable=SC2086
     (cd "$tree" && exec "$claude" -p "/next-run --resume $id" --output-format stream-json --verbose ${HW_SUPERVISE_ARGS:-}) > "$fifo" &
     cpid=$!
-    # One reader for the whole stream: keep it, and turn each call into its
-    # context. The loop sees the merge count after each call too. The reader
+    # One reader for the whole stream: keep it, and turn each call of the
+    # parent into its context. A line whose `parent_tool_use_id` is not null is
+    # a call of a subagent, and it is kept and not read: see the header. The
+    # loop sees the merge count after each call of the parent too. The reader
     # runs in the background and the loop blocks in `wait`, because a shell
     # runs a trap only once its foreground command returns, and a foreground
     # pipeline would hold a signal until the session ended by itself.
     tee -a "$log" < "$fifo" \
         | jq --unbuffered -R -r 'try fromjson catch empty | select(type == "object" and .type == "assistant")
+            | select(.parent_tool_use_id == null and .isSidechain != true and .message.model != "<synthetic>")
             | (.message.usage // {}) | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)' \
         | while read -r ctx; do
             [ -e "$run/drain" ] && continue

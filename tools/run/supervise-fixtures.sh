@@ -69,6 +69,10 @@ call() { printf '{"type":"assistant","message":{"id":"m%s","usage":{"input_token
 # call of the parent and the id of the dispatch on a call of a subagent.
 pcall() { printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
 subcall() { printf '{"type":"assistant","parent_tool_use_id":"toolu_x","message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+# The two other lines `run-census.sh --context` does not count: a line an
+# older transcript marks as a subagent's, and a line no model was called for.
+sidecall() { printf '{"type":"assistant","parent_tool_use_id":null,"isSidechain":true,"message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+syncall() { printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m%s","model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
 merge() { printf '{"iter":1,"issue":%s,"pr":1,"merge":"abc1234","verdict":"MERGE","proved":"p","opened":[],"closed":[]}\n' "$1" >> "$RUN/log.jsonl"; }
 [ -f "$STUB/$n.sh" ] && . "$STUB/$n.sh"
 printf '{"type":"result","subtype":"success"}\n'
@@ -128,6 +132,16 @@ same '  and the session ends without a drain' \
     'STOPPED: session, session 1 exited without a drain' "$(printf '%s\n' "$out" | grep '^STOPPED')"
 same '  and the context line at STOPPED counts the call of the parent alone' \
     'context  transcripts 1  calls 1  mean 60000  max 60000' "$(printf '%s\n' "$out" | grep '^context')"
+# The loop and the counter read one population, so a sidechain line and a
+# synthetic line start no drain either, each in a session of its own.
+for kind in sidecall syncall; do
+    fresh "pop-$kind"
+    printf '%s 1 200000\npcall 2 60000\n' "$kind" > "$STUB/1.sh"
+    out=$(sh "$tool" "pop-$kind" 2>&1)
+    same "a $kind line at 200000 starts no drain, and the context line does not count it" \
+        'STOPPED: session, session 1 exited without a drain|context  transcripts 1  calls 1  mean 60000  max 60000' \
+        "$(printf '%s\n' "$out" | grep '^STOPPED')|$(printf '%s\n' "$out" | grep '^context')"
+done
 fresh subp
 printf 'subcall 1 200000\npcall 2 140000\nmerge 10\n' > "$STUB/1.sh"
 printf 'pcall 3 50000\n' > "$STUB/2.sh"
