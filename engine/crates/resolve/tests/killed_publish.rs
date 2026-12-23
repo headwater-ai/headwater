@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What a `taxonomy publish` that is killed part-way leaves at `--out`.
 //!
-//! # Why this is its own target, and out of process
+//! # Why this runs out of process
 //!
 //! Every other case in this workspace that is about a killed publish plants the
 //! state a kill lands in by hand — publish, then delete the record — because a
@@ -11,14 +11,15 @@
 //! the second one is
 //! [#485](https://github.com/headwater-ai/headwater/issues/485).
 //!
-//! So this target spawns itself as a child process, sends the child `SIGKILL`
+//! So this file spawns its own executable as a child process, sends the child `SIGKILL`
 //! across a sweep of delays calibrated against an uninterrupted run, and asks
 //! what is at `--out` afterwards. It is a real signal to a real process, which
 //! is the only instrument that answers the question.
 //!
-//! `cargo test` fail-fasts across targets, so the sweep lives here rather than
-//! in `publish.rs`: a failure of this property is then reported as itself rather
-//! than hidden behind whichever target ran first.
+//! The sweep lives here rather than in `publish.rs`, so that a failure of this
+//! property is reported under this file's name. Both files are modules of the
+//! crate's one test executable, `tests/main.rs`, and that is why a child case is
+//! named by its module path: see `child_case`.
 //!
 //! # What the sweep can and cannot prove
 //!

@@ -1,10 +1,11 @@
 #!/bin/sh
-# What holds the two declarations the build of this engine makes about itself:
-# the `--locked` flag on the cargo runs that must not rewrite the lock, and the
-# Apache-2.0 license every crate manifest inherits.
+# What holds the declarations the build of this engine makes about itself:
+# the `--locked` flag on the cargo runs that must not rewrite the lock, the
+# Apache-2.0 license every crate manifest inherits, and the one test target of
+# a crate that declares one.
 #
-# Neither is behavior. Both are declarations that are green the day they land
-# and green forever, so nothing about a passing CI run tells you either one is
+# None is behavior. Each is a declaration that is green the day it lands
+# and green forever, so nothing about a passing CI run tells you that one is
 # still there. That is what this suite is for, and it is the reason it exists
 # separately from any check rule: no rule of this engine reads a `Cargo.toml`
 # or a workflow file, and none should.
@@ -262,7 +263,7 @@ install_judge() {
 
 # The crates that still link one test executable for each file of `tests/`,
 # each with the reason. A crate leaves this list in the change that gives it
-# one target, and case 7c fails a line that outlived its reason (#2637).
+# one target, and case 7b fails a line that outlived its reason (#2637).
 #
 # `check` and `cli` hold the hidden tests of the probe oracles, which
 # `tools/probe/seal.sh` removes from every probe workspace. A `mod` line for a
