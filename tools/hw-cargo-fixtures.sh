@@ -782,6 +782,7 @@ if command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
     status=$?
     expect "with a cap of 2 and one token held, a reserved build takes the second and does not wait" \
         sh -c '[ "$1" -eq 0 ] && [ -e "$3/reserved.2.token" ] && ! grep -q "reserved slots are building" "$2"' sh "$status" "$scratch/err" "$pool"
+    rm -f "$pool/reserved.2.token"
     (
         cd "$worktree_b" || exit 1
         PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=0 \

@@ -97,12 +97,30 @@ pool=${HW_CARGO_POOL:-${XDG_CACHE_HOME:-$HOME/.cache}/headwater/cargo-pool}
 
 prune_below=${HW_CARGO_PRUNE_BELOW:-60}
 idle_min=${HW_CARGO_IDLE_MIN:-120}
+cap=${HW_CARGO_RESERVED_SLOTS:-2}
+case "$cap" in '' | *[!0-9]*) cap=2 ;; esac
 
 mkdir -p "$pool"
 
-# The pool volume's free space in whole G, or nothing when df cannot read it.
+# The second root, for the reserved slots. It is used as it is found and never
+# created, for the reason the header gives, and a root that is the pool itself
+# is no second root.
+pool2=$pool
+if [ -n "${HW_CARGO_POOL_RESERVED:-}" ]; then
+    if [ -d "$HW_CARGO_POOL_RESERVED" ] && [ -w "$HW_CARGO_POOL_RESERVED" ]; then
+        [ "$HW_CARGO_POOL_RESERVED" -ef "$pool" ] || pool2=${HW_CARGO_POOL_RESERVED%/}
+    else
+        echo "hw-cargo: HW_CARGO_POOL_RESERVED names $HW_CARGO_POOL_RESERVED, which is not a directory this user can write, so reserved slots stay on $pool" >&2
+    fi
+fi
+
+# The root the prune is reading: the pool, and then the second root.
+proot=$pool
+
+# The free space of that root's volume in whole G, or nothing when df cannot
+# read it.
 pool_free_g() {
-    line=$(df -P -k "$pool" 2>/dev/null | tail -n 1)
+    line=$(df -P -k "$proot" 2>/dev/null | tail -n 1)
     # shellcheck disable=SC2086 # split the df line into its fields
     set -- $line
     [ $# -ge 6 ] || return 0
@@ -121,14 +139,15 @@ holds() {
     [ "$held" = "$at" ]
 }
 
-# take NAME: lock slot NAME on descriptor 8 without waiting. The open is
+# take NAME: lock slot NAME of the root being pruned on descriptor 8 without
+# waiting. The open is
 # tried in a subshell first, because a failed redirect on `exec` ends the
 # whole shell in dash, and an `||` around the prune does not catch it: a lock
 # file this user cannot open is skipped, not the end of the build.
 take() {
-    ( : >>"$pool/slot.$1.lock" ) 2>/dev/null || return 1
-    exec 8>>"$pool/slot.$1.lock"
-    if flock -n 8 && holds 8 "$pool/slot.$1.lock"; then
+    ( : >>"$proot/slot.$1.lock" ) 2>/dev/null || return 1
+    exec 8>>"$proot/slot.$1.lock"
+    if flock -n 8 && holds 8 "$proot/slot.$1.lock"; then
         return 0
     fi
     exec 8>&-
@@ -148,39 +167,56 @@ enough() {
     [ -n "$now" ] && [ "$now" -ge "$prune_below" ]
 }
 
-# prune [force]: the four steps in the header. Called in an || list, so
+# prune [force]: the four steps in the header, over the pool and then over
+# the second root, each against its own volume. Called in an || list, so
 # `set -e` does not reach inside it and a failed removal never ends a build.
 prune() {
     if ! command -v flock >/dev/null 2>&1; then
         [ "${1:-}" = force ] && echo "hw-cargo: no flock on this host, so nothing is pruned" >&2
         return 0
     fi
+    proot=$pool
+    volume="the pool's volume"
+    prune_root "${1:-}"
+    if [ "$pool2" != "$pool" ]; then
+        proot=$pool2
+        volume="the reserved pool's volume ($pool2)"
+        prune_root "${1:-}"
+        proot=$pool
+    fi
+}
+
+# prune_root [force]: the steps over the root in $proot. Step 4 reads the
+# numbered slots, which are on the pool alone, so it runs for the pool alone:
+# run for the second root, it would take a builder's debug products to free
+# space on a volume they are not on.
+prune_root() {
     before=$(pool_free_g)
     if [ -z "$before" ]; then
-        echo "hw-cargo: df could not read $pool, so nothing is pruned" >&2
+        echo "hw-cargo: df could not read $proot, so nothing is pruned" >&2
         return 0
     fi
     [ "${1:-}" = force ] || [ "$before" -lt "$prune_below" ] || return 0
-    echo "hw-cargo: the pool's volume has ${before}G free, and the prune threshold is ${prune_below}G" >&2
+    echo "hw-cargo: $volume has ${before}G free, and the prune threshold is ${prune_below}G" >&2
 
-    for f in "$pool"/slot.*.lock; do
+    for f in "$proot"/slot.*.lock; do
         [ -e "$f" ] || continue
-        name=${f#"$pool"/slot.}
+        name=${f#"$proot"/slot.}
         name=${name%.lock}
         numbered "$name" && continue
-        [ -e "$pool/target-$name" ] && continue
+        [ -e "$proot/target-$name" ] && continue
         take "$name" || continue
-        rm -f "$f" "$pool/target-$name.root" && pruned "$f"
+        rm -f "$f" "$proot/target-$name.root" && pruned "$f"
         exec 8>&-
     done
-    for f in "$pool"/target-*.root; do
+    for f in "$proot"/target-*.root; do
         [ -e "$f" ] || continue
-        name=${f#"$pool"/target-}
+        name=${f#"$proot"/target-}
         name=${name%.root}
-        [ -e "$pool/target-$name" ] && continue
+        [ -e "$proot/target-$name" ] && continue
         take "$name" || continue
         rm -f "$f" && pruned "$f"
-        numbered "$name" || rm -f "$pool/slot.$name.lock"
+        numbered "$name" || rm -f "$proot/slot.$name.lock"
         exec 8>&-
     done
 
@@ -188,22 +224,22 @@ prune() {
     while [ "$step" -le 4 ] && ! enough; do
         case $step in
         2)
-            for d in "$pool"/target-*; do
+            for d in "$proot"/target-*; do
                 [ -d "$d" ] || continue
-                name=${d#"$pool"/target-}
+                name=${d#"$proot"/target-}
                 numbered "$name" && continue
                 [ -z "$(find "$d" -maxdepth 2 -mmin "-$idle_min" -print 2>/dev/null | head -n 1)" ] || continue
                 take "$name" || continue
                 rm -rf "$d" && pruned "$d"
-                rm -f "$d.root" "$pool/slot.$name.lock"
+                rm -f "$d.root" "$proot/slot.$name.lock"
                 exec 8>&-
                 enough && break
             done
             ;;
         3)
-            for d in "$pool"/target-*; do
+            for d in "$proot"/target-*; do
                 [ -d "$d" ] || continue
-                take "${d#"$pool"/target-}" || continue
+                take "${d#"$proot"/target-}" || continue
                 for inc in "$d"/*/incremental; do
                     [ -d "$inc" ] || continue
                     rm -rf "$inc" && pruned "$inc"
@@ -213,23 +249,25 @@ prune() {
             done
             ;;
         4)
-            i=1
-            while [ "$i" -le "$slots" ]; do
-                [ -d "$pool/target-$i/debug" ] && du -sk "$pool/target-$i/debug" 2>/dev/null | sed "s|\t.*|\t$i|"
-                i=$((i + 1))
-            done | sort -rn | cut -f2 >"$pool/.prune-order.$$"
-            while IFS= read -r n; do
-                take "$n" || continue
-                rm -rf "$pool/target-$n/debug" && pruned "$pool/target-$n/debug"
-                exec 8>&-
-                enough && break
-            done <"$pool/.prune-order.$$"
-            rm -f "$pool/.prune-order.$$"
+            if [ "$proot" = "$pool" ]; then
+                i=1
+                while [ "$i" -le "$slots" ]; do
+                    [ -d "$pool/target-$i/debug" ] && du -sk "$pool/target-$i/debug" 2>/dev/null | sed "s|\t.*|\t$i|"
+                    i=$((i + 1))
+                done | sort -rn | cut -f2 >"$pool/.prune-order.$$"
+                while IFS= read -r n; do
+                    take "$n" || continue
+                    rm -rf "$pool/target-$n/debug" && pruned "$pool/target-$n/debug"
+                    exec 8>&-
+                    enough && break
+                done <"$pool/.prune-order.$$"
+                rm -f "$pool/.prune-order.$$"
+            fi
             ;;
         esac
         step=$((step + 1))
     done
-    echo "hw-cargo: the pool's volume had ${before}G free and has $(pool_free_g)G now" >&2
+    echo "hw-cargo: $volume had ${before}G free and has $(pool_free_g)G now" >&2
 }
 
 case "${1:-}" in
@@ -240,6 +278,12 @@ case "${1:-}" in
 --prune)
     rm -rf "$pool"
     echo "hw-cargo: removed $pool" >&2
+    if [ "$pool2" != "$pool" ]; then
+        # The slots and nothing else: the directory is the operator's, and
+        # the tool would not make it again.
+        rm -rf "$pool2"/target-* "$pool2"/slot.*.lock
+        echo "hw-cargo: removed every slot under $pool2" >&2
+    fi
     exit 0
     ;;
 --status)
@@ -247,6 +291,15 @@ case "${1:-}" in
     # Order matters: send du's stdout to the real stderr first, then silence
     # du's own stderr. The other order points stdout at /dev/null too.
     du -sh "$pool"/target-* 1>&2 2>/dev/null || echo "hw-cargo: no slot has built yet" >&2
+    if [ "$pool2" != "$pool" ]; then
+        echo "hw-cargo: reserved pool $pool2" >&2
+        du -sh "$pool2"/target-* 1>&2 2>/dev/null || echo "hw-cargo: no reserved slot has built there yet" >&2
+    fi
+    if [ "$cap" -gt 0 ]; then
+        echo "hw-cargo: at most $cap reserved slots build at once" >&2
+    else
+        echo "hw-cargo: no cap on the reserved slots that build at once" >&2
+    fi
     exit 0
     ;;
 "")
@@ -287,19 +340,53 @@ fi
 # naming HW_CARGO_SLOT takes its own reserved slot instead, outside 1..slots,
 # so it never queues behind a builder and a builder never queues behind it.
 slot=
+sroot=$pool
 if [ -n "${HW_CARGO_SLOT:-}" ]; then
     slot=$HW_CARGO_SLOT
+    # A name is a reserved slot, and it lives on the second root when one is
+    # named. A number inside 1..slots is that numbered slot, on the pool.
+    numbered "$slot" || sroot=$pool2
     if command -v flock >/dev/null 2>&1; then
         # The prune unlinks a reserved lock file while it holds it, so a
         # caller that opened the file before and locked it after holds a
         # file nobody else can find. It opens the path again until the file
         # it holds is the file there.
         while :; do
-            exec 9>>"$pool/slot.$slot.lock"
+            exec 9>>"$sroot/slot.$slot.lock"
             flock 9
-            holds 9 "$pool/slot.$slot.lock" && break
+            holds 9 "$sroot/slot.$slot.lock" && break
             exec 9>&-
         done
+        # The cap on reserved slots that build at once: one of
+        # HW_CARGO_RESERVED_SLOTS token files, locked on descriptor 7 until
+        # this shell exits. It is taken after the slot's own lock, so a
+        # caller queued behind another caller of its slot holds no token
+        # while it waits. The tokens are on the pool whichever root holds
+        # the slot, so one host has one count, and their name matches
+        # neither glob of the prune, which would unlink them as stale locks.
+        if ! numbered "$slot" && [ "$cap" -gt 0 ]; then
+            token=
+            waited=
+            while [ -z "$token" ]; do
+                i=1
+                while [ "$i" -le "$cap" ]; do
+                    exec 7>>"$pool/reserved.$i.token"
+                    if flock -n 7 && holds 7 "$pool/reserved.$i.token"; then
+                        token=$i
+                        break
+                    fi
+                    exec 7>&-
+                    i=$((i + 1))
+                done
+                if [ -z "$token" ]; then
+                    if [ -z "$waited" ]; then
+                        echo "hw-cargo: $cap reserved slots are building, which is the cap (HW_CARGO_RESERVED_SLOTS); slot $slot waits for the first to end" >&2
+                        waited=1
+                    fi
+                    sleep 1
+                fi
+            done
+        fi
     fi
 elif command -v flock >/dev/null 2>&1; then
     waited=
@@ -328,7 +415,7 @@ else
     slot=1
 fi
 
-CARGO_TARGET_DIR="$pool/target-$slot"
+CARGO_TARGET_DIR="$sroot/target-$slot"
 CARGO_BUILD_JOBS=$jobs
 export CARGO_TARGET_DIR CARGO_BUILD_JOBS
 
@@ -372,9 +459,11 @@ fi
 # nine minutes and once for good, and three daemons had to be killed by hand.
 # Measured on 2026-09-24 against a private sccache 0.13 server: started with
 # the lock open it kept the lock after its parent exited, and started with
-# `9>&-` it did not.
+# `9>&-` it did not. Descriptor 7 holds a reserved slot's token against the
+# cap, and it is closed for cargo for the same reason: a server that kept it
+# would count as a reserved build until it idled out.
 status=0
-nice -n "$nice_by" cargo "$@" 9>&- || status=$?
+nice -n "$nice_by" cargo "$@" 9>&- 7>&- || status=$?
 
 # Copy the engine back into the worktree. `.githooks/pre-commit`, every hook
 # under `.claude/hooks/` and several scripts under `tools/` resolve the engine
