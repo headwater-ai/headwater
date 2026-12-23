@@ -185,6 +185,10 @@ impl Reader<'_> {
     fn object(&mut self, depth: usize) -> Result<Value, String> {
         self.open(depth)?;
         let mut members: Vec<(String, Value)> = Vec::new();
+        // A set, and not a scan of `members`: a scan is quadratic, and an
+        // object of 380,000 names under the 4 MiB bound of the fetch held the
+        // verb for minutes (the verifier of #1607, 2026-12-23).
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         if self.peek() == Some(b'}') {
             self.at += 1;
             return Ok(Value::Object(members));
@@ -194,7 +198,7 @@ impl Reader<'_> {
                 return Err(self.wrong("no member name, which is a string"));
             }
             let name = self.string()?;
-            if members.iter().any(|(seen, _)| *seen == name) {
+            if !seen.insert(name.clone()) {
                 return Err(self.wrong(&format!("the member `{name}` stated twice in one object")));
             }
             self.blank();
@@ -461,6 +465,10 @@ mod tests {
                 "{\"a\": 1, \"a\": 2}",
                 "the member `a` stated twice in one object at byte 12",
             ),
+            (
+                "{\"a\":1,\"b\":2,\"a\":3}",
+                "the member `a` stated twice in one object at byte 16",
+            ),
             ("\"a", "ends inside a string at byte 2"),
             ("\"a\tb\"", "a raw control character in a string at byte 2"),
             (
@@ -508,6 +516,24 @@ mod tests {
         // The bound is on the depth, and not on how many values a document has.
         let wide = format!("[{}[]]", "[],".repeat(200));
         assert!(parse(&wide).is_ok());
+    }
+
+    /// The cost of an object is linear in its members. With a scan of the
+    /// earlier members for each new one, this document takes minutes, and it
+    /// is under the 4 MiB that a fetch returns.
+    #[test]
+    fn an_object_of_two_hundred_thousand_members_reads_in_seconds() {
+        let names: Vec<String> = (0..200_000).map(|n| format!("\"{n:06}\":0")).collect();
+        let text = format!("{{\"x\":{{{}}}}}", names.join(","));
+        let began = std::time::Instant::now();
+        let read = parse(&text).expect("it is JSON");
+        let spent = began.elapsed();
+        let inner = read
+            .as_object()
+            .and_then(|top| get(top, "x"))
+            .and_then(Value::as_object);
+        assert_eq!(inner.map(<[_]>::len), Some(200_000));
+        assert!(spent.as_secs() < 30, "200,000 members took {spent:?}");
     }
 
     #[test]
