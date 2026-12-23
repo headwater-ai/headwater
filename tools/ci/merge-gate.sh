@@ -46,29 +46,38 @@
 # An output is `false` only when that diff succeeded and names no path of its
 # run set. No merge base and a diff that fails each write `true` for both.
 #
-# The engine run set is `engine/`, each path that a step of the `engine` job
-# runs, and each path outside `docs/` that an engine test is known to read by
-# its name:
+# The engine run set is every path but three: a path under `docs/`, a path
+# under `.headwater/ids/`, and `.headwater/capture-cost.jsonl`. Those three are
+# what a change to documents alone names, because `headwater new` writes a
+# claim and a capture-cost reading beside each new document. So `engine` is
+# `false` only on a change to corpus content alone.
 #
-# - `engine/`, `.github/workflows/`, `.githooks/`, `.gitattributes`,
-#   `tools/ci/`, every path that opens `tools/hw-cargo`,
-#   `tools/repo/crates-index-wait.sh`, every `.spec` file directly under
-#   `tools/probe/`, `tools/probe/arms/`, `taxonomy-source/`,
-#   `.headwater/packages/`, `.headwater/taxonomy.lock`,
-#   `.headwater/taxonomy.yml`, `.headwater/overlay.yml`, `.headwater/probe.yml`
-# - `mkdocs.yml`, `README.md` and every `.html` file under `site/`, which the
-#   slug comparison, the link tests and the census of the site pages read
-# - the files that `headwater init --harness` writes, which the harness tests
-#   compare with the copies this repository commits: `.claude/`, `.agents/`,
-#   `.codex/`, `AGENTS.md` and `.mcp.json`
+# The set is the rest of the tree, and not a list of paths, because the engine
+# suite reads this repository widely and by name. A list was tried first, and
+# four searches of the tests each found a read that the search before it had
+# missed. Some of the reads, each with a row in the fixture suite:
 #
-# The list came from a search of the tests, and a search can miss a read. Add
-# the path here, and a row to the fixture suite, when a test reads another.
+# - `.github/workflows/publish-crates.yml` and `tools/repo/crates-index-wait.sh`
+#   (`engine/crates/cli/tests/publish_order.rs`)
+# - `.githooks/merge-regenerate` and `.gitattributes`
+#   (`engine/crates/census/tests/merge_driver.rs`)
+# - `tools/probe/layer-campaign.spec`, `tools/probe/additive-campaign.spec` and
+#   `.headwater/probe.yml` (`engine/crates/probe/tests/corpus.rs`)
+# - `taxonomy-source/` (`engine/crates/cli/tests/first_run.rs`)
+# - `.claude/`, `.agents/`, `.codex/` and `AGENTS.md`, which `headwater init
+#   --harness` writes (`engine/crates/cli/tests/init_harness_for.rs`)
+# - `tools/probe/arms/` (`engine/crates/cli/tests/init_hooks.rs`)
+# - `mkdocs.yml` (`engine/crates/check/src/fragment.rs`), `README.md`
+#   (`engine/crates/cli/tests/engine_architecture_inbound_links.rs`) and the
+#   pages under `site/` (`engine/crates/census/tests/fixtures.rs`)
 #
-# `docs/` is not in it, and that is a risk this gate accepts: an engine test
-# that reads the corpus of this repository can fail on a change to a document
-# alone, and its first run is then the push run on `main`. A run set with
-# `docs/` in it skips almost nothing. `DEVELOPING.md` states the measurement.
+# A trace of the file calls of one whole run of the suite named paths under
+# every top-level directory of this repository.
+#
+# Leaving the three out is a risk this gate accepts: an engine test that reads
+# the corpus of this repository can fail on a change to a document alone, and
+# its first run is then the push run on `main`. With `docs/` in the run set no
+# change skips at all. `DEVELOPING.md` states the measurement.
 #
 # The tools run set is `tools/`, `.githooks/`, `.claude/` and `.github/`.
 #
@@ -145,13 +154,9 @@ fi
 base=$(git merge-base origin/main HEAD 2>/dev/null) || both "there is no merge base with origin/main"
 changed=$(git -c core.quotepath=off diff --no-renames --name-only "$base" HEAD 2>/dev/null) || both "git diff from $base failed"
 
-path=$(hit -e '^engine/' -e '^\.github/workflows/' -e '^\.githooks/' -e '^\.gitattributes$' \
-  -e '^tools/ci/' -e '^tools/hw-cargo' -e '^tools/repo/crates-index-wait\.sh$' \
-  -e '^tools/probe/[^/]*\.spec$' -e '^tools/probe/arms/' -e '^taxonomy-source/' \
-  -e '^\.claude/' -e '^\.agents/' -e '^\.codex/' -e '^AGENTS\.md$' -e '^\.mcp\.json$' \
-  -e '^mkdocs\.yml$' -e '^README\.md$' -e '^site/.*\.html$' \
-  -e '^\.headwater/packages/' -e '^\.headwater/taxonomy\.lock$' -e '^\.headwater/taxonomy\.yml$' \
-  -e '^\.headwater/overlay\.yml$' -e '^\.headwater/probe\.yml$')
+# The first changed path that is not corpus content. A name that git quotes
+# opens with `"`, so it matches none of the three and runs the steps.
+path=$(printf '%s\n' "$changed" | grep -v -e '^$' -e '^docs/' -e '^\.headwater/ids/' -e '^\.headwater/capture-cost\.jsonl$' | head -n 1)
 if [ -n "$path" ]; then
   echo "merge-gate: the engine steps run, because this change names $path since its merge base with origin/main"
   output engine true
