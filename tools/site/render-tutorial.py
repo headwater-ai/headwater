@@ -114,14 +114,19 @@ def esc(text):
 
 # --------------------------------------------------------------------------
 # inline markdown -> HTML, restricted to the forms this document uses:
-# `code`, **bold**, *em*, and [text](url). The link is kept as plain text:
-# every occurrence in this document points at a spec part outside this
+# `code`, **bold**, *em*, and [text](url). A link to a path of this
+# repository is kept as plain text: it points at a document outside this
 # script's job to re-derive a site URL for, and dropping the href rather
 # than guessing one is the same refusal this repository states elsewhere
-# against a hand-typed fact with no source.
+# against a hand-typed fact with no source. A link whose target is an
+# absolute `https://` address needs no guess, so it stays a link (#2621):
+# the pointer from *Before you start* to the install page is one, and a
+# reader must be able to follow it.
 def inline(text):
     escaped = esc(text)
     escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    escaped = re.sub(r"\[([^\]]+)\]\((https://[^)\s\"]+)\)",
+                     r'<a href="\2">\1</a>', escaped)
     escaped = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", escaped)
     escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
     escaped = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", escaped)
