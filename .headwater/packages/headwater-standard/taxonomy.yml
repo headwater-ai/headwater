@@ -171,7 +171,7 @@ taxonomy: headwater/standard
 #
 # 5.12.1 changes prose, comments and one obligation statement, and no
 # declaration that a check reads. The statement of `OB-REL-9` now says that a
-# pair which a current decision settles passes, as `relation.pair.invalid`
+# pair which a live document settles passes, as `relation.pair.invalid`
 # has read it since #1541 (#2264). The standards-spec doctrine and the
 # library README say that a strict run over an unknown discriminator value
 # reports `shelf.discriminator.unresolved` as an error and exits 1 (#1763).
@@ -1358,7 +1358,7 @@ obligations:
     severity: medium
 
   OB-REL-9:
-    statement: Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends, unless a current decision settles the pair
+    statement: Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends, unless a document at a live state succeeds one of them and is the other or links the other
     rationale: The taxonomy model (docs/spec/taxonomy-model.md) declares two current decisions joined by `conflicts_with` an incoherent state. Where both stay current, a reader who meets either one acts on a ruling that the other contradicts, and nothing tells either author that the disagreement is still open
     class: cohesion
     prevents: content.inconsistent

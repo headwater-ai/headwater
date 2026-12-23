@@ -49,7 +49,7 @@ Three of the four planted defects are the three findings. On that date the fourt
 
 The finding names the window, the elapsed days and the rationale the expectation declares. That is the `realizes` nuclearity at work. The corpus reports the functional spec that nothing realizes, and it says nothing about the technical spec, which is the right way round.
 
-## Planted defect 4 reports nothing, and that is the measurement
+## Planted defect 4 is an error today, and on 2026-08-25 it reported nothing
 
 `docs/component-specs/ingest/functional.md` declares `spec_layer: interface_spec`. The `component_specs` shelf is heterogeneous and `spec_layer` is its discriminator, so kind resolution stops at step 3. The census carries one row:
 

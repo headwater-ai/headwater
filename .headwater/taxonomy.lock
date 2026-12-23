@@ -22,13 +22,13 @@
 
 lock:
   format: 3
-  digest: sha256:2d3ab2f425afbe934c397a9ad57074a00aeb7d13e711b4617c6c4a27976166fa
+  digest: sha256:913c0e8f38e3ecf4180046b1f7f8ecc9f1418db633df805e080b0beaa08adddc
   rules: 7
   package: headwater/standard
   version: 5.12.1
   sources:
     - path: .headwater/packages/headwater-standard/taxonomy.yml
-      digest: sha256:d81c55692b90a034966927041db86110dff06fbefffe9517ea4ebf33a52a8730
+      digest: sha256:f13712e20f8cdb99ff2396e853620b65a001390b6fd58f5a8d63ffc5c077f208
     - path: .headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml
       digest: sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7
     - path: .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
@@ -1832,7 +1832,7 @@ resolved:
       prevents: process.traceability
       severity: medium
     OB-REL-9:
-      statement: "Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends, unless a current decision settles the pair"
+      statement: "Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends, unless a document at a live state succeeds one of them and is the other or links the other"
       rationale: "The taxonomy model (docs/spec/taxonomy-model.md) declares two current decisions joined by `conflicts_with` an incoherent state. Where both stay current, a reader who meets either one acts on a ruling that the other contradicts, and nothing tells either author that the disagreement is still open"
       class: cohesion
       prevents: content.inconsistent
