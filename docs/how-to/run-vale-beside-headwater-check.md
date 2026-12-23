@@ -1,0 +1,166 @@
+---
+id: HW-HOW-run-vale-beside-headwater-check
+status: current
+status_since: 2026-12-23
+summary: "Vale runs beside headwater check as a separate advisory step with one rule, a passive verb whose sentence names the agent. Nothing in Headwater reads its output."
+last_verified: 2026-12-23
+title: "Run Vale beside headwater check"
+provenance:
+  warrant: asserted
+  agency: agent
+  drafted_by: claude-fable-5-2
+  activity: measure+draft
+  evidence_basis: evidenced
+relations:
+  traces_to:
+    - HW-DR-0041
+---
+
+# Run Vale beside headwater check
+
+**Audience:** an adopter of Headwater, in a repository of their own. The consumer surface in `.headwater/overlay.yml` lists this guide, and `headwater check` holds it to that list.
+
+## Before you start
+
+This guide is optional. Nothing in Headwater reads the output of Vale, and a corpus that does not run Vale loses no verdict of `headwater check`.
+
+[Vale](https://vale.sh/) is a prose linter that a different project publishes. [HW-DR-0041](../decisions/0041-q41-whether-vale-becomes-a-declared-regime-backend.md) rules that Vale stays a separate step, and that no taxonomy binds it. You run it beside `headwater check`, and you read its output separately.
+
+You need these things:
+
+- A corpus that `headwater check` already reads.
+- A Linux x86_64 host with `curl`, `tar` and `sha256sum`. Each command of this guide ran on that platform and on no other. Vale publishes an archive for other platforms, and this guide does not show their digests.
+- No Vale on the host. The guide installs one pinned version into a directory under your home directory.
+
+The surface of Headwater does not list `vale` and `sha256sum` as programs of an adopter. The two shell blocks below run them on purpose, and each block says so in its source.
+
+## What Vale adds, and what it must not repeat
+
+`headwater check` already reads your prose, and the table shows each rule that it runs. Do not write a Vale rule for a row that the engine already holds. Two tools that report one defect give you two lists to keep the same.
+
+| What the tool reads | The rule of `headwater check` | Vale |
+|---|---|---|
+| A sentence that has more words than the limit of the language regime | `language.controlled.not_met`, a warning | No counterpart |
+| A semicolon in a sentence | `language.controlled.not_met`, a warning | No counterpart |
+| A contraction | `language.controlled.not_met`, an error | No counterpart |
+| A spelling that the `spellings` list of the language regime replaces | `language.controlled.not_met`, an error | No counterpart |
+| A term that `retired_terms` of the language regime lists | `language.retired_term.used`, an error when the entry names a replacement and a warning when it names none | No counterpart |
+| A paragraph that has a line break in its source, where the regime sets `source_form` | `language.source_form.not_met`, an error | No counterpart |
+| The three categories that a voice regime can forbid: `future_intent`, `change_narration` and `phased_rollout` | `voice.forbidden_construction`, a warning | No counterpart |
+| A passive verb in a sentence that names who does the action | No rule | `Headwater.PassiveAgent`, the one rule of this guide |
+
+A word list belongs in `retired_terms` of your overlay, and never in a Vale rule. The engine reads `retired_terms` from your lock, so each finding has a rule, a severity and a place in the reports of `headwater check`. A word list in a Vale rule has none of these.
+
+The one rule of this guide finds a sentence such as "The file is read by the engine." The sentence names the engine, so the remedy is a rewrite: "The engine reads the file." The rule does not report a passive verb whose sentence names no agent.
+
+## Steps
+
+1. Download one release archive of Vale, and compare it with its SHA-256 digest. The digest below is the one that the checksums file of release 3.33.1 gives for this archive.
+
+<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=HW-DR-0041 keeps Vale a separate step that an adopter runs, and the owner ruled this guide on #2634 without adding vale or sha256sum to the consumer surface -->
+
+```sh
+mkdir -p "$HOME/.cache/vale-3.33.1"
+curl -fsSL -o "$HOME/.cache/vale-3.33.1/vale_3.33.1_Linux_64-bit.tar.gz" https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Linux_64-bit.tar.gz
+printf '%s  %s\n' 72ea3b5b3fd73a06c036e30327feba0d0f90b76bb0921164be389f3feeea6bf1 "$HOME/.cache/vale-3.33.1/vale_3.33.1_Linux_64-bit.tar.gz" | sha256sum -c - && tar -xzf "$HOME/.cache/vale-3.33.1/vale_3.33.1_Linux_64-bit.tar.gz" -C "$HOME/.cache/vale-3.33.1" vale
+PATH="$HOME/.cache/vale-3.33.1:$PATH" vale --version
+```
+
+The third command prints the path of the archive and `OK`, and then it extracts the binary. The last command puts the directory first on `PATH` for that one command, and it prints `vale version 3.33.1`. When the third command prints `FAILED`, it extracts nothing. Stop there, and do not run a binary from that archive. When you change the version, change the digest in the same edit, here and in the workflow step of step 5.
+
+2. Make the directory `.vale/styles/Headwater` at the root of your repository. In it, make the file `PassiveAgent.yml` with the content below. Copy the block as it is, because the last line is one long pattern.
+
+```yaml
+# Headwater.PassiveAgent
+# The idea and the list of irregular participles come from write-good 1.0.8
+# (https://github.com/btford/write-good, MIT, copyright (c) 2014 Brian Ford),
+# as packaged for Vale at https://github.com/vale-cli/write-good. The rule is
+# rewritten here. Keep this header with the file.
+extends: existence
+message: "'%s': the sentence names who acts, so make that the subject and write the verb in the active voice."
+level: warning
+ignorecase: true
+nonword: true
+scope: [paragraph, list, blockquote]
+tokens:
+  - '\b(?:am|are|were|is|was)\s+(?:\w+ly\s+)?(?:(?!(?:indeed|need|speed|seed|feed|embed|proceed|succeed|exceed|followed|identified|preceded|replaced|satisfied|grouped|sorted|ordered|compared|separated|delimited|joined|divided|multiplied|indexed|keyed|accompanied|un\w+)\b)\w+ed|awoken|been|born|beat|become|begun|bent|beset|bet|bid|bidden|bound|bitten|bled|blown|broken|bred|brought|broadcast|built|burnt|burst|bought|cast|caught|chosen|clung|come|cost|crept|cut|dealt|dug|dived|done|drawn|dreamt|driven|drunk|eaten|fallen|fed|felt|fought|found|fit|fled|flung|flown|forbidden|forgotten|foregone|forgiven|forsaken|frozen|gotten|given|gone|ground|grown|hung|heard|hidden|hit|held|hurt|kept|knelt|knit|known|laid|led|leapt|learnt|left|lent|let|lain|lighted|lost|made|meant|met|misspelt|mistaken|mown|overcome|overdone|overtaken|overthrown|paid|pled|proven|put|quit|read|rid|ridden|rung|risen|run|sawn|said|seen|sought|sold|sent|set|sewn|shaken|shaven|shorn|shed|shone|shod|shot|shown|shrunk|shut|sung|sunk|sat|slept|slain|slid|slung|slit|smitten|sown|spoken|sped|spent|spilt|spun|spit|split|spread|sprung|stood|stolen|stuck|stung|stunk|stridden|struck|strung|striven|sworn|swept|swollen|swum|swung|taken|taught|torn|told|thought|thrived|thrown|thrust|trodden|understood|upheld|upset|woken|worn|woven|wed|wept|wound|won|withheld|withstood|wrung|written)(?=\s+by\s+(?:(?:the|a|an|this|that|these|those|each|every|no|any|all|their|your|you|nobody|nothing|somebody|someone)\b|(?-i:[A-Z])|[#`\[]))'
+```
+
+Keep the five comment lines at the top of the file. They give the source of the idea and of the participle list, its license and its copyright line. The style is a file in your repository, so Vale downloads no style package.
+
+3. Make the file `.vale.ini` at the root of your repository with the content below.
+
+```ini
+# Vale runs beside headwater check, and nothing in Headwater reads this file.
+# A word list is a retired_terms entry of the overlay, and never a rule here.
+StylesPath = .vale/styles
+MinAlertLevel = suggestion
+# code and tt are code spans. text.frontmatter is each front matter field.
+# The taxonomy governs front matter. A rule with no scope line reads a
+# summary as prose when this line does not name that scope.
+IgnoredScopes = code, tt, text.frontmatter
+
+[*.md]
+# This section has no BasedOnStyles line, so a rule runs only when a line
+# here names it.
+Headwater.PassiveAgent = YES
+```
+
+Do not add a `BasedOnStyles` line. That line turns on each rule of a style, and a later rule in the directory then runs with no decision from you.
+
+The rule of this guide reads paragraphs, list items and block quotes only, so it does not read front matter. Keep `text.frontmatter` in `IgnoredScopes`. A rule that has no `scope` line reads each front matter field as prose when the line does not name that scope.
+
+4. Run Vale from the root of your repository. `docs` is the directory of your documents. Give your own directory when it has a different name.
+
+<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=HW-DR-0041 keeps Vale a separate step that an adopter runs, and the owner ruled this guide on #2634 without adding vale to the consumer surface -->
+
+```sh
+PATH="$HOME/.cache/vale-3.33.1:$PATH" vale --output=line --glob='!{docs/reviews/**,docs/fixtures/**}' docs
+```
+
+Each line of the output is one alert: the path, the line, the column, the rule, and the message. The message quotes the passive verb that it found. No output means no alert. The `--glob` option names the trees that Vale does not read, and the two patterns here are examples. Put in it each tree that holds text you did not write as prose of your own, such as review records and fixtures. A pattern that matches no file changes nothing.
+
+The command exits with status 0 when it prints alerts. Vale exits with status 1 for an alert at the `error` level, and the rule is at the `warning` level.
+
+5. Add one step to the job of your workflow that runs `headwater check`, after that step.
+
+```yaml
+      - name: Vale beside headwater check (advisory)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          mkdir -p "$HOME/.cache/vale-3.33.1"
+          curl -fsSL -o "$HOME/.cache/vale-3.33.1/vale_3.33.1_Linux_64-bit.tar.gz" https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_Linux_64-bit.tar.gz
+          printf '%s  %s\n' 72ea3b5b3fd73a06c036e30327feba0d0f90b76bb0921164be389f3feeea6bf1 "$HOME/.cache/vale-3.33.1/vale_3.33.1_Linux_64-bit.tar.gz" | sha256sum -c - && tar -xzf "$HOME/.cache/vale-3.33.1/vale_3.33.1_Linux_64-bit.tar.gz" -C "$HOME/.cache/vale-3.33.1" vale
+          PATH="$HOME/.cache/vale-3.33.1:$PATH" vale --output=line --glob='!{docs/reviews/**,docs/fixtures/**}' docs
+```
+
+The step is advisory for two reasons. The level of the rule is `warning`, so an alert does not fail the step. `continue-on-error` keeps the job green when the download fails. Keep the step advisory. The remedy of the rule is a rewrite, and Headwater does not block on a finding whose remedy is a rewrite.
+
+## Mark a deliberate exception
+
+Put one Vale comment before the text and one after it. Vale reports no alert of the rule between the two comments.
+
+```markdown
+<!-- vale Headwater.PassiveAgent = NO -->
+
+The lock is written by the resolver.
+
+<!-- vale Headwater.PassiveAgent = YES -->
+```
+
+The two tools read different directives. A `headwater allow=` directive does not silence Vale. A Vale comment does not silence `headwater check`.
+
+## What this guide does not do
+
+No finding of Vale appears in the output of `headwater check`, in its JSON, in its SARIF or in the register. No obligation counts one. [HW-DR-0041](../decisions/0041-q41-whether-vale-becomes-a-declared-regime-backend.md) gives the reasons.
+
+Vale reads the Markdown source and not the documents that the engine parses. It reads a sentence in a block quote as a sentence of your own. It does not read a fenced code block, a code span or front matter under this configuration.
+
+## How to know it worked
+
+Add this sentence to one document of your corpus: "The file is read by the engine." Run the command of step 4 again. The output has one new line that names the document, the rule `Headwater.PassiveAgent` and the words `is read`.
+
+Change the sentence to "The engine reads the file." Run the command again, and the line is gone.
+
+Run `headwater check` before and after step 5. Its findings are the same, because it does not read Vale and Vale does not read it.
