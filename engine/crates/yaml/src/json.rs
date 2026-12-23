@@ -548,6 +548,12 @@ mod tests {
             Some(r"\ud83d\ude80")
         );
         assert_eq!(unpaired_surrogate(r#"{"a":"\\ud83d"}"#), None);
+        // Four hexadecimal digits after an escape that is not `\u` are text.
+        // The second member holds a `\u`, so the pass reads the document.
+        assert_eq!(
+            field(r#"{"a":"\\d83d\"de80","b":"\u0041"}"#, &path(&["a"])).as_deref(),
+            Some("\\d83d\"de80")
+        );
         // An escaped backslash and then a real pair.
         assert_eq!(
             field(r#"{"a":"\\\ud83d\ude80"}"#, &path(&["a"])).as_deref(),
