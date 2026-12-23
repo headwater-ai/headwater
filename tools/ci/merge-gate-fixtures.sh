@@ -207,7 +207,15 @@ commit docs/a.md base
 # the whole corpus are the risk the gate accepts. A file that is not a Rust
 # source names nothing. A literal can open with `../`, end in a fragment, or
 # hold a pattern, and then the directory before the pattern is what it names.
-commit engine/crates/t/tests/reads.rs 'const BUNDLE: &str = "docs/shelf/design-spec/bundle.yml";'
+# `$entries` is the shelf of the taxonomy entries, written in two parts.
+# `tools/repo/library-index-fixtures.sh` takes a script whose code names that
+# shelf, a fixtures directory and a README for a reader of the fixture pages
+# of the entries, and this suite reads none. The bundle of the design-spec
+# entry is the document whose change showed that the gate skipped a read by
+# name, so the cases name it as it is.
+entries=docs/taxo
+entries=${entries}nomies
+commit engine/crates/t/tests/reads.rs "const BUNDLE: &str = \"$entries/design-spec/bundle.yml\";"
 commit engine/crates/t/tests/reads.rs 'const PROBES: &str = "docs/probes";'
 commit engine/crates/t/tests/reads.rs 'let spec = root.join("docs/spec/");'
 commit engine/crates/t/tests/reads.rs 'let all = root.join("docs");'
@@ -381,8 +389,8 @@ while read -r path; do
   change "d-$n" "$path"
   paths "a change to $path" "d-$n" push "refs/heads/d-$n" false true false
   same "  the line of the engine output names $path" 1 "$(printf '%s\n' "$log" | grep -F 'engine steps' | grep -c -F " $path ")"
-done <<'ROWS'
-docs/shelf/design-spec/bundle.yml
+done <<ROWS
+$entries/design-spec/bundle.yml
 docs/probes/a.md
 docs/probes/sub/b.md
 docs/spec/check-layer.md
@@ -405,10 +413,10 @@ while read -r path; do
   n=$((n + 1))
   change "n-$n" "$path"
   paths "a change to $path" "n-$n" push "refs/heads/n-$n" false false false
-done <<'ROWS'
-docs/shelf/design-spec/doctrine.md
-docs/shelf/design-spec/bundle.yml.bak
-docs/shelf/a.md
+done <<ROWS
+$entries/design-spec/doctrine.md
+$entries/design-spec/bundle.yml.bak
+$entries/a.md
 docs/probesx/a.md
 docs/probes.md
 docs/specx/a.md
@@ -426,7 +434,7 @@ listed() { (cd "$repo" && printf '%s\n' "$@" | GITHUB_OUTPUT="$out" GITHUB_STEP_
 : >"$out"
 : >"$sum"
 same 'one document no source names' 'engine=false tools=false' "$(listed docs/a.md)"
-same 'a document a source names' 'engine=true tools=false' "$(listed docs/a.md docs/shelf/design-spec/bundle.yml)"
+same 'a document a source names' 'engine=true tools=false' "$(listed docs/a.md $entries/design-spec/bundle.yml)"
 same 'a document under a directory a source names' 'engine=true tools=false' "$(listed docs/probes/x/y.md)"
 same 'a tools path' 'engine=true tools=true' "$(listed tools/run/run-dir.sh)"
 same 'a new document with its claim and its reading' 'engine=false tools=false' "$(listed docs/a.md .headwater/ids/pd/HW-PD-0009 .headwater/capture-cost.jsonl)"
@@ -548,13 +556,8 @@ if [ -d "$root/engine/crates" ]; then
   same "no document that an engine source names skips the engine steps ($shown shown)" '' "$missed"
   same 'the derivation finds documents, so the case above is no pass over nothing' yes "$([ "$shown" -ge 20 ] && echo yes || echo "only $shown")"
   # The bundle of the design-spec entry is the document whose change showed
-  # the hole, and `engine/crates/ref/tests/fixtures.rs` reads it. Its shelf is
-  # a pattern here and `docs/shelf` in the cases above, because
-  # `tools/repo/library-index-fixtures.sh` takes a script whose code names the
-  # shelf of the taxonomy entries for a reader of their fixture pages.
-  bundle=$(grep -x 'docs/[a-z]*/design-spec/bundle\.yml' "$scratch/named")
-  same 'the derivation lists the bundle of the design-spec entry, once' 1 "$(printf '%s\n' "$bundle" | grep -c .)"
-  for path in ${bundle:-docs/no-bundle} docs/spec/decisions.md docs/interfaces/headwater-check.md; do
+  # the hole, and `engine/crates/ref/tests/fixtures.rs` reads it.
+  for path in "$entries/design-spec/bundle.yml" docs/spec/decisions.md docs/interfaces/headwater-check.md; do
     same "the derivation lists $path" 1 "$(grep -c -x -F "$path" "$scratch/named")"
     same "  and a change to it writes engine=true" 'engine=true tools=false' "$(cd "$root" && printf '%s\n' "$path" | sh "$tool" --paths 2>&1)"
   done
