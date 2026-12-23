@@ -54,10 +54,10 @@ fn decision() -> String {
 }
 
 /// The adoption block, in the shape `headwater infer --write` produces.
-fn adoption() -> String {
+fn adoption(until: &str) -> String {
     format!(
         "\nadoption:\n  tasks:\n    - id: AD-7\n      statement: \"The debt this fixture \
-         declares\"\n      owner: \"a person\"\n      until: {D}\n      pairs:\n        - path: \
+         declares\"\n      owner: \"a person\"\n      until: {until}\n      pairs:\n        - path: \
          docs/spec/taxonomy-model.md\n          rule: language.retired_term.used\n"
     )
 }
@@ -72,6 +72,11 @@ fn append(at: &std::path::Path, file: &str, text: &str) {
 /// One corpus in a git work tree that holds all four allowances, each with the
 /// one date `D`. `conformance` is the block the consumer declaration carries.
 fn root(label: &str, conformance: &str) -> Root {
+    root_with(label, conformance, D)
+}
+
+/// [`root`], with the adoption task holding through a date the case chooses.
+fn root_with(label: &str, conformance: &str, task_until: &str) -> Root {
     let root = Root::shaped(label, |at| {
         std::fs::write(at.join(DECISION), decision()).expect("the decision writes");
         // Before the resolve, so the lock is written over the declaration the
@@ -100,7 +105,11 @@ fn root(label: &str, conformance: &str) -> Root {
     assert!(!text.contains("\nadoption:\n"), "no authored block yet");
     std::fs::write(
         &lock,
-        text.replacen("\nresolved:\n", &format!("{}\nresolved:\n", adoption()), 1),
+        text.replacen(
+            "\nresolved:\n",
+            &format!("{}\nresolved:\n", adoption(task_until)),
+            1,
+        ),
     )
     .expect("the lock writes");
     root
@@ -271,4 +280,56 @@ fn a_conformance_block_that_does_not_read_is_said_once_and_moves_no_verdict() {
         .filter_map(|rest| rest.split(' ').next())
         .collect();
     assert_eq!(kinds, ["adoption", "suppression", "allow"], "{recorded}");
+}
+
+/// A waiver and an adoption task that had both lapsed before the run are still
+/// written to the read set, because a gate can be asked about an earlier day.
+/// On the last day they held, the gate names each one, and on the day of the
+/// run it names neither.
+#[test]
+fn an_allowance_that_lapsed_before_the_run_is_listed_and_named_on_an_earlier_day() {
+    const LAST: &str = "2026-12-31";
+    let waiver = format!(
+        "\nconformance:\n  waivers:\n    - rule: pin.current\n      reason: \
+         accepted_deviation\n      owner: a team\n      until: {LAST}\n"
+    );
+    let root = root_with("gate-expiries-lapsed", &waiver, LAST);
+    let file = root.at.join("run.readset");
+    let file = file.to_str().expect("the read set path is UTF-8");
+    let ran = root.run(&["check", "--no-cache", "--now", RUN, "--read-set", file]);
+    assert!(ran.code.is_some(), "{ran:?}");
+
+    let recorded = std::fs::read_to_string(file).expect("the read set reads");
+    for line in [
+        "expires adoption 2026-12-31 AD-7",
+        "expires waiver 2026-12-31 pin.current",
+    ] {
+        assert!(
+            recorded.lines().any(|written| written == line),
+            "the read set holds `{line}`: {recorded}"
+        );
+    }
+
+    // The control: on the day of the run both are in the state the run saw.
+    let same = root.run(&["gate", "--read-set", file, "--now", RUN]);
+    assert!(same.out.contains("gate "), "the gate reported: {same:?}");
+    let earlier = root.run(&["gate", "--read-set", file, "--now", LAST]);
+    for named in [
+        "adoption task AD-7 holds through 2026-12-31: it had lapsed on 2027-01-01",
+        "the waiver of pin.current holds through 2026-12-31: it had lapsed on 2027-01-01",
+    ] {
+        assert!(
+            !same.out.contains(named),
+            "`{named}` is not named on {RUN}: {same:?}"
+        );
+        let line = earlier
+            .out
+            .lines()
+            .find(|line| line.contains(named))
+            .unwrap_or_else(|| panic!("`{named}` is named on {LAST}: {earlier:?}"));
+        assert!(
+            line.contains("it is in force on 2026-12-31, the day this gate is asked about"),
+            "{line}"
+        );
+    }
 }
