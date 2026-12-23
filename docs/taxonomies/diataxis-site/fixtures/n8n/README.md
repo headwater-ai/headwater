@@ -2,7 +2,7 @@
 
 The 35 files of `.agents/skills/` from [`n8n-io/n8n`](https://github.com/n8n-io/n8n), typed against this entry. Nothing here is invented. The [other fixtures of this entry](../README.md) hold four short documents written to exercise the four kinds, which is what criterion 4 calls a *realistic* corpus. This one is what criterion 4 calls a *real* one.
 
-This is the third corpus of the same repository at the same pin. The [design-spec fixture](../../../design-spec/fixtures/n8n/README.md) types n8n's architecture documents and the [standards-spec fixture](../../../standards-spec/fixtures/n8n/README.md) types its review rules. This one types its skills. Three trees rather than one wider tree, for the reason those two give: `corpus.root` is a single scalar string, and one root cannot reach `packages/` and `.agents/` at once. This corpus and the review-rules corpus share the root `.agents` and differ only in the shelf the overlay adds.
+This is the third corpus of the same repository at the same pin. The [design-spec fixture](../../../design-spec/fixtures/n8n/README.md) types n8n's architecture documents and the [standards-spec fixture](../../../standards-spec/fixtures/n8n/README.md) types its review rules. This one types its skills. Since 2026-12-02, a declaration can list several roots under `corpus.roots` ([HW-DR-0125](../../../../decisions/0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md)). The three fixtures stay three corpora, for the reason those two give: each takes a different bundle, and all the roots of one corpus share one taxonomy. This corpus and the review-rules corpus share the root `.agents` and differ only in the shelf the overlay adds.
 
 Every number below came from the run this file quotes. Nothing here is predicted.
 
@@ -62,7 +62,7 @@ The design-spec and standards-spec fixtures each add a Headwater front-matter bl
 
 ## How to run this corpus
 
-`headwater check` reads one corpus root, and this tree sits inside a directory that this repository excludes from its own corpus. Assemble a scratch root out of three committed things and run the engine over it:
+This tree sits inside a directory that this repository excludes from its own corpus, `docs/taxonomies/*/fixtures/**`, so `headwater check` does not read it here. Assemble a scratch root out of three committed things and run the engine over it:
 
     ROOT=$(mktemp -d)
     cp -R docs/taxonomies/diataxis-site/fixtures/n8n/corpus/.agents "$ROOT/.agents"

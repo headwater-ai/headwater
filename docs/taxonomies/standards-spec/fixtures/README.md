@@ -10,7 +10,7 @@ Every number below came from the run this file quotes. Nothing here is predicted
 
 ## How to run this corpus
 
-`headwater check` reads one corpus root, and this tree sits inside a directory that this repository excludes from its own corpus. Assemble a scratch root that holds `.headwater/packages/headwater-standard/`, this entry's `bundle.yml` at `bundles/standards-spec/`, and the tree under `corpus/docs/` at `docs/`. Point the scratch copy of `package.yml` at that directory by rewriting `contents.bundles` to `../../bundles`, which is the one scalar `headwater taxonomy publish` rewrites anyway. Bind it with a `.headwater/taxonomy.yml` that names the package, selects `bundles: [standards-spec]` and sets `corpus.root` to `docs`. Add an overlay that declares a namespace for `decision_id`, `standard_id`, `functional_spec_id` and `technical_spec_id`. This entry leaves its own three to a consumer, for the reason the base leaves `decision_id`. Omit any one of the four and `taxonomy validate` refuses the scheme that carries no namespace. Then run `headwater taxonomy resolve` and `headwater check`.
+This tree sits inside a directory that this repository excludes from its own corpus, `docs/taxonomies/*/fixtures/**`, so `headwater check` does not read it here. Assemble a scratch root that holds `.headwater/packages/headwater-standard/`, this entry's `bundle.yml` at `bundles/standards-spec/`, and the tree under `corpus/docs/` at `docs/`. Point the scratch copy of `package.yml` at that directory by rewriting `contents.bundles` to `../../bundles`, which is the one scalar `headwater taxonomy publish` rewrites anyway. Bind it with a `.headwater/taxonomy.yml` that names the package, selects `bundles: [standards-spec]` and sets `corpus.root` to `docs`. Add an overlay that declares a namespace for `decision_id`, `standard_id`, `functional_spec_id` and `technical_spec_id`. This entry leaves its own three to a consumer, for the reason the base leaves `decision_id`. Omit any one of the four and `taxonomy validate` refuses the scheme that carries no namespace. Then run `headwater taxonomy resolve` and `headwater check`.
 
 The entry sits outside the corpus root on purpose. A run that walked it would count this file and the doctrine in its census. The recorded numbers below would then move every time the entry gained a page.
 
@@ -49,7 +49,7 @@ Three of the four planted defects are the three findings. On that date the fourt
 
 The finding names the window, the elapsed days and the rationale the expectation declares. That is the `realizes` nuclearity at work. The corpus reports the functional spec that nothing realizes, and it says nothing about the technical spec, which is the right way round.
 
-## Planted defect 4 reports nothing, and that is the measurement
+## Planted defect 4 is an error today, and on 2026-08-25 it reported nothing
 
 `docs/component-specs/ingest/functional.md` declares `spec_layer: interface_spec`. The `component_specs` shelf is heterogeneous and `spec_layer` is its discriminator, so kind resolution stops at step 3. The census carries one row:
 
@@ -59,7 +59,7 @@ On 2026-08-25 no rule read the document after that. `engine/crates/check/src/cov
 
 **The control that makes this decisive.** Assemble the same root with `docs/component-specs/ingest/functional.md` as the only document and change nothing else. The run reports **1 file under the corpus root, 1 untyped, 0 classified, 0 checked, 2 check instances, 0 findings**, and `headwater check --strict` exits **0**. One typo in one discriminator value took a whole document out of every rule this engine carried, and the commit gate passed.
 
-**What changed after the measurement.** [#1491](https://github.com/headwater-ai/headwater/issues/1491) added the rule `shelf.discriminator.unresolved`, which closes [HW-OBL-0191](../../../obligations/0191-an-unknown-discriminator-value-removes-a-document-from-every-check-and-no-gate-reports-it.md). The rule gives an error at the line of `spec_layer`, so a strict run over this document now exits 1. The numbers above are the run of 2026-08-25, and nobody has run the assembly again since the rule arrived.
+**What changed after the measurement.** [#1491](https://github.com/headwater-ai/headwater/issues/1491) added the rule `shelf.discriminator.unresolved`, which closes [HW-OBL-0191](../../../obligations/0191-an-unknown-discriminator-value-removes-a-document-from-every-check-and-no-gate-reports-it.md). The rule gives an error at the line of `spec_layer`, so a strict run over this document now exits 1. The numbers above are the run of 2026-08-25. On 2026-12-24, the same assembly with that one document, at engine 0.17.0 and `headwater/standard` 5.12.1, reported **1 file under the corpus root, 1 untyped, 0 classified, 0 checked, 12 check instances, 1 finding**. The finding is `shelf.discriminator.unresolved (OB-COV-1)`, an error at line 7, and `headwater check --strict` exited **1**.
 
 This is [finding 6](../doctrine.md#findings) of this entry. It is not a defect of the base package and it is not a defect of this bundle. It is a property of every heterogeneous shelf, and the design-spec entry's `spec_series` shelf has carried it since the library opened.
 

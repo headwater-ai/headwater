@@ -60,8 +60,10 @@
 //! # Two things the five did not mention, and one of them is a correction
 //!
 //! **A root with no exclusions is an overstatement of the corpus.** This
-//! repository declares `docs` as its root and excludes `docs/taxonomies/**`,
-//! with a reason. A descriptor that printed the root alone would tell a cold
+//! repository declared `docs` as its root and left out `docs/taxonomies/**`,
+//! with a reason, when this was written. Since #350 (2026-09-25) it leaves out
+//! the fixtures and the templates of that directory, and the doctrines are
+//! corpus content. A descriptor that printed the root alone would tell a cold
 //! reader that every file under `docs` is governed content, which is false
 //! here and false in any repository that declares an exclusion. The exclusion
 //! and its reason are already required to be stated, and no artifact a cold

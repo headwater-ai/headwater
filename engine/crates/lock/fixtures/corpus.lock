@@ -1,8 +1,8 @@
-headwater/standard 5.12.0
-sha256:a2d0e77289a9ddc7ea535cc22ee23de86f93a0990d19415b7ed9d9bf70e6aef9
+headwater/standard 5.12.1
+sha256:913c0e8f38e3ecf4180046b1f7f8ecc9f1418db633df805e080b0beaa08adddc
 
 sources
-  sha256:2703f0c491a16d6a779bb5150a858d06e8913a9e90fdb17a8c7394770d600653 .headwater/packages/headwater-standard/taxonomy.yml
+  sha256:f13712e20f8cdb99ff2396e853620b65a001390b6fd58f5a8d63ffc5c077f208 .headwater/packages/headwater-standard/taxonomy.yml
   sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7 .headwater/packages/headwater-standard/bundles/evidence-and-obligation/bundle.yml
   sha256:0127152348f4a7d536094c9d1894e0d016aaae7009320184f7ac5e043add0857 .headwater/packages/headwater-standard/bundles/decision-record/bundle.yml
   sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0 .headwater/packages/headwater-standard/bundles/design-spec/bundle.yml
