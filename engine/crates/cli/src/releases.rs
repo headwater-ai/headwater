@@ -416,6 +416,33 @@ mod tests {
         .is_ok());
     }
 
+    /// The cost of a stream is linear in its entries. With a scan of the
+    /// earlier entries for each new one, a stream of this size inside the
+    /// 4 MiB that a fetch returns held the verb for 27 s of CPU (the verifier
+    /// of #1607, 2026-12-23), and the time bounds of the fetch do not cover
+    /// the read of the body. A file has no size bound, and 120,000 entries
+    /// took 25 s in the test build with the scan, which is too near the bound
+    /// below. This stream is twice that count and more.
+    #[test]
+    fn a_stream_of_two_hundred_and_fifty_thousand_entries_reads_in_seconds() {
+        let entries: Vec<String> = (0..250_000)
+            .map(|n| {
+                format!(
+                    "{{\"version\":\"{}.{}.{}\",\"targets\":{{\"t\":{{\"location\":\"x\",\"sha256\":\"{A}\"}}}}}}",
+                    n / 10_000,
+                    n / 100 % 100,
+                    n % 100
+                )
+            })
+            .collect();
+        let text = format!("{{\"format\":1,\"engine\":[{}]}}", entries.join(","));
+        let began = std::time::Instant::now();
+        let answered = answer(&text, "the index", None, None).expect("the stream reads");
+        let spent = began.elapsed();
+        assert_eq!(answered.matches("\"version\": ").count(), 250_000);
+        assert!(spent.as_secs() < 30, "250,000 entries took {spent:?}");
+    }
+
     #[test]
     fn a_range_that_does_not_read_is_grammar_and_is_refused_before_the_index_is_read() {
         let refused = answer("not an index", "the index", None, Some(">=1 ~banana"));
