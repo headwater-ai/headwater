@@ -161,6 +161,10 @@ jobs = doc.get("jobs") if isinstance(doc, dict) else None
 if not isinstance(jobs, dict):
     print("ci.yml has no jobs")
     sys.exit(0)
+on = doc.get(True, doc.get("on"))
+push = on.get("push") if isinstance(on, dict) else None
+if not isinstance(push, dict) or push.get("branches") != ["**"] or len(push) != 1:
+    print("the push trigger of ci.yml is not every branch and nothing else, so a push to `main` can start no run of the four suites")
 def steps_of(job):
     j = jobs.get(job)
     s = j.get("steps") if isinstance(j, dict) else None
@@ -174,6 +178,8 @@ for job, name in NAMES:
         continue
     if j.get("name") != name:
         print("the job `" + job + "` is named `" + str(j.get("name")) + "` and not `" + name + "`, which is the required check the ruleset names")
+    if "continue-on-error" in j:
+        print("the job `" + job + "` carries `continue-on-error`, so a suite can fail on `main` and the run stays green")
     if j.get("if") != JOB_IF:
         print("the job-level condition of `" + job + "` changed, and a required job that skips is not a success (HW-PD-0030)")
 steps = steps_of("headwater")
@@ -205,6 +211,8 @@ for run in MOVED:
         print("the step that runs `" + run + "` skips on `" + str(st.get("if")) + "` and not on `" + COND + "`")
     if "continue-on-error" in st:
         print("the step that runs `" + run + "` carries `continue-on-error`, so the suite can fail on `main` and the run stays green")
+    if "shell" in st:
+        print("the step that runs `" + run + "` carries `shell`, and a shell of its own can discard the status of the suite")
     if gate_at is not None and at[0] < gate_at:
         print("the step that runs `" + run + "` comes before the `merge_gate` step, so it reads an output that nothing wrote yet")
 starts = [i for i, st in enumerate(steps) if START in [l.strip() for l in str(st.get("run", "")).splitlines()]]
@@ -217,6 +225,11 @@ else:
     k = lines.index(START)
     if k == 0 or lines[k - 1] != GUARD or k + 1 >= len(lines) or lines[k + 1] != "fi":
         print("the start of `color-fixtures` is outside the guard `" + GUARD + "`, and its wait skips on the gate, so a start and a wait can disagree")
+    depth = sum(1 for l in lines[:k] if l.startswith("if ") and l.endswith("then")) - sum(1 for l in lines[:k] if l == "fi")
+    if depth != 1:
+        print("the guard of the `color-fixtures` start is inside another `if`, so another gate can skip the start while the wait runs")
+    if "shell" in st:
+        print("the step that starts `color-fixtures` carries `shell`")
     env = st.get("env") or {}
     if not isinstance(env, dict) or env.get("AFTER_MERGE") != "${{ steps.merge_gate.outputs.after_merge }}":
         print("the step that starts `color-fixtures` does not read AFTER_MERGE from `steps.merge_gate.outputs.after_merge`")
@@ -370,6 +383,14 @@ broken 'the job-level condition of headwater changed' 'the job-level condition o
   nth 2 "$job_if_re" "    if: github.ref == 'refs/heads/main'"
 broken 'the job-level condition of headwater removed' 'the job-level condition of `headwater` changed' \
   nth 2 "$job_if_re"
+broken 'a push trigger that leaves main out, so nothing runs the four suites' 'the push trigger of ci.yml is not every branch and nothing else' \
+  sed "s/^    branches: \\[${q}\\*\\*${q}\\]\$/    branches: [${q}**${q}, ${q}!main${q}]/"
+broken 'the headwater job with continue-on-error, so a red suite on main leaves the run green' 'the job `headwater` carries `continue-on-error`' \
+  sed 's/^    name: headwater check (advisory)$/&\n    continue-on-error: true/'
+broken 'a moved step whose shell discards its failure' 'the step that runs `sh tools/site/figures-fixtures.sh` carries `shell`' \
+  sed 's/^        run: sh tools\/site\/figures-fixtures\.sh$/        shell: bash -c "{0} || true"\n&/'
+broken 'the color-fixtures guard nested inside the guard of the probe gate' 'the guard of the `color-fixtures` start is inside another `if`' \
+  sed -e '/^          if \[ "\$AFTER_MERGE" != false \]; then$/,/^          fi$/d' -e 's/^          if \[ "\$PROBE_RUN" != false \]; then$/&\n            if [ "$AFTER_MERGE" != false ]; then\n              sh tools\/ci\/beside.sh start color-fixtures sh tools\/engine\/color-fixtures.sh\n            fi/'
 broken 'the suite that holds this table taken out of ci.yml' 'ci.yml does not run `sh tools/ci/merge-gate-fixtures.sh`' \
   sed 's/^        run: sh tools\/ci\/merge-gate-fixtures\.sh$/        run: true/'
 
