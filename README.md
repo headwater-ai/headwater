@@ -4,13 +4,29 @@
 
 [![CI](https://github.com/headwater-ai/headwater/actions/workflows/ci.yml/badge.svg)](https://github.com/headwater-ai/headwater/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/headwater-ai/headwater)](https://github.com/headwater-ai/headwater/releases/latest) [![License](https://img.shields.io/github/license/headwater-ai/headwater)](LICENSE)
 
-![The first five steps of the Headwater tutorial in a terminal: init, taxonomy vendor, taxonomy resolve and check](.github/assets/headwater-demo.gif)
+![The first steps of the Headwater tutorial in a terminal: init, taxonomy vendor, taxonomy resolve and check](.github/assets/headwater-demo.gif)
 
 *Recorded on 2026-12-04 with engine 0.8.7. This is a frozen recording, so the output of a later engine can differ from it. `.github/assets/headwater-demo.tape` records it again.*
 
-**Start here: [Your first governed corpus](https://headwater.tools/tutorials/your-first-governed-corpus/)** ([source in this repository](docs/tutorials/your-first-governed-corpus.md)). Fourteen steps from an empty directory to a passing check, and it teaches the vocabulary rather than the commands. Every step states what you should now see. In CI, `HEADWATER_TUTORIAL_RELEASE=1 sh .claude/tutorial/fixtures.sh` runs the page against the release it installs. So no output block on it can go stale quietly. That page, and the rest of the `docs/` tree, is rendered at <https://headwater.tools/>. The specification itself is indexed at [`docs/spec/README.md`](docs/spec/README.md), which `headwater generate` writes from the documents themselves in the reading order this corpus derives from its own relations.
+## What problem this solves
 
-## Obtaining a named version
+Specs drift from code, rationale evaporates, standards multiply and contradict each other, and the AI assistants now reading that documentation as context inherit every one of those faults — silently, and at scale.
+
+The usual answers are a style guide (unenforced), a wiki (unstructured), or a static-site generator (renders whatever you feed it). None of them can answer *"is this corpus still true?"*, because none of them know what kind of document anything is.
+
+Headwater's premise: **make the structure of the corpus a machine-readable contract**, then derive everything else from it — validation, navigation, templates, AI instruction context, publishing, and the evidence that the whole thing is working.
+
+## The three commitments
+
+1. **Taxonomy is data.** What shelves exist, what document kinds live on them, what metadata they carry, what voice and lifecycle they obey, and how they may reference each other — all declared in one versioned schema. Two organizations with different documentation cultures run the same engine over different taxonomies. Customizing the taxonomy never means forking the tooling.
+
+2. **The corpus is a graph.** Documents are typed nodes; front-matter references are typed edges. Every validation rule is a constraint on that graph, every query is a traversal of it, and every derived artifact (indexes, site navigation, AI rules, agent context) is a projection of it.
+
+3. **AI assistants are readers in their own right, and measured ones.** The corpus feeds agents at intent time, read time, write time, and review time — and the system probes whether that context actually changes agent behavior, rather than assuming it does.
+
+**Start here: [Your first governed corpus](https://headwater.tools/tutorial/)** ([source in this repository](docs/tutorials/your-first-governed-corpus.md)). Fourteen steps and about twenty minutes, from an empty directory to a passing check. CI runs every command on that page against the release it installs. The rest of the documentation is at <https://headwater.tools/>, and [`docs/spec/README.md`](docs/spec/README.md) indexes the specification.
+
+## Install
 
 **Download the binary. You need no Rust toolchain.** The release carries a static Linux archive for x86_64 and for ARM, a macOS archive for Apple silicon and for Intel, and a Windows zip. The block below installs `v0.17.0` on Linux x86_64 into `~/.local/bin`. On ARM Linux, put `aarch64-unknown-linux-musl` where the block says `x86_64-unknown-linux-musl`. On macOS on Apple silicon, put `aarch64-apple-darwin` where the block says `x86_64-unknown-linux-musl`. On macOS on Intel, put `x86_64-apple-darwin` where the block says `x86_64-unknown-linux-musl`. On Windows, use the PowerShell block below.
 
@@ -75,33 +91,11 @@ The tutorial installs from the same release download as the first block above, a
 
 ## Status
 
-> **The engine runs, and a campaign has measured what it adds for the eleven actions it supports.** This repository types its own corpus, checks it on every commit, and scaffolds, explains, routes, generates and exports it.
+> **The engine runs, and what it adds for an AI agent has been measured.** This repository types its own corpus, checks it on every commit, and scaffolds, explains, routes, generates and exports it.
 >
-> [The evaluation of the additive campaign](docs/evaluations/what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports.md) measured each action on probes that no tuning change saw, under the design of [HW-DR-0112](docs/decisions/0112-the-additive-campaign-measures-eleven-actions-by-five-layers-in-seven-scenarios.md). With no layer, sessions passed 13 of 65. With the documents and the engine, they passed 56 of 66. Against the documents alone, what `headwater init` ships did this:
+> On tasks that were held out until the measurement, an AI agent passed 56 of 66 sessions with the documents and the engine, against 13 of 65 with neither. The gain is uneven across the eleven kinds of task that were measured. Compared with the documents alone, what `headwater init` installs helped on two kinds, both of them changes to code. It hurt on one, the replacement or retirement of a document. On seven it made no difference that the measurement could detect. The last kind cannot be done with the documents alone, so it has no comparison. Every session ran one model on this one repository, so the result says nothing yet about another model or another corpus. [The evaluation](docs/evaluations/what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports.md) gives each figure and how it was measured.
 >
-> - **It gained on the two code actions:** +33.3 points [+17.6, +47.8] on a refactor across files, and +22.9 points [+3.0, +40.4] on a change to governed code.
-> - **It lost on superseding or retiring a document:** -33.3 points [-53.9, -1.8], because sessions trusted a clean check and left the new record at `draft`.
-> - **It showed no detectable effect on seven actions,** most of them because the documents alone already pass almost every session.
->
-> A change to the taxonomy is not measurable without the engine. Of the layers tuned one at a time, the engine gained +20.1 points [+9.3, +30.3], and the skills, the hooks and the MCP server each showed no gain clear of chance. Those layer figures are tuned: each change was chosen on the probes it was measured on. [The counterfactual campaign of 2026-09-30](docs/evaluations/what-the-counterfactual-campaign-of-2026-09-30-measured-by-component.md) measured the documents themselves: 114 of 119 graded sessions with them, against 46 of 120 without, +57.5 points.
->
-> Every session ran one model on this one repository, and the code sessions had no compiler. No arm measured the quality of governance itself. The work still open is on [the milestones page](https://github.com/headwater-ai/headwater/milestones).
-
-## What problem this solves
-
-Specs drift from code, rationale evaporates, standards multiply and contradict each other, and the AI assistants now reading that documentation as context inherit every one of those faults — silently, and at scale.
-
-The usual answers are a style guide (unenforced), a wiki (unstructured), or a static-site generator (renders whatever you feed it). None of them can answer *"is this corpus still true?"*, because none of them know what kind of document anything is.
-
-Headwater's premise: **make the structure of the corpus a machine-readable contract**, then derive everything else from it — validation, navigation, templates, AI instruction context, publishing, and the evidence that the whole thing is working.
-
-## The three commitments
-
-1. **Taxonomy is data.** What shelves exist, what document kinds live on them, what metadata they carry, what voice and lifecycle they obey, and how they may reference each other — all declared in one versioned schema. Two organizations with different documentation cultures run the same engine over different taxonomies. Customizing the taxonomy never means forking the tooling.
-
-2. **The corpus is a graph.** Documents are typed nodes; front-matter references are typed edges. Every validation rule is a constraint on that graph, every query is a traversal of it, and every derived artifact (indexes, site navigation, AI rules, agent context) is a projection of it.
-
-3. **AI assistants are readers in their own right, and measured ones.** The corpus feeds agents at intent time, read time, write time, and review time — and the system probes whether that context actually changes agent behavior, rather than assuming it does.
+> The work still open is on [the milestones page](https://github.com/headwater-ai/headwater/milestones).
 
 ## License
 
@@ -111,4 +105,4 @@ The prose under `docs/` is licensed under Creative Commons Attribution 4.0 Inter
 
 Contributions arrive under the [Developer Certificate of Origin](https://developercertificate.org/), with a `Signed-off-by` line and no contributor license agreement. [`CONTRIBUTING.md`](.github/CONTRIBUTING.md) states why. [`SECURITY.md`](.github/SECURITY.md) carries the disclosure process, and [`TRADEMARKS.md`](TRADEMARKS.md) states the trademark position, which is that there is no registered mark.
 
-[Q11](docs/spec/decisions.md#q11--license-and-distribution-posture) records the reasoning, and the [first-contact evaluation](docs/evaluations/first-contact.md) carries the full argument. The design narrowed the field and did not choose within it: internal-only and source-available terms are refused by rulings the specification already made, and network copyleft is refused for the library that [the engine architecture](docs/spec/engine-architecture.md) requires. The choice among the terms that remained belongs to the owner, who made it on 2026-08-11.
+[Q11](docs/spec/decisions.md#q11--license-and-distribution-posture) records the reasoning behind both licenses.

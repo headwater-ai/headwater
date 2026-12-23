@@ -2199,7 +2199,7 @@ esac
 #        that the verdict says which way the page went wrong.
 mkdir -p "$scratch/arms"
 printf '%s\n' \
-    '## Obtaining a named version' \
+    '## Install' \
     '' \
     "\`v0.1.0\` is the first tagged release. **$marker**, so the third line below fails today." \
     '' \
@@ -2209,7 +2209,7 @@ printf '%s\n' \
     'git checkout v0.1.0' \
     '```' >"$scratch/arms/hedged.md"
 printf '%s\n' \
-    '## Obtaining a named version' \
+    '## Install' \
     '' \
     '`v0.1.0` is the first tagged release.' \
     '' \
@@ -2251,7 +2251,7 @@ same "  hedge deleted, tag absent — what deleting the sentence early would lea
 #     the fence is a hedge a reader meets after the paste, so the judge reads
 #     where it stands and not whether the string occurs.
 printf '%s\n' \
-    '## Obtaining a named version' \
+    '## Install' \
     '' \
     '```' \
     'git checkout v0.1.0' \
@@ -5817,7 +5817,7 @@ echo
 echo "every install route the page documents runs on a schedule, and a failure opens an issue"
 
 # Group 14 (#1490). `.github/workflows/install-routes.yml` runs each install
-# route of `## Obtaining a named version` on a clean image every day, ends each
+# route of `## Install` on a clean image every day, ends each
 # in `headwater --version`, and opens or updates one issue labeled `bug` when a
 # route fails. No pull request runs it, because it depends on networks this
 # repository does not own, and HW-PD-0012 rules that such a workflow is held by
@@ -5861,7 +5861,7 @@ routes_issue="$root/tools/repo/install-route-issue.sh"
 install_routes_needed() {
     _table=$(sh "$2" --routes 2>/dev/null)
     awk '
-        /^## / { section = ($0 == "## Obtaining a named version"); next }
+        /^## / { section = ($0 == "## Install"); next }
         !section { next }
         /^[ \t]*```/ { if (!fence) print last; fence = !fence; next }
         fence { next }
@@ -5878,7 +5878,7 @@ install_routes_needed() {
             echo "unmatched $(printf '%s\n' "$_para" | sed 's/^\(\*\*[^*]*\*\*\).*/\1/' | cut -c1-80)"
         fi
     done
-    _section=$(awk '/^## / { s = ($0 == "## Obtaining a named version"); next } s' "$1")
+    _section=$(awk '/^## / { s = ($0 == "## Install"); next } s' "$1")
     if printf '%s\n' "$_section" | grep -q 'aarch64-apple-darwin'; then
         echo archive-macos
     fi
@@ -6427,7 +6427,7 @@ routes_refused "  the Windows route on a page with no Windows paragraph prints n
     "$scratch/routes/no-windows.md" windows
 # A paragraph with the archive opening words above the section, with a fence
 # of its own. The route reads the section, so it prints the section's fence.
-awk '/^## Obtaining a named version$/ { print "**Download the binary from a mirror.**"; print ""; print "```"; print "echo not the route"; print "```"; print "" } { print }' \
+awk '/^## Install$/ { print "**Download the binary from a mirror.**"; print ""; print "```"; print "echo not the route"; print "```"; print "" } { print }' \
     "$readme" >"$scratch/routes/early.md"
 apt_planted "  the archive route reads the section, not a paragraph above it with the same opening" \
     "$readme" "$scratch/routes/early.md" \
@@ -6673,18 +6673,24 @@ apt_planted "  an install page with a second, bare cargo block is refused" "$car
 echo
 echo "the tutorial URL the README names is a page of the site"
 
-# Group 15 (#1985). The README's "Start here" line sends a newcomer to the
-# tutorial on the site, at the URL below, and links the file in this
-# repository beside it. A page that moves on the site breaks that link with no
-# change to the README, so three files hold the URL together:
+# Group 15 (#1985, and #2620 for the address). The README's "Start here" line
+# sends a newcomer to the tutorial on the site, at the URL below, and links
+# the file in this repository beside it. The URL is the hand-built page that
+# the home page and the install page of the site link, `/tutorial/`. Until
+# #2620 the README named the copy that `mkdocs.yml` builds from `docs/`, which
+# no page of the site links. A page that moves on the site breaks that link
+# with no change to the README, so three files hold the URL together:
 #
 #   - THE DECISIVE CASE: the "Start here" line carries the URL. A README that
 #     drops it, or names another page, is red.
-#   - the URL is a page of the site: `mkdocs.yml` builds `docs/` with
-#     directory URLs, so the path maps to `docs/<path>.md`, and the step of
-#     `ci.yml` that assembles the site requires `<path>/index.html` in what it
-#     deploys. That step reads a file and never a status code, and its comment
-#     says why.
+#   - the URL is a page of the site: the path maps to `site/<path>/index.html`,
+#     a file of this repository, and the step of `ci.yml` that assembles the
+#     site requires `<path>/index.html` in what it deploys. The `for path in`
+#     list of that step runs over more than one line, and the judge reads all
+#     of it up to `; do`. A name is matched whole, so
+#     `tutorials/your-first-governed-corpus/index.html` on the first line does
+#     not stand in for `tutorial/index.html`. That step reads a file and never
+#     a status code, and its comment says why.
 #   - the live site answers it: the `tutorial-site` job of
 #     `.github/workflows/install-routes.yml` fetches the URL every day and
 #     fails on anything but 200. No pull request runs that workflow
@@ -6694,7 +6700,7 @@ echo "the tutorial URL the README names is a page of the site"
 #     `env:` sets `HEADWATER_TUTORIAL_RELEASE: '1'`, which the README's "Start
 #     here" line and its tutorial-pin sentence state. Without it the step
 #     drives the branch's own engine and the README is false.
-tutorial_url='https://headwater.tools/tutorials/your-first-governed-corpus/'
+tutorial_url='https://headwater.tools/tutorial/'
 
 # tutorial_release_judge CI — nothing when the step that runs
 # `.claude/tutorial/fixtures.sh` sets the switch in its own `env:`.
@@ -6707,19 +6713,20 @@ tutorial_release_judge() {
          END { if (!(env && run)) print "the tutorial step of ci.yml does not run fixtures.sh with HEADWATER_TUTORIAL_RELEASE set to 1" }' "$1"
 }
 
-# tutorial_url_judge README CI ROUTES DOCS — one line for each way the three
+# tutorial_url_judge README CI ROUTES SITE — one line for each way the three
 # files fail to hold the URL, and nothing when they hold it.
 tutorial_url_judge() {
     _path=${tutorial_url#https://headwater.tools/}
     _path=${_path%/}
     grep '^\*\*Start here: ' "$1" | grep -qF "($tutorial_url)" ||
         echo "the Start here line of the README does not link $tutorial_url"
-    [ -f "$4/$_path.md" ] ||
-        echo "the site builds no page at $tutorial_url, because docs/$_path.md is not a file"
-    grep -qE "^[ ]+for path in $_path/index\\.html " "$2" ||
+    [ -f "$4/$_path/index.html" ] ||
+        echo "the site has no page at $tutorial_url, because site/$_path/index.html is not a file"
+    awk '/^[ ]+for path in / { s = 1 } s { print } s && /; do[ \t]*$/ { exit }' "$2" |
+        tr -s ' \\;' '\n\n\n' | grep -qxF "$_path/index.html" ||
         echo "the assembled-site step of ci.yml does not require $_path/index.html"
     _job=$(awk '/^  tutorial-site:[ \t]*$/ { s = 1; next } s && /^  [A-Za-z0-9_-]+:[ \t]*$/ { s = 0 } s && !/^[ \t]*#/' "$3")
-    printf '%s\n' "$_job" | grep -qF "/$_path/" ||
+    printf '%s\n' "$_job" | grep -qF "tools/$_path/" ||
         echo "no tutorial-site job of install-routes.yml fetches $tutorial_url"
     printf '%s\n' "$_job" | grep -qF "\"\$code\" != 200" ||
         echo "the tutorial-site job of install-routes.yml does not fail on a status other than 200"
@@ -6728,32 +6735,44 @@ tutorial_url_judge() {
 url_ci="$root/.github/workflows/ci.yml"
 url_routes="$root/.github/workflows/install-routes.yml"
 same "  the README, the site and the daily job hold the tutorial URL" \
-    "" "$(tutorial_url_judge "$readme" "$url_ci" "$url_routes" "$root/docs")"
-mkdir -p "$scratch/tutorial-url/docs"
-sed 's|(https://headwater.tools/tutorials/your-first-governed-corpus/)|(docs/tutorials/your-first-governed-corpus.md)|' "$readme" >"$scratch/tutorial-url/repo-only.md"
+    "" "$(tutorial_url_judge "$readme" "$url_ci" "$url_routes" "$root/site")"
+mkdir -p "$scratch/tutorial-url/site"
+sed 's|(https://headwater.tools/tutorial/)|(docs/tutorials/your-first-governed-corpus.md)|' "$readme" >"$scratch/tutorial-url/repo-only.md"
 same "  a README whose Start here line links the repository file alone is red" \
     "the Start here line of the README does not link $tutorial_url" \
-    "$(tutorial_url_judge "$scratch/tutorial-url/repo-only.md" "$url_ci" "$url_routes" "$root/docs")"
-sed 's|https://headwater.tools/tutorials/your-first-governed-corpus/|https://headwater.tools/tutorials/|' "$readme" >"$scratch/tutorial-url/other-page.md"
-same "  a README that links another page of the site is red" \
+    "$(tutorial_url_judge "$scratch/tutorial-url/repo-only.md" "$url_ci" "$url_routes" "$root/site")"
+sed 's|https://headwater.tools/tutorial/|https://headwater.tools/tutorials/your-first-governed-corpus/|' "$readme" >"$scratch/tutorial-url/other-page.md"
+same "  a README that links the copy that no page of the site links is red" \
     "the Start here line of the README does not link $tutorial_url" \
-    "$(tutorial_url_judge "$scratch/tutorial-url/other-page.md" "$url_ci" "$url_routes" "$root/docs")"
-same "  a docs tree with no tutorial document is red" \
-    "the site builds no page at $tutorial_url, because docs/tutorials/your-first-governed-corpus.md is not a file" \
-    "$(tutorial_url_judge "$readme" "$url_ci" "$url_routes" "$scratch/tutorial-url/docs")"
-sed 's|for path in tutorials/your-first-governed-corpus/index.html |for path in |' "$url_ci" >"$scratch/tutorial-url/ci.yml"
+    "$(tutorial_url_judge "$scratch/tutorial-url/other-page.md" "$url_ci" "$url_routes" "$root/site")"
+same "  a site tree with no tutorial page is red" \
+    "the site has no page at $tutorial_url, because site/tutorial/index.html is not a file" \
+    "$(tutorial_url_judge "$readme" "$url_ci" "$url_routes" "$scratch/tutorial-url/site")"
+sed 's| tutorial/index.html; do|; do|' "$url_ci" >"$scratch/tutorial-url/ci.yml"
 same "  an assembled-site step that no longer requires the tutorial page is red" \
-    "the assembled-site step of ci.yml does not require tutorials/your-first-governed-corpus/index.html" \
-    "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci.yml" "$url_routes" "$root/docs")"
+    "the assembled-site step of ci.yml does not require tutorial/index.html" \
+    "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci.yml" "$url_routes" "$root/site")"
+sed 's| tutorial/index.html; do| old-tutorial/index.html; do|' "$url_ci" >"$scratch/tutorial-url/ci-longer.yml"
+same "  an assembled-site step that requires a longer name ending in the page is red" \
+    "the assembled-site step of ci.yml does not require tutorial/index.html" \
+    "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci-longer.yml" "$url_routes" "$root/site")"
+sed -e 's| tutorial/index.html; do|; do|' -e 's|^\( *\)sh tools/site/assemble-site.sh --check$|&\n\1ls tutorial/index.html|' "$url_ci" >"$scratch/tutorial-url/ci-outside.yml"
+same "  a tutorial page named outside the list of the loop is red" \
+    "the assembled-site step of ci.yml does not require tutorial/index.html" \
+    "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci-outside.yml" "$url_routes" "$root/site")"
+sed 's|headwater\\\.tools/tutorial/|headwater\\.tools/tutorials/your-first-governed-corpus/|; s|headwater\.tools/tutorial/|headwater.tools/tutorials/your-first-governed-corpus/|' "$url_routes" >"$scratch/tutorial-url/old-url.yml"
+same "  a tutorial-site job that still fetches the copy the site does not link is red" \
+    "no tutorial-site job of install-routes.yml fetches $tutorial_url" \
+    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/old-url.yml" "$root/site")"
 sed '/^  tutorial-site:/,/^  report:/{/^  report:/!d}' "$url_routes" >"$scratch/tutorial-url/no-job.yml"
 same "  an install-routes.yml with no tutorial-site job is red" \
     "no tutorial-site job of install-routes.yml fetches $tutorial_url
 the tutorial-site job of install-routes.yml does not fail on a status other than 200" \
-    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/no-job.yml" "$root/docs")"
+    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/no-job.yml" "$root/site")"
 sed '/^  tutorial-site:/,/^  report:/s/"\$code" != 200/"$code" = 000/' "$url_routes" >"$scratch/tutorial-url/any-code.yml"
 same "  a tutorial-site job that passes on any status but 000 is red" \
     "the tutorial-site job of install-routes.yml does not fail on a status other than 200" \
-    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/any-code.yml" "$root/docs")"
+    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/any-code.yml" "$root/site")"
 same "  the tutorial step of ci.yml drives the release the page installs" "" "$(tutorial_release_judge "$url_ci")"
 grep -v "^          HEADWATER_TUTORIAL_RELEASE: '1'$" "$url_ci" >"$scratch/tutorial-url/no-switch.yml"
 same "  a tutorial step without the switch is red" \

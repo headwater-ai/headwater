@@ -3,7 +3,7 @@
 # Every install route of `README.md`, run as a reader runs it, every day
 # (#1490).
 #
-# `## Obtaining a named version` documents nine routes: the static Linux
+# `## Install` documents nine routes: the static Linux
 # archive, the same archive for ARM Linux, the macOS archives for Apple silicon
 # and for Intel, the Windows zip installed with PowerShell, the APT block, the
 # Debian package installed from its file on Debian 11, `cargo install`, and a
@@ -320,9 +320,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch the URL, and fail on anything but 200
         run: |
-          url=$(grep -oE 'https://headwater\.tools/tutorials/your-first-governed-corpus/' README.md | head -n 1)
+          url=$(grep -oE 'https://headwater\.tools/tutorial/' README.md | head -n 1)
           if [ -z "$url" ]; then
-              echo "::error::README.md names no https://headwater.tools/tutorials/your-first-governed-corpus/ URL" && exit 1
+              echo "::error::README.md names no https://headwater.tools/tutorial/ URL" && exit 1
           fi
           code=$(curl -sSIL -o /dev/null -w '%{http_code}' "$url")
           if [ "$code" != 200 ]; then
