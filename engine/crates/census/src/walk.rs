@@ -799,8 +799,14 @@ mod tests {
     /// still no path of the repository.
     #[test]
     fn classify_reads_the_repository_root_as_holding_every_path() {
+        // Two directories that are absolute on every platform. `/repository`
+        // has no drive letter, so on Windows it is a relative path, and the
+        // case read it as one (CI, 2026-12-23).
+        let base = std::env::temp_dir().join("headwater-census-a-repository");
+        let elsewhere = std::env::temp_dir().join("headwater-census-elsewhere");
+        assert!(base.is_absolute() && elsewhere.is_absolute());
         for spelling in ["", ".", "./"] {
-            let corpus = Corpus::new("/repository", spelling).excluding(vec![Exclusion::new(
+            let corpus = Corpus::new(&base, spelling).excluding(vec![Exclusion::new(
                 "vendor/**",
                 "a declared exclusion, so that a test has one",
             )]);
@@ -812,7 +818,7 @@ mod tests {
                 );
             }
             assert_eq!(
-                corpus.classify(Path::new("/repository/decisions/0001-x.md")),
+                corpus.classify(&base.join("decisions").join("0001-x.md")),
                 Classification::Corpus,
                 "`{spelling}`"
             );
@@ -827,7 +833,7 @@ mod tests {
                 "`{spelling}`"
             );
             assert_eq!(
-                corpus.classify(Path::new("/elsewhere/a.md")),
+                corpus.classify(&elsewhere.join("a.md")),
                 Classification::Unclassifiable,
                 "`{spelling}`"
             );

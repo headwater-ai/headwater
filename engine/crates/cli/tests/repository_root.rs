@@ -55,6 +55,20 @@ struct Shape<'a> {
     exclusion: &'a str,
 }
 
+/// What a case adds to the overlay beside the one shelf and its two
+/// projections.
+#[derive(Default)]
+struct Extra<'a> {
+    /// More shelves, as lines of the `add:` block.
+    shelves: &'a str,
+    /// More projections, as items of the `projections:` list.
+    projections: &'a str,
+    /// The one shelf declares no `layout`.
+    no_layout: bool,
+    /// The whole overlay, in place of the one shelf and its projections.
+    overlay: Option<&'a str>,
+}
+
 /// A scratch repository with one decision on one shelf.
 struct Repository {
     at: PathBuf,
@@ -74,6 +88,19 @@ fn declared(key: &str) -> String {
 
 impl Repository {
     fn new(label: &str, shape: &Shape<'_>) -> Repository {
+        Repository::with(label, shape, &Extra::default())
+    }
+
+    /// The repository with what `extra` adds, resolved.
+    fn with(label: &str, shape: &Shape<'_>, extra: &Extra<'_>) -> Repository {
+        let repository = Repository::written(label, shape, extra);
+        let resolved = repository.run(&["taxonomy", "resolve"]);
+        assert_eq!(resolved.code, Some(0), "{label} resolves: {resolved:?}");
+        repository
+    }
+
+    /// The repository on disk, with no lock yet.
+    fn written(label: &str, shape: &Shape<'_>, extra: &Extra<'_>) -> Repository {
         let at = common::scratch_base().join(format!(
             "headwater-cli-repository-root-{}-{label}",
             std::process::id()
@@ -96,16 +123,23 @@ impl Repository {
                 declared("engine:"),
             ),
         );
+        let overlay = format!(
+                "add:\n  shelves.local_decisions:\n    path: \"{shelf}\"\n    homogeneous: \
+                 true\n    kind: decision\n{layout}    title: Decision records\n{shelves}add_to:\n  \
+                 projections:\n    - kind: shelf_index\n      for: [local_decisions]\n      output: \
+                 \"{{shelf}}/README.md\"\n    - kind: site_nav\n      output: \
+                 .headwater/nav.yml\n{projections}",
+                layout = match extra.no_layout {
+                    true => "",
+                    false => "    layout: \"{seq:04d}-{slug}.md\"\n",
+                },
+                shelves = extra.shelves,
+                projections = extra.projections,
+        );
         write(
             &at,
             ".headwater/overlay.yml",
-            &format!(
-                "add:\n  shelves.local_decisions:\n    path: \"{shelf}\"\n    homogeneous: \
-                 true\n    kind: decision\n    layout: \"{{seq:04d}}-{{slug}}.md\"\n    title: \
-                 Decision records\nadd_to:\n  projections:\n    - kind: shelf_index\n      for: \
-                 [local_decisions]\n      output: \"{{shelf}}/README.md\"\n    - kind: \
-                 site_nav\n      output: .headwater/nav.yml\n"
-            ),
+            extra.overlay.unwrap_or(&overlay),
         );
         let path = match shape.folder {
             "" => FILE.to_string(),
@@ -117,10 +151,7 @@ impl Repository {
             &format!(".headwater/ids/decision_id/{ID}"),
             &format!("{path}\n"),
         );
-        let repository = Repository { at };
-        let resolved = repository.run(&["taxonomy", "resolve"]);
-        assert_eq!(resolved.code, Some(0), "{label} resolves: {resolved:?}");
-        repository
+        Repository { at }
     }
 
     fn run(&self, arguments: &[&str]) -> Ran {
@@ -165,6 +196,28 @@ fn write(at: &Path, path: &str, text: &str) {
     let to = at.join(path);
     std::fs::create_dir_all(to.parent().expect("it has a parent")).expect("the directory is made");
     std::fs::write(to, text).expect("the file writes");
+}
+
+/// The rule and the path of each finding of the JSON report of `check`.
+fn findings(ran: &Ran) -> Vec<(String, String)> {
+    let report = headwater_yaml::load(&ran.out)
+        .unwrap_or_else(|errors| panic!("stdout is one JSON document: {errors:?}\n{ran:?}"))
+        .value;
+    let text = |map: &headwater_yaml::Mapping, key: &str| {
+        map.get(key)
+            .and_then(|node| node.value.as_scalar())
+            .map(|scalar| headwater_yaml::core_schema::as_str(scalar).to_string())
+            .unwrap_or_default()
+    };
+    report
+        .as_map()
+        .and_then(|map| map.get("findings"))
+        .and_then(|findings| findings.value.as_seq())
+        .expect("the report has a list of findings")
+        .iter()
+        .filter_map(|finding| finding.value.as_map())
+        .map(|finding| (text(finding, "rule"), text(finding, "path")))
+        .collect()
 }
 
 /// Every `path` member of the JSON report of `check`, wherever it stands:
@@ -572,5 +625,169 @@ fn a_dot_segment_inside_a_shelf_path_is_read_away() {
     assert!(
         ran.out.contains("wrote docs/adr/0002-second-thing.md"),
         "{ran:?}"
+    );
+}
+
+/// The shape of a shelf directly at the repository root, in the spelling
+/// that worked on engine 0.17.0.
+const ROOT_SHELF: Shape<'static> = Shape {
+    root: ".",
+    shelf: "./*.md",
+    folder: "",
+    exclusion: "./.headwater/**",
+};
+
+/// Every projection that fills `{shelf}` writes under a shelf at the
+/// repository root with nothing in front, and the file it writes is claimed:
+/// `check` reports no generated file of the three as marked and written by
+/// no declaration.
+#[test]
+fn each_shelf_output_at_the_repository_root_is_written_and_claimed() {
+    let repository = Repository::with(
+        "root-outputs",
+        &ROOT_SHELF,
+        &Extra {
+            projections: "    - kind: shelf_sections\n      for: [local_decisions]\n      output: \
+                          \"{shelf}/SECTIONS.md\"\n    - kind: relation_view\n      for: \
+                          [local_decisions]\n      relations: [supersedes]\n      output: \
+                          \"{shelf}/VIEW.md\"\n",
+            ..Extra::default()
+        },
+    );
+    repository.generated("root-outputs");
+    for path in ["README.md", "SECTIONS.md", "VIEW.md"] {
+        assert!(
+            repository.read(path).contains("headwater:generated"),
+            "`{path}` is written at the repository root"
+        );
+    }
+    let ran = repository.run(&["check", "--no-cache", "--format", "json"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let unclaimed: Vec<(String, String)> = findings(&ran)
+        .into_iter()
+        .filter(|(rule, _)| rule == "generated.marker.unclaimed")
+        .collect();
+    assert!(
+        unclaimed.is_empty(),
+        "a declaration writes each generated file: {unclaimed:?}"
+    );
+}
+
+/// Two shelves whose index lands on one path are refused, and a shelf at the
+/// repository root takes part: its `{shelf}/README.md` is `README.md`, which
+/// is the literal output of the other index.
+#[test]
+fn an_index_at_the_repository_root_clashes_with_a_literal_output_of_that_path() {
+    let repository = Repository::written(
+        "root-clash",
+        &ROOT_SHELF,
+        &Extra {
+            shelves: "  shelves.other_decisions:\n    path: notes/**\n    homogeneous: true\n    \
+                      kind: decision\n    title: Other records\n",
+            projections: "    - kind: shelf_index\n      for: [other_decisions]\n      output: \
+                          README.md\n",
+            ..Extra::default()
+        },
+    );
+    let resolved = repository.run(&["taxonomy", "resolve"]);
+    let generated = repository.run(&["generate"]);
+    let said = format!(
+        "{}{}{}{}",
+        resolved.out, resolved.err, generated.out, generated.err
+    );
+    assert!(
+        resolved.code == Some(1) || generated.code == Some(1),
+        "the clash is refused: {said}"
+    );
+    assert!(
+        said.contains("`README.md`")
+            && said.contains("local_decisions")
+            && said.contains("other_decisions"),
+        "the refusal names the path and both shelves: {said}"
+    );
+}
+
+/// `headwater new` on a shelf at the repository root that declares no layout
+/// writes `<slug>.md` there, with no `/` in front.
+#[test]
+fn new_writes_a_slug_at_the_repository_root_where_the_shelf_has_no_layout() {
+    let repository = Repository::with(
+        "root-slug",
+        &ROOT_SHELF,
+        &Extra {
+            no_layout: true,
+            ..Extra::default()
+        },
+    );
+    let ran = repository.run(&[
+        "new",
+        "decision",
+        "--shelf",
+        "local_decisions",
+        "--title",
+        "Second thing",
+        "--drafted-by",
+        "a-test",
+    ]);
+    assert_eq!(ran.code, Some(0), "new: {ran:?}");
+    assert!(ran.out.contains("wrote second-thing.md"), "{ran:?}");
+    assert_eq!(
+        repository.read(".headwater/ids/decision_id/ACME-DR-0002"),
+        "second-thing.md\n"
+    );
+}
+
+/// `headwater split --write` places each entry of a register on a shelf at
+/// the repository root, and the claim names the path with nothing in front.
+#[test]
+fn split_writes_an_entry_at_the_repository_root() {
+    // `split` takes a kind with one shelf, so the case moves the shelf that
+    // the package gives decisions to the repository root and adds none.
+    let repository = Repository::with(
+        "root-split",
+        &ROOT_SHELF,
+        &Extra {
+            overlay: Some("override:\n  shelves.decisions.path: \"./*.md\"\n"),
+            ..Extra::default()
+        },
+    );
+    write(
+        &repository.at,
+        "notes/register.md",
+        "# Decisions\n\n| ID | Title | Summary | Context | Decision | Consequences |\n\
+         |---|---|---|---|---|---|\n| ACME-DR-0007 | Seven | The seventh decision of the \
+         register. | A fixture. | It is the seventh. | The check reads it. |\n",
+    );
+    let ran = repository.run(&[
+        "split",
+        "notes/register.md",
+        "--kind",
+        "decision",
+        "--id",
+        "ID",
+        "--title",
+        "Title",
+        "--field",
+        "Summary=summary",
+        "--section",
+        "Context",
+        "--section",
+        "Decision",
+        "--section",
+        "Consequences",
+        "--now",
+        "2026-12-06",
+        "--write",
+    ]);
+    assert_eq!(ran.code, Some(0), "split: {ran:?}");
+    assert!(
+        repository
+            .read("0007-seven.md")
+            .contains("id: ACME-DR-0007"),
+        "the entry stands at the repository root"
+    );
+    assert_eq!(
+        repository.read(".headwater/ids/decision_id/ACME-DR-0007"),
+        "0007-seven.md\n"
     );
 }
