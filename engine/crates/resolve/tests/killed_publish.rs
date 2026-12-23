@@ -190,6 +190,8 @@ fn every_child_case_names_one_case_of_this_executable() {
         KILL_CHILD,
         MOUNT_CHILD,
         KILLED_DIRECT_CHILD,
+        // The constant and its case exist on Unix alone, so the entry does too.
+        #[cfg(unix)]
         DIRECT_FAILS_CHILD,
         AGREEMENT_CHILD,
         CLEAR_KILLED_CHILD,
