@@ -88,7 +88,7 @@ command -v jq >/dev/null 2>&1 || {
 # `isSidechain: true` is none, and a line whose model is `<synthetic>` is
 # none, because no model was called for it. Counted with them, run
 # 20261028-2310 read 2,998 calls at a mean of 73,663; its parent made 609 at a
-# mean of 63,824.
+# mean of 63,825.
 #
 # The census of one file calls this with `sidechain=keep`: an agent's own
 # transcript is sidechain lines throughout, and the file is the subject there.
