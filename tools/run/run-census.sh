@@ -158,13 +158,16 @@ turns=$(jq -R -c -n '
 # on 2026-12-22, for the pins of `.claude/agents/`. Haiku 5.5 has a second rate
 # card, five times the first, for a prompt over 100,000 tokens, and a turn's
 # prompt is its input, its cache read and its cache write together.
+# Fable 5.2 was added on 2026-12-23 from the same reference, for the two days
+# the build-order agents run one model up.
 # A dated model id (`claude-haiku-4-5-20251001`) is read without its date. A
 # turn whose model is not here and that carried tokens is unpriced rather
 # than priced at zero, and every line that prices says so.
 rates='
     def rate: (.model // "" | sub("-[0-9]{8}$"; "")) as $m
       | (if $m == "claude-haiku-5-5" and (.in + .cr + .cw) > 100000 then "claude-haiku-5-5 long" else $m end) as $m
-      | {"claude-fable-5-1":  [10, 0.25, 12.50, 20, 50],
+      | {"claude-fable-5-2":  [8,  0.20, 10.00, 16, 40],
+         "claude-fable-5-1":  [10, 0.25, 12.50, 20, 50],
          "claude-fable-5":    [10, 1.00, 12.50, 20, 50],
          "claude-opus-5-6":   [4,  0.20, 5.00,  8,  20],
          "claude-opus-5-5":   [4,  0.20, 5.00,  8,  20],
