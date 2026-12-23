@@ -208,6 +208,11 @@ answer_keys:
 #                                        names (#1875 exports it and runs
 #                                        the script)
 #
+# The eight hidden tests of rows 2 and 3 are test targets of `headwater-cli`
+# behind its `probe-oracle` feature, as the `check` target above is behind
+# the feature of its crate, and test-passes.sh passes
+# `--features probe-oracle` on its cargo line for every command (#2637).
+#
 # `--check-clean` as the first argument of a tree script adds the condition
 # of check-clean.sh, over the documents the script names where it names
 # them: typed-at.sh, reciprocal-link.sh, successor-typed.sh, moved.sh,

@@ -7,7 +7,7 @@
 # `blessed/<label>.out`, `blessed/<label>.err` and `blessed/<label>.status`.
 # After a change that means to move what a command prints, record it with
 #
-#     HEADWATER_BLESS=1 cargo test -p headwater-cli --test printed
+#     HEADWATER_BLESS=1 cargo test -p headwater-cli --test main printed::
 #
 # and read the diff of `blessed/` before you commit it.
 #

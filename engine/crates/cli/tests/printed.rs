@@ -12,7 +12,7 @@
 //! **To record a change a pull request means to make**, run
 //!
 //! ```text
-//! HEADWATER_BLESS=1 cargo test -p headwater-cli --test printed
+//! HEADWATER_BLESS=1 cargo test -p headwater-cli --test main printed::
 //! ```
 //!
 //! and read the diff of `fixtures/printed/blessed/` before you commit it. A
@@ -54,7 +54,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The command a failure names, and the only way a blessed file is written.
-const BLESS: &str = "HEADWATER_BLESS=1 cargo test -p headwater-cli --test printed";
+const BLESS: &str = "HEADWATER_BLESS=1 cargo test -p headwater-cli --test main printed::";
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/printed")
