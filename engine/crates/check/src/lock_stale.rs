@@ -431,6 +431,14 @@ fn finding(path: String, message: String) -> Finding {
 mod tests {
     use super::*;
 
+    /// #2528: a root is listed as a reader sees it, and the repository root
+    /// is `.`, whether the declaration gave it or an older lock recorded it.
+    #[test]
+    fn the_repository_root_is_listed_as_a_dot() {
+        let roots = [String::new(), "docs".to_string(), ".".to_string()];
+        assert_eq!(listed_roots(&roots), "`.`, `docs`, `.`");
+    }
+
     fn source(path: &str, recorded: &str, computed: Option<&str>) -> Source {
         Source {
             path: path.to_string(),
