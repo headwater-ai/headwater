@@ -213,6 +213,50 @@ fn a_comment_in_a_heading_is_in_no_section_infer_proposes() {
     }
 }
 
+/// A heading that holds a comment and nothing else has an empty title, and
+/// an empty title is no section: the proposal requires the headings with a
+/// name and writes no empty one, although every runbook has the heading.
+#[test]
+fn a_heading_that_is_only_a_comment_is_no_section_infer_proposes() {
+    const FIRST: &str = "---\ntitle: Drain a node\nowner: ops\n---\n\n# Drain a node\n\n## <!-- x -->\n\nA note.\n\n## Steps\n\nDrain it.\n";
+    const SECOND: &str = "---\ntitle: Rotate a key\nowner: ops\n---\n\n# Rotate a key\n\n## <!-- x -->\n\nA note.\n\n## Steps\n\nRotate it.\n";
+    let root = Root::over(
+        "comment-only-heading",
+        &[("docs/runbooks/a.md", FIRST), ("docs/runbooks/b.md", SECOND)],
+    );
+    root.overlay("");
+    root.resolve();
+    let proposed = fragment(&root.infer());
+    let require: Vec<&str> = proposed
+        .lines()
+        .skip_while(|line| line.trim() != "sections:")
+        .skip(1)
+        .take(1)
+        .collect();
+    assert_eq!(
+        require.len(),
+        1,
+        "the proposal requires sections:\n{proposed}"
+    );
+    assert!(
+        require[0].contains("Steps"),
+        "the heading with a name is required:\n{proposed}"
+    );
+    for empty in ["\"\"", "''", "[,", ", ,", ",]", ", ]"] {
+        assert!(
+            !require[0].contains(empty),
+            "no empty section name, `{empty}`:\n{proposed}"
+        );
+    }
+    root.overlay(&proposed);
+    root.resolve();
+    let explained = text(&root.run(&["explain", "docs/runbooks/a.md"]).stdout);
+    assert!(
+        explained.contains("requires the sections Steps\n"),
+        "the sections with a name and no other:\n{explained}"
+    );
+}
+
 #[test]
 fn the_fragment_infer_proposes_types_the_documents_it_read() {
     let root = Root::over(
