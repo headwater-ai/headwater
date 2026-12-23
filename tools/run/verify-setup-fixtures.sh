@@ -15,6 +15,12 @@
 
 set -u
 
+# A host that turns the second root on exports `HW_CARGO_POOL_RESERVED` in the
+# environment that starts a run, and may raise `HW_CARGO_RESERVED_SLOTS`
+# (#2638). A suite that inherited either would build, prune and clean in that
+# real root and read the host's cap as the default, so both are dropped here.
+unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS
+
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tool="$root/tools/run/verify-setup.sh"
 

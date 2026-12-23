@@ -45,6 +45,12 @@
 
 set -u
 
+# A host that turns the second root on exports `HW_CARGO_POOL_RESERVED` in the
+# environment that starts a run, and may raise `HW_CARGO_RESERVED_SLOTS`
+# (#2638). A suite that inherited either would build, prune and clean in that
+# real root and read the host's cap as the default, so both are dropped here.
+unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS
+
 root=$(cd "$(dirname "$0")/.." && pwd)
 tool="$root/tools/hw-cargo"
 
@@ -711,6 +717,26 @@ else
     echo "  FAIL  no flock on this host; unrun"
 fi
 
+echo "with a second root named, the pool under its threshold still gives up a numbered slot's debug products"
+# Step 4 is for the pool alone, and it must still run for the pool. The pool's
+# volume reads 10G until slot 2's debug is gone, and nothing else is there to
+# take first.
+if command -v flock >/dev/null 2>&1; then
+    rm -rf "$pool" "$pool2" "$worktree_b/engine/target"
+    mkdir -p "$pool2" "$pool/target-2/debug/deps" "$pool/target-2/dev-release"
+    : >"$pool/target-2/debug/deps/y"
+    : >"$pool/target-2/dev-release/z"
+    reserved_build verify-5 HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_SLOTS=3 HW_CARGO_PRUNE_BELOW=60 \
+        FAKE_DF_ROOT2="$pool2" FAKE_DF_GONE="$pool/target-2/debug"
+    status=$?
+    expect "exit 0" test "$status" -eq 0
+    expect "the numbered slot's debug on the pool is gone" absent "$pool/target-2/debug"
+    expect "and its dev-release stays" test -e "$pool/target-2/dev-release/z"
+else
+    failed=$((failed + 1))
+    echo "  FAIL  no flock on this host; unrun"
+fi
+
 echo "the numbered slots' debug products are never removed for the second root's volume"
 # The second root's volume stays at 10G whatever is removed, so its prune
 # runs every step. The step that takes the debug of the numbered slots reads
@@ -937,6 +963,31 @@ if command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
     kill "$holder_1" 2>/dev/null
     wait 2>/dev/null
 
+    echo "a reserved build keeps its token until it ends"
+    # Two callers of the tool itself, with one token. The first is inside
+    # cargo for four seconds, and the second must not reach cargo before then.
+    rm -rf "$pool" "$scratch/cargo-ran"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-7 HW_CARGO_RESERVED_SLOTS=1 \
+            FAKE_CARGO_SLEEP=4 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out1" 2>"$scratch/err1" &
+    first=$!
+    sleep 1
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$fakebin:$PATH" HW_CARGO_POOL="$pool" HW_CARGO_SLOT=verify-8 HW_CARGO_RESERVED_SLOTS=1 \
+            FAKE_CARGO_MARK="$scratch/cargo-ran" \
+            timeout 20 sh "$tool" build --profile dev-release -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err" &
+    second=$!
+    sleep 2
+    expect "while the first reserved build is inside cargo, the second has not run cargo" \
+        sh -c 'kill -0 "$1" 2>/dev/null && [ ! -e "$2" ]' sh "$first" "$scratch/cargo-ran"
+    wait "$first"
+    wait "$second"
+    expect "the second builds once the first ends" test "$?" -eq 0 -a -e "$scratch/cargo-ran"
+
     echo "the prune leaves the tokens alone"
     rm -rf "$pool"
     reserved_build verify-7 HW_CARGO_RESERVED_SLOTS=1
@@ -978,6 +1029,29 @@ rm -f "$scratch/cargo-env"
         sh "$tool" mutants --in-place
 ) >"$scratch/out" 2>"$scratch/err"
 expect "a subcommand that is not test is handed the setting too" grep -qx 'debug=false' "$scratch/cargo-env"
+test_build HW_CARGO_SLOT=verify-7
+expect "a reserved slot is handed the setting too" grep -qx 'debug=false' "$scratch/cargo-env"
+
+echo "a suite that inherits the second root and a cap from its host uses neither"
+# The owner of a host exports both for a run. Each suite drops them, so it
+# stays inside its own scratch pool: a target planted in the inherited root
+# is there afterwards, and the inherited cap is not read as the default.
+outer="$scratch/outer-root"
+rm -rf "$outer"
+mkdir -p "$outer/target-verify-5/debug" "$outer/target-mutants-77"
+: >"$outer/slot.verify-5.lock"
+touch -d '3 hours ago' "$outer/target-verify-5" "$outer/target-verify-5/debug" "$outer/target-mutants-77"
+for suite in tools/run/verify-setup-fixtures.sh tools/run/mutants-fixtures.sh; do
+    HW_CARGO_POOL_RESERVED="$outer" HW_CARGO_RESERVED_SLOTS=0 sh "$root/$suite" >"$scratch/nested.out" 2>&1
+    expect "$suite passes with both set in its environment" test "$?" -eq 0
+done
+expect "and what was in the inherited root is still there" \
+    test -d "$outer/target-verify-5/debug" -a -e "$outer/slot.verify-5.lock" -a -d "$outer/target-mutants-77"
+expect "and nothing was built there" test "$(ls "$outer" | wc -l)" -eq 3
+for suite in tools/hw-cargo-fixtures.sh tools/hw-cargo-link-fixtures.sh; do
+    expect "$suite drops both before it runs the tool" \
+        grep -qx 'unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS' "$root/$suite"
+done
 
 echo "$passed passed; $failed failed"
 [ "$failed" -eq 0 ]
