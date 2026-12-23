@@ -472,6 +472,15 @@ if [ -f "$agents/hw-iterate.md" ]; then
         *'passes no isolation'*) pass 'and a loop agent that passes no isolation is reported' ;;
         *) fail 'a loop agent that passes no isolation is reported' "reported: \`$why\`" ;;
     esac
+    # The decisive arm (#1483): the prose still says `isolation: "worktree"` and
+    # still names `hw-verify` in a code span, and the marker of the verify
+    # dispatch is gone. A reading of the prose passes this copy.
+    sed 's/ *<!-- hw-dispatch agent=hw-verify [^>]*-->//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
+    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    case "$why" in
+        *'no <!-- hw-dispatch agent=hw-verify'*) pass 'and a loop agent whose prose names hw-verify and whose marker is gone is reported' ;;
+        *) fail 'a loop agent whose prose names hw-verify and whose marker is gone is reported' "reported: \`$why\`" ;;
+    esac
     sed '/^tools:/s/, *SendMessage//; /^tools:/s/SendMessage, *//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
     why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
     case "$why" in
