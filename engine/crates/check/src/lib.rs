@@ -245,7 +245,7 @@ pub use gate::{Recorded, Verdict};
 pub use instance::{Input, Instance, Outcome};
 pub use observation::{Observation, Observations};
 pub use patch::Patch;
-pub use readset::{ReadSet, Rule};
+pub use readset::{Allowance, Expiry, ReadSet, Rule};
 pub use register::{Bound, Register};
 pub use scope::{
     CorpusCheck, CorpusView, DocumentCheck, DocumentView, EdgeCheck, EdgeUnit, EdgeView, Grain,
@@ -1953,6 +1953,39 @@ pub fn run(
         })
         .collect();
     let mut read_set = ReadSet::of(declared.lock, ctx.now(), &rules, &instances);
+    // Every allowance this run read that holds through a date. The runner
+    // applied each date above, after the cache, so no instance and no key
+    // carries one, and a gate can only hold a later day against what is
+    // written here. A lapsed one and an unused one are listed with the rest.
+    // A refused one has no date this engine could read, so it is in neither
+    // inventory's list and is not here.
+    read_set
+        .expiries
+        .extend(adoption.tasks.iter().map(|task| readset::Expiry {
+            until: task.until,
+            allowance: readset::Allowance::Adoption {
+                task: task.id.clone(),
+            },
+        }));
+    read_set.expiries.extend(
+        suppressions
+            .suppressions
+            .iter()
+            .map(|held| readset::Expiry {
+                until: held.until,
+                allowance: match &held.between {
+                    Some(between) => readset::Allowance::Allow {
+                        rule: held.rule.clone(),
+                        between: between.clone(),
+                    },
+                    None => readset::Allowance::Suppression {
+                        rule: held.rule.clone(),
+                        path: held.path.clone(),
+                        line: held.line,
+                    },
+                },
+            }),
+    );
     // The observation snapshot belongs to no instance, so the union above
     // never sees it: `register::Projection::of` reads it directly, at
     // `Grain::Taxonomy`, outside every per-document `reads` list. Added here
