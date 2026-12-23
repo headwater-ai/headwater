@@ -907,6 +907,51 @@ outcome = pass
 stdin = "{\"a\":[\"\\ud83d\\ude80\"]}"
 run = json count
 
+# Half of a pair stands for no character. The exit status is the one every
+# read that reaches nothing has, and standard error names the escape.
+
+[json-field-lone-high]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ud83d\"}"
+run = json field a
+
+[json-field-lone-low]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ude80\"}"
+run = json field a
+
+[json-field-high-then-not-low]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ud83d\\u0041\"}"
+run = json field a
+
+[json-field-two-highs]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\uD83D\\ud83d\"}"
+run = json field a
+
+[json-field-beside-a-lone-high]
+row = headwater json field
+outcome = refuse
+stdin = "{\"b\":\"\\ud83d\",\"a\":\"x\"}"
+run = json field a
+
+[json-count-lone-high]
+row = headwater json count
+outcome = refuse
+stdin = "{\"a\":[\"\\ud83d\"]}"
+run = json count a
+
+[json-count-lone-low-document]
+row = headwater json count
+outcome = refuse
+stdin = "{\"a\":[\"\\ude80\"]}"
+run = json count
+
 [json-quote-reads-no-escape]
 row = headwater json quote
 outcome = pass

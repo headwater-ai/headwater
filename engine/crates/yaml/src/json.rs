@@ -21,6 +21,13 @@
 //! ([Q2](../../../../docs/spec/decisions.md#q2--schema-format)), so a caller
 //! reads those through [`crate::core_schema`]. Both limits are stated
 //! here because they are the whole of the difference from a JSON library.
+//!
+//! One escape is read here and not by the loader. JSON writes a character
+//! outside the basic plane as two `\u` escapes, a surrogate pair, and YAML's
+//! `\u` names a code point, so the loader refuses each half. [`field`] and
+//! [`count`] join the pair into its character before the load, and they give
+//! nothing for a document that holds half of a pair, because that half stands
+//! for no character. [`unpaired_surrogate`] names it.
 
 /// A JSON value this crate writes.
 ///
@@ -223,6 +230,87 @@ pub fn count(document: &str, path: &[String]) -> Option<usize> {
     }
 }
 
+/// The first `\u` escape of a JSON document that is half of a surrogate pair
+/// with no other half, as it is written, or `None` where every one is paired.
+///
+/// [`field`] and [`count`] return `None` for such a document, as they do for
+/// any document that does not parse. This is the reason, for a caller that
+/// prints one: the escape stands for no character, so no reading of the
+/// document is a right one.
+pub fn unpaired_surrogate(document: &str) -> Option<String> {
+    join_pairs(document).err()
+}
+
+/// The 16-bit unit of the `\u` escape that opens at `at`, or `None` where the
+/// bytes there are not `\u` and four hexadecimal digits.
+fn unit(bytes: &[u8], at: usize) -> Option<u32> {
+    let escape = bytes.get(at..at + 6)?;
+    if &escape[..2] != b"\\u" || !escape[2..].iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    u32::from_str_radix(std::str::from_utf8(&escape[2..]).ok()?, 16).ok()
+}
+
+/// The document with each escaped surrogate pair replaced by its character,
+/// or the first unpaired surrogate escape as it is written.
+///
+/// JSON writes a character outside the basic plane as two `\u` escapes, a
+/// high surrogate and then a low one. YAML's `\u` names a code point, so the
+/// loader refuses each half, and the whole document with it (#2651). The
+/// character itself is one that the loader reads inside a double-quoted
+/// string, so the pair is joined here, before the load.
+///
+/// Three limits keep this from being a second reader. It reads an escape only
+/// inside a double-quoted string, where an escaped backslash is skipped as a
+/// pair of bytes, so `\\ud83d` is a backslash and six characters. It touches
+/// no escape that is not a surrogate: a `\u` escape inside the basic plane,
+/// and one whose digits are wrong, reach the loader as they were written. And
+/// a document with no `\u` in it is handed back as it is, unread.
+fn join_pairs(document: &str) -> Result<std::borrow::Cow<'_, str>, String> {
+    if !document.contains("\\u") {
+        return Ok(std::borrow::Cow::Borrowed(document));
+    }
+    let bytes = document.as_bytes();
+    let mut out = String::with_capacity(document.len());
+    let mut copied = 0;
+    let mut at = 0;
+    let mut quoted = false;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' => {
+                quoted = !quoted;
+                at += 1;
+            }
+            b'\\' if quoted => {
+                let Some(first) = unit(bytes, at) else {
+                    // Any other escape is two bytes, and the second is not
+                    // read again, so `\\` and `\"` open nothing.
+                    at += 2;
+                    continue;
+                };
+                let written = || document[at..at + 6].to_string();
+                match first {
+                    0xD800..=0xDBFF => {
+                        let second = unit(bytes, at + 6)
+                            .filter(|second| (0xDC00..=0xDFFF).contains(second))
+                            .ok_or_else(written)?;
+                        let scalar = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
+                        out.push_str(&document[copied..at]);
+                        out.push(char::from_u32(scalar).ok_or_else(written)?);
+                        at += 12;
+                        copied = at;
+                    }
+                    0xDC00..=0xDFFF => return Err(written()),
+                    _ => at += 6,
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    out.push_str(&document[copied..]);
+    Ok(std::borrow::Cow::Owned(out))
+}
+
 /// A step into an array: decimal digits only, so `+0`, `-1` and `0x1` are
 /// steps the array cannot take rather than spellings of an index.
 fn index(step: &str) -> Option<usize> {
@@ -238,11 +326,13 @@ fn index(step: &str) -> Option<usize> {
 /// index counted from 0. Any other step is a path the member cannot take.
 ///
 /// The reader is [`crate::load`], because JSON is a subset of the YAML 1.2 core
-/// schema that the loader already implements. This function is therefore the
-/// whole of the JSON reading this crate adds, and the escape table is
-/// `saphyr-parser`'s rather than one written here.
+/// schema that the loader already implements. This function and
+/// [`join_pairs`] are therefore the whole of the JSON reading this crate adds,
+/// and the escape table is `saphyr-parser`'s rather than one written here,
+/// but for the one escape that table cannot read.
 fn walk(document: &str, path: &[String]) -> Option<crate::span::Spanned<crate::value::Value>> {
-    let mut node = crate::load(document).ok()?;
+    let joined = join_pairs(document).ok()?;
+    let mut node = crate::load(&joined).ok()?;
     for step in path {
         let next = match &node.value {
             crate::value::Value::Seq(items) => items.get(index(step)?)?.clone(),
@@ -403,6 +493,107 @@ mod tests {
         );
         assert_eq!(count(r#"{"a":["\ud83d\ude80"]}"#, &path(&["a"])), Some(1));
         assert_eq!(count(r#"{"a":["\ud83d\ude80"]}"#, &[]), Some(1));
+    }
+
+    /// Half of a pair stands for no character, so the document gives nothing,
+    /// and the escape is named as it was written, for the caller that says
+    /// why. The second half of each row is a member the pass must not read as
+    /// the partner.
+    #[test]
+    fn half_of_a_surrogate_pair_is_refused_and_named() {
+        for (document, named) in [
+            // A lone high, at the end of the string and before other text.
+            (r#"{"a":"\ud83d"}"#, r"\ud83d"),
+            (r#"{"a":"\uD83D rocket"}"#, r"\uD83D"),
+            // A lone low.
+            (r#"{"a":"\ude80"}"#, r"\ude80"),
+            // A high and then an escape that is not a low.
+            (r#"{"a":"\ud83d\u0041"}"#, r"\ud83d"),
+            // Two highs.
+            (r#"{"a":"\ud83d\ud83d"}"#, r"\ud83d"),
+            // A low and then a high: the wrong order is two halves.
+            (r#"{"a":"\ude80\ud83d"}"#, r"\ude80"),
+            // A high whose low is in another string.
+            (r#"{"a":"\ud83d","b":"\ude80"}"#, r"\ud83d"),
+            // A high, and a low one character too late.
+            (r#"{"a":"\ud83d \ude80"}"#, r"\ud83d"),
+            // The edges of the two ranges.
+            (r#"{"a":"\udbff"}"#, r"\udbff"),
+            (r#"{"a":"\udc00"}"#, r"\udc00"),
+            (r#"{"a":"\udfff"}"#, r"\udfff"),
+            (r#"{"a":"\ud800\udbff"}"#, r"\ud800"),
+            // A good pair first does not excuse the half after it.
+            (r#"{"a":"\ud83d\ude80\ud83d"}"#, r"\ud83d"),
+            // The half is in a member the path does not read.
+            (r#"{"b":"\ud83d","a":"x"}"#, r"\ud83d"),
+        ] {
+            assert_eq!(field(document, &path(&["a"])), None, "{document}");
+            assert_eq!(count(document, &[]), None, "{document}");
+            assert_eq!(
+                unpaired_surrogate(document).as_deref(),
+                Some(named),
+                "{document}"
+            );
+        }
+    }
+
+    /// What the pass leaves alone. An escaped backslash starts no `\u` escape,
+    /// an escape just outside the surrogate range is the loader's to read, and
+    /// a document with no pair in it reads as it did.
+    #[test]
+    fn the_pair_pass_reads_nothing_that_is_not_a_surrogate_escape() {
+        // Twelve characters, and the reader that joins pairs without counting
+        // backslashes prints one.
+        assert_eq!(
+            field(r#"{"a":"\\ud83d\\ude80"}"#, &path(&["a"])).as_deref(),
+            Some(r"\ud83d\ude80")
+        );
+        assert_eq!(unpaired_surrogate(r#"{"a":"\\ud83d"}"#), None);
+        // An escaped backslash and then a real pair.
+        assert_eq!(
+            field(r#"{"a":"\\\ud83d\ude80"}"#, &path(&["a"])).as_deref(),
+            Some("\\\u{1F680}")
+        );
+        // An escaped quote does not close the string before the pair.
+        assert_eq!(
+            field(r#"{"a":"\"\ud83d\ude80"}"#, &path(&["a"])).as_deref(),
+            Some("\"\u{1F680}")
+        );
+        assert_eq!(
+            unpaired_surrogate(r#"{"a":"\"\ud83d"}"#).as_deref(),
+            Some(r"\ud83d")
+        );
+        // The code points on each side of the surrogate range are characters.
+        assert_eq!(
+            field(r#"{"a":"\ud7ff\ue000"}"#, &path(&["a"])).as_deref(),
+            Some("\u{D7FF}\u{E000}")
+        );
+        assert_eq!(unpaired_surrogate(r#"{"a":"\ud7ff\ue000"}"#), None);
+        // A basic-plane escape beside a pair, on each side of it.
+        assert_eq!(
+            field(r#"{"a":"\u00e9\ud83d\ude80\u20ac"}"#, &path(&["a"])).as_deref(),
+            Some("\u{e9}\u{1F680}\u{20ac}")
+        );
+        // Text with no escape in it, and a character written as itself.
+        assert_eq!(unpaired_surrogate(PAYLOAD), None);
+        assert_eq!(unpaired_surrogate("{not json"), None);
+        assert_eq!(
+            field("{\"a\":\"\u{1F680}\"}", &path(&["a"])).as_deref(),
+            Some("\u{1F680}")
+        );
+        // A character of more than one byte after a backslash is skipped
+        // whole, and the pair after it is still joined.
+        assert_eq!(
+            join_pairs("{\"a\":\"\\\u{e9}\\ud83d\\ude80\"}").as_deref(),
+            Ok("{\"a\":\"\\\u{e9}\u{1F680}\"}")
+        );
+        // A document with no `\u` in it is the same text, not a copy of it.
+        assert!(matches!(
+            join_pairs(PAYLOAD),
+            Ok(std::borrow::Cow::Borrowed(text)) if text == PAYLOAD
+        ));
+        // Outside a double-quoted string the pass reads no escape.
+        assert_eq!(unpaired_surrogate(r"a: \ud83d"), None);
     }
 
     /// The six ways a read reaches no scalar, which a caller treats alike.
