@@ -344,6 +344,22 @@ paths 'a non-ASCII name under docs/' plain-non-ascii push refs/heads/plain-non-a
 change tools-non-ascii "tools/$(printf '\303\251').sh"
 paths 'a non-ASCII name under tools/' tools-non-ascii push refs/heads/tools-non-ascii false true
 
+printf '# a name that is not valid UTF-8 is read as its bytes, in a UTF-8 locale too\n'
+# In a UTF-8 locale GNU grep takes a line that is not valid UTF-8 for binary
+# data, prints no path, and stops at it. So the gate matches bytes.
+change tools-not-utf8 "tools/$(printf 'x\377').sh"
+git checkout --quiet -b tools-not-utf8-and-plain tools-not-utf8
+commit tools/zz.sh 'an ordinary path, which git orders after the other'
+change docs-not-utf8 "docs/$(printf 'x\377').md"
+had_locale=${LC_ALL-unset}
+LC_ALL=C.UTF-8
+export LC_ALL
+same 'this host has the locale C.UTF-8, so the three cases below can fail' UTF-8 "$(locale charmap 2>/dev/null)"
+paths 'a name under tools/ that is not valid UTF-8, in a UTF-8 locale' tools-not-utf8 push refs/heads/tools-not-utf8 false true
+paths 'that name and an ordinary tools path after it, in a UTF-8 locale' tools-not-utf8-and-plain push refs/heads/tools-not-utf8-and-plain false true
+paths 'a name under docs/ that is not valid UTF-8, in a UTF-8 locale' docs-not-utf8 push refs/heads/docs-not-utf8 false false
+if [ "$had_locale" = unset ]; then unset LC_ALL; else LC_ALL=$had_locale; fi
+
 printf '# the gate decides the same from a list of paths on standard input, and writes no output file\n'
 # `sh tools/ci/merge-gate.sh --paths` is how a count over many commits is
 # made. It reads no event and no history.
