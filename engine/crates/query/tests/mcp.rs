@@ -8,7 +8,7 @@
 //! answers over the same corpus at the same date, and that a call which moved a
 //! byte ends the session.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-query --test mcp
+//!     HEADWATER_BLESS=1 cargo test -p headwater-query --test main mcp::
 //!
 //! # The write class is a pair of functions here, as it is in the CLI
 //!

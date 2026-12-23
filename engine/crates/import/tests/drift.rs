@@ -21,7 +21,7 @@
 //! fixture rather than at a directory, and `engine/crates/scaffold/tests/`
 //! cites the same bar from outside the check crate.
 
-mod chain;
+use crate::chain;
 
 use chain::{declaration, import, publish, read, tree, Scratch, PAYLOAD};
 use headwater_check::change::Unbound;

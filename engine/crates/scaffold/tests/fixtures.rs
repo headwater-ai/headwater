@@ -24,7 +24,7 @@
 //! scheme of this repository's committed lock, so a scheme added to either
 //! reaches it with no edit here.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 
