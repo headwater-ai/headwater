@@ -81,7 +81,7 @@ Second, the test image carries `python3` where the format-and-lint image does no
 | `headwater-sweep` | The deterministic half of the assisted coherence sweep. The sweep's provenance is marked `agent`, it never gates, and it is never cached as if it is reproducible |
 | `headwater-verbs` | The command surface of the binary as one list, so the dispatch arms, the usage text and the unknown-verb message cannot disagree with one another |
 | `headwater-vcs` | The one crate that shells out to git, so `headwater change` can produce a change manifest without the check-evaluation path ever running a version control command itself |
-| `headwater-fetch` | The one crate that opens a socket: it fetches a published artifact zip for `taxonomy vendor <location>`. Only `headwater-cli` links it, and `crates/cli/tests/network_boundary.rs` holds that (HW-DR-0075) |
+| `headwater-fetch` | The one crate that opens a socket: it fetches a published artifact zip for `taxonomy vendor <location>` and the release index for `releases --index <location>`. Only `headwater-cli` links it, and `crates/cli/tests/network_boundary.rs` holds that (HW-DR-0075) |
 | `headwater-api` | One load of a corpus as a value: `Session::open` returns a session or a refusal, and the unmet engine range, and prints nothing. `headwater-cli` prints both, and it links no `clap` and no `headwater-fetch` |
 | `headwater-cli` | The `headwater` binary, and what CI runs. `headwater --help` is the verb list |
 

@@ -85,6 +85,9 @@ _headwater() {
             headwater,query)
                 cmd="headwater__subcmd__query"
                 ;;
+            headwater,releases)
+                cmd="headwater__subcmd__releases"
+                ;;
             headwater,route)
                 cmd="headwater__subcmd__route"
                 ;;
@@ -185,7 +188,7 @@ _headwater() {
 
     case "${cmd}" in
         headwater)
-            opts="-V -h --root --version --wide --no-color --no-banner --help check survey change observe gate conformance derived site merge-driver route neighbors explain show query capture mcp new infer generate import split export sweep probe init taxonomy json hook help completions"
+            opts="-V -h --root --version --wide --no-color --no-banner --help check survey change observe gate conformance derived site merge-driver route neighbors explain show query capture mcp new infer generate import split export sweep probe init taxonomy json hook releases help completions"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1043,6 +1046,32 @@ _headwater() {
                 return 0
             fi
             case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        headwater__subcmd__releases)
+            opts="-V -h --range --index --root --version --wide --no-color --no-banner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --range)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --index)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --root)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
