@@ -15,7 +15,7 @@
 # wait on, and another waited on `gh pr checks | grep -qv pending`, which
 # succeeds the moment any one check is no longer pending.
 #
-#     sh tools/run/ci-done.sh <sha>
+#     sh tools/run/ci-done.sh [--required] <sha>
 #
 # Exit 0: at least one workflow run exists for the commit, and every workflow
 # run and every check run on it has completed. It prints one line per workflow
@@ -46,7 +46,27 @@
 # ruleset, as `integrate.sh ready` reads them, and a ruleset that cannot be
 # read is not finished. A skipped check that no rule requires still passes.
 #
-# Exit 2: no commit named, or `gh` could not resolve it.
+# Exit 2: no commit named, an option it does not know, or `gh` could not
+# resolve the commit.
+#
+# `--required` is the mode `integrate.sh ready` reads, and it takes a wait
+# away (#2630). Once every required context of the ruleset has a completed
+# check run that was not skipped, a workflow run still in progress holds the
+# wait only when its check suite owns a check run that a required context
+# names, when it is a run of a workflow that owns one, or when it has no
+# check suite to read. A check run still in progress holds it only when a
+# required context names it. Each entry it does not wait on is printed as
+# `run <id> <status> <workflow> (not waited on: ...)` or `check <name>
+# <status> (not waited on: ...)`, above the verdict. On PR #2606 both required
+# checks were green and `ready` waited 7 more minutes on `Engine tests
+# (Windows)`, which no rule requires. The mode hides no failure it can
+# already see: a run or a check that has completed red is red, required or
+# not. Until every required context has such a run, the mode waits on every
+# entry, as the default does, and a ruleset it cannot read or one that names
+# no required check is not finished. Without the flag nothing changes, so a
+# verifier and the `MAIN:` line of `integrate.sh main` still wait on every
+# run. `tools/ci/release-gate.sh` is what holds a release to the runs this
+# mode leaves behind.
 #
 # Both halves are read because each misses something the other has. A job
 # behind `needs:` has no check run until the job before it finishes, so check
@@ -59,10 +79,18 @@ set -u
 
 repo=headwater-ai/headwater
 
-ref=${1:-}
+mode=all
+ref=
+for arg in "$@"; do
+    case $arg in
+        --required) mode=required ;;
+        -*) echo "ci-done: does not know the option \`$arg\`." >&2; echo "  sh tools/run/ci-done.sh [--required] <sha>" >&2; exit 2 ;;
+        *) ref=$arg ;;
+    esac
+done
 if [ -z "$ref" ]; then
     echo "ci-done: needs a commit." >&2
-    echo "  sh tools/run/ci-done.sh <sha>" >&2
+    echo "  sh tools/run/ci-done.sh [--required] <sha>" >&2
     exit 2
 fi
 
@@ -111,6 +139,52 @@ all_runs=$runs
 runs=$(printf '%s\n' "$all_runs" | awk -F"$tab" -v d=" $dropped_runs " 'NF && index(d, " " $1 " ") == 0')
 checks=$(printf '%s\n' "$checks" | awk -F"$tab" -v d=" $dropped_suites " 'NF && index(d, " " $4 " ") == 0')
 
+# `--required`: what the header says of the mode. The ruleset is read once
+# here, and the skipped-only test below reads this answer again.
+required=
+unwaited_runs=
+unwaited_checks=
+if [ "$mode" = required ]; then
+    required=$(gh api "repos/$repo/rules/branches/main" \
+        --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context') || {
+        echo "ci-done: $short not finished: the required checks of main could not be read, so no wait is taken away." >&2
+        exit 1
+    }
+    if [ -z "$(printf '%s' "$required" | tr -d '[:space:]')" ]; then
+        echo "ci-done: $short not finished: the ruleset of main names no required check, so nothing says which run to wait on." >&2
+        exit 1
+    fi
+    # One line per entry: `keep` or `drop`, `run` or `check`, then the row.
+    sorted=$(REQUIRED="$required" RUNS="$runs" CHECKS="$checks" awk -v t="$tab" 'BEGIN {
+        n = split(ENVIRON["REQUIRED"], row, "\n")
+        for (i = 1; i <= n; i++) if (row[i] != "") { req[row[i]] = 1; wanted++ }
+        nc = split(ENVIRON["CHECKS"], check, "\n")
+        for (i = 1; i <= nc; i++) {
+            if (split(check[i], f, t) < 4 || !(f[3] in req)) continue
+            if (f[4] != "-") suite[f[4]] = 1
+            if (f[1] == "completed" && f[2] != "skipped" && !(f[3] in have)) { have[f[3]] = 1; met++ }
+        }
+        nr = split(ENVIRON["RUNS"], run, "\n")
+        for (i = 1; i <= nr; i++) if (split(run[i], f, t) >= 5 && (f[5] in suite)) workflow[f[4]] = 1
+        settled = (met == wanted)
+        for (i = 1; i <= nr; i++) {
+            if (split(run[i], f, t) < 5) continue
+            hold = (f[2] == "completed" || !settled || f[5] == "-" || (f[5] in suite) || (f[4] in workflow))
+            if (!hold) gone[f[5]] = 1
+            print (hold ? "keep" : "drop") t "run" t run[i]
+        }
+        for (i = 1; i <= nc; i++) {
+            if (split(check[i], f, t) < 4) continue
+            hold = (f[1] == "completed" || !settled || (f[3] in req) || (f[4] in suite))
+            print (hold ? "keep" : "drop") t "check" t (f[4] in gone ? "of-run" : "alone") t check[i]
+        }
+    }')
+    runs=$(printf '%s\n' "$sorted" | awk -F"$tab" '$1 == "keep" && $2 == "run"' | cut -f3-)
+    checks=$(printf '%s\n' "$sorted" | awk -F"$tab" '$1 == "keep" && $2 == "check"' | cut -f4-)
+    unwaited_runs=$(printf '%s\n' "$sorted" | awk -F"$tab" '$1 == "drop" && $2 == "run" { print "run " $3 " " $4 " " $6 " (not waited on: no rule requires a check of it)" }')
+    unwaited_checks=$(printf '%s\n' "$sorted" | awk -F"$tab" '$1 == "drop" && $2 == "check" && $3 == "alone" { print "check " $6 " " $4 " (not waited on: no rule requires it)" }')
+fi
+
 runs_total=$(printf '%s\n' "$runs" | grep -c .)
 runs_done=$(printf '%s\n' "$runs" | awk -F"$tab" '$2 == "completed"' | grep -c .)
 checks_total=$(printf '%s\n' "$checks" | grep -c .)
@@ -134,7 +208,7 @@ skipped_only=$(printf '%s\n' "$checks" | awk -F"$tab" '
     NF { if ($2 == "skipped") skip[$3] = 1; else other[$3] = 1 }
     END { for (name in skip) if (!(name in other)) print name }')
 if [ -z "$red" ] && [ -n "$skipped_only" ]; then
-    required=$(gh api "repos/$repo/rules/branches/main" \
+    [ "$mode" = required ] || required=$(gh api "repos/$repo/rules/branches/main" \
         --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context') || {
         echo "ci-done: $short: the required checks of main could not be read, and some checks have only skipped runs." >&2
         exit 1
@@ -151,6 +225,9 @@ fi
 printf '%s\n' "$all_runs" | awk -F"$tab" -v d=" $dropped_runs " 'NF {
     if (index(d, " " $1 " ") > 0) print "run " $1 " " $3 " " $4 " (superseded, " $6 ")"
     else print "run " $1 " " $3 " " $4 }'
+
+[ -z "$unwaited_runs" ] || printf '%s\n' "$unwaited_runs"
+[ -z "$unwaited_checks" ] || printf '%s\n' "$unwaited_checks"
 
 if [ -n "$red" ]; then
     echo "ci-done: $short red: $red"
