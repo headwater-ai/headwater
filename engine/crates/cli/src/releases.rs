@@ -330,7 +330,7 @@ fn targets(map: &Mapping, place: &str) -> Result<Vec<(String, Json)>, String> {
         return Err(format!("{place} states no `targets` object"));
     };
     let mut targets = Vec::new();
-    for target in stated.iter() {
+    for target in stated {
         let name = &target.key.value;
         let place = format!("target `{name}` of {place}");
         let Some(map) = target.value.value.as_map() else {
