@@ -17,6 +17,11 @@
 //! `headwater_resolve::package::vendor`, which reads the directory exactly as
 //! it reads one a person fetched by hand.
 //!
+//! [HW-DR-0187](../../../../docs/decisions/0187-a-second-verb-may-read-a-location-and-the-release-index-is-the-one-thing-it-reads.md)
+//! lets one more verb reach this crate. `headwater releases` reads the release
+//! index through [`fetch_bytes`], which is the same request with no
+//! credential, and which unpacks nothing and writes no file.
+//!
 //! An https request goes through the proxy that the first of `ALL_PROXY`,
 //! `HTTPS_PROXY` and `HTTP_PROXY` names, in either case, unless `NO_PROXY`
 //! excludes the host. A plain-http request goes to a loopback host alone and
@@ -54,10 +59,9 @@ use std::time::{Duration, Instant};
 /// megabyte; the cap is there so that a wrong URL cannot fill the disk.
 const LIMIT: u64 = 64 * 1024 * 1024;
 
-/// The largest body [`fetch_bytes`] reads. A release index of 49 releases is
-/// under 64 KiB, so an honest index is two orders of magnitude under it. The
-/// cap is lower than [`LIMIT`] because the caller holds the whole body in
-/// memory and parses it.
+/// The largest body [`fetch_bytes`] reads. A release index is text with a few
+/// lines for each release. The cap is lower than [`LIMIT`] because the caller
+/// holds the whole body in memory and parses it.
 const TEXT_LIMIT: u64 = 4 * 1024 * 1024;
 
 /// The most bytes one fetch writes to disk when it unpacks, counted on the
