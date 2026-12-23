@@ -369,6 +369,7 @@ while read -r path; do
   paths "a change to $path" "l-$n" push "refs/heads/l-$n" false true false
 done <<'ROWS'
 docsx/a.md
+DOCS/a.md
 xdocs/a.md
 docs.md
 x/docs/a.md
