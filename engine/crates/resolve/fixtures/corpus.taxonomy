@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.12.0
+version: 5.12.1
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -1756,7 +1756,7 @@ obligations:
     prevents: process.traceability
     severity: medium
   OB-REL-9:
-    statement: "Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends"
+    statement: "Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends, unless a document at a live state succeeds one of them and is the other or links the other"
     rationale: "The taxonomy model (docs/spec/taxonomy-model.md) declares two current decisions joined by `conflicts_with` an incoherent state. Where both stay current, a reader who meets either one acts on a ruling that the other contradicts, and nothing tells either author that the disagreement is still open"
     class: cohesion
     prevents: content.inconsistent
