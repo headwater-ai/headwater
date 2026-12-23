@@ -27,7 +27,7 @@ The `headwater-orient` skill tells a session what to do when a task asks for a c
 
 [#2612](https://github.com/headwater-ai/headwater/issues/2612) reports the result. The adopter measured that a session corrected the specification in 0 of 3 runs with the harness alone. It measured 3 of 3 with one paragraph of its own and one skill of its own. This record did not repeat that measurement, and the decision does not depend on the two counts.
 
-[HW-DR-0185](0185-the-consumer-declaration-states-the-corpus-namespace-and-an-x-key-belongs-to-the-adopter.md) is the precedent for a new key of the declaration that carries a promise. The `harness` key, which selects one agent tool, got no record, because it selects which paths the step writes and changes no byte of a file. This key changes the bytes of one file. So the sentence of the contract above is true only with a condition.
+[HW-DR-0185](0185-the-consumer-declaration-states-the-corpus-namespace-and-an-x-key-belongs-to-the-adopter.md) is the precedent for a new key of the declaration that carries a promise. The `harness` key selects one agent tool, and it got no record. It selects which paths the step writes, and it changes no byte of a file. This key changes the bytes of one file. So the sentence of the contract above is true only with a condition.
 
 ## Decision
 
@@ -47,7 +47,7 @@ The `headwater-orient` skill tells a session what to do when a task asks for a c
 
 **A value that the step cannot read is refused, and never read as no policy.** The step refuses an empty value, a list, a mapping, an absolute path and a path with a `..` part. It also refuses a backtick, a line break and each other control character. The path goes into a code span of a skill, and a session opens it from the repository root. Each refused value breaks one of those two uses.
 
-**What opens this again.** The name of the key opens only before the first release that carries it. After that release, an adopter has the line in a declaration. The rule that the engine never opens the file opens when an adopter shows a missing policy file that no session reported. A second file, or a way to name a skill of the adopter as the step after `headwater-orient`, is a new decision, and [#2612](https://github.com/headwater-ai/headwater/issues/2612) excludes both.
+**What opens this again.** The name of the key opens only before the first release that carries it. After that release, an adopter has the line in a declaration. The rule that the engine never opens the file opens when an adopter shows a missing policy file that no session reported. A second file is a new decision. So is a way to name a skill of the adopter as the step after `headwater-orient`. [#2612](https://github.com/headwater-ai/headwater/issues/2612) excludes both.
 
 ## Consequences
 
