@@ -200,6 +200,17 @@ repo="$scratch/repo"
 fresh "$repo"
 commit engine/crates/x/src/lib.rs base
 commit docs/a.md base
+# Engine sources of the scratch repository that name documents. The gate
+# reads a document as an engine path when a Rust source under `engine/crates`
+# names it, or a directory above it, in a string literal. A source that names
+# `docs` itself does not make every document one, because the tests that walk
+# the whole corpus are the risk the gate accepts. A file that is not a Rust
+# source names nothing.
+commit engine/crates/t/tests/reads.rs 'const BUNDLE: &str = "docs/taxonomies/design-spec/bundle.yml";'
+commit engine/crates/t/tests/reads.rs 'const PROBES: &str = "docs/probes";'
+commit engine/crates/t/tests/reads.rs 'let spec = root.join("docs/spec/");'
+commit engine/crates/t/tests/reads.rs 'let all = root.join("docs");'
+commit engine/crates/t/README.md 'This page names "docs/notes/b.md" and is no Rust source.'
 git update-ref refs/remotes/origin/main HEAD
 
 # `paths <case> <branch> <event> <ref> <after_merge> <engine> <tools>`: the
@@ -334,7 +345,7 @@ while read -r path; do
   paths "a change to $path" "c-$n" push "refs/heads/c-$n" false false false
 done <<'ROWS'
 docs/a.md
-docs/spec/check-layer.md
+docs/how-to/check-layer.md
 docs/engine/x.md
 docs/tools/ci/x.md
 docs/README.md
@@ -356,6 +367,56 @@ commit zz.txt 'and a second one'
 commit docs/a.md 'a document again'
 paths 'the same with two files outside the three in middle commits' corpus-and-one push refs/heads/corpus-and-one false true false
 same '  the line of the engine output names the first of the two, as git orders them' 1 "$(printf '%s\n' "$log" | grep -F 'engine steps' | grep -c -F ' LICENSE ')"
+
+printf '# a document that an engine source names, or one under a directory it names, runs the engine steps\n'
+n=0
+while read -r path; do
+  n=$((n + 1))
+  change "d-$n" "$path"
+  paths "a change to $path" "d-$n" push "refs/heads/d-$n" false true false
+  same "  the line of the engine output names $path" 1 "$(printf '%s\n' "$log" | grep -F 'engine steps' | grep -c -F " $path ")"
+done <<'ROWS'
+docs/taxonomies/design-spec/bundle.yml
+docs/probes/a.md
+docs/probes/sub/b.md
+docs/spec/check-layer.md
+ROWS
+git checkout --quiet -b named-last origin/main
+commit docs/a.md 'a document no source names'
+commit docs/z.md 'another'
+commit docs/probes/a.md 'one under a directory a source names'
+paths 'two documents no source names and one a source names' named-last push refs/heads/named-last false true false
+
+printf '# a document beside a named one, and one that only a file that is no Rust source names, skips the engine steps\n'
+n=0
+while read -r path; do
+  n=$((n + 1))
+  change "n-$n" "$path"
+  paths "a change to $path" "n-$n" push "refs/heads/n-$n" false false false
+done <<'ROWS'
+docs/taxonomies/design-spec/doctrine.md
+docs/taxonomies/design-spec/bundle.yml.bak
+docs/taxonomies/a.md
+docs/probesx/a.md
+docs/probes.md
+docs/specx/a.md
+docs/notes/b.md
+ROWS
+
+printf '# the gate decides the same from a list of paths on standard input, and writes no output file\n'
+# `sh tools/ci/merge-gate.sh --paths` is how a count over many commits is
+# made, and how the last table of this suite reads the engine sources of this
+# tree. It reads no event and no history.
+listed() { (cd "$repo" && printf '%s\n' "$@" | GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool" --paths 2>&1); }
+: >"$out"
+: >"$sum"
+same 'one document no source names' 'engine=false tools=false' "$(listed docs/a.md)"
+same 'a document a source names' 'engine=true tools=false' "$(listed docs/a.md docs/taxonomies/design-spec/bundle.yml)"
+same 'a document under a directory a source names' 'engine=true tools=false' "$(listed docs/probes/x/y.md)"
+same 'a tools path' 'engine=true tools=true' "$(listed tools/run/run-dir.sh)"
+same 'a new document with its claim and its reading' 'engine=false tools=false' "$(listed docs/a.md .headwater/ids/pd/HW-PD-0009 .headwater/capture-cost.jsonl)"
+same 'no path at all' 'engine=false tools=false' "$(cd "$repo" && sh "$tool" --paths </dev/null 2>&1)"
+same 'the list mode wrote no line to the output file or the summary' '' "$(cat "$out" "$sum")"
 
 # Paths that only look like one of the three corpus paths, or like a prefix of
 # the tools run set. Each pattern is anchored at both ends where the path is
@@ -429,7 +490,56 @@ git rm --quiet -r --cached . >/dev/null
 commit docs/z.md 'no shared history'
 gate_in "$unrelated" push refs/heads/stranger
 same 'a branch with no merge base runs both' 'after_merge=false engine=true tools=true' "$got"
+
+# With no `engine/crates` the gate cannot say which documents the engine
+# sources name, so a change to a document runs the engine steps.
+noengine="$scratch/no-engine"
+fresh "$noengine"
+commit docs/a.md base
+git update-ref refs/remotes/origin/main HEAD
+git checkout --quiet -b feature
+commit docs/a.md 'a change'
+gate_in "$noengine" push refs/heads/feature
+same 'a change to a document in a repository with no engine sources runs the engine steps' 'after_merge=false engine=true tools=false' "$got"
 cd "$root" || exit 1
+
+# --- the documents that the engine sources of this tree name ----------------
+
+# The cases above plant their own engine sources. These read the ones of this
+# tree, with a command that is not the gate: each string literal of a Rust
+# source under `engine/crates` that opens `docs/` and names a file or a
+# directory of this tree. A change to each such file, or to a file under each
+# such directory, must write `engine=true`. So a test that starts to read a
+# document by name puts that document in the engine run set with no edit to
+# the gate, and this table shows it for every one.
+printf '# each document that an engine source of this tree names runs the engine steps\n'
+if [ -d "$root/engine/crates" ]; then
+  grep -r -o -h --include='*.rs' -E '"docs/[^"\\ ]*"' "$root/engine/crates" | tr -d '"' | sed 's|/*$||' | grep -v -e '/\.$' -e '/\.\.$' -e '/\.\./' | sort -u >"$scratch/named"
+  shown=0
+  missed=''
+  while IFS= read -r path; do
+    if [ -d "$root/$path" ]; then
+      probe="$path/zz-merge-gate.md"
+    elif [ -e "$root/$path" ]; then
+      probe=$path
+    else
+      continue
+    fi
+    shown=$((shown + 1))
+    answer=$(cd "$root" && printf '%s\n' "$probe" | sh "$tool" --paths 2>&1)
+    [ "$answer" = 'engine=true tools=false' ] || missed="$missed $probe"
+  done <"$scratch/named"
+  same "no document that an engine source names skips the engine steps ($shown shown)" '' "$missed"
+  same 'the derivation finds documents, so the case above is no pass over nothing' yes "$([ "$shown" -ge 20 ] && echo yes || echo "only $shown")"
+  for path in docs/taxonomies/design-spec/bundle.yml docs/spec/decisions.md docs/interfaces/README.md; do
+    same "the derivation lists $path" 1 "$(grep -c -x -F "$path" "$scratch/named")"
+    same "  and a change to it writes engine=true" 'engine=true tools=false' "$(cd "$root" && printf '%s\n' "$path" | sh "$tool" --paths 2>&1)"
+  done
+  same 'a document of this tree that no engine source names skips' 'engine=false tools=false' "$(cd "$root" && printf '%s\n' docs/zz-no-source-names-this/a.md | sh "$tool" --paths 2>&1)"
+else
+  failed=$((failed + 1))
+  printf '  FAIL no engine sources at %s, so the derived set cannot be shown\n' "$root/engine/crates"
+fi
 
 # --- the workflow ------------------------------------------------------------
 
