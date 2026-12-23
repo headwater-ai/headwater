@@ -2,6 +2,8 @@
 paths:
   - 'tools/run/integrate.sh'
   - 'tools/run/integrate-fixtures.sh'
+  - 'tools/run/ci-done.sh'
+  - 'tools/run/ci-done-fixtures.sh'
   - '.github/workflows/ci.yml'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
