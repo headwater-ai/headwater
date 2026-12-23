@@ -268,13 +268,11 @@ install_judge() {
 # `check` and `cli` hold the hidden tests of the probe oracles, which
 # `tools/probe/seal.sh` removes from every probe workspace. A `mod` line for a
 # removed file does not compile, so those two wait for the owner's ruling on
-# how an oracle file stays a target of its own. `probe` waits for a second
-# change, because a document under another claim names its `--test fixtures`.
+# how an oracle file stays a target of its own.
 spread_allowed() {
     printf '%s\n' \
         'check|holds a probe-oracle test that seal.sh removes, and a mod line for a removed file does not compile (#2637, slice 3)' \
-        'cli|holds eight probe-oracle tests that seal.sh removes, for the same reason (#2637, slice 3)' \
-        'probe|its one target lands with the documents that name its test files (#2637, slice 2)'
+        'cli|holds eight probe-oracle tests that seal.sh removes, for the same reason (#2637, slice 3)'
 }
 
 # test_target_judge CRATES_DIR ALLOWED_FILE
@@ -485,7 +483,7 @@ set -- $(test_target_judge "$root/engine/crates" "$scratch/spread-allowed" | tai
 tt_crates=$1; tt_one=$2; tt_files=$3
 bad=$(test_target_judge "$root/engine/crates" "$scratch/spread-allowed" | sed '$d')
 same "every test file is compiled, and each crate with several has one target" "" "$bad"
-if [ "$tt_crates" = "$crates" ] && [ "$tt_one" -ge 9 ] && [ "$tt_files" -gt "$tt_one" ]; then
+if [ "$tt_crates" = "$crates" ] && [ "$tt_one" -ge 10 ] && [ "$tt_files" -gt "$tt_one" ]; then
     pass "  over every crate directory ($tt_crates read, $tt_one with one declared target, $tt_files files in them)"
 else
     fail "  over every crate directory" \
