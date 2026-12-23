@@ -921,8 +921,10 @@ same "  and its line states the targets the crate declares" \
 #      root still says `mod oracle;`, which no sealed workspace compiles.
 #      `ungated` gives its held file a `[[test]]` with no feature, so a
 #      sealed workspace has a target with no file. `unlinted` has a step that
-#      names the target with no feature, and a comment that names it with
-#      one, so nothing compiles it. `bare` has an oracle command with no
+#      names the target with no feature, a step that passes the feature
+#      and names `main`, and a comment that names it with the feature, so
+#      nothing compiles it. A command that names `main` of `sound` needs no
+#      feature, and the judge says nothing of it. `bare` has an oracle command with no
 #      feature. `other` passes a different feature in both places. `free`
 #      says no `autotests = false`, so cargo finds its held file itself and
 #      the judge does not read it.
@@ -959,6 +961,8 @@ printf '        # run: cargo clippy --locked -p headwater-unlinted --features pr
 gt_crate bare gated '' '--test oracle' '--features probe-oracle --test oracle'
 gt_crate other gated '' '--features phase-times --test oracle' '--features phase-times --test oracle'
 gt_crate free free '' '--test oracle' '--test oracle'
+printf '      - name: another target\n        run: cargo clippy --locked -p headwater-unlinted --features probe-oracle --test main -- -D warnings\n' >>"$gt/ci.yml"
+printf '  another:\n    command: cargo test -p headwater-sound --test main\n' >>"$gt/probe.yml"
 bad=$(gated_target_judge "$gt/crates" "$gt/probe.yml" "$gt/ci.yml" | sed '$d' |
     sed -e 's/: an oracle holds it and no \[\[test\]\].*/ ungated/' -e 's/: an oracle holds it and .* has `mod .*/ modded/' \
         -e 's/: no step .*/ no-step/' -e 's/: an oracle command .*/ no-feature/' | sort | tr '\n' '|')
