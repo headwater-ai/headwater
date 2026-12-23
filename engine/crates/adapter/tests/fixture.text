@@ -875,8 +875,8 @@ read set
   version relation.key.outside_block 1
   version relation.target.unresolved 7
   version relation.target.is_source 3
-  version relation.target.suspect 14
-  version relation.source.body_changed 1
+  version relation.target.suspect 15
+  version relation.source.body_changed 2
   version relation.reciprocity.missing 4
   version relation.attribute.diverged 1
   version relation.endpoint.not_permitted 1
