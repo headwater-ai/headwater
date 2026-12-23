@@ -1823,8 +1823,8 @@ same "  a link to a fixtures README that is not a file is named, and not skipped
 # other one (`settles_pair` in `engine/crates/check/src/invalid_pair.rs`).
 # Finding 6 of the decision-record doctrine said that the rule "reports the
 # pair once in each file that declares the edge" and stopped there, in the
-# source and in the vendored copy, through two releases of the package after
-# #1541 (#2653). No check reads the sentence: a doctrine is prose, and the
+# source and in the vendored copy, in each of the six tagged releases of the
+# package from v5.6.1 to v5.12.0 (#2653). No check reads the sentence: a doctrine is prose, and the
 # rule's own suite holds what the rule does and not what a page says it does.
 #
 # The unit is the paragraph, which is one line of a page with no hard wrap.
