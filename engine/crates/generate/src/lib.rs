@@ -1645,7 +1645,7 @@ fn shelf_path_clashes(root: &Mapping, entries: &[ShelfOutput]) -> Vec<Declaratio
                 continue;
             };
             let directory = shelf_index::directory_of(pattern);
-            let path = entry.output.replace(shelf_index::SHELF, &directory);
+            let path = shelf_index::placed(&entry.output, &directory);
             if let Some((_, first, other)) = planned
                 .iter()
                 .find(|(earlier, _, other)| *earlier == path && other != name)

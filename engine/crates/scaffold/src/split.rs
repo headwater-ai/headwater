@@ -544,7 +544,7 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                 .map(|scheme| headwater_check::claim::path_of(&scheme.name, &minting.id));
         }
 
-        let place_at = match placement(shelf, ask.place(), &[])
+        let place_at = match placement(shelf, ask.place(), &[], sources.roots)
             .and_then(|at| place(&at, shelf, &proposed.fields, &[], &slug, minting.as_ref()))
         {
             Ok(path) => path,

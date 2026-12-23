@@ -132,7 +132,7 @@ pub(crate) fn emit(
             continue;
         };
         let directory = crate::shelf_index::directory_of(shelf.pattern.source());
-        let path = declaration.output.replace(SHELF, &directory);
+        let path = crate::shelf_index::placed(&declaration.output, &directory);
 
         let (sections, on_shelf) = match named(surface, declaration, &name) {
             Ok(named) => named,

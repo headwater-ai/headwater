@@ -847,6 +847,28 @@ mod tests {
         assert_eq!(paths, ["."]);
     }
 
+    /// A name that is not UTF-8 is a row too, and under the repository root
+    /// its lossy path has nothing in front, as every other row has.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_utf8_under_the_repository_root_has_nothing_in_front() {
+        use std::os::unix::ffi::OsStrExt;
+        let at = Scratch(std::env::temp_dir().join(format!(
+            "headwater-census-lossy-repository-{}",
+            std::process::id()
+        )));
+        std::fs::create_dir_all(&*at).expect("the directory is made");
+        let name = std::ffi::OsStr::from_bytes(b"bad\xff.md");
+        if std::fs::write(at.join(name), "x").is_err() {
+            // A file system that takes only UTF-8 names cannot hold the case.
+            return;
+        }
+        let entries = walk(&Corpus::new(&*at, "."));
+        assert_eq!(entries.len(), 1);
+        assert!(matches!(entries[0].kind, EntryKind::UnreadableName));
+        assert_eq!(entries[0].path, "bad\u{fffd}.md");
+    }
+
     /// A repository root that is a directory and does not read is one row
     /// too, and it is named `.` as the missing one is.
     #[cfg(unix)]

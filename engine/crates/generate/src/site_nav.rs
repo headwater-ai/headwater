@@ -384,8 +384,7 @@ fn index_of(pattern: &str, written: &[String], documents: &[&str]) -> Option<Str
     let mut found: Vec<&String> = written
         .iter()
         .filter(|path| {
-            path.rsplit_once('/')
-                .is_some_and(|(parent, _)| parent == directory)
+            crate::shelf_index::parent_of(path) == directory
                 && matches!(
                     crate::shelf_index::file_name(path)
                         .rsplit_once('.')
@@ -406,9 +405,7 @@ fn pages_of(pattern: &str, pages: &[(String, &str)], documents: &[&str]) -> Vec<
     let mut found: Vec<(String, String)> = pages
         .iter()
         .filter(|(path, _)| {
-            path.rsplit_once('/')
-                .is_some_and(|(parent, _)| parent == directory)
-                && !documents.contains(&path.as_str())
+            crate::shelf_index::parent_of(path) == directory && !documents.contains(&path.as_str())
         })
         .map(|(path, label)| (path.clone(), (*label).to_string()))
         .collect();

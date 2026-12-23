@@ -145,7 +145,7 @@ pub(crate) fn emit(
             continue;
         };
         let directory = directory_of(shelf.pattern.source());
-        let path = declaration.output.replace(SHELF, &directory);
+        let path = placed(&declaration.output, &directory);
 
         let on_shelf: Vec<_> = surface
             .documents()
@@ -342,9 +342,28 @@ pub(crate) fn uncovered(surface: &Surface<'_>, declared: &[Declaration]) -> Vec<
 
 /// The directory a shelf's glob claims: everything before the first glob
 /// construct, with no trailing separator.
+///
+/// The pattern is read in its plain form, so `./decisions/**` claims
+/// `decisions`. A shelf that sits at the repository root, `*.md` or `./**`,
+/// claims the empty directory, and [`placed`] is how an output is written
+/// under it (#2528).
 pub(crate) fn directory_of(pattern: &str) -> String {
+    let pattern = headwater_census::pattern::plain(pattern);
     let stop = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
     pattern[..stop].trim_end_matches('/').to_string()
+}
+
+/// `output` with [`SHELF`] filled by `directory`, which [`directory_of`] gave.
+///
+/// The repository root is the empty directory. A join of it would write
+/// `/README.md` for `{shelf}/README.md`, which is an absolute path, so there
+/// `{shelf}/` is read away and the output is `README.md`. A `{shelf}` with no
+/// `/` after it is `.` under the repository root.
+pub(crate) fn placed(output: &str, directory: &str) -> String {
+    match directory {
+        "" => output.replace(&format!("{SHELF}/"), "").replace(SHELF, "."),
+        _ => output.replace(SHELF, directory),
+    }
 }
 
 /// What a `show` member asks of the rows, and the headings it groups them
@@ -664,7 +683,28 @@ pub(crate) use headwater_doc::relink::relative;
 
 #[cfg(test)]
 mod tests {
-    use super::{heading_text, link_text, relative, render};
+    use super::{directory_of, heading_text, link_text, placed, relative, render};
+
+    /// #2528: a shelf at the repository root claims the empty directory, in
+    /// every spelling of its path, and an output under it is a path from the
+    /// repository root with no `/` and no `./` in front.
+    #[test]
+    fn a_shelf_at_the_repository_root_places_its_output_there() {
+        for pattern in ["*.md", "./*.md", "**", "./**", "././*.md"] {
+            assert_eq!(directory_of(pattern), "", "`{pattern}`");
+        }
+        for pattern in ["decisions/**", "./decisions/**", "decisions/./*.md"] {
+            assert_eq!(directory_of(pattern), "decisions", "`{pattern}`");
+        }
+        assert_eq!(placed("{shelf}/README.md", ""), "README.md");
+        assert_eq!(placed("{shelf}/views/{shelf}/a.md", ""), "views/a.md");
+        assert_eq!(placed("out/{shelf}", ""), "out/.");
+        assert_eq!(
+            placed("{shelf}/README.md", "docs/adr"),
+            "docs/adr/README.md"
+        );
+        assert_eq!(placed(".headwater/nav.yml", ""), ".headwater/nav.yml");
+    }
 
     /// The escaping table of #2378: link text that a Markdown reader reads
     /// as the text it holds, so the row stays one link.

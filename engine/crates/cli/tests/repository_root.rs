@@ -107,7 +107,10 @@ impl Repository {
                  site_nav\n      output: .headwater/nav.yml\n"
             ),
         );
-        let path = format!("{}/{FILE}", shape.folder);
+        let path = match shape.folder {
+            "" => FILE.to_string(),
+            folder => format!("{folder}/{FILE}"),
+        };
         write(&at, &path, DECISION);
         write(
             &at,
@@ -443,4 +446,109 @@ fn a_stale_lock_names_the_repository_root_as_a_dot() {
         flat.contains("it declares the corpus root(s) `.`, and the lock filled `{root}` in its shelf paths with `docs`"),
         "{said}"
     );
+}
+
+/// A shelf that sits directly at the repository root. Its directory is the
+/// repository root, so its index is `README.md`, with no `/` in front, and
+/// `headwater new` writes the next decision beside it. On engine 0.17.0 the
+/// two spellings with `./` worked, because the directory of the shelf read as
+/// `.`, and a first form of this change broke all three: `generate` refused
+/// `/README.md` as an absolute path.
+#[test]
+fn a_shelf_at_the_repository_root_generates_and_scaffolds_there() {
+    for (label, shelf) in [
+        ("filled", "{root}/*.md"),
+        ("dotted", "./*.md"),
+        ("any-depth", "./**"),
+    ] {
+        let repository = Repository::new(
+            &format!("root-shelf-{label}"),
+            &Shape {
+                root: ".",
+                shelf,
+                folder: "",
+                exclusion: "./.headwater/**",
+            },
+        );
+        repository.generated(label);
+        assert!(
+            repository
+                .read("README.md")
+                .contains("](0001-use-a-queue.md"),
+            "{label}: the index stands at `README.md` and lists the decision"
+        );
+        assert!(
+            repository
+                .read(".headwater/nav.yml")
+                .contains("\"Use a queue\": \"0001-use-a-queue.md\""),
+            "{label}: the navigation names the decision: {}",
+            repository.read(".headwater/nav.yml")
+        );
+        assert!(
+            repository
+                .read(".headwater/nav.yml")
+                .contains("\"README.md\""),
+            "{label}: the navigation names the index of the shelf: {}",
+            repository.read(".headwater/nav.yml")
+        );
+        let ran = repository.run(&["explain", FILE]);
+        assert_eq!(ran.code, Some(0), "{label}: {ran:?}");
+        assert!(
+            ran.out.contains("shelf `local_decisions`"),
+            "{label}: {ran:?}"
+        );
+
+        let ran = repository.run(&[
+            "new",
+            "decision",
+            "--shelf",
+            "local_decisions",
+            "--title",
+            "Second thing",
+            "--drafted-by",
+            "a-test",
+        ]);
+        assert_eq!(ran.code, Some(0), "{label}: new: {ran:?}");
+        assert!(
+            repository.at.join("0002-second-thing.md").is_file(),
+            "{label}: the new decision stands at the repository root: {ran:?}"
+        );
+        assert_eq!(
+            repository.read(".headwater/ids/decision_id/ACME-DR-0002"),
+            "0002-second-thing.md\n",
+            "{label}: the claim names the path with nothing in front"
+        );
+        // The tree that `new` left still generates.
+        repository.generated(label);
+    }
+}
+
+/// A `.` segment in the middle of a shelf path is read away as one at the
+/// front is, so the directory of the shelf, and the index under it, hold none.
+#[test]
+fn a_dot_segment_inside_a_shelf_path_is_read_away() {
+    let repository = Repository::new(
+        "inner-dot",
+        &Shape {
+            root: "docs",
+            shelf: "docs/./adr/**",
+            folder: "docs/adr",
+            exclusion: ".headwater/**",
+        },
+    );
+    repository.generated("inner-dot");
+    assert!(
+        repository
+            .read("docs/adr/README.md")
+            .contains("](0001-use-a-queue.md"),
+        "the index stands at `docs/adr/README.md`"
+    );
+    let ran = repository.run(&["generate"]);
+    assert!(
+        ran.out.contains("docs/adr/README.md") && !ran.out.contains("docs/./adr"),
+        "the report names the index in its plain form: {ran:?}"
+    );
+    let ran = repository.run(&["explain", &format!("docs/adr/{FILE}")]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(ran.out.contains("shelf `local_decisions`"), "{ran:?}");
 }
