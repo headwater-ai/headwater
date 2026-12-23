@@ -1,34 +1,31 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# The merge gate: decides whether the `headwater` job of
-# `.github/workflows/ci.yml` runs four suites before a merge (#2630).
+# The merge gate: decides which steps of `.github/workflows/ci.yml` run before
+# a merge (#2630). Both required jobs run it, and it writes three outputs.
 #
 #     sh tools/ci/merge-gate.sh
 #
-# The four suites are `.githooks/fixtures.sh`,
-# `tools/engine/color-fixtures.sh`, `.claude/hooks/fixtures.sh` and
-# `tools/site/figures-fixtures.sh`. Over the 30 green push runs to 2026-12-23
-# their steps had medians of 116, 592, 203 and 438 seconds on a self-hosted
-# runner (n=27), and of 131, 585, 224 and 559 seconds on a hosted one (n=3).
-# That is more than half of the job that every pull request waits on. After
-# the merge, the push run on `main` runs each one, and a release is cut only
-# from a commit whose run on `main` is green (HW-PD-0036).
-#
 # It reads `EVENT`, `GITHUB_REF`, `GITHUB_OUTPUT` and `GITHUB_STEP_SUMMARY`
-# from the environment, and it reads no git history. It appends one line,
-# `after_merge=true` or `after_merge=false`, to `$GITHUB_OUTPUT`, and prints
-# one line that says why. It writes `false` in two cases only:
+# from the environment. It appends three lines to `$GITHUB_OUTPUT`, one for
+# each output, and prints one line for each that says why. It exits 0 always,
+# because a gate that fails a job grants nothing, and a gate that says skip on
+# a value it cannot read takes away a check that was owed (HW-PD-0015). The
+# steps that read an output skip on the literal `false` alone, so a gate that
+# wrote nothing runs every step.
+#
+# `after_merge` decides four suites of the `headwater` job:
+# `.githooks/fixtures.sh`, `tools/engine/color-fixtures.sh`,
+# `.claude/hooks/fixtures.sh` and `tools/site/figures-fixtures.sh`. Over the 30
+# green push runs to 2026-12-23 their steps had medians of 116, 592, 203 and
+# 438 seconds on a self-hosted runner (n=27), and of 131, 585, 224 and 559
+# seconds on a hosted one (n=3). The gate writes `false` in two cases only:
 #
 # - a `push` whose `GITHUB_REF` is a ref other than `refs/heads/main`
 # - a `pull_request` event
 #
 # A push to `main`, every other event, an `EVENT` that is unset or empty, and
-# a `push` whose `GITHUB_REF` is unset or empty each write `true`. It exits 0
-# always, because a gate that fails a job grants nothing, and a gate that
-# says skip on a value it cannot read takes away a check that was owed
-# (HW-PD-0015). The steps that read the output skip on the literal `false`
-# alone, so a gate that wrote nothing runs every suite.
+# a `push` whose `GITHUB_REF` is unset or empty each write `true`.
 #
 # The `pull_request` arm is a deliberate difference from
 # `tools/ci/probe-gate.sh`, which runs its suite on every pull request. A pull
@@ -37,20 +34,81 @@
 # contributor keeps the whole wait that the issue takes away from everybody
 # else.
 #
-# The output is named for what it decides, so that a later output of this
-# script, such as one that names the paths a change touches, can stand beside
-# it. `tools/ci/merge-gate-fixtures.sh` holds each sentence above, and it
-# holds that the workflow reads the output in five places and no other.
+# `engine` decides every step of the `engine` job after its gate step, and
+# `tools` decides the script suites of the `headwater` job that read no file
+# outside the tools run set and run no built engine. Where `after_merge` is
+# `true`, both are `true`, and the gate runs no git command. So the push run
+# on `main` runs every step whatever the merge changed, and a release is cut
+# only from a commit whose run on `main` is green (HW-PD-0036). Where
+# `after_merge` is `false`, the gate reads the change from the merge base of
+# `origin/main` and `HEAD` to `HEAD`, and not the last push, because a path
+# that an earlier commit of the branch changed is still part of what merges.
+# An output is `false` only when that diff succeeded and names no path of its
+# run set. No merge base and a diff that fails each write `true` for both.
+#
+# The engine run set is every path that a step of the `engine` job runs or
+# that an engine test reads from this repository outside `docs/`:
+#
+# - `engine/`, `.github/workflows/`, `.githooks/`, `.gitattributes`,
+#   `tools/ci/`, every path that opens `tools/hw-cargo`,
+#   `tools/repo/crates-index-wait.sh`, `tools/probe/layer-campaign.spec`,
+#   `taxonomy-source/`, `.headwater/packages/`, `.headwater/taxonomy.lock`,
+#   `.headwater/taxonomy.yml`, `.headwater/overlay.yml`, `.headwater/probe.yml`
+#
+# `docs/` is not in it, and that is a risk this gate accepts: an engine test
+# that reads the corpus of this repository can fail on a change to a document
+# alone, and its first run is then the push run on `main`. A run set with
+# `docs/` in it skips almost nothing. `DEVELOPING.md` states the measurement.
+#
+# The tools run set is `tools/`, `.githooks/`, `.claude/` and `.github/`.
+#
+# Each path is read as git wrote it, with two settings. `--no-renames` prints
+# both sides of a rename, so a move out of `engine/` names the old path.
+# `core.quotepath=off` prints a non-ASCII name as it is. A name git still has
+# to quote, one with a quote, a backslash or a control character, opens with
+# `"`, and the gate reads it as a path of both run sets, because it cannot
+# read it.
+#
+# `tools/ci/merge-gate-fixtures.sh` holds each sentence above, and it holds
+# which steps of the workflow read each output.
 
+# `output <name> <true|false>`: one line of `$GITHUB_OUTPUT`.
+output() {
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "$1=$2" >> "$GITHUB_OUTPUT"
+  fi
+}
+
+# `summary <line>`: one line of the step summary.
+summary() {
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    echo "$1" >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
+
+# `say <reason> <true|false>`: the `after_merge` output.
 say() {
   echo "merge-gate: $1"
-  if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    echo "after_merge=$2" >> "$GITHUB_OUTPUT"
+  output after_merge "$2"
+  if [ "$2" = false ]; then
+    summary "Four suites did not run, because $1: \`.githooks/fixtures.sh\`, \`tools/engine/color-fixtures.sh\`, \`.claude/hooks/fixtures.sh\` and \`tools/site/figures-fixtures.sh\`. The push run on \`main\` runs them after the merge."
   fi
-  if [ "$2" = false ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    echo "Four suites did not run, because $1: \`.githooks/fixtures.sh\`, \`tools/engine/color-fixtures.sh\`, \`.claude/hooks/fixtures.sh\` and \`tools/site/figures-fixtures.sh\`. The push run on \`main\` runs them after the merge." >> "$GITHUB_STEP_SUMMARY"
-  fi
+  after_merge=$2
+}
+
+# `both <reason>`: both path outputs are `true`, and the gate ends.
+both() {
+  echo "merge-gate: the engine steps run, because $1"
+  echo "merge-gate: the script suites run, because $1"
+  output engine true
+  output tools true
   exit 0
+}
+
+# `hit <pattern>...`: the first changed path that matches one pattern, or
+# nothing. A name that opens with `"` matches every set.
+hit() {
+  printf '%s\n' "$changed" | grep -m 1 -e '^"' "$@"
 }
 
 case "${EVENT:-}" in
@@ -60,13 +118,44 @@ case "${EVENT:-}" in
   push)
     if [ -z "${GITHUB_REF:-}" ]; then
       say "a push that names no ref runs the four suites" true
-    fi
-    if [ "$GITHUB_REF" = refs/heads/main ]; then
+    elif [ "$GITHUB_REF" = refs/heads/main ]; then
       say "a push to main runs the four suites" true
+    else
+      say "a push to $GITHUB_REF, which is not main, runs the four suites after its merge" false
     fi
-    say "a push to $GITHUB_REF, which is not main, runs the four suites after its merge" false
     ;;
   *)
     say "a ${EVENT:-unnamed} run runs the four suites" true
     ;;
 esac
+
+if [ "$after_merge" != false ]; then
+  both "only a branch push and a pull request skip a step by path"
+fi
+base=$(git merge-base origin/main HEAD 2>/dev/null) || both "there is no merge base with origin/main"
+changed=$(git -c core.quotepath=off diff --no-renames --name-only "$base" HEAD 2>/dev/null) || both "git diff from $base failed"
+
+path=$(hit -e '^engine/' -e '^\.github/workflows/' -e '^\.githooks/' -e '^\.gitattributes$' \
+  -e '^tools/ci/' -e '^tools/hw-cargo' -e '^tools/repo/crates-index-wait\.sh$' \
+  -e '^tools/probe/layer-campaign\.spec$' -e '^taxonomy-source/' \
+  -e '^\.headwater/packages/' -e '^\.headwater/taxonomy\.lock$' -e '^\.headwater/taxonomy\.yml$' \
+  -e '^\.headwater/overlay\.yml$' -e '^\.headwater/probe\.yml$')
+if [ -n "$path" ]; then
+  echo "merge-gate: the engine steps run, because this change names $path since its merge base with origin/main"
+  output engine true
+else
+  echo "merge-gate: the engine steps do not run, because this change names no path of the engine run set since its merge base with origin/main"
+  output engine false
+  summary "The steps of \`Engine tests\` after its gate did not run, because this change names no path of the engine run set since its merge base with \`origin/main\`. That check is green and no engine test ran. The push run on \`main\` runs them after the merge."
+fi
+
+path=$(hit -e '^tools/' -e '^\.githooks/' -e '^\.claude/' -e '^\.github/')
+if [ -n "$path" ]; then
+  echo "merge-gate: the script suites run, because this change names $path since its merge base with origin/main"
+  output tools true
+else
+  echo "merge-gate: the script suites do not run, because this change names no path of the tools run set since its merge base with origin/main"
+  output tools false
+  summary "The script suites of \`headwater check (advisory)\` that read only \`tools/\`, \`.githooks/\`, \`.claude/\` and \`.github/\` did not run, because this change names no path of the tools run set since its merge base with \`origin/main\`. The push run on \`main\` runs them after the merge."
+fi
+exit 0
