@@ -728,6 +728,19 @@ jobs:
         # The suite holds that case, each event that must run, and each error,
         # which says run. It writes only under a temporary directory.
         run: sh tools/ci/probe-gate-fixtures.sh
+      - name: The release gate refuses a commit whose full suite is not green on main
+        # `tools/ci/release-gate.sh` is what `release.yml` runs before it
+        # creates a release, and no pull request runs that workflow
+        # (HW-PD-0012). So this suite is the only run of the gate before a
+        # tag: it drives the script with a fake `gh` over a commit whose `CI`
+        # run is green on a branch and absent on `main`, over each state of
+        # the run on `main` and of the Windows run, and over an API error and
+        # an empty answer, each of which refuses (#2630). It also reads
+        # `release.yml` and `engine-windows.yml` as text, and holds that the
+        # `publish` job needs the gate and that the Windows tests run on
+        # every push to `main`. It needs `jq`, and `python3` with the PyYAML
+        # installed above, and it writes only under a temporary directory.
+        run: sh tools/ci/release-gate-fixtures.sh
       - name: The probe gate decides whether the tuning suite runs
         # `tools/probe/try-fixtures.sh` took a median of 2.0 minutes of a
         # hosted push run (n=58, 2026-12-15 to 2026-12-16), and it reads

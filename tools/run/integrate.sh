@@ -79,6 +79,15 @@
 #     RED: <sha>: <checks>                          CI on <sha> finished red, as `ci-done.sh` names it
 #     CONFLICTING: #<PR>                            GitHub reads the pull request as not mergeable
 #
+# Ready waits on what the ruleset requires and on nothing else. It reads CI
+# with `ci-done.sh --required`, so a workflow run that owns no required check,
+# such as `Engine tests (Windows)`, does not hold a head once each required
+# context has a completed run, and a run or a check that has already
+# completed red is still `RED`. On PR #2606 that wait was 7 minutes after
+# both required checks were green (#2630). `main` reads CI without the flag
+# and still names every run. What a release then requires of the runs that
+# `ready` left behind is `tools/ci/release-gate.sh`.
+#
 # Ready is stricter than `ci-done.sh` green. The `pull_request` run of a
 # same-repository branch skips the required jobs that its `push` run runs.
 # `ci-done.sh` refuses a required check that has only skipped runs, and says
@@ -188,7 +197,10 @@ ready_once() {
         printf 'CONFLICTING: #%s\n' "$pr"
         return 0
     fi
-    out=$(sh "$ci_done" "$sha" 2>&1)
+    # `--required`: an optional run still in progress does not hold a head
+    # whose required checks have each completed (#2630). `main_ci` above reads
+    # every run.
+    out=$(sh "$ci_done" "$sha" --required 2>&1)
     status=$?
     if [ "$status" -ne 0 ]; then
         printf 'ready: %s\n' "$(printf '%s\n' "$out" | tail -n 1)" >&2
