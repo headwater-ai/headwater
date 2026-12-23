@@ -22,7 +22,8 @@
 #     7   the doctrine in the command is the doctrine file, byte for byte
 #     8   the two commands name the same agents
 #     9   every cargo build or test an agent runs goes through tools/hw-cargo
-#     10  the parent dispatches the loop agent, and it dispatches build and verify
+#     10  the parent dispatches the loop agent, and it dispatches build and verify,
+#         by its markers
 #     11  the rule against filing an issue covers the parent, by its marker
 #     12  the Record ruling checks the intake line against the tree
 #     13  each throughput rule of 2026-10-01 has one owner
@@ -423,9 +424,28 @@ fi
 
 # The verify-and-rework loop for one issue is below the parent (#1276,
 # HW-PD-0022). The parent names `hw-iterate` and never `hw-build` or
-# `hw-verify`; `hw-iterate` names both, gives each its own worktree, and can
-# resume its builder by id, which needs `SendMessage` in its tools.
+# `hw-verify`; `hw-iterate` dispatches both, gives each its own worktree, and
+# can resume its builder by id, which needs `SendMessage` in its tools.
+#
+# What `hw-iterate` dispatches is read from markers and not from its prose
+# (#1483). Three rounds of arms that matched prose left 9 of 15 mutants green
+# on #1276, because a sentence can name an agent and an isolation without
+# dispatching either. The marker is one HTML comment for each dispatch,
+#     <!-- hw-dispatch agent=<agent> isolation=<mode> -->
+# and the case holds when `hw-build` and `hw-verify` each have a marker, every
+# marker for either one says `isolation=worktree`, and no marker names an agent
+# outside the loop. The parent side stays a reading of code spans, because
+# `next-run.md` has no bytes free under its ceiling for a marker.
 printf '\n# the parent dispatches hw-iterate, and hw-iterate dispatches hw-build and hw-verify\n'
+# Every dispatch marker of a file, one per line, as `<agent> <isolation>`. A
+# field the marker does not carry prints as `-`.
+dispatch_markers() {
+    grep -oE '<!-- hw-dispatch [^>]*-->' "$1" 2>/dev/null | while IFS= read -r marker; do
+        agent=$(printf '%s\n' "$marker" | sed -n 's/.* agent=\([^ ]*\) .*/\1/p')
+        isolation=$(printf '%s\n' "$marker" | sed -n 's/.* isolation=\([^ ]*\) .*/\1/p')
+        printf '%s %s\n' "${agent:--}" "${isolation:--}"
+    done
+}
 # Prints why the pair fails, or nothing when it holds.
 loop_below_parent() {
     command_file=$1 iterate_file=$2
@@ -438,15 +458,28 @@ loop_below_parent() {
     if [ ! -f "$iterate_file" ]; then
         why="$why; no $(basename "$iterate_file")"
     else
-        inner=$(agent_names_in "$iterate_file")
+        name=$(basename "$iterate_file")
+        markers=$(dispatch_markers "$iterate_file")
         for stage in hw-build hw-verify; do
-            printf '%s\n' "$inner" | grep -qx "$stage" || why="$why; $(basename "$iterate_file") does not dispatch $stage"
+            modes=$(printf '%s\n' "$markers" | sed -n "s/^$stage //p")
+            if [ -z "$modes" ]; then
+                why="$why; $name carries no <!-- hw-dispatch agent=$stage isolation=worktree --> marker"
+                continue
+            fi
+            for mode in $modes; do
+                [ "$mode" = worktree ] || why="$why; $name dispatches $stage with isolation=$mode, not isolation=worktree"
+            done
         done
-        grep -qF 'isolation: "worktree"' "$iterate_file" || why="$why; $(basename "$iterate_file") passes no isolation: \"worktree\""
+        for other in $(printf '%s\n' "$markers" | sed 's/ .*//' | sort -u); do
+            case "$other" in
+                hw-build|hw-verify) ;;
+                *) why="$why; $name carries a dispatch marker for $other, which the loop does not dispatch" ;;
+            esac
+        done
         tools=$(sed -n 's/^tools: *//p' "$iterate_file" | head -1 | tr -d ' ')
         case ",$tools," in
             *,SendMessage,*) ;;
-            *) why="$why; $(basename "$iterate_file") cannot resume its builder: no SendMessage in tools" ;;
+            *) why="$why; $name cannot resume its builder: no SendMessage in tools" ;;
         esac
     fi
     printf '%s' "${why#; }"
@@ -466,21 +499,76 @@ case "$why" in
     *) fail 'a parent that dispatches hw-verify is reported' "reported: \`$why\`" ;;
 esac
 if [ -f "$agents/hw-iterate.md" ]; then
-    sed 's/isolation: "worktree"/isolation unset/g' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'passes no isolation'*) pass 'and a loop agent that passes no isolation is reported' ;;
-        *) fail 'a loop agent that passes no isolation is reported' "reported: \`$why\`" ;;
-    esac
     # The decisive arm (#1483): the prose still says `isolation: "worktree"` and
     # still names `hw-verify` in a code span, and the marker of the verify
     # dispatch is gone. A reading of the prose passes this copy.
     sed 's/ *<!-- hw-dispatch agent=hw-verify [^>]*-->//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    if grep -qF 'isolation: "worktree"' "$scratch/hw-iterate.md" && agent_names_in "$scratch/hw-iterate.md" | grep -qx hw-verify; then
+        why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    else
+        why='the copy lost the prose the arm keeps'
+    fi
     case "$why" in
         *'no <!-- hw-dispatch agent=hw-verify'*) pass 'and a loop agent whose prose names hw-verify and whose marker is gone is reported' ;;
         *) fail 'a loop agent whose prose names hw-verify and whose marker is gone is reported' "reported: \`$why\`" ;;
     esac
+    sed 's/ *<!-- hw-dispatch agent=hw-build [^>]*-->//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
+    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    case "$why" in
+        *'no <!-- hw-dispatch agent=hw-build'*) pass 'and a loop agent with no marker for hw-build is reported' ;;
+        *) fail 'a loop agent with no marker for hw-build is reported' "reported: \`$why\`" ;;
+    esac
+    # The marker names another agent. Two things are then wrong, and each has
+    # its own words: `hw-verify` has no marker, and `hw-explore` has one.
+    sed 's/<!-- hw-dispatch agent=hw-verify /<!-- hw-dispatch agent=hw-explore /' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
+    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    case "$why" in
+        *'a dispatch marker for hw-explore, which the loop does not dispatch'*) pass 'and a marker that names an agent outside the loop is reported' ;;
+        *) fail 'a marker that names an agent outside the loop is reported' "reported: \`$why\`" ;;
+    esac
+    case "$why" in
+        *'no <!-- hw-dispatch agent=hw-verify'*) pass 'and the agent that marker should name is reported as having none' ;;
+        *) fail 'the agent that marker should name is reported as having none' "reported: \`$why\`" ;;
+    esac
+    # An agent name that only contains the right one is another agent.
+    sed 's/<!-- hw-dispatch agent=hw-build /<!-- hw-dispatch agent=hw-builder /' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
+    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    case "$why" in
+        *'no <!-- hw-dispatch agent=hw-build '*'a dispatch marker for hw-builder,'*) pass 'and a marker that names a word containing hw-build is reported' ;;
+        *) fail 'a marker that names a word containing hw-build is reported' "reported: \`$why\`" ;;
+    esac
+    # The isolation field, for each stage on its own, with the prose left as it is.
+    for stage in hw-build hw-verify; do
+        sed "s/<!-- hw-dispatch agent=$stage isolation=worktree -->/<!-- hw-dispatch agent=$stage isolation=none -->/" "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
+        why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+        case "$why" in
+            "hw-iterate.md dispatches $stage with isolation=none, not isolation=worktree") pass "and a marker for $stage whose isolation is not worktree is reported, and nothing else is" ;;
+            *) fail "a marker for $stage whose isolation is not worktree is reported, and nothing else is" "reported: \`$why\`" ;;
+        esac
+    done
+    sed 's/<!-- hw-dispatch agent=hw-verify isolation=worktree -->/<!-- hw-dispatch agent=hw-verify -->/' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
+    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    case "$why" in
+        *'dispatches hw-verify with isolation=-,'*) pass 'and a marker with no isolation field is reported' ;;
+        *) fail 'a marker with no isolation field is reported' "reported: \`$why\`" ;;
+    esac
+    # A second marker for one agent does not hide behind the first.
+    cp "$agents/hw-iterate.md" "$scratch/hw-iterate.md"
+    printf 'A second dispatch. <!-- hw-dispatch agent=hw-build isolation=none -->\n' >> "$scratch/hw-iterate.md"
+    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    case "$why" in
+        *'dispatches hw-build with isolation=none'*) pass 'and a second marker for hw-build with another isolation is reported' ;;
+        *) fail 'a second marker for hw-build with another isolation is reported' "reported: \`$why\`" ;;
+    esac
+    # The prose is free: with every `isolation: "worktree"` reworded and the
+    # two stage names out of their code spans, the markers still hold the case.
+    sed 's/isolation: "worktree"/a tree of its own/g; s/`hw-build`/the builder/g; s/`hw-verify`/the verifier/g' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
+    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
+    if [ -z "$why" ] && ! grep -qF 'isolation: "worktree"' "$scratch/hw-iterate.md"; then
+        pass 'and a reworded loop agent that keeps its two markers holds'
+    else
+        fail 'a reworded loop agent that keeps its two markers holds' "reported: \`$why\`"
+    fi
     sed '/^tools:/s/, *SendMessage//; /^tools:/s/SendMessage, *//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
     why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
     case "$why" in
