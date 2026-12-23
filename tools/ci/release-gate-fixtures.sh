@@ -14,8 +14,8 @@
 # It also reads `release.yml` and `engine-windows.yml` as text, because no pull
 # request runs a release workflow (HW-PD-0012): the `publish` job needs the
 # `gate` job, the `gate` job runs the script on the tag of the run, and the
-# Windows workflow runs on every push to `main` with no filter and no
-# cancelled run. A copy of the two files with one edit holds each sentence.
+# Windows workflow runs on every push to `main` with no filter, and each
+# commit of `main` keeps its run. A copy of the two files with one edit holds each sentence.
 #
 # It needs `jq`, and `python3` with `PyYAML` for the two workflow files, and
 # no network and no token. Without either it is red, never skipped. `gh` is a fake on `PATH` for the
@@ -290,6 +290,8 @@ if win is not None:
     conc = win.get("concurrency") or {}
     if not isinstance(conc, dict) or conc.get("cancel-in-progress") != "${{ github.ref != \x27refs/heads/main\x27 }}":
         print("engine-windows.yml can cancel a run on `main`, so a commit of `main` can have no Windows run")
+    elif conc.get("group") != "${{ github.workflow }}-${{ github.ref == \x27refs/heads/main\x27 && github.sha || github.ref }}":
+        print("the concurrency group of engine-windows.yml does not name the commit on `main`, so a newer run can replace one that waits")
 '
 wiring() { python3 -c "$wiring_py" "$1" 2>&1; }
 
@@ -334,6 +336,8 @@ broken "a path filter on the Windows push trigger is refused" engine-windows.yml
     's/^    branches: \[main\]$/    branches: [main]\n    paths: ["engine\/**"]/' 'carries a filter'
 broken "a Windows run on main that a newer push cancels is refused" engine-windows.yml \
     's/^  cancel-in-progress: .*$/  cancel-in-progress: true/' 'can cancel a run on `main`'
+broken "a Windows run on main that waits, and that a newer run replaces, is refused" engine-windows.yml \
+    's/^  group: .*$/  group: ${{ github.workflow }}-${{ github.ref }}/' 'does not name the commit on `main`'
 
 echo "$passed passed; $failed failed"
 [ "$failed" -eq 0 ]

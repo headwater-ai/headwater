@@ -16,7 +16,8 @@
 # `tools/ci/release-gate.sh` refuses a release of a commit that has no green
 # run of this workflow, and a pull request that names no engine path never
 # ran it. So without the push run, most commits of `main` would have no run
-# and the gate would refuse them all. A filter on the push trigger would
+# and the gate would refuse them all. Each commit of `main` keeps its run,
+# as the comment on `concurrency` below says. A filter on the push trigger would
 # bring that back for each commit it skipped. The push to `main` is the only
 # push that starts it: a branch gets its run from `pull_request`. It has no
 # `merge_group` trigger, and since HW-PD-0030 retired the merge queue no
@@ -65,11 +66,14 @@ on:
   workflow_dispatch:
 
 # Per ref, and every ref but `main` cancels a superseded run (HW-PD-0017: key
-# on the ref and never on the event). `main` keeps every run, as `ci.yml`
-# does, because the release gate reads the run of one commit, and a run that
-# the next merge cancelled would leave that commit with none.
+# on the ref and never on the event). On `main` the group also names the
+# commit, so each commit of `main` has a group of its own and keeps its run.
+# The release gate reads the run of one commit. A group for the ref alone
+# keeps the run in progress and lets a newer run replace one that waits, and
+# this job runs longer than the time between two merges, so that commit
+# would have no run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:

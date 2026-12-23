@@ -803,10 +803,10 @@ jobs:
 
   gate:
     name: The full suite is green on the commit of the tag
-    # A pull request merges on its two required checks, and the slow fixture
-    # steps of `ci.yml` and the Windows tests run on `main` after the merge
-    # (#2630). So a commit of `main` can be merged and not yet tested in
-    # full. `tools/ci/release-gate.sh` refuses a commit that has no green
+    # A pull request merges on its two required checks. The Windows tests
+    # are no required check, and a step of `ci.yml` that a gate script skips
+    # on a branch runs on the push to `main` after the merge (#2630). So a
+    # commit of `main` can be merged and not yet tested in full. `tools/ci/release-gate.sh` refuses a commit that has no green
     # `push` run of `ci.yml` on `main` or no green run of
     # `engine-windows.yml`, and it prints which one is missing. Its header
     # states the rule, and `tools/ci/release-gate-fixtures.sh` holds it,

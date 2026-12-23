@@ -40,7 +40,7 @@ A commit of `main` can thus be merged and not yet tested in full. Before this re
 
 ## Decision
 
-**A release is cut only from a commit that has both of these runs:**
+This record rules the engine release, which `release.yml` creates. **An engine release is cut only from a commit that has both of these runs:**
 
 1. A completed `push` run of `.github/workflows/ci.yml` whose head branch is `main` and whose conclusion is `success`.
 2. A completed run of `.github/workflows/engine-windows.yml` whose conclusion is `success`.
@@ -56,7 +56,7 @@ Nothing reads as green by default. The script knows a workflow by the path of it
 
 **`release.yml` runs the script in its `gate` job, and its `publish` job needs that job.** The `gate` job has the same condition as `publish`. So a hand run with `publish: false` builds each archive and runs each smoke job, and it asks nothing of CI. The `gate` job alone has the `actions: read` permission.
 
-**`engine-windows.yml` runs on each push to `main`, and that trigger has no path filter.** Without it, a commit whose pull request named no engine path has no Windows run, and the gate refuses it. On `main` a newer run does not cancel an older one, as [HW-PD-0017](0017-ci-concurrency-is-per-ref-and-every-ref-but-main-cancels-a-superseded-run.md) rules for `ci.yml`. The job stays out of the ruleset. Its `pull_request` trigger keeps its path filter, which [HW-PD-0015](0015-a-condition-in-ci-may-take-work-away-and-never-grant-it-so-one-run-per-commit-comes-from-a-job-level-if.md) forbids only for a required check.
+**`engine-windows.yml` runs on each push to `main`, and that trigger has no path filter.** Without it, a commit whose pull request named no engine path has no Windows run, and the gate refuses it. On `main` the concurrency group of the workflow names the commit. So a run on `main` never cancels the run of a different commit, and it never replaces one that waits. [HW-PD-0017](0017-ci-concurrency-is-per-ref-and-every-ref-but-main-cancels-a-superseded-run.md) rules that `main` keeps each run. A group for each ref keeps the run in progress, and it lets a newer run replace a run that waits. The job stays out of the ruleset. Its `pull_request` trigger keeps its path filter, which [HW-PD-0015](0015-a-condition-in-ci-may-take-work-away-and-never-grant-it-so-one-run-per-commit-comes-from-a-job-level-if.md) forbids only for a required check.
 
 **The Windows run can come from a person.** The script accepts a run of `engine-windows.yml` from each event. When the run of a commit is cancelled, a person runs it again, or starts the workflow by hand at that commit.
 
@@ -68,7 +68,7 @@ No pull request runs `release.yml` ([HW-PD-0012](0012-the-release-workflows-are-
 
 Each push to `main` now starts one run on a hosted Windows runner. Before this record, only a pull request that named an engine path started one.
 
-The gate reads the conclusion of a workflow run. It does not read which steps of that run were skipped. A gate script that skips a step of `ci.yml` writes `false` only on a push to a branch other than `main`, as [HW-PD-0015](0015-a-condition-in-ci-may-take-work-away-and-never-grant-it-so-one-run-per-commit-comes-from-a-job-level-if.md) rules. That rule is why a green `push` run on `main` is a run of every step.
+The gate reads the conclusion of a workflow run. It does not read which steps of that run were skipped. So a step of `ci.yml` that tests the tree and skips on a branch must run on a push to `main`. `tools/ci/probe-gate.sh` is the pattern: it writes `false` only on a push to a branch other than `main`. One step of `ci.yml` skips on `main` on purpose. It reports the findings of a change, and a push to `main` has no change to report.
 
 `publish-crates.yml` and `release-taxonomy.yml` do not run the gate. An engine tag starts `publish-crates.yml` at the same time as `release.yml`, so the crates of a refused release can reach crates.io. The person who runs the script before the tag is the only control for those two workflows.
 

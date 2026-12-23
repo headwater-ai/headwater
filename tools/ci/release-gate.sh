@@ -6,10 +6,13 @@
 #
 #     sh tools/ci/release-gate.sh <sha or tag>
 #
-# A pull request no longer waits on every suite. The slow fixture steps of
-# `.github/workflows/ci.yml` run on the push to `main` after the merge, and
-# the Windows tests of `.github/workflows/engine-windows.yml` are no required
-# check. So a commit of `main` can be merged and not yet tested in full, and
+# A pull request does not wait on every suite. A step of
+# `.github/workflows/ci.yml` that a gate script skips on a branch runs on the
+# push to `main` after the merge, and the Windows tests of
+# `.github/workflows/engine-windows.yml` are no required check, so
+# `integrate.sh ready` does not wait for them. The push run on `main` is also
+# the first test of the merged tree (HW-PD-0030). So a commit of `main` can
+# be merged and not yet tested in full, and
 # a tag on it would ship what no step ran. `release.yml` runs this script on
 # the commit of its tag, in a job that its `publish` job needs, and the
 # release guide names it as the way to choose a commit.
@@ -18,8 +21,9 @@
 #
 # - A completed `push` run of `.github/workflows/ci.yml` whose head branch is
 #   `main` and whose conclusion is `success`. A green run of the same commit
-#   on another branch does not count, because the steps that left the pull
-#   request run on `main` alone. A `pull_request` run does not count either.
+#   on another branch does not count, because a step that skips on a branch
+#   runs on `main` alone, and the branch run did not test the merged tree. A
+#   `pull_request` run does not count either.
 # - A completed run of `.github/workflows/engine-windows.yml` whose conclusion
 #   is `success`, whatever started it, so that a person can start one on the
 #   commit when a run was cancelled.
