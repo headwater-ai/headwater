@@ -655,3 +655,40 @@ mod prefix_tests {
         assert_eq!(prefix_of("docs/plan.md", "docs"), "plan.md");
     }
 }
+
+#[cfg(test)]
+mod repository_root_tests {
+    use super::{index_of, pages_of};
+
+    /// #2528: a file at the repository root has no `/` in its path, and its
+    /// directory is the empty one that a shelf at the repository root claims.
+    /// So such a shelf finds its index and its generated pages, and a file one
+    /// directory down is not taken for either.
+    #[test]
+    fn a_shelf_at_the_repository_root_finds_its_index_and_its_pages() {
+        let written = vec!["README.md".to_string(), "docs/README.md".to_string()];
+        for pattern in ["*.md", "./*.md", "./**"] {
+            assert_eq!(
+                index_of(pattern, &written, &[]),
+                Some("README.md".to_string()),
+                "`{pattern}`"
+            );
+        }
+        assert_eq!(
+            index_of("docs/**", &written, &[]),
+            Some("docs/README.md".to_string())
+        );
+        let pages = vec![
+            ("views.md".to_string(), "Views"),
+            ("docs/views.md".to_string(), "Deep"),
+        ];
+        assert_eq!(
+            pages_of("./**", &pages, &[]),
+            vec![("views.md".to_string(), "Views".to_string())]
+        );
+        assert_eq!(
+            pages_of("docs/**", &pages, &[]),
+            vec![("docs/views.md".to_string(), "Deep".to_string())]
+        );
+    }
+}

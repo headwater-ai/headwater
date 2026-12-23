@@ -551,4 +551,26 @@ fn a_dot_segment_inside_a_shelf_path_is_read_away() {
     let ran = repository.run(&["explain", &format!("docs/adr/{FILE}")]);
     assert_eq!(ran.code, Some(0), "{ran:?}");
     assert!(ran.out.contains("shelf `local_decisions`"), "{ran:?}");
+
+    // `headwater new` builds its path from the shelf path too.
+    let ran = repository.run(&[
+        "new",
+        "decision",
+        "--shelf",
+        "local_decisions",
+        "--title",
+        "Second thing",
+        "--drafted-by",
+        "a-test",
+    ]);
+    assert_eq!(ran.code, Some(0), "new: {ran:?}");
+    assert_eq!(
+        repository.read(".headwater/ids/decision_id/ACME-DR-0002"),
+        "docs/adr/0002-second-thing.md\n",
+        "the claim names the path in its plain form"
+    );
+    assert!(
+        ran.out.contains("wrote docs/adr/0002-second-thing.md"),
+        "{ran:?}"
+    );
 }
