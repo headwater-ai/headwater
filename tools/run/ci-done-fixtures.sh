@@ -231,6 +231,102 @@ checks_json 'completed|success|Engine tests|9011' 'completed|cancelled|Route|901
 run "$full"; status=$?
 if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out" && [ "$(grep -c superseded "$scratch/out")" -eq 2 ]; then ok "a push run and a pull_request run each supersede a cancelled pull_request run"; else bad "cancelled pull_request run (exit $status)"; fi
 
+# #2630: `integrate.sh ready` waited on `Engine tests (Windows)`, which no rule
+# requires, for 7 minutes after both required checks were green on PR #2606.
+# `--required` takes that wait away and hides no failure it can already see.
+win_running='12|in_progress|-|Engine tests (Windows)|9012|topic|pull_request'
+echo "--required: both required checks green and the Windows run in progress is finished and green"
+runs_json '11|completed|success|CI|9011|topic' "$win_running"
+checks_json 'completed|success|Route|9011' 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'
+run --required "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out" && [ "$(tail -n 1 "$scratch/out")" = 'ci-done: 01234567 green' ] \
+    && grep -qx 'run 12 in_progress Engine tests (Windows) (not waited on: no rule requires a check of it)' "$scratch/out"; then
+    ok "green, the last line is the verdict, and the run it did not wait on is printed as such"
+else bad "--required with an optional run in progress (exit $status)"; fi
+run "$full" --required; s1=$?
+if [ "$s1" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out"; then ok "the flag is read after the commit too"; else bad "--required after the commit (exit $s1)"; fi
+run "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q '1 of 2 workflow runs and 3 of 4 check runs' "$scratch/err"; then ok "the default mode still waits on the same commit"; else bad "default mode on the same commit (exit $status)"; fi
+
+echo "--required: an optional run that has completed red is still red"
+runs_json '11|completed|success|CI|9011|topic' '12|completed|failure|Engine tests (Windows)|9012|topic|pull_request'
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'completed|failure|Engine tests (Windows)|9012'
+run --required "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 red: Engine tests (Windows), workflow Engine tests (Windows)' "$scratch/out"; then ok "the mode hides no failure it can already see"; else bad "--required with an optional run red (exit $status)"; fi
+
+echo "--required: a required check red beside an optional run in progress is red at once"
+runs_json '11|completed|failure|CI|9011|topic' "$win_running"
+checks_json 'completed|failure|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'
+run --required "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 red: Engine tests, workflow CI' "$scratch/out"; then ok "red, and the running optional run is not named as a failure"; else bad "--required red required check (exit $status)"; fi
+
+echo "--required: no required context complete yet is not finished"
+runs_json '11|in_progress|-|CI|9011|topic' "$win_running"
+checks_json 'completed|success|Route|9011' 'in_progress|-|Engine tests|9011' 'in_progress|-|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$scratch/out" ] && grep -q '0 of 2 workflow runs and 1 of 4 check runs' "$scratch/err"; then ok "every run holds the wait, as in the default mode"; else bad "--required with nothing required complete (exit $status)"; fi
+checks_json 'completed|success|Route|9011'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q '0 of 2 workflow runs' "$scratch/err"; then ok "a required job behind needs: with no check run yet holds every run"; else bad "--required with no required check run (exit $status)"; fi
+
+echo "--required: one required context complete and the other running is not finished"
+runs_json '11|in_progress|-|CI|9011|topic' "$win_running"
+checks_json 'completed|success|Engine tests|9011' 'in_progress|-|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q '0 of 2 workflow runs and 1 of 3 check runs' "$scratch/err"; then ok "each required context wants a completed run before a wait is taken away"; else bad "--required with one required context running (exit $status)"; fi
+
+echo "--required: a second run of the workflow that owns a required check holds the wait"
+runs_json '11|completed|success|CI|9011|topic' '13|in_progress|-|CI|9013|other'
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q '1 of 2 workflow runs' "$scratch/err"; then ok "its required jobs have no check run yet, and it is still waited on"; else bad "--required with a second CI run (exit $status)"; fi
+runs_json '11|completed|success|CI|9011|topic' '13|in_progress|-|Preview|9013|topic'
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Engine tests|9013'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q '1 of 2 workflow runs' "$scratch/err"; then ok "a run of any workflow whose check suite owns a required check run holds the wait"; else bad "--required with a required check in another suite (exit $status)"; fi
+
+echo "--required: a running run with no check suite cannot be read, so it holds the wait"
+runs_json '11|completed|success|CI|9011|topic' '12|in_progress|-|Engine tests (Windows)|-|topic|pull_request'
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q '1 of 2 workflow runs' "$scratch/err"; then ok "a missing suite id is a doubt, and a doubt waits"; else bad "--required with no suite id (exit $status)"; fi
+
+echo "--required: a check from outside Actions that no rule requires is not waited on"
+runs_json '11|completed|success|CI|9011|topic'
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Workers Builds|9099' 'queued|-|Another bot|-'
+run --required "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out" && grep -qx 'check Workers Builds in_progress (not waited on: no rule requires it)' "$scratch/out" \
+    && grep -qx 'check Another bot queued (not waited on: no rule requires it)' "$scratch/out"; then ok "green, and each check it did not wait on is printed"; else bad "--required with an external check (exit $status)"; fi
+
+echo "--required: a required check with only skipped runs is still not finished"
+runs_json '11|completed|success|CI|9011|topic|pull_request' "$win_running"
+checks_json 'completed|success|Route|9011' 'completed|skipped|Engine tests|9011' 'completed|skipped|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$scratch/out" ] && grep -q '1 of 2 workflow runs' "$scratch/err"; then ok "a skipped run completes no required context, so every run holds the wait"; else bad "--required with skipped required checks (exit $status)"; fi
+
+echo "--required: a ruleset that cannot be read, or that names no check, takes no wait away"
+runs_json '11|completed|success|CI|9011|topic' "$win_running"
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'
+RULES="$scratch/no-such-ruleset"
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$scratch/out" ] && grep -q 'could not be read' "$scratch/err"; then ok "an unreadable ruleset is not finished"; else bad "--required with an unreadable ruleset (exit $status)"; fi
+echo '[{"type": "deletion"}]' > "$scratch/no-checks.json"
+RULES="$scratch/no-checks.json"
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$scratch/out" ] && grep -q 'names no required check' "$scratch/err"; then ok "a ruleset with no required check is not finished"; else bad "--required with no required check (exit $status)"; fi
+unset RULES
+
+echo "--required: the superseded-run rule still holds (HW-PO-0212)"
+runs_json '11|completed|success|CI|9011|main' '14|completed|cancelled|CI|9014|fix/809-derived-check-attr' "$win_running"
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'completed|cancelled|Engine tests|9014' 'in_progress|-|Engine tests (Windows)|9012'
+run --required "$full"; status=$?
+if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out" && grep -qx 'run 14 cancelled CI (superseded, fix/809-derived-check-attr)' "$scratch/out" \
+    && grep -q '^run 12 in_progress Engine tests (Windows) (not waited on' "$scratch/out"; then ok "a superseded run is dropped and an optional run is not waited on, on one commit"; else bad "--required with a superseded run (exit $status)"; fi
+
+echo "an option the script does not know is refused with exit 2"
+run --optional "$full"; status=$?
+if [ "$status" -eq 2 ] && grep -q 'does not know' "$scratch/err"; then ok "an unknown option is not read as a commit"; else bad "unknown option (exit $status)"; fi
+
 echo "a short sha is resolved before the runs endpoint is asked"
 runs_json '11|completed|success|CI|9011|main'
 checks_json 'completed|success|Lint|9011'
