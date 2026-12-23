@@ -205,11 +205,17 @@ commit docs/a.md base
 # names it, or a directory above it, in a string literal. A source that names
 # `docs` itself does not make every document one, because the tests that walk
 # the whole corpus are the risk the gate accepts. A file that is not a Rust
-# source names nothing.
+# source names nothing. A literal can open with `../`, end in a fragment, or
+# hold a pattern, and then the directory before the pattern is what it names.
 commit engine/crates/t/tests/reads.rs 'const BUNDLE: &str = "docs/taxonomies/design-spec/bundle.yml";'
 commit engine/crates/t/tests/reads.rs 'const PROBES: &str = "docs/probes";'
 commit engine/crates/t/tests/reads.rs 'let spec = root.join("docs/spec/");'
 commit engine/crates/t/tests/reads.rs 'let all = root.join("docs");'
+commit engine/crates/t/tests/reads.rs 'let all = root.join("docs/");'
+commit engine/crates/t/src/lib.rs 'const PAGE: &str = include_str!("../../../docs/rel/d.md");'
+commit engine/crates/t/src/lib.rs 'let link = "docs/frag/c.md#here";'
+commit engine/crates/t/src/lib.rs 'let glob = "docs/glob/sub/*.md";'
+commit engine/crates/t/src/lib.rs 'let made = format!("docs/made/{name}.md");'
 commit engine/crates/t/README.md 'This page names "docs/notes/b.md" and is no Rust source.'
 git update-ref refs/remotes/origin/main HEAD
 
@@ -380,6 +386,10 @@ docs/taxonomies/design-spec/bundle.yml
 docs/probes/a.md
 docs/probes/sub/b.md
 docs/spec/check-layer.md
+docs/rel/d.md
+docs/frag/c.md
+docs/glob/sub/a.md
+docs/made/a.md
 ROWS
 git checkout --quiet -b named-last origin/main
 commit docs/a.md 'a document no source names'
@@ -401,6 +411,9 @@ docs/probesx/a.md
 docs/probes.md
 docs/specx/a.md
 docs/notes/b.md
+docs/rel/e.md
+docs/glob/a.md
+docs/frag/c.md.bak
 ROWS
 
 printf '# the gate decides the same from a list of paths on standard input, and writes no output file\n'
