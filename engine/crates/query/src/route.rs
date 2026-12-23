@@ -56,6 +56,7 @@ use crate::{terms, Document, Pointer, Surface};
 use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
 use headwater_graph::declarations::Governs;
 use headwater_graph::{Edge, Target};
+use std::collections::{HashMap, HashSet};
 
 /// How much of a route a ranking may fill, which [AI integration](../../../../docs/spec/ai-integration.md) calls a budget.
 ///
@@ -1130,33 +1131,52 @@ impl Surface<'_> {
 /// its cost and its order without a corpus.
 ///
 /// `pair` answers the governing path and then the governed path of one edge.
+///
+/// The edges are read once, before the first pass, and `pair` is called once
+/// for each edge (#2664). Before that, each test of two pointers walked every
+/// edge and resolved its relation by name, so one `headwater generate` over
+/// this repository spent about three quarters of its time here. A path of the
+/// list gets a number, an edge between two paths of the list becomes a pair of
+/// numbers, and the passes read that set. The passes themselves did not
+/// change, because their search order decides the bytes of every projection
+/// that calls this.
 fn order_by_precedence<E, F>(pointers: &mut Vec<Pointer>, edges: &[E], pair: F)
 where
     F: for<'e> Fn(&'e E) -> Option<(&'e str, &'e str)>,
 {
-    let governs = |first: &Pointer, second: &Pointer| {
-        edges.iter().any(|edge| {
-            pair(edge).is_some_and(|(governing, governed)| {
-                governing == first.path && governed == second.path
-            })
+    let mut numbers: HashMap<&str, usize> = HashMap::new();
+    // The number of the path at each place, beside the place it started at.
+    let mut places: Vec<(usize, usize)> = Vec::with_capacity(pointers.len());
+    for (start, pointer) in pointers.iter().enumerate() {
+        let next = numbers.len();
+        let number = *numbers.entry(pointer.path.as_str()).or_insert(next);
+        places.push((number, start));
+    }
+    let governs: HashSet<(usize, usize)> = edges
+        .iter()
+        .filter_map(|edge| {
+            let (governing, governed) = pair(edge)?;
+            Some((*numbers.get(governing)?, *numbers.get(governed)?))
         })
-    };
-    for _ in 0..pointers.len() {
+        .collect();
+    for _ in 0..places.len() {
         let mut moved = false;
-        'pass: for i in 0..pointers.len() {
-            for j in (i + 1)..pointers.len() {
-                if governs(&pointers[j], &pointers[i]) {
-                    let governing = pointers.remove(j);
-                    pointers.insert(i, governing);
+        'pass: for i in 0..places.len() {
+            for j in (i + 1)..places.len() {
+                if governs.contains(&(places[j].0, places[i].0)) {
+                    let governing = places.remove(j);
+                    places.insert(i, governing);
                     moved = true;
                     break 'pass;
                 }
             }
         }
         if !moved {
-            return;
+            break;
         }
     }
+    let mut taken: Vec<Option<Pointer>> = std::mem::take(pointers).into_iter().map(Some).collect();
+    pointers.extend(places.iter().filter_map(|&(_, start)| taken[start].take()));
 }
 
 /// The task terms that separate one document of the corpus from the others.
@@ -1723,6 +1743,220 @@ mod tests {
         assert!(
             took < std::time::Duration::from_secs(5),
             "ordering 2,000 pointers against 20,000 edges took {took:?}"
+        );
+    }
+
+    /// The order as it was before #2664, kept as the reference: every test of
+    /// two pointers walks every edge. [`order_by_precedence`] must write what
+    /// this writes, because the stored projections were written by it.
+    fn order_by_walking_the_edges(pointers: &mut Vec<Pointer>, edges: &[Ends]) {
+        let governs = |first: &Pointer, second: &Pointer| {
+            edges.iter().any(|edge| {
+                pair(edge).is_some_and(|(governing, governed)| {
+                    governing == first.path && governed == second.path
+                })
+            })
+        };
+        for _ in 0..pointers.len() {
+            let mut moved = false;
+            'pass: for i in 0..pointers.len() {
+                for j in (i + 1)..pointers.len() {
+                    if governs(&pointers[j], &pointers[i]) {
+                        let governing = pointers.remove(j);
+                        pointers.insert(i, governing);
+                        moved = true;
+                        break 'pass;
+                    }
+                }
+            }
+            if !moved {
+                return;
+            }
+        }
+    }
+
+    /// Both orders of one list, as `summary: path` so that two pointers with
+    /// one path stay apart.
+    fn both(list: &[&str], edges: &[Ends]) -> (Vec<String>, Vec<String>) {
+        let pointers: Vec<Pointer> = list
+            .iter()
+            .enumerate()
+            .map(|(n, path)| Pointer {
+                summary: Some(n.to_string()),
+                ..at(path)
+            })
+            .collect();
+        let written = |pointers: &[Pointer]| -> Vec<String> {
+            pointers
+                .iter()
+                .map(|pointer| {
+                    format!(
+                        "{}: {}",
+                        pointer.summary.as_deref().unwrap_or(""),
+                        pointer.path
+                    )
+                })
+                .collect()
+        };
+        let (mut new, mut reference) = (pointers.clone(), pointers);
+        order_by_precedence(&mut new, edges, pair);
+        order_by_walking_the_edges(&mut reference, edges);
+        (written(&new), written(&reference))
+    }
+
+    /// The order that reads the edges once is the order that walked them, on
+    /// each shape that can separate the two (#2664).
+    #[test]
+    fn an_order_that_reads_the_edges_once_is_the_order_that_walked_them() {
+        use Governs::{Neither, Source, Target};
+        let cases: Vec<(&str, Vec<&str>, Vec<Ends>, Option<Vec<&str>>)> = vec![
+            (
+                "no edge",
+                vec!["c", "a", "b"],
+                vec![],
+                Some(vec!["0: c", "1: a", "2: b"]),
+            ),
+            (
+                "an empty list",
+                vec![],
+                vec![edge("a", "b", Source)],
+                Some(vec![]),
+            ),
+            (
+                "one pointer",
+                vec!["a"],
+                vec![edge("a", "a", Source)],
+                Some(vec!["0: a"]),
+            ),
+            (
+                "a chain, written in reverse",
+                vec!["c", "b", "a"],
+                vec![edge("a", "b", Source), edge("b", "c", Source)],
+                Some(vec!["2: a", "1: b", "0: c"]),
+            ),
+            (
+                "a nucleus four places below its satellite",
+                vec!["satellite", "w", "x", "y", "nucleus"],
+                vec![edge("nucleus", "satellite", Source)],
+                Some(vec!["4: nucleus", "0: satellite", "1: w", "2: x", "3: y"]),
+            ),
+            (
+                "an edge whose target governs",
+                vec!["b", "a"],
+                vec![edge("b", "a", Target)],
+                Some(vec!["1: a", "0: b"]),
+            ),
+            (
+                "an edge that governs neither end",
+                vec!["b", "a"],
+                vec![edge("a", "b", Neither)],
+                Some(vec!["0: b", "1: a"]),
+            ),
+            (
+                "an edge to a document outside the list",
+                vec!["b", "a"],
+                vec![edge("a", "out", Source), edge("out", "b", Source)],
+                Some(vec!["0: b", "1: a"]),
+            ),
+            (
+                "one edge written twice",
+                vec!["b", "a"],
+                vec![edge("a", "b", Source), edge("a", "b", Source)],
+                Some(vec!["1: a", "0: b"]),
+            ),
+            (
+                "a cycle of two",
+                vec!["a", "b"],
+                vec![edge("a", "b", Source), edge("b", "a", Source)],
+                None,
+            ),
+            (
+                "a cycle of three",
+                vec!["a", "b", "c"],
+                vec![
+                    edge("a", "b", Source),
+                    edge("b", "c", Source),
+                    edge("c", "a", Source),
+                ],
+                None,
+            ),
+            (
+                "a cycle of three beside a document that governs into it",
+                vec!["x", "a", "b", "c", "top"],
+                vec![
+                    edge("a", "b", Source),
+                    edge("b", "c", Source),
+                    edge("c", "a", Source),
+                    edge("top", "b", Source),
+                ],
+                None,
+            ),
+            (
+                "two pointers with one path",
+                vec!["b", "a", "b", "a"],
+                vec![edge("a", "b", Source)],
+                None,
+            ),
+            (
+                "two pointers with one path that an edge joins to itself",
+                vec!["a", "b", "a"],
+                vec![edge("a", "a", Source)],
+                None,
+            ),
+        ];
+        for (name, list, edges, expected) in &cases {
+            let (new, reference) = both(list, edges);
+            assert_eq!(new, reference, "{name}");
+            if let Some(expected) = expected {
+                assert_eq!(&new, expected, "{name}");
+            }
+        }
+    }
+
+    /// The same equality over 2,000 lists that no person chose: up to eight
+    /// pointers over six paths, up to nine edges, every third one written from
+    /// the governed end and every fifth governing neither. The generator is a
+    /// fixed sequence, so a failure names a list that fails again.
+    #[test]
+    fn the_two_orders_agree_on_lists_that_nobody_chose() {
+        const PATHS: [&str; 6] = ["a", "b", "c", "d", "e", "f"];
+        let mut state: u64 = 0x2664;
+        let mut next = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from((state >> 33) % below).unwrap_or(0)
+        };
+        let mut reordered = 0;
+        for round in 0..2_000 {
+            let list: Vec<&str> = (0..next(9)).map(|_| PATHS[next(6)]).collect();
+            let edges: Vec<Ends> = (0..next(10))
+                .map(|n| {
+                    let governs = if n % 5 == 4 {
+                        Governs::Neither
+                    } else if n % 3 == 2 {
+                        Governs::Target
+                    } else {
+                        Governs::Source
+                    };
+                    edge(PATHS[next(6)], PATHS[next(6)], governs)
+                })
+                .collect();
+            let (new, reference) = both(&list, &edges);
+            assert_eq!(new, reference, "round {round}: {list:?} under {edges:?}");
+            let unordered: Vec<String> = list
+                .iter()
+                .enumerate()
+                .map(|(n, path)| format!("{n}: {path}"))
+                .collect();
+            if new != unordered {
+                reordered += 1;
+            }
+        }
+        // A generator that never made a governing pair would hold nothing.
+        assert!(
+            reordered > 500,
+            "only {reordered} of 2,000 lists were reordered"
         );
     }
 
