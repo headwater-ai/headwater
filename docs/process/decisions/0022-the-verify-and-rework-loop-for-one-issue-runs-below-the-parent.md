@@ -13,6 +13,8 @@ provenance:
   accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
+  traces_to:
+    - HW-EVAL-the-build-order-as-a-multi-agent-system
   governs:
     - .claude/agents/hw-iterate.md
     - .claude/commands/next-run.md
