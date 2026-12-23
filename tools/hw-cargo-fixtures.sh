@@ -625,6 +625,12 @@ if command -v flock >/dev/null 2>&1; then
     reserved_build 1 HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_SLOTS=3
     expect "HW_CARGO_SLOT=1 is the numbered slot 1, on the pool" all_of "$pool" 1
     expect "and leaves nothing under the second root" none_of "$pool2" 1
+    rm -rf "$pool" "$pool2"
+    mkdir -p "$pool2"
+    reserved_build 9 HW_CARGO_POOL_RESERVED="$pool2" HW_CARGO_SLOTS=3 HW_CARGO_RESERVED_SLOTS=1
+    expect "HW_CARGO_SLOT=9 with 3 slots is a reserved slot, on the second root" all_of "$pool2" 9
+    expect "and leaves nothing under the pool" none_of "$pool" 9
+    expect "and it takes a token, as a numbered slot does not" test -e "$pool/reserved.1.token"
 else
     failed=$((failed + 1))
     echo "  FAIL  no flock on this host; unrun"
