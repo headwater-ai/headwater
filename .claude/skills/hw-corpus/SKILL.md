@@ -60,7 +60,7 @@ Build the engine of the tree you review through `tools/hw-cargo`, never a bare `
 
     HW_CARGO_SLOT=maintainer sh tools/hw-cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked
 
-When `hw-build` dispatches you, set `HW_CARGO_SLOT=maintainer-<N>` for the build's issue instead, because builders run in parallel and two reviews on one slot share its target directory. Remove `~/.cache/headwater/cargo-pool/target-maintainer-<N>` and its `.root` file when you report. One review of a taxonomy change ran a two-day-old binary from a scratch directory and reported five errors on a document that has none.
+When `hw-build` dispatches you, set `HW_CARGO_SLOT=maintainer-<N>` for the build's issue instead, because builders run in parallel and two reviews on one slot share its target directory. Remove `target-maintainer-<N>` and its `.root` file when you report. The `target` path that `tools/hw-cargo` prints when a build starts is the directory to remove: it is under the directory `HW_CARGO_POOL_RESERVED` names when that is set, and under the pool otherwise, which is `~/.cache/headwater/cargo-pool/` by default. One review of a taxonomy change ran a two-day-old binary from a scratch directory and reported five errors on a document that has none.
 
 For the `governs` half, run the write hook the way the harness does, once per changed path:
 
