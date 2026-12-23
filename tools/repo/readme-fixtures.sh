@@ -6952,11 +6952,13 @@ same "  a \`## \` line inside a fence is not a heading" "" "$(order_judge "$scra
 # the command blocks of the two copies and not this sentence.
 #
 # named_section_judge FILE README — the name FILE gives a section of the README,
-# in `the README's *<name>* section` or the same words with `<em>`, where the
-# README has no `## <name>` heading. A FILE that names no section is refused
+# in `the README's *<name>* section`, the same words with `<em>`, or
+# `README.md's '<name>'`, where the README has no `## <name>` heading. The
+# last shape is the error message of `integrations/headwater-check/action.yml`,
+# which sends an adopter on a runner with no archive to the install section. A FILE that names no section is refused
 # too, because a judge with nothing to read passes everything.
 named_section_judge() {
-    _names=$(sed -e 's|</*em>|*|g' "$1" | grep -o "the README's \*[^*]*\* section" | sed -e "s/^the README's \*//" -e 's/\* section$//' | sort -u)
+    _names=$(sed -e 's|</*em>|*|g' -e "s/README\.md's '\([^']*\)'/the README's *\1* section/g" "$1" | grep -o "the README's \*[^*]*\* section" | sed -e "s/^the README's \*//" -e 's/\* section$//' | sort -u)
     if [ -z "$_names" ]; then
         echo "no sentence names a section of the README"
         return
@@ -6978,6 +6980,12 @@ sed "s|the README's <em>Install</em> section|the README's <em>Start here</em> se
 same "  a tutorial page that names words of the page that are not a heading is red" \
     "the README has no \`## Start here\` heading" \
     "$(named_section_judge "$scratch/order/tutorial.html" "$readme")"
+named_action="$root/integrations/headwater-check/action.yml"
+same "  the error message of the headwater-check action names a section the page has" "" "$(named_section_judge "$named_action" "$readme")"
+sed "s/README\.md's 'Install'/README.md's 'Obtaining a named version'/" "$named_action" >"$scratch/order/action.yml"
+same "  an action whose error message names the heading of 2026-12-23 is red" \
+    "the README has no \`## Obtaining a named version\` heading" \
+    "$(named_section_judge "$scratch/order/action.yml" "$readme")"
 sed "s/the README's \*Install\* section/the README/" "$named_doc" >"$scratch/order/tutorial-none.md"
 same "  a tutorial document that names no section is red" \
     "no sentence names a section of the README" \
