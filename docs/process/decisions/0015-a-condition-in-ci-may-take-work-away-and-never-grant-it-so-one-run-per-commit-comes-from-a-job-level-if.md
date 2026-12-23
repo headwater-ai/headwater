@@ -15,7 +15,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:804dbbceeb2e4891a0efa25f7764b2cb87f9bfb66e6fbe973b83fe16aaf61e81
+      verified_revision: sha256:11a1cfe571e93e59e08ba84042a40179c0493a371bec2d0e00b9e217d4d05834
     - to: tools/ci/probe-gate.sh
       verified_revision: sha256:45642b1f4ea6e540eaaf37590d5348c6c456237f3e073608082d94867daa3c23
     - to: tools/ci/merge-gate.sh

@@ -807,8 +807,8 @@ jobs:
       - name: Two suites start here and run at the same time
         # These two suites took 175 seconds of this job, one after another
         # (medians of 143 and 32 seconds over 55 self-hosted runs,
-        # 2026-11-02 to 2026-11-19), and this job is the longer of the two
-        # that every merge waits on. They run at the same time as each
+        # 2026-11-02 to 2026-11-19), and on a push to `main` this job is the
+        # longer of the two required jobs. They run at the same time as each
         # other, and the two steps below read their verdicts in turn. Each
         # keeps the step that carries its name, and that step fails when the
         # suite fails: `tools/ci/beside.sh wait` exits with the status of the
