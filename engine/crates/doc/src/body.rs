@@ -1072,6 +1072,10 @@ mod tests {
         assert_eq!(explicit.text, "Setup <!-- note -->");
         assert!(explicit.brace);
         assert_eq!(both.anchor_text(), "Setup  {#x}");
+        // A marker in the run of the text leaves the text in front of it.
+        let plain = heading("## Use `code` here {#x}\n");
+        let explicit = plain.explicit_id().expect("an explicit id");
+        assert_eq!(explicit.text, "Use code here");
         // A paragraph has no marker, and its title is its text without HTML.
         let body = body_of("Setup <!-- note --> {#x}\n");
         assert_eq!(body.blocks[0].title(), "Setup  {#x}");
