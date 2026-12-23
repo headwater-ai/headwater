@@ -69,8 +69,8 @@ any other, into a shell now reports both pieces.
 re-derives.** `README.md` has no output blocks at all — every one of its
 fenced blocks is a command block, so every block there is checked. The tutorial states
 its own convention in *Before you start*: "A block is a command or it is
-output, and the two look the same" — nothing marks the difference except
-which order the page tells it in, so `drive.py`'s `COMMAND_BLOCK_INDICES`,
+output", with the command first — nothing in the source marks the difference
+except which order the page tells it in, so `drive.py`'s `COMMAND_BLOCK_INDICES`,
 which `main()` now checks against what it actually ran before it exits, is
 the one place that ordering is recorded, and this script imports it rather
 than guessing a second time.

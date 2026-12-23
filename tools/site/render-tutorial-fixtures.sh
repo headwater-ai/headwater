@@ -134,11 +134,14 @@ refuse() {
 }
 
 echo "every version mention answers to the one pin"
-refuse "the macOS archive name at another version stops the renderer" mac-archive \
-    "headwater-v$pin-aarch64-apple-darwin" "headwater-v0.3.0-aarch64-apple-darwin" \
+# *Before you start* names no archive but the one of its block and links no
+# release page since #2621, so each of these two cases plants the mention
+# beside a sentence that stays.
+refuse "a macOS archive name at another version stops the renderer" mac-archive \
+    "The archive holds a static build" "On macOS on Apple silicon, it is \`headwater-v0.3.0-aarch64-apple-darwin.tar.gz\`. The archive holds a static build" \
     "names version 0.3.0, and its download link pins v$pin"
-refuse "the release page link at another version stops the renderer" release-tag \
-    "releases/tag/v$pin" "releases/tag/v0.3.0" \
+refuse "a release page link at another version stops the renderer" release-tag \
+    "The archive holds a static build" "Each archive has a checksum file on [the release page](https://github.com/headwater-ai/headwater/releases/tag/v0.3.0). The archive holds a static build" \
     "names version 0.3.0, and its download link pins v$pin"
 refuse "a second download link at another version stops the renderer" two-pins \
     "mkdir -p ~/.local/bin
@@ -206,6 +209,53 @@ echo "a heading the renderer reads"
 refuse "a renamed Before you start heading is refused by name" renamed \
     "## Before you start" "## Before you begin" \
     'has no `## Before you start` section'
+
+echo "a link the reader can follow"
+# The pointer to the install page is the one way to the instructions for a
+# machine the block does not serve (#2621). A link to an absolute `https://`
+# address stays a link on the page, and a link to a path of this repository
+# stays plain text, because the renderer derives no site address for it.
+#
+# linked NAME DIR OLD NEW WANT-STATUS TEXT: plant NEW for OLD in the document,
+# write the page, and require that TEXT is on the page (`yes`) or is not (`no`).
+linked() {
+    d=$(copy "$2")
+    if ! plant "$d/$doc_rel" "$3" "$4"; then
+        report "$1" planted unplanted ""
+        return
+    fi
+    status=$(run "$d")
+    if grep -qF -- "$6" "$d/$page_rel"; then there=yes; else there=no; fi
+    cp "$d/$page_rel" "$scratch/out"
+    : >"$scratch/err"
+    if [ "$status" = 0 ] && [ "$there" = "$5" ]; then
+        report "$1" 0 0 ""
+    else
+        report "$1" "exit 0 and $5" "exit $status and $there" "$6"
+    fi
+}
+d=$(copy link-control)
+if grep -qF '<a href="https://headwater.tools/install/">the install page</a>' "$d/$page_rel"; then
+    report "the committed page links the install page" 0 "$(run "$d" --check)" "matches the document"
+else
+    report "the committed page links the install page" linked unlinked ""
+fi
+linked "an absolute https link stays a link" link-https \
+    "follow [the install page](https://headwater.tools/install/)" \
+    "follow [the planted page](https://example.org/planted/)" \
+    yes '<a href="https://example.org/planted/">the planted page</a>'
+linked "a link to a path of this repository stays plain text" link-relative \
+    "follow [the install page](https://headwater.tools/install/)" \
+    "follow [the planted page](../how-to/planted.md)" \
+    no 'planted.md'
+linked "and its text stays on the page" link-relative-text \
+    "follow [the install page](https://headwater.tools/install/)" \
+    "follow [the planted page](../how-to/planted.md)" \
+    yes 'follow the planted page in place'
+linked "a plain http link stays plain text" link-http \
+    "follow [the install page](https://headwater.tools/install/)" \
+    "follow [the planted page](http://example.org/planted/)" \
+    no 'example.org'
 
 echo "$((passed + failed)) cases ran: $passed passed; $failed failed"
 [ "$failed" -eq 0 ] && [ "$passed" -gt 0 ]

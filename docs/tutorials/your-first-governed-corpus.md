@@ -2,7 +2,7 @@
 id: HW-TUT-your-first-governed-corpus
 status: current
 status_since: 2026-09-06
-summary: "An untyped repository reaches a passing strict check in fourteen steps, and the reader leaves holding shelf, kind, facet, overlay and obligation."
+summary: "An untyped repository passes a strict check after fourteen steps, and the reader leaves holding twelve words, among them shelf, kind, facet, overlay and obligation."
 last_verified: 2026-12-23
 title: "Your first governed corpus"
 provenance:
@@ -18,9 +18,9 @@ relations:
 
 # Your first governed corpus
 
-This tutorial takes an empty directory to a repository that passes `headwater check --strict`. It teaches the model as it goes. Every step ends in a state that a command reports, so no step asks you to judge the result by eye.
+This tutorial takes an empty directory to a repository that passes `headwater check --strict`. It teaches the vocabulary as it goes. Every step ends in a state that a command reports, so no step asks you to judge the result by eye.
 
-**Every command below was run, and every output block below is what that run printed.** The date of the run is 2026-09-09.
+**CI runs every command below against the release that this page installs, and every output block below is what that run printed.** The dates in the blocks are fixed at 2026-09-09, so that the page does not change each day.
 
 ## Before you start
 
@@ -33,9 +33,9 @@ You need four things.
 
 Three facts about the blocks below.
 
-- **A block is a command or it is output, and the two look the same.** Every step gives the command first and what it printed after. Nothing marks the difference, so read the sentence above a block before you paste it.
+- **A block is a command or it is output.** Every step gives the command first and what it printed after. The source of this page cannot put a prompt on a command, because CI runs each command block exactly as the page writes it. So read the sentence above a block before you paste it.
 - **Your dates differ.** The engine reads a clock, and it puts the date of your run into what it writes. Where a block below shows `2026-09-09`, yours shows the date of your run in UTC. East of UTC early in the day, or west of UTC late in the day, that date is one day off your local date.
-- **Long output is trimmed.** A block that is shorter than the real output says so on the line above it.
+- **This page trims long output.** A block that is shorter than the real output says so on the line above it.
 
 Install the engine once. The block below downloads the release archive for Linux on x86_64 and puts the `headwater` binary in `~/.local/bin`. The archive holds a static build, so it needs no particular C library.
 
@@ -45,17 +45,13 @@ curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.17.0/
 tar -xzf headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
 ```
 
-On other machines, use the name of the archive for your machine in the `curl` line and in the `tar` line. On ARM Linux, it is `headwater-v0.17.0-aarch64-unknown-linux-musl.tar.gz`. On macOS on Apple silicon, it is `headwater-v0.17.0-aarch64-apple-darwin.tar.gz`. On macOS on Intel, it is `headwater-v0.17.0-x86_64-apple-darwin.tar.gz`.
-
-On Windows, the release is the zip `headwater-v0.17.0-x86_64-pc-windows-msvc.zip`, which holds `headwater.exe`. Install it from PowerShell with the lines under *Windows* on [the install page](https://headwater.tools/install/#windows). They download the zip and its `.sha256` file with `Invoke-WebRequest`. Then they compare the hash that `Get-FileHash -Algorithm SHA256` computes with the checksum file. They unpack the zip with `Expand-Archive` only when the two agree. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.
-
-Each archive has a checksum file beside it on [the release page](https://github.com/headwater-ai/headwater/releases/tag/v0.17.0). The name of the checksum file is the name of the archive with `.sha256` added. To verify the archive, download that file too and give it to `sha256sum -c`, or to `shasum -a 256 -c` on macOS.
+On another machine, follow [the install page](https://headwater.tools/install/) in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.
 
 **Check.** `headwater --version` prints a number.
 
-Many Linux distributions put `~/.local/bin` on your `PATH` when the directory exists at login. macOS does not. If your shell cannot find `headwater`, add `~/.local/bin` to your `PATH` in the startup file of your shell. Then open a new shell. You can also run the binary as `~/.local/bin/headwater`.
+If your shell cannot find `headwater`, run the binary as `~/.local/bin/headwater`, or add `~/.local/bin` to your `PATH` and open a new shell.
 
-This installs version 0.17.0 of the engine. It does not install `taxonomy-source`, and step 3 fetches that. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Obtaining a named version* section describes it.
+This installs version 0.17.0 of the engine. It does not install a taxonomy package, and step 3 fetches one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Obtaining a named version* section describes it.
 
 ## Steps
 
@@ -106,11 +102,11 @@ Then answer the questions in .headwater/overlay.yml, and run `headwater infer`.
 
 **Check.** `ls .headwater` prints `overlay.yml` and `taxonomy.yml`.
 
-The first heading names what a tree states about itself: the **corpus** is `docs`, because that directory holds the most Markdown. The second names what no tree states, and those three questions are the interview. The verb asks about your documents, and never about the model — the difference [distribution and federation](../spec/distribution-and-federation.md) draws.
+The first heading names what a tree states about itself: the **corpus** is `docs`, because that directory holds the most Markdown. The second heading names three questions that no tree answers. This tutorial leaves them unanswered, and nothing below depends on them.
 
 ### Step 3 — Fetch the package into your tree
 
-`headwater taxonomy vendor` is the first of the three steps that step 2 printed. Give it the `https://` location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.12.0 of `headwater/standard` from its release page. In this version, an obligation record of the decision-record bundle that is `discharged` needs no `waiting_on`.
+`headwater taxonomy vendor` is the first of the three steps that step 2 printed. Give it the `https://` location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.12.0 of `headwater/standard` from its release page.
 
 ```sh
 headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip --expect sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
@@ -144,13 +140,11 @@ release.yml
 taxonomy.yml
 ```
 
-A **package** carries a taxonomy: the kinds, the facets, the shelves and the rules. `headwater/standard` is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. `assemblies/` holds the publisher recipes this package ships. `bundles/` holds optional traditions nothing here selects. `doctrine/` holds the prose that explains them to a person. `migrations/` holds the edits that carry a corpus from version 4 of this package to version 5. `release.yml` is the publish record that carries the digest this fetch just checked. Nothing you run in this tutorial reads any of the five.
+A **package** carries a taxonomy: the kinds, the facets, the shelves and the rules. `headwater/standard` is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. `assemblies/` holds the publisher recipes this package ships. `bundles/` holds optional traditions nothing here selects. `doctrine/` holds the prose that explains them to a person. `migrations/` holds the edits that carry a corpus from version 4 of this package to version 5. `release.yml` is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.
 
-Step 2 named two routes: the `vendor` step, and a package directory that you copy by hand. This step took the first. `headwater taxonomy vendor` installs a **published artifact**, which is what `headwater taxonomy publish` writes. This fetch just checked it, file by file, against the digest you passed. `vendor` fetched the zip itself, and after the install this is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give `vendor` that directory in place of the location. The digest check is the same for the two forms.
+After the install, this is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give `vendor` that directory in place of the location. The digest check is the same for the two forms.
 
-`taxonomy/headwater-standard/v<version>` is the taxonomy-only route. It publishes `headwater/standard` alone, with no engine release. A release workflow of this repository cuts a tag of this form whenever the package authors choose to. It needs no new engine version.
-
-A second route pins a fixed version of the engine and of this package. The README's *Obtaining a named version* section names both. This step pinned the digest and the version that it pulled, `5.12.0`, and step 4 shows the two lines. Step 14 reads back what the second pin buys.
+This step pinned two values in `.headwater/taxonomy.yml`: the version that it fetched, `5.12.0`, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.
 
 ### Step 4 — Answer what the package cannot know, and resolve
 
@@ -231,7 +225,7 @@ census
 
 ### Step 6 — Type the document
 
-Delete the note, and let the engine write the document in its place.
+Delete the note, and let the engine write the document in its place. For a note of three lines that is quicker, and you type a page you want to keep in place, as step 5 printed. [Bring an existing docs tree under Headwater](../how-to/bring-an-existing-docs-tree-under-headwater.md) shows how.
 
 ```sh
 rm docs/decisions/postgres-note.md
@@ -285,13 +279,13 @@ TODO write this section.
 TODO write this section.
 ```
 
-Three words of the model arrive in that one block, and the verb names each one as it uses it.
+Three words of the vocabulary arrive in that one block, and the verb names each one as it uses it.
 
 A **shelf** is a region of the tree that carries a purpose, and `docs/decisions/**` is the shelf named `decisions`. Placement is the loudest signal a document sends, so a shelf decides first and metadata never contradicts it.
 
 A **kind** is what a document permanently is. The `decisions` shelf holds one kind, so placement alone settled that this file is a `decision`. A kind names the facets a document must declare, the sections it must carry, and the relations it may declare.
 
-A **facet** is a property of one document, declared in the front matter. `status`, `status_since`, `summary` and `last_verified` are the four that `decision` requires. Three of them were filled by a role rather than by a guess. `status` came from the lifecycle regime, and two dates came from the run's clock. `summary` carries no role of its own. `--summary <text>` states it directly, exactly as `--title` states the name. Left unstated, the field carries a prompt for a person to answer.
+A **facet** is a property of one document, declared in the front matter. `status`, `status_since`, `summary` and `last_verified` are the four that `decision` requires. A role filled three of them, and a guess filled none. `status` came from the lifecycle regime, and two dates came from the run's clock. `summary` carries no role of its own. `--summary <text>` states it directly, as `--title` states the name. Left unstated, the field carries a prompt for a person to answer.
 
 The `provenance` block states what stands behind the document. The verb writes `warrant: asserted` in it, because nobody has accepted the decision yet. It also writes `drafted_by`, the name you gave `--drafted-by`. Without the option, `headwater new` takes your git `user.name`.
 
@@ -327,7 +321,7 @@ git add -A
 git commit -m "A first governed corpus"
 ```
 
-**Check.** `git log --oneline` prints one line that ends in `A first governed corpus`. `git ls-files .headwater ':!.headwater/packages'` prints six files: the five you have already met, and the `.gitignore` that `headwater check` writes inside `.headwater/cache/`. The exclusion leaves out the package you vendored at step 3, which is a publisher's artifact rather than a file you wrote, and which `ls .headwater/packages/headwater-standard` already showed you.
+**Check.** `git log --oneline` prints one line that ends in `A first governed corpus`. `git ls-files .headwater ':!.headwater/packages'` prints six files. You have met three of them: `overlay.yml`, `taxonomy.yml` and `taxonomy.lock`. `headwater check` writes the `.gitignore` inside `.headwater/cache/`, and the paragraphs below the block introduce the other two. The exclusion leaves out the package that you vendored at step 3. That package is a publisher's artifact and not a file you wrote, and `ls .headwater/packages/headwater-standard` already showed it to you.
 
 ```
 .headwater/cache/.gitignore
@@ -393,7 +387,7 @@ The new decision is live now, so the far half is owed. One edge has one end.
 
 The six warnings are `scaffold.placeholder.unwritten`. `headwater new` wrote the prompt `TODO write this section.` into the three sections of each decision, and each warning asks you to replace one prompt with your text. A warning does not fail a strict run, so this tutorial leaves the prompts in place. Write those sections before you commit a real decision.
 
-Read the identifier in parentheses. An **obligation** is a claim this system makes about itself, with the rule that verifies it named beside it. `OB-REL-1` is the obligation that this rule discharges, and every finding names the one it serves.
+Read the identifier in parentheses. An **obligation** is a claim that this system makes about itself, and it names the rule that verifies the claim. `OB-REL-1` is the obligation that this rule discharges, and every finding names the one it serves.
 
 Trimmed to the head of the register and to the last line of it. The same run printed both, above the findings:
 
@@ -411,9 +405,7 @@ Trimmed to the head of the register and to the last line of it. The same run pri
 
 **Check.** `headwater check 2>/dev/null | grep 'obligations:'` prints the `67 obligations:` line of the register block above, and nothing else.
 
-**One of those readings is about the package and one is about your run.** The obligations and their severities come from `headwater/standard`. They read the same on your first day and on your thousandth. The last line comes from the rules of the run in front of you. It says that each rule this engine carries serves an obligation, which is what makes the identifier in your finding worth reading.
-
-**Your corpus will not show you a gap, and the reason is worth knowing.** A `gap` is a disposition that a package author writes, with an owner, for an obligation that no mechanism verifies. The base package declares none, so this row reads `0 gap` on every run of yours and no step here moves it. Headwater's own corpus takes a bundle that declares obligations that no mechanism verifies. The same block there shows `gap` and `unverifiable` counts above zero, and it names the owner of each gap. To read the current counts, run `headwater check 2>/dev/null | grep 'obligations:'` in a clone of Headwater. The number worth watching is the one that is not `verified`.
+The obligations and their severities come from `headwater/standard`, which declares no gap, so this block reads `0 gap` on every run of yours.
 
 The word `mechanical` on the fix line is the second thing to read. A rule is an error when the repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. It is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.
 
@@ -520,7 +512,7 @@ L1 reached, against headwater/standard 5.12.0
 
 **Check.** The last line of the levels block reads `L1 reached, against headwater/standard 5.12.0`.
 
-Your corpus already stands on the first two rungs, which a package copied by hand never reaches. `pin.current` is what carried you there. It reads the digest step 3 pinned against the record `.headwater/packages/headwater-standard/release.yml` carries, and step 3 already gave you both. A package you copy from a source directory has no digest to pin, because nobody has published it. That route never reaches this rung: it stays off the ladder for the whole life of a corpus built that way. One gap is left, and it closes with a command:
+Your corpus already stands on the first two rungs. `pin.current` is what carried you there. It reads the digest that step 3 pinned against the record that `.headwater/packages/headwater-standard/release.yml` carries, and step 3 gave you both. A package that you copy from a source directory has no digest to pin, because nobody has published it, so it never reaches this rung. One gap remains, and one command closes it:
 
 ```sh
 headwater generate
@@ -529,11 +521,11 @@ headwater conformance
 
 **Check.** `headwater conformance 2>/dev/null | grep 'L2'` prints `  L2 Regenerated — reached, 4 of 4 rules met` and, further down, `L2 reached, against headwater/standard 5.12.0`.
 
-`headwater generate` wrote the two projections that were missing, `docs/decisions/README.md` and `.headwater/corpus.json`, and that closed `projections.current`, the last rule L2 asks for. Every rung this ladder has is reached. A level still measures what you wired up rather than what your documents say. Climbing it here took one pin and two commands, not a better decision record.
+`headwater generate` wrote the two projections that were missing, `docs/decisions/README.md` and `.headwater/corpus.json`, and that closed `projections.current`, the last rule L2 asks for. You have reached every rung of this ladder. The climb here took one pin and two commands, not a better decision record.
 
 ## The words this teaches
 
-Say each of these back before you leave. A finding you meet later names two or three of them in one line.
+Say each of these twelve words back before you leave. A finding you meet later names two or three of them in one line.
 
 **Corpus.** The tree of documents the engine walks, named by `corpus.root` in `.headwater/taxonomy.yml`. Everything outside it is invisible to every rule.
 
@@ -541,15 +533,23 @@ Say each of these back before you leave. A finding you meet later names two or t
 
 **Kind.** What a document permanently is. A kind declares the purpose it serves and the facets a document of it must carry. It also declares the sections the document must contain, and the relations it may declare. `decision` is a kind. `draft decision` is not, because a draft is a state and not a species.
 
-**Facet.** A property of one document, declared in the front matter. A facet may carry a role that the engine fills. That is how `status` arrives from the lifecycle regime, and how two dates arrive from the run's clock. A facet that no rule and no projection reads is refused as unread.
+**Facet.** A property of one document, declared in the front matter. A facet may carry a role that the engine fills. That is how `status` arrives from the lifecycle regime, and how two dates arrive from the run's clock. The engine refuses a facet that no rule and no projection reads, and calls it unread.
 
 **Overlay.** What your repository declares on top of the package it takes. An overlay adds what a package cannot know: your phrases, your extra kinds. `headwater taxonomy resolve` merges the package and the overlay into one lock, and every later command reads the lock.
 
-**Obligation.** A claim this system makes about itself, with the rule that verifies it named beside it. Every finding prints the obligation it discharges, in parentheses after the rule name. The register block of every run counts them. An obligation whose author declared that nothing verifies it is counted there as a gap, with an owner.
+**Obligation.** A claim that this system makes about itself. It names the rule that verifies the claim. Every finding prints the obligation it discharges, in parentheses after the rule name. The register block of every run counts them. When an author declares that nothing verifies an obligation, the register counts it as a gap and names an owner.
 
-Four more words earn their place beside those five.
+**Package.** A versioned bundle of taxonomy that somebody publishes and you take.
 
-**Package.** A versioned bundle of taxonomy that somebody publishes and you take. **Lock.** The resolved taxonomy, and the only file the checks read. **Census.** The account of every file under the corpus root, which says how many were typed and how many were checked. **Relation.** A typed edge that names its target by identifier, and that may require both ends.
+**Namespace.** The prefix of the numbers of your own documents, as `ACME` is in `ACME-DR-0001`. You declare it, because no package can know it.
+
+**Lock.** The resolved taxonomy, and the only file the checks read.
+
+**Census.** The account of every file under the corpus root. It says how many files the engine typed and how many it checked.
+
+**Relation.** A typed edge that names its target by identifier, and that may require both ends.
+
+**Purpose.** The reader intent that a kind exists to serve. A route scores your question against each purpose before it reads any prose.
 
 ## Where to go next
 
@@ -561,6 +561,4 @@ headwater infer
 
 It reports the files that classify as nothing, and the documents that state no summary. Those two lists are the distance between your repository and a corpus. `headwater infer --owner <name> --write` records that distance as declared debt with an expiry, so a strict run passes while the work is outstanding. [Bring an existing docs tree under Headwater](../how-to/bring-an-existing-docs-tree-under-headwater.md) is the guide for the rest. It shows how to declare a shelf for your pages, type each page where it stands, and exclude what is not a document.
 
-**Read `headwater check` next.** [The verb contract](../interfaces/headwater-check.md) states what it reads, what goes to each of its two streams, and the thirteen causes behind its one non-zero exit.
-
-**This corpus reached `L2`.** Step 14 climbed the whole ladder, from an untyped file to every rule this base package states about itself. A level names what a repository wired up, never what its documents say. Step 14 said the same, and it is the last thing this page has for you.
+**Read `headwater check` next.** [The verb contract](../interfaces/headwater-check.md) states what it reads, what goes to each of its two streams, and each cause of its one non-zero exit.
