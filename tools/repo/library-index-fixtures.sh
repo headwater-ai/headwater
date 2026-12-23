@@ -86,11 +86,11 @@
 #
 # # WHAT THIS SUITE DOES NOT HOLD
 #
-# The prose. `docs/taxonomies/README.md` classifies to no kind, so no language
-# rule of this engine reads it, and this suite reimplements none of them — a
-# second copy of a rule living in a script is what this repository refuses
-# everywhere else. Whether the regime should reach this page is a question
-# about the taxonomy and not a gap here.
+# The prose. `docs/taxonomies/README.md` is typed `library_doctrine`, so the
+# language rules of this engine have read it since #350 (2026-09-25), and this
+# suite reimplements none of them — a second copy of a rule living in a script
+# is what this repository refuses everywhere else. Until that date the page
+# classified to no kind and no language rule read it.
 #
 # It also holds no reading of the seven admission criteria. Whether a bundle
 # MERITS a row is a judgment a reviewer makes and a ruling settles. This suite
@@ -956,8 +956,8 @@ same "  a doctrine edited in the artifact, a template only it holds, and a schem
 # `procedure` purpose, and that which tradition should supply one is an open
 # ruling. That sentence is a claim about the bundle sources, and nothing read
 # it. `taxonomy resolve --check` and `headwater check --strict` both exit 0
-# over this page either way, and this repository excludes `docs/taxonomies/**`
-# from its own corpus, so no rule of the engine opens it at all.
+# over this page either way. The language rules have read the page since #350
+# (2026-09-25), and no rule reads a claim about the bundle sources.
 #
 # The failure this guards is the quiet one. A later entry admits a procedure
 # kind, the ruling closes, and the paragraph goes on telling an adopter to
@@ -1348,8 +1348,8 @@ echo "who reads a fixture page, and where the page sends a reader"
 # each as a blocking CI step. A hundred lines further down the same page said
 # of the same entry that "The runner exists, the denominators are recorded, and
 # the row stands", so the page carried both halves of a contradiction. Nothing
-# reported it: this page classifies to no kind, no language rule of the engine
-# reads it, and no rule of any engine reads a claim about a script (#813).
+# reported it: no rule of any engine reads a claim about a script (#813). The
+# language rules have read this page since #350 (2026-09-25), and only its form.
 #
 # In the same claim, three places named `tools/diataxis-fixtures.sh`, and no
 # such file has ever been in this tree. The script is under `tools/repo/`.
