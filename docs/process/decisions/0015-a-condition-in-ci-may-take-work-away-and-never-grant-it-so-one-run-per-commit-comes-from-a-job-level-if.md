@@ -15,13 +15,13 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:add04e7997d30215300fd3bc75cd3276607c1168541a5d5d075bb80360bd40e3
+      verified_revision: sha256:8d1301e2dcfa0642ba8d557c2df522549c5786b4b3692b940208ffec20a5e472
     - to: tools/ci/probe-gate.sh
       verified_revision: sha256:45642b1f4ea6e540eaaf37590d5348c6c456237f3e073608082d94867daa3c23
     - to: tools/ci/merge-gate.sh
-      verified_revision: sha256:23cdecf9286c94608bf3f077d4ef5defebd0e43e6bf236f057454c2adb684802
+      verified_revision: sha256:6308d0c9a349ce13cebd86e50412aecd75afc9775a5e1e1ac731a57f1d5855ea
     - to: tools/ci/merge-gate-fixtures.sh
-      verified_revision: sha256:05074c18cacca302c350ce14b3ef926c9171afa5ddf5f0a6f5c57991e6bdb0ec
+      verified_revision: sha256:c088a457e484f661743c75fa08c45b1a12d816c79704d4db95b6c84560162175
     - to: tools/ci/probe-gate-fixtures.sh
       verified_revision: sha256:2528224ae697152cb5b9ce330107d2ae1a997966988731b2ecf3b5693bcc2a47
 ---
