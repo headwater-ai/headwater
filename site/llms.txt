@@ -12,4 +12,4 @@
 - [Install — Headwater](https://headwater.tools/install/): Every way to install the headwater binary: a release download for Linux and macOS, an APT repository for Debian and Ubuntu, cargo, and a build from source.
 - [The Headwater namespace — https://w3id.org/headwater/](https://headwater.tools/ns/): The permanent identifier that Headwater artifacts carry, what resolves under it, and why it is not the project domain.
 - [Headwater's self-assessment](https://headwater.tools/proof/): Headwater checks its own documentation on every commit. The result of that check, what its experiments measured, and what nobody has measured yet.
-- [Your first governed corpus](https://headwater.tools/tutorial/): Fourteen steps take an empty directory to a passing strict check, and you leave holding shelf, kind, facet, overlay and obligation.
+- [Your first governed corpus](https://headwater.tools/tutorial/): Fourteen steps take an empty directory to a passing strict check, and you leave holding twelve words, among them shelf, kind, facet, overlay and obligation.
