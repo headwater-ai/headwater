@@ -25,8 +25,8 @@
 //! context, and they are not narrowed. That reopens when an adopter reports
 //! that the `not reported` block of a filtered run is noise for one context.
 //!
-//! **How a pattern reads.** A pattern is written relative to the corpus root,
-//! as a finding path and a shelf path are, and parsed with
+//! **How a pattern reads.** A pattern is written relative to the repository
+//! root, as a finding path and a shelf path are, and parsed with
 //! [`Pattern::new`]. A `{name}` segment is literal here, because only a shelf
 //! path binds a facet. A `.` segment is read away, as every pattern reads it,
 //! so `./docs/**` is `docs/**` (#2528). Before that change it matched nothing,
