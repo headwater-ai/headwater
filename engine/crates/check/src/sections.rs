@@ -266,4 +266,43 @@ mod tests {
         assert_eq!(absent("## Setups {#setup}\n", "Setup"), ["Setup"]);
         assert_eq!(absent("## Use `{#x}`\n", "Use"), ["Use"]);
     }
+
+    /// Inline HTML in a heading is not part of its title, so a comment on a
+    /// required heading leaves the section named (#2535). Each row is a
+    /// heading, the section a contract requires, and whether the heading
+    /// satisfies it.
+    #[test]
+    fn a_heading_with_inline_html_names_the_section_of_its_title() {
+        let rows: &[(&str, &str, bool)] = &[
+            ("## Setup <!-- note -->", "Setup", true),
+            ("## <!-- note --> Setup", "Setup", true),
+            // The explicit id's own text keeps the comment, so the union of the
+            // two older readers misses this row.
+            ("## Setup <!-- note --> {#x}", "Setup", true),
+            ("## Setup <!-- note --> <!-- #x -->", "Setup", true),
+            ("## Set<!-- n -->up", "Setup", true),
+            ("## <b>Setup</b>", "Setup", true),
+            ("## Setup <!-- headwater allow=x -->", "Setup", true),
+            // The whole text still answers, for a contract that names it.
+            ("## Setup <!-- note -->", "Setup <!-- note -->", true),
+            // A dropped comment leaves two spaces where a reader sees one.
+            ("## Release <!-- n --> notes", "Release notes", true),
+            ("## Release notes", "Release   notes", true),
+            // A code span is not HTML and keeps its text.
+            ("## Setup `<!-- note -->`", "Setup", false),
+            // The text of a comment names nothing.
+            ("## Setups <!-- Setup -->", "Setup", false),
+            // A marker that is not at the end is not read, so it stays text.
+            ("## Setup {#x} <!-- note -->", "Setup", false),
+            ("## Setup {#x} <!-- note -->", "Setup {#x}", true),
+        ];
+        for (heading, required, satisfied) in rows {
+            let missing = absent(&format!("{heading}\n"), required);
+            assert_eq!(
+                missing.is_empty(),
+                *satisfied,
+                "`{heading}` against a required `{required}`"
+            );
+        }
+    }
 }
