@@ -63,32 +63,40 @@ out="$scratch/output"
 sum="$scratch/summary"
 mkdir "$scratch/empty"
 
-# Run the gate with EVENT=$1 and GITHUB_REF=$2, where `unset` leaves the
-# variable out of the environment. The gate runs in a directory that is no git
-# repository, because it reads no history. Sets `status`, `got` (every line
-# the gate wrote to the output file), `log` and `summary`.
-gate() {
+# Run the gate in the directory $1 with EVENT=$2 and GITHUB_REF=$3, where
+# `unset` leaves the variable out of the environment. Sets `status`, `got`
+# (every line the gate wrote to the output file, joined by spaces), `log` and
+# `summary`. The three `GIT_` variables go, because a hook that runs this suite
+# sets them, and the gate would then read the repository of the hook.
+gate_in() {
   : >"$out"
   : >"$sum"
   (
-    unset EVENT GITHUB_REF
-    [ "$1" = unset ] || { EVENT=$1; export EVENT; }
-    [ "$2" = unset ] || { GITHUB_REF=$2; export GITHUB_REF; }
-    cd "$scratch/empty" && GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool"
+    unset EVENT GITHUB_REF GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    [ "$2" = unset ] || { EVENT=$2; export EVENT; }
+    [ "$3" = unset ] || { GITHUB_REF=$3; export GITHUB_REF; }
+    cd "$1" && GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool"
   ) >"$scratch/log" 2>&1
   status=$?
-  got=$(cat "$out")
+  got=$(tr '\n' ' ' <"$out" | sed 's/ $//')
   log=$(cat "$scratch/log")
   summary=$(cat "$sum")
 }
 
-# `row <case> <event> <ref> <true|false>`: the gate exits 0, writes the one
-# output line, prints one line, and writes a summary line only on `false`.
+# `gate <event> <ref>`: the gate in a directory that is no git repository.
+# Every case of the first table runs there, so each one also holds that the
+# gate writes `true` for both path outputs when it can read no history.
+gate() { gate_in "$scratch/empty" "$1" "$2"; }
+
+# `row <case> <event> <ref> <true|false>`: the gate exits 0, writes the three
+# output lines, prints three lines, and writes the summary line of the four
+# suites only on `false`. It writes no summary line for a path output, because
+# both are `true` where there is no history.
 row() {
   gate "$2" "$3"
   same "$1: exit 0" 0 "$status"
-  same "$1: writes after_merge=$4 and no other line" "after_merge=$4" "$got"
-  same "$1: prints one line" 1 "$(printf '%s\n' "$log" | grep -c .)"
+  same "$1: writes after_merge=$4, both path outputs true, and no other line" "after_merge=$4 engine=true tools=true" "$got"
+  same "$1: prints one line for each output" 3 "$(printf '%s\n' "$log" | grep -c .)"
   if [ "$4" = true ]; then
     same "$1: writes no summary line" '' "$summary"
   else
@@ -100,7 +108,7 @@ row() {
   fi
 }
 
-printf '# the decisive case: a push to main runs the four suites\n'
+printf '# the decisive case of after_merge: a push to main runs the four suites\n'
 row 'a push to refs/heads/main' push refs/heads/main true
 
 printf '# before a merge the four suites do not run\n'
@@ -125,13 +133,237 @@ row 'a push with an empty GITHUB_REF' push '' true
 
 printf '# the gate appends, and it does not need the two files\n'
 gate push refs/heads/some-branch
-printf 'engine=true\n' >"$out"
+printf 'other=1\n' >"$out"
 (cd "$scratch/empty" && EVENT=push GITHUB_REF=refs/heads/some-branch GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool") >/dev/null 2>&1
-same 'a line another writer put in the output file stays' 'engine=true after_merge=false' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
+same 'a line another writer put in the output file stays' 'other=1 after_merge=false engine=true tools=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
 log=$(cd "$scratch/empty" && EVENT=push GITHUB_REF=refs/heads/some-branch GITHUB_OUTPUT= GITHUB_STEP_SUMMARY= sh "$tool" 2>&1)
 same 'with no GITHUB_OUTPUT and no GITHUB_STEP_SUMMARY the gate still exits 0' 0 "$?"
-same '  and it prints its one line and no error' 1 "$(printf '%s\n' "$log" | grep -c .)"
+same '  and it prints its three lines and no error' 3 "$(printf '%s\n' "$log" | grep -c .)"
 same 'the gate leaves no file in the directory it runs in' '' "$(ls -A "$scratch/empty")"
+
+# --- the paths of a change ---------------------------------------------------
+
+# Every repository below is a scratch one. `origin/main` is a ref that the
+# suite writes by hand, so no case reaches a remote.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+commit() {
+  mkdir -p "$(dirname "$1")"
+  echo "$2" >>"$1"
+  git add "$1"
+  git commit --quiet -m "change $1"
+}
+
+# `fresh <directory>`: a new repository there, and the suite moves into it.
+fresh() {
+  git init --quiet --initial-branch=main "$1"
+  cd "$1" || exit 1
+  git config user.email fixture@example.invalid
+  git config user.name 'Merge Gate Fixture'
+  git config commit.gpgsign false
+}
+
+# `change <branch> <path>`: a branch off `origin/main` whose one commit
+# changes <path>.
+change() {
+  git checkout --quiet -b "$1" origin/main
+  commit "$2" 'a change'
+}
+
+repo="$scratch/repo"
+fresh "$repo"
+commit engine/crates/x/src/lib.rs base
+commit docs/a.md base
+git update-ref refs/remotes/origin/main HEAD
+
+# `paths <case> <branch> <event> <ref> <after_merge> <engine> <tools>`: the
+# gate on <branch> of the repository above exits 0 and writes the three lines.
+paths() {
+  git checkout --quiet "$2" || {
+    failed=$((failed + 1))
+    printf '  FAIL %s: no branch %s\n' "$1" "$2"
+    return
+  }
+  gate_in "$repo" "$3" "$4"
+  same "$1: exit 0" 0 "$status"
+  same "$1" "after_merge=$5 engine=$6 tools=$7" "$got"
+}
+
+# The decisive shape: an engine path changed in the first commit of the
+# branch, and the head commit, which is all a later push adds, changes one
+# document.
+git checkout --quiet -b engine-then-docs origin/main
+commit engine/crates/x/src/lib.rs 'first commit'
+commit docs/a.md 'head commit'
+
+change docs-only docs/a.md
+git checkout --quiet -b at-main origin/main
+
+# A rename out of `engine/`. Git's rename detection prints only the new path,
+# so a gate that reads it sees `docs/lib.rs` and nothing under `engine/`.
+git checkout --quiet -b rename-out origin/main
+git mv engine/crates/x/src/lib.rs docs/lib.rs
+git commit --quiet -m 'move an engine source out'
+
+git checkout --quiet -b delete-engine origin/main
+git rm --quiet engine/crates/x/src/lib.rs
+git commit --quiet -m 'delete an engine source'
+
+printf '# the decisive case of the paths: an engine path in an earlier commit of the branch\n'
+paths 'an engine path in the first commit and a document in the head commit, on a push' engine-then-docs push refs/heads/engine-then-docs false true false
+same '  the line of the engine output names the path' 1 "$(printf '%s\n' "$log" | grep -c -F ' engine/crates/x/src/lib.rs ')"
+same '  no summary line says that the engine steps did not run' 0 "$(printf '%s\n' "$summary" | grep -c -F 'Engine tests')"
+paths 'the same branch on a pull request event' engine-then-docs pull_request refs/pull/7/merge false true false
+
+printf '# a push to main reads no path, whatever the change is\n'
+paths 'a push to refs/heads/main whose change names one document' docs-only push refs/heads/main true true true
+paths 'a push to refs/heads/main whose change names no path' at-main push refs/heads/main true true true
+paths 'a workflow_dispatch run on a branch that changes one document' docs-only workflow_dispatch refs/heads/docs-only true true true
+mkdir "$scratch/bin"
+real_git=$(command -v git)
+cat >"$scratch/bin/git" <<WRAPPER
+#!/bin/sh
+echo "\$*" >>"$scratch/git-calls"
+exec "$real_git" "\$@"
+WRAPPER
+chmod +x "$scratch/bin/git"
+: >"$scratch/git-calls"
+(PATH="$scratch/bin:$PATH" EVENT=push GITHUB_REF=refs/heads/main GITHUB_OUTPUT="$out" sh "$tool") >/dev/null 2>&1
+same 'a push to main runs no git command' 0 "$(grep -c . "$scratch/git-calls")"
+(PATH="$scratch/bin:$PATH" EVENT=push GITHUB_REF=refs/heads/docs-only GITHUB_OUTPUT="$out" sh "$tool") >/dev/null 2>&1
+same 'a push to a branch runs git twice, so the case above can see a call' 2 "$(grep -c . "$scratch/git-calls")"
+
+printf '# a change that names no path of a run set skips the steps of that set\n'
+paths 'a branch that changes one document' docs-only push refs/heads/docs-only false false false
+same '  it prints one line for each output' 3 "$(printf '%s\n' "$log" | grep -c .)"
+same '  it writes one summary line for each output' 3 "$(printf '%s\n' "$summary" | grep -c .)"
+same '  one summary line names the required check Engine tests' 1 "$(printf '%s\n' "$summary" | grep -c -F '`Engine tests`')"
+same '  that line says the check is green with no engine test run' 1 "$(printf '%s\n' "$summary" | grep -F '`Engine tests`' | grep -c -F 'no engine test ran')"
+same '  one summary line names the script suites' 1 "$(printf '%s\n' "$summary" | grep -c -F 'script suites')"
+same '  each of the three says where the steps run' 3 "$(printf '%s\n' "$summary" | grep -c -F 'The push run on `main` runs them')"
+paths 'the same branch on a pull request event' docs-only pull_request refs/pull/7/merge false false false
+paths 'a branch with no commit of its own' at-main push refs/heads/at-main false false false
+paths 'a rename of a file out of engine/' rename-out push refs/heads/rename-out false true false
+paths 'a file deleted under engine/' delete-engine push refs/heads/delete-engine false true false
+
+printf '# each path of the engine run set runs the engine steps\n'
+n=0
+while read -r path tools; do
+  n=$((n + 1))
+  change "e-$n" "$path"
+  paths "a change to $path" "e-$n" push "refs/heads/e-$n" false true "$tools"
+  same "  the line of the engine output names $path" 1 "$(printf '%s\n' "$log" | grep -F 'engine steps' | grep -c -F " $path ")"
+done <<'ROWS'
+engine/Cargo.toml false
+engine/crates/check/tests/fixtures/a/docs/b.md false
+.github/workflows/ci.yml true
+.github/workflows/engine-windows.yml true
+.githooks/merge-regenerate true
+.gitattributes false
+tools/ci/toolchain.sh true
+tools/hw-cargo true
+tools/hw-cargo-link-fixtures.sh true
+tools/repo/crates-index-wait.sh true
+tools/probe/layer-campaign.spec true
+taxonomy-source/headwater-standard/taxonomy.yml false
+.headwater/packages/headwater-standard/taxonomy.yml false
+.headwater/taxonomy.lock false
+.headwater/taxonomy.yml false
+.headwater/overlay.yml false
+.headwater/probe.yml false
+ROWS
+
+printf '# each prefix of the tools run set runs the script suites\n'
+n=0
+while read -r path; do
+  n=$((n + 1))
+  change "t-$n" "$path"
+  paths "a change to $path" "t-$n" push "refs/heads/t-$n" false false true
+  same "  the line of the tools output names $path" 1 "$(printf '%s\n' "$log" | grep -F 'script suites' | grep -c -F " $path ")"
+done <<'ROWS'
+tools/run/run-dir.sh
+tools/site/site-links.sh
+tools/repo/crates-index-wait.sh.bak
+tools/probe/layer-campaign.spec.bak
+tools/cix/a.sh
+.claude/agents/hw-build.md
+.github/ISSUE_TEMPLATE/issue.md
+ROWS
+
+# Paths that only look like a path of a run set. Each pattern is anchored at
+# both ends where the path is one file, and at the start where it is a
+# directory. The three `tools/` rows of the table above are the same case for
+# the engine run set: each is a tools path and no engine path.
+printf '# a path that only looks like one of a run set skips both\n'
+n=0
+while read -r path; do
+  n=$((n + 1))
+  change "l-$n" "$path"
+  paths "a change to $path" "l-$n" push "refs/heads/l-$n" false false false
+done <<'ROWS'
+docs/engine/x.md
+docs/tools/ci/x.md
+docs/taxonomy-source/x.md
+site/tools/x.html
+xengine/a.rs
+.gitattributes.bak
+x.gitattributes
+.githooksx/a
+.claudex/a
+.githubx/a
+.headwater/taxonomy.lock.bak
+.headwater/taxonomy.yml.bak
+.headwater/overlay.yml.bak
+.headwater/probe.yml.bak
+.headwater/packages.md
+.headwater/ids/pd/HW-PD-0001
+x.headwater/probe.yml
+README.md
+ROWS
+
+printf '# a name git quotes is read as a path of both sets, and a non-ASCII name is read as it is\n'
+change always-quoted 'docs/a"b.md'
+paths 'a name with a double quote, which the gate cannot read' always-quoted push refs/heads/always-quoted false true true
+change plain-non-ascii "docs/$(printf '\303\251').md"
+paths 'a non-ASCII name under docs/' plain-non-ascii push refs/heads/plain-non-ascii false false false
+change engine-non-ascii "engine/$(printf '\303\251').rs"
+paths 'a non-ASCII name under engine/, which is no tools path' engine-non-ascii push refs/heads/engine-non-ascii false true false
+
+# A `git diff` that fails. The wrapper passes every other call to git, so the
+# merge base is found and the diff alone fails.
+printf '# each error runs every step\n'
+cat >"$scratch/bin/git" <<WRAPPER
+#!/bin/sh
+for a in "\$@"; do
+  [ "\$a" = diff ] && exit 129
+done
+exec "$real_git" "\$@"
+WRAPPER
+git checkout --quiet docs-only
+: >"$out"
+(PATH="$scratch/bin:$PATH" EVENT=push GITHUB_REF=refs/heads/docs-only GITHUB_OUTPUT="$out" sh "$tool") >/dev/null 2>&1
+same 'a git diff that fails runs both' 'after_merge=false engine=true tools=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
+
+bare="$scratch/no-origin"
+fresh "$bare"
+commit docs/a.md base
+git checkout --quiet -b feature
+commit docs/a.md 'a change'
+gate_in "$bare" push refs/heads/feature
+same 'a repository with no origin/main runs both' 'after_merge=false engine=true tools=true' "$got"
+same '  and the gate exits 0' 0 "$status"
+same '  and it writes no summary line for a path output' 1 "$(printf '%s\n' "$summary" | grep -c .)"
+
+unrelated="$scratch/unrelated"
+fresh "$unrelated"
+commit docs/a.md base
+git update-ref refs/remotes/origin/main HEAD
+git checkout --quiet --orphan stranger
+git rm --quiet -r --cached . >/dev/null
+commit docs/z.md 'no shared history'
+gate_in "$unrelated" push refs/heads/stranger
+same 'a branch with no merge base runs both' 'after_merge=false engine=true tools=true' "$got"
+cd "$root" || exit 1
 
 # --- the workflow ------------------------------------------------------------
 
