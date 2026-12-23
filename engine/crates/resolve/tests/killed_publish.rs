@@ -150,9 +150,80 @@ fn publishes_until_it_is_killed() {
     let _ = package::publish(&root, "acme/fixture", &out);
 }
 
+/// The case the kill sweep spawns, by its bare name.
+const KILL_CHILD: &str = "publishes_until_it_is_killed";
+
+/// The name `--exact` selects a case of this file by.
+///
+/// The test harness names a case by its module path below the crate. This file
+/// is the module `killed_publish` of the crate's one test executable, so the
+/// name is `killed_publish::<case>`. A bare case name selects nothing there,
+/// and a harness that runs no case exits 0, which a parent reads as a child
+/// that held. So the path comes from `module_path!` and not from a literal: it
+/// is right wherever this file is mounted, and it is the bare name where the
+/// file is the root of its own executable.
+fn child_case(name: &str) -> String {
+    match module_path!().split_once("::") {
+        Some((_, module)) => format!("{module}::{name}"),
+        None => name.to_string(),
+    }
+}
+
+/// Whether a child that the parent spawned by name ran no case at all.
+///
+/// The harness prints `running 0 tests` when its filter selects nothing.
+fn ran_no_case(stdout: &[u8]) -> bool {
+    String::from_utf8_lossy(stdout).contains("running 0 tests")
+}
+
+/// Every child case this file spawns is one case of this executable.
+///
+/// A parent whose host has no `bwrap` never starts its child, so a wrong name
+/// would show on no such host. This asks the harness itself, on every host:
+/// `--list` with the same `--exact` and `--ignored` prints one case for a name
+/// that is right and none for a name that is not.
+#[test]
+fn every_child_case_names_one_case_of_this_executable() {
+    let exe = std::env::current_exe().expect("this test binary has a path");
+    for child in [
+        KILL_CHILD,
+        MOUNT_CHILD,
+        KILLED_DIRECT_CHILD,
+        DIRECT_FAILS_CHILD,
+        AGREEMENT_CHILD,
+        CLEAR_KILLED_CHILD,
+    ] {
+        let name = child_case(child);
+        let listed = std::process::Command::new(&exe)
+            .args(["--exact", &name, "--ignored", "--list"])
+            .output()
+            .expect("the harness lists its cases");
+        let stdout = String::from_utf8_lossy(&listed.stdout);
+        let cases: Vec<&str> = stdout
+            .lines()
+            .filter(|line| line.ends_with(": test"))
+            .collect();
+        assert_eq!(
+            cases,
+            vec![format!("{name}: test")],
+            "`--exact {name} --ignored` selects other than the one child case"
+        );
+    }
+    let bare = std::process::Command::new(&exe)
+        .args(["--exact", "no_such_case_in_this_file", "--ignored"])
+        .output()
+        .expect("the harness runs");
+    assert!(
+        bare.status.success() && ran_no_case(&bare.stdout),
+        "a name that selects nothing no longer reads as `running 0 tests` at exit 0, so \
+         `ran_no_case` holds nothing:\n{}",
+        String::from_utf8_lossy(&bare.stdout)
+    );
+}
+
 fn spawn_child(root: &Path, out: &Path) -> std::process::Child {
     std::process::Command::new(std::env::current_exe().expect("this test binary has a path"))
-        .args(["--exact", "publishes_until_it_is_killed", "--ignored"])
+        .args(["--exact", &child_case(KILL_CHILD), "--ignored"])
         .env("HEADWATER_KILL_ROOT", root)
         .env("HEADWATER_KILL_OUT", out)
         .stdout(std::process::Stdio::null())
@@ -567,7 +638,7 @@ fn a_publish_into_a_mount_point_says_it_was_not_atomic() {
         .arg(&out)
         .arg("--")
         .arg(&exe)
-        .args(["--exact", MOUNT_CHILD, "--ignored"])
+        .args(["--exact", &child_case(MOUNT_CHILD), "--ignored"])
         .env("HEADWATER_MOUNT_ROOT", &root)
         .env("HEADWATER_MOUNT_OUT", &out)
         .env("HEADWATER_MOUNT_RESULT", &result)
@@ -590,11 +661,18 @@ fn a_publish_into_a_mount_point_says_it_was_not_atomic() {
             }
             "not-a-mount" => refused
                 .push("`bwrap` ran and its `--tmpfs` did not become a mount point".to_string()),
-            _ => refused.push(format!(
-                "`bwrap` reached no verdict ({}): {}",
-                done.status,
-                String::from_utf8_lossy(&done.stderr).trim()
-            )),
+            _ => {
+                assert!(
+                    !ran_no_case(&done.stdout),
+                    "the child ran no case, so `--exact` named none of this executable:\n{}",
+                    String::from_utf8_lossy(&done.stdout)
+                );
+                refused.push(format!(
+                    "`bwrap` reached no verdict ({}): {}",
+                    done.status,
+                    String::from_utf8_lossy(&done.stderr).trim()
+                ));
+            }
         },
     }
 
@@ -1097,7 +1175,7 @@ fn inside_a_mount_point(case: &str, child: &str, body: fn(&Path, &Path)) {
         .arg(&out)
         .arg("--")
         .arg(&exe)
-        .args(["--exact", child, "--ignored"])
+        .args(["--exact", &child_case(child), "--ignored"])
         .env("HEADWATER_MOUNT_ROOT", &root)
         .env("HEADWATER_MOUNT_OUT", &out)
         .env("HEADWATER_MOUNT_RESULT", &result)
@@ -1120,11 +1198,18 @@ fn inside_a_mount_point(case: &str, child: &str, body: fn(&Path, &Path)) {
             }
             "not-a-mount" => refused
                 .push("`bwrap` ran and its `--tmpfs` did not become a mount point".to_string()),
-            _ => refused.push(format!(
-                "`bwrap` reached no verdict ({}): {}",
-                done.status,
-                String::from_utf8_lossy(&done.stderr).trim()
-            )),
+            _ => {
+                assert!(
+                    !ran_no_case(&done.stdout),
+                    "the child ran no case, so `--exact` named none of this executable:\n{}",
+                    String::from_utf8_lossy(&done.stdout)
+                );
+                refused.push(format!(
+                    "`bwrap` reached no verdict ({}): {}",
+                    done.status,
+                    String::from_utf8_lossy(&done.stderr).trim()
+                ));
+            }
         },
     }
 
