@@ -361,8 +361,11 @@ fn a_shelf_sections_file_and_a_region_mark_every_state_that_is_not_live() {
             "deprecated",
         ),
     ] {
-        let text = requirement(id, title, "0001-the-widget-starts-on-demand.md", "")
-            .replacen("status: current\n", &format!("status: {state}\n"), 1);
+        let text = requirement(id, title, "0001-the-widget-starts-on-demand.md", "").replacen(
+            "status: current\n",
+            &format!("status: {state}\n"),
+            1,
+        );
         assert!(text.contains(&format!("status: {state}\n")), "{text}");
         write(&root, path, &text);
         write(
@@ -419,10 +422,7 @@ fn a_shelf_sections_file_and_a_region_mark_every_state_that_is_not_live() {
         );
         // The heading is an anchor that a citation names, so no state
         // reaches it.
-        let headings: Vec<&str> = page
-            .lines()
-            .filter(|line| line.starts_with('#'))
-            .collect();
+        let headings: Vec<&str> = page.lines().filter(|line| line.starts_with('#')).collect();
         assert!(
             headings
                 .iter()
