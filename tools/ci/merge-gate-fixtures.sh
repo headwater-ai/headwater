@@ -331,6 +331,9 @@ x/.claude/a
 .githubx/a
 .GITHUB/a
 x.github/a
+xgithub/a
+xclaude/a
+xgithooks/a
 ROWS
 
 printf '# a name git quotes is read as a path of the set, and a non-ASCII name is read as it is\n'
