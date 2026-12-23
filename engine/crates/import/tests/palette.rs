@@ -2,7 +2,7 @@
 //! `Plan::render` reaches the roles HW-DR-0045's palette gives an import
 //! report, and `ColorMode::Plain` writes not one escape byte. #479.
 
-mod chain;
+use crate::chain;
 
 use chain::{declaration, tree, Scratch};
 use headwater_check::paint::ColorMode;

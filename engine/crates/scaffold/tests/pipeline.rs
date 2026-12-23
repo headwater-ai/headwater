@@ -21,7 +21,7 @@
 //! the scaffolded documents would make this test pass by reading nothing, and
 //! the recorded instance count is what reports that.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test pipeline
+//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test main pipeline::
 //!
 //! # Why it copies the tree
 //!

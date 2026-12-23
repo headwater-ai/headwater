@@ -286,17 +286,19 @@ Three defects came out of the fixture tree, and each is now a test.
 
     HEADWATER_BLESS=1 cargo test -p headwater-yaml --test fixtures
     HEADWATER_BLESS=1 cargo test -p headwater-doc --test fixtures
-    HEADWATER_BLESS=1 cargo test -p headwater-census --test fixtures
-    HEADWATER_BLESS=1 cargo test -p headwater-graph --test fixtures
+    HEADWATER_BLESS=1 cargo test -p headwater-census --test main fixtures::
+    HEADWATER_BLESS=1 cargo test -p headwater-graph --test main fixtures::
     HEADWATER_BLESS=1 cargo test -p headwater-check --test fixtures
     HEADWATER_BLESS=1 cargo test -p headwater-ref --test fixtures
     HEADWATER_BLESS=1 cargo test -p headwater-meta --test fixtures
-    HEADWATER_BLESS=1 cargo test -p headwater-resolve --test fixtures
+    HEADWATER_BLESS=1 cargo test -p headwater-resolve --test main fixtures::
     HEADWATER_BLESS=1 cargo test -p headwater-lock --test fixtures
-    HEADWATER_BLESS=1 cargo test -p headwater-query --test reads
-    HEADWATER_BLESS=1 cargo test -p headwater-query --test mcp
+    HEADWATER_BLESS=1 cargo test -p headwater-query --test main reads::
+    HEADWATER_BLESS=1 cargo test -p headwater-query --test main mcp::
 
 That re-records every expectation. Read the diff before committing it, because a blessed fixture *is* the change.
+
+**A crate whose manifest says `autotests = false` links one integration-test executable, named `main`.** Its root, `tests/main.rs`, holds one `mod` line for each file of `tests/`, so a case of `tests/fixtures.rs` is named `fixtures::<case>`. Run one former file with `cargo test -p headwater-<crate> --test main <file>::`, as five of the lines above do, and keep that filter on a bless command: `HEADWATER_BLESS=1` with no filter re-records every recorded case of the crate. A new test file needs its `mod` line in `tests/main.rs`, because cargo does not compile a file that the root does not name. `tools/engine/build-declaration-fixtures.sh` fails such a file by name, and it lists the crates that still link one executable for each file ([#2637](https://github.com/headwater-ai/headwater/issues/2637)).
 
 `crates/doc/fixtures/` follows the same shape, with `.parse` for an accepted document. It adds one file that is not a pair: `corpus.exceptions` records every document under `docs/` that this repository cannot parse, and nothing about the ones it can. A parser is not the component that decides what a corpus should hold — an untyped file is a finding of the census, which is [#44](https://github.com/headwater-ai/headwater/issues/44) — so a refusal is recorded rather than raised. Recording only the exceptions is what keeps the file quiet: adding a well-formed document changes nothing, and adding one the engine cannot read changes a committed file and asks somebody to look.
 

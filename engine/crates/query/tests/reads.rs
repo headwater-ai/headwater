@@ -15,7 +15,7 @@
 //! every document that governs a path the task names, and that two runs agree
 //! byte for byte.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-query --test reads
+//!     HEADWATER_BLESS=1 cargo test -p headwater-query --test main reads::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 //!
@@ -565,7 +565,7 @@ fn title_as_typed(name: &str) -> String {
 /// The test is also the measurement, with one line per record of its place in
 /// the default budget and what reached it:
 ///
-///     cargo test -p headwater-query --test reads every_decision_record -- --nocapture
+///     cargo test -p headwater-query --test main reads::every_decision_record -- --nocapture
 #[test]
 fn every_decision_record_is_offered_for_its_own_title_inside_the_default_budget() {
     let built = this_repository();

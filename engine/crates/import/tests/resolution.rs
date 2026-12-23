@@ -29,7 +29,7 @@
 //! corpus by the route the importer does not police: a person types it. The
 //! assertion is that it is reported.
 
-mod chain;
+use crate::chain;
 
 use chain::{declaration, import, read, tree, Scratch, PAYLOAD, RESOLVER};
 use headwater_check::{Cache, Context, Date, Declared, Register};
