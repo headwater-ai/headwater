@@ -742,6 +742,11 @@ fn restore(root: &Path) {
 
 /// Run the `review` entry at the end of a turn of `session`.
 fn review(root: &Path, session: &str, copilot: bool) -> Output {
+    review_of(root, &stop_payload(root, session, false), copilot)
+}
+
+/// Run the `review` entry with `payload`.
+fn review_of(root: &Path, payload: &str, copilot: bool) -> Output {
     let settings = new_settings(root);
     let environment: &[(&str, &str)] = if copilot {
         &[("COPILOT_CLI", "1")]
@@ -751,7 +756,7 @@ fn review(root: &Path, session: &str, copilot: bool) -> Output {
     run_command(
         root,
         &command_of(&settings, "review"),
-        &stop_payload(root, session, false),
+        payload,
         &path_with_the_binary(),
         &[],
         environment,
@@ -797,7 +802,11 @@ fn advisory(output: &Output, copilot: bool) -> String {
         out.starts_with(&open),
         "COPILOT_CLI {copilot}: the page states {open}, and the moment prints {out}"
     );
-    assert_eq!(out.matches('\n').count(), 1, "one object on one line: {out}");
+    assert_eq!(
+        out.matches('\n').count(),
+        1,
+        "one object on one line: {out}"
+    );
     out
 }
 
@@ -815,6 +824,10 @@ fn silent(output: &Output, what: &str) {
 fn the_review_names_a_governed_file_that_changed_without_its_document() {
     let scratch = an_adopter("review-git");
     let root = &scratch.0;
+    // With no commit there is no `HEAD`, and each file that git does not
+    // ignore is new: the staged document, and the code that is not staged.
+    git(root, &["add", "docs/answers/main.md"]);
+    silent(&review(root, "no commit", false), "a tree with no commit");
     commit(root);
     silent(&review(root, "clean", false), "a tree with no change");
 
@@ -831,6 +844,14 @@ fn the_review_names_a_governed_file_that_changed_without_its_document() {
         );
         assert!(!out.contains("src/other.rs"), "{out}");
     }
+    // The advisory reads git and no member of the payload.
+    let out = advisory(&review_of(root, "", false), false);
+    assert!(out.contains("src/main.rs — docs/answers/main.md"), "{out}");
+    // The harness already blocked this stop.
+    silent(
+        &review_of(root, &stop_payload(root, "again", true), false),
+        "a stop that the harness already blocked",
+    );
 
     // The document changed too, so the session already read it.
     let page = root.join("docs/answers/main.md");
@@ -846,6 +867,20 @@ fn the_review_names_a_governed_file_that_changed_without_its_document() {
     for copilot in [false, true] {
         silent(&review(root, "ungoverned", copilot), "an ungoverned file");
     }
+
+    // The review of the repository replaces the whole moment.
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    advisory(&review(root, "before", false), false);
+    std::fs::create_dir_all(root.join(".claude/hooks")).expect("made");
+    std::fs::write(
+        root.join(".claude/hooks/lib.local.sh"),
+        "hw_local_review() {\n    return 0\n}\n",
+    )
+    .expect("writes");
+    silent(
+        &review(root, "replaced", false),
+        "a review of the repository",
+    );
 }
 
 /// [`an_adopter`] with two more answers and a commit: one governs each entry
@@ -942,6 +977,33 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
     assert!(out.contains("did not ask about 2 changed paths"), "{out}");
 
+    // 25 new files that one document governs: 20 lines, and the count of
+    // the 5 that are left.
+    restore(root);
+    for at in 0..25 {
+        std::fs::write(root.join(format!("lib/n{at:02}.rs")), "fn n() {}\n").expect("writes");
+    }
+    let out = advisory(&review(root, "lines", false), false);
+    assert_eq!(out.matches(&format!(" — {wild}")).count(), 20, "{out}");
+    assert!(out.contains("and 5 more"), "{out}");
+
+    // Git shows no change that the session committed. The record of the
+    // session still holds the path, and both documents that govern it are
+    // named.
+    restore(root);
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    commit(root);
+    silent(&review(root, "committed", false), "a committed change");
+    let record = root.join(".git/headwater-session/recorded");
+    std::fs::create_dir_all(&record).expect("made");
+    std::fs::write(record.join("touched"), "src/main.rs\n").expect("writes");
+    let out = advisory(&review(root, "recorded", false), false);
+    assert!(out.contains("src/main.rs — docs/answers/main.md"), "{out}");
+    assert!(
+        out.contains("src/main.rs — docs/answers/second.md"),
+        "{out}"
+    );
+
     // Outside a git work tree there is no changed set to read.
     restore(root);
     std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
@@ -994,7 +1056,10 @@ fn the_advisory_joins_a_block_and_a_path_that_only_git_reports_blocks_nothing() 
     assert_eq!(output.status.code(), Some(0));
     assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
     let out = text(&output.stdout);
-    assert!(out.starts_with("{\"decision\":\"block\",\"reason\":"), "{out}");
+    assert!(
+        out.starts_with("{\"decision\":\"block\",\"reason\":"),
+        "{out}"
+    );
     assert!(out.contains("gone.md") && out.contains(pair), "{out}");
     assert_eq!(out.matches('\n').count(), 1, "{out}");
 }
@@ -1078,6 +1143,9 @@ fn the_help_of_read_and_write_names_the_form_that_each_prints() {
     );
     let review = help_of("review");
     for member in ["decision", "systemMessage", "message"] {
-        assert!(review.contains(&format!("the member `{member}`")), "{review}");
+        assert!(
+            review.contains(&format!("the member `{member}`")),
+            "{review}"
+        );
     }
 }
