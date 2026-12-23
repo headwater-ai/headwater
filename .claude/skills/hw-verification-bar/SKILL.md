@@ -1,6 +1,6 @@
 ---
 name: hw-verification-bar
-description: The adversarial checks a branch of the Headwater build order must survive before it merges, and the review questions behind them, each with the ruling it rests on. Invoke before verifying any branch as hw-verify, and when hw-iterate chooses which attacks to dispatch. It says what finds defects that a green suite cannot, and it decides nothing itself.
+description: The adversarial checks a branch of the Headwater build order must survive before it merges, and the review questions behind them, each with the ruling it rests on. Invoke before verifying any branch as hw-verify, and when hw-adjudicate names the attacks for a change or hw-iterate adds one. It says what finds defects that a green suite cannot, and it decides nothing itself.
 ---
 
 # The verification bar

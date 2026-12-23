@@ -48,7 +48,7 @@ relations:
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:1017a97c639910b68d0216578078be1a81e5ded0049ba240b19cca8f7bd7c8ff
+      verified_revision: sha256:883fb875228af0e9c818436ce7b544d5218c824aa797f399a0ccbb5d9adb6f59
     - to: .claude/agents/hw-integrate.md
       verified_revision: sha256:4eacf61d18730a1fb409a4e1da13871dc0cdbd3be0f4626750507f9e8e4fa89d
     - to: .claude/skills/hw-run-policy/SKILL.md
@@ -56,7 +56,7 @@ relations:
     - to: .claude/agents/fixtures.sh
       verified_revision: sha256:350a954274e6746417098011c8e2a7ba7b7d22d1b726132a420586ce3bcd71f4
     - to: .claude/skills/hw-verification-bar/SKILL.md
-      verified_revision: sha256:e9d4ae205d9ce9724ea8a790b75b474be53324d0ebf701c96b245b4cfcb63634
+      verified_revision: sha256:baeedeb055201f6427bd993c8943d13047d9100b96b2d1492489959bdbbf6009
 ---
 
 # Orchestration architecture

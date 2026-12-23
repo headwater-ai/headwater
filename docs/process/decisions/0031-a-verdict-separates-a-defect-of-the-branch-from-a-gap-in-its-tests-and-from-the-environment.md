@@ -20,7 +20,7 @@ relations:
     - HW-PD-0022
   governs:
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:1017a97c639910b68d0216578078be1a81e5ded0049ba240b19cca8f7bd7c8ff
+      verified_revision: sha256:883fb875228af0e9c818436ce7b544d5218c824aa797f399a0ccbb5d9adb6f59
     - to: .claude/agents/hw-iterate.md
       verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: tools/run/cases-only.sh
