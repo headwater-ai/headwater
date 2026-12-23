@@ -122,18 +122,18 @@ pub const EMITTER_SET_MEMBER: &str = "emitter_set";
 /// The member that names where the corpus is: `root` and one path for one root,
 /// as every descriptor before `1.2` wrote it, and `roots` and the list for
 /// several (#2105).
+///
+/// Each root is written in its normal form, and the repository root is `.`,
+/// never an empty string, which a reader takes for a member with no value
+/// (#2528). So `docs/` and `./docs` are written `docs`.
 fn root(identity: &Identity) -> (&'static str, Json) {
+    let shown = |root: &String| {
+        let normal = headwater_resolve::roots::normal(root);
+        Json::string(headwater_resolve::roots::shown(&normal))
+    };
     match identity.corpus_roots.as_slice() {
-        [one] => ("root", Json::string(one.as_str())),
-        several => (
-            "roots",
-            Json::Array(
-                several
-                    .iter()
-                    .map(|root| Json::string(root.as_str()))
-                    .collect(),
-            ),
-        ),
+        [one] => ("root", shown(one)),
+        several => ("roots", Json::Array(several.iter().map(shown).collect())),
     }
 }
 

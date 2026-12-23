@@ -403,11 +403,12 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
     out
 }
 
-/// Roots as a reader sees them: each in backticks, comma-separated.
+/// Roots as a reader sees them: each in backticks, comma-separated. The
+/// repository root is `.`, never an empty pair of backticks (#2528).
 fn listed_roots(roots: &[String]) -> String {
     roots
         .iter()
-        .map(|root| format!("`{root}`"))
+        .map(|root| format!("`{}`", headwater_resolve::roots::shown(root)))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -429,6 +430,14 @@ fn finding(path: String, message: String) -> Finding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2528: a root is listed as a reader sees it, and the repository root
+    /// is `.`, whether the declaration gave it or an older lock recorded it.
+    #[test]
+    fn the_repository_root_is_listed_as_a_dot() {
+        let roots = [String::new(), "docs".to_string(), ".".to_string()];
+        assert_eq!(listed_roots(&roots), "`.`, `docs`, `.`");
+    }
 
     fn source(path: &str, recorded: &str, computed: Option<&str>) -> Source {
         Source {

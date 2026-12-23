@@ -162,14 +162,9 @@ struct ReadSet<'s> {
 
 impl<'s> ReadSet<'s> {
     fn of(server: &'s Server<'s>) -> ReadSet<'s> {
-        let corpus_roots: Vec<String> = server
-            .corpus_roots
-            .iter()
-            .map(|root| match root.trim_end_matches('/') {
-                "." => String::new(),
-                other => other.to_string(),
-            })
-            .collect();
+        // A consumer declaration gives each root in its normal form, in which
+        // the repository root is the empty string (#2528).
+        let corpus_roots: Vec<String> = server.corpus_roots.to_vec();
         ReadSet {
             corpus: Corpus::declared(server.root, &corpus_roots, server.watched.exclusions),
             corpus_roots,
