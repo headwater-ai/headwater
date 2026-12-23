@@ -253,8 +253,8 @@ wiring() { python3 -c "$wiring_py" "$1" 2>&1; }
 # `nth <n> <ERE> [<line>]`: the <n>th line that matches <ERE> becomes <line>,
 # or goes when there is no <line>.
 nth() {
-  awk -v n="$1" -v re="$2" -v line="${3-}" -v keep="$#" '
-    $0 ~ re { c++; if (c == n) { if (keep == 3) print line; next } }
+  NTH_RE=$2 NTH_LINE=${3-} awk -v n="$1" -v keep="$#" '
+    $0 ~ ENVIRON["NTH_RE"] { c++; if (c == n) { if (keep == 3) print ENVIRON["NTH_LINE"]; next } }
     { print }'
 }
 cond_re='^        if: steps\.merge_gate\.outputs\.after_merge != .false.$'
