@@ -17,7 +17,7 @@
 //! because a change that preserved `mint` and moved `sequence_of` would be a
 //! change this repository's own identifiers survive and an adopter's do not.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-check --test identifiers
+//!     HEADWATER_BLESS=1 cargo test -p headwater-check --test main identifiers::
 //!
 //! Read the diff before committing it. A line that moves here is an identifier
 //! that moves.

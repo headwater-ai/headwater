@@ -67,7 +67,7 @@
 //! it. Its replay would also lack that file. None of the recorded corpora
 //! below reads one.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-check --test editions
+//!     HEADWATER_BLESS=1 cargo test -p headwater-check --test main editions::
 //!
 //! Read the diff before committing it. A re-recorded row is a rule that now
 //! decides something else. Bless writes only a file whose bytes change,
