@@ -1110,6 +1110,27 @@ fn the_entry_the_verb_and_the_step_read_one_source_in_each_declaration() {
         ),
         ("", String::new(), Absent, true),
     ];
+    // Each character of ASCII that prints: the class of the value holds it, or
+    // no reader prints a value with it.
+    let mut rows = rows;
+    let marks = headwater_cli::harness_selection::SOURCE_MARKS;
+    let mut outside = 0;
+    for character in ' '..='~' {
+        let inside = character.is_ascii_alphanumeric() || marks.contains(character);
+        outside += usize::from(!inside);
+        let quote = if character == '"' { '\'' } else { '"' };
+        let value: &'static str = format!("a{character}b").leak();
+        rows.push((
+            "",
+            format!("engine_source: {quote}{value}{quote}\n"),
+            if inside { Stated(value) } else { NotPrinted },
+            inside,
+        ));
+    }
+    assert_eq!(
+        outside, 16,
+        "of the 95 characters, {marks:?} and 62 more are inside"
+    );
     for (form, more, expected, accepted) in rows {
         let base = match form {
             "crlf" => &crlf,

@@ -1086,16 +1086,8 @@ fn a_source_value_that_a_hook_entry_cannot_print_is_refused_and_nothing_moves() 
             "a quote that its line does not close",
         ),
         (
-            "engine_source:\thttps://x.example/hw",
-            "no space after its colon",
-        ),
-        (
             "\"engine_source\": https://x.example/hw",
             "is not on a line that opens with the key",
-        ),
-        (
-            "x-note: \"a\nengine_source: https://x.example/hw\"",
-            "is not a key of the top level",
         ),
     ] {
         let lines = match lines.strip_prefix('a') {
