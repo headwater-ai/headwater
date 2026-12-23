@@ -847,6 +847,32 @@ mod tests {
         assert_eq!(paths, ["."]);
     }
 
+    /// A repository root that is a directory and does not read is one row
+    /// too, and it is named `.` as the missing one is.
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_root_that_does_not_read_is_a_row_named_dot() {
+        use std::os::unix::fs::PermissionsExt;
+        let at = Scratch(std::env::temp_dir().join(format!(
+            "headwater-census-locked-repository-{}",
+            std::process::id()
+        )));
+        std::fs::create_dir_all(&*at).expect("the directory is made");
+        std::fs::set_permissions(&*at, std::fs::Permissions::from_mode(0o000))
+            .expect("the mode is set");
+        let readable = std::fs::read_dir(&*at).is_ok();
+        let entries = walk(&Corpus::new(&*at, "."));
+        std::fs::set_permissions(&*at, std::fs::Permissions::from_mode(0o755))
+            .expect("the mode is set back");
+        if readable {
+            // A process that no mode stops, such as root, reads the
+            // directory, so there is no row to name.
+            return;
+        }
+        let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+        assert_eq!(paths, ["."]);
+    }
+
     #[test]
     fn the_walk_is_ordered_by_path_so_two_runs_report_alike() {
         let entries = walk(&fixture_corpus());

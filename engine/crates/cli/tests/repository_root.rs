@@ -413,3 +413,34 @@ fn three_spellings_of_one_root_generate_one_tree() {
         assert_eq!(strict.code, Some(0), "{label}: {strict:?}");
     }
 }
+
+/// A message that names a root to a reader names the repository root `.`.
+/// The lock of a corpus under `docs` filled `{root}` with `docs`. When the
+/// declaration moves the root to the repository root, `check` reports the
+/// lock as stale and names both roots.
+#[test]
+fn a_stale_lock_names_the_repository_root_as_a_dot() {
+    let repository = Repository::new(
+        "stale",
+        &Shape {
+            root: "docs",
+            shelf: "{root}/adr/**",
+            folder: "docs/adr",
+            exclusion: ".headwater/**",
+        },
+    );
+    let declaration = repository.read(".headwater/taxonomy.yml");
+    assert!(declaration.contains("root: \"docs\""));
+    write(
+        &repository.at,
+        ".headwater/taxonomy.yml",
+        &declaration.replacen("root: \"docs\"", "root: \"./\"", 1),
+    );
+    let ran = repository.run(&["check", "--no-cache"]);
+    let said = format!("{}{}", ran.out, ran.err);
+    let flat = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("it declares the corpus root(s) `.`, and the lock filled `{root}` in its shelf paths with `docs`"),
+        "{said}"
+    );
+}
