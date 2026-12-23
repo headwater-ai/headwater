@@ -15,6 +15,7 @@ relations:
     - engine/crates/cli/tests/init_harness*.rs
   traces_to:
     - HW-DR-0188
+    - HW-DR-0189
 ---
 
 # headwater init
@@ -81,7 +82,7 @@ The override is one line of the form `<path> merge=headwater-regenerate` for eac
 
 ### The harness step
 
-`--harness` writes the agent support that Headwater ships: four skills, one agent, six hook entries and one MCP server entry. An agent harness reads these files from the repository. Each file tells an agent which verb to run at one moment of the work. The text of each file is compiled into the binary, so a release of the binary and its set are one version. One file has one condition: where the declaration names [a policy file](#the-policy-file-of-the-adopter), the `headwater-orient` skill also holds the path of that file. No file of the set names a kind, an identifier, a path or a decision of the corpus that maintains this engine. A file reads what it needs from the lock of the repository or from a verb.
+`--harness` writes the agent support that Headwater ships: four skills, one agent, seven hook entries and one MCP server entry. An agent harness reads these files from the repository. Each file tells an agent which verb to run at one moment of the work. The text of each file is compiled into the binary, so a release of the binary and its set are one version. One file has one condition: where the declaration names [a policy file](#the-policy-file-of-the-adopter), the `headwater-orient` skill also holds the path of that file. No file of the set names a kind, an identifier, a path or a decision of the corpus that maintains this engine. A file reads what it needs from the lock of the repository or from a verb.
 
 With no selection, the step writes each skill at two paths and the agent at one. A repository that uses one agent tool can [select it](#one-agent-tool), and the step then writes only the files that this tool reads. Claude Code reads `.claude/skills/` and `.claude/agents/`. Copilot reads both directories too. Codex reads `.agents/skills/`. Codex reads its agents from `.codex/agents/*.toml`, and the step writes no such file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=these are paths headwater init --harness writes into the repository of the adopter -->
 
@@ -99,7 +100,7 @@ With no selection, the step writes each skill at two paths and the agent at one.
 | the hook entries of Claude Code | `claude-code`, `copilot-cli` | `.claude/settings.json` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
 | the `headwater` MCP server | `claude-code`, `copilot-cli` | `.mcp.json` <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path the step writes for the adopter --> |
 
-**Each hook entry calls `headwater hook`, and the step writes no script.** [`headwater hook`](headwater-hook.md) states what each moment does, what it prints for each harness, and what the entry prints with no engine. That page also states what `.claude/hooks/lib.local.sh` can extend. The step never writes, edits, removes or refuses that file. The step writes the hook entries in the settings file of Claude Code, which the Copilot CLI reads too. It writes none for Codex, and [HW-OBL-0232](../obligations/0232-headwater-init-harness-ships-no-hook-and-no-hook-configuration-for-any-harness.md) holds the configuration that Codex still needs. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a file the adopter writes to extend the hooks -->
+**Six hook entries call `headwater hook`, and the step writes no script.** [`headwater hook`](headwater-hook.md) states what each moment does, what it prints for each harness, and what the entry prints with no engine. The seventh entry is on `SessionStart`. It calls no verb, and it says one time that no engine was found ([the output with no engine](headwater-hook.md#the-output-with-no-engine)). That page also states what `.claude/hooks/lib.local.sh` can extend. The step never writes, edits, removes or refuses that file. The step writes the hook entries in the settings file of Claude Code, which the Copilot CLI reads too. It writes none for Codex, and [HW-OBL-0232](../obligations/0232-headwater-init-harness-ships-no-hook-and-no-hook-configuration-for-any-harness.md) holds the configuration that Codex still needs. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a file the adopter writes to extend the hooks -->
 
 **The shipped maintainer agent names no `model`**, so it runs on the model of the agent that dispatches it. Claude Code and the Copilot CLI write model identifiers differently. The `task` dispatch of the Copilot CLI fails on a model that it does not have. The agent keeps `effort: medium`, which Claude Code alone reads. The Copilot CLI ignores `effort` and writes one warning.
 
@@ -114,7 +115,7 @@ With no selection, the step writes each skill at two paths and the agent at one.
 
 - A hook entry is present when a group of the same event and the same `matcher` holds a hook with the same `command`. The step adds a missing hook to the end of that group, or adds a new group to the end of the event.
 - The `headwater` member of `mcpServers` is present when it equals the entry of this release. It calls `headwater mcp` on the `PATH`.
-- The step replaces the `command` of a hook entry that an earlier release wrote, and the entry keeps its place and its `timeout`. It knows such an entry by the full text of the command. When the same hook is there twice, it removes the second one.
+- The step replaces the `command` of a hook entry that an earlier release wrote, and the entry keeps its place and its `timeout`. It knows such an entry by the full text of the command. When the same hook is there twice, it removes the second one. Two earlier forms exist: the command that called a script, of each release from 0.7.0 to 0.16.1, and the command of release 0.17.0. Three entries of 0.17.0 hold the line for no engine with the public address alone, and the step replaces those three ([HW-DR-0189](../decisions/0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md)). So an adopter of 0.17.0 runs `headwater init --harness` one time after the upgrade, and each hook still has one entry.
 - The step changes no other entry, and it reorders none. When it changes the file, it writes the whole file again, indented by two spaces, with every member in its original order.
 - The step reads an empty file as an empty object. It refuses a file that is not a JSON object, and a `headwater` member of `mcpServers` that differs from this release. It names the path on standard error, writes no file of the set, and exits 1.
 
@@ -198,6 +199,20 @@ The value is the path of the file from the repository root, with `/` between its
 
 **`--for` keeps the line, and the plugin holds no reference.** `--for <tool>` adds its `harness` line and keeps every other byte of the declaration, and the selected copy of the skill holds the paragraph. [The agent plugin](#the-agent-plugin) is one text for every repository, so `--plugin` writes the skill without the paragraph.
 
+### The source of the engine
+
+A repository can state where its engine comes from ([#2613](https://github.com/headwater-ai/headwater/issues/2613)). The statement is one top-level line of `.headwater/taxonomy.yml`:
+
+    engine_source: "https://git.example.org/platform/headwater, tag pinned-0.17"
+
+A hook entry that finds no engine prints the value in place of the address of the public repository. [`headwater hook`](headwater-hook.md#the-output-with-no-engine) states the three forms of that line, and [HW-DR-0189](../decisions/0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md) records the decision. `init --harness` and `init --harness --check` both read the key, and no other verb reads it.
+
+**The step refuses a value that a hook entry cannot print.** The entry reads the line with `sh` alone, and it puts the value into a JSON string as it is. So the value is on the line of the key. It has at most 200 characters, and each one is a letter or a digit of ASCII, a space, or one of `-_./:@+~#,()=?%&`. The step refuses an empty value, a list, a mapping, a block scalar and a value that the next line continues. It also refuses a value with a quote, a backslash or another character outside the class. A value with no quotes starts with a letter, a digit or one of `/._~(`, and holds no colon before a space. Put each other value in double quotes.
+
+**The step also refuses a declaration that the entry and the loader read in two ways.** The entry has no YAML reader. It reads the first line that starts with `engine_source:` at the first column. The step reads the key with the loader and with the steps of the entry. It refuses the declaration when the two give different text. A key in quotes, a second line of the key, and a line of a quoted scalar that starts with the key are such cases. The message names the key, says what it holds and says what it takes. The run then writes nothing and exits 1.
+
+The key selects nothing of the taxonomy, so it makes no lock stale. It changes no file of the set: the entry reads the declaration when it runs. So [the agent plugin](#the-agent-plugin) prints the value too.
+
 ### The agent plugin
 
 An agent plugin is one folder that an agent tool loads in each repository of a person. `--plugin <dir>` writes the harness set into `<dir>` as such a plugin ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). A repository that enables the plugin holds no harness file. Claude Code and the Copilot CLI read the same folder, so the option takes no tool name. A path that is not absolute starts at the current directory.
@@ -236,7 +251,7 @@ Then commit these two members to `.claude/settings.json` of each repository that
 
 Enable the plugin for each repository, and not for a person as a whole. Then no session in another repository starts its server.
 
-**A repository uses the committed files or the plugin.** To move to the plugin, delete the committed files by hand. They are the skills and the agent of [the table](#the-harness-step), the hook entries that call `headwater hook`, and the `headwater` server in `.mcp.json`. When the committed hook entries stay, the hooks of the plugin are silent, so that no hook runs twice. The skills and the agent are then there twice.
+**A repository uses the committed files or the plugin.** To move to the plugin, delete the committed files by hand. They are the skills and the agent of [the table](#the-harness-step), the hook entries that the step wrote, and the `headwater` server in `.mcp.json`. When the committed hook entries stay, the hooks of the plugin are silent, so that no hook runs twice. The skills and the agent are then there twice.
 
 **`init --harness --check` does not know the plugin.** In a repository that uses the plugin, it exits 1, because the repository holds no committed set. Run `headwater init --harness --check --plugin <dir>` where you keep the folder, and do not run the plain check in the other repositories.
 
@@ -298,7 +313,7 @@ The command reads no environment variable. Under `--git`, it runs `git` from the
 
 | Path | How this verb treats it |
 |---|---|
-| `.headwater/taxonomy.yml` | Written as the consumer declaration, with the `engine` range of the engine that ran the verb. Under `--harness`, read for the `harness` line, which `--for` adds, and for the `harness_policy` line. |
+| `.headwater/taxonomy.yml` | Written as the consumer declaration, with the `engine` range of the engine that ran the verb. Under `--harness`, read for the `harness` line, which `--for` adds, for the `harness_policy` line, and for the `engine_source` line. A hook entry with no engine reads the `engine_source` line too. |
 | `.headwater/overlay.yml` | Written with interview prompts. |
 | Repository directories | Read to propose the corpus root and package location. Under `--git`, read to find each file that carries the generated-file marker. |
 | `.gitattributes` | Under `--git`, read, and appended to with one line for each derived file that it does not declare. It also gets `.headwater/** eol=lf` where no line sets `eol` under `.headwater/`. |

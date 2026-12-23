@@ -17,6 +17,7 @@ relations:
     - engine/crates/cli/tests/init_hooks.rs
   traces_to:
     - HW-DR-0077
+    - HW-DR-0189
 ---
 
 # headwater hook
@@ -98,7 +99,7 @@ The model reads each output of this table, with one exception: the person reads 
 
 ### The entry
 
-Each entry is one line of `sh` that a harness runs. The five entries differ only in the moment and in the line that they print when no engine answers. The entry does these steps in order:
+Each entry is one line of `sh` that a harness runs. The five entries that call a moment differ only in the moment and in the line that they print when no engine answers. A sixth entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
 
 1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. An entry of the plugin sets it to the `hooks` directory of the plugin. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and there the option stays.
@@ -110,24 +111,39 @@ Each entry is one line of `sh` that a harness runs. The five entries differ only
 
 ### The output with no engine
 
-The `write` and `review` entries say in one line that the engine did not run. The other three print nothing, because they run on each prompt or each read. With no engine, the entry uses only commands that are built into `sh`, so an empty `PATH` causes no error.
+The `write` and `review` entries say in one line that the engine did not run. The `intent`, `read` and `touch` entries print nothing, because they run on each prompt, each read or each edit. With no engine, the entry uses only commands that are built into `sh`, so an empty `PATH` causes no error.
 
-| Moment | Harness | What the entry prints on standard output |
+**The entry on `SessionStart` says one time that no engine was found.** It does steps 1 to 3 of [the entry](#the-entry), and it never calls the engine. An engine with no such moment could answer 2, and 2 blocks. With an engine it prints nothing, whether that engine has a `hook` verb or not. With no engine it prints the line and exits 0. The entry has no matcher. So Claude Code runs it when a session starts, resumes or clears, and after a compaction. Each of those opens a context that does not hold the line.
+
+| Entry | Harness | What the entry prints on standard output |
 |---|---|---|
 | `write` | Claude Code and Codex | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` |
 | `write` | Copilot CLI | `{"additionalContext":"<line>"}` |
 | `review` | Claude Code and Codex | `{"systemMessage":"<line>"}` |
 | `review` | Copilot CLI | `{"type":"progress","message":"<line>"}` |
+| `SessionStart` | Claude Code and Codex | `{"systemMessage":"<line>","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<line>"}}` |
+| `SessionStart` | Copilot CLI | `{"additionalContext":"<line>"}` |
 
-The model reads the line of `write`. The person reads the line of `review`, because each output that the model reads at a stop continues the turn. The entry cannot read the payload with no engine. So `write` prints the same object before and after an edit, and each harness drops one of the two.
+The model reads the line of `write`. The person reads the line of `review`, because each output that the model reads at a stop continues the turn. The person and the model each read the line of `SessionStart`. The entry cannot read the payload with no engine. So `write` prints the same object before and after an edit, and each harness drops one of the two.
 
 `<line>` names the engine that is missing, or the path of an engine that has no `hook` verb. It then says what did not happen, and what to do.
 
+**The declaration can state where the engine comes from, and the line for no engine then holds that text.** The key is `engine_source`, one top-level line of `.headwater/taxonomy.yml` ([HW-DR-0189](../decisions/0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md)). The entry reads the declaration of `hw_root` with `sh` alone. It reads the first line that starts with `engine_source:` at the first column, and no line that is indented. The line for no engine has three forms:
+
+| What the declaration holds for `engine_source` | What `<line>` says to do |
+|---|---|
+| Absent, or no declaration | Install Headwater on the `PATH`, with the address of the public repository, or define `hw_engine`. This is the line of release 0.17.0, byte for byte. |
+| Present, and the entry can print the value | Install Headwater on the `PATH` or define `hw_engine`, with no address. The last words are "The line engine_source of .headwater/taxonomy.yml in this repository states where its engine comes from:" and then the value. |
+| Present, and the entry cannot print the value | The same, with no address and no value. The line names the key and the file, and says that this hook cannot print that value. |
+
+The entry can print a value that is on the line of the key and has at most 200 characters. Each character is a letter or a digit of ASCII, a space, or one of `-_./:@+~#,()=?%&`. It goes into the JSON string as it is, and no character of that class needs an escape. The value can be in double quotes or in single quotes. With no quotes it starts with a letter, a digit or one of `/._~(`, and a space and a `#` end it. The entry prints no value that the next line continues. `headwater init --harness` refuses each declaration of the third row, so the author of the line learns of it from the engine ([the source of the engine](headwater-init.md#the-source-of-the-engine)). The `headwater hook` verb prints the same three forms when its own lookup finds no engine. A `hw_no_engine_line` function of [the extension](#the-extension-of-a-repository) replaces all three.
+
 ### The extension of a repository
 
-`lib.local.sh` in `.claude/hooks/` can define three functions. No release writes, edits, removes or refuses that file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
+`lib.local.sh` in `.claude/hooks/` can define four functions. No release writes, edits, removes or refuses that file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 
 - `hw_engine` prints the path of the engine and returns 0, or returns another status when there is none. The entry calls it before the verb runs. So it can use `hw_hooks` and `hw_root`, and it cannot use another function that Headwater defines.
+- `hw_no_engine_line` prints the line for no engine, in place of each form of [the output with no engine](#the-output-with-no-engine). Its first argument says what did not happen. The entry puts the output into a JSON string as it is. So the function prints one line with no `"`, no `\` and no control character. When it prints nothing, the entry prints its own line.
 - `hw_local_intent` runs after each route. It reads `input`, `task`, `route`, `skip` and `injected`. Its output and its status reach nobody.
 - `hw_local_review` runs in place of the check and the advisory of the `review` moment. When it returns 2, the turn does not end. Each other status ends the turn.
 
@@ -140,9 +156,11 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 3. When a hook entry in `.claude/settings.json` of the project calls the same moment, it prints nothing and exits 0. So a repository that also commits the harness runs each hook one time. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
 4. It sets `HEADWATER_PLUGIN` to the version of the engine that wrote the plugin.
 
-**The plugin never runs a file of the repository.** A plugin loads in each folder that a person opens, so a script of that folder can come from anybody. So the entry and the verb read `lib.local.sh` in the `hooks` directory of the plugin, and not the one of the project. The three functions of [the extension](#the-extension-of-a-repository) work there as they do in a repository.
+**The plugin never runs a file of the repository.** A plugin loads in each folder that a person opens, so a script of that folder can come from anybody. So the entry and the verb read `lib.local.sh` in the `hooks` directory of the plugin, and not the one of the project. The four functions of [the extension](#the-extension-of-a-repository) work there as they do in a repository.
 
-**The plugin has one more entry, on `SessionStart`.** It compares the version of the plugin with the answer of `headwater --version`, so it also works with an engine that has no `hook` verb. When the two are the same text, it prints nothing. When there is no engine, it prints nothing, because the `write` entry says that. When the versions differ, it prints one object and exits 0:
+**The plugin reads one line of the repository and runs none.** With no engine, an entry of the plugin reads `engine_source` in the declaration of the project, as an entry of a repository does. The value can come from anybody, so three things bound it. They are the character class, the length, and the fixed words before it that say whose text it is. HW-DR-0189 gives the reason for each.
+
+**The entry of the plugin on `SessionStart` also compares versions.** With no engine, it prints the line of [the output with no engine](#the-output-with-no-engine), as the entry of a repository does. When `.claude/settings.json` of the project holds that entry of a repository, the entry of the plugin prints nothing. So a session reads the line one time. With an engine, it compares the version of the plugin with the answer of `headwater --version`. So it also works with an engine that has no `hook` verb. When the two are the same text, it prints nothing. When the versions differ, it prints one object and exits 0: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
 
 | Harness | What the entry prints on standard output |
 |---|---|

@@ -677,7 +677,7 @@ fn the_entries_print_the_shapes_with_no_engine_that_the_contract_states() {
                 .collect()
         })
         .collect();
-    assert_eq!(rows.len(), 4, "two moments, two forms: {rows:?}");
+    assert_eq!(rows.len(), 6, "three entries, two forms: {rows:?}");
 
     let scratch = an_adopter("shapes");
     let root = &scratch.0;
@@ -685,8 +685,13 @@ fn the_entries_print_the_shapes_with_no_engine_that_the_contract_states() {
     let empty = root.join("empty");
     std::fs::create_dir_all(&empty).expect("made");
     for row in rows {
-        let [moment, harness, shape] = row[..] else {
+        let [entry, harness, shape] = row[..] else {
             panic!("{row:?} has three cells")
+        };
+        let moment = if entry == "SessionStart" {
+            "session"
+        } else {
+            entry
         };
         let environment: &[(&str, &str)] = if harness == "Copilot CLI" {
             &[("COPILOT_CLI", "1")]
@@ -702,16 +707,630 @@ fn the_entries_print_the_shapes_with_no_engine_that_the_contract_states() {
             environment,
         );
         let out = text(&output.stdout);
-        let (open, close) = shape.split_once("<line>").expect("the shape holds <line>");
+        let (open, rest) = shape.split_once("<line>").expect("the shape holds <line>");
         let line = out
             .trim_end_matches('\n')
             .strip_prefix(open)
-            .and_then(|rest| rest.strip_suffix(close))
             .unwrap_or_else(|| {
                 panic!("{moment} for {harness} prints {out}, and the page states {shape}")
             });
+        // A shape can hold the line two times, for the person and the model.
+        let line = match rest.split_once("<line>") {
+            None => line.strip_suffix(rest),
+            Some((between, close)) => line
+                .strip_suffix(close)
+                .and_then(|both| both.split_once(between))
+                .and_then(|(first, second)| (first == second).then_some(first)),
+        }
+        .unwrap_or_else(|| {
+            panic!("{moment} for {harness} prints {out}, and the page states {shape}")
+        });
         assert!(line.starts_with("Headwater: "), "{line}");
         assert!(!line.contains('"') && !line.contains('\\'), "{line}");
+    }
+}
+
+/// The address that the line for no engine holds where the declaration states
+/// no source.
+const PUBLIC: &str = "https://github.com/headwater-ai/headwater#readme";
+
+/// The sentence that an entry prints with no engine, taken out of the JSON
+/// object of its harness. The object must parse, and it holds one sentence.
+fn line_of(output: &Output, what: &str) -> String {
+    assert_eq!(output.status.code(), Some(0), "{what}: {output:?}");
+    assert!(output.stderr.is_empty(), "{what}: {output:?}");
+    let out = text(&output.stdout);
+    assert_eq!(out.lines().count(), 1, "{what}: {out}");
+    let loaded =
+        headwater_yaml::load(&out).unwrap_or_else(|errors| panic!("{what}: {out}: {errors:?}"));
+    fn strings(value: &headwater_yaml::Value, into: &mut Vec<String>) {
+        match value {
+            headwater_yaml::Value::Scalar(scalar) => into.push(scalar.text.clone()),
+            headwater_yaml::Value::Seq(items) => {
+                items.iter().for_each(|item| strings(&item.value, into));
+            }
+            headwater_yaml::Value::Map(map) => {
+                map.iter()
+                    .for_each(|entry| strings(&entry.value.value, into));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    strings(&loaded.value, &mut found);
+    found.retain(|text| text.starts_with("Headwater: "));
+    found.dedup();
+    assert_eq!(found.len(), 1, "{what}: {out}");
+    let line = found.remove(0);
+    assert!(out.contains(&line), "{what}: no escape is in {out}");
+    assert!(
+        !line.contains('"') && !line.contains('\\'),
+        "{what}: {line}"
+    );
+    line
+}
+
+/// The declaration of `an_adopter` with `more` after its last line.
+fn declare(root: &Path, declaration: &str, more: &[u8]) {
+    let mut bytes = declaration.as_bytes().to_vec();
+    bytes.extend_from_slice(more);
+    std::fs::write(root.join(".headwater/taxonomy.yml"), bytes).expect("writes");
+}
+
+/// The three entries that speak with no engine, under each harness form, with
+/// a `PATH` of one empty directory. Each run gives one sentence.
+fn spoken(root: &Path, settings: &str) -> Vec<(String, String)> {
+    let empty = root.join("empty");
+    std::fs::create_dir_all(&empty).expect("made");
+    let mut lines = Vec::new();
+    for moment in ["write", "review", "session"] {
+        for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+            let what = format!("{moment} {copilot:?}");
+            let output = run_command(
+                root,
+                &command_of(settings, moment),
+                "",
+                &posix(&empty),
+                &[],
+                copilot,
+            );
+            lines.push((line_of(&output, &what), what));
+        }
+    }
+    lines
+}
+
+/// The decisive case of #2613. A declaration that states where the engine
+/// comes from puts that text in the line, and the public address is not in
+/// it. A declaration that states nothing gives the line of release 0.17.0,
+/// compared as a whole string.
+#[test]
+fn an_entry_with_no_engine_names_the_source_that_the_declaration_states() {
+    let scratch = an_adopter("source");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let declaration = std::fs::read_to_string(root.join(".headwater/taxonomy.yml")).expect("reads");
+    let undone = [
+        "this edit was not checked, and this hook could not refuse a new document",
+        "the review at the end of this turn did not run",
+        "the hooks of this session check nothing until an engine is installed",
+    ];
+
+    let stated = "https://git.example.org/platform/headwater-pinned#install";
+    declare(
+        root,
+        &declaration,
+        format!("engine_source: {stated}\n").as_bytes(),
+    );
+    for (at, (line, what)) in spoken(root, &settings).into_iter().enumerate() {
+        assert!(line.ends_with(&format!(": {stated}")), "{what}: {line}");
+        assert!(
+            !line.contains("github.com/headwater-ai/headwater"),
+            "{what}: {line}"
+        );
+        assert!(
+            line.contains("engine_source of .headwater/taxonomy.yml"),
+            "{what}: {line}"
+        );
+        assert!(line.contains("this repository states"), "{what}: {line}");
+        assert!(line.contains(undone[at / 2]), "{what}: {line}");
+    }
+
+    declare(root, &declaration, b"");
+    for (at, (line, what)) in spoken(root, &settings).into_iter().enumerate() {
+        assert_eq!(
+            line,
+            format!(
+                "Headwater: no headwater engine was found, so {}. Install headwater on the PATH \
+                 ({PUBLIC}), or define hw_engine in lib.local.sh beside these hooks.",
+                undone[at / 2]
+            ),
+            "{what}"
+        );
+    }
+    // The two entries of release 0.17.0 that spoke gave that same line.
+    let frozen = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/hooks-0.17.0/settings.json"),
+    )
+    .expect("the settings of 0.17.0 read");
+    let now = spoken(root, &settings);
+    let empty = root.join("empty");
+    for (at, moment) in ["write", "review"].into_iter().enumerate() {
+        let output = run_command(
+            root,
+            &command_of(&frozen, moment),
+            "",
+            &posix(&empty),
+            &[],
+            &[],
+        );
+        assert_eq!(line_of(&output, moment), now[at * 2].0, "{moment}");
+    }
+}
+
+/// What one declaration gives: the value that each reader prints, or that
+/// none prints one, or that no reader finds the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Stated(&'static str),
+    NotPrinted,
+    Absent,
+}
+
+/// One table of declarations for the three readers of `engine_source`: the
+/// hook entry, the verb, and `init --harness --check`. The entry and the verb
+/// give one sentence for each row. The step refuses each row that an entry
+/// cannot print, so no author of the line learns of it from a hook. It also
+/// refuses each row that the loader reads as another text than the entry
+/// prints, and those rows are marked.
+#[test]
+fn the_entry_the_verb_and_the_step_read_one_source_in_each_declaration() {
+    use headwater_cli::harness_selection::{source_line, SourceLine};
+    use Source::{Absent, NotPrinted, Stated};
+    let scratch = an_adopter("source-table");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let declaration = std::fs::read_to_string(root.join(".headwater/taxonomy.yml")).expect("reads");
+    let crlf = declaration.replace('\n', "\r\n");
+    let marked = format!("\u{feff}{declaration}");
+    let long = "a".repeat(201);
+    let at_most: &'static str = "a".repeat(200).leak();
+    let hooks = root.join(".claude/hooks");
+    std::fs::create_dir_all(&hooks).expect("made");
+    let empty = root.join("empty");
+    std::fs::create_dir_all(&empty).expect("made");
+
+    // The text after the declaration, what each reader gives, and whether the
+    // step accepts the declaration.
+    let rows: Vec<(&str, String, Source, bool)> = vec![
+        (
+            "",
+            "engine_source: https://x.example/hw\n".into(),
+            Stated("https://x.example/hw"),
+            true,
+        ),
+        (
+            "",
+            "engine_source: \"ask platform (#eng-tools), or https://x.example/y?a=1&b=2\"\n".into(),
+            Stated("ask platform (#eng-tools), or https://x.example/y?a=1&b=2"),
+            true,
+        ),
+        (
+            "",
+            "engine_source: 'git@host.example:org/headwater'  # ours\n".into(),
+            Stated("git@host.example:org/headwater"),
+            true,
+        ),
+        (
+            "crlf",
+            "engine_source: https://x.example/hw\r\n".into(),
+            Stated("https://x.example/hw"),
+            true,
+        ),
+        (
+            "bom",
+            "engine_source: https://x.example/hw\n".into(),
+            Stated("https://x.example/hw"),
+            true,
+        ),
+        (
+            "",
+            "engine_source: the wiki, page Install   # see #2613\nx-acme: 1\n".into(),
+            Stated("the wiki, page Install"),
+            true,
+        ),
+        (
+            "",
+            "engine_source:   ~/tools/headwater (the 0.17 build) 100%\n\n# a comment\n".into(),
+            Stated("~/tools/headwater (the 0.17 build) 100%"),
+            true,
+        ),
+        (
+            "",
+            "engine_source: \" two  spaces \"".into(),
+            Stated(" two  spaces "),
+            true,
+        ),
+        (
+            "",
+            format!("engine_source: {at_most}\n"),
+            Stated("AT_MOST"),
+            true,
+        ),
+        // What an entry cannot print.
+        (
+            "",
+            "engine_source: say \"hello\"\n".into(),
+            NotPrinted,
+            false,
+        ),
+        ("", "engine_source: \"a\\\\b\"\n".into(), NotPrinted, false),
+        ("", "engine_source: 'C:\\tools'\n".into(), NotPrinted, false),
+        ("", format!("engine_source: {long}\n"), NotPrinted, false),
+        ("", "engine_source:\n".into(), NotPrinted, false),
+        ("", "engine_source: \n".into(), NotPrinted, false),
+        ("", "engine_source: \"\"\n".into(), NotPrinted, false),
+        ("", "engine_source: ~\n".into(), NotPrinted, false),
+        ("", "engine_source: null\n".into(), NotPrinted, false),
+        (
+            "",
+            "engine_source: # only a comment\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: [https://x.example/hw]\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: {at: https://x.example/hw}\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: |\n  https://x.example/hw\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: >-\n  https://x.example/hw\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source:\n  https://x.example/hw\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: see the wiki\n  at https://x.example/hw\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: see the wiki\n\n  at https://x.example/hw\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: \"see the wiki\n  at https://x.example/hw\"\n".into(),
+            NotPrinted,
+            false,
+        ),
+        ("", "engine_source: caf\u{e9}\n".into(), NotPrinted, false),
+        ("", "engine_source: a\tb\n".into(), NotPrinted, false),
+        (
+            "",
+            "engine_source:\thttps://x.example/hw\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: \"$(id) `id`\"\n".into(),
+            NotPrinted,
+            false,
+        ),
+        ("", "engine_source: <b>x</b>\n".into(), NotPrinted, false),
+        (
+            "",
+            "engine_source: 'it''s here'\n".into(),
+            NotPrinted,
+            false,
+        ),
+        (
+            "",
+            "engine_source: \"a\" # b\nengine_source: c\n".into(),
+            Stated("a"),
+            false,
+        ),
+        ("", "engine_source: here; there\n".into(), NotPrinted, false),
+        ("", "engine_source: !!str x\n".into(), NotPrinted, false),
+        ("", "engine_source: &a x\n".into(), NotPrinted, false),
+        ("", "engine_source: \"x\"y\n".into(), NotPrinted, false),
+        ("", "engine_source: \"x\"#y\n".into(), NotPrinted, false),
+        // What the loader does not read as one line of text, where the entry
+        // has a line to print or finds none. The step refuses each.
+        ("", "engine_source: see: here\n".into(), NotPrinted, false),
+        ("", "engine_source: here:\n".into(), NotPrinted, false),
+        ("", "engine_source: - a\n".into(), NotPrinted, false),
+        ("", "engine_source: @platform\n".into(), NotPrinted, false),
+        ("", "engine_source:x\n".into(), NotPrinted, false),
+        (
+            "",
+            "\"engine_source\": https://x.example/hw\n".into(),
+            Absent,
+            false,
+        ),
+        (
+            "",
+            "? engine_source\n: https://x.example/hw\n".into(),
+            Absent,
+            false,
+        ),
+        // No key of the top level, and no line that an entry reads as one.
+        ("", "  engine_source: [a]\n".into(), Absent, true),
+        (
+            "",
+            "x-acme: |\n  engine_source: https://x.example/hw\n".into(),
+            Absent,
+            true,
+        ),
+        (
+            "",
+            "x-acme:\n  engine_source: https://x.example/hw\n".into(),
+            Absent,
+            true,
+        ),
+        (
+            "",
+            "engine_sources: https://x.example/hw\n".into(),
+            Absent,
+            true,
+        ),
+        (
+            "",
+            "x-engine_source: https://x.example/hw\n".into(),
+            Absent,
+            true,
+        ),
+        (
+            "",
+            "# engine_source: https://x.example/hw\n".into(),
+            Absent,
+            true,
+        ),
+        ("", String::new(), Absent, true),
+    ];
+    for (form, more, expected, accepted) in rows {
+        let base = match form {
+            "crlf" => &crlf,
+            "bom" => &marked,
+            _ => &declaration,
+        };
+        declare(root, base, more.as_bytes());
+        let what = format!("{form} {more:?}");
+        let expected = match expected {
+            Stated("AT_MOST") => Stated(at_most),
+            other => other,
+        };
+
+        // The entry, with no engine and no other program.
+        let _ = std::fs::remove_file(hooks.join("lib.local.sh"));
+        let entry = spoken(root, &settings);
+        let read = |line: &str| {
+            let stated = line.split_once("states where its engine comes from: ");
+            match stated {
+                Some((_, value)) => (Some(value.to_string()), false),
+                None => (None, line.contains("this hook cannot print that value")),
+            }
+        };
+        for (line, moment) in &entry {
+            let found = read(line);
+            let what = format!("{what} at {moment}: {line}");
+            match expected {
+                Stated(value) => assert_eq!(found, (Some(value.to_string()), false), "{what}"),
+                NotPrinted => assert_eq!(found, (None, true), "{what}"),
+                Absent => assert_eq!(found, (None, false), "{what}"),
+            }
+            assert_eq!(line.contains(PUBLIC), expected == Absent, "{what}");
+            assert!(line.contains("Install headwater on the PATH"), "{what}");
+        }
+
+        // The verb, where an engine answers and the lookup of the repository
+        // finds none.
+        an_extension(root, Some("    return 1"), "    return 2");
+        for (at, moment) in ["write", "review"].into_iter().enumerate() {
+            let payload = match moment {
+                "review" => stop_payload(root, "s", false),
+                _ => tool_payload(root, "PreToolUse", "Edit", "s", "src/main.rs"),
+            };
+            for (form, copilot) in [&[][..], &[("COPILOT_CLI", "1")][..]]
+                .into_iter()
+                .enumerate()
+            {
+                let output = run_command(
+                    root,
+                    &format!("headwater hook {moment}"),
+                    &payload,
+                    &path_with_the_binary(),
+                    &[],
+                    copilot,
+                );
+                let line = line_of(&output, &format!("the verb: {what} at {moment}"));
+                assert_eq!(line, entry[at * 2 + form].0, "the verb: {what} at {moment}");
+            }
+        }
+        let _ = std::fs::remove_file(hooks.join("lib.local.sh"));
+
+        // The step.
+        let text_of = String::from_utf8_lossy(
+            &std::fs::read(root.join(".headwater/taxonomy.yml")).expect("reads"),
+        )
+        .into_owned();
+        let ported = source_line(&text_of);
+        match expected {
+            Stated(value) => assert_eq!(ported, SourceLine::Value(value.to_string()), "{what}"),
+            NotPrinted => assert!(
+                matches!(ported, SourceLine::Unquotable(_)),
+                "{what}: {ported:?}"
+            ),
+            Absent => assert_eq!(ported, SourceLine::Absent, "{what}"),
+        }
+        let before = std::fs::read(root.join(".claude/settings.json")).expect("reads");
+        for arguments in [
+            &["init", "--harness", "--check"][..],
+            &["init", "--harness"],
+        ] {
+            let output = headwater(root, arguments);
+            let said = text(&output.stderr);
+            assert_eq!(
+                output.status.code(),
+                Some(i32::from(!accepted)),
+                "{what} under {arguments:?}: {said}"
+            );
+            if !accepted {
+                assert!(said.contains("Nothing was written"), "{what}: {said}");
+                assert!(
+                    said.contains("`engine_source`") || said.contains("does not load"),
+                    "{what}: {said}"
+                );
+            }
+        }
+        assert_eq!(
+            std::fs::read(root.join(".claude/settings.json")).expect("reads"),
+            before,
+            "{what}"
+        );
+        // A row that an entry cannot print is one that the step refuses.
+        assert!(expected != NotPrinted || !accepted, "{what}");
+    }
+}
+
+/// The entry on `SessionStart` says one time that no engine was found, and the
+/// three moments that run on each prompt, read and edit say nothing. With an
+/// engine the entry prints nothing, with a `hook` verb or with none.
+#[test]
+fn a_session_with_no_engine_hears_of_it_at_the_start_and_at_no_prompt_or_read() {
+    let scratch = an_adopter("session");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let command = command_of(&settings, "session");
+    let empty = root.join("empty");
+    std::fs::create_dir_all(&empty).expect("made");
+    let start = format!(
+        "{{\"session_id\":\"s\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\",\"cwd\":{}}}",
+        quoted(&root.display().to_string())
+    );
+
+    // One line at the start, for the person and for the model.
+    let output = run_command(root, &command, &start, &posix(&empty), &[], &[]);
+    let line = line_of(&output, "the start");
+    assert!(line.contains("no headwater engine was found"), "{line}");
+    assert!(
+        line.contains("the hooks of this session check nothing until an engine is installed"),
+        "{line}"
+    );
+    let out = text(&output.stdout);
+    assert_eq!(
+        out,
+        format!(
+            "{{\"systemMessage\":\"{line}\",\"hookSpecificOutput\":{{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"{line}\"}}}}\n"
+        )
+    );
+    let copilot = run_command(
+        root,
+        &command,
+        &start,
+        &posix(&empty),
+        &[],
+        &[("COPILOT_CLI", "1")],
+    );
+    assert_eq!(
+        text(&copilot.stdout),
+        format!("{{\"additionalContext\":\"{line}\"}}\n")
+    );
+
+    // No line at a prompt, a read or the record of an edit.
+    for moment in ["intent", "read", "touch"] {
+        let payload = match moment {
+            "intent" => prompt(root, "s", "change src/main.rs"),
+            "read" => tool_payload(root, "PreToolUse", "Read", "s", "src/main.rs"),
+            _ => tool_payload(root, "PreToolUse", "Edit", "s", "src/main.rs"),
+        };
+        for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+            let output = run_command(
+                root,
+                &command_of(&settings, moment),
+                &payload,
+                &posix(&empty),
+                &[],
+                copilot,
+            );
+            assert_eq!(output.status.code(), Some(0), "{moment}");
+            assert!(output.stdout.is_empty(), "{moment}: {output:?}");
+            assert!(output.stderr.is_empty(), "{moment}: {output:?}");
+        }
+    }
+
+    // With an engine, nothing: this one, and one that has no `hook` verb and
+    // answers 2 to each call, which the entry never makes.
+    let output = run_command(root, &command, &start, &path_with_the_binary(), &[], &[]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        output.stdout.is_empty() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let hooks = root.join(".claude/hooks");
+    std::fs::create_dir_all(&hooks).expect("made");
+    let older = hooks.join("older");
+    std::fs::write(&older, "#!/bin/sh\necho called >&2\nexit 2\n").expect("writes");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&older, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    }
+    let layer = hooks.join("lib.local.sh");
+    std::fs::write(
+        &layer,
+        format!("hw_engine() {{\n    printf '%s' '{}'\n}}\n", shell(&older)),
+    )
+    .expect("writes");
+    let output = run_command(root, &command, &start, &no_engine(), &[], &[]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        output.stdout.is_empty() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+
+    // A lookup of the repository that finds none, and its own line.
+    for option in ["", "set -eu\n"] {
+        std::fs::write(
+            &layer,
+            format!("hw_engine() {{\n    return 1\n}}\nhw_no_engine_line() {{ printf 'a line of ours'; }}\n{option}"),
+        )
+        .expect("writes");
+        let output = run_command(root, &command, &start, &path_with_the_binary(), &[], &[]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(
+            text(&output.stdout).contains("a line of ours"),
+            "{output:?}"
+        );
+        std::fs::write(
+            &layer,
+            format!("hw_engine() {{\n    return 1\n}}\n{option}"),
+        )
+        .expect("writes");
+        let output = run_command(root, &command, &start, &path_with_the_binary(), &[], &[]);
+        assert_eq!(line_of(&output, option), line);
     }
 }
 

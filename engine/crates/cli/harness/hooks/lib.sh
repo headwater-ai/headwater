@@ -19,17 +19,18 @@
 # check the turn, and nobody would otherwise know that these did not happen.
 # The write hook tells the model, and the review hook tells the person, for
 # the reason its header gives. The intent, read and touch hooks stay silent,
-# because they run on every prompt or every read, and the write hook has
-# already told the model.
+# because they run on every prompt or every read. The entry on `SessionStart`
+# says the same one time at the start of a session (#2613). That entry calls
+# no moment, so no text of this file runs for it.
 #
 # No interpreter is needed. The hooks call `sh`, `git`, `awk`, `sed`, `cat`
 # and the `headwater` binary, and the binary is what reads JSON.
 #
 # A repository can extend the hooks. When `.claude/hooks/lib.local.sh` is
 # there, it is read last. It can define `hw_engine` to find a binary that is
-# not on the `PATH`, which the hook entry also calls, `hw_local_intent` to run
-# after each route, and `hw_local_review` to replace the review at the end of a
-# turn.
+# not on the `PATH`, which the hook entry also calls, `hw_no_engine_line` to
+# replace the line below, `hw_local_intent` to run after each route, and
+# `hw_local_review` to replace the review at the end of a turn.
 
 # The directory that can hold `lib.local.sh`. The binary sets `$0` to a path
 # in `.claude/hooks/`, and a script that reads this file by its path is there.
@@ -68,9 +69,19 @@ hw_engine() {
 # so each hook pastes this line into a JSON string as it is: the line, and the
 # text that each caller passes, must hold no `"`, no `\` and no control
 # character. `printf` is built into `sh`, so this needs no `PATH`.
-hw_no_engine_line() {
-    printf 'Headwater: no headwater engine was found, so %s. Install headwater on the PATH (https://github.com/headwater-ai/headwater#readme), or define hw_engine in lib.local.sh beside these hooks.' "$1"
-}
+#
+# The declaration can state where the engine of the repository comes from, in
+# one line `engine_source` (#2613). The first long line below reads that
+# line and the second makes the sentence. Each hook entry holds the same two
+# lines, and a test of the engine compares them with these, so the entry and
+# the verb print one sentence for one declaration. Change neither here. The
+# body is a subshell, because the reader sets `LC_ALL`.
+hw_no_engine_line() (
+    hw_w=$1
+    LC_ALL=C; hw_g=; hw_v=; hw_d="$hw_root/.headwater/taxonomy.yml"; if [ -f "$hw_d" ] && [ -r "$hw_d" ]; then hw_b=$(printf '\357\273\277'); hw_r=$(printf '\r'); hw_t=$(printf '\t'); while IFS= read -r hw_x || [ -n "$hw_x" ]; do hw_x=${hw_x#"$hw_b"}; hw_b=; hw_x=${hw_x%"$hw_r"}; if [ -z "$hw_g" ]; then case $hw_x in engine_source:*) hw_v=${hw_x#engine_source:}; hw_g=x; case $hw_v in ' '*) hw_v=${hw_v#"${hw_v%%[! ]*}"}; case $hw_v in ''|'#'*) ;; \"*) hw_v=${hw_v#\"}; case $hw_v in *\"*) hw_a=${hw_v#*\"}; hw_v=${hw_v%%\"*}; hw_g=q;; esac;; \'*) hw_v=${hw_v#\'}; case $hw_v in *\'*) hw_a=${hw_v#*\'}; hw_v=${hw_v%%\'*}; hw_g=q;; esac;; [A-Za-z0-9/._~\(]*) hw_v=${hw_v%%' #'*}; hw_v=${hw_v%"${hw_v##*[! ]}"}; case $hw_v in *': '*|*:|'~'|null|Null|NULL) ;; *) hw_g=c;; esac;; esac;; esac; if [ "$hw_g" = q ]; then hw_a=${hw_a%%' #'*}; hw_g=x; case $hw_a in *[!\ ]*) ;; *) hw_g=c;; esac; fi; if [ "$hw_g" = c ]; then case $hw_v in ''|*[!-A-Za-z0-9_./:@+~#,\(\)=?%\&\ ]*) hw_g=x;; *) [ "${#hw_v}" -le 200 ] || hw_g=x;; esac; fi; [ "$hw_g" = c ] || break;; esac; else case $hw_x in ''|'#'*) continue;; [!\ "$hw_t"]*) break;; esac; hw_y=${hw_x#"${hw_x%%[! $hw_t]*}"}; case $hw_y in ''|'#'*) ;; *) hw_g=x; break;; esac; fi; done < "$hw_d"; [ "$hw_g" != c ] || hw_g=v; fi;
+    hw_i='Install headwater on the PATH'; hw_j='or define hw_engine in lib.local.sh beside these hooks.'; hw_k='The line engine_source of .headwater/taxonomy.yml in this repository states where its engine comes from'; case $hw_g in v) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i, $hw_j $hw_k: $hw_v";; x) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i, $hw_j $hw_k, and this hook cannot print that value. Read it there.";; *) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i (https://github.com/headwater-ai/headwater#readme), $hw_j";; esac;
+    printf '%s' "$hw_l"
+)
 
 # One top-level or one nested field of the JSON object on standard input, as a
 # bare string. `hw_field "$input" tool_input file_path` reads `.tool_input

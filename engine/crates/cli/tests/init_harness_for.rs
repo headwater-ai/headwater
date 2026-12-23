@@ -711,7 +711,7 @@ fn a_json_file_that_the_selection_leaves_out_loses_the_hook_entries_of_the_step_
     let ran = full.run(&["init", "--harness", "--for", "codex"]);
     succeeded(&ran, "the selection");
     for line in [
-        "removed the 5 hook entries of the step from .claude/settings.json",
+        "removed the 6 hook entries of the step from .claude/settings.json",
         "kept .mcp.json",
     ] {
         assert!(
@@ -1046,6 +1046,141 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         scratch.read(ORIENT[0]),
         headwater_cli::harness::files()[0].bytes
     );
+}
+
+/// A hook entry prints `engine_source` with no engine and no YAML reader. The
+/// step refuses each value that the entry cannot print, and each declaration
+/// that the entry and the loader read in two ways, so the author of the line
+/// learns of it from the engine. `hook_verb.rs` runs one table through the
+/// entry and the step, and this one holds that nothing moves.
+#[test]
+fn a_source_value_that_a_hook_entry_cannot_print_is_refused_and_nothing_moves() {
+    let scratch = Scratch::installed("source-refused");
+    let long = "a".repeat(201);
+    for (lines, says) in [
+        ("engine_source:", "holds no value"),
+        ("engine_source: \"\"", "holds no value"),
+        ("engine_source: ~", "holds no value"),
+        ("engine_source: null", "holds no value"),
+        ("engine_source: # nothing", "holds no value"),
+        ("engine_source: [https://x.example/hw]", "holds a sequence"),
+        (
+            "engine_source: {at: https://x.example/hw}",
+            "holds a mapping",
+        ),
+        ("engine_source: say \"hello\"", "holds '\"'"),
+        ("engine_source: 'C:\\tools'", "holds '\\\\'"),
+        ("engine_source: \"a `b`\"", "holds '`'"),
+        ("engine_source: \"caf\u{e9}\"", "holds '\u{e9}'"),
+        ("engine_source: a\tb", "holds '\\t'"),
+        (long.as_str(), "holds 201 characters"),
+        ("engine_source: |\n  https://x.example/hw", "opens with '|'"),
+        ("engine_source: -platform", "opens with '-'"),
+        ("engine_source:\n  https://x.example/hw", "holds no value"),
+        (
+            "engine_source: the wiki\n  page Install",
+            "an indented line after it",
+        ),
+        (
+            "engine_source: \"the wiki\n  page Install\"",
+            "a quote that its line does not close",
+        ),
+        (
+            "engine_source:\thttps://x.example/hw",
+            "no space after its colon",
+        ),
+        (
+            "\"engine_source\": https://x.example/hw",
+            "is not on a line that opens with the key",
+        ),
+        (
+            "x-note: \"a\nengine_source: https://x.example/hw\"",
+            "is not a key of the top level",
+        ),
+    ] {
+        let lines = match lines.strip_prefix('a') {
+            Some(_) if lines == long => format!("engine_source: {long}"),
+            _ => lines.to_string(),
+        };
+        scratch.write(CONSUMER, format!("{DECLARATION}{lines}\n"));
+        let before = scratch.tree();
+        for arguments in [
+            &["init", "--harness"][..],
+            &["init", "--harness", "--check"],
+            &["init", "--harness", "--for", "codex"],
+            &["init", "--git", "--harness"],
+        ] {
+            let ran = scratch.run(arguments);
+            refused(&ran, &format!("`{lines}` under {arguments:?}"));
+            let said = err(&ran);
+            assert!(said.contains("`engine_source`"), "{lines}: {said}");
+            assert!(said.contains(says), "{lines}: {said}");
+            assert!(
+                said.contains("it takes one line of text"),
+                "{lines}: {said}"
+            );
+            assert!(said.contains("at most 200 characters"), "{lines}: {said}");
+            assert!(said.contains("Nothing was written"), "{lines}: {said}");
+            assert_eq!(scratch.tree(), before, "{lines}: {arguments:?}");
+        }
+    }
+
+    // One line of text is one line of text, and it changes no file of the set.
+    let at_most = "a".repeat(200);
+    for lines in [
+        "engine_source: https://x.example/hw#install",
+        "engine_source: \"ask platform (#eng-tools), or https://x.example/y?a=1&b=2\"",
+        "engine_source: 'git@host.example:org/headwater'  # ours",
+        "engine_source: 42",
+        "engine_source: \"null\"",
+        at_most.as_str(),
+        // The key is one key of the top level.
+        "  engine_source: [a]",
+        "x-acme:\n  engine_source: [a]",
+    ] {
+        let lines = if lines == at_most {
+            format!("engine_source: {at_most}")
+        } else {
+            lines.to_string()
+        };
+        scratch.write(CONSUMER, format!("{DECLARATION}{lines}\n"));
+        let before = scratch.tree();
+        succeeded(&scratch.check(), &lines);
+        succeeded(&scratch.run(&["init", "--harness"]), &lines);
+        assert_eq!(scratch.tree(), before, "{lines}");
+    }
+}
+
+/// The key selects nothing of the taxonomy, so no resolve is owed after it.
+#[test]
+fn the_source_line_leaves_the_lock_current() {
+    let root = common::Root::new("harness-source-lock");
+    let path = root.at.join(CONSUMER);
+    let text = std::fs::read_to_string(&path).expect("reads");
+    let text = format!("{text}engine_source: https://x.example/hw\n");
+    std::fs::write(&path, &text).expect("writes");
+    let stale = || {
+        let ran = root.run(&["check", "--strict", "--format", "json"]);
+        let report = headwater_yaml::load(&ran.out).expect("the report is JSON");
+        let findings = report
+            .value
+            .as_map()
+            .and_then(|map| map.get("findings"))
+            .and_then(|node| node.value.as_seq())
+            .expect("the report lists findings");
+        findings
+            .iter()
+            .filter_map(|finding| finding.value.as_map()?.get("rule")?.value.as_scalar())
+            .any(|rule| rule.text == "taxonomy.lock.stale")
+    };
+    assert!(!stale(), "the line made the lock stale");
+    let ran = root.run(&["init", "--harness"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(!stale(), "the step made the lock stale");
+    let edited = text.replacen(", requirement-verification]", "]", 1);
+    assert_ne!(edited, text, "the declaration selects the bundle");
+    std::fs::write(&path, edited).expect("writes");
+    assert!(stale(), "an edit of the bundles makes one finding");
 }
 
 /// A copy that the step wrote for another value of the key, or for none, is

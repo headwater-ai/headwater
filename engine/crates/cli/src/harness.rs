@@ -346,7 +346,7 @@ pub struct HookEntry {
 }
 
 /// The hook entries, in the order a fresh `.claude/settings.json` holds them.
-pub const HOOK_ENTRIES: [HookEntry; 6] = [
+pub const HOOK_ENTRIES: [HookEntry; 7] = [
     HookEntry {
         event: "UserPromptSubmit",
         matcher: None,
@@ -383,7 +383,19 @@ pub const HOOK_ENTRIES: [HookEntry; 6] = [
         hook: "review",
         timeout: 120,
     },
+    HookEntry {
+        event: "SessionStart",
+        matcher: None,
+        hook: SESSION,
+        timeout: 15,
+    },
 ];
+
+/// The `hook` of the one entry that calls no moment of `headwater hook`. It
+/// runs on `SessionStart`, and it says in one line that no engine was found.
+/// An engine with no such moment could answer 2 to a call, which blocks, so
+/// the entry finds the engine and never calls it.
+pub const SESSION: &str = "session";
 
 /// Where an entry runs, which decides the directory that can hold
 /// `lib.local.sh` and what comes before the call.
@@ -429,6 +441,15 @@ const NOT_COMMITTED: &str = concat!(
     r#"*'"command"'*'/.claude/hooks/MOMENT.sh'*) exit 0;; esac; done < "$hw_c"; fi; "#,
 );
 
+/// What the entry of the plugin on `SessionStart` does before it says that no
+/// engine was found. It ends the entry where the settings file of the project
+/// holds the entry of a repository for that event, which says the same.
+const SESSION_COMMITTED: &str = concat!(
+    r#"hw_c="${CLAUDE_PROJECT_DIR:-}/.claude/settings.json"; "#,
+    r#"if [ -f "$hw_c" ] && [ -r "$hw_c" ]; then while IFS= read -r hw_x || [ -n "$hw_x" ]; do "#,
+    r#"case $hw_x in *'"command"'*'UNDONE'*) exit 0;; esac; done < "$hw_c"; fi; "#,
+);
+
 /// How an entry finds the engine, as `hw_e`, with `HOOKS` for
 /// [`Place::hooks`].
 ///
@@ -452,12 +473,116 @@ const CALL: &str = concat!(
     r#"case $hw_s in 0|2) [ -z "$hw_m" ] || printf '%s\n' "$hw_m" >&2; exit "$hw_s";; esac; fi; "#,
 );
 
-/// What the entry of a moment that speaks does next, with `UNDONE` for what
-/// did not happen, and `<copilot>` and `<other>` for the object of each harness.
-/// It calls nothing but builtins of `sh`, so it works with an empty `PATH`.
-/// The line goes into a JSON string as it is, so a path that JSON could need
-/// to escape is left out of it.
-const SAY: &str = concat!(
+/// What the entry of a moment that speaks does first, where an engine answered
+/// and has no `hook` verb. It leaves the `if` open, for [`no_engine`].
+const NO_VERB: &str = concat!(
+    r#"if [ -n "$hw_e" ]; then "#,
+    r#"case $hw_e in *[!-A-Za-z0-9_./:@+~\ ]*) hw_e='that this hook found';; *) hw_e="at $hw_e";; esac; "#,
+    r#"hw_l="Headwater: the headwater engine $hw_e has no hook verb, so $hw_w. "#,
+    r#"Install the release of headwater that wrote this hook, or a later one."; else "#,
+);
+
+/// How `sh` reads the line `engine_source` of the declaration under `hw_root`
+/// with no other program (HW-DR-0189). It leaves `hw_g` empty where the
+/// declaration has no such line, `v` with the value in `hw_v` where the entry
+/// can print the value, and `x` where it cannot.
+///
+/// It reads a line that opens with the key at the first column, and one pair
+/// of quotes around the value. A value that the line after it continues is not
+/// one line. `harness/hooks/lib.sh` holds this text too, and
+/// [`crate::harness_selection::source_line`] is the same reader for the step,
+/// so the three agree on each declaration.
+pub const READ_SOURCE: &str = concat!(
+    r##"LC_ALL=C; hw_g=; hw_v=; hw_d="$hw_root/.headwater/taxonomy.yml"; "##,
+    r##"if [ -f "$hw_d" ] && [ -r "$hw_d" ]; then "##,
+    r##"hw_b=$(printf '\357\273\277'); hw_r=$(printf '\r'); hw_t=$(printf '\t'); "##,
+    r##"while IFS= read -r hw_x || [ -n "$hw_x" ]; do "##,
+    r##"hw_x=${hw_x#"$hw_b"}; hw_b=; hw_x=${hw_x%"$hw_r"}; "##,
+    r##"if [ -z "$hw_g" ]; then case $hw_x in engine_source:*) hw_v=${hw_x#engine_source:}; hw_g=x; "##,
+    r##"case $hw_v in ' '*) hw_v=${hw_v#"${hw_v%%[! ]*}"}; case $hw_v in ''|'#'*) ;; "##,
+    r##"\"*) hw_v=${hw_v#\"}; case $hw_v in *\"*) hw_a=${hw_v#*\"}; hw_v=${hw_v%%\"*}; hw_g=q;; esac;; "##,
+    r##"\'*) hw_v=${hw_v#\'}; case $hw_v in *\'*) hw_a=${hw_v#*\'}; hw_v=${hw_v%%\'*}; hw_g=q;; esac;; "##,
+    r##"[A-Za-z0-9/._~\(]*) hw_v=${hw_v%%' #'*}; hw_v=${hw_v%"${hw_v##*[! ]}"}; "##,
+    r##"case $hw_v in *': '*|*:|'~'|null|Null|NULL) ;; *) hw_g=c;; esac;; esac;; esac; "##,
+    r##"if [ "$hw_g" = q ]; then hw_a=${hw_a%%' #'*}; hw_g=x; case $hw_a in *[!\ ]*) ;; *) hw_g=c;; esac; fi; "##,
+    r##"if [ "$hw_g" = c ]; then case $hw_v in ''|*[!-A-Za-z0-9_./:@+~#,\(\)=?%\&\ ]*) hw_g=x;; "##,
+    r##"*) [ "${#hw_v}" -le 200 ] || hw_g=x;; esac; fi; "##,
+    r##"[ "$hw_g" = c ] || break;; esac; "##,
+    r##"else case $hw_x in ''|'#'*) continue;; [!\ "$hw_t"]*) break;; esac; "##,
+    r##"hw_y=${hw_x#"${hw_x%%[! $hw_t]*}"}; case $hw_y in ''|'#'*) ;; *) hw_g=x; break;; esac; fi; "##,
+    r##"done < "$hw_d"; [ "$hw_g" != c ] || hw_g=v; fi; "##,
+);
+
+/// The line for no engine, as `hw_l`, from `hw_w` and what [`READ_SOURCE`]
+/// left. A declaration with no `engine_source` gets the public address. A
+/// value is the last text of its line, after words that say whose it is, and a
+/// value that the entry cannot print gets neither the value nor the address.
+pub const SOURCE_LINE: &str = concat!(
+    r#"hw_i='Install headwater on the PATH'; hw_j='or define hw_engine in lib.local.sh beside these hooks.'; "#,
+    r#"hw_k='The line engine_source of .headwater/taxonomy.yml in this repository states where its engine comes from'; "#,
+    r#"case $hw_g in v) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i, $hw_j $hw_k: $hw_v";; "#,
+    r#"x) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i, $hw_j $hw_k, and this hook cannot print that value. Read it there.";; "#,
+    r#"*) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i (https://github.com/headwater-ai/headwater#readme), $hw_j";; esac; "#,
+);
+
+/// What an entry does where no engine answered: it leaves the line in `hw_l`.
+/// A `hw_no_engine_line` of `lib.local.sh` decides the line alone. It calls
+/// nothing but builtins of `sh`, so it works with an empty `PATH`.
+fn no_engine() -> String {
+    concat!(
+        r#"hw_l=; if command -v hw_no_engine_line >/dev/null 2>&1; then "#,
+        r#"hw_l=$(hw_engine >/dev/null 2>&1 || :; hw_no_engine_line "$hw_w"); fi; "#,
+        r#"if [ -z "$hw_l" ]; then <read><line>fi; "#,
+    )
+    .replace("<read>", READ_SOURCE)
+    .replace("<line>", SOURCE_LINE)
+}
+
+/// How an entry prints `hw_l`, in `copilot` for the Copilot CLI and in `other`
+/// for each other harness. Each is a format of `printf` that takes the line
+/// `times` times. The line goes into a JSON string as it is, so a path or a
+/// value that JSON could need to escape is left out of it.
+fn print(copilot: &str, other: &str, times: usize) -> String {
+    let lines = r#" "$hw_l""#.repeat(times);
+    format!(
+        r#"if [ -n "${{COPILOT_CLI:-}}" ]; then printf '{copilot}\n' "$hw_l"; else printf '{other}\n'{lines}; fi; "#
+    )
+}
+
+/// What the entry of a moment that speaks does next, with `undone` for what
+/// did not happen, and `copilot` and `other` for the object of each harness.
+fn say(undone: &str, copilot: &str, other: &str) -> String {
+    format!(
+        "hw_w='{undone}'; {NO_VERB}{}fi; {}",
+        no_engine(),
+        print(copilot, other, 1)
+    )
+}
+
+/// What did not happen where the entry on `SessionStart` finds no engine. The
+/// plugin reads these words in the settings file of a project, to learn that
+/// the project commits the entry.
+const SESSION_UNDONE: &str = "the hooks of this session check nothing until an engine is installed";
+
+/// The object that the entry on `SessionStart` prints for each harness but
+/// the Copilot CLI: the person and the model each read the line.
+const SESSION_OTHER: &str = r#"{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}"#;
+
+/// What the entry on `SessionStart` does where no engine answered: it says so
+/// in one line and ends the entry.
+fn say_at_the_start() -> String {
+    format!(
+        "hw_w='{SESSION_UNDONE}'; {}{}exit 0",
+        no_engine(),
+        print(r#"{"additionalContext":"%s"}"#, SESSION_OTHER, 2)
+    )
+}
+
+/// What every entry that spoke printed in release 0.17.0, the one release
+/// whose entries call the verb and hold this text. [`HookEntry::command_0_17`]
+/// builds the command of that release from it, and
+/// `fixtures/hooks-0.17.0/settings.json` is what that release wrote.
+const SAY_0_17: &str = concat!(
     "hw_w='UNDONE'; ",
     r#"if [ -n "$hw_e" ]; then "#,
     r#"case $hw_e in *[!-A-Za-z0-9_./:@+~\ ]*) hw_e='that this hook found';; *) hw_e="at $hw_e";; esac; "#,
@@ -482,13 +607,14 @@ fn finding(place: Place, before: &str) -> String {
     format!("{first}{before}{}", FIND.replace("HOOKS", place.hooks()))
 }
 
-/// The entry of the plugin on `SessionStart`, which says when the engine that
-/// its hooks run is not `version`, the engine that wrote it. The version of
-/// the engine goes into a JSON string as it is, so any other text than a
-/// version is left out of the line.
+/// The entry of the plugin on `SessionStart`. With no engine it says so in
+/// one line, as the entry of a repository does, unless the project commits
+/// that entry. With an engine it says when that engine is not `version`, the
+/// engine that wrote the plugin. The version of the engine goes into a JSON
+/// string as it is, so any other text than a version is left out of the line.
 pub fn version_command(version: &str) -> String {
     let compare = concat!(
-        r#"[ -n "$hw_e" ] || exit 0; hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#,
+        r#"hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#,
         r#"[ "$hw_v" = 'VERSION' ] && exit 0; "#,
         r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version'; hw_o='the engine of this host';; "#,
         r#"*) hw_o="engine $hw_v";; esac; "#,
@@ -498,7 +624,13 @@ pub fn version_command(version: &str) -> String {
         r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '{"additionalContext":"%s"}\n' "$hw_l"; "#,
         r#"else printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$hw_l" "$hw_l"; fi; exit 0"#,
     );
-    finding(Place::Plugin(version), "") + &compare.replace("VERSION", version)
+    format!(
+        "{}if [ -z \"$hw_e\" ]; then {}{}; fi; {}",
+        finding(Place::Plugin(version), ""),
+        SESSION_COMMITTED.replace("UNDONE", SESSION_UNDONE),
+        say_at_the_start(),
+        compare.replace("VERSION", version)
+    )
 }
 
 impl HookEntry {
@@ -507,37 +639,89 @@ impl HookEntry {
     /// entry".
     ///
     /// The line names no release, because a line that moved at each release
-    /// would move the settings file of each adopter with it.
+    /// would move the settings file of each adopter with it. It moved once
+    /// after release 0.17.0, to read `engine_source` (HW-DR-0189), and
+    /// [`HookEntry::earlier_commands`] holds what it was.
     pub fn command(&self) -> String {
         self.command_in(Place::Repository)
     }
 
     /// The command of the entry in `place`.
     pub fn command_in(&self, place: Place) -> String {
+        if self.hook == SESSION {
+            return match place {
+                Place::Repository => format!(
+                    "{}[ -z \"$hw_e\" ] || exit 0; {}",
+                    finding(place, ""),
+                    say_at_the_start()
+                ),
+                Place::Plugin(version) => version_command(version),
+            };
+        }
         let before = match place {
             Place::Repository => String::new(),
             Place::Plugin(_) => NOT_COMMITTED.replace("MOMENT", self.hook),
         };
         let find = finding(place, &before);
         let call = CALL.replace("MOMENT", self.hook);
-        let say = match self.hook {
-            "write" => SAY
-                .replace(
-                    "UNDONE",
-                    "this edit was not checked, and this hook could not refuse a new document",
-                )
-                .replace("<copilot>", r#"{"additionalContext":"%s"}"#)
-                .replace(
-                    "<other>",
-                    r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}"#,
-                ),
-            "review" => SAY
-                .replace("UNDONE", "the review at the end of this turn did not run")
-                .replace("<copilot>", r#"{"type":"progress","message":"%s"}"#)
-                .replace("<other>", r#"{"systemMessage":"%s"}"#),
-            _ => String::new(),
+        let say = match self.spoken() {
+            Some((undone, copilot, other)) => say(undone, copilot, other),
+            None => String::new(),
         };
         format!("{find}{call}{say}exit 0")
+    }
+
+    /// What did not happen where the entry of this moment finds no engine,
+    /// and the format of `printf` for the Copilot CLI and for each other
+    /// harness. `None` for a moment that says nothing.
+    fn spoken(&self) -> Option<(&'static str, &'static str, &'static str)> {
+        match self.hook {
+            "write" => Some((
+                "this edit was not checked, and this hook could not refuse a new document",
+                r#"{"additionalContext":"%s"}"#,
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}"#,
+            )),
+            "review" => Some((
+                "the review at the end of this turn did not run",
+                r#"{"type":"progress","message":"%s"}"#,
+                r#"{"systemMessage":"%s"}"#,
+            )),
+            _ => None,
+        }
+    }
+
+    /// The command that release 0.17.0 wrote for this entry, or `None` for an
+    /// entry that it did not write. It called the verb, and its line for no
+    /// engine held the public address alone.
+    pub fn command_0_17(&self) -> Option<String> {
+        if self.hook == SESSION {
+            return None;
+        }
+        let find = finding(Place::Repository, "");
+        let call = CALL.replace("MOMENT", self.hook);
+        let say = match self.spoken() {
+            Some((undone, copilot, other)) => SAY_0_17
+                .replace("UNDONE", undone)
+                .replace("<copilot>", copilot)
+                .replace("<other>", other),
+            None => String::new(),
+        };
+        Some(format!("{find}{call}{say}exit 0"))
+    }
+
+    /// Each command that an earlier release wrote for this entry and this
+    /// one does not. [`merge`] puts [`HookEntry::command`] in the place of
+    /// one, and a selection that does not read the settings file removes one.
+    /// An entry that says nothing with no engine is the same text in release
+    /// 0.17.0 and in this one, so it is no earlier command.
+    pub fn earlier_commands(&self) -> Vec<String> {
+        if self.hook == SESSION {
+            return Vec::new();
+        }
+        let now = self.command();
+        let mut earlier = vec![self.retired_command()];
+        earlier.extend(self.command_0_17().filter(|was| *was != now));
+        earlier
     }
 
     /// The command that each release from 0.7.0 to 0.16.1 wrote for this
@@ -659,7 +843,8 @@ pub fn without_hook_entries(existing: &[u8]) -> Option<(Option<String>, usize)> 
     };
     let mut removed = 0;
     for entry in HOOK_ENTRIES {
-        let ours = [entry.command(), entry.retired_command()];
+        let mut ours = entry.earlier_commands();
+        ours.push(entry.command());
         let Some(place) = events.iter().position(|(name, _)| name == entry.event) else {
             continue;
         };
@@ -790,7 +975,7 @@ fn merge_settings(
                 entry.event
             ));
         };
-        let (command, retired) = (entry.command(), entry.retired_command());
+        let (command, earlier) = (entry.command(), entry.earlier_commands());
         let mut ours: Vec<&mut Vec<Json>> = Vec::new();
         for group in groups.iter_mut() {
             let Json::Object(members) = group else {
@@ -811,7 +996,7 @@ fn merge_settings(
         let mut present = ours.iter().any(|hooks| hooks.iter().any(holds));
         for hooks in &mut ours {
             hooks.retain_mut(|hook| {
-                if command_of(hook) != Some(retired.as_str()) {
+                if !command_of(hook).is_some_and(|text| earlier.iter().any(|e| e == text)) {
                     return true;
                 }
                 replaced += 1;
@@ -1180,16 +1365,26 @@ mod tests {
     fn each_entry_is_one_line_that_calls_a_moment_and_names_no_file_of_this_corpus() {
         for entry in HOOK_ENTRIES {
             let command = entry.command();
-            assert!(
-                crate::hook::MOMENTS
-                    .iter()
-                    .any(|moment| moment.name == entry.hook),
-                "{} is no moment",
-                entry.hook
+            let is_a_moment = crate::hook::MOMENTS
+                .iter()
+                .any(|moment| moment.name == entry.hook);
+            // The entry on `SessionStart` calls no verb: an engine with no
+            // such moment could answer 2, and 2 blocks.
+            assert_eq!(is_a_moment, entry.hook != SESSION, "{}", entry.hook);
+            assert_eq!(
+                command.contains(&format!("\"$hw_e\" hook {} ", entry.hook)),
+                is_a_moment
             );
-            assert!(command.contains(&format!("\"$hw_e\" hook {} ", entry.hook)));
+            assert_eq!(command.contains("$(\"$hw_e\""), is_a_moment, "{command}");
             assert!(!command.contains('\n') && command.ends_with("exit 0"));
-            for left in ["MOMENT", "UNDONE", "<copilot>", "<other>"] {
+            for left in [
+                "MOMENT",
+                "UNDONE",
+                "<copilot>",
+                "<other>",
+                "<read>",
+                "<line>",
+            ] {
                 assert!(!command.contains(left), "{left} is left in: {command}");
             }
             // The `sh` of Git for Windows reads this pair as one backslash.
@@ -1197,6 +1392,107 @@ mod tests {
             // `.githooks` and the rest of the list, over the text an adopter commits.
             assert_eq!(foreign(&command), vec![], "{command}");
         }
+    }
+
+    /// The verb prints the line for no engine from the text of `lib.sh`, and
+    /// an entry prints it from its own line. One reader and one sentence are
+    /// in both, so the two cannot differ on a declaration.
+    #[test]
+    fn the_shared_hook_text_holds_the_reader_and_the_sentence_of_each_entry() {
+        let shared = include_str!("../harness/hooks/lib.sh");
+        for (name, part) in [("READ_SOURCE", READ_SOURCE), ("SOURCE_LINE", SOURCE_LINE)] {
+            let line = format!("\n    {}\n", part.trim_end());
+            assert_eq!(shared.matches(&line).count(), 1, "lib.sh holds {name} once");
+            for moment in ["write", "review", SESSION] {
+                let entry = HOOK_ENTRIES
+                    .iter()
+                    .find(|entry| entry.hook == moment)
+                    .expect("an entry");
+                assert!(entry.command().contains(part), "{moment} holds {name}");
+                assert!(
+                    entry.command_in(Place::Plugin("1.2.3")).contains(part),
+                    "{moment} of the plugin holds {name}"
+                );
+            }
+        }
+        // The plugin learns from these words that a project commits the entry.
+        let session = HOOK_ENTRIES[6].command();
+        assert!(session.contains(SESSION_UNDONE), "{session}");
+        let rendered = headwater_yaml::json::Json::string(session).render();
+        assert!(rendered.contains(SESSION_UNDONE), "{rendered}");
+        // The class of the reader and the class of the step are one list.
+        let marks = crate::harness_selection::SOURCE_MARKS;
+        let class = r"*[!-A-Za-z0-9_./:@+~#,\(\)=?%\&\ ]*";
+        assert!(READ_SOURCE.contains(class), "{READ_SOURCE}");
+        let mut listed: Vec<char> = class
+            .trim_start_matches("*[!")
+            .trim_end_matches("]*")
+            .replace("A-Za-z0-9", "")
+            .chars()
+            .filter(|c| *c != '\\')
+            .collect();
+        let mut stated: Vec<char> = marks.chars().collect();
+        listed.sort_unstable();
+        stated.sort_unstable();
+        assert_eq!(listed, stated);
+        let most = crate::harness_selection::SOURCE_AT_MOST;
+        assert!(READ_SOURCE.contains(&format!("-le {most} ]")));
+    }
+
+    /// `fixtures/hooks-0.17.0/settings.json` is what `init --harness` of
+    /// release 0.17.0 wrote. Each of its commands is one that this release
+    /// knows as its own, or the step would add a second entry beside it.
+    #[test]
+    fn the_settings_of_0_17_0_hold_six_entries_that_this_release_replaces() {
+        let frozen = include_str!("../fixtures/hooks-0.17.0/settings.json");
+        let held = commands(frozen.as_bytes());
+        assert_eq!(held.len(), 6);
+        for entry in HOOK_ENTRIES {
+            let earlier = entry.earlier_commands();
+            match entry.command_0_17() {
+                Some(command) => {
+                    assert!(held.contains(&command), "{}: {command}", entry.hook);
+                    let speaks = ["write", "review"].contains(&entry.hook);
+                    assert_eq!(command != entry.command(), speaks, "{}", entry.hook);
+                    assert_eq!(earlier.contains(&command), speaks, "{}", entry.hook);
+                    assert_eq!(earlier.len(), 1 + usize::from(speaks));
+                    assert!(!earlier.contains(&entry.command()));
+                }
+                None => assert!(entry.hook == SESSION && earlier.is_empty()),
+            }
+        }
+        // Three of the six hold the line for no engine, and those moved.
+        let moved = HOOK_ENTRIES
+            .iter()
+            .filter(|entry| {
+                entry
+                    .command_0_17()
+                    .is_some_and(|was| was != entry.command())
+            })
+            .count();
+        assert_eq!(moved, 3);
+        let Merged::Write {
+            bytes,
+            absent: false,
+            added: 1,
+            replaced: 3,
+        } = merge(Config::Settings, Some(frozen.as_bytes()))
+        else {
+            panic!("{:?}", merge(Config::Settings, Some(frozen.as_bytes())));
+        };
+        let Merged::Write { bytes: fresh, .. } = merge(Config::Settings, None) else {
+            panic!("an absent file is written");
+        };
+        assert_eq!(bytes, fresh);
+        assert_eq!(
+            merge(Config::Settings, Some(bytes.as_bytes())),
+            Merged::Current
+        );
+        assert_eq!(
+            without_hook_entries(frozen.as_bytes()),
+            Some((None, 6)),
+            "a selection that leaves the settings out removes each one"
+        );
     }
 
     #[test]

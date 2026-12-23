@@ -119,6 +119,80 @@ fn an_upgrade_from_0_16_1_gives_the_bytes_of_a_fresh_install_and_a_second_run_wr
     assert_eq!(snapshot(root), after);
 }
 
+/// Release 0.17.0 wrote six entries that call the verb, and three of them hold
+/// the line for no engine with the public address alone (#2613). The step
+/// knows each one as its own: it replaces the three, adds the entry on
+/// `SessionStart`, and leaves one entry for each hook. A step that took them
+/// for entries of the adopter would add a second entry beside each, and each
+/// hook would run twice.
+#[test]
+fn an_upgrade_from_0_17_0_leaves_one_entry_for_each_hook_and_a_second_run_writes_nothing() {
+    let fresh = an_adopter("retired-0-17-fresh");
+    let old = an_adopter("retired-0-17");
+    let root = &old.0;
+    let frozen = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/hooks-0.17.0/settings.json"),
+    )
+    .expect("the settings of 0.17.0 read");
+    assert_eq!(frozen.matches("\"command\": ").count(), 6);
+    assert_eq!(
+        frozen
+            .matches("github.com/headwater-ai/headwater#readme")
+            .count(),
+        3
+    );
+    assert!(!frozen.contains("SessionStart") && !frozen.contains("engine_source"));
+    put(root, SETTINGS, &frozen);
+
+    let named = check(root);
+    assert_eq!(named.status.code(), Some(1));
+    assert!(
+        text(&named.stderr).contains("holds a hook entry of an earlier release"),
+        "{}",
+        text(&named.stderr)
+    );
+    let output = step(root);
+    succeeded(&output, "the upgrade");
+    let out = text(&output.stdout);
+    assert!(out.contains("replaced 3 entries"), "{out}");
+    assert!(out.contains("added 1 entry"), "{out}");
+    let now = std::fs::read_to_string(root.join(SETTINGS)).expect("reads");
+    assert_eq!(now.matches("\"command\": ").count(), 7, "{now}");
+    for moment in ["intent", "read", "touch", "review"] {
+        assert_eq!(
+            now.matches(&format!(" hook {moment} 2>&1")).count(),
+            1,
+            "{moment}"
+        );
+    }
+    assert_eq!(
+        now.matches(" hook write 2>&1").count(),
+        2,
+        "before and after an edit"
+    );
+    assert_eq!(snapshot(root), snapshot(&fresh.0));
+    succeeded(&check(root), "the check after the upgrade");
+    let again = step(root);
+    succeeded(&again, "the second run");
+    assert_eq!(snapshot(root), snapshot(&fresh.0));
+
+    // A repository that set a timeout keeps it, and the entry keeps its place.
+    let custom = frozen.replacen("\"timeout\": 120", "\"timeout\": 600", 1);
+    put(root, SETTINGS, &custom);
+    succeeded(&step(root), "the step");
+    let now = std::fs::read_to_string(root.join(SETTINGS)).expect("reads");
+    assert_eq!(now.matches("\"timeout\": 600").count(), 1, "{now}");
+    assert_eq!(now.matches("\"command\": ").count(), 7, "{now}");
+
+    // A selection that does not read the settings file removes all six.
+    put(root, SETTINGS, &frozen);
+    succeeded(
+        &headwater(root, &["init", "--harness", "--for", "codex"]),
+        "the selection",
+    );
+    assert!(!root.join(SETTINGS).exists(), "nothing is left of the file");
+}
+
 /// The digest identifies a script, so a copy of another release goes too, and
 /// a checkout with `\r\n` line ends does not hide one. A half-removed set, as
 /// an interrupted run leaves it, is finished.
@@ -243,7 +317,14 @@ fn an_old_entry_is_replaced_in_its_place_and_keeps_what_the_repository_set() {
     succeeded(&step(root), "the step");
 
     let now = std::fs::read_to_string(root.join(SETTINGS)).expect("reads");
-    let (lines, were): (Vec<&str>, Vec<&str>) = (now.lines().collect(), custom.lines().collect());
+    // The entry on `SessionStart` is new, and it goes after each event that
+    // the file held.
+    let (kept, added) = now
+        .split_once(",\n    \"SessionStart\": [")
+        .expect("the new event is the last one");
+    assert_eq!(added.matches("\"command\": ").count(), 1, "{added}");
+    let kept = format!("{kept}\n  }}\n}}\n");
+    let (lines, were): (Vec<&str>, Vec<&str>) = (kept.lines().collect(), custom.lines().collect());
     assert_eq!(lines.len(), were.len(), "{now}");
     let moved = lines
         .iter()

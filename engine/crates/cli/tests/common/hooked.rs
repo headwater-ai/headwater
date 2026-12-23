@@ -303,6 +303,8 @@ pub(crate) fn command_of(settings: &str, moment: &str) -> String {
         "touch" => ("PreToolUse", "0", "1"),
         "read" => ("PreToolUse", "1", "0"),
         "review" => ("Stop", "0", "0"),
+        // The entry on `SessionStart` calls no moment of the verb.
+        "session" => ("SessionStart", "0", "0"),
         other => panic!("no entry answers `{other}`"),
     };
     let path = ["hooks", event, group, "hooks", hook, "command"].map(str::to_string);
