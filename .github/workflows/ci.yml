@@ -43,8 +43,13 @@
 #    output of `tools/ci/merge-gate.sh` moves four suites of the `headwater`
 #    job to the push run on `main`: a branch push and a pull request skip
 #    them, and the release gate passes no commit whose run on `main` is not
-#    green. The five places that read the output skip on the literal `false`
-#    alone, and `tools/ci/merge-gate-fixtures.sh` refuses a sixth.
+#    green. One more output of that script skips steps by path, on a branch
+#    push and a pull request only: `tools` skips fourteen script suites of
+#    the `headwater` job when the change names no path of the tools run
+#    set. No step of the `engine` job reads the gate. A push to `main` runs
+#    every step. Each place that reads an output skips on the literal
+#    `false` alone, and `tools/ci/merge-gate-fixtures.sh` declares each
+#    place and refuses any other.
 #
 # 4. Job names stay literals (HW-PD-0015).
 #
@@ -546,6 +551,16 @@ jobs:
         # literal `false` alone, so a gate that wrote nothing runs each one.
         # It takes work away and grants none (header rule 3).
         #
+        # The same script writes `tools`, which fourteen script suites of
+        # this job read. It is `false` when a branch push or a pull request
+        # names no path under `tools/`, `.githooks/`, `.claude/` or
+        # `.github/` since its merge base with `origin/main`. Each of the
+        # fourteen passes in a copy of this tree that holds those four
+        # directories and nothing else, where the copy is a git repository
+        # with one commit. So no change outside them can move its result. `tools/ci/merge-gate-fixtures.sh` lists them, and a
+        # suite that reads the corpus, the built site or a built engine is
+        # not one of them.
+        #
         # What this accepts: a change to `.githooks/`, `.claude/hooks/`, the
         # painter or `tools/site/` can merge with its own suite unrun, and the
         # push run on `main` is then the first run of it. A red `main` is
@@ -636,6 +651,7 @@ jobs:
         # adopter runs. A runner without it skips with a warning rather than
         # failing, the way the browser console step does. It writes only
         # under a temporary directory.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/run-dir-fixtures.sh || status=$?
@@ -649,6 +665,7 @@ jobs:
         # merges, so its context stays small (#1275). A stub `claude` prints
         # canned stream-json, so no case calls a model. It needs `jq`, and a
         # runner without it skips with a warning.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/supervise-fixtures.sh || status=$?
@@ -687,6 +704,7 @@ jobs:
         #
         # It needs nothing but git. It builds its own repository under a
         # temporary directory and writes nothing inside this checkout.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/repo/retire-worktree-fixtures.sh
       - name: The campaign's driver loop holds one cap over both batches and reads each exit from the files
         # `tools/probe/campaign-drive.sh` runs a staggered campaign detached
@@ -698,6 +716,7 @@ jobs:
         # pin, the canary gate, the parallel ramp, and the saturation stop of
         # phase B (#1875) with `tools/probe/cell-passes.sh` behind a stub
         # engine. It needs `sh`, `git`, `jq` and `python3`.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/probe/campaign-drive-fixtures.sh
       - name: No paid session starts on a grader or a recorder that was not tested
         # This job does not run the four long probe suites, which are
@@ -714,6 +733,7 @@ jobs:
         # `probe-record.sh` and `campaign.sh` stop on its refusal. It needs
         # `sh`, `git`, `jq`, `flock` and `python3` with the PyYAML installed
         # above, and it skips with a warning when a tool is missing.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/probe/grader-check-fixtures.sh || status=$?
@@ -731,6 +751,7 @@ jobs:
         # name. It runs before the first start below, because a broken tool
         # makes every verdict it reports worthless. It writes only under a
         # temporary directory.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/ci/beside-fixtures.sh
       - name: The router sends a push to hosted only on a full pool
         # `tools/ci/route.sh` is the `route` job's script, and that job must
@@ -744,6 +765,7 @@ jobs:
         # `merge_group` trigger, `routed_at` out of `route`, and the report
         # step last in `headwater`. A runner without `jq` skips with a
         # warning. It writes only under a temporary directory.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/ci/route-fixtures.sh || status=$?
@@ -775,7 +797,7 @@ jobs:
         # every push to `main`. It needs `jq`, and `python3` with the PyYAML
         # installed above, and it writes only under a temporary directory.
         run: sh tools/ci/release-gate-fixtures.sh
-      - name: The merge gate runs four suites on main, and five places of this file skip on its literal false
+      - name: The merge gate runs every step on main, and each place of this file that reads it skips on its literal false
         # `tools/ci/merge-gate.sh` is the script of the `merge_gate` step
         # above. A gate that wrote `false` on a push to `main` would skip the
         # four suites on every run of every commit, with both required checks
@@ -789,7 +811,16 @@ jobs:
         # `== 'true'`, a sixth step that reads the gate, a start of the
         # terminal-sensing suite that disagrees with its wait, a gate step
         # that is late or has no event, and a required job whose name or
-        # condition changed. It writes only under a temporary directory.
+        # condition changed.
+        #
+        # The suite also holds the path output, `tools`. Over scratch
+        # repositories it holds that the gate reads the change from the
+        # merge base with `origin/main`: a branch whose first commit changes
+        # a tools path and whose head commit changes one document still runs
+        # the script suites. In this file it holds that the `tools`
+        # condition is on the declared script suites and on no other step,
+        # and that no step of the `engine` job reads the gate. It writes
+        # only under a temporary directory.
         run: sh tools/ci/merge-gate-fixtures.sh
       - name: The probe gate decides whether the tuning suite runs
         # `tools/probe/try-fixtures.sh` took a median of 2.0 minutes of a
@@ -904,6 +935,7 @@ jobs:
         # enough to look like a loop. This suite holds both against a
         # transcript written by hand whose right answer is known. It needs
         # `jq` and skips with a warning without it.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/run-census-fixtures.sh || status=$?
@@ -920,6 +952,7 @@ jobs:
         # whose answer was worked by hand, so a stub test, a raw line count or
         # a window one second wide on either side each fails a case. It needs
         # `jq` and skips with a warning without it.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/shadow-capture-fixtures.sh || status=$?
@@ -935,6 +968,7 @@ jobs:
         # line, an empty-id line and reads that must drop, so a pooled rate,
         # a raw line count or a missing bucket each fails a case. It needs
         # `jq` and skips with a warning without it.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/shadow-mine-fixtures.sh || status=$?
@@ -951,6 +985,7 @@ jobs:
         # summary edited after the line was logged, a digest no version
         # holds, the seeded draw and a hand-worked kappa. It needs `jq` and
         # skips with a warning without it.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/relevance-grade-fixtures.sh || status=$?
@@ -968,6 +1003,7 @@ jobs:
         # grades to show the order does not move. The last case reprints the
         # committed rerank.txt from the committed files. It skips with a
         # warning without `awk`.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/rerank-experiment-fixtures.sh || status=$?
@@ -1498,6 +1534,7 @@ jobs:
         # the clearsign armor themselves around a block that is not a
         # signature. `fetch-apt.sh` verifies no signature, so both forms test
         # it (#764).
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/site/fetch-apt-fixtures.sh
       - name: The crawler files are what the committed pages say
         # `tools/site/refresh-crawler-files.sh` derives `site/llms.txt`,
@@ -1726,6 +1763,7 @@ jobs:
         # It stands above the step that starts the browser, and not below it,
         # because two of its cases hold an elapsed time, and the browser
         # check loads every core of a hosted runner while it runs.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/site/site-live-fixtures.sh
       - name: The browser starts loading every served page beside the steps below
         # The console check took 179 seconds of this job (median over 55
