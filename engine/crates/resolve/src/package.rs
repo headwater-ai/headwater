@@ -180,9 +180,12 @@ pub struct Consumer {
     /// they came from.
     pub location: Option<String>,
     pub overlay: Option<String>,
-    /// The corpus roots, as written, relative to the repository root, in the
-    /// order the declaration lists them. One root is a list of one, whichever
-    /// key declared it, and no two of them overlap (#2105).
+    /// The corpus roots, each in its normal form ([`crate::roots::normal`]),
+    /// relative to the repository root, in the order the declaration lists
+    /// them. The repository root is the empty string, and
+    /// [`crate::roots::shown`] is how a reader sees it (#2528). One root is a
+    /// list of one, whichever key declared it, and no two of them overlap
+    /// (#2105).
     pub corpus_roots: Vec<String>,
     /// The namespace this corpus gives to every identifier scheme that states
     /// none, from [`NAMESPACE`], where the declaration states it (#2579).
@@ -405,23 +408,17 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     // joins each one to the repository root and walks it. One that is absolute
     // or climbs out would walk a directory outside the repository (#1967), and
     // two that overlap would walk one file twice (#2105). [`crate::roots`]
-    // holds every refusal.
-    let corpus_roots = crate::roots::read(corpus).map_err(|why| refusal(name, &why))?;
+    // holds every refusal, and returns each root in its normal form (#2528).
+    //
     // The census walks a corpus root wherever it leads, so a root that is
     // clean as written and passes through a symbolic link out of the
     // repository would walk, and `new` would write, outside it (HW-DR-0141).
-    let key = match corpus.get("root") {
-        Some(_) => crate::roots::ROOT,
-        None => crate::roots::ROOTS,
-    };
-    for corpus_root in &corpus_roots {
-        if let Some(found) = crate::containment::leads_out(root, corpus_root) {
-            return Err(refusal(
-                name,
-                &format!("`{key}` names `{corpus_root}`, {}", found.reason()),
-            ));
-        }
-    }
+    // That refusal needs the repository on disk, so it is asked from here,
+    // with the root as written.
+    let corpus_roots = crate::roots::read(corpus, |corpus_root| {
+        crate::containment::leads_out(root, corpus_root).map(|found| found.reason())
+    })
+    .map_err(|why| refusal(name, &why))?;
 
     let namespace = namespace(corpus).map_err(|why| refusal(name, &why))?;
 

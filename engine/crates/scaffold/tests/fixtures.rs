@@ -690,6 +690,34 @@ fn a_shelf_under_no_corpus_root_is_refused_and_one_under_the_second_root_is_plac
     assert!(plan.path.starts_with("corpus-b/"), "{}", plan.path);
 }
 
+/// A shelf whose path is a lone glob names the repository root where that
+/// root is a corpus root, and the document is written there with no `/` in
+/// front (#2528). Under any other root the refusal of the transcript stands,
+/// because the pattern then names no directory of the corpus.
+#[test]
+fn a_lone_glob_places_at_the_repository_root_where_that_root_is_a_corpus_root() {
+    let rootless = case("rootless", "A shelf that is a lone glob").file("lone-one.md");
+    for root in [".", "./", ""] {
+        let loaded = Loaded::over_roots(
+            &fixtures_dir(),
+            &[root],
+            &fixtures_dir().join("scaffold.taxonomy.yml"),
+        );
+        let plan = propose(&loaded.sources(), &request(&rootless))
+            .unwrap_or_else(|refusal| panic!("`{root}`: refused: {refusal}"));
+        assert_eq!(plan.path, "lone-one.md", "`{root}`");
+    }
+    let loaded = Loaded::over_roots(
+        &fixtures_dir(),
+        &["corpus"],
+        &fixtures_dir().join("scaffold.taxonomy.yml"),
+    );
+    match propose(&loaded.sources(), &request(&rootless)) {
+        Err(refusal) => assert_eq!(variant(&refusal), "ShelfPathNotLiteral", "{refusal}"),
+        Ok(plan) => panic!("placed {} outside the corpus", plan.path),
+    }
+}
+
 /// The facet that `--title` fills is the one in the `name` role, whatever the
 /// taxonomy calls it, so that role decides which bound folder is compared with
 /// the title (#2385). Two taxonomies hold the two directions: one calls the

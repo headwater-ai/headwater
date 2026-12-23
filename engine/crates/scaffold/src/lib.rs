@@ -1392,7 +1392,7 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     let shelf = one_shelf(sources.shelves, kind, request.place.shelf)?;
     let folders = folders(sources, kind, shelf, request.given)?;
     folder_agrees_with_title(sources, shelf, title, &slug, &folders)?;
-    let placement = placement(shelf, request.place, &folders)?;
+    let placement = placement(shelf, request.place, &folders, sources.roots)?;
 
     let fields = front_matter(
         sources,
@@ -1657,8 +1657,10 @@ enum Placement {
 /// of leading literals. The caller may name that directory or one under it,
 /// compared by segments, and may name the file. A glob before that last
 /// segment names no directory, so the caller names one (#2457). A lone glob
-/// names nothing at all, and this crate refuses rather than picking one of
-/// the paths it could mean.
+/// has no leading literal. Where the repository root is a corpus root, it
+/// names that root, and the document is written there (#2528). Everywhere
+/// else it names nothing at all, and this crate refuses rather than picking
+/// one of the paths it could mean.
 ///
 /// A pattern whose last segment is literal fixes the file name. Every segment
 /// literal is one file. A glob before a literal file name is a directory the
@@ -1681,7 +1683,13 @@ fn placement(
     shelf: &Shelf,
     place: Place<'_>,
     folders: &[(String, String)],
+    roots: &[String],
 ) -> Result<Placement, Refusal> {
+    // Whether the repository root is a corpus root, in any spelling of it.
+    let root_is_corpus = roots.iter().any(|root| {
+        root.split(['/', '\\'])
+            .all(|segment| matches!(segment, "" | "."))
+    });
     let source = shelf.pattern.source();
     let segments: Vec<&str> = source
         .split('/')
@@ -1720,7 +1728,7 @@ fn placement(
     };
 
     match (globbed(last), open) {
-        (true, false) if leading.is_empty() => Err(not_literal()),
+        (true, false) if leading.is_empty() && !root_is_corpus => Err(not_literal()),
         (true, _) if name.is_some() && shelf.layout.is_some() => Err(name_not_asked(&format!(
             "the layout `{}` decides the file name",
             shelf.layout.as_deref().unwrap_or_default()
@@ -2052,11 +2060,11 @@ fn place(
         | Placement::Chosen {
             directory,
             name: Some(name),
-        } => return Ok(format!("{directory}/{name}")),
+        } => return Ok(within(directory, name)),
         Placement::File(path) => return Ok(path.clone()),
     };
     let Some(layout) = shelf.layout.as_deref() else {
-        return Ok(format!("{directory}/{slug}.md"));
+        return Ok(within(directory, &format!("{slug}.md")));
     };
     match render_layout(layout, |key| match key {
         "slug" => Some(slug.to_string()),
@@ -2074,12 +2082,21 @@ fn place(
                 .map(|value| value.to_string()),
         },
     }) {
-        Ok(name) => Ok(format!("{directory}/{name}")),
+        Ok(name) => Ok(within(directory, &name)),
         Err(placeholder) => Err(Refusal::LayoutUnresolved {
             shelf: shelf.name.clone(),
             layout: layout.to_string(),
             placeholder,
         }),
+    }
+}
+
+/// `name` in `directory`. The repository root is the empty directory, and a
+/// file there is its name alone, never `/name` (#2528).
+fn within(directory: &str, name: &str) -> String {
+    match directory {
+        "" => name.to_string(),
+        _ => format!("{directory}/{name}"),
     }
 }
 
