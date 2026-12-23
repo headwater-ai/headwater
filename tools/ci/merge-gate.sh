@@ -52,10 +52,12 @@
 #
 # - `engine/`, `.github/workflows/`, `.githooks/`, `.gitattributes`,
 #   `tools/ci/`, every path that opens `tools/hw-cargo`,
-#   `tools/repo/crates-index-wait.sh`, `tools/probe/layer-campaign.spec`,
-#   `tools/probe/arms/`, `taxonomy-source/`, `.headwater/packages/`,
-#   `.headwater/taxonomy.lock`, `.headwater/taxonomy.yml`,
-#   `.headwater/overlay.yml`, `.headwater/probe.yml`
+#   `tools/repo/crates-index-wait.sh`, every `.spec` file directly under
+#   `tools/probe/`, `tools/probe/arms/`, `taxonomy-source/`,
+#   `.headwater/packages/`, `.headwater/taxonomy.lock`,
+#   `.headwater/taxonomy.yml`, `.headwater/overlay.yml`, `.headwater/probe.yml`
+# - `mkdocs.yml`, `README.md` and every `.html` file under `site/`, which the
+#   slug comparison, the link tests and the census of the site pages read
 # - the files that `headwater init --harness` writes, which the harness tests
 #   compare with the copies this repository commits: `.claude/`, `.agents/`,
 #   `.codex/`, `AGENTS.md` and `.mcp.json`
@@ -145,8 +147,9 @@ changed=$(git -c core.quotepath=off diff --no-renames --name-only "$base" HEAD 2
 
 path=$(hit -e '^engine/' -e '^\.github/workflows/' -e '^\.githooks/' -e '^\.gitattributes$' \
   -e '^tools/ci/' -e '^tools/hw-cargo' -e '^tools/repo/crates-index-wait\.sh$' \
-  -e '^tools/probe/layer-campaign\.spec$' -e '^tools/probe/arms/' -e '^taxonomy-source/' \
+  -e '^tools/probe/[^/]*\.spec$' -e '^tools/probe/arms/' -e '^taxonomy-source/' \
   -e '^\.claude/' -e '^\.agents/' -e '^\.codex/' -e '^AGENTS\.md$' -e '^\.mcp\.json$' \
+  -e '^mkdocs\.yml$' -e '^README\.md$' -e '^site/.*\.html$' \
   -e '^\.headwater/packages/' -e '^\.headwater/taxonomy\.lock$' -e '^\.headwater/taxonomy\.yml$' \
   -e '^\.headwater/overlay\.yml$' -e '^\.headwater/probe\.yml$')
 if [ -n "$path" ]; then

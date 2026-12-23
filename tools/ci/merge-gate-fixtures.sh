@@ -345,7 +345,7 @@ done <<'ROWS'
 docs/engine/x.md
 docs/tools/ci/x.md
 docs/taxonomy-source/x.md
-site/tools/x.html
+site/tools/x.sh
 xengine/a.rs
 .gitattributes.bak
 x.gitattributes
