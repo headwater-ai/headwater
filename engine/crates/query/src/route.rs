@@ -55,7 +55,7 @@
 use crate::{terms, Document, Pointer, Surface};
 use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
 use headwater_graph::declarations::Governs;
-use headwater_graph::Target;
+use headwater_graph::{Edge, Target};
 
 /// How much of a route a ranking may fill, which [AI integration](../../../../docs/spec/ai-integration.md) calls a budget.
 ///
@@ -1106,37 +1106,56 @@ impl Surface<'_> {
     /// its entries by any other rule would disagree with what `route` and
     /// `explain` already tell a reader about the same two documents.
     pub fn by_precedence(&self, pointers: &mut Vec<Pointer>) {
-        for _ in 0..pointers.len() {
-            let mut moved = false;
-            'pass: for i in 0..pointers.len() {
-                for j in (i + 1)..pointers.len() {
-                    if self.governs_pair(&pointers[j], &pointers[i]) {
-                        let governing = pointers.remove(j);
-                        pointers.insert(i, governing);
-                        moved = true;
-                        break 'pass;
-                    }
-                }
-            }
-            if !moved {
-                return;
-            }
-        }
+        order_by_precedence(pointers, &self.graph.edges, |edge| {
+            self.governing_pair(edge)
+        });
     }
 
-    /// Whether an edge between the two makes the first govern the reading.
-    fn governs_pair(&self, first: &Pointer, second: &Pointer) -> bool {
-        self.graph.edges.iter().any(|edge| {
-            let Target::Document { path, .. } = &edge.target else {
-                return false;
-            };
-            let (source, target) = (&edge.source.path, path);
-            match self.governs_of(edge) {
-                Governs::Source => source == &first.path && target == &second.path,
-                Governs::Target => target == &first.path && source == &second.path,
-                Governs::Neither => false,
-            }
+    /// The governing path and then the governed path of one edge, or `None`
+    /// where the edge ends outside the corpus or its relation governs neither
+    /// end.
+    fn governing_pair<'e>(&self, edge: &'e Edge) -> Option<(&'e str, &'e str)> {
+        let Target::Document { path, .. } = &edge.target else {
+            return None;
+        };
+        match self.governs_of(edge) {
+            Governs::Source => Some((&edge.source.path, path)),
+            Governs::Target => Some((path, &edge.source.path)),
+            Governs::Neither => None,
+        }
+    }
+}
+
+/// [`Surface::by_precedence`] over any list of edges, so that a test can state
+/// its cost and its order without a corpus.
+///
+/// `pair` answers the governing path and then the governed path of one edge.
+fn order_by_precedence<E, F>(pointers: &mut Vec<Pointer>, edges: &[E], pair: F)
+where
+    F: for<'e> Fn(&'e E) -> Option<(&'e str, &'e str)>,
+{
+    let governs = |first: &Pointer, second: &Pointer| {
+        edges.iter().any(|edge| {
+            pair(edge).is_some_and(|(governing, governed)| {
+                governing == first.path && governed == second.path
+            })
         })
+    };
+    for _ in 0..pointers.len() {
+        let mut moved = false;
+        'pass: for i in 0..pointers.len() {
+            for j in (i + 1)..pointers.len() {
+                if governs(&pointers[j], &pointers[i]) {
+                    let governing = pointers.remove(j);
+                    pointers.insert(i, governing);
+                    moved = true;
+                    break 'pass;
+                }
+            }
+        }
+        if !moved {
+            return;
+        }
     }
 }
 
@@ -1616,6 +1635,95 @@ mod tests {
                 facet: Some("summary".to_string()),
             },
         }
+    }
+
+    /// A pointer with a path and nothing else that an order reads.
+    fn at(path: &str) -> Pointer {
+        Pointer {
+            path: path.to_string(),
+            id: None,
+            kind: "decision".to_string(),
+            name: None,
+            purpose: None,
+            summary: None,
+            unwarranted: false,
+            outside: None,
+        }
+    }
+
+    /// An edge as the order reads one: the declaring path, the target path and
+    /// which end the relation makes govern, with the direction already applied.
+    type Ends = (String, String, Governs);
+
+    fn edge(source: &str, target: &str, governs: Governs) -> Ends {
+        (source.to_string(), target.to_string(), governs)
+    }
+
+    /// What `Surface::governing_pair` answers for an edge between two documents.
+    fn pair(edge: &Ends) -> Option<(&str, &str)> {
+        match edge.2 {
+            Governs::Source => Some((&edge.0, &edge.1)),
+            Governs::Target => Some((&edge.1, &edge.0)),
+            Governs::Neither => None,
+        }
+    }
+
+    fn paths(pointers: &[Pointer]) -> Vec<&str> {
+        pointers
+            .iter()
+            .map(|pointer| pointer.path.as_str())
+            .collect()
+    }
+
+    /// The cost of an order does not grow with pairs times edges (#2664).
+    ///
+    /// 2,000 pointers and 20,000 edges, none of which makes one pointer of the
+    /// list govern another, so one pass reads every pair and moves nothing. An
+    /// order that walks the edges for each pair makes 2,000,000 pair tests of
+    /// 20,000 edges each, which is minutes. An order that reads the edges once
+    /// is milliseconds, so the bound of 5 seconds has three orders of margin
+    /// and a busy host does not reach it.
+    #[test]
+    fn an_order_reads_the_edges_once_and_not_once_for_each_pair() {
+        let mut pointers: Vec<Pointer> = (0..2_000)
+            .map(|n| at(&format!("docs/in/{n:04}.md")))
+            .collect();
+        let edges: Vec<Ends> = (0..20_000)
+            .map(|n| {
+                let inside = format!("docs/in/{:04}.md", n % 2_000);
+                let other = format!("docs/in/{:04}.md", (n + 1) % 2_000);
+                match n % 4 {
+                    // A list member governs a document outside the list.
+                    0 => edge(&inside, &format!("docs/out/{n}.md"), Governs::Source),
+                    // A document outside the list governs a list member.
+                    1 => edge(&inside, &format!("docs/out/{n}.md"), Governs::Target),
+                    // Two list members, and the relation governs neither.
+                    2 => edge(&inside, &other, Governs::Neither),
+                    // Two documents outside the list.
+                    _ => edge(
+                        &format!("docs/out/{n}.md"),
+                        &format!("docs/out/{}.md", n + 1),
+                        Governs::Source,
+                    ),
+                }
+            })
+            .collect();
+        let before: Vec<String> = pointers
+            .iter()
+            .map(|pointer| pointer.path.clone())
+            .collect();
+        let started = std::time::Instant::now();
+        order_by_precedence(&mut pointers, &edges, pair);
+        let took = started.elapsed();
+        assert_eq!(
+            paths(&pointers),
+            before,
+            "no edge governs inside the list, so nothing moves"
+        );
+        assert!(
+            took < std::time::Duration::from_secs(5),
+            "ordering 2,000 pointers against 20,000 edges took {took:?}"
+        );
     }
 
     /// The line prints where more than half of the ranked documents carry no
