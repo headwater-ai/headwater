@@ -78,8 +78,10 @@ suites='.githooks/fixtures.sh tools/engine/color-fixtures.sh .claude/hooks/fixtu
 
 # The script suites that the `tools` output decides. Each one passes in a copy
 # of this tree that holds `tools/`, `.githooks/`, `.claude/` and `.github/`
-# and nothing else, so it runs no built engine and needs no file outside the
-# tools run set. Run a suite in such a copy before you add it here.
+# and nothing else, where the copy is a git repository with one commit,
+# because `tools/run/shadow-mine-fixtures.sh` needs one. So each runs no built
+# engine and needs no file outside the tools run set. Run a suite in such a
+# copy before you add it here.
 tools_suites='tools/run/run-dir-fixtures.sh tools/run/supervise-fixtures.sh tools/repo/retire-worktree-fixtures.sh tools/probe/campaign-drive-fixtures.sh tools/probe/grader-check-fixtures.sh tools/ci/beside-fixtures.sh tools/ci/route-fixtures.sh tools/run/run-census-fixtures.sh tools/run/shadow-capture-fixtures.sh tools/run/shadow-mine-fixtures.sh tools/run/relevance-grade-fixtures.sh tools/run/rerank-experiment-fixtures.sh tools/site/fetch-apt-fixtures.sh tools/site/site-live-fixtures.sh'
 
 # --- the gate ----------------------------------------------------------------
@@ -270,6 +272,14 @@ paths 'a branch with no commit of its own' at-main push refs/heads/at-main false
 paths 'a rename of a file out of tools/' rename-out push refs/heads/rename-out false true
 paths 'a file deleted under tools/' delete-tools push refs/heads/delete-tools false true
 
+# The gate reads commits, from the merge base to `HEAD`. A file that is
+# changed in the work tree and not committed is no part of what merges.
+git checkout --quiet docs-only
+echo 'not committed' >>tools/run/x.sh
+gate_in "$repo" push refs/heads/docs-only
+same 'a tools path changed in the work tree and not committed, on a branch that changes one document' 'after_merge=false tools=false' "$got"
+git checkout --quiet -- tools/run/x.sh
+
 printf '# each path of the tools run set runs the script suites, and no other path does\n'
 n=0
 while read -r path tools; do
@@ -281,6 +291,8 @@ done <<'ROWS'
 tools/ci/toolchain.sh true
 tools/hw-cargo true
 tools/run/run-dir.sh true
+tools/X.sh true
+tools/.x true
 tools/probe/arms/hooks/.claude/settings.json true
 .githooks/merge-regenerate true
 .claude/agents/hw-build.md true
@@ -369,6 +381,7 @@ listed() { (cd "$scratch/empty" && printf '%s\n' "$@" | GITHUB_OUTPUT="$out" GIT
 same 'one document' 'tools=false' "$(listed docs/a.md)"
 same 'a document and a tools path' 'tools=true' "$(listed docs/a.md tools/run/run-dir.sh)"
 same 'an engine source' 'tools=false' "$(listed engine/crates/x/src/lib.rs)"
+same 'a name that git quoted, which the gate cannot read' 'tools=true' "$(listed '"docs/a\"b.md"')"
 same 'no path at all' 'tools=false' "$(cd "$scratch/empty" && sh "$tool" --paths </dev/null 2>&1)"
 same 'the list mode wrote no line to the output file or the summary' '' "$(cat "$out" "$sum")"
 
@@ -497,6 +510,10 @@ for run in TOOLS:
         print("the step that runs `sh " + run + "` carries `continue-on-error`, so the suite can fail on `main` and the run stays green")
     if "shell" in st:
         print("the step that runs `sh " + run + "` carries `shell`, and a shell of its own can discard the status of the suite")
+    lines = [l.strip() for l in str(st.get("run", "")).splitlines() if l.strip()]
+    kept = "sh " + run + " || status=$?"
+    if kept in lines and ([l for l in lines[lines.index(kept) + 1:] if l.startswith("status=")] or lines[-1] != "exit \"$status\""):
+        print("the step that runs `sh " + run + "` sets `status` again after the suite or does not end on `exit \"$status\"`, so the status of the suite is discarded")
     if gate_at is not None and at[0] < gate_at:
         print("the step that runs `sh " + run + "` comes before the `merge_gate` step, so it reads an output that nothing wrote yet")
 allowed = []
@@ -712,6 +729,10 @@ broken 'a script suite that can fail and pass' 'the step that runs `sh tools/ci/
   sed 's/^        run: sh tools\/ci\/beside-fixtures\.sh$/        continue-on-error: true\n&/'
 broken 'a script suite whose shell discards its failure' 'the step that runs `sh tools/ci/beside-fixtures.sh` carries `shell`' \
   sed 's/^        run: sh tools\/ci\/beside-fixtures\.sh$/        shell: bash -c "{0} || true"\n&/'
+broken 'a script suite whose status is set to 0 after it ran' 'the step that runs `sh tools/run/supervise-fixtures.sh` sets `status` again after the suite' \
+  sed 's/^          sh tools\/run\/supervise-fixtures\.sh || status=\$?$/&\n          status=0/'
+broken 'a script suite whose step does not end on its status' 'the step that runs `sh tools/run/supervise-fixtures.sh` sets `status` again after the suite or does not end on' \
+  sed '/^          sh tools\/run\/supervise-fixtures\.sh || status=\$?$/,/^          exit "\$status"$/s/^          exit "\$status"$/          exit 0/'
 broken 'a declared script suite that no step runs' '0 steps of the `headwater` job run `sh tools/ci/beside-fixtures.sh`' \
   sed 's/^        run: sh tools\/ci\/beside-fixtures\.sh$/        run: true/'
 

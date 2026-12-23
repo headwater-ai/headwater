@@ -556,8 +556,8 @@ jobs:
         # names no path under `tools/`, `.githooks/`, `.claude/` or
         # `.github/` since its merge base with `origin/main`. Each of the
         # fourteen passes in a copy of this tree that holds those four
-        # directories and nothing else, so no change outside them can move
-        # its result. `tools/ci/merge-gate-fixtures.sh` lists them, and a
+        # directories and nothing else, where the copy is a git repository
+        # with one commit. So no change outside them can move its result. `tools/ci/merge-gate-fixtures.sh` lists them, and a
         # suite that reads the corpus, the built site or a built engine is
         # not one of them.
         #

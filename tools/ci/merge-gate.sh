@@ -105,9 +105,12 @@ run() {
 }
 
 # `hit <pattern>...`: the first changed path that matches one pattern, or
-# nothing. A name that opens with `"` matches the set.
+# nothing. A name that opens with `"` matches the set. The match is on bytes,
+# with `LC_ALL=C`: in a UTF-8 locale GNU grep takes a name that is not valid
+# UTF-8 for binary data, prints no path and stops, and the gate would write
+# `false` for a tools path.
 hit() {
-  printf '%s\n' "$changed" | grep -m 1 -e '^"' "$@"
+  printf '%s\n' "$changed" | LC_ALL=C grep -m 1 -e '^"' "$@"
 }
 
 # `tools_path`: sets `path` to the first changed path of the tools run set.
