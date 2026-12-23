@@ -81,7 +81,15 @@ case "$path" in
     ;;
   engine/crates/*/fixtures/*)
     crate=$(printf '%s' "$path" | sed -n 's|engine/crates/\([^/]*\)/fixtures/.*|\1|p')
-    remedy="HEADWATER_BLESS=1 cargo test -p headwater-$crate --test fixtures --manifest-path engine/Cargo.toml"
+    # A crate whose manifest says `autotests = false` links one test target,
+    # `main`, and its recorded cases are the module `fixtures` of it. Cargo
+    # refuses `--test fixtures` there, so the remedy reads the manifest of the
+    # crate. A driver runs at the top of the working tree.
+    if grep -q '^autotests *= *false' "engine/crates/$crate/Cargo.toml" 2>/dev/null; then
+      remedy="HEADWATER_BLESS=1 cargo test -p headwater-$crate --test main fixtures:: --manifest-path engine/Cargo.toml"
+    else
+      remedy="HEADWATER_BLESS=1 cargo test -p headwater-$crate --test fixtures --manifest-path engine/Cargo.toml"
+    fi
     ;;
   *)
     remedy="regenerate this artifact from its source and stage the result"

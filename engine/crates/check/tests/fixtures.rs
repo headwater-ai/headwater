@@ -13,7 +13,7 @@
 //! nothing routed it. Running the check layer over that same tree is what says
 //! the route exists, on the corpus the claim was made about.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-check --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-check --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 //!
