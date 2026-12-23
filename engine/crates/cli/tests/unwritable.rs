@@ -128,6 +128,7 @@ const ROWS: &[Row] = &[
         input: Some("{\"a\":1}\n"),
     },
     row("hook", At::Nowhere, &["hook"]),
+    row("releases", At::Nowhere, &["releases"]),
     row("help", At::Nowhere, &["help"]),
     row("help", At::Nowhere, &["help", "explain"]),
     row("completions", At::Nowhere, &["completions", "zsh"]),

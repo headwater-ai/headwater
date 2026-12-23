@@ -82,11 +82,13 @@ pub mod moving;
 pub mod paint;
 pub mod propose;
 pub mod refusals;
+pub mod releases;
 pub mod route;
 pub mod scaffolding;
 pub mod schemeless;
 pub mod setup;
 pub mod split;
+pub mod strict_json;
 pub mod survey;
 pub mod taxonomy_graph;
 
@@ -1111,7 +1113,7 @@ pub enum Verb {
         #[command(subcommand)]
         word: Option<TaxonomyWord>,
     },
-    // The one verb that reads no corpus. `headwater_verbs` states why it is a
+    // A verb that reads no corpus, as `releases` is. `headwater_verbs` states why it is a
     // verb at all, and what the hook contract's third term does and does not
     // forbid.
     Json {
@@ -1124,6 +1126,9 @@ pub enum Verb {
         #[command(subcommand)]
         word: Option<HookWord>,
     },
+    // The second verb that may read a location, and the release index is the
+    // one thing it reads (HW-DR-0187). `releases.rs` holds its flags.
+    Releases(releases::ReleasesArgs),
     // `headwater help <verb>`, which is a variant here rather than the
     // subcommand `clap` injects during `build()`.
     //
