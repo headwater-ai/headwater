@@ -6838,9 +6838,7 @@ fn init_harness(
     selection: &headwater_cli::harness_selection::Selection,
     check: bool,
 ) -> ExitCode {
-    use headwater_cli::harness::{
-        classify, files_for, merge, names_a_policy, Config, Found, Merged, POLICY_MEMBER,
-    };
+    use headwater_cli::harness::{classify, earlier, files_for, merge, Config, Found, Merged};
     use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate};
     /// One path of the step, decided.
     struct Planned {
@@ -6869,34 +6867,7 @@ fn init_harness(
                 continue;
             }
             Found::Absent => ("is absent", format!("wrote {}", file.path)),
-            // A copy that this release wrote for another value of
-            // `harness_policy`, or for none, is no earlier release.
-            Found::Earlier => {
-                let names = existing.as_deref().is_some_and(names_a_policy);
-                let orient = file.path.contains(&format!("/{POLICY_MEMBER}/"));
-                match (policy, names) {
-                    (Some(_), false) if orient => (
-                        "lacks the reference to the policy file that `harness_policy` names",
-                        format!("wrote {} with the reference to the policy file", file.path),
-                    ),
-                    (None, true) => (
-                        "holds a reference to a policy file, and the declaration names none",
-                        format!("wrote {} without the reference to a policy file", file.path),
-                    ),
-                    (Some(_), true) => (
-                        "holds an earlier release, or the reference to another policy file",
-                        format!(
-                            "wrote {} over the copy an earlier release wrote, or one that \
-                             names another policy file",
-                            file.path
-                        ),
-                    ),
-                    _ => (
-                        "holds an earlier release",
-                        format!("wrote {} over the copy an earlier release wrote", file.path),
-                    ),
-                }
-            }
+            Found::Earlier => earlier(&file.path, existing.as_deref(), policy),
         };
         writes.push(Planned {
             path: file.path.clone(),

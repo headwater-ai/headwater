@@ -172,6 +172,44 @@ pub fn names_a_policy(existing: &[u8]) -> bool {
     String::from_utf8_lossy(existing).contains(POLICY_OPEN)
 }
 
+/// What the step says of a copy at `path` that [`classify`] reads as
+/// [`Found::Earlier`]: the words of `--check` after the path, and the line
+/// of a run that wrote over it.
+///
+/// A copy that this release wrote for another value of `harness_policy`, or
+/// for none, is no earlier release, so the words say what the copy lacks or
+/// holds. `existing` is the bytes of the copy, and `policy` is the path that
+/// the declaration names now.
+pub fn earlier(
+    path: &str,
+    existing: Option<&[u8]>,
+    policy: Option<&str>,
+) -> (&'static str, String) {
+    let names = existing.is_some_and(names_a_policy);
+    let takes = path.contains(&format!("/{POLICY_MEMBER}/"));
+    match (policy, names) {
+        (Some(_), false) if takes => (
+            "lacks the reference to the policy file that `harness_policy` names",
+            format!("wrote {path} with the reference to the policy file"),
+        ),
+        (None, true) => (
+            "holds a reference to a policy file, and the declaration names none",
+            format!("wrote {path} without the reference to a policy file"),
+        ),
+        (Some(_), true) => (
+            "holds an earlier release, or the reference to another policy file",
+            format!(
+                "wrote {path} over the copy an earlier release wrote, or one that names another \
+                 policy file"
+            ),
+        ),
+        _ => (
+            "holds an earlier release",
+            format!("wrote {path} over the copy an earlier release wrote"),
+        ),
+    }
+}
+
 impl Member {
     /// The text the step writes for this member, before the record line.
     /// `policy` is the path that the declaration names, and it reaches the
