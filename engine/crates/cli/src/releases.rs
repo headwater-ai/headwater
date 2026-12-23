@@ -80,6 +80,24 @@ struct Entry {
     rest: Vec<(String, Json)>,
 }
 
+/// Run the verb and give the outcome to the one of three printers that it is
+/// for: the answer, a refusal of the command line, or a refusal of a fact.
+///
+/// The binary passes its own three, so that the arm in `main.rs` is one call
+/// and the line ratchet of `tests/verbs.rs` holds.
+pub fn told<T>(
+    ask: &ReleasesArgs,
+    answered: impl FnOnce(&str) -> T,
+    grammar: impl FnOnce(&str) -> T,
+    fact: impl FnOnce(&str) -> T,
+) -> T {
+    match run(ask) {
+        Ok(answer) => answered(&answer),
+        Err(Refusal::Grammar(why)) => grammar(&why),
+        Err(Refusal::Fact(why)) => fact(&why),
+    }
+}
+
 /// Run the verb: the JSON document for standard output, or the refusal.
 ///
 /// # Errors
