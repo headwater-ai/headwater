@@ -10,9 +10,10 @@
 //! `common` and `relocations` are declared here once. A test file takes them
 //! with `use crate::common;` and `use crate::relocations;`, because a `mod`
 //! line in a module of this root would look for the file under
-//! `tests/<file>/`. The four files that hold `common/hooked.rs` name it with
-//! `#[path]`, which is read from the directory of the file that says it, so
-//! each of them still has a `hooked` module of its own.
+//! `tests/<file>/`. `common` declares `hooked` once, and the four files that
+//! run the shipped hooks take it with `use crate::common::hooked;`. Each of
+//! them loaded `common/hooked.rs` with `#[path]` when it was a root of its
+//! own, and clippy denies one file that is loaded as two modules.
 //!
 //! Every case of the crate is therefore a thread of one process. A scratch
 //! directory that two files could name is a directory one case removes while

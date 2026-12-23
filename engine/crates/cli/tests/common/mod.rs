@@ -19,6 +19,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The adopter repository that `hook_verb.rs`, `init_harness_plugin.rs`,
+/// `init_harness_retired.rs` and `init_hooks.rs` run the shipped hooks over.
+/// It is declared here once, because one file that four modules load is four
+/// modules (#2637).
+pub(crate) mod hooked;
+
 /// This repository, which every scratch root is copied out of.
 pub(crate) fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -25,8 +25,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-#[path = "common/hooked.rs"]
-mod hooked;
+use crate::common::hooked;
 use hooked::*;
 
 /// The command that the step wrote for `name` into this repository.

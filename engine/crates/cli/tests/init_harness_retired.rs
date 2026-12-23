@@ -11,8 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Output;
 
-#[path = "common/hooked.rs"]
-mod hooked;
+use crate::common::hooked;
 use hooked::*;
 
 const SETTINGS: &str = ".claude/settings.json";
