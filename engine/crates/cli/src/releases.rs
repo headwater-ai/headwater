@@ -9,7 +9,7 @@
 //!
 //! Three properties are what a caller relies on:
 //!
-//! - **An entry is never answered without its digest.** One entry of the
+//! - **A location is never answered without its digest.** One entry of the
 //!   stream that lacks a digest, or states one of the wrong shape, refuses the
 //!   whole stream. The check runs before the range filter, so a defect in an
 //!   entry the range leaves out still refuses.

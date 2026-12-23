@@ -1113,7 +1113,7 @@ pub enum Verb {
         #[command(subcommand)]
         word: Option<TaxonomyWord>,
     },
-    // The one verb that reads no corpus. `headwater_verbs` states why it is a
+    // A verb that reads no corpus, as `releases` is. `headwater_verbs` states why it is a
     // verb at all, and what the hook contract's third term does and does not
     // forbid.
     Json {

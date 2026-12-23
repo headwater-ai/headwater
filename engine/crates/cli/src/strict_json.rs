@@ -17,7 +17,7 @@
 //! - **A member stated twice in one object is refused.** RFC 8259 says the
 //!   names should be unique and leaves the behavior open. Two readers that
 //!   each keep a different one would read two digests from one index.
-//! - **Nesting stops at [`MAX_DEPTH`].** The index is four levels deep.
+//! - **Nesting stops at [`MAX_DEPTH`].** The index is five levels deep.
 //! - **An escape that is half of a surrogate pair is refused**, because the
 //!   text it stands for is not Unicode.
 //!

@@ -419,7 +419,7 @@ pub const VERBS: &[Verb] = &[
             },
         ],
     },
-    // A verb that reads no corpus, and the only one.
+    // A verb that reads no corpus. `releases` below is the other one.
     //
     // A harness hands a hook one JSON object on standard input, and the hook
     // needs three words of it: which moment fired, which path a tool is about

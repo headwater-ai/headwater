@@ -74,7 +74,7 @@ A version is one that this engine reads: one to three numbers, or a SemVer 2.0.0
 **The index is JSON as RFC 8259 writes it, and the reader takes nothing else.** YAML, a comma after the last element, a comment and a number such as `0x1` are not JSON, and the verb refuses each one. A string can hold any character that JSON allows, written as the character or as an escape. A character outside the basic plane can be two `\u` escapes, which is the form that many JSON writers give by default. The reader skips a byte order mark before the document. It differs from the grammar in three places:
 
 - An object that states one member twice is refused, and the refusal names the member. Two readers that each keep a different one would read two digests from one index.
-- A value nested more than 64 arrays and objects deep is refused. The index is four levels deep.
+- A value nested more than 64 arrays and objects deep is refused. The index is five levels deep.
 - A `\u` escape that is half of a surrogate pair is refused, because it stands for no character.
 
 `version`, `location`, `sha256` and `digest` are strings, and `format` is the number `1` with no fraction and no exponent. A member of another kind, such as a version written as the number `5`, is read as an absent member.
@@ -83,11 +83,11 @@ A version is one that this engine reads: one to three numbers, or a SemVer 2.0.0
 
 - **A format version that it does not know.** The verb refuses the index, names the version that the index states and the version that this engine reads, and exits 1. It refuses an index with no `format` member the same way.
 - **A member that it does not know.** The verb ignores it, at each level of the document, whatever JSON value it holds. A later release of the same format can thus add a member, and this engine still reads the index. The whole document must still be JSON, with no member stated twice in one object.
-- **An entry that lacks a digest.** The verb refuses the whole stream that the caller asked for, names the entry and the member, and exits 1. It never prints an entry without its digest, and it never prints the other entries of that stream in its place. A digest of the wrong shape is refused the same way. So are an entry with no `version` and a version that does not read. So are an entry or a target with no `location`, and an engine entry with no `targets`.
+- **An entry that lacks a digest.** The verb refuses the whole stream that the caller asked for, names the entry and the member, and exits 1. It never prints a location without its digest, and it never prints the other entries of that stream in its place. A digest of the wrong shape is refused the same way. So are an entry with no `version` and a version that does not read. So are an entry or a target with no `location`, and an engine entry with no `targets`. An engine entry with an empty `targets` object states no archive, and the verb prints it with no target.
 - **A version that a stream states twice.** The verb refuses the stream and names the version, because two entries of one version can state two digests.
 - **A stream that is absent.** The verb refuses, and for a package it names each package that the index does list.
 
-The verb reads only the stream that the caller asked for. A defect in the package stream thus does not stop an answer about the engine.
+The verb reads only the stream that the caller asked for. A defect in the entries of the package stream thus does not stop an answer about the engine. The whole document must still be JSON, as this section states above.
 
 ### The answer
 
@@ -123,7 +123,7 @@ No release publishes an index yet, so this verb has no default location, and `--
 |---|---|
 | `<package>` | The name of one package, as the index writes it. Without it the verb answers the engine stream. |
 | `--range <range>` | Keep only the versions that satisfy this requirement range. A range is a list of comparators with a space between them, such as `>=5.6 <6`. |
-| `--index <path-or-location>` | The index to read. A value that opens with `https://` or `http://` is a location. Any other value is a path. The verb fetches over https, and over plain http only from this machine. It follows at most 10 redirects under the same rule. It reads at most 4 MiB. The time to read an index is linear in its size, so this bound on the size is also a bound on the work. A connection must open within 10 s, and the whole fetch must end within 30 s. It sends no credential. |
+| `--index <path-or-location>` | The index to read. A value that opens with `https://` or `http://` is a location. Any other value is a path. The verb fetches over https, and over plain http only from this machine. It follows at most 10 redirects under the same rule. It reads at most 4 MiB from a location, and a path has no bound. The time to read an index is linear in its size, apart from the sort of the answer. The bound on the size of a fetch is thus also a bound on the work. A connection must open within 10 s, and the whole fetch must end within 30 s. It sends no credential. |
 | `--root <path>` | Accepted for the global parser. This verb reads nothing under it. |
 | `--no-color` | Force plain text on both streams. The artifact carries no color at any setting. |
 | `--no-banner` | Accepted and does nothing, since only the root help screen prints a masthead. |

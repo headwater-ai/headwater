@@ -95,7 +95,7 @@ Two passes found the decisions. The first read each arm of `dispatch` and the fu
 | `taxonomy <other>` | none | decides nothing | It refuses with exit status 1 |
 | an unknown verb | none | decides nothing | It refuses with exit status 1 |
 
-The table has 40 rows `covered`, 3 more rows that are also `structurally impossible`, 17 rows `decides nothing` and no row `uncovered`.
+The table has 41 rows `covered`, 3 more rows that are also `structurally impossible`, 17 rows `decides nothing` and no row `uncovered`.
 
 **What the survey cost.** This slice added 5 cases to `wiring.rs`, which went from 34 cases to 39. Over three runs with the 5 cases skipped, the target ran in 0.47 to 0.48 seconds. Over three runs with them, it ran in 0.36 to 0.68 seconds. The cases run as threads of one process. So the 5 new cases moved the wall time by less than the spread between runs on a loaded host.
 
