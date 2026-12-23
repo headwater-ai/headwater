@@ -494,6 +494,18 @@ fn an_unrecorded_entry_the_change_re_verified_offers_the_digest() {
             "an added document",
             at(TODAY).scoped_to(change(&[(DOCUMENT, None)])),
         ),
+        // The prior version carries no freshness facet and the document
+        // now has one: a first value states a re-reading (#2530).
+        (
+            "a first value",
+            at(TODAY).scoped_to(change(&[(
+                DOCUMENT,
+                Some(
+                    text_of("hooks", TODAY, &entries)
+                        .replace(&format!("last_verified: {TODAY}\n"), ""),
+                ),
+            )])),
+        ),
         // A `verified` line that names the edge states its re-reading, with
         // the document neither carried nor named on its own (#1520).
         (
