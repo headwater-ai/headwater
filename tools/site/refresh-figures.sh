@@ -492,9 +492,12 @@ for block in blocks:
         drift.append(_html.unescape(block).split("\n")[0][:70])
 m = re.search(r"<span data-tutorial-date>([^<]*)</span>", page)
 stated = m.group(1) if m else None
-m = re.search(r"The date of the run is (\d{4}-\d{2}-\d{2})\.", tut)
+# The document states the day its blocks are fixed at, and the lede of the page
+# repeats it. Two absent readings are equal and are not agreement, so a date
+# that neither states is drift too (#2621).
+m = re.search(r"The dates in the blocks are fixed at (\d{4}-\d{2}-\d{2})\b", tut)
 real = m.group(1) if m else None
-if stated != real:
+if stated != real or real is None:
     drift.append("the run date: page says %r, the document says %r"
                  % (stated, real))
 for d in drift:

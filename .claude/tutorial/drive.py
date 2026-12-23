@@ -68,8 +68,8 @@ _TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split()
 # rather than output. This mirrors every `run(blocks[N])` call `main()`
 # below makes, plus block 0 (the release download), the one command this script
 # is told never to execute. The tutorial states its own convention in
-# *Before you start*: "A block is a command or it is output, and the two
-# look the same" — nothing but this order-based knowledge tells the two
+# *Before you start*: "A block is a command or it is output", with the
+# command first — nothing but this order-based knowledge tells the two
 # apart, which is why `adopter_interface.py` imports this constant rather
 # than re-deriving it by reading the page a second, different way.
 COMMAND_BLOCK_INDICES = frozenset({
