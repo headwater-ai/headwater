@@ -10,6 +10,7 @@ provenance:
   drafted_by: claude-fable-5-2
 relations:
   governs:
+    - engine/crates/cli/src/releases.rs
     - engine/crates/cli/tests/releases.rs
   traces_to:
     - HW-DR-0187

@@ -298,17 +298,28 @@ fn a_tampered_index_entry_is_printed_by_releases_and_refused_by_vendor() {
     assert_eq!(honest_digest, honest);
 
     let (ran, adopter) = vendor(&root, "honest", &honest_location, &honest_digest);
-    assert_eq!(ran.code, Some(0), "the honest entry did not vendor:\n{}", ran.stderr);
+    assert_eq!(
+        ran.code,
+        Some(0),
+        "the honest entry did not vendor:\n{}",
+        ran.stderr
+    );
     assert!(
         !tree(&adopter.join(PACKAGES)).is_empty(),
         "the honest entry installed nothing"
     );
 
     let (ran, adopter) = vendor(&root, "tampered", &tampered_location, &tampered_digest);
-    assert_eq!(ran.code, Some(1), "a tampered entry vendored:\n{}", ran.stdout);
+    assert_eq!(
+        ran.code,
+        Some(1),
+        "a tampered entry vendored:\n{}",
+        ran.stdout
+    );
     assert!(
-        ran.stderr
-            .contains(&format!("this repository pins {tampered} and the artifact is {real}")),
+        ran.stderr.contains(&format!(
+            "this repository pins {tampered} and the artifact is {real}"
+        )),
         "the refusal does not name the digest mismatch:\n{}",
         ran.stderr
     );
@@ -394,7 +405,10 @@ fn engine_entry(version: &str) -> String {
 /// An index whose engine stream holds `versions` in that order, written to a
 /// file under `root`. The path of the file.
 fn engine_index(root: &Path, versions: &[&str]) -> String {
-    let entries: Vec<String> = versions.iter().map(|version| engine_entry(version)).collect();
+    let entries: Vec<String> = versions
+        .iter()
+        .map(|version| engine_entry(version))
+        .collect();
     index_file(
         root,
         &format!(

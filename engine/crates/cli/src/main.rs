@@ -636,6 +636,11 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             Some(HookWord::Review) => headwater_cli::hook::run("review", &[]),
             Some(HookWord::Other(words)) => no_such_second_word("hook", &words),
         },
+        Verb::Releases(ask) => match headwater_cli::releases::run(&ask) {
+            Ok(answer) => printed(&answer, "", true),
+            Err(headwater_cli::releases::Refusal::Grammar(why)) => fail(&why),
+            Err(headwater_cli::releases::Refusal::Fact(why)) => refuse(&why),
+        },
         Verb::Help { verb } => print_help_for(&verb),
         Verb::Completions { shell } => completions(shell),
         Verb::Taxonomy { word } => match word {

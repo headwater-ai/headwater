@@ -54,6 +54,12 @@ use std::time::{Duration, Instant};
 /// megabyte; the cap is there so that a wrong URL cannot fill the disk.
 const LIMIT: u64 = 64 * 1024 * 1024;
 
+/// The largest body [`fetch_bytes`] reads. A release index of 49 releases is
+/// under 64 KiB, so an honest index is two orders of magnitude under it. The
+/// cap is lower than [`LIMIT`] because the caller holds the whole body in
+/// memory and parses it.
+const TEXT_LIMIT: u64 = 4 * 1024 * 1024;
+
 /// The most bytes one fetch writes to disk when it unpacks, counted on the
 /// bytes written and not on the sizes the archive declares, which can lie. It
 /// is the same number as `LIMIT` for the same reason: the most the fetch
@@ -307,6 +313,32 @@ pub fn fetch(location: &str, credential: Option<&Credential>) -> Result<Fetched,
     fetch_within(location, credential, CONNECT_TIMEOUT, TOTAL_TIMEOUT)
 }
 
+/// Read the body at `location` and return its bytes, which is at most
+/// [`TEXT_LIMIT`] of them. It unpacks nothing and writes no file.
+///
+/// [HW-DR-0187](../../../../docs/decisions/0187-a-second-verb-may-read-a-location-and-the-release-index-is-the-one-thing-it-reads.md)
+/// lets `headwater releases` read the release index this way. The request is
+/// the request of [`fetch`]: the same gate at every hop, the same two time
+/// bounds and the same redirect cap. It carries no credential, because the
+/// index is public, so this function takes none.
+///
+/// # Errors
+///
+/// [`Error::Scheme`] for a location that is neither `https://` nor `http://`
+/// to a loopback host, and [`Error::Transport`] for a failed request, an
+/// error status, or a body past the bound.
+pub fn fetch_bytes(location: &str) -> Result<Vec<u8>, Error> {
+    // `ureq` refuses a body that reaches its limit, so the limit is one past
+    // the most this reads.
+    body_within(
+        location,
+        None,
+        CONNECT_TIMEOUT,
+        TOTAL_TIMEOUT,
+        TEXT_LIMIT + 1,
+    )
+}
+
 /// The sentence for a request that `ureq` gave up on. A timeout names the
 /// bound it met, so that a person can tell a slow server from a refusal.
 fn transport(at: &str, error: &ureq::Error, connect: Duration, total: Duration) -> Error {
@@ -374,6 +406,35 @@ fn fetch_within(
     total: Duration,
 ) -> Result<Fetched, Error> {
     let named = shown(location);
+    let body = body_within(location, credential, connect, total, LIMIT)?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(body)).map_err(|error| {
+        Error::Archive(format!(
+            "{named} did not answer with a zip archive: {error}"
+        ))
+    })?;
+    let mut fetched = scratch()?;
+    unpack(
+        &mut archive,
+        &fetched.artifact,
+        UNPACKED_LIMIT,
+        UNPACKED_MEMBERS,
+        &named,
+    )?;
+    fetched.source = named;
+    Ok(fetched)
+}
+
+/// The body that `location` answers with after its redirects, refused when it
+/// holds `limit` bytes or more, which is where `ureq` draws its limit. It is the one request of this crate: [`fetch`] unpacks what
+/// it returns, and [`fetch_bytes`] hands it back.
+fn body_within(
+    location: &str,
+    credential: Option<&Credential>,
+    connect: Duration,
+    total: Duration,
+    limit: u64,
+) -> Result<Vec<u8>, Error> {
+    let named = shown(location);
     let deadline = Instant::now() + total;
     // The client follows no redirect itself. `follow` reads each hop and puts
     // it through the same gate as the first request.
@@ -438,31 +499,15 @@ fn fetch_within(
             })?;
         Ok(Hop::Redirect(next.to_string()))
     })?;
-    let body = response
+    response
         .body_mut()
         .with_config()
-        .limit(LIMIT)
+        .limit(limit)
         .read_to_vec()
         .map_err(|error| match error {
             ureq::Error::Timeout(_) => transport(location, &error, connect, total),
             other => Error::Transport(format!("reading {named} failed: {other}")),
-        })?;
-
-    let mut archive = zip::ZipArchive::new(Cursor::new(body)).map_err(|error| {
-        Error::Archive(format!(
-            "{named} did not answer with a zip archive: {error}"
-        ))
-    })?;
-    let mut fetched = scratch()?;
-    unpack(
-        &mut archive,
-        &fetched.artifact,
-        UNPACKED_LIMIT,
-        UNPACKED_MEMBERS,
-        &named,
-    )?;
-    fetched.source = named;
-    Ok(fetched)
+        })
 }
 
 /// Whether a member's raw name opens at a root (`/` or `\`, which also opens
@@ -1307,5 +1352,102 @@ mod tests {
             refused.to_string(),
             "fetching https://192.0.2.1/x.zip timed out: the connection did not open within 10 s"
         );
+    }
+
+    /// A server on 127.0.0.1 that answers `/body` with `body`, `/moved` with
+    /// a 302 to `/body`, and `/away` with a 302 to plain http on another
+    /// host.
+    fn serve_body(body: Vec<u8>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port binds");
+        let base = format!("http://{}", listener.local_addr().expect("the port reads"));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut request = [0_u8; 4096];
+                let read = stream.read(&mut request).unwrap_or(0);
+                let line = String::from_utf8_lossy(&request[..read]).to_string();
+                let head = match line.split_whitespace().nth(1).unwrap_or("") {
+                    "/body" => format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    ),
+                    "/moved" => "HTTP/1.1 302 Found\r\nLocation: /body\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    "/away" => "HTTP/1.1 302 Found\r\nLocation: http://example.invalid/body\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    _ => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                };
+                let _ = stream.write_all(head.as_bytes());
+                if head.starts_with("HTTP/1.1 200") {
+                    let _ = stream.write_all(&body);
+                }
+            }
+        });
+        base
+    }
+
+    /// #1607: the body fetch returns the bytes the server sent, behind a
+    /// redirect too, and it is not a zip.
+    #[test]
+    fn a_body_fetch_returns_the_bytes_and_follows_a_redirect() {
+        let base = serve_body(b"{\"format\": 1}".to_vec());
+        for path in ["/body", "/moved"] {
+            let body = fetch_bytes(&format!("{base}{path}")).expect("the body is read");
+            assert_eq!(body, b"{\"format\": 1}");
+        }
+    }
+
+    /// The bound of a body fetch is on the bytes. `ureq` refuses a body that
+    /// reaches its limit, so a body one byte under the limit is read, and a
+    /// body of the limit is refused with the location named.
+    #[test]
+    fn a_body_of_the_bound_is_read_and_one_byte_past_it_is_refused() {
+        let base = serve_body(vec![0_u8; 64]);
+        let location = format!("{base}/body");
+        let (connect, total) = (CONNECT_TIMEOUT, TOTAL_TIMEOUT);
+        let read = body_within(&location, None, connect, total, 65).expect("the bound admits it");
+        assert_eq!(read.len(), 64);
+        let refused = body_within(&location, None, connect, total, 64).expect_err("past the bound");
+        assert!(matches!(refused, Error::Transport(_)), "{refused:?}");
+        assert!(
+            refused
+                .to_string()
+                .contains(&format!("reading {location} failed")),
+            "{refused}"
+        );
+    }
+
+    /// The gate of a body fetch is the gate of [`fetch`]: a location that is
+    /// not https and not this machine is refused before a request, a redirect
+    /// off this machine over plain http is refused, and an error status names
+    /// the location.
+    #[test]
+    fn a_body_fetch_goes_through_the_same_gate_as_the_zip_fetch() {
+        let refused =
+            fetch_bytes("http://example.invalid/releases.json").expect_err("not loopback");
+        assert!(matches!(refused, Error::Scheme(_)), "{refused:?}");
+        let refused = fetch_bytes("ftp://127.0.0.1/releases.json").expect_err("not http");
+        assert!(matches!(refused, Error::Scheme(_)), "{refused:?}");
+
+        let base = serve_body(Vec::new());
+        let refused = fetch_bytes(&format!("{base}/away")).expect_err("a redirect off the host");
+        assert!(matches!(refused, Error::Scheme(_)), "{refused:?}");
+        assert!(refused.to_string().contains("redirected to"), "{refused}");
+        let refused = fetch_bytes(&format!("{base}/absent")).expect_err("a 404");
+        assert!(matches!(refused, Error::Transport(_)), "{refused:?}");
+        assert!(refused.to_string().contains("404"), "{refused}");
+    }
+
+    /// The shipped bound of a body fetch, on the wire: a body of exactly
+    /// [`TEXT_LIMIT`] bytes is read whole, and one byte more is refused.
+    #[test]
+    fn the_body_fetch_reads_four_mebibytes_and_not_one_byte_more() {
+        assert_eq!(TEXT_LIMIT, 4 * 1024 * 1024);
+        let size = usize::try_from(TEXT_LIMIT).expect("the bound fits");
+        let base = serve_body(vec![0_u8; size]);
+        let read = fetch_bytes(&format!("{base}/body")).expect("the bound admits it");
+        assert_eq!(read.len(), size);
+        let base = serve_body(vec![0_u8; size + 1]);
+        let refused = fetch_bytes(&format!("{base}/body")).expect_err("past the bound");
+        assert!(matches!(refused, Error::Transport(_)), "{refused:?}");
     }
 }

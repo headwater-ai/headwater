@@ -1,0 +1,2 @@
+headwater: `releases` takes `--index <path-or-location>`, the release index to read. No release publishes an index yet, so there is no default location
+headwater: run `headwater --help` for the grammar

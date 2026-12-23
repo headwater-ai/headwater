@@ -82,6 +82,7 @@ pub mod moving;
 pub mod paint;
 pub mod propose;
 pub mod refusals;
+pub mod releases;
 pub mod route;
 pub mod scaffolding;
 pub mod schemeless;
@@ -1124,6 +1125,9 @@ pub enum Verb {
         #[command(subcommand)]
         word: Option<HookWord>,
     },
+    // The second verb that may read a location, and the release index is the
+    // one thing it reads (HW-DR-0187). `releases.rs` holds its flags.
+    Releases(releases::ReleasesArgs),
     // `headwater help <verb>`, which is a variant here rather than the
     // subcommand `clap` injects during `build()`.
     //
