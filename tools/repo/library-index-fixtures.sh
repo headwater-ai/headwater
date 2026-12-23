@@ -1830,8 +1830,9 @@ same "  a link to a fixtures README that is not a file is named, and not skipped
 # The unit is the paragraph, which is one line of a page with no hard wrap.
 # A paragraph makes the claim when it names the rule and says that something
 # "reports" "the pair", "a pair", "each pair" or "that pair". It states the
-# settlement when it says "a document at a live state" and a form of
-# "settle". "A current decision settles" is the narrowing that the statement
+# settlement when it says "passes when a document at a live state settles",
+# so a paragraph that says such a pair is still reported does not state it.
+# "A current decision settles" is the narrowing that the statement
 # of `OB-REL-9` carried until 5.12.1, so a paragraph that says it is named
 # too: the engine reads the lifecycle role and not the one state name.
 #
@@ -1851,7 +1852,7 @@ pair_claims() {
             fenced { next }
             /relation\.pair\.invalid/ && /reports? +(the|a|each|that) +pair/ {
                 verdict = "unstated"
-                if ($0 ~ /a document at a live state/ && $0 ~ /settle/) verdict = "settled"
+                if ($0 ~ /passes when a document at a live state settles/) verdict = "settled"
                 if ($0 ~ /current decision settles/) verdict = "narrowed"
                 printf "%s\t%d\t%s\n", source, NR, verdict
             }' "$1/$source"
@@ -1924,6 +1925,16 @@ same "  a document at a live state with no word of settling is not the settlemen
 
 plant_pair_page "$pair_old A pair passes when a later decision settles it."
 same "  a settlement that does not name a document at a live state is not the settlement" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair is reported even when a document at a live state settles it."
+same "  a paragraph that says a settled pair is still reported says the opposite, and is named" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair passes when a document at a live state links both ends."
+same "  a pair that passes for a document at a live state that settles nothing is not the settlement" \
     "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
     "$(pair_judge "$scratch/pn" | tr '\n' '|')"
 
