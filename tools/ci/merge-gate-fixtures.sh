@@ -1,0 +1,377 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# What holds `tools/ci/merge-gate.sh`, the gate that moves four suites of the
+# `headwater` job from every branch push to the push run on `main` (#2630),
+# and what holds the five places of `.github/workflows/ci.yml` that read it.
+#
+#     sh tools/ci/merge-gate-fixtures.sh
+#
+# The decisive case is a `push` to `refs/heads/main`, which must write
+# `after_merge=true`. A gate that writes `false` there skips the four suites
+# on every run of every commit. Both required checks stay green, and
+# `tools/ci/release-gate.sh` passes a commit on which the suites never ran,
+# because it reads the conclusion of a run and not its steps (HW-PD-0036).
+#
+# The second table reads the workflow with PyYAML, because a branch never
+# takes the path of `main` in its own CI: the tree passes, and a copy with one
+# edit is refused. The edits are the ways the workflow can stop honoring the
+# gate. A moved step with no condition runs on every push again. A condition
+# of `== 'true'` skips the step when the gate wrote nothing. A start of
+# `color-fixtures` that the gate skips, beside a wait that it does not, fails
+# the job, because a wait on a name that nothing started fails
+# (`tools/ci/beside.sh`). A sixth step with the condition takes away a check
+# that nobody ruled on.
+#
+# It needs `python3` with PyYAML for the second table, and `awk` and `sed`.
+# It writes only under a temporary directory.
+
+set -u
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+tool="$root/tools/ci/merge-gate.sh"
+workflow="$root/.github/workflows/ci.yml"
+
+[ -f "$tool" ] || {
+  printf 'no gate at %s, so no case below can run.\n' "$tool" >&2
+  exit 1
+}
+
+scratch=$(mktemp -d) || exit 1
+trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+
+passed=0
+failed=0
+
+same() {
+  if [ "$2" = "$3" ]; then
+    passed=$((passed + 1))
+    printf '  ok   %s\n' "$1"
+  else
+    failed=$((failed + 1))
+    printf '  FAIL %s\n       expected `%s`, got `%s`\n' "$1" "$2" "$3"
+  fi
+}
+
+# The four suites the gate decides. The gate names each one in its summary
+# line, and the workflow conditions the step that runs each one.
+suites='.githooks/fixtures.sh tools/engine/color-fixtures.sh .claude/hooks/fixtures.sh tools/site/figures-fixtures.sh'
+
+# --- the gate ----------------------------------------------------------------
+
+out="$scratch/output"
+sum="$scratch/summary"
+mkdir "$scratch/empty"
+
+# Run the gate with EVENT=$1 and GITHUB_REF=$2, where `unset` leaves the
+# variable out of the environment. The gate runs in a directory that is no git
+# repository, because it reads no history. Sets `status`, `got` (every line
+# the gate wrote to the output file), `log` and `summary`.
+gate() {
+  : >"$out"
+  : >"$sum"
+  (
+    unset EVENT GITHUB_REF
+    [ "$1" = unset ] || { EVENT=$1; export EVENT; }
+    [ "$2" = unset ] || { GITHUB_REF=$2; export GITHUB_REF; }
+    cd "$scratch/empty" && GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool"
+  ) >"$scratch/log" 2>&1
+  status=$?
+  got=$(cat "$out")
+  log=$(cat "$scratch/log")
+  summary=$(cat "$sum")
+}
+
+# `row <case> <event> <ref> <true|false>`: the gate exits 0, writes the one
+# output line, prints one line, and writes a summary line only on `false`.
+row() {
+  gate "$2" "$3"
+  same "$1: exit 0" 0 "$status"
+  same "$1: writes after_merge=$4 and no other line" "after_merge=$4" "$got"
+  same "$1: prints one line" 1 "$(printf '%s\n' "$log" | grep -c .)"
+  if [ "$4" = true ]; then
+    same "$1: writes no summary line" '' "$summary"
+  else
+    same "$1: writes one summary line" 1 "$(printf '%s\n' "$summary" | grep -c .)"
+    for s in $suites; do
+      same "$1: the summary names $s" 1 "$(printf '%s\n' "$summary" | grep -c -F "\`$s\`")"
+    done
+    same "$1: the summary says where the suites run" 1 "$(printf '%s\n' "$summary" | grep -c -F 'The push run on `main` runs them')"
+  fi
+}
+
+printf '# the decisive case: a push to main runs the four suites\n'
+row 'a push to refs/heads/main' push refs/heads/main true
+
+printf '# before a merge the four suites do not run\n'
+row 'a push to a branch' push refs/heads/build/2630-slice-b false
+row 'a push to a branch whose name ends in main' push refs/heads/not/main false
+row 'a push to a branch named refs/heads/main-2' push refs/heads/main-2 false
+row 'a push of a tag named main' push refs/tags/main false
+row 'a pull request of this repository' pull_request refs/pull/7/merge false
+row 'a pull request of a fork, which has no push run here' pull_request refs/pull/8/merge false
+row 'a pull request event that names main as its ref' pull_request refs/heads/main false
+
+printf '# every other event, and every value the gate cannot read, runs them\n'
+row 'a merge_group run' merge_group refs/heads/gh-readonly-queue/main/pr-1 true
+row 'a workflow_dispatch run on a branch' workflow_dispatch refs/heads/some-branch true
+row 'a schedule run' schedule refs/heads/main true
+row 'a pull_request_target run' pull_request_target refs/heads/main true
+row 'an event named PUSH, which is not the event push' PUSH refs/heads/some-branch true
+row 'an unset EVENT' unset refs/heads/some-branch true
+row 'an empty EVENT' '' refs/heads/some-branch true
+row 'a push with an unset GITHUB_REF' push unset true
+row 'a push with an empty GITHUB_REF' push '' true
+
+printf '# the gate appends, and it does not need the two files\n'
+gate push refs/heads/some-branch
+printf 'engine=true\n' >"$out"
+(cd "$scratch/empty" && EVENT=push GITHUB_REF=refs/heads/some-branch GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool") >/dev/null 2>&1
+same 'a line another writer put in the output file stays' 'engine=true after_merge=false' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
+log=$(cd "$scratch/empty" && EVENT=push GITHUB_REF=refs/heads/some-branch GITHUB_OUTPUT= GITHUB_STEP_SUMMARY= sh "$tool" 2>&1)
+same 'with no GITHUB_OUTPUT and no GITHUB_STEP_SUMMARY the gate still exits 0' 0 "$?"
+same '  and it prints its one line and no error' 1 "$(printf '%s\n' "$log" | grep -c .)"
+same 'the gate leaves no file in the directory it runs in' '' "$(ls -A "$scratch/empty")"
+
+# --- the workflow ------------------------------------------------------------
+
+# `wiring <file>` prints one line for each way the workflow at <file> does not
+# honor the gate, and nothing when it does.
+wiring_py='
+import sys
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is not installed, so the workflow cannot be read")
+    sys.exit(0)
+COND = "steps.merge_gate.outputs.after_merge != \x27false\x27"
+JOB_IF = "${{ !cancelled() && (github.event_name == \x27push\x27 || github.event_name == \x27merge_group\x27 || github.event.pull_request.head.repo.full_name != github.repository) }}"
+NAMES = (("engine", "Engine tests"), ("headwater", "headwater check (advisory)"))
+MOVED = ("sh .githooks/fixtures.sh", "sh tools/ci/beside.sh wait color-fixtures", "sh .claude/hooks/fixtures.sh", "sh tools/site/figures-fixtures.sh")
+START = "sh tools/ci/beside.sh start color-fixtures sh tools/engine/color-fixtures.sh"
+GUARD = "if [ \"$AFTER_MERGE\" != false ]; then"
+REQUIRED = (("engine", "Format"), ("engine", "Lint"), ("engine", "Test"), ("headwater", "Build the engine"), ("headwater", "The committed lock is what the sources resolve to"), ("headwater", "Every projection is what this corpus produces"), ("headwater", "Check this corpus"))
+try:
+    with open(sys.argv[1]) as f:
+        doc = yaml.safe_load(f)
+except Exception as e:
+    print("ci.yml cannot be read: " + str(e).splitlines()[0])
+    sys.exit(0)
+jobs = doc.get("jobs") if isinstance(doc, dict) else None
+if not isinstance(jobs, dict):
+    print("ci.yml has no jobs")
+    sys.exit(0)
+def steps_of(job):
+    j = jobs.get(job)
+    s = j.get("steps") if isinstance(j, dict) else None
+    return [st for st in s if isinstance(st, dict)] if isinstance(s, list) else []
+def run_of(st):
+    return str(st.get("run", "")).strip()
+for job, name in NAMES:
+    j = jobs.get(job)
+    if not isinstance(j, dict):
+        print("ci.yml has no job `" + job + "`")
+        continue
+    if j.get("name") != name:
+        print("the job `" + job + "` is named `" + str(j.get("name")) + "` and not `" + name + "`, which is the required check the ruleset names")
+    if j.get("if") != JOB_IF:
+        print("the job-level condition of `" + job + "` changed, and a required job that skips is not a success (HW-PD-0030)")
+steps = steps_of("headwater")
+gates = [i for i, st in enumerate(steps) if st.get("id") == "merge_gate"]
+gate_at = None
+if len(gates) != 1:
+    print("the `headwater` job has " + str(len(gates)) + " steps with `id: merge_gate`, and each condition reads the output of exactly one")
+else:
+    gate_at = gates[0]
+    g = steps[gate_at]
+    if run_of(g) != "sh tools/ci/merge-gate.sh":
+        print("the `merge_gate` step does not run `sh tools/ci/merge-gate.sh` and nothing else")
+    env = g.get("env") or {}
+    if not isinstance(env, dict) or env.get("EVENT") != "${{ github.event_name }}":
+        print("the `merge_gate` step does not set EVENT to `${{ github.event_name }}`, so the gate reads no event and never says skip")
+    if "if" in g:
+        print("the `merge_gate` step carries a condition, so it can skip and write nothing")
+allowed = []
+for run in MOVED:
+    at = [i for i, st in enumerate(steps) if run_of(st) == run]
+    if len(at) != 1:
+        print(str(len(at)) + " steps of the `headwater` job run `" + run + "` and nothing else; one step runs each moved suite")
+        continue
+    st = steps[at[0]]
+    allowed.append(id(st))
+    if "if" not in st:
+        print("the step that runs `" + run + "` carries no condition, so the suite runs on every branch push")
+    elif st.get("if") != COND:
+        print("the step that runs `" + run + "` skips on `" + str(st.get("if")) + "` and not on `" + COND + "`")
+    if "continue-on-error" in st:
+        print("the step that runs `" + run + "` carries `continue-on-error`, so the suite can fail on `main` and the run stays green")
+    if gate_at is not None and at[0] < gate_at:
+        print("the step that runs `" + run + "` comes before the `merge_gate` step, so it reads an output that nothing wrote yet")
+starts = [i for i, st in enumerate(steps) if START in [l.strip() for l in str(st.get("run", "")).splitlines()]]
+if len(starts) != 1:
+    print(str(len(starts)) + " steps of the `headwater` job start `color-fixtures`; one step starts it")
+else:
+    st = steps[starts[0]]
+    allowed.append(id(st))
+    lines = [l.strip() for l in str(st.get("run", "")).splitlines() if l.strip()]
+    k = lines.index(START)
+    if k == 0 or lines[k - 1] != GUARD or k + 1 >= len(lines) or lines[k + 1] != "fi":
+        print("the start of `color-fixtures` is outside the guard `" + GUARD + "`, and its wait skips on the gate, so a start and a wait can disagree")
+    env = st.get("env") or {}
+    if not isinstance(env, dict) or env.get("AFTER_MERGE") != "${{ steps.merge_gate.outputs.after_merge }}":
+        print("the step that starts `color-fixtures` does not read AFTER_MERGE from `steps.merge_gate.outputs.after_merge`")
+    if "if" in st:
+        print("the step that starts `color-fixtures` carries a step condition, and it also starts the tuning suite")
+    if gate_at is not None and starts[0] < gate_at:
+        print("the step that starts `color-fixtures` comes before the `merge_gate` step, so it reads an output that nothing wrote yet")
+for job in jobs:
+    j = jobs[job]
+    if not isinstance(j, dict):
+        continue
+    rest = str(dict((k, v) for k, v in j.items() if k not in ("steps", "name")))
+    if "merge_gate" in rest or "after_merge" in rest:
+        print("the job `" + str(job) + "` reads the merge gate outside its steps")
+    for st in steps_of(job):
+        text = str(dict((k, v) for k, v in st.items() if k not in ("name", "id")))
+        if id(st) not in allowed and ("merge_gate" in text or "after_merge" in text or "AFTER_MERGE" in text):
+            print("the step `" + str(st.get("name")) + "` of the job `" + str(job) + "` reads the merge gate, and it is not one of the five places that do")
+for job, name in REQUIRED:
+    at = [st for st in steps_of(job) if st.get("name") == name]
+    if len(at) != 1:
+        print(str(len(at)) + " steps of the job `" + job + "` are named `" + name + "`; it is on the required path of a pull request, so name its new title in tools/ci/merge-gate-fixtures.sh")
+    elif "if" in at[0]:
+        print("the step `" + name + "` carries a condition, and it is on the required path of a pull request")
+suite = [st for job in jobs for st in steps_of(job) if run_of(st) == "sh tools/ci/merge-gate-fixtures.sh"]
+if len(suite) != 1 or "if" in suite[0]:
+    print("ci.yml does not run `sh tools/ci/merge-gate-fixtures.sh` in one step with no condition")
+'
+wiring() { python3 -c "$wiring_py" "$1" 2>&1; }
+
+# The filters below each read the workflow on standard input and write the
+# copy with one edit.
+
+# `nth <n> <ERE> [<line>]`: the <n>th line that matches <ERE> becomes <line>,
+# or goes when there is no <line>.
+nth() {
+  awk -v n="$1" -v re="$2" -v line="${3-}" -v keep="$#" '
+    $0 ~ re { c++; if (c == n) { if (keep == 3) print line; next } }
+    { print }'
+}
+cond_re='^        if: steps\.merge_gate\.outputs\.after_merge != .false.$'
+job_if_re='^    if: \$\{\{ !cancelled\(\) && \(github\.event_name == .push. \|\| github\.event_name == .merge_group. '
+q="'"
+
+# `broken <case> <pattern> <filter...>`: the copy that <filter> writes is
+# refused, and a line of the refusal matches <pattern>.
+broken() {
+  case_name=$1 pattern=$2
+  shift 2
+  "$@" <"$workflow" >"$scratch/ci.yml"
+  if cmp -s "$scratch/ci.yml" "$workflow"; then
+    failed=$((failed + 1))
+    printf '  FAIL %s: the edit changed nothing, so this case proves nothing\n' "$case_name"
+    return
+  fi
+  refusal=$(wiring "$scratch/ci.yml")
+  if printf '%s\n' "$refusal" | grep -q -F -e "$pattern"; then
+    passed=$((passed + 1))
+    printf '  ok   %s\n' "$case_name"
+  else
+    failed=$((failed + 1))
+    printf '  FAIL %s\n       got: %s\n' "$case_name" "$refusal"
+  fi
+}
+
+# `passes <case> <filter...>`: the copy that <filter> writes differs from the
+# tree and is not refused.
+passes() {
+  case_name=$1
+  shift
+  "$@" <"$workflow" >"$scratch/ci.yml"
+  if cmp -s "$scratch/ci.yml" "$workflow"; then
+    failed=$((failed + 1))
+    printf '  FAIL %s: the edit changed nothing, so this case proves nothing\n' "$case_name"
+    return
+  fi
+  same "$case_name" '' "$(wiring "$scratch/ci.yml")"
+}
+
+printf '# the workflow of this tree honors the gate\n'
+same 'ci.yml of this tree is not refused' '' "$(wiring "$workflow")"
+same 'four steps of ci.yml carry the condition as text' 4 "$(grep -c -E "$cond_re" "$workflow")"
+same 'two jobs of ci.yml carry the job-level condition as text' 2 "$(grep -c -E "$job_if_re" "$workflow")"
+
+printf '# an edit that is not about the gate passes\n'
+passes 'another step renamed' sed 's/^      - name: The skills say what this engine does$/      - name: The skills say something else/'
+passes 'a moved step renamed, because the step is found by what it runs' sed 's/^      - name: The commit gate refuses what it claims to refuse$/      - name: The commit gate, renamed/'
+passes 'a step added that reads no gate' sed 's/^      - name: The commit gate refuses what it claims to refuse$/      - name: A new step\n        run: true\n&/'
+
+printf '# a moved step that does not skip on the literal false is refused\n'
+n=0
+for run in 'sh .githooks/fixtures.sh' 'sh tools/ci/beside.sh wait color-fixtures' 'sh .claude/hooks/fixtures.sh' 'sh tools/site/figures-fixtures.sh'; do
+  n=$((n + 1))
+  broken "\`$run\` with no condition" "the step that runs \`$run\` carries no condition" nth "$n" "$cond_re"
+  broken "\`$run\` on == 'true', which skips when the gate wrote nothing" "the step that runs \`$run\` skips on \`steps.merge_gate.outputs.after_merge == 'true'\`" \
+    nth "$n" "$cond_re" "        if: steps.merge_gate.outputs.after_merge == 'true'"
+done
+broken 'a condition that names another step id' "the step that runs \`sh .githooks/fixtures.sh\` skips on \`steps.probe_gate.outputs.after_merge != 'false'\`" \
+  nth 1 "$cond_re" "        if: steps.probe_gate.outputs.after_merge != 'false'"
+broken 'a condition that names another output' "the step that runs \`sh tools/site/figures-fixtures.sh\` skips on \`steps.merge_gate.outputs.run != 'false'\`" \
+  nth 4 "$cond_re" "        if: steps.merge_gate.outputs.run != 'false'"
+broken 'a condition that compares with the boolean false, which no output is' "the step that runs \`sh .claude/hooks/fixtures.sh\` skips on" \
+  nth 3 "$cond_re" "        if: steps.merge_gate.outputs.after_merge != false"
+broken 'a moved step that can fail and pass' 'carries `continue-on-error`' \
+  sed 's/^        run: sh tools\/site\/figures-fixtures\.sh$/        continue-on-error: true\n&/'
+broken 'a moved suite that no step runs' '0 steps of the `headwater` job run `sh tools/site/figures-fixtures.sh`' \
+  sed 's/^        run: sh tools\/site\/figures-fixtures\.sh$/        run: true/'
+broken 'a moved suite whose failure is discarded' '0 steps of the `headwater` job run `sh .githooks/fixtures.sh`' \
+  sed 's/^        run: sh \.githooks\/fixtures\.sh$/& || true/'
+
+printf '# a sixth place that reads the gate is refused\n'
+broken 'a sixth step with the condition' 'the step `The probe gate skips the tuning suite only on a branch push that changes no probe path` of the job `headwater` reads the merge gate' \
+  sed "s/^        run: sh tools\\/ci\\/probe-gate-fixtures\\.sh\$/        if: steps.merge_gate.outputs.after_merge != ${q}false${q}\\n&/"
+broken 'a sixth step that reads the output through its environment' 'of the job `headwater` reads the merge gate' \
+  sed 's/^        run: sh tools\/ci\/probe-gate-fixtures\.sh$/        env:\n          SKIP: ${{ steps.merge_gate.outputs.after_merge }}\n&/'
+broken 'a step on the required path with a condition' 'the step `Check this corpus` carries a condition' \
+  sed "s/^      - name: Check this corpus\$/&\\n        if: github.ref == ${q}refs\\/heads\\/main${q}/"
+broken 'the Test step of the other required job with a condition' 'the step `Test` carries a condition' \
+  sed "s/^      - name: Test\$/&\\n        if: github.ref == ${q}refs\\/heads\\/main${q}/"
+
+printf '# the start and the wait of color-fixtures read one output\n'
+broken 'the start outside the guard while the wait is conditioned' 'the start of `color-fixtures` is outside the guard' \
+  sed '/^          if \[ "\$AFTER_MERGE" != false \]; then$/{N;N;s/^[^\n]*\n  \([^\n]*\)\n.*$/\1/;}'
+broken 'a guard that starts the suite only on the literal true' 'the start of `color-fixtures` is outside the guard' \
+  sed 's/^          if \[ "\$AFTER_MERGE" != false \]; then$/          if [ "$AFTER_MERGE" = true ]; then/'
+broken 'a guard that reads a variable the step does not set' 'does not read AFTER_MERGE from `steps.merge_gate.outputs.after_merge`' \
+  sed '/^          AFTER_MERGE: \${{ steps\.merge_gate\.outputs\.after_merge }}$/d'
+broken 'a guard that reads the output of the probe gate' 'does not read AFTER_MERGE from `steps.merge_gate.outputs.after_merge`' \
+  sed 's/^          AFTER_MERGE: \${{ steps\.merge_gate\.outputs\.after_merge }}$/          AFTER_MERGE: ${{ steps.probe_gate.outputs.run }}/'
+
+printf '# the gate step runs first, with the event, and always\n'
+broken 'no step with id: merge_gate' 'the `headwater` job has 0 steps with `id: merge_gate`' \
+  sed '/^        id: merge_gate$/d'
+broken 'the merge_gate step after the commit gate' 'the step that runs `sh .githooks/fixtures.sh` comes before the `merge_gate` step' \
+  sed -e '/^        id: merge_gate$/d' -e 's/^        run: sh tools\/ci\/probe-gate\.sh$/&\n      - name: A late gate\n        id: merge_gate\n        env:\n          EVENT: ${{ github.event_name }}\n        run: sh tools\/ci\/merge-gate.sh/' -e '/^        run: sh tools\/ci\/merge-gate\.sh$/d'
+broken 'the merge_gate step without EVENT' 'the `merge_gate` step does not set EVENT' \
+  sed '/^        id: merge_gate$/{n;N;d;}'
+broken 'the merge_gate step with a condition' 'the `merge_gate` step carries a condition' \
+  sed "s/^        id: merge_gate\$/&\\n        if: github.event_name == ${q}push${q}/"
+broken 'a merge_gate step that runs something after the gate' 'the `merge_gate` step does not run `sh tools/ci/merge-gate.sh` and nothing else' \
+  sed 's/^        run: sh tools\/ci\/merge-gate\.sh$/& \&\& echo after_merge=false >> "$GITHUB_OUTPUT"/'
+
+printf '# the two required jobs keep their names and their conditions\n'
+broken 'the engine job renamed' 'the job `engine` is named `Engine tests (fast)`' \
+  sed 's/^    name: Engine tests$/    name: Engine tests (fast)/'
+broken 'the headwater job renamed' 'the job `headwater` is named `headwater check`' \
+  sed 's/^    name: headwater check (advisory)$/    name: headwater check/'
+broken 'the job-level condition of engine changed' 'the job-level condition of `engine` changed' \
+  nth 1 "$job_if_re" "    if: github.event_name != 'pull_request'"
+broken 'the job-level condition of headwater changed' 'the job-level condition of `headwater` changed' \
+  nth 2 "$job_if_re" "    if: github.ref == 'refs/heads/main'"
+broken 'the job-level condition of headwater removed' 'the job-level condition of `headwater` changed' \
+  nth 2 "$job_if_re"
+broken 'the suite that holds this table taken out of ci.yml' 'ci.yml does not run `sh tools/ci/merge-gate-fixtures.sh`' \
+  sed 's/^        run: sh tools\/ci\/merge-gate-fixtures\.sh$/        run: true/'
+
+printf '\n%s passed, %s failed\n' "$passed" "$failed"
+[ "$failed" -eq 0 ]
