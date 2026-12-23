@@ -1814,6 +1814,147 @@ same "  a link to a fixtures README that is not a file is named, and not skipped
     "docs/taxonomies/beta/fixtures/README.md links to docs/taxonomies/gamma/fixtures/README.md, which is not a file|" \
     "$(anchor_judge "$scratch/an" | tr '\n' '|')"
 
+# ---------------------------------------------------------------------------
+# 7. A page that says `relation.pair.invalid` reports a pair says that a
+#    settled pair passes.
+#
+# Since #1541 the rule passes a pair that a document at a live state settles:
+# that document succeeds one of the two, and it is the other one or links the
+# other one (`settles_pair` in `engine/crates/check/src/invalid_pair.rs`).
+# Finding 6 of the decision-record doctrine said that the rule "reports the
+# pair once in each file that declares the edge" and stopped there, in the
+# source and in the vendored copy, in each of the six tagged releases of the
+# package from v5.6.1 to v5.12.0 (#2653). No check reads the sentence: a doctrine is prose, and the
+# rule's own suite holds what the rule does and not what a page says it does.
+#
+# The unit is the paragraph, which is one line of a page with no hard wrap.
+# A paragraph makes the claim when it names the rule and says that something
+# "reports" "the pair", "a pair", "each pair" or "that pair". It states the
+# settlement when it says "passes when a document at a live state settles",
+# so a paragraph that says such a pair is still reported does not state it.
+# "A current decision settles" is the narrowing that the statement
+# of `OB-REL-9` carried until 5.12.1, so a paragraph that says it is named
+# too: the engine reads the lifecycle role and not the one state name.
+#
+# The pages are the library README and each `doctrine.md`. A fixtures README
+# is not one of them: it describes one planted pair that nothing settles, so
+# "reported once in each file" is the whole truth there.
+
+# pair_claims ROOT — one line for each paragraph that makes the claim, as
+# `<source>\t<line>\t<verdict>`, the path relative to ROOT. The verdict is
+# `settled`, `narrowed` or `unstated`.
+pair_claims() {
+    (cd "$1" && find docs/taxonomies -type f \( -name README.md -o -name doctrine.md \) |
+        grep -v -e '/corpus/' -e '/fixtures/' | LC_ALL=C sort) |
+    while IFS= read -r source; do
+        awk -v source="$source" '
+            /^```/ { fenced = !fenced; next }
+            fenced { next }
+            /relation\.pair\.invalid/ && /reports? +(the|a|each|that) +pair/ {
+                verdict = "unstated"
+                if ($0 ~ /passes when a document at a live state settles/) verdict = "settled"
+                if ($0 ~ /current decision settles/) verdict = "narrowed"
+                printf "%s\t%d\t%s\n", source, NR, verdict
+            }' "$1/$source"
+    done
+}
+
+# pair_judge ROOT — one line for each claim that does not state the settlement
+# as the engine reads it.
+pair_judge() {
+    pair_claims "$1" | while IFS='	' read -r source line verdict; do
+        case $verdict in
+            unstated) echo "$source:$line says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it" ;;
+            narrowed) echo "$source:$line says a current decision settles a pair, and the rule accepts a document at any live state" ;;
+        esac
+    done
+}
+
+echo
+echo "7. A page that says relation.pair.invalid reports a pair says that a settled pair passes"
+
+more_than "the paragraphs that say the rule reports a pair are a population" \
+    0 "$(pair_claims "$root" | wc -l | tr -d ' ')"
+same "every such paragraph says that a pair passes when a document at a live state settles it" \
+    "" "$(pair_judge "$root" | tr '\n' '|')"
+same "  and the same holds for the vendored copy of each carried page" \
+    "" "$(mkdir -p "$scratch/pv/docs/taxonomies" &&
+          cp "$vendored" "$scratch/pv/docs/taxonomies/README.md" &&
+          for carried in "$root"/.headwater/packages/headwater-standard/bundles/*/doctrine.md; do
+              entry=$(basename "$(dirname "$carried")")
+              mkdir -p "$scratch/pv/docs/taxonomies/$entry" &&
+                  cp "$carried" "$scratch/pv/docs/taxonomies/$entry/doctrine.md"
+          done
+          pair_judge "$scratch/pv" | tr '\n' '|')"
+more_than "  and the vendored copies hold a claim to read" \
+    0 "$(pair_claims "$scratch/pv" | wc -l | tr -d ' ')"
+
+# The arms. Each plants one page and reads it with the judge above.
+mkdir -p "$scratch/pn/docs/taxonomies/alpha/fixtures"
+plant_pair_page() {
+    printf '# Alpha\n\n%s\n' "$1" >"$scratch/pn/docs/taxonomies/alpha/doctrine.md"
+}
+pair_old='PR 1535 added `relation.pair.invalid`, which reads the condition and reports the pair once in each file that declares the edge.'
+pair_new='A pair passes when a document at a live state settles it: that document succeeds one of the two, and it is the other one or links the other one.'
+
+plant_pair_page "$pair_old"
+same "  the wording of finding 6 before #2653 is named" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old $pair_new"
+same "  the same paragraph with the settlement stated is quiet" \
+    "" "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+same "    and it is still read as a claim, so the quiet is a verdict" \
+    "docs/taxonomies/alpha/doctrine.md	3	settled|" "$(pair_claims "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$(printf '%s\n\n%s' "$pair_old" "$pair_new")"
+same "  the settlement stated in another paragraph does not answer the claim" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair passes when a current decision settles it."
+same "  a current decision in place of a document at a live state is named as the narrowing" \
+    "docs/taxonomies/alpha/doctrine.md:3 says a current decision settles a pair, and the rule accepts a document at any live state|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old The rule reads a document at a live state by its lifecycle role."
+same "  a document at a live state with no word of settling is not the settlement" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair passes when a later decision settles it."
+same "  a settlement that does not name a document at a live state is not the settlement" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair is reported even when a document at a live state settles it."
+same "  a paragraph that says a settled pair is still reported says the opposite, and is named" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair passes when a document at a live state links both ends."
+same "  a pair that passes for a document at a live state that settles nothing is not the settlement" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page 'The rule `relation.pair.invalid` reads the condition as the taxonomy declares it.'
+same "  a paragraph that names the rule and makes no claim about a pair is not read" \
+    "" "$(pair_claims "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$(printf '```\n%s\n```' "$pair_old")"
+same "  a line of a fenced block is no claim" \
+    "" "$(pair_claims "$scratch/pn" | tr '\n' '|')"
+
+printf '# The alpha corpus\n\n%s\n' "$pair_old" >"$scratch/pn/docs/taxonomies/alpha/fixtures/README.md"
+same "  a fixtures README that says a planted pair is reported is not read" \
+    "" "$(pair_claims "$scratch/pn" | tr '\n' '|')"
+
+printf '# The library\n\n%s\n' "$pair_old" >"$scratch/pn/docs/taxonomies/README.md"
+same "  the library README is read, and the old wording there is named" \
+    "docs/taxonomies/README.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
 # Restore standard error and read back what the run captured. A `sort` or a
 # `comm` that wrote anything here — a collation warning above all, #828 — was
 # wrong to pass silently, so this fails the run rather than leaving the line

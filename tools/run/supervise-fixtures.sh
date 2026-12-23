@@ -65,6 +65,19 @@ if [ -e "$RUN/drain" ]; then echo yes; else echo no; fi > "$STUB/drain-at-start-
 echo "$$" > "$STUB/pid-$n"
 printf '%s\n' "${CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS-unset}" > "$STUB/bg-ceiling-$n"
 call() { printf '{"type":"assistant","message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+# The stream's own shape: every line carries `parent_tool_use_id`, null on a
+# call of the parent and the id of the dispatch on a call of a subagent.
+pcall() { printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+subcall() { printf '{"type":"assistant","parent_tool_use_id":"toolu_x","message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+# The two other lines `run-census.sh --context` does not count: a line an
+# older transcript marks as a subagent's, and a line no model was called for.
+sidecall() { printf '{"type":"assistant","parent_tool_use_id":null,"isSidechain":true,"message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+syncall() { printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m%s","model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+# A call of the parent in a transcript that writes the sidechain key on every line.
+fcall() { printf '{"type":"assistant","parent_tool_use_id":null,"isSidechain":false,"message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
+# A call of the parent whose context is split over the three usage fields:
+# input, cache-read and cache-write, in that order.
+wcall() { printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m%s","usage":{"input_tokens":%s,"cache_read_input_tokens":%s,"cache_creation_input_tokens":%s}}}\n' "$1" "$2" "$3" "$4"; }
 merge() { printf '{"iter":1,"issue":%s,"pr":1,"merge":"abc1234","verdict":"MERGE","proved":"p","opened":[],"closed":[]}\n' "$1" >> "$RUN/log.jsonl"; }
 [ -f "$STUB/$n.sh" ] && . "$STUB/$n.sh"
 printf '{"type":"result","subtype":"success"}\n'
@@ -106,6 +119,71 @@ same '  and a session that exits without a drain stops the loop, and says why' \
 same '  and the context line is read over both sessions' \
     'context  transcripts 2  calls 3  mean 83333  max 140000' "$(printf '%s\n' "$out" | grep '^context')"
 same '  and no stream pipe is left in the run' 0 "$(ls -A "$RUN/supervise" | grep -c '^\.stream')"
+
+printf '\n# a subagent call past the threshold starts no drain, and a parent call past it still does (#1275)\n'
+# `claude -p` writes the calls of every subagent into the parent's stream, and
+# a builder runs far past 130000. In run 20261028-2310 the reader took those
+# for the parent's and restarted it about every merge. Session 1 holds a
+# subagent call at 200000, records whether `drain` exists once the reader has
+# had time to act on it, and ends with no drain. Session 2 holds a parent call
+# at 140000 in the stream's own shape, which drains it.
+fresh sub
+printf 'subcall 1 200000\npcall 2 60000\nsleep 1\nif [ -e "$RUN/drain" ]; then echo yes; else echo no; fi > "$STUB/drain-after-subcall"\n' > "$STUB/1.sh"
+out=$(sh "$tool" sub 2>&1); status=$?
+same 'the loop exits 0 when it stops' 0 "$status"
+same '  and a subagent call at 200000 prints no DRAIN line' 0 "$(printf '%s\n' "$out" | grep -c '^DRAIN')"
+same '  and it creates no drain file while the session runs' no "$(cat "$STUB/drain-after-subcall")"
+same '  and the session ends without a drain' \
+    'STOPPED: session, session 1 exited without a drain' "$(printf '%s\n' "$out" | grep '^STOPPED')"
+same '  and the context line at STOPPED counts the call of the parent alone' \
+    'context  transcripts 1  calls 1  mean 60000  max 60000' "$(printf '%s\n' "$out" | grep '^context')"
+# The loop and the counter read one population, so a sidechain line and a
+# synthetic line start no drain either, each in a session of its own.
+for kind in sidecall syncall; do
+    fresh "pop-$kind"
+    printf '%s 1 200000\npcall 2 60000\n' "$kind" > "$STUB/1.sh"
+    out=$(sh "$tool" "pop-$kind" 2>&1)
+    same "a $kind line at 200000 starts no drain, and the context line does not count it" \
+        'STOPPED: session, session 1 exited without a drain|context  transcripts 1  calls 1  mean 60000  max 60000' \
+        "$(printf '%s\n' "$out" | grep '^STOPPED')|$(printf '%s\n' "$out" | grep '^context')"
+done
+# A skipped line is not a call at context 0: the loop does nothing on it, and
+# it counts the merges on the next call of the parent. Four merges are made
+# before a subagent line, and the drain starts on the parent line behind it.
+fresh skip
+printf 'merge 10\nmerge 11\nmerge 12\nmerge 10\nsubcall 1 1000\nsleep 1\nif [ -e "$RUN/drain" ]; then echo yes; else echo no; fi > "$STUB/drain-after-sub"\npcall 2 5000\nsleep 1\nif [ -e "$RUN/drain" ]; then echo yes; else echo no; fi > "$STUB/drain-after-parent"\n' > "$STUB/1.sh"
+out=$(sh "$tool" skip 4 2>&1)
+same 'four merges and then a subagent line start no drain, and the parent line behind it does' \
+    'no|yes' "$(cat "$STUB/drain-after-sub")|$(cat "$STUB/drain-after-parent")"
+# The threshold is passed, not reached: a call of the parent at 130000 exactly
+# starts no drain.
+fresh edge
+printf 'pcall 1 130000\n' > "$STUB/1.sh"
+out=$(sh "$tool" edge 2>&1)
+same 'a call of the parent at 130000 exactly starts no drain' \
+    '0|STOPPED: session, session 1 exited without a drain' \
+    "$(printf '%s\n' "$out" | grep -c '^DRAIN')|$(printf '%s\n' "$out" | grep '^STOPPED')"
+# A line marked `isSidechain: false` is a call of the parent, and it drains.
+fresh side-false
+printf 'fcall 1 140000\n' > "$STUB/1.sh"
+out=$(sh "$tool" side-false 2>&1)
+same 'a parent line with isSidechain false at 140000 drains' \
+    'DRAIN: session 1, a call at context 140000' "$(printf '%s\n' "$out" | grep '^DRAIN' | head -n 1)"
+# The context of a call is its input, cache-read and cache-write tokens
+# together: 10000 of input, 90000 read and 40000 written is a call at 140000,
+# and it drains. Without any one of the three it is at 130000 or under, and
+# 130000 starts no drain.
+fresh cache-write
+printf 'wcall 1 10000 90000 40000\n' > "$STUB/1.sh"
+out=$(sh "$tool" cache-write 2>&1)
+same 'a parent call of 10000 input, 90000 cache-read and 40000 cache-write tokens drains at 140000' \
+    'DRAIN: session 1, a call at context 140000' "$(printf '%s\n' "$out" | grep '^DRAIN' | head -n 1)"
+fresh subp
+printf 'subcall 1 200000\npcall 2 140000\nmerge 10\n' > "$STUB/1.sh"
+printf 'pcall 3 50000\n' > "$STUB/2.sh"
+out=$(sh "$tool" subp 2>&1)
+same 'a parent call at 140000 behind a subagent call at 200000 drains on the parent call' \
+    'DRAIN: session 1, a call at context 140000' "$(printf '%s\n' "$out" | grep '^DRAIN')"
 
 printf '\n# K merges start the drain, and N merges stop the loop\n'
 fresh kay

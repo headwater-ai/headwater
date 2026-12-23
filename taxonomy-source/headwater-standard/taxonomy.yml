@@ -169,6 +169,13 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
+# 5.12.2 changes one doctrine paragraph, and no declaration that a check
+# reads. Finding 6 of the decision-record doctrine now says that a pair
+# passes when a document at a live state settles it, as
+# `relation.pair.invalid` has read it since #1541 (#2653). No rule id is
+# added or removed, so it is a patch. `requires_engine` does not move.
+# Migration: none.
+#
 # 5.12.1 changes prose, comments and one obligation statement, and no
 # declaration that a check reads. The statement of `OB-REL-9` now says that a
 # pair which a live document settles passes, as `relation.pair.invalid`
@@ -688,7 +695,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.12.1
+version: 5.12.2
 
 purposes:
   rationale:

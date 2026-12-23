@@ -275,6 +275,45 @@ same '--context over two transcripts exits 0 and prints that line alone' \
 sh "$tool" --context "$scratch/missing.jsonl" >/dev/null 2>&1; status=$?
 same '  and a missing transcript is refused with exit 2' 2 "$status"
 
+# `--context` counts the parent's calls alone (#1275). `claude -p` with
+# stream-json writes the calls of every subagent into the parent's stream,
+# each with the `tool_use` id of its dispatch in `parent_tool_use_id`, and a
+# parent's own line carries the key as null. An older transcript marks a
+# subagent's line `isSidechain: true` in place of that, and the harness writes
+# a `<synthetic>` model on a line that was no call to a model. stream.jsonl
+# holds two parent calls, 50000 and 70000, a mean of 60000. It also holds two
+# subagent calls in the stream's shape at 200000 and 260000, one sidechain
+# line at 300000 and one synthetic line at 0. A counter with no filter reads
+# 6 calls at a mean of 146667 and a max of 300000.
+cat > "$scratch/stream.jsonl" <<'EOF'
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"p1","model":"claude-opus-5","usage":{"input_tokens":0,"cache_read_input_tokens":50000,"cache_creation_input_tokens":0}}}
+{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"id":"s1","model":"claude-sonnet-5","usage":{"input_tokens":0,"cache_read_input_tokens":200000,"cache_creation_input_tokens":0}}}
+{"type":"assistant","parent_tool_use_id":"toolu_a","message":{"id":"s2","model":"claude-sonnet-5","usage":{"input_tokens":0,"cache_read_input_tokens":260000,"cache_creation_input_tokens":0}}}
+{"type":"assistant","isSidechain":true,"message":{"id":"s3","model":"claude-sonnet-5","usage":{"input_tokens":0,"cache_read_input_tokens":300000,"cache_creation_input_tokens":0}}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"x1","model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}
+{"type":"assistant","parent_tool_use_id":null,"isSidechain":false,"message":{"id":"p2","model":"claude-opus-5","usage":{"input_tokens":0,"cache_read_input_tokens":70000,"cache_creation_input_tokens":0}}}
+EOF
+cout=$(sh "$tool" --context "$scratch/stream.jsonl" 2>&1); status=$?
+same '--context counts the calls of the parent alone, and no subagent, sidechain or synthetic line' \
+    '0 context  transcripts 1  calls 2  mean 60000  max 70000' \
+    "$status $cout"
+# An agent's own transcript is all sidechain lines, and the census of one file
+# reads that file as its subject: 3 calls here, 100000, 120000 and 140000. The
+# stream's subagent line among them is still no call of this file's agent.
+cat > "$scratch/agent.jsonl" <<'EOF'
+{"type":"assistant","isSidechain":true,"message":{"id":"a1","model":"claude-sonnet-5","usage":{"input_tokens":0,"cache_read_input_tokens":100000,"cache_creation_input_tokens":0,"output_tokens":1}}}
+{"type":"assistant","isSidechain":true,"message":{"id":"a2","model":"claude-sonnet-5","usage":{"input_tokens":0,"cache_read_input_tokens":120000,"cache_creation_input_tokens":0,"output_tokens":1}}}
+{"type":"assistant","isSidechain":true,"parent_tool_use_id":"toolu_b","message":{"id":"a3","model":"claude-sonnet-5","usage":{"input_tokens":0,"cache_read_input_tokens":250000,"cache_creation_input_tokens":0,"output_tokens":1}}}
+{"type":"assistant","isSidechain":true,"message":{"id":"a4","model":"claude-sonnet-5","usage":{"input_tokens":0,"cache_read_input_tokens":140000,"cache_creation_input_tokens":0,"output_tokens":1}}}
+EOF
+aout=$(sh "$tool" "$scratch/agent.jsonl" 2>&1)
+same 'the census of an agent transcript keeps its sidechain calls in its own context line' \
+    'context  transcripts 1  calls 3  mean 120000  max 140000' \
+    "$(printf '%s\n' "$aout" | grep '^context')"
+cout=$(sh "$tool" --context "$scratch/agent.jsonl" 2>&1)
+same '  and --context over it, which reads a parent, counts none of them' \
+    'context  transcripts 1  calls 0  mean 0  max 0' "$cout"
+
 # A dated model id is priced at the rate of the model it dates. The harness
 # writes Haiku 4.5 as `claude-haiku-4-5-20251001`. Turns g1 to g4 on that id,
 # at $1.00 input, $0.10 read, $1.25 write and $5.00 output a million, give a
