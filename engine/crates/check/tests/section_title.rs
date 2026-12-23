@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The names a heading answers to, held from outside the crate: the cases a
 //! verifier found that the unit table of `sections.rs` left open (#2535).
 //!
