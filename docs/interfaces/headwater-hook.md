@@ -44,13 +44,19 @@ The command reads the JSON payload of an agent harness on standard input, and it
 | `write` | `PreToolUse` on `Write` and `Edit` | Refuses a raw write of a new document, and names `headwater new`. On each other edit, it names the documents that the edit affects. |
 | `write` | `PostToolUse` on `Write` and `Edit` | Names each governing edge that the edit left suspect. |
 | `touch` | `PreToolUse` on `Write` and `Edit` | Records the path for the review at the end of the turn. |
-| `review` | `Stop` | Runs `headwater check --strict` and blocks the turn on a finding in a file that the session wrote. |
+| `review` | `Stop` | Runs `headwater check --strict` and blocks the turn on a finding in a file that the session wrote. It also names each changed file whose governing document did not change. |
 
 **The intent moment** answers only a prompt that a person wrote. It is silent when the route has no pointer. When the engine is outside the range that `.headwater/taxonomy.yml` asks for, it prints the line of the engine about the range first.
 
 **The write moment** gives one advisory with up to three parts. On an edit to a source of the lock, it names `headwater taxonomy resolve` and gives the count of the documents that govern the path. For a path that a producer writes, it names the command that rebuilds the path.
 
-**The review moment** reads the paths that `touch` recorded. A session that wrote nothing ends its turn with no check. The moment prints each error on a recorded path, and each finding there that a `posture: blocking` control discharges. An engine outside the range that the corpus asks for blocks the turn too. When the payload says that the harness already blocked this stop, the moment does nothing.
+**The review moment** does two things, and only the first can stop the turn. It runs `headwater check --strict` when `touch` recorded a path for the session. It then prints each error on a recorded path, and each finding there that a `posture: blocking` control discharges. An engine outside the range that the corpus asks for blocks the turn too. A session with no recorded path gets no check. When the payload says that the harness already blocked this stop, the moment does nothing.
+
+**The review moment also reads the changed paths from git.** A shell command that writes a file calls no `touch` entry, so the record alone does not show that change ([#2611](https://github.com/headwater-ai/headwater/issues/2611)). The changed set is each recorded path, and each path that git reports as changed in the work tree against `HEAD`. Git reports a path that is modified, staged or deleted, and a new file that git does not ignore. In a repository with no commit, each file that git does not ignore is in the set. The moment asks `route` one question for the set, and `route` names the documents that govern each path. For each governed path whose document is not in the set, the moment prints one line with the path and the document beside it. A document that is in the set gets no line, because the change already reached it. This advisory never stops the turn, and the person reads it. When the check blocks the turn, the lines are a part of the block message, and the model reads them there.
+
+**The advisory has two bounds and three limits.** One `route` answers for the first 100 paths of the set. The recorded paths come first, then the changed paths that git tracks, then the new files. `route` reads each word as one path, so the moment asks about no path that has a space in it. The advisory gives the count of the paths that it did not ask about, and it prints that count also when it names no path. It prints 20 lines at most, and then the count of the lines that it did not print. Git records no turn. So a change that the session committed before the stop is not in the set, unless `touch` recorded the path. A path that was already changed when the session started gets a line too.
+
+**The moment prints no advisory** in each of these conditions: the set is empty, no changed path is governed, each governing document changed too, or the harness already blocked this stop. Outside a git work tree there is no changed set, and when git or `route` fails there is no answer. The moment is silent in both conditions, because the commit and the pull request still hold the tree. It is silent also when `hw_local_review` replaces the moment.
 
 **`touch collect` is not a moment.** It removes the record of each session that ended, and nothing calls it automatically.
 
@@ -69,7 +75,7 @@ The payload is one JSON object. The verb reads these members and ignores each ot
 | `stop_hook_active` | `review` |
 | `cwd` | all five, to find the work tree that the session is in |
 
-A payload that is empty, that is not JSON, or that lacks a member gives no output and exit status 0.
+A payload that is empty, that is not JSON, or that lacks a member gives no output and exit status 0. The advisory of `review` is the one exception, because it reads git and needs no member of the payload.
 
 **The string form of `tool_input` is the one input that the verb answers and release 0.16.1 did not.** The Copilot CLI sends it when the model edits with a patch. Release 0.16.1 gave no answer, so it refused no new document in such a patch and recorded no path for the review ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). In a patch of several files, each moment reads the first path alone.
 
@@ -86,6 +92,9 @@ The Copilot CLI sets `COPILOT_CLI` in the environment of a hook, and the verb th
 | `write`, after the edit | `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext": …}}` | the same |
 | `touch` | nothing | nothing |
 | `review`, a block | plain text on standard error, and exit status 2 | `{"decision":"block","reason": …}` on standard output, and exit status 0 |
+| `review`, an advisory | `{"systemMessage": …}` | `{"type":"progress","message": …}` |
+
+The model reads each output of this table, with one exception: the person reads the advisory of `review`. Each output that the model reads at a stop continues the turn, and the advisory must not. Nothing measured what Codex does with a `systemMessage` at a stop, so that cell states the form of Claude Code ([HW-OBL-0232](../obligations/0232-headwater-init-harness-ships-no-hook-and-no-hook-configuration-for-any-harness.md)).
 
 ### The entry
 
@@ -120,7 +129,7 @@ The model reads the line of `write`. The person reads the line of `review`, beca
 
 - `hw_engine` prints the path of the engine and returns 0, or returns another status when there is none. The entry calls it before the verb runs. So it can use `hw_hooks` and `hw_root`, and it cannot use another function that Headwater defines.
 - `hw_local_intent` runs after each route. It reads `input`, `task`, `route`, `skip` and `injected`. Its output and its status reach nobody.
-- `hw_local_review` runs in place of the check of the `review` moment. When it returns 2, the turn does not end. Each other status ends the turn.
+- `hw_local_review` runs in place of the check and the advisory of the `review` moment. When it returns 2, the turn does not end. Each other status ends the turn.
 
 ### The entries of the plugin
 

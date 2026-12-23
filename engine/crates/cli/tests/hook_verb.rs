@@ -714,3 +714,287 @@ fn the_entries_print_the_shapes_with_no_engine_that_the_contract_states() {
         assert!(!line.contains('"') && !line.contains('\\'), "{line}");
     }
 }
+
+/// Commit every file of `root`. `an_adopter` commits nothing, so each file
+/// there is untracked, and git reports each one as changed.
+fn commit(root: &Path) {
+    git(root, &["add", "--all"]);
+    git(
+        root,
+        &[
+            "-c",
+            "user.name=a case",
+            "-c",
+            "user.email=case@example.invalid",
+            "commit",
+            "--quiet",
+            "--message",
+            "the tree before the session",
+        ],
+    );
+}
+
+/// The work tree as the last commit left it.
+fn restore(root: &Path) {
+    git(root, &["reset", "--quiet", "--hard"]);
+    git(root, &["clean", "--quiet", "-fd"]);
+}
+
+/// Run the `review` entry at the end of a turn of `session`.
+fn review(root: &Path, session: &str, copilot: bool) -> Output {
+    let settings = new_settings(root);
+    let environment: &[(&str, &str)] = if copilot {
+        &[("COPILOT_CLI", "1")]
+    } else {
+        &[]
+    };
+    run_command(
+        root,
+        &command_of(&settings, "review"),
+        &stop_payload(root, session, false),
+        &path_with_the_binary(),
+        &[],
+        environment,
+    )
+}
+
+/// One cell of the row `moment` in the table under "The output" of the
+/// contract, up to the ` …` that stands for the text.
+fn stated_form(moment: &str, copilot: bool) -> String {
+    let page =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/interfaces/headwater-hook.md");
+    let page = std::fs::read_to_string(&page).expect("the contract reads");
+    let section = page
+        .split("### The output\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n### ").next())
+        .expect("the section is there");
+    let row = section
+        .lines()
+        .find(|line| line.starts_with(&format!("| {moment} |")))
+        .unwrap_or_else(|| panic!("the table has a row `{moment}`"));
+    let cells: Vec<&str> = row.trim_matches('|').split(" | ").map(str::trim).collect();
+    let [_, claude, other] = cells[..] else {
+        panic!("{row} has three cells")
+    };
+    let cell = if copilot { other } else { claude };
+    let (open, _) = cell
+        .trim_matches('`')
+        .split_once(" …")
+        .unwrap_or_else(|| panic!("{cell} holds a text"));
+    open.to_string()
+}
+
+/// The text of an advisory of `review`, which stops nothing: exit status 0,
+/// nothing on standard error, no block, and the form the contract states.
+fn advisory(output: &Output, copilot: bool) -> String {
+    let out = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{out}");
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    assert!(!out.contains("\"decision\""), "{out}");
+    let open = stated_form("`review`, an advisory", copilot);
+    assert!(
+        out.starts_with(&open),
+        "COPILOT_CLI {copilot}: the page states {open}, and the moment prints {out}"
+    );
+    assert_eq!(out.matches('\n').count(), 1, "one object on one line: {out}");
+    out
+}
+
+/// A run of `review` that says nothing and stops nothing.
+fn silent(output: &Output, what: &str) {
+    assert_eq!(output.status.code(), Some(0), "{what}");
+    assert!(output.stdout.is_empty(), "{what}: {}", text(&output.stdout));
+    assert!(output.stderr.is_empty(), "{what}: {}", text(&output.stderr));
+}
+
+/// The decisive case of #2611. A session changes governed code through a shell
+/// command, so no `touch` entry runs and no record of the session exists. The
+/// review reads git, and names the file with the document that governs it.
+#[test]
+fn the_review_names_a_governed_file_that_changed_without_its_document() {
+    let scratch = an_adopter("review-git");
+    let root = &scratch.0;
+    commit(root);
+    silent(&review(root, "clean", false), "a tree with no change");
+
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    assert!(
+        !root.join(".git/headwater-session").exists(),
+        "no entry recorded a path"
+    );
+    for copilot in [false, true] {
+        let out = advisory(&review(root, "shell", copilot), copilot);
+        assert!(
+            out.contains("src/main.rs — docs/answers/main.md"),
+            "the document is beside the path: {out}"
+        );
+        assert!(!out.contains("src/other.rs"), "{out}");
+    }
+
+    // The document changed too, so the session already read it.
+    let page = root.join("docs/answers/main.md");
+    let body = std::fs::read_to_string(&page).expect("reads");
+    std::fs::write(&page, format!("{body}\nIt calls `run`.\n")).expect("writes");
+    for copilot in [false, true] {
+        silent(&review(root, "both", copilot), "the document changed too");
+    }
+
+    // A file that no document governs.
+    restore(root);
+    std::fs::write(root.join("src/other.rs"), "fn other() { run() }\n").expect("writes");
+    for copilot in [false, true] {
+        silent(&review(root, "ungoverned", copilot), "an ungoverned file");
+    }
+}
+
+/// [`an_adopter`] with two more answers and a commit: one governs each entry
+/// under `lib/` by a pattern, and one is a second document over `src/main.rs`.
+fn a_committed_adopter(label: &str) -> Scratch {
+    let scratch = an_adopter(label);
+    let root = &scratch.0;
+    std::fs::create_dir_all(root.join("lib")).expect("made");
+    std::fs::write(root.join("lib/a.rs"), "fn a() {}\n").expect("writes");
+    std::fs::write(root.join("lib/b.rs"), "fn b() {}\n").expect("writes");
+    answer(
+        root,
+        "wild.md",
+        "AC-A-0002",
+        Some("each file of the library"),
+        "relations:\n  governs:\n    - lib/**\n",
+    );
+    answer(
+        root,
+        "second.md",
+        "AC-A-0003",
+        Some("main is also where the arguments are read"),
+        "relations:\n  governs:\n    - src/main.rs\n",
+    );
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    succeeded(
+        &headwater(root, &["check", "--strict"]),
+        "`headwater check --strict` over the adopter",
+    );
+    commit(root);
+    scratch
+}
+
+/// Each way a path changes, and each limit the contract states for the read.
+#[test]
+fn the_review_reads_each_kind_of_change_that_git_reports() {
+    let scratch = a_committed_adopter("review-kinds");
+    let root = &scratch.0;
+    let wild = "docs/answers/wild.md";
+
+    std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    let out = advisory(&review(root, "modified", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+    assert!(!out.contains("lib/b.rs"), "{out}");
+    assert!(!out.contains("docs/answers/main.md"), "{out}");
+
+    git(root, &["add", "lib/a.rs"]);
+    let out = advisory(&review(root, "staged", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+
+    restore(root);
+    std::fs::write(root.join("lib/new.rs"), "fn new() {}\n").expect("writes");
+    let out = advisory(&review(root, "untracked", false), false);
+    assert!(out.contains(&format!("lib/new.rs — {wild}")), "{out}");
+
+    restore(root);
+    std::fs::remove_file(root.join("lib/b.rs")).expect("removes");
+    let out = advisory(&review(root, "deleted", false), false);
+    assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
+
+    // Two documents govern the file, and one of them changed.
+    restore(root);
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    let page = root.join("docs/answers/second.md");
+    let body = std::fs::read_to_string(&page).expect("reads");
+    std::fs::write(&page, format!("{body}\nIt calls `run`.\n")).expect("writes");
+    let out = advisory(&review(root, "two", false), false);
+    assert!(out.contains("src/main.rs — docs/answers/main.md"), "{out}");
+    assert!(!out.contains("— docs/answers/second.md"), "{out}");
+
+    // A file that git ignores is not a change.
+    restore(root);
+    std::fs::write(root.join(".git/info/exclude"), "lib/ignored.rs\n").expect("writes");
+    std::fs::write(root.join("lib/ignored.rs"), "fn ignored() {}\n").expect("writes");
+    silent(&review(root, "ignored", false), "an ignored file");
+    std::fs::remove_file(root.join("lib/ignored.rs")).expect("removes");
+
+    // `route` reads each word as one path, so a path with a space gets no
+    // question, and the advisory counts it.
+    std::fs::write(root.join("lib/c d.rs"), "fn c() {}\n").expect("writes");
+    let out = advisory(&review(root, "a space", false), false);
+    assert!(out.contains("did not ask about 1 changed path"), "{out}");
+    assert!(!out.contains(" — "), "no pair is named: {out}");
+
+    // One route answers for 100 paths. The tracked change comes first, then
+    // 101 new files: 102 paths, 100 asked, 2 not asked.
+    restore(root);
+    std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    std::fs::create_dir_all(root.join("junk")).expect("made");
+    for at in 0..101 {
+        std::fs::write(root.join(format!("junk/{at:03}.txt")), "x\n").expect("writes");
+    }
+    let out = advisory(&review(root, "many", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+    assert!(out.contains("did not ask about 2 changed paths"), "{out}");
+
+    // Outside a git work tree there is no changed set to read.
+    restore(root);
+    std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    std::fs::rename(root.join(".git"), root.join("no-git")).expect("moves");
+    silent(&review(root, "no git", false), "no git work tree");
+}
+
+/// What blocks does not widen: the strict check runs for a recorded path
+/// alone, and a path that only git reports gets the advisory and no block.
+/// When the check blocks, the advisory is part of the message the model reads.
+#[test]
+fn the_advisory_joins_a_block_and_a_path_that_only_git_reports_blocks_nothing() {
+    let scratch = a_committed_adopter("review-block");
+    let root = &scratch.0;
+    let broken = |file: &str| {
+        let at = root.join("docs/answers").join(file);
+        let body = std::fs::read_to_string(&at).expect("reads");
+        std::fs::write(&at, format!("{body}\nSee [the other](gone.md).\n")).expect("writes");
+    };
+    let record = |session: &str, path: &str| {
+        let at = root.join(".git/headwater-session").join(session);
+        std::fs::create_dir_all(&at).expect("made");
+        std::fs::write(at.join("touched"), format!("{path}\n")).expect("writes");
+    };
+    std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    let pair = "lib/a.rs — docs/answers/wild.md";
+
+    // The error is in a document that only git reports as changed, and the
+    // session recorded another one.
+    broken("main.md");
+    record("git-only", "docs/answers/second.md");
+    for copilot in [false, true] {
+        let out = advisory(&review(root, "git-only", copilot), copilot);
+        assert!(out.contains(pair), "{out}");
+        assert!(!out.contains("gone.md"), "{out}");
+    }
+    // With no record at all, the check does not run.
+    let out = advisory(&review(root, "no-record", false), false);
+    assert!(out.contains(pair), "{out}");
+
+    // The session recorded the document that holds the error.
+    record("held", "docs/answers/main.md");
+    let output = review(root, "held", false);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+    let err = text(&output.stderr);
+    assert!(err.contains("gone.md") && err.contains(pair), "{err}");
+
+    let output = review(root, "held", true);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    let out = text(&output.stdout);
+    assert!(out.starts_with("{\"decision\":\"block\",\"reason\":"), "{out}");
+    assert!(out.contains("gone.md") && out.contains(pair), "{out}");
+    assert_eq!(out.matches('\n').count(), 1, "{out}");
+}
