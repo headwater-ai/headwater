@@ -1029,6 +1029,11 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     std::fs::write(root.join("lib/été.rs"), "fn e() {}\n").expect("writes");
     let out = advisory(&review(root, "not ascii", false), false);
     assert!(out.contains(&format!("lib/été.rs — {wild}")), "{out}");
+    // Once it is staged, the diff against `HEAD` reads it, and no longer the
+    // list of new files.
+    git(root, &["add", "lib/été.rs"]);
+    let out = advisory(&review(root, "not ascii, staged", false), false);
+    assert!(out.contains(&format!("lib/été.rs — {wild}")), "{out}");
 
     // The limit that the contract states: `route` finds no document that
     // names the exact path of a file that is gone.
