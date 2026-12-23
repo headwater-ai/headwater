@@ -22,7 +22,7 @@ relations:
     - to: .claude/agents/hw-verify.md
       verified_revision: sha256:1017a97c639910b68d0216578078be1a81e5ded0049ba240b19cca8f7bd7c8ff
     - to: .claude/agents/hw-iterate.md
-      verified_revision: sha256:d973aaf34f0df168a4ec755e8d23827d3ffef8a185a71d2367ece88d39c2bb0f
+      verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: tools/run/cases-only.sh
       verified_revision: sha256:7d6a2c0fc055d29922b392d1e0b1b85858427b62b99086b7e118bdb489c297f5
     - to: tools/run/mutants.sh

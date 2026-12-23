@@ -29,9 +29,10 @@ relations:
     - HW-PD-0030
     - HW-PD-0031
     - HW-PD-0032
+    - HW-PD-0033
   governs:
     - to: .claude/commands/next-run.md
-      verified_revision: sha256:f83bec296f53bae4a0f9dff46930e2656bbc0805dfe661d73cc1b11d0b0fc621
+      verified_revision: sha256:03aff6602bb4957916f65f2618e01ca1405c4438d2104f391d021f4a47734121
     - to: .claude/commands/next.md
       verified_revision: sha256:65438398940081eb75033a65eeb674007624aea69b885aaded52eeb0e0d93f4c
     - to: .claude/commands/next-experiment.md
@@ -39,17 +40,17 @@ relations:
     - to: .claude/agents/hw-queue.md
       verified_revision: sha256:4bbcfcbd37d31a9310d3bcf108af3ecb95f86795af5fed75affbd0785eafd1d2
     - to: .claude/agents/hw-adjudicate.md
-      verified_revision: sha256:0d255cd8dbc2b7beddc136ee92808adeb45e7d79383fa60700e8129879df911d
+      verified_revision: sha256:65e3160aa18f1f8e30afcd4f188c10ad119ea27ac13c9fa7ce9122a8d325d356
     - to: .claude/agents/hw-iterate.md
-      verified_revision: sha256:d973aaf34f0df168a4ec755e8d23827d3ffef8a185a71d2367ece88d39c2bb0f
+      verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:3a807a02cd41b02285ed9b773071b10ed4120fd9a32827cea9c300b1b4965ac3
+      verified_revision: sha256:6f37e594b2e9049816bbea0eac0d9343a28e673d2a7cb0b4f9a8784bccbc04b9
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
       verified_revision: sha256:1017a97c639910b68d0216578078be1a81e5ded0049ba240b19cca8f7bd7c8ff
     - to: .claude/agents/hw-integrate.md
-      verified_revision: sha256:e336c9654b065d300e623e497f2c918961a3c0b9da1529360ecc2d9b1d51ec10
+      verified_revision: sha256:4eacf61d18730a1fb409a4e1da13871dc0cdbd3be0f4626750507f9e8e4fa89d
     - to: .claude/skills/hw-run-policy/SKILL.md
       verified_revision: sha256:bf21de701b29f921b5b8e7e754b70d3e8da69b860de97b5b2fcc9ea61d81a67d
     - to: .claude/agents/fixtures.sh
@@ -151,7 +152,9 @@ flowchart LR
 
 [`.claude/agents/hw-adjudicate.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-adjudicate.md) settles whether one issue's premise still holds, before anything is built.
 
-**It owns the premise, the footprint and the decisive fixture.** It writes a note for the construction stage, which starts near an empty context and reads nothing the adjudicator saw unless the note carries it. Its report is a fixed block of four lines. They are the verdict, the paths the parent claims, the derived folds that nobody claims, and the decisive fixture. That fixture is the one test that would catch the thing the issue exists to prevent.
+**It owns the premise, the footprint and the decisive fixture.** It writes a note for the construction stage, which starts near an empty context and reads nothing the adjudicator saw unless the note carries it. Its report is a fixed block of five lines. They are the verdict, the paths the parent claims, the derived folds that nobody claims, the decisive fixture, and the attacks. That fixture is the one test that would catch the thing the issue exists to prevent.
+
+**It names the attacks that the verifier runs.** It chooses them by heading from [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md), because it has just read the issue, the contract and the decisive fixture ([HW-PD-0033](../decisions/0033-integration-is-one-verb-that-stops-at-the-merge-call-and-the-adjudicator-names-the-attacks.md)).
 
 **Refusal is licensed in words, and a refusal is a completion rather than a failure.** [HW-PD-0002](../decisions/0002-adjudication-is-a-separate-stage-and-refusal-is-licensed.md) settles that this stage stands alone for exactly that reason. An agent handed a prescribed remedy implements the remedy and cannot find the error in it. An agent that first settles whether the premise holds can. A refusal has three kinds, and the parent rules on the kind rather than on the prose.
 
@@ -161,7 +164,7 @@ flowchart LR
 
 [`.claude/agents/hw-iterate.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-iterate.md) owns the build, verify and rework loop for one adjudicated issue, and reports to the parent once ([HW-PD-0022](../decisions/0022-the-verify-and-rework-loop-for-one-issue-runs-below-the-parent.md)).
 
-**It owns the intermediate verdicts and never the final one.** It dispatches the construction stage and a fresh verification stage, each in its own worktree. It chooses each verifier's attacks from [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md). It sends each `FAIL` to the same builder by `SendMessage`, with the finding verbatim, and it never replaces the builder. It stops at the third `FAIL` of one issue. The parent rules its `PASS` or its `STOP`, and a veto of a `PASS` comes back to it.
+**It owns the intermediate verdicts and never the final one.** It dispatches the construction stage and a fresh verification stage, each in its own worktree. It passes on the attacks that the adjudicator named, and it adds one when the build note shows that the change grew. It sends each `FAIL` to the same builder by `SendMessage`, with the finding verbatim, and it never replaces the builder. It stops at the third `FAIL` of one issue. The parent rules its `PASS` or its `STOP`, and a veto of a `PASS` comes back to it.
 
 **It sends a gap in the tests back once, and it does not verify again.** A `PASS` can carry a `CASES` line, which names the cases that the tests lack. `hw-iterate` sends that line to the builder. `tools/run/cases-only.sh` then reads the names of the files that the builder pushed. When each one is a test or a fixture, `hw-iterate` reports `PASS` on the new head. A `BLOCKED` verdict is not a round and never goes to the builder as a finding ([HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
 
@@ -187,7 +190,7 @@ flowchart LR
 
 [`.claude/agents/hw-verify.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-verify.md) attacks one branch adversarially and returns a verdict to `hw-iterate`, which dispatched it.
 
-**It owns the attacks and the evidence, and never the ruling.** It detaches its own worktree at the branch and runs the attacks `hw-iterate` chose from [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md). It leaves the workspace suite, clippy and the format check to CI, which it waits on last: CI runs them on the commit it detached at, so a second run here loads the host and adds no evidence. The builder's default `tools/run/pre-pr.sh` leaves the workspace suite to CI too. Its block reports what fired, what held, and every claim in the build note it could not test.
+**It owns the attacks and the evidence, and never the ruling.** It detaches its own worktree at the branch and runs the attacks that the adjudicator named from [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md). It leaves the workspace suite, clippy and the format check to CI, which it waits on last: CI runs them on the commit it detached at, so a second run here loads the host and adds no evidence. The builder's default `tools/run/pre-pr.sh` leaves the workspace suite to CI too. Its block reports what fired, what held, and every claim in the build note it could not test.
 
 **A verdict is one of three, and each one says who acts next.** `FAIL` is a defect of the branch, and the builder repairs it. `PASS` with a `CASES` line is a branch that behaves and tests that do not hold all of it. `BLOCKED` is a branch with nothing in it to repair. Its cause is a check that `main` fails too, a pull request that does not merge cleanly, or a disk under its floor. A surviving mutant with no behavior defect is never a `FAIL` ([HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
 
@@ -201,7 +204,7 @@ flowchart LR
 
 [`.claude/agents/hw-integrate.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-integrate.md) merges every pull request that the parent ruled, by a direct squash merge of the ruled head ([HW-PD-0030](../decisions/0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)). Then it closes the issues, releases the claims and writes the ledger.
 
-**It alone writes `main`, and one integrator runs at a time.** Depth one is what makes the merge order an order. Each integrator merges the widest footprint first, and two of them at once would merge in no order at all. A ruling that the parent makes while an integrator is live goes to that integrator by `SendMessage`, and never to a second one.
+**It alone writes `main`, and one integrator runs at a time.** Depth one is what makes the merge order an order. Each integrator merges the widest footprint first, and two of them at once would merge in no order at all. The integrator reads the queue at each step, so it takes a ruling that the parent makes while it is live. The parent never dispatches a second one.
 
 **A fresh integrator runs each dispatch and exits with it.** A long-lived integrator accumulates every merge it ran and then compacts, which is the parent's own failure one level down.
 
@@ -211,13 +214,15 @@ flowchart LR
 
 **It builds nothing, and it does not move the shared checkout.** CI on `main` runs `headwater generate --check` on every push. So a derived artifact that a merge left stale shows as a red `main`, and a fix-forward pull request repairs it. `tools/run/fast-forward-main.sh` moves the shared checkout to `origin/main` before each parent session.
 
+**It is one verb around one call.** `tools/run/integrate.sh next` runs each step and stops at the merge call, which it prints and never makes. The agent runs that command and calls the verb again. A refusal of the merge call is the owner's to lift, so the call stays with the agent ([HW-PD-0033](../decisions/0033-integration-is-one-verb-that-stops-at-the-merge-call-and-the-adjudicator-names-the-attacks.md)).
+
 **It fuses four mechanical acts.** The merge, the write-back to the board, the claim release and the ledger line are one dispatch and not four parent turns.
 
 **It never rules and never edits a file by hand.** The definition grants no `Edit` and no `Write`, and that is the boundary. A pull request the parent did not rule on is not this stage's to merge, whatever the verdict says.
 
 ## What the rulings settle
 
-Fourteen records under [`docs/process/decisions/`](../decisions/README.md) settle this architecture. Each one owns a different part of it, and this part cites each rather than restating the argument.
+Fifteen records under [`docs/process/decisions/`](../decisions/README.md) settle this architecture. Each one owns a different part of it, and this part cites each rather than restating the argument.
 
 **[HW-PD-0001](../decisions/0001-orchestration-prose-has-one-owner-per-sentence.md) decides where any sentence of orchestration prose lives.** Eight ordered tests answer it, and the first test that matches wins. A rule a check reads goes to the taxonomy. A rule the parent obeys on every turn goes to the doctrine block. A rule one stage obeys goes to that stage's definition. A rule two or more stages obey goes to a skill. A rule every agent obeys goes to `CLAUDE.md`. A sentence that changes per dispatch goes to the dispatch template. Measurement and rationale go under `docs/`. One further test applies to every sentence: ask who performs the action the sentence constrains. A sentence whose performer is not its reader needs a check rather than a reader.
 
@@ -246,6 +251,8 @@ Fourteen records under [`docs/process/decisions/`](../decisions/README.md) settl
 **[HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md) gives the verifier three verdicts and counts the veto.** A gap in the tests costs one message to the builder and no second verify. A check that `main` fails too costs the branch no round. The parent records each veto of a `PASS` with `run-dir.sh veto`, and `run-dir.sh end` prints the vetoes against the merge rulings.
 
 **[HW-PD-0032](../decisions/0032-two-issues-are-adjudicated-ahead-of-a-slot-and-a-verify-slot-is-kept-for-the-life-of-its-loop.md) fills a slot without a wait and keeps a verifier's build.** The parent holds two adjudicated issues ahead of its slots and takes the one that collides with nothing. The verify slot of an issue stays in the pool for the life of its loop.
+
+**[HW-PD-0033](../decisions/0033-integration-is-one-verb-that-stops-at-the-merge-call-and-the-adjudicator-names-the-attacks.md) makes integration one verb, and gives the attacks to the adjudicator.** The integrator's order, its checks, its waits and its ledger line are a script with fixture cases. The merge call alone stays with the agent.
 
 ## Where each part of this architecture lives
 

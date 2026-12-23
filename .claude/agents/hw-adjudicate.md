@@ -22,6 +22,9 @@ The report ends with this block, which the parent acts on:
     FOOTPRINT: <the hand-edited paths and recorded fixtures the change moves, or none>
     DERIVED: <the corpus folds a merge of the change regenerates, or none>
     FIXTURE: <the decisive test, in one line>
+    ATTACKS: <the headings of hw-verification-bar that the verifier runs, separated by `; `>
+
+`ATTACKS` is what the verifier runs ([HW-PD-0033](../../docs/process/decisions/0033-integration-is-one-verb-that-stops-at-the-merge-call-and-the-adjudicator-names-the-attacks.md)). Invoke the `hw-verification-bar` skill and choose by heading, from what the change is: you have just read the issue, the contract and the decisive fixture, and no later stage reads them as closely. Name only the attacks this change needs. The agent that owns the loop adds one when the build note shows the change grew.
 
 `FOOTPRINT` is what the parent claims: the paths the change edits by hand, and the recorded fixtures it moves, such as those of an engine crate. A change under `.headwater/packages/` or `.headwater/overlay.yml` moves the lock. Name each by its exact path, because a claim matches the string and not the file: `.headwater/taxonomy.lock`, `docs/probe-results/`, and the `package.yml` of each package whose version the change publishes, such as `.headwater/packages/headwater-standard/package.yml`. The last one makes two version bumps of one package wait on each other at claim time. In run `20260928-1109`, three pull requests on one version chain passed verify and then went back to merge `main` and publish again, at 33 to 70 minutes each. The integrator merges the widest footprint first and orders the rest behind it ([HW-PD-0004](../../docs/process/decisions/0004-coordination-is-a-create-only-claim-and-authority-stays-on-the-tree.md)), so an honest footprint is worth more than a narrow one.
 

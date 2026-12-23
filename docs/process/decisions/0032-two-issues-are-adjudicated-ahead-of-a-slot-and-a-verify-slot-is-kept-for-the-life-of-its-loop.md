@@ -19,7 +19,7 @@ relations:
     - to: tools/run/verify-setup.sh
       verified_revision: sha256:8d5b35ec17a9e6ae44207f91676bf8af90f2dfd3becb99d7aaaaf8653ca52dba
     - to: .claude/agents/hw-iterate.md
-      verified_revision: sha256:d973aaf34f0df168a4ec755e8d23827d3ffef8a185a71d2367ece88d39c2bb0f
+      verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: .claude/agents/hw-verify.md
       verified_revision: sha256:1017a97c639910b68d0216578078be1a81e5ded0049ba240b19cca8f7bd7c8ff
   traces_to:
