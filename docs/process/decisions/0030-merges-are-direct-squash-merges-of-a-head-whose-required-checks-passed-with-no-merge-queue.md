@@ -75,8 +75,7 @@ Nothing now tests the composition of two pull requests before a merge. The `push
 **Amended 2026-12-23: `ready` waits on what the ruleset requires and on nothing else.** On PR #2606, both required checks were green and `ready` waited 7 more minutes for `Engine tests (Windows)`, which no rule requires. The owner ordered a shorter wait before a merge ([#2630](https://github.com/headwater-ai/headwater/issues/2630)). `integrate.sh ready` now reads CI with `ci-done.sh --required`. In that mode, a workflow run in progress holds a head only in these cases:
 
 - A required context has no completed check run, or has only skipped runs.
-- The check suite of the run owns a check run that a required context names.
-- The run is a run of a workflow that owns such a check run.
+- The run is a run of a workflow that owns a check run that a required context names. A workflow owns a check run through the check suite of one of its runs on the commit.
 - The run has no check suite that the script can read.
 
 The script prints each run and each check that it does not wait on. A run or a check that has completed red is still `RED`, required or not. Each required context still needs a completed check run concluded `success` on the commit. `ci-done.sh` without the flag is unchanged, so a verifier and the `MAIN:` line still wait on every run. A merge can thus land before the Windows tests of its head finish. [HW-PD-0036](0036-a-release-is-cut-from-a-commit-whose-full-suite-is-green-on-main-and-a-gate-script-refuses-any-other.md) states what a release requires of the runs that a merge does not wait on.

@@ -199,6 +199,7 @@ RUNS=blank
 refused "an answer of no bytes" 'no push run of CI on main' 'Engine tests (Windows): no run on this commit'
 RUNS=fail
 refused "an API error on the runs endpoint" 'the workflow runs of 01234567 could not be read'
+if [ "$(grep -c . "$scratch/err")" -eq 1 ]; then ok "  and it says nothing of a run it could not read"; else bad "  an API error was also read as an empty list"; fi
 unset RUNS
 
 echo "a tag or a short sha is resolved before the runs endpoint is asked"
@@ -212,6 +213,7 @@ echo "no commit is a usage error, and one gh cannot resolve is refused"
 run; s1=$?
 run nonsense; s2=$?
 if [ "$s1" -eq 2 ] && [ "$s2" -eq 1 ] && grep -q 'cannot resolve `nonsense`' "$scratch/err" && ! grep -q passes "$scratch/out"; then ok "exit 2 with no argument, exit 1 on an unknown ref"; else bad "refusal (exit $s1, $s2)"; fi
+if ! grep -q 'actions/runs' "$log" && [ "$(grep -c . "$scratch/err")" -eq 1 ]; then ok "  and no run is asked for a commit that did not resolve"; else bad "  the runs endpoint was asked with no commit"; fi
 
 # No pull request runs `release.yml` (HW-PD-0012), so the wiring is read from
 # the text. `wiring <dir>` prints one line for each thing that is wrong in the

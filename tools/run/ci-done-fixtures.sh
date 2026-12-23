@@ -240,8 +240,9 @@ runs_json '11|completed|success|CI|9011|topic' "$win_running"
 checks_json 'completed|success|Route|9011' 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'
 run --required "$full"; status=$?
 if [ "$status" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out" && [ "$(tail -n 1 "$scratch/out")" = 'ci-done: 01234567 green' ] \
-    && grep -qx 'run 12 in_progress Engine tests (Windows) (not waited on: no rule requires a check of it)' "$scratch/out"; then
-    ok "green, the last line is the verdict, and the run it did not wait on is printed as such"
+    && grep -qx 'run 12 in_progress Engine tests (Windows) (not waited on: no rule requires a check of it)' "$scratch/out" \
+    && ! grep -q '^check ' "$scratch/out"; then
+    ok "green, the last line is the verdict, and the run it did not wait on is printed once, without its check"
 else bad "--required with an optional run in progress (exit $status)"; fi
 run "$full" --required; s1=$?
 if [ "$s1" -eq 0 ] && grep -qx 'ci-done: 01234567 green' "$scratch/out"; then ok "the flag is read after the commit too"; else bad "--required after the commit (exit $s1)"; fi
@@ -285,6 +286,15 @@ checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater c
 run --required "$full"; status=$?
 if [ "$status" -eq 1 ] && grep -q '1 of 2 workflow runs' "$scratch/err"; then ok "a run of any workflow whose check suite owns a required check run holds the wait"; else bad "--required with a required check in another suite (exit $status)"; fi
 
+echo "--required: a check run in progress that a required context names, or beside one in its suite, holds the wait"
+runs_json '11|completed|success|CI|9011|topic'
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Engine tests|-'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q '1 of 1 workflow runs and 2 of 3 check runs' "$scratch/err"; then ok "a second run of a required check with no suite is waited on"; else bad "--required with a required check in progress and no suite (exit $status)"; fi
+checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Lint|9011'
+run --required "$full"; status=$?
+if [ "$status" -eq 1 ] && grep -q '1 of 1 workflow runs and 2 of 3 check runs' "$scratch/err"; then ok "a check in progress in the suite of a required check is waited on"; else bad "--required with a check in progress in a required suite (exit $status)"; fi
+
 echo "--required: a running run with no check suite cannot be read, so it holds the wait"
 runs_json '11|completed|success|CI|9011|topic' '12|in_progress|-|Engine tests (Windows)|-|topic|pull_request'
 checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011'
@@ -309,7 +319,7 @@ runs_json '11|completed|success|CI|9011|topic' "$win_running"
 checks_json 'completed|success|Engine tests|9011' 'completed|success|headwater check (advisory)|9011' 'in_progress|-|Engine tests (Windows)|9012'
 RULES="$scratch/no-such-ruleset"
 run --required "$full"; status=$?
-if [ "$status" -eq 1 ] && [ ! -s "$scratch/out" ] && grep -q 'could not be read' "$scratch/err"; then ok "an unreadable ruleset is not finished"; else bad "--required with an unreadable ruleset (exit $status)"; fi
+if [ "$status" -eq 1 ] && [ ! -s "$scratch/out" ] && grep -q 'could not be read' "$scratch/err" && ! grep -q 'names no required check' "$scratch/err"; then ok "an unreadable ruleset is not finished, and is not read as an empty one"; else bad "--required with an unreadable ruleset (exit $status)"; fi
 echo '[{"type": "deletion"}]' > "$scratch/no-checks.json"
 RULES="$scratch/no-checks.json"
 run --required "$full"; status=$?

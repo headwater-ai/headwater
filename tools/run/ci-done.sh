@@ -52,10 +52,11 @@
 # `--required` is the mode `integrate.sh ready` reads, and it takes a wait
 # away (#2630). Once every required context of the ruleset has a completed
 # check run that was not skipped, a workflow run still in progress holds the
-# wait only when its check suite owns a check run that a required context
-# names, when it is a run of a workflow that owns one, or when it has no
-# check suite to read. A check run still in progress holds it only when a
-# required context names it. Each entry it does not wait on is printed as
+# wait only when it is a run of a workflow that owns a check run that a
+# required context names, or when it has no check suite to read. A workflow
+# owns a check run through the check suite of one of its runs on the commit.
+# A check run still in progress holds the wait only when a required context
+# names it or when it is in the check suite of such a check run. Each entry it does not wait on is printed as
 # `run <id> <status> <workflow> (not waited on: ...)` or `check <name>
 # <status> (not waited on: ...)`, above the verdict. On PR #2606 both required
 # checks were green and `ready` waited 7 more minutes on `Engine tests
@@ -169,7 +170,7 @@ if [ "$mode" = required ]; then
         settled = (met == wanted)
         for (i = 1; i <= nr; i++) {
             if (split(run[i], f, t) < 5) continue
-            hold = (f[2] == "completed" || !settled || f[5] == "-" || (f[5] in suite) || (f[4] in workflow))
+            hold = (f[2] == "completed" || !settled || f[5] == "-" || (f[4] in workflow))
             if (!hold) gone[f[5]] = 1
             print (hold ? "keep" : "drop") t "run" t run[i]
         }
