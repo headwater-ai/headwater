@@ -43,8 +43,14 @@
 #    output of `tools/ci/merge-gate.sh` moves four suites of the `headwater`
 #    job to the push run on `main`: a branch push and a pull request skip
 #    them, and the release gate passes no commit whose run on `main` is not
-#    green. The five places that read the output skip on the literal `false`
-#    alone, and `tools/ci/merge-gate-fixtures.sh` refuses a sixth.
+#    green. Two more outputs of that script skip steps by path, on a branch
+#    push and a pull request only: `engine` skips the steps of the `engine`
+#    job when the change names no path of the engine run set, and `tools`
+#    skips fourteen script suites of the `headwater` job when it names no
+#    path of the tools run set. A push to `main` runs every step. Each place
+#    that reads an output skips on the literal `false` alone, and
+#    `tools/ci/merge-gate-fixtures.sh` declares each place and refuses any
+#    other.
 #
 # 4. Job names stay literals (HW-PD-0015).
 #
@@ -178,6 +184,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history, because the gate below reads the change from
+          # the merge base with `origin/main`, and a depth of 1 holds no
+          # `origin/main`. The gate then says `true` on every run, and no
+          # step of this job ever skips.
+          fetch-depth: 0
+      - name: The merge gate decides whether the engine steps run before the merge
+        # Every later step of this job but the unmount skips when a branch
+        # push or a pull request names no path of the engine run set since
+        # its merge base with `origin/main` (#2630). The header of
+        # `tools/ci/merge-gate.sh` lists that set: `engine/`, and each path
+        # outside `docs/` that a step of this job runs or an engine test
+        # reads. The job still runs and ends green, because a required job
+        # that skips is not a success (HW-PD-0030). So a green `Engine tests`
+        # on a pull request can mean that no engine test ran, and the step
+        # summary of this step says so when it does. A push to `main` runs
+        # every step whatever the merge changed (HW-PD-0036).
+        #
+        # What this accepts: `docs/` is not in the run set, and an engine
+        # test that reads the corpus of this repository can fail on a change
+        # to a document alone. The push run on `main` is then the first run
+        # of it, and a red `main` is fixed forward (HW-PD-0030).
+        #
+        # Each step below reads the output on the literal `false` alone, so
+        # a gate that wrote nothing runs every step. A new step of this job
+        # carries the same condition, because the toolchain step skips with
+        # the rest, and `tools/ci/merge-gate-fixtures.sh` refuses one that
+        # does not.
+        id: merge_gate
+        env:
+          EVENT: ${{ github.event_name }}
+        run: sh tools/ci/merge-gate.sh
       - name: The cargo cache, on a hosted runner only
         # A hosted runner starts empty, so with no cache the registry is
         # refetched and every dependency is rebuilt on every run. The
@@ -208,7 +246,7 @@ jobs:
         # which decides for itself what is stale. `.githooks/fixtures.sh`
         # copies with `ls-files -co --exclude-standard` and `target/` is
         # ignored, so the scratch repository that step builds does not see it.
-        if: runner.environment == 'github-hosted'
+        if: steps.merge_gate.outputs.engine != 'false' && runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
           path: |
@@ -225,6 +263,7 @@ jobs:
         # floor is never exercised here — the container commands in
         # `engine/README.md` are the only place it is, and they are the place it
         # broke unnoticed for twelve days.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: |
           sh tools/ci/toolchain.sh
           cargo --version
@@ -240,10 +279,12 @@ jobs:
         # line shape, so a step added below answers for itself whether it is
         # written plainly, behind a `cd`, behind an environment assignment, in a
         # nested shell or in a block scalar.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: cargo fmt --check
         working-directory: engine
       - name: Lint
         # `--locked` before the `--`, or clippy passes it to rustc.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: cargo clippy --all-targets --locked -- -D warnings
         working-directory: engine
       - name: Every intra-doc link in the engine resolves
@@ -253,6 +294,7 @@ jobs:
         # doc-comment link that names no item, or two items, and it fails with
         # the file and line. No `RUSTDOCFLAGS` and no `--keep-going`: the level
         # lives in the manifest, so a local `cargo doc` fails the same way.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: cargo doc --no-deps --workspace --locked
         working-directory: engine
       - name: The binary without the fetch still builds
@@ -262,6 +304,7 @@ jobs:
         # Every other step builds with default features, so without this one
         # nothing compiles that path, and a change that names the fetch crate
         # outside its `cfg` breaks the build a distributor makes without it.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: cargo build -p headwater-cli --no-default-features --locked
         working-directory: engine
       - name: The binary without the fetch refuses a location
@@ -276,6 +319,7 @@ jobs:
         # `Command::spawn` uses for a local pair, is allowed.
         # `tests/network_boundary.rs` holds the same reader against the default
         # binary, where it must find all three.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: cargo test -p headwater-cli --no-default-features --locked --test no_fetch
         working-directory: engine
       - name: The fetch crate stays out of the binary without the fetch
@@ -286,6 +330,7 @@ jobs:
         # would still pass. The tree goes to a file rather than a pipe, so a
         # failed `cargo tree` fails the step on its own exit status instead of
         # reading as an empty tree that `grep` then passes.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: |
           cargo tree -e normal --no-default-features -p headwater-cli --locked > "$RUNNER_TEMP/no-fetch-tree.txt"
           if grep -q headwater-fetch "$RUNNER_TEMP/no-fetch-tree.txt"; then
@@ -299,6 +344,7 @@ jobs:
         # that function, and Q22 argued the reuse on the grounds that an
         # implementation defect is answerable by evidence. This is the evidence,
         # so its absence has to be a failure rather than a skip.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: sha256sum --version
       - name: The stock implementations the differentials run against
         # Three suites hold this engine to an implementation nobody here wrote.
@@ -323,6 +369,7 @@ jobs:
         # about its own pins and the two places that install them. `Markdown`
         # is not named here: `pymdown-extensions` depends on it, and the second
         # slugger that module provokes itself with comes from there.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: |
           python3 -m pip install --user --break-system-packages \
             jsonschema PyYAML pymdown-extensions==10.11.2
@@ -346,7 +393,7 @@ jobs:
         # every Ubuntu archive updated in full. `|| true` swallows only that
         # exit code, on the update alone: the install line still fails the
         # step, and this job, on its own account.
-        if: runner.environment == 'github-hosted'
+        if: steps.merge_gate.outputs.engine != 'false' && runner.environment == 'github-hosted'
         run: |
           sudo apt-get update || true
           sudo apt-get install -y bubblewrap
@@ -360,7 +407,7 @@ jobs:
         # unprivileged test process, not root, ownership of the tmpfs, since
         # `cargo test` never runs as root here. Hosted-only, for the same
         # reason as the step above.
-        if: runner.environment == 'github-hosted'
+        if: steps.merge_gate.outputs.engine != 'false' && runner.environment == 'github-hosted'
         run: |
           mkdir -p "$RUNNER_TEMP/mount-point"
           sudo mount -t tmpfs -o "size=64m,uid=$(id -u),gid=$(id -g),mode=0755" tmpfs "$RUNNER_TEMP/mount-point"
@@ -372,8 +419,10 @@ jobs:
         # there. Before #1158 one passing suite run left 91 directories in
         # the temporary directory, and on 2026-09-26 the host that runs this
         # suite most often ran out of inodes in `/tmp` with thousands of them.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: mkdir -p "$RUNNER_TEMP/hw-tmp"
       - name: Test
+        if: steps.merge_gate.outputs.engine != 'false'
         run: cargo test --locked --workspace --exclude headwater-resolve
         working-directory: engine
         env:
@@ -410,6 +459,7 @@ jobs:
         # needs no change to the suite itself; `headwater-resolve`'s other
         # five integration-test files are fast enough that losing their
         # parallelism costs single-digit seconds.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: cargo test --locked -p headwater-resolve -- --test-threads=1
         working-directory: engine
         env:
@@ -434,6 +484,7 @@ jobs:
         # two steps above left under a `headwater-` or `hw-` prefix and fails
         # when there is one. A tool the suite runs, such as sccache, can keep
         # its own files there under another name, and the step leaves those.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: |
           left=$(find "$RUNNER_TEMP/hw-tmp" -mindepth 1 -maxdepth 1 \( -name 'headwater-*' -o -name 'hw-*' \) | sort)
           if [ -n "$left" ]; then
@@ -452,6 +503,7 @@ jobs:
         # fake-cargo suite in the `headwater` job. It runs a plain-cargo
         # control first, so a cargo that stops reproducing the defect fails
         # here rather than letting the real case pass over nothing.
+        if: steps.merge_gate.outputs.engine != 'false'
         run: sh tools/hw-cargo-link-fixtures.sh
       - name: Unmount the mount point above
         # Only the hosted runner made a mount above to remove: the
@@ -546,6 +598,17 @@ jobs:
         # literal `false` alone, so a gate that wrote nothing runs each one.
         # It takes work away and grants none (header rule 3).
         #
+        # The same script writes `tools`, which fourteen script suites of
+        # this job read. It is `false` when a branch push or a pull request
+        # names no path under `tools/`, `.githooks/`, `.claude/` or
+        # `.github/` since its merge base with `origin/main`. Each of the
+        # fourteen passes in a copy of this tree that holds those four
+        # directories and nothing else, so no change outside them can move
+        # its result. `tools/ci/merge-gate-fixtures.sh` lists them, and a
+        # suite that reads the corpus, the built site or a built engine is
+        # not one of them. The script also writes `engine`, which the gate
+        # step of the `engine` job reads from its own run of the script.
+        #
         # What this accepts: a change to `.githooks/`, `.claude/hooks/`, the
         # painter or `tools/site/` can merge with its own suite unrun, and the
         # push run on `main` is then the first run of it. A red `main` is
@@ -636,6 +699,7 @@ jobs:
         # adopter runs. A runner without it skips with a warning rather than
         # failing, the way the browser console step does. It writes only
         # under a temporary directory.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/run-dir-fixtures.sh || status=$?
@@ -649,6 +713,7 @@ jobs:
         # merges, so its context stays small (#1275). A stub `claude` prints
         # canned stream-json, so no case calls a model. It needs `jq`, and a
         # runner without it skips with a warning.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/supervise-fixtures.sh || status=$?
@@ -687,6 +752,7 @@ jobs:
         #
         # It needs nothing but git. It builds its own repository under a
         # temporary directory and writes nothing inside this checkout.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/repo/retire-worktree-fixtures.sh
       - name: The campaign's driver loop holds one cap over both batches and reads each exit from the files
         # `tools/probe/campaign-drive.sh` runs a staggered campaign detached
@@ -698,6 +764,7 @@ jobs:
         # pin, the canary gate, the parallel ramp, and the saturation stop of
         # phase B (#1875) with `tools/probe/cell-passes.sh` behind a stub
         # engine. It needs `sh`, `git`, `jq` and `python3`.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/probe/campaign-drive-fixtures.sh
       - name: No paid session starts on a grader or a recorder that was not tested
         # This job does not run the four long probe suites, which are
@@ -714,6 +781,7 @@ jobs:
         # `probe-record.sh` and `campaign.sh` stop on its refusal. It needs
         # `sh`, `git`, `jq`, `flock` and `python3` with the PyYAML installed
         # above, and it skips with a warning when a tool is missing.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/probe/grader-check-fixtures.sh || status=$?
@@ -731,6 +799,7 @@ jobs:
         # name. It runs before the first start below, because a broken tool
         # makes every verdict it reports worthless. It writes only under a
         # temporary directory.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/ci/beside-fixtures.sh
       - name: The router sends a push to hosted only on a full pool
         # `tools/ci/route.sh` is the `route` job's script, and that job must
@@ -744,6 +813,7 @@ jobs:
         # `merge_group` trigger, `routed_at` out of `route`, and the report
         # step last in `headwater`. A runner without `jq` skips with a
         # warning. It writes only under a temporary directory.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/ci/route-fixtures.sh || status=$?
@@ -775,7 +845,7 @@ jobs:
         # every push to `main`. It needs `jq`, and `python3` with the PyYAML
         # installed above, and it writes only under a temporary directory.
         run: sh tools/ci/release-gate-fixtures.sh
-      - name: The merge gate runs four suites on main, and five places of this file skip on its literal false
+      - name: The merge gate runs every step on main, and each place of this file that reads it skips on its literal false
         # `tools/ci/merge-gate.sh` is the script of the `merge_gate` step
         # above. A gate that wrote `false` on a push to `main` would skip the
         # four suites on every run of every commit, with both required checks
@@ -789,7 +859,17 @@ jobs:
         # `== 'true'`, a sixth step that reads the gate, a start of the
         # terminal-sensing suite that disagrees with its wait, a gate step
         # that is late or has no event, and a required job whose name or
-        # condition changed. It writes only under a temporary directory.
+        # condition changed.
+        #
+        # The suite also holds the two path outputs. Over scratch
+        # repositories it holds that the gate reads the change from the
+        # merge base with `origin/main`: a branch whose first commit changes
+        # the engine and whose head commit changes one document still runs
+        # the engine steps. In this file it holds that every step of the
+        # `engine` job after its gate carries the `engine` condition, that
+        # the checkout of that job fetches the whole history, and that the
+        # `tools` condition is on the declared script suites and on no other
+        # step. It writes only under a temporary directory.
         run: sh tools/ci/merge-gate-fixtures.sh
       - name: The probe gate decides whether the tuning suite runs
         # `tools/probe/try-fixtures.sh` took a median of 2.0 minutes of a
@@ -904,6 +984,7 @@ jobs:
         # enough to look like a loop. This suite holds both against a
         # transcript written by hand whose right answer is known. It needs
         # `jq` and skips with a warning without it.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/run-census-fixtures.sh || status=$?
@@ -920,6 +1001,7 @@ jobs:
         # whose answer was worked by hand, so a stub test, a raw line count or
         # a window one second wide on either side each fails a case. It needs
         # `jq` and skips with a warning without it.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/shadow-capture-fixtures.sh || status=$?
@@ -935,6 +1017,7 @@ jobs:
         # line, an empty-id line and reads that must drop, so a pooled rate,
         # a raw line count or a missing bucket each fails a case. It needs
         # `jq` and skips with a warning without it.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/shadow-mine-fixtures.sh || status=$?
@@ -951,6 +1034,7 @@ jobs:
         # summary edited after the line was logged, a digest no version
         # holds, the seeded draw and a hand-worked kappa. It needs `jq` and
         # skips with a warning without it.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/relevance-grade-fixtures.sh || status=$?
@@ -968,6 +1052,7 @@ jobs:
         # grades to show the order does not move. The last case reprints the
         # committed rerank.txt from the committed files. It skips with a
         # warning without `awk`.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: |
           status=0
           sh tools/run/rerank-experiment-fixtures.sh || status=$?
@@ -1498,6 +1583,7 @@ jobs:
         # the clearsign armor themselves around a block that is not a
         # signature. `fetch-apt.sh` verifies no signature, so both forms test
         # it (#764).
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/site/fetch-apt-fixtures.sh
       - name: The crawler files are what the committed pages say
         # `tools/site/refresh-crawler-files.sh` derives `site/llms.txt`,
@@ -1726,6 +1812,7 @@ jobs:
         # It stands above the step that starts the browser, and not below it,
         # because two of its cases hold an elapsed time, and the browser
         # check loads every core of a hosted runner while it runs.
+        if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/site/site-live-fixtures.sh
       - name: The browser starts loading every served page beside the steps below
         # The console check took 179 seconds of this job (median over 55

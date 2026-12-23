@@ -1,19 +1,31 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# What holds `tools/ci/merge-gate.sh`, the gate that moves four suites of the
-# `headwater` job from every branch push to the push run on `main` (#2630),
-# and what holds the five places of `.github/workflows/ci.yml` that read it.
+# What holds `tools/ci/merge-gate.sh` (#2630), and what holds each place of
+# `.github/workflows/ci.yml` that reads one of its three outputs. The gate
+# moves four suites of the `headwater` job from every branch push to the push
+# run on `main`, and it skips the engine steps and fourteen script suites on a
+# change that names no path of their run set.
 #
 #     sh tools/ci/merge-gate-fixtures.sh
 #
-# The decisive case is a `push` to `refs/heads/main`, which must write
-# `after_merge=true`. A gate that writes `false` there skips the four suites
-# on every run of every commit. Both required checks stay green, and
-# `tools/ci/release-gate.sh` passes a commit on which the suites never ran,
-# because it reads the conclusion of a run and not its steps (HW-PD-0036).
+# The decisive case of `after_merge` is a `push` to `refs/heads/main`, which
+# must write `after_merge=true`. A gate that writes `false` there skips the
+# four suites on every run of every commit. Both required checks stay green,
+# and `tools/ci/release-gate.sh` passes a commit on which the suites never
+# ran, because it reads the conclusion of a run and not its steps
+# (HW-PD-0036).
 #
-# The second table reads the workflow with PyYAML, because a branch never
+# The decisive case of the path outputs is a branch whose first commit changes
+# `engine/crates/x/src/lib.rs` and whose head commit changes only `docs/a.md`.
+# A push to that branch must write `engine=true`. A gate that reads the last
+# push, or `HEAD^`, and not the merge base with `origin/main`, writes `false`
+# there. Both required checks then go green, and a change to the engine merges
+# with no engine test run before it. The cases beside it hold that a push to
+# `main` reads no path, that each path of a run set runs its steps, that a
+# look-alike path does not, and that each error runs every step.
+#
+# The last table reads the workflow with PyYAML, because a branch never
 # takes the path of `main` in its own CI: the tree passes, and a copy with one
 # edit is refused. The edits are the ways the workflow can stop honoring the
 # gate. A moved step with no condition runs on every push again. A condition
@@ -21,10 +33,18 @@
 # `color-fixtures` that the gate skips, beside a wait that it does not, fails
 # the job, because a wait on a name that nothing started fails
 # (`tools/ci/beside.sh`). A sixth step with the condition takes away a check
-# that nobody ruled on.
+# that nobody ruled on. For the path outputs the edits are a step of the
+# `engine` job that lost its condition, a checkout of that job that holds no
+# `origin/main`, a gate step that is late, and a `tools` condition on a step
+# that this suite does not declare.
 #
-# It needs `python3` with PyYAML for the second table, and `awk` and `sed`.
-# It writes only under a temporary directory.
+# Before 2026-12-23 this suite held that `Format`, `Lint` and `Test` of the
+# `engine` job carry no condition. It now holds that each carries the `engine`
+# condition and no other, and the four steps of the `headwater` job on the
+# required path still carry none.
+#
+# It needs `python3` with PyYAML for the last table, `git` for the path cases,
+# and `awk` and `sed`. It writes only under a temporary directory.
 
 set -u
 
