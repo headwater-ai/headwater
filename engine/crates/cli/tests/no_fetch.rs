@@ -130,6 +130,57 @@ fn a_binary_without_the_fetch_refuses_a_declared_location() {
     assert!(!root.join(".headwater/packages").exists());
 }
 
+/// #1607: `releases --index <location>` is refused in one line that names the
+/// path form of its own verb, and never the form of `taxonomy vendor`. A path
+/// is still read.
+#[test]
+fn a_binary_without_the_fetch_refuses_an_index_location_and_still_reads_a_path() {
+    for location in [
+        "https://example.invalid/releases.json",
+        "HTTP://127.0.0.1:9/releases.json",
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .args(["releases", "--index", location])
+            .output()
+            .expect("the binary runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(output.stdout.is_empty(), "a refused run printed an answer");
+        assert!(
+            stderr.contains("built without the `fetch` feature"),
+            "the refusal does not say why:\n{stderr}"
+        );
+        assert!(
+            stderr.contains("headwater releases --index <path>"),
+            "the refusal does not name the path form:\n{stderr}"
+        );
+        assert!(
+            !stderr.contains("taxonomy vendor"),
+            "the refusal names the remedy of another verb:\n{stderr}"
+        );
+    }
+
+    let root = scratch("releases-path");
+    let index = root.join("releases.json");
+    std::fs::write(&index, "{\"format\": 1, \"engine\": [], \"packages\": {}}")
+        .expect("the index writes");
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["releases", "--index"])
+        .arg(&index)
+        .output()
+        .expect("the binary runs");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "{\n  \"format\": 1,\n  \"releases\": []\n}\n"
+    );
+}
+
 /// The binary itself, and not only the two locations above: it has no path
 /// that resolves a host name or opens a network socket (#1561).
 ///
