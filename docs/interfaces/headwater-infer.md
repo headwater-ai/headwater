@@ -65,7 +65,7 @@ The grouping rule:
 For each such directory, the fragment declares four things:
 
 - A shelf whose path is `<directory>/*.md`, that is homogeneous and that names the kind. The path claims the Markdown files of that directory and no subdirectory.
-- A kind that is a `governed_document`. It requires each front-matter key that every document of the group writes, and it permits each key that only some documents write. It requires each heading that every document of the group writes, at any level. A heading that ends in an explicit id, such as `## Setup {#install}`, gives the section `Setup` ([HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md)).
+- A kind that is a `governed_document`. It requires each front-matter key that every document of the group writes, and it permits each key that only some documents write. It requires each heading that every document of the group writes, at any level. A heading that ends in an explicit id, such as `## Setup {#install}`, gives the section `Setup` ([HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md)). A comment in a heading is not part of the section that the heading gives, so `## Steps <!-- note -->` gives the section `Steps`.
 - A purpose for the kind. Its intent and its phrase are a first draft, because a tree does not state what a document is for.
 - A facet for each front-matter key that the bound taxonomy does not already declare, at `volatility: mutable`.
 

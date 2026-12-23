@@ -156,10 +156,12 @@ impl DocumentCheck for Placeholder {
     /// first edition passed. Edition 3 reads only the sections the document
     /// owes at its own values, so an empty heading of a section that
     /// `sections.require_when` owes in another state is not named (#2374,
-    /// HW-DR-0182).
+    /// HW-DR-0182). Edition 4 finds a required heading by its title, as
+    /// edition 4 of `section.required.missing` does, so it names an empty
+    /// `## Context <!-- note -->` that edition 3 did not read (#2535).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     /// The section prompt is in the body.
     const NEEDS_BODY: bool = true;
 
