@@ -126,16 +126,74 @@ pub struct File {
     pub bytes: String,
 }
 
-/// Every file of the set, in the order of [`SET`].
+/// The member whose text names the policy file of the adopter.
+pub const POLICY_MEMBER: &str = "headwater-orient";
+
+/// The two places of [`POLICY_MEMBER`] that say what a departure from a
+/// governing document owes. Each is the end of a paragraph, and the block of
+/// [`policy_block`] goes after it as a paragraph of its own.
+///
+/// The step finds each place by these words, so a test of this module fails
+/// when the shipped text does not hold each of them once. An edit of the
+/// skill cannot then drop the reference in silence.
+pub const POLICY_ANCHORS: [&str; 2] = [
+    "In your final answer, say that the change departs from that document.\n",
+    "A comment in a file that cites a document is not the document.\n",
+];
+
+/// The words that open the block of [`policy_block`], up to the path.
+const POLICY_OPEN: &str = "This repository states its policy for such a change in `";
+
+/// The paragraph that names the policy file at `path`, with the empty line
+/// that goes before it.
+///
+/// It gives the path and nothing of the file. The engine never opens the
+/// file, so no edit of its content moves a byte of the set (#2612).
+pub fn policy_block(path: &str) -> String {
+    format!(
+        "\n{POLICY_OPEN}{path}`. Read that file before you decide what a departure from a \
+         governing document owes.\n"
+    )
+}
+
+/// `text` with the block of [`policy_block`] after each of
+/// [`POLICY_ANCHORS`]. Every other byte stays.
+pub fn with_policy(text: &str, path: &str) -> String {
+    let block = policy_block(path);
+    POLICY_ANCHORS.iter().fold(text.to_string(), |text, anchor| {
+        text.replacen(anchor, &format!("{anchor}{block}"), 1)
+    })
+}
+
+/// Whether a copy on disk names a policy file, whatever its path.
+pub fn names_a_policy(existing: &[u8]) -> bool {
+    String::from_utf8_lossy(existing).contains(POLICY_OPEN)
+}
+
+impl Member {
+    /// The text the step writes for this member, before the record line.
+    /// `policy` is the path that the declaration names, and it reaches the
+    /// text of [`POLICY_MEMBER`] alone.
+    pub fn rendered(&self, policy: Option<&str>) -> std::borrow::Cow<'static, str> {
+        match policy {
+            Some(path) if self.name == POLICY_MEMBER => with_policy(self.text, path).into(),
+            _ => self.text.into(),
+        }
+    }
+}
+
+/// Every file of the set, in the order of [`SET`], for a repository that
+/// names no tool and no policy file.
 pub fn files() -> Vec<File> {
-    files_for(None)
+    files_for(None, None)
 }
 
 /// The files of the set that `tool` reads, and every one with no tool.
-pub fn files_for(tool: Option<Tool>) -> Vec<File> {
+/// `policy` is the path of the policy file that the declaration names.
+pub fn files_for(tool: Option<Tool>, policy: Option<&str>) -> Vec<File> {
     SET.iter()
         .flat_map(|member| {
-            let bytes = installed(member.text);
+            let bytes = installed(&member.rendered(policy));
             member.paths(tool).into_iter().map(move |path| File {
                 path,
                 bytes: bytes.clone(),
@@ -883,6 +941,79 @@ mod tests {
             assert_eq!(blocked(&root, absent), None, "{absent}");
             assert_eq!(read(&root, absent), Ok(None), "{absent}");
         }
+    }
+
+    /// The step finds the place of the policy block by the shipped text. An
+    /// edit of the skill that moves an anchor fails here, and not in the
+    /// repository of an adopter whose skill lost the reference.
+    #[test]
+    fn the_shipped_orient_skill_holds_each_anchor_of_the_policy_block_once() {
+        let orient = SET
+            .iter()
+            .find(|member| member.name == POLICY_MEMBER)
+            .expect("the set holds the member");
+        for anchor in POLICY_ANCHORS {
+            assert_eq!(orient.text.matches(anchor).count(), 1, "{anchor:?}");
+            // The anchor ends a paragraph, so the block is a paragraph too.
+            let at = orient.text.find(anchor).expect("counted") + anchor.len();
+            assert!(orient.text[at..].starts_with('\n'), "{anchor:?}");
+        }
+        let place = |heading: &str| orient.text.find(heading).expect("the heading");
+        let first = orient.text.find(POLICY_ANCHORS[0]).expect("counted");
+        let second = orient.text.find(POLICY_ANCHORS[1]).expect("counted");
+        assert!(place("## Before you change a file") < first);
+        assert!(first < place("## Before you answer from a record"));
+        assert!(place("## Before your final answer") < second);
+        assert!(!names_a_policy(orient.text.as_bytes()));
+    }
+
+    /// The policy reaches one member, in two places, and no other byte.
+    #[test]
+    fn the_policy_adds_two_blocks_to_the_orient_skill_and_nothing_to_another_member() {
+        let path = "docs/agent-policy.md";
+        let block = policy_block(path);
+        assert!(block.starts_with('\n') && block.ends_with(".\n"), "{block}");
+        assert!(block.contains(&format!("`{path}`")), "{block}");
+        for member in SET {
+            let rendered = member.rendered(Some(path));
+            assert_eq!(member.rendered(None), member.text, "{}", member.name);
+            if member.name != POLICY_MEMBER {
+                assert_eq!(rendered, member.text, "{}", member.name);
+                continue;
+            }
+            assert_eq!(rendered.matches(&block).count(), 2);
+            assert_eq!(rendered.matches(path).count(), 2);
+            assert_eq!(rendered.replace(&block, ""), member.text);
+            for anchor in POLICY_ANCHORS {
+                assert!(rendered.contains(&format!("{anchor}{block}\n")), "{anchor:?}");
+            }
+            assert!(names_a_policy(rendered.as_bytes()));
+        }
+        // The files of the set carry what the members render.
+        for (tool, count) in [(None, 2), (Some(Tool::ClaudeCode), 1), (Some(Tool::Codex), 1)] {
+            let plain = files_for(tool, None);
+            let named = files_for(tool, Some(path));
+            assert_eq!(plain.len(), named.len());
+            let moved: Vec<&File> = named
+                .iter()
+                .zip(&plain)
+                .filter(|(with, without)| with != without)
+                .map(|(with, _)| with)
+                .collect();
+            assert_eq!(moved.len(), count, "{tool:?}");
+            for file in moved {
+                assert!(file.path.contains(POLICY_MEMBER), "{}", file.path);
+                assert_eq!(classify(Some(file.bytes.as_bytes()), &file.bytes), Found::Current);
+            }
+        }
+        // A copy that the step wrote for another path, or for none, is the
+        // step's own, and the step writes over it.
+        let other = installed(&with_policy(SET[0].text, "POLICY.md"));
+        let none = installed(SET[0].text);
+        let current = installed(&with_policy(SET[0].text, path));
+        assert_eq!(classify(Some(other.as_bytes()), &current), Found::Earlier);
+        assert_eq!(classify(Some(none.as_bytes()), &current), Found::Earlier);
+        assert_eq!(classify(Some(current.as_bytes()), &none), Found::Earlier);
     }
 
     /// A scratch tree that removes itself, so a failed case leaves nothing in
