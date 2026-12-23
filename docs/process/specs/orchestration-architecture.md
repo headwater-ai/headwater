@@ -50,7 +50,7 @@ relations:
     - to: .claude/agents/hw-integrate.md
       verified_revision: sha256:e336c9654b065d300e623e497f2c918961a3c0b9da1529360ecc2d9b1d51ec10
     - to: .claude/skills/hw-run-policy/SKILL.md
-      verified_revision: sha256:de9ac6736914fbdb8a794bfb3ac8ee07d2839c49481dd9b264b4ec051c15433c
+      verified_revision: sha256:c9d134f0687911c51bc36f217ae392ba98bfd603c526016010720c3218f77a7e
     - to: .claude/agents/fixtures.sh
       verified_revision: sha256:350a954274e6746417098011c8e2a7ba7b7d22d1b726132a420586ce3bcd71f4
     - to: .claude/skills/hw-verification-bar/SKILL.md
